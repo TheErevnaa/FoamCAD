@@ -79,6 +79,22 @@ class TestWindowsPackaging(unittest.TestCase):
         self.assertIn("WriteUninstaller", text)
         self.assertIn("foamcad.bat", text)
 
+    def test_every_pyside_module_the_product_imports_joins_the_closure(self):
+        # BUG-4578: a PySide6 module outside the closure ships without its Qt DLL ("DLL load failed").
+        import re
+        module_root = Path(__file__).resolve().parents[1]
+        dotted = re.compile(r"PySide6?\.(Qt[A-Za-z0-9]+)")
+        listed = re.compile(r"from PySide6? import ([A-Za-z0-9_, ]+)")
+        used = set()
+        for folder in ("foamcad", "Gui", "Host"):
+            for source in (module_root / folder).rglob("*.py"):
+                text = source.read_text("utf-8", errors="replace")
+                used |= set(dotted.findall(text))
+                for names in listed.findall(text):
+                    used |= {name.split()[0] for name in names.split(",") if name.strip().startswith("Qt")}
+        self.assertIn("QtTest", used)
+        self.assertEqual(used - set(package_windows.PYSIDE_CLOSURE_MODULES), set())
+
     def test_minimal_bundle_is_staged_and_manifested(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -96,6 +112,12 @@ class TestWindowsPackaging(unittest.TestCase):
             (dependencies / "DLLs").mkdir()  # BUG-197: stdlib extension modules
             (dependencies / "DLLs" / "unicodedata.pyd").write_bytes(b"pyd")
             (dependencies / "DLLs" / "_testcapi.pyd").write_bytes(b"pyd")
+            # BUG-4577: Qt 6's plugins live in Library/lib/qt6/plugins; without them the stager refuses.
+            with self.assertRaisesRegex(RuntimeError, "Qt platform plugins"):
+                package_windows.stage_bundle(build, dependencies, root / "no-plugins", inspector=None)
+            platforms = dependencies / "Library" / "lib" / "qt6" / "plugins" / "platforms"
+            platforms.mkdir(parents=True)
+            (platforms / "qwindows.dll").write_bytes(b"plugin")
 
             manifest = package_windows.stage_bundle(
                 build, dependencies, output, inspector=None
@@ -105,6 +127,9 @@ class TestWindowsPackaging(unittest.TestCase):
             casefolded_paths = {path.casefold() for path in paths}
             self.assertEqual(manifest["version"], package_windows.product_version(build))
             self.assertIn("bin/FoamCADCmd.exe", paths)
+            self.assertIn(package_windows.MCP_LAUNCHER, paths)  # BUG-4576
+            self.assertIn("bin/plugins/platforms/qwindows.dll", paths)  # BUG-4577
+            self.assertIn("Plugins = plugins", (output / "bin" / "qt.conf").read_text("ascii"))
             self.assertFalse({p for p in paths if p.startswith("bin/") and not p.endswith((".exe", ".dll", ".pyd"))} & {"bin/launch.log", "bin/test.FCStd", "bin/sScale.foamcad", "bin/t.20261129-190135.foamcad.bak"})
             self.assertIn("Mod/FoamCAD.py", paths)
             self.assertIn("bin/unicodedata.pyd", paths)

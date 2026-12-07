@@ -21,7 +21,9 @@ def run_launcher(script, document=None, pid=None, timeout=180):
     The launcher chooses the FoamCAD window or starts FoamCAD, as it did before it started this server.
     Its messages go to stderr; it gets the environment the launcher itself was started with.
     """
-    command = ["powershell.exe", "-NoProfile", "-File", str(script), "-Gui", "-Resolve"]
+    # BUG-4576: a release unpacked from a downloaded zip carries the mark of the web, which blocks an unsigned
+    # script under the default RemoteSigned policy; this process only runs the launcher it was started from.
+    command = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), "-Gui", "-Resolve"]
     command += (["-Document", document] if document else []) + (["-ProcessId", str(pid)] if pid else [])
     environment = dict(os.environ)
     if "FOAMCAD_LAUNCH_PATH" in environment:

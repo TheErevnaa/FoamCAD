@@ -28,16 +28,27 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 PAYLOAD_DIRS = ("bin", "Mod", "lib", "data", "Ext")
+MCP_LAUNCHER = "Launch-FoamCAD-MCP.ps1"
 PYTHON_PACKAGES = (
     "PySide6",
     "shiboken6",
     "numpy",
     "pivy",
     "yaml",
+    # BUG-4579: imported by shipped modules but missing from the 1.1.0 zip: BIM ("No module named 'packaging'"),
+    # IFC import/export (ifcopenshell, which needs typing_extensions) and the surface deform tools (scipy).
+    "packaging",
+    "typing_extensions",
+    "ifcopenshell",
+    "scipy",
 )
 # Packages whose extension modules join the PE closure (numpy's core imports libcblas.dll from Library/bin, which
 # nothing else pulls in). PySide6 is left out: its module per Qt library would pull in Qt DLLs FoamCAD never loads.
-CLOSURE_PACKAGES = ("shiboken6", "numpy", "pivy", "yaml")
+CLOSURE_PACKAGES = ("shiboken6", "numpy", "pivy", "yaml", "ifcopenshell", "scipy")
+# BUG-4578: the PySide6 modules FoamCAD imports join the closure, so the Qt DLL each one loads is staged. QtTest
+# (Gui/input_tools.py: MCP input and window capture) failed with "DLL load failed" in the 1.1.0 zip: no Qt6Test.dll.
+PYSIDE_CLOSURE_MODULES = ("QtCore", "QtGui", "QtWidgets", "QtTest", "QtPrintSupport", "QtSvg", "QtSvgWidgets",
+                          "QtOpenGLWidgets", "QtUiTools", "QtNetwork")
 # DLLs loaded with LoadLibrary, which no import table names: the BLAS/LAPACK shims numpy links (libcblas.dll...) load
 # mkl_rt.3.dll, which loads its threading layer and the kernel for the CPU it runs on (q22: "_multiarray_umath: The
 # specified module could not be found" with libcblas staged).
@@ -56,6 +67,8 @@ SYSTEM_DLLS = {
     "dwrite.dll", "dxgi.dll", "hid.dll", "iphlpapi.dll", "mpr.dll",
     "opengl32.dll", "psapi.dll", "uxtheme.dll", "winhttp.dll", "wsock32.dll",
     "cabinet.dll", "comctl32.dll", "msi.dll",
+    # BUG-4579: libcurl (ifcopenshell) imports the Windows LDAP client.
+    "wldap32.dll",
     # Python 3.14 _wmi.pyd imports the Windows shell property system.
     "propsys.dll",
     # The Explorer thumbnail provider (bin/FoamCADThumbnail.dll) draws through the Windows Imaging Component.
@@ -238,6 +251,8 @@ def stage_bundle(
     if repository is not None:
         for licence in ("LGPL-2.1.txt", "MIT-DisplayTools.txt"):  # PLAN-028: Display Tools MIT notice
             _copy_file(repository / "LICENSES" / licence, output / "LICENSES" / licence)
+        # BUG-4576: the MCP launcher, so an agent can drive the release's own window (-Gui) from the unpacked folder.
+        _copy_file(repository / MCP_LAUNCHER, output / MCP_LAUNCHER)
 
     env_root = dependency_root
     library = env_root / "Library"
@@ -257,16 +272,23 @@ def stage_bundle(
     site = env_root / "Lib" / "site-packages"
     for package in PYTHON_PACKAGES:
         _copy_tree(site / package, output / "Lib" / "site-packages" / package)
+        if (site / f"{package}.py").is_file():  # a single-module distribution (typing_extensions)
+            _copy_file(site / f"{package}.py", output / "Lib" / "site-packages" / f"{package}.py")
         for dist_info in site.glob(package.replace("_", "-") + "-*.dist-info"):
             _copy_tree(dist_info, output / "Lib" / "site-packages" / dist_info.name)
 
-    plugin_root = library / "plugins"
+    # BUG-4577: Qt 6 keeps its plugins in Library/lib/qt6/plugins (Qt 5 used Library/plugins); a missing source was
+    # skipped without a word, and the 1.1.0 zip shipped no platform plugin, so its window could not start.
+    plugin_root = next((root for root in (library / "lib" / "qt6" / "plugins", library / "plugins")
+                        if (root / "platforms").is_dir()), None)
+    if plugin_root is None:
+        raise RuntimeError(f"no Qt platform plugins under {library}: the bundle's window could not start")
     for group in QT_PLUGIN_GROUPS:
         _copy_tree(plugin_root / group, output / "bin" / "plugins" / group)
-    for filename in ("qt.conf",):
-        candidate = library / "bin" / filename
-        if candidate.exists():
-            _copy_file(candidate, output / "bin" / filename)
+    if not (output / "bin" / "plugins" / "platforms" / "qwindows.dll").is_file():
+        raise RuntimeError("the bundle has no qwindows.dll: its window could not start")
+    # The runtime's own qt6.conf names absolute paths on the build machine; the bundle's names its own plugins.
+    (output / "bin" / "qt.conf").write_text("[Paths]\nPrefix = .\nPlugins = plugins\n", encoding="ascii")
 
     for pattern in RUNTIME_LOADED_DLLS:
         for candidate in (library / "bin").glob(pattern):
@@ -280,7 +302,9 @@ def stage_bundle(
             inspector,
             [p for p in (output / "Mod").rglob("*") if p.suffix.lower() in (".pyd", ".dll")]
             + [p for package in CLOSURE_PACKAGES   # q22: numpy failed to import in the staged package
-               for p in (output / "Lib" / "site-packages" / package).rglob("*") if p.suffix.lower() in (".pyd", ".dll")],
+               for p in (output / "Lib" / "site-packages" / package).rglob("*") if p.suffix.lower() in (".pyd", ".dll")]
+            + [p for module in PYSIDE_CLOSURE_MODULES
+               for p in (output / "Lib" / "site-packages" / "PySide6").glob(module + ".*.pyd")],
         )
 
     files = []
@@ -336,6 +360,8 @@ def verify_relocated(stage: Path) -> None:
         probe = moved / "relocation_probe.py"
         probe.write_text(
             "import FoamApp, Part, unicodedata, foamcad.facade\n"
+            # BUG-4578/4579: what shipped modules import at run time, so a gap fails here and not for a user.
+            "import packaging.version, typing_extensions, ifcopenshell, scipy.sparse.linalg, PySide6.QtTest\n"
             "d=FoamApp.newDocument('relocation')\n"
             "o=d.addObject('Part::Box','Box'); d.recompute()\n"
             "print('FOAMCAD_RELOCATED', FoamApp.ConfigGet('ExeName'), o.Shape.isValid())\n",

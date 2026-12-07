@@ -19,12 +19,24 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $foamRepo = $PSScriptRoot
-$foamPython = Join-Path $foamRepo '.pixi\envs\default\python.exe'
-$foamDlls = Join-Path $foamRepo '.pixi\envs\default\Library\bin'
-# BUG-239: a build outside <repo>\build\release (a clone's sibling build) is named
-# by FOAMCAD_BUILD_DIR, the build tree root that holds bin\ and Mod\.
-$foamBin = if ($env:FOAMCAD_BUILD_DIR) { Join-Path $env:FOAMCAD_BUILD_DIR 'bin' } else { Join-Path $foamRepo 'build\release\bin' }
-$foamEntry = Join-Path $foamRepo 'src\Mod\FoamCAD\Host\mcp_entry.py'
+# BUG-4576: in a release folder (FoamCAD-<version>-win64.zip, unpacked) this script sits beside bin\ and
+# Mod\ and runs the release's own Python; in a source checkout it uses the .pixi runtime and the build tree.
+$foamPackaged = (Test-Path -LiteralPath (Join-Path $foamRepo 'bin\FoamCAD.exe')) -and
+                (Test-Path -LiteralPath (Join-Path $foamRepo 'Mod\FoamCAD\Host\mcp_entry.py'))
+if ($foamPackaged) {
+    $foamPython = Join-Path $foamRepo 'bin\python.exe'
+    $foamDlls = Join-Path $foamRepo 'bin'
+    $foamBin = Join-Path $foamRepo 'bin'
+    $foamModule = Join-Path $foamRepo 'Mod\FoamCAD'
+} else {
+    $foamPython = Join-Path $foamRepo '.pixi\envs\default\python.exe'
+    $foamDlls = Join-Path $foamRepo '.pixi\envs\default\Library\bin'
+    # BUG-239: a build outside <repo>\build\release (a clone's sibling build) is named
+    # by FOAMCAD_BUILD_DIR, the build tree root that holds bin\ and Mod\.
+    $foamBin = if ($env:FOAMCAD_BUILD_DIR) { Join-Path $env:FOAMCAD_BUILD_DIR 'bin' } else { Join-Path $foamRepo 'build\release\bin' }
+    $foamModule = Join-Path $foamRepo 'src\Mod\FoamCAD'
+}
+$foamEntry = Join-Path $foamModule 'Host\mcp_entry.py'
 foreach ($foamRequired in @($foamPython, $foamDlls, $foamBin, $foamEntry)) {
     if (-not (Test-Path -LiteralPath $foamRequired)) { throw "Missing FoamCAD runtime path: $foamRequired" }
 }
@@ -39,12 +51,20 @@ function Start-FoamCADWindow([string]$SessionId, [string]$DocumentPath) {
     $saved = @{}
     foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name) }
     try {
-        $env:PATH = "$runtime;$runtime\Library\bin;$runtime\Scripts;$runtime\DLLs;$runtime\Library\mingw-w64\bin;$foamOldPath"
-        $env:PYTHONHOME = $runtime
-        $env:PYTHONPATH = $foamOldPythonPath
+        if ($foamPackaged) {
+            # A release runs on its own files: nothing of a Python or Qt set up elsewhere may reach it.
+            $env:PATH = "$foamBin;$foamOldPath"
+            foreach ($name in @('PYTHONHOME', 'PYTHONPATH', 'QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH')) {
+                [Environment]::SetEnvironmentVariable($name, $null)
+            }
+        } else {
+            $env:PATH = "$runtime;$runtime\Library\bin;$runtime\Scripts;$runtime\DLLs;$runtime\Library\mingw-w64\bin;$foamOldPath"
+            $env:PYTHONHOME = $runtime
+            $env:PYTHONPATH = $foamOldPythonPath
+            $env:QT_PLUGIN_PATH = $plugins
+            $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $plugins 'platforms'
+        }
         $env:PYTHONNOUSERSITE = '1'
-        $env:QT_PLUGIN_PATH = $plugins
-        $env:QT_QPA_PLATFORM_PLUGIN_PATH = Join-Path $plugins 'platforms'
         $env:FOAMCAD_AGENT_SESSION = $SessionId
         $exe = Join-Path $foamBin 'FoamCAD.exe'
         $commandLine = '"' + $exe + '"'
@@ -94,7 +114,7 @@ try {
         # Stdout belongs to the MCP protocol: every message here goes to stderr.
         $foamDocumentPath = if ($Document) { (Resolve-Path -LiteralPath $Document).Path } else { '' }
         $foamChoiceArguments = @('-c', 'import sys; sys.path.insert(0, sys.argv.pop(1)); from foamcad.agent.app_endpoint import main; main()',
-                                 (Join-Path $foamRepo 'src\Mod\FoamCAD'))
+                                 $foamModule)
         if ($foamDocumentPath) { $foamChoiceArguments += @('--document', $foamDocumentPath) }
         if (Get-Process -Name 'FoamCAD' -ErrorAction SilentlyContinue) { $foamChoiceArguments += '--running' }
         if ($ProcessId) { $foamChoiceArguments += @('--pid', $ProcessId) }
