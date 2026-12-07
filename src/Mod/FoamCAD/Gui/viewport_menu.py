@@ -40,12 +40,12 @@ from typing import NamedTuple
 
 try:
     from .minibar import (MULTI_EDGE_ACTIONS, MULTI_FACE_ACTIONS, SHARED_DEFINITION, actions_for, link_path,
-                          refine_kind)
+                          linked_on_path, refine_kind)
     from .selection_tools import parse_filter
     from .toolmode import kind_of
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from minibar import (MULTI_EDGE_ACTIONS, MULTI_FACE_ACTIONS, SHARED_DEFINITION, actions_for,  # type: ignore[no-redef]
-                         link_path, refine_kind)
+                         link_path, linked_on_path, refine_kind)
     from selection_tools import parse_filter  # type: ignore[no-redef]
     from toolmode import kind_of  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
@@ -60,6 +60,9 @@ class Pick(NamedTuple):
     subname: str = ""
     typeid: str = ""
     label: str = ""
+    #: BUG-3776: whether the sub-name passes through a link occurrence, resolved on the document
+    #: (`minibar.linked_on_path`); None (a pick built without its document) falls back to the sub-name alone.
+    linked: object = None
 
 
 class Row(NamedTuple):
@@ -179,7 +182,7 @@ def picks_from_entries(entries) -> tuple:
         label = str(getattr(obj, "Label", "") or obj.Name)
         names = list(getattr(entry, "SubElementNames", ()) or ())
         for name in names or [""]:
-            picks.append(Pick(document, obj.Name, name, typeid, label))
+            picks.append(Pick(document, obj.Name, name, typeid, label, bool(name) and linked_on_path(obj, name)))
     return tuple(picks)
 
 
@@ -596,7 +599,8 @@ _EDITS = frozenset({"FoamCAD_Pull", "FoamCAD_MoveFace", "FoamCAD_OffsetFace", "F
 
 def shared_pick(items) -> bool:
     """True when a picked sub-element lies inside a link/component occurrence (BUG-2900)."""
-    return any((path_of(i.subname) or i.typeid in _LINK_TYPES) and element_of(i.subname) for i in items)
+    return any(element_of(i.subname) and (i.linked if i.linked is not None
+                                          else bool(path_of(i.subname) or i.typeid in _LINK_TYPES)) for i in items)
 
 
 def fit_rows(rows, limit) -> list:

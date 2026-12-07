@@ -207,8 +207,8 @@ class TestKindsAndTitles(unittest.TestCase):
             SubElementNames = ()
 
         self.assertEqual(vm.picks_from_entries([E()]),
-                         (Pick(D, "Box", "Face1", "Part::Feature", "Box"),
-                          Pick(D, "Box", "Face2", "Part::Feature", "Box")))
+                         (Pick(D, "Box", "Face1", "Part::Feature", "Box", False),
+                          Pick(D, "Box", "Face2", "Part::Feature", "Box", False)))
         self.assertEqual(vm.picks_from_entries([W()])[0].subname, "")
 
     def test_titles(self):
@@ -668,6 +668,59 @@ class TestBug3776ConsumedSketchReach(unittest.TestCase):
                                      Visibility=True))
         self.assertIn("Show sketch", note)
         self.assertIn("Structure tree", note)
+
+    @classmethod
+    def _picked(cls, root, subname, *objects):
+        """A getSelectionEx("", 0) entry: *root* picked through *subname*; *objects* are the document's others."""
+        from types import SimpleNamespace as NS
+        names = {o.Name: o for o in (root,) + objects}
+        root.Document = NS(Name=D, getObject=names.get)
+        return NS(Object=root, SubElementNames=[subname])
+
+    def test_a_face_of_a_partdesign_body_is_not_a_shared_definition(self):
+        # ERE-3 r53: a Body face is picked as Body + "Pad.Face6"; the "Pad." path is the Body's own feature, not a
+        # link occurrence, so the menu said "Shared definition" and dropped Show sketch / Edit sketch
+        import minibar
+        pad = self._obj("Pad", "PartDesign::Pad")
+        entry = self._picked(self._obj("Body", "PartDesign::Body"), "Pad.Face6", pad)
+        picks = vm.picks_from_entries([entry])
+        self.assertIs(picks[0].linked, False)
+        self.assertFalse(vm.shared_pick(picks))
+        self.assertFalse(minibar.shared_definition([entry]))
+        state = {"active": None, "consumed_sketches": [("Sketch", "Profile", False)]}
+        text = labels(menu_model(picks, "Face", state))
+        self.assertNotIn(vm.SHARED_DEFINITION, text)
+        self.assertIn("Show sketch", text)
+        self.assertIn("Edit sketch", text)
+
+    def test_a_link_on_the_path_or_as_the_root_is_still_shared(self):
+        import minibar
+        box = self._obj("Box")
+        lnk = self._obj("Lnk", "App::Link", LinkedObject=box)
+        inside = self._picked(self._obj("Part", "App::Part"), "Lnk.Box.Face1", lnk, box)
+        rooted = self._picked(self._obj("Lnk2", "App::Link", LinkedObject=box), "Face1", box)
+        lost = self._picked(self._obj("Part2", "App::Part"), "Gone.Face1")
+        for entry in (inside, rooted, lost):
+            picks = vm.picks_from_entries([entry])
+            self.assertIs(picks[0].linked, True, entry.SubElementNames)
+            self.assertTrue(vm.shared_pick(picks))
+            self.assertTrue(minibar.shared_definition([entry]))
+        plain = self._picked(self._obj("Part3", "App::Part"), "Box.Face1", box)
+        self.assertFalse(vm.shared_pick(vm.picks_from_entries([plain])))
+
+    def test_pull_sketch_region_hands_the_sketch_over_as_the_profile_only(self):
+        # ERE-3 r53: the delegation to CAD.PAD kept base=<sketch>, which CAD.PAD adopts as the new Body's
+        # BaseFeature, hiding the sketch before the commit's note could name the view route
+        from types import SimpleNamespace as NS
+        from unittest import mock
+        sys.path.insert(0, str(_MODULE))
+        from foamcad.direct import handlers as direct
+        seen = {}
+        ctx = NS(command=NS(command_id="DIRECT.PULL.SKETCH_REGION",
+                            params={"base": "SkPull", "distance": 20.0}))
+        with mock.patch("foamcad.cad.handlers.pad", lambda c: seen.update(c.command.params)):
+            direct.pull_sketch_region(ctx)
+        self.assertEqual(seen, {"profile": "SkPull", "length": 20.0})
 
 
 if __name__ == "__main__":

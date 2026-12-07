@@ -88,6 +88,8 @@ class TestWindowsPackaging(unittest.TestCase):
             for payload in package_windows.PAYLOAD_DIRS:
                 (build / payload).mkdir(parents=True)
             (build / "bin" / "FoamCADCmd.exe").write_bytes(b"prototype")
+            for leftover in ("launch.log", "test.FCStd", "sScale.foamcad", "t.20261129-190135.foamcad.bak"):
+                (build / "bin" / leftover).write_bytes(b"run output")  # BUG-4575
             (build / "Mod" / "FoamCAD.py").write_text("# staged\n", "utf-8")
             (dependencies / "Lib").mkdir(parents=True)
             (dependencies / "Lib" / "os.py").write_text("# stdlib\n", "utf-8")
@@ -101,8 +103,9 @@ class TestWindowsPackaging(unittest.TestCase):
 
             paths = {entry["path"] for entry in manifest["files"]}
             casefolded_paths = {path.casefold() for path in paths}
-            self.assertEqual(manifest["version"], "1.0.0")
+            self.assertEqual(manifest["version"], package_windows.product_version(build))
             self.assertIn("bin/FoamCADCmd.exe", paths)
+            self.assertFalse({p for p in paths if p.startswith("bin/") and not p.endswith((".exe", ".dll", ".pyd"))} & {"bin/launch.log", "bin/test.FCStd", "bin/sScale.foamcad", "bin/t.20261129-190135.foamcad.bak"})
             self.assertIn("Mod/FoamCAD.py", paths)
             self.assertIn("bin/unicodedata.pyd", paths)
             self.assertNotIn("bin/_testcapi.pyd", paths)

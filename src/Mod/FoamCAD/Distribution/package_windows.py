@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree
 
 PAYLOAD_DIRS = ("bin", "Mod", "lib", "data", "Ext")
 PYTHON_PACKAGES = (
@@ -88,10 +89,27 @@ def _repository_root() -> Path | None:
     return None
 
 
-def _payload_ignore(_directory, names):
+#: BUG-4575: documents, backups and logs that runs leave in build/release/bin; never part of a bundle.
+RUN_LEFTOVERS = (".foamcad", ".bak", ".fcstd", ".fcbak", ".log")
+
+
+def _payload_ignore(directory, names):
     # locked_build.py --move-locked renames DLLs held by a running process to
     # <name>.stale-zombie[-N]; they are dead copies, never part of a bundle.
-    return {name for name in names if ".stale-zombie" in name}
+    ignored = {name for name in names if ".stale-zombie" in name}
+    if Path(directory).name == "bin":
+        ignored |= {name for name in names if name.lower().endswith(RUN_LEFTOVERS)}
+    return ignored
+
+
+def product_version(build_dir: Path) -> str:
+    """BUG-4574: the product version is branding.xml's ExeVersion (the build's copy, else the source one)."""
+    for branding in (build_dir / "bin" / "branding.xml", Path(__file__).with_name("branding.xml")):
+        if branding.is_file():
+            node = ElementTree.parse(branding).getroot().find("ExeVersion")
+            if node is not None and (node.text or "").strip():
+                return node.text.strip()
+    raise RuntimeError("no ExeVersion in branding.xml: the bundle's version is unknown")
 
 
 def _python_ignore(_directory, names):
@@ -274,7 +292,7 @@ def stage_bundle(
         })
     manifest = {
         "product": "FoamCAD",
-        "version": "1.0.0",
+        "version": product_version(build_dir),
         "source_build": str(build_dir.resolve()),
         "files": files,
         "pe_files_inspected": inspected,

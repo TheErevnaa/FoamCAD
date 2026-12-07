@@ -1305,7 +1305,9 @@ def pull_sketch_region(ctx: HandlerContext) -> None:
         params["length"] = params.pop("distance")
         changed = True
     if "profile" not in params and "base" in params:
-        params["profile"] = params["base"]
+        # BUG-3776: moved, not copied -- CAD.PAD reads `base` as a solid to adopt, so a kept base made the sketch
+        # the new Body's BaseFeature (hidden before the commit could say so) and skipped the body it sits on
+        params["profile"] = params.pop("base")
         changed = True
     if changed:
         object.__setattr__(ctx.command, "params", params)

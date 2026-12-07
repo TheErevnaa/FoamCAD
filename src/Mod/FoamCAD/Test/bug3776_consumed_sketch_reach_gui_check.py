@@ -83,8 +83,10 @@ def main():
         return doc.getObject(name)
 
     def new_solids(before):
+        """The new shown parts: a Body's own features (its shown tip) are the Body, not a second part."""
         return [o for o in doc.Objects if o.Name not in before and getattr(o, "Visibility", False)
-                and getattr(getattr(o, "Shape", None), "Solids", None)]
+                and getattr(getattr(o, "Shape", None), "Solids", None)
+                and not any(p.TypeId == "PartDesign::Body" for p in o.InList)]
 
     def top_face_point(obj, z):
         """A Qt point on the visible top face (normal +Z at height *z*) of *obj*, checked by a real pick."""
@@ -117,7 +119,10 @@ def main():
             for dx, dy in ((0, 0), (1, 0), (0, 1), (-1, 0), (0, -1)):
                 info = fx.pick_at(QtCore.QPoint(pt.x() + dx, pt.y() + dy)) or {}
                 parent = info.get("ParentObject")
-                hits.append(parent.Name if parent is not None else info.get("Object"))
+                sub = str(info.get("SubName") or "")
+                # a sketch inside a Body is picked as Body + "SkPull.Edge1": the sketch is on the sub-name path
+                hits.append(sketch.Name if (sketch.Name + ".") in sub or info.get("Object") == sketch.Name
+                            else (parent.Name if parent is not None else info.get("Object")))
         return hits
 
     def sketch_drawn(sketch, cover):
@@ -128,6 +133,7 @@ def main():
             return False
         hits = sketch_hits(sketch)
         how = "with the solid shown"
+        cover = getattr(cover, "Tip", None) or cover  # hiding a Body would hide the sketch in it too
         if sketch.Name not in hits and cover is not None:
             cover.ViewObject.Visibility = False
             fx.settle(20)

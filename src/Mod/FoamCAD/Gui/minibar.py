@@ -114,12 +114,30 @@ def link_path(subname) -> str:
     return ".".join(path) + "." if path else ""
 
 
+def _is_link(obj) -> bool:
+    return getattr(obj, "TypeId", "") in _LINK_TYPES or hasattr(obj, "LinkedObject")
+
+
+def linked_on_path(obj, subname) -> bool:
+    """True when *subname* below *obj* passes through a link/component occurrence (BUG-2900): *obj* itself or an
+    object on its path is a link. A Body's own feature path (``"Pad.Face6"`` below a PartDesign Body) or an App::Part
+    child is not one (BUG-3776); an object on the path that cannot be found counts as linked."""
+    if _is_link(obj):
+        return True
+    document = getattr(obj, "Document", None)
+    for name in link_path(subname).split(".")[:-1]:
+        child = document.getObject(name) if document is not None else None
+        if child is None or _is_link(child):
+            return True
+    return False
+
+
 def shared_definition(entries) -> bool:
     """True when a selected sub-element lies inside a link/component occurrence (BUG-2900)."""
     for entry in entries or ():
         names = list(getattr(entry, "SubElementNames", ()) or ())
-        linked = getattr(getattr(entry, "Object", None), "TypeId", "") in _LINK_TYPES
-        if any(link_path(name) or (linked and name) for name in names):
+        obj = getattr(entry, "Object", None)
+        if any(name and linked_on_path(obj, name) for name in names):
             return True
     return False
 
@@ -509,6 +527,6 @@ def install_minibar():  # pragma: no cover - GUI
 
 __all__ = [
     "BASE_KIND", "DATUM_TYPE_PREFIXES", "MULTI_BODY_EDGE_ACTIONS", "MULTI_BODY_FACE_ACTIONS", "is_datum_type",
-    "refine_kind", "SHARED_DEFINITION", "link_path", "shared_definition", "ACTIONS", "MULTI_EDGE_ACTIONS", "MULTI_FACE_ACTIONS", "CFD_ACTIONS", "CFD_ONLY", "DEFAULT_KIND", "workflow_for_tab", "TOOLBAR_NAME", "actions_for", "actions_for_entries", "install_minibar",
+    "refine_kind", "SHARED_DEFINITION", "link_path", "linked_on_path", "shared_definition", "ACTIONS", "MULTI_EDGE_ACTIONS", "MULTI_FACE_ACTIONS", "CFD_ACTIONS", "CFD_ONLY", "DEFAULT_KIND", "workflow_for_tab", "TOOLBAR_NAME", "actions_for", "actions_for_entries", "install_minibar",
     "selection_kinds",
 ]
