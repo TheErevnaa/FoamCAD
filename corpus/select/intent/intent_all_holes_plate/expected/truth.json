@@ -1,0 +1,53 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1357.168026351,
+    "matched_faces": 3,
+    "rule": "a hole is an internal cylindrical face; the plate is drilled three times, so sum(2*pi*ri*H) over the three bores"
+  },
+  "case_id": "select.intent.intent_all_holes_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "intent",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "intent": "all_holes",
+  "operation": "DIRECT.SELECT",
+  "seed": {
+    "centroid_below": [
+      32.5,
+      null,
+      null
+    ],
+    "radius": 5,
+    "surface_type": "Cylinder"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

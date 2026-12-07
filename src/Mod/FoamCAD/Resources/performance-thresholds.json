@@ -1,0 +1,80 @@
+{
+  "authority": "Master Plan §20.7 and RG6 (see Plan/decisions/ADR-RG6-001.md)",
+  "frozen": true,
+  "frozen_at": "2026-07-18",
+  "frozen_from_evidence": "corpus/perf/evidence/measurements.json (recorded 2026-07-18T08:51:10, build 1384c2bd8f)",
+  "status": "frozen release thresholds; a regression past a ceiling fails the RG6 gate",
+  "threshold_rule": "Each ceiling is the measured value rounded up to a clean number at roughly 2x headroom (looser for sub-100ms values, where absolute machine jitter dominates the ratio; ~1.5x for the fcstd_bytes size proxy, which varies only with format drift). This lets machine variance pass while a genuine >=2x slowdown trips the gate. Times in seconds; fcstd_bytes in bytes.",
+  "supported_size": {
+    "interactive_ceiling_class": "large",
+    "interactive_ceiling_parts": 1000,
+    "batch_only_classes": ["very_large"],
+    "note": "large (1000 parts / ~4500 faces) is the frozen interactive ceiling: a governed command round-trips in ~2.2s measured. very_large (5000 parts) completes correctly but at ~11s/command it is worker/batch-only, not interactive. This revised limit is the RG6 fallback decision recorded in ADR-RG6-001."
+  },
+  "classes": {
+    "small": {
+      "parts": 10,
+      "faces": 45,
+      "tier": "interactive",
+      "governed_command_s": 0.10,
+      "signatures_walk_s": 0.10,
+      "snapshot_capture_s": 0.05,
+      "open_s": 0.10,
+      "save_s": 0.10,
+      "fcstd_bytes": 20000
+    },
+    "medium": {
+      "parts": 100,
+      "faces": 450,
+      "tier": "interactive",
+      "governed_command_s": 0.50,
+      "signatures_walk_s": 0.30,
+      "snapshot_capture_s": 0.10,
+      "open_s": 0.15,
+      "save_s": 0.15,
+      "fcstd_bytes": 150000
+    },
+    "large": {
+      "parts": 1000,
+      "faces": 4500,
+      "tier": "interactive",
+      "governed_command_s": 4.00,
+      "signatures_walk_s": 2.00,
+      "snapshot_capture_s": 0.50,
+      "open_s": 0.75,
+      "save_s": 0.90,
+      "fcstd_bytes": 1500000
+    },
+    "very_large": {
+      "parts": 5000,
+      "faces": 22500,
+      "tier": "batch_only",
+      "governed_command_s": 20.00,
+      "signatures_walk_s": 12.00,
+      "snapshot_capture_s": 3.00,
+      "open_s": 3.50,
+      "save_s": 4.00,
+      "fcstd_bytes": 7000000
+    }
+  },
+  "calibration": {
+    "reference_s": 0.22,
+    "workload": "Test/_native.py reference_seconds(): median of 5 runs of 120 Part.makeBox(...).cut(cylinder).Volume, one thread, under FoamCADCmd",
+    "measured": "2026-11-12, build 3, this machine, the lowest of 16 medians while other lanes ran (an upper bound of the quiet value: it can only make the load guard stricter)",
+    "rule": "BUG-2390: rg6_benchmark_check measures the reference before and after each class; load = max(1, reference / reference_s) and each time ceiling is judged at ceiling x load (Test/_native.timing_verdict, capped at LOAD_CAP; past the cap the verdict is inconclusive, never a pass). A slower product does not slow the reference, so it still fails."
+  },
+  "measured_dimensions": [
+    "governed_command_s",
+    "signatures_walk_s",
+    "snapshot_capture_s",
+    "open_s",
+    "save_s",
+    "fcstd_bytes"
+  ],
+  "deferred_dimensions": {
+    "viewport_responsiveness": "needs a live GUI session; unmeasurable headless. Tracked like RG5's GUI half; RG6 closes on the revised-limits fallback without it (ADR-RG6-001).",
+    "package_publication": "needs the packaging/publication pipeline; outside RG6's large-assembly core scope.",
+    "batch_throughput": "needs a worker/queue harness; the batch tier is defined here but its throughput SLO is tracked separately.",
+    "crash_free_job_count": "needs a long-running fleet/telemetry sample; not obtainable from a single benchmark run."
+  }
+}

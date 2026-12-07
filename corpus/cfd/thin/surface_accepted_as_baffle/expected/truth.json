@@ -1,0 +1,8 @@
+{
+  "case_id": "cfd.thin.surface_accepted_as_baffle",
+  "expect": {
+    "defined": true
+  },
+  "operation": "CFD.BAFFLE_DEFINE",
+  "scenario": "surface"
+}

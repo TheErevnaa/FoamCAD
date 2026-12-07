@@ -1,0 +1,14 @@
+{
+  "case_id": "param.bind_then_set_regenerates",
+  "expect": {
+    "length_after": 150.0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PARAM.SET",
+  "scenario": "bind_and_set"
+}

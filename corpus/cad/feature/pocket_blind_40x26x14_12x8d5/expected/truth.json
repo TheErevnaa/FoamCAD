@@ -1,0 +1,41 @@
+{
+  "analytic": {
+    "area_mm2": 4128.0,
+    "area_rule": "2*(l*w+l*h+w*h) + 2*(a+b)*d",
+    "removed_mm3": 480.0,
+    "rule": "l*w*h - a*b*d",
+    "volume_box_mm3": 14560.0,
+    "volume_mm3": 14080.0
+  },
+  "base": {
+    "height": 14,
+    "length": 40,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "cad.feature.pocket_blind_40x26x14_12x8d5",
+  "depth": 5,
+  "entered_face": "top",
+  "expect": {
+    "faces": 11,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.POCKET",
+  "profile": {
+    "height": 8,
+    "plane": "XY",
+    "position": [
+      20.0,
+      13.0,
+      14
+    ],
+    "width": 12
+  },
+  "reversed": true,
+  "through": false,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "prism removed from a prism; closed-form volume and area"
+  }
+}

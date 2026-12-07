@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.under_named_blocks
+operation: SEM.VALIDATE
+geometry_class: any
+source: native
+description: "1 of 6 faces named, no volume: 5 unassigned + 1 no-fluid == 6 blockers (12.16)"
+input:
+  fixture: box_100x60x40
+  scenario: validate_under_named
+expect:
+  committed: true
+  publishable: false
+  blocking_count: 6
+  unassigned_findings: 5
+  no_fluid_findings: 1
+  warning_count: 0
+  faces_examined: 6
+determinism:
+  repeat: 3
+  identical: true

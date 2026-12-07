@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/offset/authoring/author_shell_cases.py
+#
+# Goldens are the closed-form open-top shell volume, area and face
+# count, NOT read from DIRECT.SHELL. Lives in the shell/ subfamily
+# so it is not mistaken for a DIRECT.OFFSET.FACE case.
+case_id: direct.offset.shell.shell_open_top_30x24x18_t2
+operation: DIRECT.SHELL
+geometry_class: analytic_solid
+source: native
+description: "hollow a tall block to a 2 mm tray"
+input:
+  units: mm
+  base: { type: box, length: 30, width: 24, height: 18 }
+  open_face_selection: plus_z
+  thickness: 2
+  inward: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  faces: 11
+  volume: { value: 4640.0, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 4856.0, unit: mm^2, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "formula": "pi*r^2*h",
+    "volume_mm3": 282743.338823
+  },
+  "case_id": "cad.primitive.wide_cylinder_r30_h100",
+  "expect": {
+    "bbox_mm": {
+      "xlen": 60.0,
+      "ylen": 60.0,
+      "zlen": 100.0
+    },
+    "faces": 3,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.PRIMITIVE.CREATE",
+  "params": {
+    "height": 100,
+    "radius": 30,
+    "type": "cylinder"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "golden volume is closed-form; never read from the operation under test",
+    "step_roundtrip_rel": 0.0
+  }
+}

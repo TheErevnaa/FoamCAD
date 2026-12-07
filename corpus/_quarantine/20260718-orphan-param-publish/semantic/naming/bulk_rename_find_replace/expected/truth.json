@@ -1,0 +1,23 @@
+{
+  "case_id": "semantic.naming.bulk_rename_find_replace",
+  "expect": {
+    "committed": true,
+    "displays": [
+      "Inlet",
+      "Left Panel",
+      "Right Panel"
+    ],
+    "exports_unchanged": true,
+    "no_edit_refused": true,
+    "renamed_count": 2,
+    "unchanged_count": 1
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.BULK_RENAME",
+  "scenario": "bulk_find_replace"
+}

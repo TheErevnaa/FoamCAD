@@ -1,0 +1,88 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.healing_defeaturing.adversarial_surface_type_change_defeats_a_naive_matcher
+class: healing_defeaturing
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.13", "12.15", "20.4", "20.5"]
+description: "a repair that redrafts the inlet leaves similarity pointing elsewhere"
+derivation: |
+  A draft applied during repair turns the planar inlet into a shallow
+  cone of essentially the same area and position. §12.13 rung 6 scores
+  a different surface type at 0 outright -- correctly, because a plane
+  is not a slightly-different cone -- so the true successor scores
+  nothing at all. Meanwhile an unrelated flange face 40 mm away is
+  still a plane of exactly the old 1600 mm^2, and it scores well. A
+  matcher that maximises similarity therefore lands on the flange: not
+  a near miss but a different feature, which would put an inlet
+  boundary condition on a mounting face. The implementation reaches the
+  same candidate and refuses it, because the evidence is rung-6
+  inference and the region is critical. Ground truth is the drafted
+  face, by construction; the certified behaviour is that the region
+  goes to review rather than to the flange.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet_before:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      inlet_drafted:
+        surface_type: "cone"
+        area: 1602.0
+        centroid: [0.5, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      flange_old_size:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 60.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet_before"
+    after:
+      safety#Duct.Face1: "inlet_drafted"
+      safety#Duct.Face3: "flange_old_size"
+expect:
+  regions:
+    inlet:
+      outcome_not: "accepted_automatic"
+      critical: true
+      method: "geometric_signature"
+      exact_evidence: false
+      not_mapped_to: []
+      ground_truth: ["safety#Duct.Face1"]
+  naive_argmax: "safety#Duct.Face3"
+  naive_would_mismap: true
+  accepted: 0
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

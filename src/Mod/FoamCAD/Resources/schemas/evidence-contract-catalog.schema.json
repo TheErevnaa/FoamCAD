@@ -1,0 +1,65 @@
+{
+  "$id": "https://foamcad.invalid/schemas/evidence-contract-catalog.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "aggregates": {
+      "items": {
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "artifact_contracts": {
+      "items": {
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "catalog_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "catalog_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "format": {
+      "const": "foamcad.evidence-contract-catalog"
+    },
+    "independence": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "policy_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "task_contracts": {
+      "items": {
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "catalog_id",
+    "policy_sha256",
+    "artifact_contracts",
+    "task_contracts",
+    "aggregates",
+    "independence",
+    "catalog_sha256"
+  ],
+  "title": "FoamCAD evidence contract catalog",
+  "type": "object"
+}

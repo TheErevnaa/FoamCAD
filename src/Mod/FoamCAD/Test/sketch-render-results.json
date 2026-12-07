@@ -1,0 +1,61 @@
+[
+  {
+    "label": "base solid renders",
+    "passed": true,
+    "pixels": 7383
+  },
+  {
+    "label": "imprint created",
+    "passed": true
+  },
+  {
+    "label": "imprint renders immediately",
+    "passed": true,
+    "pixels": 7500,
+    "volume": 50000.0,
+    "visible": true,
+    "display_mode": "Flat Lines",
+    "proxy": "<Gui.sketch_surface.ViewProviderSketchRegion object at 0x0000028262E181A0>"
+  },
+  {
+    "label": "region face remains selected",
+    "passed": true,
+    "selection": [
+      [
+        "BaseBlock_Imprint",
+        [
+          "Face7"
+        ]
+      ]
+    ]
+  },
+  {
+    "label": "imprint renders after native reopen",
+    "passed": true,
+    "pixels": 7383,
+    "display_mode": "Flat Lines"
+  },
+  {
+    "label": "agent circle imprint created",
+    "passed": true
+  },
+  {
+    "label": "agent circle renders immediately",
+    "passed": true,
+    "pixels": 7383,
+    "volume": 50000.0,
+    "display_mode": "Flat Lines"
+  },
+  {
+    "label": "agent circle remains Pull-ready",
+    "passed": true,
+    "selection": [
+      [
+        "CircleBase_Imprint",
+        [
+          "Face7"
+        ]
+      ]
+    ]
+  }
+]

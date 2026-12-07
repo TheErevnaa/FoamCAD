@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+#
+# The golden below is the plain shape's own closed form, known before
+# the feature was made -- NOT read from DIRECT.FILL.FACE_SET.
+case_id: direct.fill.fillfaceset_pocket_52x44x20
+operation: DIRECT.FILL.FACE_SET
+geometry_class: analytic_solid
+source: native
+description: "remove a rectangular pocket's five faces and restore the block"
+input:
+  units: mm
+  base: { type: box, length: 52, width: 44, height: 20 }
+  pocket: { length: 14, width: 11, depth: 7, position: [19, 16.5, 13] }
+  face_selection: planes_off_the_bounding_hull
+  expect_faces: 5
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 45760.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

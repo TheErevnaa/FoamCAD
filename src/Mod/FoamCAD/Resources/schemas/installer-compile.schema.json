@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/installer-compile.schema.json",
+  "title": "FoamCAD NSIS compilation evaluation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "observation", "output_path", "failures", "decision", "created_ns", "evaluation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.installer-compile"},
+    "version": {"const": 1},
+    "observation": {"$ref": "#/$defs/observation"},
+    "output_path": {"type": "string", "minLength": 1},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "evaluation_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "compiler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["product", "version", "executable_sha256", "plugins_sha256"],
+      "properties": {
+        "product": {"const": "NSIS"},
+        "version": {"type": "string", "minLength": 1},
+        "executable_sha256": {"$ref": "#/$defs/sha256"},
+        "plugins_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observation_id", "candidate_id", "source_sha256", "payload_manifest_sha256", "compiler", "argv", "exit_code", "stdout_sha256", "stderr_sha256", "output_sha256", "output_size", "duration_ms", "host_id", "started_ns", "ended_ns"],
+      "properties": {
+        "observation_id": {"type": "string"}, "candidate_id": {"type": "string"},
+        "source_sha256": {"$ref": "#/$defs/sha256"}, "payload_manifest_sha256": {"$ref": "#/$defs/sha256"},
+        "compiler": {"$ref": "#/$defs/compiler"},
+        "argv": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+        "exit_code": {"type": "integer"}, "stdout_sha256": {"$ref": "#/$defs/sha256"}, "stderr_sha256": {"$ref": "#/$defs/sha256"},
+        "output_sha256": {"$ref": "#/$defs/sha256"}, "output_size": {"type": "integer", "minimum": 1},
+        "duration_ms": {"type": "integer", "minimum": 0}, "host_id": {"type": "string"},
+        "started_ns": {"type": "integer", "minimum": 1}, "ended_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

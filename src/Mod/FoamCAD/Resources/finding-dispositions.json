@@ -1,0 +1,11 @@
+{
+  "format": "foamcad.finding-dispositions",
+  "version": 1,
+  "dispositions": [],
+  "governance": {
+    "critical_risk_acceptance_allowed": false,
+    "high_risk_acceptance_requires": ["named-owner", "rationale", "expiry", "approver"],
+    "resolved_requires_closure_evidence": true,
+    "expired_acceptance_action": "reopen"
+  }
+}

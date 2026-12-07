@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.interface.pair_two_surfaces
+operation: SEM.INTERFACE.CREATE
+geometry_class: any
+source: native
+description: "two surface regions can be paired into an interface (12.6)"
+input:
+  fixture: box_100x60x40
+  scenario: pair_surfaces
+expect:
+  created: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1795.218200766,
+    "matched_faces": 2,
+    "rule": "\u00a76.1 'cylindrical OR conical faces of the same radius': the cylinder and the cone share base radius r, and the radius predicate matches both regardless of surface family"
+  },
+  "case_id": "select.rule.rule_radius_equals_cyl_and_cone_spike",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "builder": "cyl_cone_fuse",
+    "cone_height": 15,
+    "cylinder_height": 23,
+    "id": "spike_r9_h23_c15",
+    "radius": 9
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "radius_equals",
+    "tolerance": 1e-06,
+    "value": 9.0
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

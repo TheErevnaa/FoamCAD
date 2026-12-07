@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). The dirty input is a case from
+# corpus/prep/diagnose; the healed-shape expectation is behavioural.
+case_id: prep.heal.heal_open_shell
+operation: PREP.HEAL
+geometry_class: any
+source: step
+description: "healing keeps the shape valid but does NOT fabricate the missing face (§3.8: no silent geometry invention); the 4 free edges remain"
+input:
+  diagnose_case: open_shell_missing_face
+expect:
+  valid: true
+  free_edges: 4
+determinism:
+  repeat: 3
+  identical: true

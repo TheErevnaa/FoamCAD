@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (pi*R^2*L with R the bbox corner reach +
+# side clearance; fluid = enclosure - body). NOT read from
+# CFD.ENCLOSURE.CYLINDER / CFD.SUBTRACT_OBSTACLE.
+case_id: cfd.external.cylinder_flow_z_tall
+operation: CFD.ENCLOSURE.CYLINDER
+geometry_class: analytic_solid
+source: native
+description: "a tall body in a tube along +z: the flow axis picks which lengths are radial"
+input:
+  units: mm
+  body: { type: box, length: 26, width: 18, height: 40 }
+  flow_axis: "+z"
+  margins:
+    upstream: 15
+    downstream: 35
+    side: 22
+    top: 0
+    bottom: 0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  radius: { value: 37.811388301, unit: mm, tol_rel: 1e-09 }
+  length: { value: 90.0, unit: mm, tol_rel: 1e-09 }
+  enclosure_volume: { value: 404238.458359, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 385518.458359, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

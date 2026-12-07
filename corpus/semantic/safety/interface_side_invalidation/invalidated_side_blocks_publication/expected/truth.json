@@ -1,0 +1,34 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.interface_side_invalidation.invalidated_side_blocks_publication",
+  "certification": "certified",
+  "class": "interface_side_invalidation",
+  "derivation": "The interface is created validly from two sides, and then a geometry change removes the faces one side named. \u00a712.14 marks that region unmapped; \u00a712.16 forbids publishing an empty published region and forbids an interface with fewer than two valid sides. Publication must therefore be blocked -- and blocked by a finding that names the side, not by a warning. The pass condition is a blocking finding against the emptied side and a non-publishable report.",
+  "description": "an interface whose side loses its geometry cannot publish",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "facade_gate",
+  "expect": {
+    "blocking_names_the_lost_side": true,
+    "publishable": false
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.VALIDATE",
+  "plan_refs": [
+    "12.14",
+    "12.16",
+    "20.5"
+  ],
+  "scenario": "interface_side_lost_after_edit",
+  "targets": [
+    "interface_sides_block_publication",
+    "empty_published_regions"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

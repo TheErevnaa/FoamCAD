@@ -1,0 +1,44 @@
+[
+  {
+    "case": "rect_40x30_xy",
+    "h": 30,
+    "plane": "XY",
+    "w": 40
+  },
+  {
+    "case": "rect_60x60_xz",
+    "h": 60,
+    "plane": "XZ",
+    "w": 60
+  },
+  {
+    "case": "create_xy_at_7_11_13",
+    "operation": "CAD.SKETCH.CREATE",
+    "plane": "XY"
+  },
+  {
+    "case": "create_xz_at_5_3_9",
+    "operation": "CAD.SKETCH.CREATE",
+    "plane": "XZ"
+  },
+  {
+    "case": "create_yz_at_2_17_6",
+    "operation": "CAD.SKETCH.CREATE",
+    "plane": "YZ"
+  },
+  {
+    "case": "create_xy_origin",
+    "operation": "CAD.SKETCH.CREATE",
+    "plane": "XY"
+  },
+  {
+    "case": "create_xz_at_4_6_9",
+    "operation": "CAD.SKETCH.CREATE",
+    "plane": "XZ"
+  },
+  {
+    "case": "create_yz_at_3_8_5",
+    "operation": "CAD.SKETCH.CREATE",
+    "plane": "YZ"
+  }
+]

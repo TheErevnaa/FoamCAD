@@ -1,0 +1,118 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.healing_defeaturing.the_same_change_accepts_for_a_noncritical_region",
+  "certification": "certified",
+  "class": "healing_defeaturing",
+  "derivation": "Byte-identical fixture to the case above with one field changed: the role is wall rather than inlet. \u00a712.15 applies stricter invariants to critical regions specifically, so the same evidence that was refused for an inlet suffices here -- the match is unique, the score is above 0.95, no competing candidate is inside the margin, and lineage, adjacency and role all check out. The pair proves the difference in outcome comes from the role and from nothing else, which is the claim \u00a712.15 actually makes.",
+  "description": "the identical geometry change accepts automatically for a wall",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "regions": {
+      "panel": {
+        "critical": false,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1"
+        ],
+        "method": "geometric_signature",
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "flat_a_grown",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Side Panel",
+        "intent": "publish_as_surface",
+        "key": "panel",
+        "members": [
+          {
+            "signature": "flat_a",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "flat_a": {
+        "area": 900.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "flat_a_grown": {
+        "area": 960.0,
+        "centroid": [
+          0.0,
+          10.3,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15",
+    "20.4"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

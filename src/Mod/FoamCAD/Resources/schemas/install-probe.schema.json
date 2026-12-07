@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/install-probe.schema.json",
+  "title": "FoamCAD installer ownership probe",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["format", "version", "operation", "decision", "findings", "probe_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.install-probe"},
+    "version": {"const": 1},
+    "operation": {"enum": ["install", "uninstall"]},
+    "before_snapshot_id": {"type": "string", "minLength": 1},
+    "after_snapshot_id": {"type": "string", "minLength": 1},
+    "decision": {"enum": ["pass", "fail", "incomplete", "blocked"]},
+    "findings": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "created_files": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "created_registrations": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "residual_files": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "residual_registrations": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "user_data_removed": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "probe_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

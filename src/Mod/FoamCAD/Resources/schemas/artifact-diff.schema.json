@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/artifact-diff.schema.json",
+  "title": "FoamCAD independent-build artifact diff", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "left_manifest_sha256", "right_manifest_sha256", "policy", "differences", "failures", "decision", "created_ns", "comparison_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.artifact-diff"}, "version": {"const": 1}, "left_manifest_sha256": {"type": "string"}, "right_manifest_sha256": {"type": "string"},
+    "policy": {"type": "object", "required": ["ignored_paths", "allowed_changed_paths", "require_same_profile", "require_same_revision"]},
+    "differences": {"type": "array", "items": {"type": "object", "required": ["path", "kind", "left", "right", "accepted"], "properties": {"kind": {"enum": ["added", "removed", "changed"]}, "accepted": {"type": "boolean"}}}},
+    "failures": {"type": "array", "items": {"type": "string"}}, "decision": {"enum": ["pass", "fail"]}, "created_ns": {"type": "integer", "minimum": 1}, "comparison_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

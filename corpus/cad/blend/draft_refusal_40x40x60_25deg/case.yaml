@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# A REFUSAL case. The threshold below is derived in closed form, so
+# 'this configuration is refused' is a golden, not an observation.
+case_id: cad.blend.draft_refusal_40x40x60_25deg
+operation: CAD.DRAFT
+geometry_class: analytic_solid
+source: native
+description: "inward draft whose taper closes the section before the far end"
+input:
+  units: mm
+  angle_deg: 25
+  base: {"type": "box", "length": 40, "width": 40, "height": 60}
+  face_selection: "side"
+  neutral_face_selection: "bottom"
+  outward: false
+tolerance_basis:
+  derived_tol_rel: 0.0
+  note: a refusal is exact
+expect:
+  status: REFUSED
+  succeeds: false
+  message_contains: "taper closes the section"
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,14 @@
+{
+  "case_id": "param.compare.snapshot_names_object",
+  "expect": {
+    "has_block": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PARAM.COMPARE",
+  "scenario": "snapshot"
+}

@@ -1,0 +1,22 @@
+{
+  "analytic": {
+    "defeatured_volume_mm3": 72000.0,
+    "holed_volume_mm3": 70492.035526,
+    "rule": "defeatured = l*w*h (hole filled back)"
+  },
+  "base": {
+    "height": 30,
+    "length": 60,
+    "type": "box",
+    "width": 40
+  },
+  "case_id": "prep.defeature.defeature_hole_60x40x30_d8",
+  "drill_diameter": 8,
+  "expect": {
+    "solids": 1
+  },
+  "operation": "PREP.DEFEATURE.HOLE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

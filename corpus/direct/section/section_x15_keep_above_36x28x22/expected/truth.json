@@ -1,0 +1,30 @@
+{
+  "analytic": {
+    "faces": 6,
+    "removed_volume_mm3": 9240.0,
+    "rule": "the kept box is (extent along axis, clipped at offset) x the other two edges",
+    "volume_before_mm3": 22176.0,
+    "volume_mm3": 12936.0
+  },
+  "axis": "X",
+  "base": {
+    "height": 22,
+    "length": 36,
+    "type": "box",
+    "width": 28
+  },
+  "case_id": "direct.section.section_x15_keep_above_36x28x22",
+  "expect": {
+    "faces": 6,
+    "section_permitted": true,
+    "solids": 1,
+    "valid": true
+  },
+  "keep_positive": true,
+  "offset": 15,
+  "operation": "DIRECT.SECTION_EDIT",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "an axis-aligned section of a box is a box: six faces, edge-product volume"
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "analytic": {
+    "rule": "box face areas {w*h x2, l*h x2, l*w x2}; count matched"
+  },
+  "base": {
+    "height": 14,
+    "length": 38,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "direct.select.rule_area_band_38x26x14",
+  "expect": {
+    "matched_faces": 2,
+    "semantically_inert": true
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "rule": {
+    "max_area": 600.0,
+    "min_area": 400.0
+  }
+}

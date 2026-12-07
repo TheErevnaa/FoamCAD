@@ -1,0 +1,51 @@
+{
+  "analytic": {
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        50.0,
+        50.0,
+        30.0
+      ],
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "bounding_box_rule": "the neutral section keeps the base dimensions; the far end moves tan(a)*H per side",
+    "derivation": "the section at height z is (L -+ 2*tan(a)*z) by (W -+ 2*tan(a)*z); integrate over 0 <= z <= H",
+    "rule": "L*W*H -+ tan(a)*(L+W)*H^2 + (4/3)*tan(a)^2*H^3",
+    "topology": {
+      "edges": 12,
+      "faces": 6,
+      "solids": 1,
+      "vertices": 8
+    },
+    "topology_rule": "a drafted box is a frustum: the taper moves faces, it does not add any",
+    "volume_certified": true,
+    "volume_mm3": 70382.176576
+  },
+  "angle_deg": 3,
+  "base": {
+    "height": 30,
+    "length": 50,
+    "type": "box",
+    "width": 50
+  },
+  "case_id": "cad.blend.draft_box_50x50x30_3deg_inward",
+  "expect": {
+    "solids": 1,
+    "succeeds": true,
+    "valid": true
+  },
+  "face_selection": "side",
+  "neutral_face_selection": "bottom",
+  "operation": "CAD.DRAFT",
+  "outward": false,
+  "tolerance_basis": {
+    "bounding_box_tol_mm": 1e-06,
+    "derived_tol_rel": 1e-09,
+    "note": "frustum volume is exact; the tolerance covers kernel round-off only"
+  }
+}

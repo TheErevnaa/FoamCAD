@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.add_member_extends_one_region
+operation: SEM.SURFACE.ADD_MEMBER
+geometry_class: any
+source: native
+description: "adding faces extends the existing name; one region before, one after (12.4)"
+input:
+  fixture: box_100x60x40
+  scenario: add_member
+expect:
+  accepted: true
+  region_count: 1
+  sem_id_unchanged: true
+determinism:
+  repeat: 3
+  identical: true

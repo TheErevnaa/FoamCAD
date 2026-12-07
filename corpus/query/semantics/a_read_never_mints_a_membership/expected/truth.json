@@ -1,0 +1,40 @@
+{
+  "case_id": "query.semantics.a_read_never_mints_a_membership",
+  "derivation": "a fourth region is placed in the table with no membership at any revision; `RegionTable.membership()` would create one as a side effect of being asked, so if any read model used it the (orphan, head) key would appear -- the region-count/table-total gap and the unchanged key set prove it did not",
+  "expect": {
+    "every_model_answered": true,
+    "membership_keys_unchanged": true,
+    "orphan_absent_from_rows": true,
+    "orphan_membership_absent": true,
+    "regions": 3,
+    "table_total": 4
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "semantic_regions",
+  "model_version": 1,
+  "operation": "QUERY.SEMANTIC_REGIONS",
+  "scenario": "semantics_orphan_region",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

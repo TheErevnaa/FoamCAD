@@ -1,0 +1,4 @@
+summary: Run All FoamCADCmd python tests
+test: /usr/bin/FoamCADCmd -v
+require: /usr/bin/FoamCADCmd
+duration: 1m

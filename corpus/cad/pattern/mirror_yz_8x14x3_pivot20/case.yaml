@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/pattern/authoring/author_mirror.py
+#
+# Golden extents are the arithmetic reflection c -> 2*pivot - c of
+# the source box, NOT read from CAD.MIRROR. The created object is
+# the mirrored copy alone (Part::Mirroring), so its volume equals
+# the source's rather than doubling it.
+case_id: cad.pattern.mirror_yz_8x14x3_pivot20
+operation: CAD.MIRROR
+geometry_class: analytic_solid
+source: native
+description: "a box reflected across a YZ plane offset 20 mm along X"
+input:
+  units: mm
+  source: { type: box, length: 8, width: 14, height: 3, position: [2, 6, 9] }
+  plane: YZ
+  pivot: [20, 0, 0]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: reflection is an isometry; volume and extents are exact
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 6
+  valid: true
+  reflected_axis: x
+  volume: { value: 336.0, unit: mm^3, tol_rel: 1e-09 }
+  bbox_min: [30.0, 6.0, 9.0]
+  bbox_max: [38.0, 20.0, 12.0]
+determinism:
+  repeat: 3
+  identical: true

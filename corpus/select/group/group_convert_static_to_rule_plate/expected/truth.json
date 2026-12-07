@@ -1,0 +1,60 @@
+{
+  "analytic": {
+    "matched_area_mm2": 0.0,
+    "matched_faces": 0,
+    "rule": "\u00a76.1 'convert a saved selection into a dynamic rule': the static group is re-saved under the same name carrying a rule; the mode moves static -> rule, `replaced` is true, the rule resolves to the same three faces, and the group keeps the selection_id it was minted with -- a conversion that reissued the ID would break every pointer at the group at the moment the user widened it"
+  },
+  "case_id": "select.group.group_convert_static_to_rule_plate",
+  "convert_from": "static",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "group",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "identity": {
+    "assigned": true,
+    "preserved_on_replace": true
+  },
+  "member_count": 0,
+  "members_from": {
+    "internal": true,
+    "predicate": "is_internal"
+  },
+  "mode": "rule",
+  "operation": "SEM.SELECTION.SAVE",
+  "replaced": true,
+  "resolves_to": 3,
+  "rule_predicate": {
+    "internal": true,
+    "predicate": "is_internal"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

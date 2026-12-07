@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/govern/authoring/author_cases.py
+case_id: prep.govern.defect_hole_plug_axis_sign
+operation: PREP.DEFEATURE.HOLE
+certifies: "Master Plan §10.1"
+geometry_class: analytic_solid
+source: native
+description: "the same bore, made two ways: one fills, one silently does not (§10.1 non-conformance, pinned)"
+input:
+  units: mm
+  fixture: {"kind": "paired_bore", "length": 58.0, "width": 36.0, "height": 24.0, "holes": [{"diameter": 8.0, "x": 29.0, "y": 18.0}]}
+params: {"max_diameter_mm": 12.0, "policy": "unbounded"}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: {"lifecycle": "COMMITTED", "hole_actually_removed": true}
+determinism:
+  repeat: 3
+  identical: true

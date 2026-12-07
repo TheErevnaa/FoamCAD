@@ -1,0 +1,13 @@
+# FoamCAD-authored (artifact 5 4).
+case_id: cfd.thin.surface_accepted_as_baffle
+operation: CFD.BAFFLE_DEFINE
+geometry_class: any
+source: native
+description: "a zero-thickness surface is accepted as a baffle"
+input:
+  scenario: surface
+expect:
+  defined: true
+determinism:
+  repeat: 3
+  identical: true

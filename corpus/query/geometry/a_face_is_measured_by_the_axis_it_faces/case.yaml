@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.geometry.a_face_is_measured_by_the_axis_it_faces
+operation: QUERY.GEOMETRY_PROPERTIES
+model: geometry_properties
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "asking for one face returns exactly that face, measured, while the object-level surface-type histogram still describes the whole object"
+derivation: "a subelement request narrows the answer to one face; that face's area is the product of the two box dimensions perpendicular to its own normal, which is derivable without knowing which face OCCT calls Face1"
+input:
+  fixture: bare_box
+  scenario: geometry_box_face
+expect:
+  faces_returned: 1
+  reference: "Face1"
+  surface_type: "Plane"
+  subelement: "Face1"
+  is_internal: false
+  radius: null
+  area_matches_normal_derived_area: true
+  surface_types_cover_whole_object: true
+  regions: []
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

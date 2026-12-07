@@ -1,0 +1,92 @@
+{
+  "format": "foamcad.release-invalidation-policy",
+  "version": 1,
+  "default_action": "block-promotion",
+  "rules": {
+    "binary": [
+      "package",
+      "profiles",
+      "corpus",
+      "soak",
+      "windows",
+      "migration",
+      "integration",
+      "recovery",
+      "security",
+      "licenses",
+      "extensions",
+      "confidentiality",
+      "operations",
+      "approvals"
+    ],
+    "installer": [
+      "package",
+      "windows",
+      "migration",
+      "recovery",
+      "security",
+      "licenses",
+      "confidentiality",
+      "operations",
+      "approvals"
+    ],
+    "source": [
+      "profiles",
+      "corpus",
+      "soak",
+      "integration",
+      "recovery",
+      "security",
+      "licenses",
+      "confidentiality",
+      "operations",
+      "approvals"
+    ],
+    "documentation": [
+      "documentation",
+      "licenses",
+      "confidentiality",
+      "operations",
+      "approvals"
+    ],
+    "policy": [
+      "package",
+      "profiles",
+      "corpus",
+      "soak",
+      "windows",
+      "migration",
+      "integration",
+      "recovery",
+      "security",
+      "licenses",
+      "extensions",
+      "confidentiality",
+      "documentation",
+      "operations",
+      "approvals"
+    ],
+    "fixtures": [
+      "corpus",
+      "soak",
+      "migration",
+      "integration",
+      "recovery",
+      "approvals"
+    ],
+    "extension-registry": [
+      "extensions",
+      "security",
+      "licenses",
+      "operations",
+      "approvals"
+    ]
+  },
+  "review": {
+    "revision_only_change": "manual-impact-review",
+    "undeclared_input_change": "block-promotion",
+    "policy_change": "repeat-all-mapped-evidence",
+    "approval_change": "verify-scope-and-signature",
+    "archive_change": "repeat-archive-verification-and-signing"
+  }
+}

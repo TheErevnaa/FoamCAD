@@ -1,0 +1,29 @@
+[
+  {
+    "case": "a_blocked_head_is_not_reported_ready",
+    "description": "readiness carries the evidence it rests on rather than a bare boolean, so a blocked head cannot be rendered as a green panel",
+    "fixture": "named_box",
+    "model": "publication_status",
+    "model_version": 1,
+    "operation": "QUERY.PUBLICATION_STATUS",
+    "scenario": "publication_blocked"
+  },
+  {
+    "case": "a_bound_publication_is_reported_with_its_id",
+    "description": "a publication bound to an immutable revision is reported with the ID it was bound to, not with one the read model chose",
+    "fixture": "named_domain",
+    "model": "publication_status",
+    "model_version": 1,
+    "operation": "QUERY.PUBLICATION_STATUS",
+    "scenario": "publication_bound"
+  },
+  {
+    "case": "an_unpublished_head_reports_readiness_only",
+    "description": "history and readiness are answered separately: no publications yet, and a head that would pass the gates",
+    "fixture": "named_domain",
+    "model": "publication_status",
+    "model_version": 1,
+    "operation": "QUERY.PUBLICATION_STATUS",
+    "scenario": "publication_unpublished"
+  }
+]

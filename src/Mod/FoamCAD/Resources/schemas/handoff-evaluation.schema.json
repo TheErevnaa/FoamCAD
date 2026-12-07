@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/handoff-evaluation.schema.json",
+  "title": "FoamCAD cross-functional handoff evaluation", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "packet", "packet_sha256", "acknowledgements", "failures", "decision", "created_ns", "evaluation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.handoff-evaluation"}, "version": {"const": 1}, "packet": {"type": "object", "required": ["packet_id", "candidate_id", "source_revision", "archive_sha256", "artifacts", "required_recipient_roles", "issued_by", "issued_ns"]},
+    "packet_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "acknowledgements": {"type": "array", "items": {"type": "object"}}, "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "incomplete"]}, "created_ns": {"type": "integer", "minimum": 1}, "evaluation_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

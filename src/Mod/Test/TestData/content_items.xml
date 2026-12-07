@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<package format="1" xmlns="urn:foamcad:package-metadata">
+  <name>Test Workbench</name>
+  <description>A package.xml file for unit testing.</description>
+  <version>1.0.1</version>
+  <date>2022-01-07</date>
+  <maintainer email="developer1@example.org">FoamCAD Developer 1</maintainer>
+  <maintainer email="developer2@example.org">FoamCAD Developer 2</maintainer>
+  <author email="developer3@example.org">FoamCAD Developer 3</author>
+  <author>FoamCAD Developer 4</author>
+  <author>FoamCAD Developer 5</author>
+  <license file="LICENSE">LGPLv2.1</license>
+  <url type="repository" branch="main">https://example.org/package</url>
+  <url type="readme">https://example.org/package/blob/main/README.md</url>
+  <url type="documentation">https://example.org/package/blob/main/README.md</url>
+  <url type="bugtracker">https://example.org/package/issues</url>
+  <icon>Resources/icons/PackageIcon.svg</icon>
+  <tag>Tag0</tag>
+  <tag>Tag1</tag>
+
+	<content>
+		<workbench>
+			<classname>TestWorkbenchA</classname>
+			<foamcadmin>0.20</foamcadmin>
+			<tag>Tag A</tag>
+		</workbench>
+		<workbench>
+			<classname>TestWorkbenchB</classname>
+			<foamcadmin>0.1</foamcadmin>
+			<foamcadmax>0.19</foamcadmax>
+			<tag>Tag B</tag>
+		</workbench>
+		<workbench>
+			<classname>TestWorkbenchC</classname>
+			<tag>Tag C</tag>
+			<tag>Tag D</tag>
+		</workbench>
+		<workbench>
+			<classname>TestWorkbenchD</classname>
+			<depend>DependencyA</depend>
+			<depend type="internal">InternalWorkbench</depend>
+			<depend type="addon">AddonWorkbench</depend>
+			<depend type="python">PythonPackage</depend>
+			<depend type="automatic">DependencyB</depend>
+		</workbench>
+		<macro>
+			<name>Macro A</name>
+			<file>Nonexistent File.FCMacro</file>
+			<foamcadmin>0.20</foamcadmin>
+			<foamcadmax>999.999</foamcadmax>
+		</macro>
+		<macro>
+			<name>Macro B</name>
+			<file>Another Nonexistent File.FCMacro</file>
+		</macro>
+		<preferencepack>
+			<name>Preference Pack A</name>
+		</preferencepack>
+		<other_content_item>
+			<name>Doesn't Really Matter</name>
+		</other_content_item>
+	</content>
+
+</package>

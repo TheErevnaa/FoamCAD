@@ -1,0 +1,41 @@
+{
+  "analytic": {
+    "before_rule": "l*w*h - pi*r^2*extent",
+    "faces_after": 6,
+    "feature_volume_mm3": 706.8583470577069,
+    "rule": "l*w*h",
+    "volume_before_mm3": 40765.14165294229,
+    "volume_mm3": 41472.0
+  },
+  "base": {
+    "height": 24,
+    "length": 48,
+    "type": "box",
+    "width": 36
+  },
+  "case_id": "direct.fill.fillhole_blind_48x36x24_d10x9",
+  "expect": {
+    "cylindrical_faces_after": 0,
+    "solids": 1,
+    "valid": true
+  },
+  "expect_faces": 1,
+  "face_selection": "internal_cylinders",
+  "feature": {
+    "depth": 9,
+    "diameter": 10,
+    "extent": 9.0,
+    "kind": "bore",
+    "position": [
+      24.0,
+      18.0,
+      15.0
+    ],
+    "through": false
+  },
+  "operation": "DIRECT.FILL.HOLE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "bore filled; the plain block's closed form"
+  }
+}

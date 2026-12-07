@@ -1,0 +1,17 @@
+{
+  "case_id": "semantic.naming.reclassification_drops_a_stale_review",
+  "expect": {
+    "accepted": true,
+    "review_state": "unreviewed",
+    "role": "porous_volume",
+    "warned": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VOLUME.CLASSIFY",
+  "scenario": "classify_drops_review"
+}

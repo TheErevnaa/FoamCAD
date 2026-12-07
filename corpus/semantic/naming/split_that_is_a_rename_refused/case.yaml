@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.split_that_is_a_rename_refused
+operation: SEM.SURFACE.SPLIT
+geometry_class: any
+source: native
+description: "moving every face, or a face the region never held, is refused (12.14)"
+input:
+  fixture: box_100x60x40
+  scenario: split_refused
+expect:
+  every_face_refused: true
+  non_member_refused: true
+  region_count: 1
+  member_count: 2
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,30 @@
+{
+  "case_id": "query.geometry.a_face_is_measured_by_the_axis_it_faces",
+  "derivation": "a subelement request narrows the answer to one face; that face's area is the product of the two box dimensions perpendicular to its own normal, which is derivable without knowing which face OCCT calls Face1",
+  "expect": {
+    "area_matches_normal_derived_area": true,
+    "faces_returned": 1,
+    "is_internal": false,
+    "radius": null,
+    "reference": "Face1",
+    "regions": [],
+    "subelement": "Face1",
+    "surface_type": "Plane",
+    "surface_types_cover_whole_object": true
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "bare_box",
+  "model": "geometry_properties",
+  "model_version": 1,
+  "operation": "QUERY.GEOMETRY_PROPERTIES",
+  "scenario": "geometry_box_face",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

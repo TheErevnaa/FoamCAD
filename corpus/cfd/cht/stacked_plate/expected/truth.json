@@ -1,0 +1,22 @@
+{
+  "case_id": "cfd.cht.stacked_plate",
+  "coolant": {
+    "height": 50,
+    "length": 100,
+    "width": 100
+  },
+  "expect": {
+    "paired": true
+  },
+  "operation": "CFD.CHT_SPLIT",
+  "position": [
+    0,
+    0,
+    50
+  ],
+  "solid": {
+    "height": 20,
+    "length": 100,
+    "width": 100
+  }
+}

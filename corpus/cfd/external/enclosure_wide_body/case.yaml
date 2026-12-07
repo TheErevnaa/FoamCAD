@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (bbox + margins; fluid = enclosure - body),
+# NOT read from CFD.ENCLOSURE.BOX / CFD.SUBTRACT_OBSTACLE.
+case_id: cfd.external.enclosure_wide_body
+operation: CFD.ENCLOSURE.BOX
+geometry_class: analytic_solid
+source: native
+description: "a wide body with generous clearance"
+input:
+  units: mm
+  body: { type: box, length: 44, width: 30, height: 22 }
+  margins:
+    upstream: 30
+    downstream: 70
+    side: 25
+    top: 18
+    bottom: 16
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  enclosure_volume: { value: 645120.0, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 616080.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

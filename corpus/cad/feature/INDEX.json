@@ -1,0 +1,54 @@
+{
+  "cases": [
+    {
+      "case": "pad_plate_80x60x10",
+      "operation": "CAD.PAD",
+      "volume_mm3": 48000.0
+    },
+    {
+      "case": "pad_bar_20x20x100",
+      "operation": "CAD.PAD",
+      "volume_mm3": 40000.0
+    },
+    {
+      "case": "pad_cube_25",
+      "operation": "CAD.PAD",
+      "volume_mm3": 15625.0
+    },
+    {
+      "case": "pocket_blind_40x26x14_12x8d5",
+      "operation": "CAD.POCKET",
+      "volume_mm3": 14080.0
+    },
+    {
+      "case": "pocket_blind_44x30x18_15x9d7",
+      "operation": "CAD.POCKET",
+      "volume_mm3": 22815.0
+    },
+    {
+      "case": "pocket_through_36x22x12_10x7",
+      "operation": "CAD.POCKET",
+      "volume_mm3": 8664.0
+    },
+    {
+      "case": "pocket_slot_40x30x20_12x8_d5",
+      "operation": "CAD.POCKET",
+      "volume_mm3": 23520.0
+    },
+    {
+      "case": "pocket_slot_50x35x25_14x9_d6",
+      "operation": "CAD.POCKET",
+      "volume_mm3": 42994.0
+    }
+  ],
+  "not_yet_authored": [
+    "CAD.REVOLVE",
+    "CAD.SWEEP",
+    "CAD.LOFT",
+    "CAD.HOLE"
+  ],
+  "operation_coverage": [
+    "CAD.PAD",
+    "CAD.POCKET"
+  ]
+}

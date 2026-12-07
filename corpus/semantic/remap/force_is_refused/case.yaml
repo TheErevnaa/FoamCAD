@@ -1,0 +1,14 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth by construction.
+case_id: semantic.remap.force_is_refused
+operation: SEM.REMAP
+geometry_class: any
+source: native
+description: "force= is refused (12.15 acceptance is not overridable)"
+input:
+  fixture: box_100x60x40
+  scenario: remap_force
+expect:
+  force_refused: true
+determinism:
+  repeat: 3
+  identical: true

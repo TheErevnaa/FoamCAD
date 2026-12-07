@@ -1,0 +1,36 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.revisions.three_new_regions_appear_in_the_delta
+operation: QUERY.REVISION_COMPARISON
+model: revision_comparison
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "what three real commands changed between two revisions, over a graph the commands themselves built"
+derivation: "three naming commands on the root revision add three regions and remove none; the left revision is the right's ancestor three steps back, so it is its own common ancestor at distance 0 and the head is at distance 3"
+input:
+  fixture: named_domain
+  scenario: revisions_root_to_head
+expect:
+  identical_revision: false
+  changed: true
+  regions_added: 3
+  regions_removed: 0
+  membership_changed: 0
+  regions_unchanged: 0
+  left_is_ancestor_of_right: true
+  right_is_ancestor_of_left: false
+  common_ancestor_is_left: true
+  left_distance_to_ancestor: 0
+  right_distance_to_ancestor: 3
+  validation_changed: true
+  validation_before: "STALE"
+  validation_after: "PUBLISHABLE"
+  added_ids_are_sorted: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

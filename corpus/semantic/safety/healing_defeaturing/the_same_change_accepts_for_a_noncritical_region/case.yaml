@@ -1,0 +1,80 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.healing_defeaturing.the_same_change_accepts_for_a_noncritical_region
+class: healing_defeaturing
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.15", "20.4"]
+description: "the identical geometry change accepts automatically for a wall"
+derivation: |
+  Byte-identical fixture to the case above with one field changed: the
+  role is wall rather than inlet. §12.15 applies stricter invariants to
+  critical regions specifically, so the same evidence that was refused
+  for an inlet suffices here -- the match is unique, the score is above
+  0.95, no competing candidate is inside the margin, and lineage,
+  adjacency and role all check out. The pair proves the difference in
+  outcome comes from the role and from nothing else, which is the claim
+  §12.15 actually makes.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      flat_a:
+        surface_type: "plane"
+        area: 900.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      flat_a_grown:
+        surface_type: "plane"
+        area: 960.0
+        centroid: [0.0, 10.3, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "panel"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Side Panel"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "flat_a"
+    after:
+      safety#Duct.Face1: "flat_a_grown"
+      safety#Duct.Face2: "outlet"
+expect:
+  regions:
+    panel:
+      outcome: "accepted_automatic"
+      critical: false
+      method: "geometric_signature"
+      mapped_to: ["safety#Duct.Face1"]
+      ground_truth: ["safety#Duct.Face1"]
+  accepted: 1
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

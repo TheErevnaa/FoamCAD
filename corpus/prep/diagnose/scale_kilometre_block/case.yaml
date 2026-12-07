@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.scale_kilometre_block
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "metres read as millimetres: valid, and 1000x wrong"
+input:
+  file: input/scale_kilometre_block.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: []
+  scale_finding_ids: ['SCALE.SUSPICIOUSLY_LARGE']
+determinism:
+  repeat: 3
+  identical: true

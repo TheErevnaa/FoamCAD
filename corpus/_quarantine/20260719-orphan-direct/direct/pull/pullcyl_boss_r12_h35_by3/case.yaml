@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# Golden volume is pi*(r+d)^2*h in closed form, NOT read from
+# DIRECT.PULL.CYLINDRICAL.
+case_id: direct.pull.pullcyl_boss_r12_h35_by3
+operation: DIRECT.PULL.CYLINDRICAL
+geometry_class: analytic_solid
+source: native
+description: "grow a solid cylinder's radius 12 -> 15 mm"
+fixture: cylinder_boss
+distance: 3
+face_selection: cylindrical
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: { solids: 1, valid: true, volume_mm3: 24740.04214701962 }

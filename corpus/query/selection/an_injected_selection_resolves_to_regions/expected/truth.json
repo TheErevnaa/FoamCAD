@@ -1,0 +1,59 @@
+{
+  "case_id": "query.selection.an_injected_selection_resolves_to_regions",
+  "derivation": "the provider is handed exactly three references -- the solid, one named face of it, and a face of an object that does not exist -- so two resolve and one does not; entries sort by (object, subelement, reference), which orders Domain, Domain.Face1, Ghost.Face1 regardless of provider order",
+  "expect": {
+    "edges": 0,
+    "entries": 3,
+    "face_entry_region_count": 1,
+    "faces": 2,
+    "ghost_exists": false,
+    "ghost_regions": [],
+    "named": 2,
+    "object_entry_region_count": 3,
+    "objects": 2,
+    "order": [
+      [
+        "Domain",
+        ""
+      ],
+      [
+        "Domain",
+        "Face1"
+      ],
+      [
+        "Ghost",
+        "Face1"
+      ]
+    ],
+    "unresolved": 1,
+    "vertices": 0
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "current_selection",
+  "model_version": 1,
+  "operation": "QUERY.CURRENT_SELECTION",
+  "scenario": "selection_resolved",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

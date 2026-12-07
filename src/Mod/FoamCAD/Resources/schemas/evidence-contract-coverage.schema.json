@@ -1,0 +1,72 @@
+{
+  "$id": "https://foamcad.invalid/schemas/evidence-contract-coverage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "campaign_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "catalog_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "contract_format_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "coverage_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete"
+      ]
+    },
+    "failures": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.evidence-contract-coverage"
+    },
+    "proof_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "required_format_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "task_count": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "campaign_id",
+    "spec_sha256",
+    "catalog_sha256",
+    "failures",
+    "decision"
+  ],
+  "type": "object"
+}

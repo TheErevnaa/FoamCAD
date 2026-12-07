@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# Golden volume is the closed-form frustum integral,
+# NOT read from CAD.DRAFT.
+case_id: cad.blend.draft_box_40x40x60_5deg_outward
+operation: CAD.DRAFT
+geometry_class: analytic_solid
+source: native
+description: "draft the four side faces 5 deg outward about the bottom face"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 40, height: 60 }
+  face_selection: side
+  neutral_face_selection: bottom
+  angle_deg: 5
+  outward: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: frustum volume is exact
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  faces: 6
+  edges: 12
+  vertices: 8
+  volume: { value: 123401.163774, unit: mm^3, tol_rel: 1e-09 }
+  bounding_box: { min: [-5.24932, -5.24932, 0.0], max: [45.24932, 45.24932, 60.0] }
+determinism:
+  repeat: 3
+  identical: true

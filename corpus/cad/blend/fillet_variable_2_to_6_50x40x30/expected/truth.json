@@ -1,0 +1,57 @@
+{
+  "analytic": {
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        50.0,
+        40.0,
+        30.0
+      ],
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "bounding_box_rule": "unchanged from the base box: blending a convex edge removes material inward and leaves all six planar faces in their planes",
+    "topology": {
+      "edges": 24,
+      "faces": 10,
+      "solids": 1,
+      "vertices": 16
+    },
+    "topology_rule": "faces 6+n, edges 12-n+4n, vertices 8*2, for n=4 vertical edges",
+    "volume_bounds_mm3": {
+      "derivation": "r(z) runs strictly between r1 and r2 along the edge, so the removed material is strictly between the two constant blends",
+      "lower_exclusive": 59072.920066,
+      "rule": "V_box - 4*(1-pi/4)*r^2*H, at r=max(r1,r2) and r=min(r1,r2)",
+      "upper_exclusive": 59896.991118
+    },
+    "volume_box_mm3": 60000.0,
+    "volume_certified": false,
+    "volume_uncertified_reason": "OCCT builds a variable blend as an evolved surface, and its removed volume is NOT the constant-radius corner rule integrated over a linear r(z): for the 3 -> 7 mm case that integral gives 94643.716 mm3 where the kernel gives 94626.738, seventeen cubic millimetres apart. No closed form for the kernel's own law is derivable from the construction, so this corpus states BOUNDS that are closed-form and leaves the value open. Recording the kernel's answer as the golden would certify nothing -- it would only assert that the operation agrees with itself (3.10)."
+  },
+  "base": {
+    "height": 30,
+    "length": 50,
+    "type": "box",
+    "width": 40
+  },
+  "case_id": "cad.blend.fillet_variable_2_to_6_50x40x30",
+  "edge_selection": "vertical",
+  "expect": {
+    "solids": 1,
+    "succeeds": true,
+    "valid": true
+  },
+  "operation": "CAD.FILLET.VARIABLE",
+  "radius_end": 6,
+  "radius_start": 2,
+  "tolerance_basis": {
+    "bounding_box_tol_mm": 1e-06,
+    "bounds_tol_rel": 0.0,
+    "derived_tol_rel": 1e-06,
+    "mirror_tol_rel": 1e-09,
+    "note": "bounds are strict inequalities, so they need no tolerance; the mirror pair is a congruence, so its tolerance covers only kernel round-off"
+  }
+}

@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Contract F.1: merged is a legal answer
+# when every claimant of the shared mesh name says merged; the merge is a
+# recorded decision, not a silent fuse.
+case_id: publish.mapping.merged_accepted
+operation: PUB.INGEST_MAPPING
+geometry_class: any
+source: native
+description: >
+  both surfaces merged into one shared patch (each declaring merged) is
+  accepted; the volume stays exact
+input:
+  fixture: box_100x60x40
+  scenario: mapping_merged_accepted
+expect:
+  accepted: true
+  mapping_written: true
+  statuses: {exact: 1, merged: 2}   # 2 surfaces merged, 1 volume exact
+determinism:
+  repeat: 3
+  identical: true

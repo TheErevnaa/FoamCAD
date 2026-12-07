@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/measure/authoring/author_cases.py
+#
+# Goldens are closed-form construction arithmetic, NOT values
+# read back from CAD.MEASURE.
+case_id: measure.fillet_52x34x26_r6
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a block with four rounded vertical edges"
+fixture: fillet_52x34x26_r6
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  coordinate_tol_abs_mm: 1e-06
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  volume: { value: 45164.53072376, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 7678.371578978, unit: mm^2, tol_rel: 1e-09 }
+  center_of_mass: { value: [26.0, 17.0, 13.0], unit: mm, tol_abs: 1e-06 }
+  bounding_box: { min: [0.0, 0.0, 0.0], max: [52.0, 34.0, 26.0], unit: mm, tol_abs: 1e-06 }
+  counts: {"edges": 24, "faces": 10, "solids": 1, "vertices": 16}
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.sliver_faces_needle
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "the sliver bar alone: two 2e-8 mm^2 end faces"
+input:
+  file: input/sliver_faces_needle.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: ['GEOM.SLIVER_FACES']
+determinism:
+  repeat: 3
+  identical: true

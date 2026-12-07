@@ -1,0 +1,28 @@
+{
+  "artifact_globs": [
+    "result.brep",
+    "result.json"
+  ],
+  "command": [
+    "{foamcadcmd}",
+    "{probe}"
+  ],
+  "expected_markers": [
+    "[PASS] qualification soak deterministic geometry"
+  ],
+  "forbidden_markers": [
+    "[FAIL]",
+    "Traceback (most recent call last)",
+    "Exception while processing file"
+  ],
+  "name": "real-kernel-determinism",
+  "normalize_patterns": [
+    "unable to open file '[^']+(?:user|system)\\.cfg'"
+  ],
+  "repetitions": 3,
+  "require_deterministic_artifacts": true,
+  "require_deterministic_output": true,
+  "stderr_limit": 8388608,
+  "stdout_limit": 8388608,
+  "timeout_s": 120
+}

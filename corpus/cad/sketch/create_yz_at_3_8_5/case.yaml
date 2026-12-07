@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/sketch/authoring/author_sketch_create.py
+#
+# Goldens are structural and closed-form: the placement base is the
+# requested position, and the frame is the documented plane rotation
+# applied to the canonical axes (computed here, NOT read from
+# CAD.SKETCH.CREATE).
+case_id: cad.sketch.create_yz_at_3_8_5
+operation: CAD.SKETCH.CREATE
+geometry_class: sketch
+source: native
+description: "a bare sketch attached to YZ at a second off-origin position"
+input:
+  units: mm
+  plane: YZ
+  position: [3, 8, 5]
+tolerance_basis:
+  derived_tol_abs: 1e-09
+  note: placement and frame are exact; comparison is componentwise
+expect:
+  status: COMMITTED
+  created_objects: 1
+  geometry_count: 0
+  edges: 0
+  rotation: { axis: [0.5773502691896258, 0.5773502691896258, 0.5773502691896258], degrees: 120.0 }
+  placement_base: [3.0, 8.0, 5.0]
+  normal: [1.0, 0.0, 0.0]
+  x_direction: [0.0, 1.0, 0.0]
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.reclassification_drops_a_stale_review
+operation: SEM.VOLUME.CLASSIFY
+geometry_class: any
+source: native
+description: "a review approved one physical claim, so reclassifying returns the region to unreviewed (12.15)"
+input:
+  fixture: box_100x60x40
+  scenario: classify_drops_review
+expect:
+  accepted: true
+  review_state: "unreviewed"
+  warned: true
+  role: "porous_volume"
+determinism:
+  repeat: 3
+  identical: true

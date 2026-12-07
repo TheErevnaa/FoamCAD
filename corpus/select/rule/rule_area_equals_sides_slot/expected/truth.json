@@ -1,0 +1,41 @@
+{
+  "analytic": {
+    "matched_area_mm2": 3280.0,
+    "matched_faces": 2,
+    "rule": "the two side faces each have area L*H - sw*sd"
+  },
+  "case_id": "select.rule.rule_area_equals_sides_slot",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 30,
+      "length": 60,
+      "width": 40
+    },
+    "builder": "box_cut",
+    "id": "slot_60x40x30",
+    "tool": {
+      "height": 20,
+      "length": 16,
+      "position": [
+        18,
+        -10,
+        20
+      ],
+      "width": 60
+    }
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "area_equals",
+    "rel_tol": 1e-09,
+    "value": 1640.0
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

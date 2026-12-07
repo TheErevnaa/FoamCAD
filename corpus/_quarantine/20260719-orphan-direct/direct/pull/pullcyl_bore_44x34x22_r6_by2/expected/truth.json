@@ -1,0 +1,30 @@
+{
+  "analytic": {
+    "rule": "l*w*h - pi*(r+d)^2*h",
+    "volume_mm3": 28488.63754374557
+  },
+  "base": {
+    "bore_center": [
+      22.0,
+      17.0
+    ],
+    "bore_radius": 6.0,
+    "height": 22.0,
+    "length": 44.0,
+    "type": "box",
+    "width": 34.0
+  },
+  "case_id": "direct.pull.pullcyl_bore_44x34x22_r6_by2",
+  "distance": 2,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylindrical",
+  "fixture": "through_bore",
+  "operation": "DIRECT.PULL.CYLINDRICAL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "flush boolean tools; closed-form volume"
+  }
+}

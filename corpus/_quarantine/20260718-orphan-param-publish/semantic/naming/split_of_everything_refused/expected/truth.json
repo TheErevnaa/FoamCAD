@@ -1,0 +1,16 @@
+{
+  "case_id": "semantic.naming.split_of_everything_refused",
+  "expect": {
+    "refused": true,
+    "region_total": 1,
+    "source_count": 2
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.SPLIT",
+  "scenario": "split_all_faces"
+}

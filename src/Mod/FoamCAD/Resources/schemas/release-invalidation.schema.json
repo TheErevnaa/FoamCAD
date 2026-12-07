@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/release-invalidation.schema.json",
+  "title": "FoamCAD release evidence invalidation result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "created_ns", "baseline", "baseline_sha256", "current", "current_sha256", "revision_changed", "changes", "invalidated_evidence", "requires_requalification", "failures", "status", "invalidation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.release-invalidation"},
+    "version": {"const": 1},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "baseline": {"type": "string", "minLength": 1},
+    "baseline_sha256": {"$ref": "#/$defs/sha256"},
+    "current": {"type": "string", "minLength": 1},
+    "current_sha256": {"$ref": "#/$defs/sha256"},
+    "revision_changed": {"type": "boolean"},
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["identifier", "change", "category", "before_sha256", "after_sha256", "invalidates"],
+        "properties": {
+          "identifier": {"type": "string", "minLength": 1, "maxLength": 255},
+          "change": {"enum": ["added", "removed", "identity-changed", "content-changed"]},
+          "category": {"enum": ["binary", "installer", "source", "documentation", "policy", "fixtures", "extension-registry"]},
+          "before_sha256": {"type": "string", "pattern": "^$|^[0-9a-f]{64}$"},
+          "after_sha256": {"type": "string", "pattern": "^$|^[0-9a-f]{64}$"},
+          "invalidates": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"}}
+        }
+      }
+    },
+    "invalidated_evidence": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]+$"}},
+    "requires_requalification": {"type": "boolean"},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "status": {"enum": ["pass", "fail"]},
+    "invalidation_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

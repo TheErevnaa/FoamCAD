@@ -1,0 +1,53 @@
+{
+  "analytic": {
+    "matched_area_mm2": 376.991118431,
+    "matched_faces": 1,
+    "rule": "a through bore's cylindrical face has its centroid on the bore axis at mid-height; no other face centroid is there"
+  },
+  "case_id": "select.rule.rule_distance_from_point_first_bore_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "maximum": 1e-06,
+    "minimum": null,
+    "point": [
+      20,
+      25,
+      6.0
+    ],
+    "predicate": "distance_from_point"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

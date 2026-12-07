@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.jobs.a_bound_job_service_is_reported_in_a_stable_order
+operation: QUERY.JOB_STATUS
+model: job_status
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "an injected job service is reported alongside the journal, deterministically ordered rather than in provider order"
+derivation: "the provider is handed two jobs in the order job-b then job-a, one successful and one rolled back; \u00a720.5's byte-identical target means the payload must sort them by job ID whatever order they arrived in"
+input:
+  fixture: named_domain
+  scenario: jobs_provider
+expect:
+  provider_bound: true
+  jobs: 2
+  ok: 1
+  rolled_back: 1
+  cancelled: 0
+  job_ids: ["job-a", "job-b"]
+  journal_entries: 3
+  supplied_out_of_order: true
+  first_job_ok: true
+  second_job_rolled_back: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

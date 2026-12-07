@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Golden total volume and solid
+# count are closed-form (sum of boxes, part count); NOT read from the
+# importer. import.assembly reference class (§20.1).
+case_id: import.assembly.asm_triple_tall
+operation: DOC.IMPORT.STEP
+geometry_class: assembly
+source: step
+description: "3-part STEP assembly"
+input:
+  file: asm_triple_tall/input/assembly.step
+  units: mm
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 3
+  total_volume: { value: 35000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

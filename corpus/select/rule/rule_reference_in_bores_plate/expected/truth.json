@@ -1,0 +1,51 @@
+{
+  "analytic": {
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "rule": "\u00a76.1 'convert a saved selection into a dynamic rule': an explicit list IS a predicate, so a static selection widens into a rule without changing type"
+  },
+  "case_id": "select.rule.rule_reference_in_bores_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "reference_in",
+    "references": "@selected"
+  },
+  "reference_selector_all": {
+    "radius": 5.0,
+    "surface_type": "Cylinder"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

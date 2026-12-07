@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CONICAL.
+case_id: direct.pull.pullconical_grow_40x30x20_by6_t10
+operation: DIRECT.PULL.CONICAL
+geometry_class: analytic_solid
+source: native
+description: "raise a block's top face 6 mm with a 10 deg draft"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 30, height: 20 }
+  face_selection: plus_z
+  distance: 6
+  taper_deg: 10
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 30764.610275402887, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

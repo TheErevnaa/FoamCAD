@@ -1,0 +1,41 @@
+{
+  "analytic": {
+    "rule": "V(A)-V(AnB)",
+    "volume_A_mm3": 64000.0,
+    "volume_B_mm3": 8000.0,
+    "volume_intersection_mm3": 4000,
+    "volume_mm3": 60000.0
+  },
+  "case_id": "cad.boolean.cut_corner_notch",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operands": {
+    "base": {
+      "height": 40,
+      "length": 40,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "width": 40
+    },
+    "tool": {
+      "height": 20,
+      "length": 20,
+      "position": [
+        30,
+        10,
+        10
+      ],
+      "width": 20
+    }
+  },
+  "operation": "CAD.BOOLEAN.CUT",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "axis-aligned boxes; golden is closed-form inclusion-exclusion"
+  }
+}

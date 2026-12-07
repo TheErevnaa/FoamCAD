@@ -1,0 +1,101 @@
+{
+  "case_id": "publish.manifest_lists_the_three_named_regions",
+  "expect": {
+    "areas_mm2": {
+      "inlet": 2400.0,
+      "outlet": 2400.0,
+      "walls": 20000.0
+    },
+    "carries_no_face_token": true,
+    "export_names": [
+      "inlet",
+      "outlet",
+      "walls"
+    ],
+    "member_counts": {
+      "inlet": 1,
+      "outlet": 1,
+      "walls": 4
+    },
+    "required_fields_present": [
+      "schema_version",
+      "package_version",
+      "project_id",
+      "document_name",
+      "revision_id",
+      "parent_revision_id",
+      "publication_id",
+      "units",
+      "software",
+      "semantics",
+      "parameters",
+      "validation",
+      "provenance",
+      "content_hashes"
+    ],
+    "surface_count": 3,
+    "volume_body_counts": {
+      "air": 1
+    },
+    "volume_count": 1,
+    "volume_export_names": [
+      "air"
+    ],
+    "volume_mm3": {
+      "air": 240000.0
+    }
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.GENERATE_MANIFEST",
+  "regions": [
+    {
+      "area_mm2": 2400.0,
+      "display_name": "Inlet",
+      "export_name": "inlet",
+      "face_indices": [
+        1
+      ],
+      "member_count": 1,
+      "role": "inlet"
+    },
+    {
+      "area_mm2": 2400.0,
+      "display_name": "Outlet",
+      "export_name": "outlet",
+      "face_indices": [
+        2
+      ],
+      "member_count": 1,
+      "role": "outlet"
+    },
+    {
+      "area_mm2": 20000.0,
+      "display_name": "Walls",
+      "export_name": "walls",
+      "face_indices": [
+        3,
+        4,
+        5,
+        6
+      ],
+      "member_count": 4,
+      "role": "wall"
+    }
+  ],
+  "scenario": "generate_manifest",
+  "tolerance_basis": {
+    "basis": "each region's area is the sum of the box faces the fixture assigned to it; the box's face areas are products of its own dimensions",
+    "derived_tol_rel": 1e-09
+  },
+  "volume_region": {
+    "body_count": 1,
+    "classification": "fluid_volume",
+    "display_name": "Air",
+    "export_name": "air"
+  }
+}

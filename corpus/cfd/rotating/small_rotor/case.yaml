@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Goldens are closed-form
+# (inside = pi*r^2*h; outside = fluid - inside); NOT read from
+# CFD.ROTATING_REGION.
+case_id: cfd.rotating.small_rotor
+operation: CFD.ROTATING_REGION
+geometry_class: analytic_solid
+source: native
+description: "a small rotating zone in a wider duct"
+input:
+  units: mm
+  fluid: { type: cylinder, radius: 60, height: 150 }
+  zone: { type: cylinder, radius: 20, height: 30, base_z: 60 }
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: REVIEW_OR_COMMITTED
+  inside_volume: { value: 37699.111843, unit: mm^3, tol_rel: 1e-06 }
+  outside_volume: { value: 1658760.921095, unit: mm^3, tol_rel: 1e-06 }
+  role: rotating_volume
+determinism:
+  repeat: 3
+  identical: true

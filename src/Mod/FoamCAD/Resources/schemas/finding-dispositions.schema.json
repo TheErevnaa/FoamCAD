@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/finding-dispositions.schema.json",
+  "title": "FoamCAD release finding dispositions",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "dispositions"],
+  "properties": {
+    "format": {"const": "foamcad.finding-dispositions"},
+    "version": {"const": 1},
+    "dispositions": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["identifier", "disposition", "owner", "rationale", "evidence"],
+        "properties": {
+          "identifier": {"type": "string", "pattern": "^[A-Za-z0-9_.:-]+$", "maxLength": 255},
+          "disposition": {"enum": ["open", "resolved", "accepted-risk", "not-applicable"]},
+          "owner": {"type": "string", "maxLength": 255},
+          "rationale": {"type": "string", "maxLength": 4096},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "approver": {"type": "string", "maxLength": 255},
+          "approved_at": {"type": "string", "format": "date-time"},
+          "evidence": {
+            "type": "array", "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1, "maxLength": 32768}
+          }
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"disposition": {"const": "accepted-risk"}}},
+            "then": {"required": ["expires_at", "approver", "approved_at"]}
+          },
+          {
+            "if": {"properties": {"disposition": {"const": "resolved"}}},
+            "then": {"properties": {"evidence": {"minItems": 1}}}
+          }
+        ]
+      }
+    },
+    "governance": {"type": "object"}
+  }
+}

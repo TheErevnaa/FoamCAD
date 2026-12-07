@@ -1,0 +1,20 @@
+{
+  "format": "foamcad.extension-policy-template",
+  "version": 1,
+  "template_only": true,
+  "profiles": {
+    "standard": {"allow_interactive": true, "allow_network": false, "require_signature": true},
+    "full": {"allow_interactive": true, "allow_network": false, "require_signature": true},
+    "worker": {"allow_interactive": false, "allow_network": false, "require_signature": true}
+  },
+  "allowed_permissions": ["document-read", "document-write", "temporary-files", "controlled-subprocess", "local-solver"],
+  "forbidden_permissions": ["credential-store", "arbitrary-network", "shell", "registry-write", "system-install"],
+  "package_requirements": ["extension id", "semantic version", "publisher id", "package sha256", "signature sha256", "file manifest", "permission manifest", "compatible profiles"],
+  "runtime_rules": [
+    "Registry and package manifest digests must match the candidate lock.",
+    "Unlisted extensions fail startup in Worker.",
+    "Files absent from the signed package manifest are rejected.",
+    "A permission not present in both policy and package manifest is denied.",
+    "Publisher trust is evaluated without network-dependent fallback."
+  ]
+}

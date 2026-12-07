@@ -1,0 +1,22 @@
+{
+  "analytic": {
+    "rule": "l*w*(h+d)",
+    "volume_mm3": 32400.0
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "direct.replace.replace_top_40x30x20_by7",
+  "expect": {
+    "solids": 1
+  },
+  "face_selection": "plus_z",
+  "offset": 7,
+  "operation": "DIRECT.REPLACE_FACE.ANALYTIC",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

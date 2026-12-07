@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/import/authoring/author_obj.py
+#
+# Golden volume is l*w*h in closed form, NOT read from the importer.
+# OBJ is a mesh format: the import is a sewn shell (solids==0). The
+# row is review_required, so automation may not invoke it at all;
+# a human at the GUI may, and their result commits normally.
+case_id: import.obj.box
+operation: DOC.IMPORT.OBJ
+geometry_class: mesh
+source: obj
+description: "import a 60x50x40 box via OBJ; tessellated shell, volume preserved"
+input:
+  file: obj/box_60x50x40/input/box.obj
+  units: mm
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  automation_safe: false
+  solids: 0
+  faces: 12
+  volume: { value: 120000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

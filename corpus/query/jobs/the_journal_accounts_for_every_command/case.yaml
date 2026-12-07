@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.jobs.the_journal_accounts_for_every_command
+operation: QUERY.JOB_STATUS
+model: job_status
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "\u00a721.1's record of what actually ran is readable without holding a JobManager, and it matches the commands the check itself issued"
+derivation: "the check runs exactly three commands -- two surface creations and one volume creation -- all as the user and all committed, so the journal histogram is fixed by the construction and not by the journal"
+input:
+  fixture: named_domain
+  scenario: jobs_named_domain
+expect:
+  journal_entries: 3
+  by_command: {"SEM.SURFACE.CREATE": 2, "SEM.VOLUME.CREATE": 1}
+  by_status: {"COMMITTED": 3}
+  by_actor: {"user": 3}
+  recent: 3
+  jobs: 0
+  provider_bound: false
+  ungoverned_mutations: false
+  external_mutations: false
+  journal_matches_commands_run: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

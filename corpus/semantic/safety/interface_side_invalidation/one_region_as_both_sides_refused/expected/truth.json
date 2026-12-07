@@ -1,0 +1,31 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.interface_side_invalidation.one_region_as_both_sides_refused",
+  "certification": "certified",
+  "class": "interface_side_invalidation",
+  "derivation": "The degenerate case, and the cheapest to get wrong in a scripted workflow that resolves both sides from one variable. One region cannot be both sides of an interface; the command must refuse.",
+  "description": "a region paired with itself is refused",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "facade_gate",
+  "expect": {
+    "interface_regions": 0,
+    "refused": true
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.INTERFACE.CREATE",
+  "plan_refs": [
+    "12.16"
+  ],
+  "scenario": "interface_same_region",
+  "targets": [
+    "interface_sides_block_publication"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

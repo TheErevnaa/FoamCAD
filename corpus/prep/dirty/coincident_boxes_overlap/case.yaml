@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Gapped/invalid class (§20.1).
+# Regenerate with:
+#   python corpus/prep/dirty/authoring/author_cases.py
+case_id: prep.dirty.coincident_boxes_overlap
+operation: PREP.ANALYZE
+geometry_class: any
+source: native
+description: "two overlapping solids: the interference is reported as GEOM.OVERLAP"
+input:
+  recipe: coincident_boxes
+expect:
+  classification: solid
+  finding_ids: ["GEOM.MULTIPLE_SOLIDS", "GEOM.OVERLAP"]
+# §9.1 conditions present in this shape and NOT reported:
+#   - coincident bodies
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/import/authoring/author_obj.py
+#
+# Golden volume is l*w*h - notch_l*notch_w*h in closed form, NOT read from the importer.
+# OBJ is a mesh format: the import is a sewn shell (solids==0). The
+# row is review_required, so automation may not invoke it at all;
+# a human at the GUI may, and their result commits normally.
+case_id: import.obj.ell
+operation: DOC.IMPORT.OBJ
+geometry_class: mesh
+source: obj
+description: "import a non-convex L-profile prism via OBJ; 20 triangles, volume preserved"
+input:
+  file: obj/ell_60x50x40_notch30x25/input/ell.obj
+  units: mm
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  automation_safe: false
+  solids: 0
+  faces: 20
+  volume: { value: 90000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

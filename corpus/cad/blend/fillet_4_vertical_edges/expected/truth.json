@@ -1,0 +1,27 @@
+{
+  "analytic": {
+    "removed_mm3": 1287.61102,
+    "rule": "4*(1-pi/4)*r^2*H",
+    "volume_box_mm3": 96000.0,
+    "volume_mm3": 94712.38898
+  },
+  "base": {
+    "height": 60,
+    "length": 40,
+    "type": "box",
+    "width": 40
+  },
+  "case_id": "cad.blend.fillet_4_vertical_edges",
+  "edge_selection": "vertical",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.FILLET",
+  "size": 5,
+  "size_param": "radius",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06,
+    "note": "four independent corner blends; closed-form removed volume"
+  }
+}

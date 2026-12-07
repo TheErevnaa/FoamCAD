@@ -1,0 +1,43 @@
+{
+  "analytic": {
+    "bbox_max_mm": [
+      -10.0,
+      5.0,
+      3.0
+    ],
+    "bbox_min_mm": [
+      -17.0,
+      0.0,
+      0.0
+    ],
+    "bbox_rule": "c -> 2*pivot_k - c on the reflected axis; other axes unchanged",
+    "reflected_axis": "x",
+    "rule": "l*w*h (reflection is an isometry)",
+    "volume_mm3": 105.0
+  },
+  "case_id": "cad.pattern.mirror_box_yz_7x5x3",
+  "expect": {
+    "faces": 6,
+    "solids": 1,
+    "valid": true
+  },
+  "fuse": false,
+  "operation": "CAD.MIRROR",
+  "pivot": null,
+  "plane": "YZ",
+  "source": {
+    "height": 3,
+    "length": 7,
+    "position": [
+      10,
+      0,
+      0
+    ],
+    "type": "box",
+    "width": 5
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "reflection is an isometry; closed-form volume and extents"
+  }
+}

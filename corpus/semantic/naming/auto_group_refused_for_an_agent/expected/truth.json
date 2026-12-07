@@ -1,0 +1,19 @@
+{
+  "case_id": "semantic.naming.auto_group_refused_for_an_agent",
+  "expect": {
+    "failed_before_running": true,
+    "matrix_blocks_agent": true,
+    "message_names_the_human": true,
+    "no_artifact": true,
+    "refused": true,
+    "region_count": 0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.AUTO_GROUP",
+  "scenario": "auto_group_agent_refused"
+}

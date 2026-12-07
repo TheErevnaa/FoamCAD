@@ -1,0 +1,63 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.boolean_retopology.unassigned_external_faces_detected",
+  "certification": "certified",
+  "class": "boolean_retopology",
+  "derivation": "A box has six external faces. One published region claims Face1. \u00a712.16 permits sweeping leftovers into default_wall, but only as an explicit reviewed action -- never as an invisible fallback -- so the other five must each be reported. Exactly five PARTITION.UNASSIGNED_FACE findings are owed, one per face, and the report must not be publishable. Six minus one is the whole derivation.",
+  "description": "every required external face with no patch is reported individually",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "validation_gate",
+  "expect": {
+    "blocking_ids": [
+      "PARTITION.UNASSIGNED_FACE"
+    ],
+    "detection_rate": 1.0,
+    "findings": {
+      "PARTITION.UNASSIGNED_FACE": 5
+    },
+    "publishable": false
+  },
+  "fixture": {
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": null,
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "required_external_faces": [
+      "Face1",
+      "Face2",
+      "Face3",
+      "Face4",
+      "Face5",
+      "Face6"
+    ]
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.VALIDATE",
+  "plan_refs": [
+    "12.16",
+    "20.3",
+    "20.5"
+  ],
+  "scenario": "validation_gate",
+  "targets": [
+    "unassigned_external_faces"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

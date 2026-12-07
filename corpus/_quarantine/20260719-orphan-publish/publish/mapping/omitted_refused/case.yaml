@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Contract F / §16.4: published means
+# required. A response that omits the wall is refused whole (blocking
+# MAPPING.OMITTED_REGION) and nothing is written -- the known limitation on
+# record for this operation: it refuses on any blocking coverage finding.
+case_id: publish.mapping.omitted_refused
+operation: PUB.INGEST_MAPPING
+geometry_class: any
+source: native
+description: >
+  a response marking the published wall region omitted is refused and no
+  mapping.json is written
+input:
+  fixture: box_100x60x40
+  scenario: mapping_omitted_refused
+expect:
+  accepted: false
+  mapping_written: false
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Golden is combinatorial (box face
+# areas from construction arithmetic); NOT read from DIRECT.SELECT.RULE.
+case_id: direct.select.rule_area_band_38x26x14
+operation: DIRECT.SELECT.RULE
+geometry_class: analytic_solid
+source: native
+description: "area band [400, 600] matches exactly the two l*h = 532 faces"
+input:
+  units: mm
+  base: { type: box, length: 38, width: 26, height: 14 }
+rule:
+  max_area: 600.0
+  min_area: 400.0
+expect:
+  matched_faces: 2
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

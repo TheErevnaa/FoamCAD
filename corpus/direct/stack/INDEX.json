@@ -1,0 +1,10 @@
+[
+  {
+    "case": "suppress_pull_40x30x20_by5",
+    "suppressed_mm3": 24000.0
+  },
+  {
+    "case": "suppress_pull_50x50x10_by20",
+    "suppressed_mm3": 25000.0
+  }
+]

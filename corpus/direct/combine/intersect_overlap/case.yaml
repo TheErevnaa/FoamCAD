@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/combine/authoring/author_cases.py
+#
+# Golden volume is closed-form inclusion-exclusion, NOT read from
+# DIRECT.COMBINE.INTERSECT.
+case_id: direct.combine.intersect_overlap
+operation: DIRECT.COMBINE.INTERSECT
+geometry_class: analytic_solid
+source: native
+description: "keep only the overlap"
+input:
+  units: mm
+  base: { type: box, length: 50, width: 40, height: 30, position: [0, 0, 0] }
+  tool: { type: box, length: 30, width: 30, height: 30, position: [30, 20, 10] }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 8000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

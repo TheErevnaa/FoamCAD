@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/feature/authoring/author_cases.py
+#
+# Golden volume is w*h*L in closed form, NOT read from CAD.PAD.
+case_id: cad.feature.pad_plate_80x60x10
+operation: CAD.PAD
+geometry_class: analytic_solid
+source: native
+description: "a wide thin plate"
+input:
+  units: mm
+  profile: { plane: XY, width: 80, height: 60 }
+  pad_length: 10
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: rectangular prism; volume is exact
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 6
+  valid: true
+  volume: { value: 48000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

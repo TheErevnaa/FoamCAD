@@ -1,0 +1,54 @@
+{
+  "analytic": {
+    "area_mm2": 2049.687205707,
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        9.0,
+        9.0,
+        38.0
+      ],
+      "min": [
+        -9.0,
+        -9.0,
+        0.0
+      ]
+    },
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      14.223214286
+    ],
+    "counts": {
+      "faces": 3,
+      "solids": 1
+    },
+    "formulas": {
+      "area": "2*pi*r*h1 + pi*r*sqrt(r^2+h2^2) + pi*r^2 (the shared disc at z=h1 is consumed by the fuse)",
+      "bbox": "(-r,-r,0)-(r,r,h1+h2)",
+      "com": "(M_cyl*h1/2 + M_cone*(h1 + h2/4)) / (M_cyl + M_cone)",
+      "counts": "one cylindrical, one conical, one planar base disc",
+      "volume": "pi*r^2*h1 + pi*r^2*h2/3"
+    },
+    "is_closed": true,
+    "is_valid": true,
+    "volume_mm3": 7125.132138342
+  },
+  "case_id": "measure.spike_r9_h23_c15",
+  "expect": {
+    "semantically_inert": true
+  },
+  "fixture": {
+    "builder": "cyl_cone_fuse",
+    "cone_height": 15,
+    "cylinder_height": 23,
+    "id": "spike_r9_h23_c15",
+    "radius": 9
+  },
+  "operation": "CAD.MEASURE",
+  "tolerance_basis": {
+    "coordinate_tol_abs_mm": 1e-06,
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

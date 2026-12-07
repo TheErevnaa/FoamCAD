@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/measure/authoring/author_cases.py
+#
+# Goldens are closed-form, NOT read from CAD.MEASURE.
+case_id: cad.measure.cone_r17_h33
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a right circular cone"
+input:
+  units: mm
+  params:
+    type: cone
+    radius: 17
+    height: 33
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  volume: { value: 9987.123046, unit: mm^3, tol_rel: 1e-06 }
+  area: { value: 2890.466871, unit: mm^2, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

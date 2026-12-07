@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.multiple_solids
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "two disconnected solids in one body"
+input:
+  file: input/multiple_solids.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: []
+determinism:
+  repeat: 3
+  identical: true

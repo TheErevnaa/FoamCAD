@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.interface_side_invalidation.empty_side_refused_at_creation
+class: interface_side_invalidation
+operation: SEM.INTERFACE.CREATE
+engine: facade_gate
+scenario: interface_empty_side
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["interface_sides_block_publication"]
+plan_refs: ["12.16", "20.5"]
+description: "an interface whose side holds no face is refused"
+derivation: |
+  §12.16 requires every interface to have two valid sides. A region
+  with no faces in this revision is not a side -- it pairs nothing --
+  so the pairing command must refuse rather than create an interface
+  that would have to be caught later. The command must not commit, and
+  no interface region may appear in the table: a half-created interface
+  is worse than a refused one, because it looks finished.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture: {}
+expect:
+  refused: true
+  interface_regions: 0
+determinism:
+  repeat: 3
+  identical: true

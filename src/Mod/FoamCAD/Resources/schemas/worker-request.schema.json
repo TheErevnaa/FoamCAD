@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/worker-request.schema.json",
+  "title": "FoamCAD isolated worker request",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "request_id", "operation", "input_files", "output_files", "limits"],
+  "properties": {
+    "format": {"const": "foamcad.worker-request"},
+    "version": {"const": 1},
+    "request_id": {"$ref": "#/$defs/id"},
+    "operation": {"$ref": "#/$defs/id"},
+    "arguments": {"type": "object"},
+    "input_files": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/file"}},
+    "output_files": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^(?!/)(?!.*\\.\\.).+$"}},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wall_seconds", "stdout_bytes", "stderr_bytes", "output_bytes", "output_files"],
+      "properties": {
+        "wall_seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
+        "stdout_bytes": {"type": "integer", "minimum": 1024, "maximum": 104857600},
+        "stderr_bytes": {"type": "integer", "minimum": 1024, "maximum": 104857600},
+        "output_bytes": {"type": "integer", "minimum": 1, "maximum": 1099511627776},
+        "output_files": {"type": "integer", "minimum": 1, "maximum": 100000}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size"],
+      "properties": {
+        "path": {"type": "string", "pattern": "^(?!/)(?!.*\\.\\.).+$"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

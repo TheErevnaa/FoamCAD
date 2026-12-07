@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# Golden volume is w*h*d (prism over a closed rectangle) in closed
+# form, NOT read from DIRECT.PULL.SKETCH_REGION.
+case_id: direct.pull.pullregion_21x13_by7
+operation: DIRECT.PULL.SKETCH_REGION
+geometry_class: analytic_solid
+source: native
+description: "pull a 21x13 closed rectangle into a 7 mm prism"
+input:
+  units: mm
+  region: { type: rectangle, plane: XY, width: 21, height: 13 }
+  distance: 7
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: { solids: 1, valid: true, volume_mm3: 1911.0 }

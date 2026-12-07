@@ -1,0 +1,19 @@
+{
+  "analytic": {
+    "capped_volume_mm3": 62500.0
+  },
+  "case_id": "prep.internal.cap_open_box_50x50x25",
+  "expect": {
+    "solids": 1
+  },
+  "open_box": {
+    "height": 25,
+    "length": 50,
+    "open_face": "plus_z",
+    "width": 50
+  },
+  "operation": "PREP.CAP_OPENING",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

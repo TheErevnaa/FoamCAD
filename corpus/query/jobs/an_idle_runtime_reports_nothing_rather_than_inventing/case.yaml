@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.jobs.an_idle_runtime_reports_nothing_rather_than_inventing
+operation: QUERY.JOB_STATUS
+model: job_status
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a runtime that has done nothing reports zero of everything, and still answers rather than refusing"
+derivation: "no command has been executed and no job service is bound, so every count is zero; the model answers rather than refusing, because 'nothing has run' is a true and useful answer"
+input:
+  fixture: bare_box
+  scenario: jobs_bare_box
+expect:
+  journal_entries: 0
+  by_command: {}
+  by_status: {}
+  by_actor: {}
+  recent: 0
+  jobs: 0
+  provider_bound: false
+  ungoverned_mutations: false
+  external_mutations: false
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

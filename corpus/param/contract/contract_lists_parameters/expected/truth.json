@@ -1,0 +1,14 @@
+{
+  "case_id": "param.contract.contract_lists_parameters",
+  "expect": {
+    "parameter_count": 3
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PARAM.STUDY_CONTRACT",
+  "scenario": "contract"
+}

@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Golden is closed-form; NOT read
+# from the operation. Complex Part Design reference class (§20.1).
+case_id: cad.complex.revolve_ring_cx20_w10_h20
+operation: CAD.REVOLVE
+geometry_class: analytic_solid
+source: native
+description: "a rectangular section revolved 360 into a ring (Pappus 2*pi*cx*w*h)"
+input:
+  units: mm
+  recipe: revolve
+  params:
+    cx: 20
+    w: 10
+    h: 20
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  volume: { value: 25132.741229, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

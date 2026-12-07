@@ -1,0 +1,25 @@
+{
+  "authored_by": "corpus/prep/dirty/authoring/author_cases.py",
+  "case_id": "prep.dirty.sliver_plate",
+  "construction": {
+    "aspect_ratio": 10000.0,
+    "faces": 6,
+    "free_edges": 0,
+    "min_edge_mm": 0.01,
+    "min_face_area_mm2": 1.0,
+    "rule": "100 x 100 x 0.01: V = 100 mm^3, smallest face 100 x 0.01 = 1 mm^2",
+    "solids": 1,
+    "valid": true,
+    "volume_mm3": 100.0
+  },
+  "derivation": "constructed: the defect was put there; the check re-measures the construction from raw topology before believing the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.SHORT_EDGES",
+      "GEOM.SLIVER_FACES"
+    ]
+  },
+  "operation": "PREP.ANALYZE",
+  "recipe": "sliver"
+}

@@ -1,0 +1,51 @@
+{
+  "analytic": {
+    "bore_radius": 4.0,
+    "cut_below": {
+      "faces_after": 6,
+      "max_deviation_mm": 4.0,
+      "solids_after": 1,
+      "surviving_radii": [],
+      "zmax_after": 24.0
+    },
+    "drilled_by_cad_hole": {
+      "max_deviation_mm": 4.0,
+      "solids_after": 1,
+      "surviving_radii": [],
+      "zmax_after": 24.0
+    },
+    "faces_before": 7,
+    "rule": "58 x 36 x 24 = 50112 mm^3; the bore removes pi/4 x 8^2 x 24 = 1206.3715... mm^3. Both paths report 50112 mm^3 afterwards because the void is filled. Volume alone cannot distinguish a filled bore from a plug stacked outside the part -- both give l*w*h -- so surviving radii, solid count and zmax carry the assertion.",
+    "volume_after_mm3": 50112.0,
+    "volume_before_mm3": 48905.628421021516
+  },
+  "authored_by": "corpus/prep/govern/authoring/author_cases.py",
+  "case_id": "prep.govern.defect_hole_plug_axis_sign",
+  "certifies": "10.1",
+  "derivation": "closed-form: every golden is arithmetic on the fixture's own dimensions, never a reading of the operation under test",
+  "expect": {
+    "hole_actually_removed": true,
+    "lifecycle": "COMMITTED"
+  },
+  "fixture": {
+    "height": 24.0,
+    "holes": [
+      {
+        "diameter": 8.0,
+        "x": 29.0,
+        "y": 18.0
+      }
+    ],
+    "kind": "paired_bore",
+    "length": 58.0,
+    "width": 36.0
+  },
+  "operation": "PREP.DEFEATURE.HOLE",
+  "params": {
+    "max_diameter_mm": 12.0,
+    "policy": "unbounded"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

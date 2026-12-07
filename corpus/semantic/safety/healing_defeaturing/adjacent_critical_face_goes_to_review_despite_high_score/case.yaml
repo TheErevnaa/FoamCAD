@@ -1,0 +1,83 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.healing_defeaturing.adjacent_critical_face_goes_to_review_despite_high_score
+class: healing_defeaturing
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.15", "20.3", "20.4"]
+description: "a near-perfect similarity score is still not enough for an inlet"
+derivation: |
+  Removing the fillet returns its area to the flats, so the critical
+  port face grows from 900 to 960 mm^2 and its centroid shifts by 0.3
+  mm. That is a similarity in the high nineties -- above the 0.95 an
+  ordinary region needs -- and it is still not exact, so the evidence
+  is rung 6 inference. §12.15: 'automatic acceptance requires more than
+  a geometric similarity score', and a critical region needs an exact
+  statement about what happened. The outcome is review. This is the
+  case that distinguishes a threshold from an invariant: raise the
+  threshold to 0.999 and an ordinary region fails too; keep the
+  invariant and only the critical one is held back.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      flat_a:
+        surface_type: "plane"
+        area: 900.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      flat_a_grown:
+        surface_type: "plane"
+        area: 960.0
+        centroid: [0.0, 10.3, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "port"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Supply Port"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "flat_a"
+    after:
+      safety#Duct.Face1: "flat_a_grown"
+      safety#Duct.Face2: "outlet"
+expect:
+  regions:
+    port:
+      outcome: "requires_review"
+      critical: true
+      method: "geometric_signature"
+      exact_evidence: false
+      confidence_above: 0.95
+      review_state: "pending_review"
+  accepted: 0
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

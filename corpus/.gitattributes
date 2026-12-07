@@ -1,0 +1,11 @@
+# The corpus is evidence. Store and check it out byte-for-byte.
+#
+# Artifact 5 §8 requires a case to reproduce identically, and these files are
+# authored with LF on every platform (authoring/author_cases.py::_write).
+# Without this, core.autocrlf rewrites them to CRLF on a Windows checkout: the
+# file a reader validates is then not the file that was authored, the shipped
+# bytes differ per platform, and "reproduces byte-for-byte" quietly degrades to
+# "reproduces byte-for-byte on the machine that wrote it".
+#
+# STEP is text and git would treat it as such. It is data.
+* -text

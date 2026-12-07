@@ -1,0 +1,10 @@
+{
+  "case_id": "cad.datum.datum_plane_xy",
+  "expect": {
+    "created_objects": 1,
+    "semantically_inert": true
+  },
+  "kind": "plane",
+  "operation": "CAD.DATUM.CREATE",
+  "plane": "XY"
+}

@@ -1,0 +1,25 @@
+{
+  "analytic": {
+    "cavity_mm3": 31500.0,
+    "rule": "l*w*h - (l-2t)(w-2t)(h-t)",
+    "volume_mm3": 32500.0
+  },
+  "base": {
+    "height": 40,
+    "length": 40,
+    "type": "box",
+    "width": 40
+  },
+  "case_id": "cad.thickness.shell_box_40x40x40_t5",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "inward": true,
+  "open_face": "plus_z",
+  "operation": "CAD.SHELL",
+  "thickness": 5,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

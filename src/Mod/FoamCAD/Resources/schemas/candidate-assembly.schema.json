@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/candidate-assembly.schema.json",
+  "title": "FoamCAD release candidate evidence assembly",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "candidate", "catalog", "bindings", "unused_evidence", "created_ns", "assembly_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.candidate-assembly"},
+    "version": {"const": 1},
+    "candidate": {"type": "object"},
+    "catalog": {"type": "array", "items": {"$ref": "#/$defs/catalog"}},
+    "bindings": {"type": "array", "items": {"type": "object"}},
+    "unused_evidence": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "assembly_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "catalog": {
+      "type": "object",
+      "required": ["evidence", "candidate_id", "source_revision", "decision", "verified", "stale", "external", "formal", "created_ns", "expires_ns", "findings"],
+      "properties": {
+        "evidence": {"type": "object"},
+        "candidate_id": {"type": "string"},
+        "source_revision": {"type": "string"},
+        "decision": {"enum": ["pass", "fail", "blocked", "incomplete"]},
+        "verified": {"type": "boolean"},
+        "stale": {"type": "boolean"},
+        "external": {"type": "boolean"},
+        "formal": {"type": "boolean"},
+        "created_ns": {"type": "integer", "minimum": 1},
+        "expires_ns": {"type": "integer", "minimum": 0},
+        "findings": {"type": "array"}
+      }
+    }
+  }
+}

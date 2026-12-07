@@ -1,0 +1,15 @@
+{
+  "analytic": {
+    "volume_mm3": 36191.147369
+  },
+  "case_id": "cad.complex.revolve_ring_cx30_w8_h24",
+  "params": {
+    "cx": 30,
+    "h": 24,
+    "w": 8
+  },
+  "recipe": "revolve",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.invalid_volume_class_refused
+operation: SEM.VOLUME.CLASSIFY
+geometry_class: any
+source: native
+description: "an unknown class, a surface role on a volume, and a volume role on a surface are all refused, and no role moves (12.5, 20.4)"
+input:
+  fixture: box_100x60x40
+  scenario: classify_refused
+expect:
+  unknown_class_refused: true
+  surface_role_refused: true
+  surface_region_refused: true
+  role_unchanged: "fluid_volume"
+  surface_role_unchanged: "inlet"
+determinism:
+  repeat: 3
+  identical: true

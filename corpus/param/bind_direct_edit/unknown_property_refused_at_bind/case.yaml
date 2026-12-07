@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden volumes are closed-form on
+# the fixture's own dimensions, NOT read from the operation.
+case_id: param.bind_direct_edit.unknown_property_refused_at_bind
+operation: PARAM.BIND.DIRECT_EDIT
+geometry_class: analytic_solid
+source: native
+description: "a binding naming a property the edit node does not carry is refused at bind time, not at the first design point"
+input:
+  units: mm
+  fixture: {"type": "direct_edit_pull", "length": 40, "width": 30, "height": 20, "authored_distance": 5}
+  register_name: Bogus pull
+  param: bogus_pull
+  target: NoSuchProperty
+expect:
+  bound: false
+  geometry_unchanged: true
+  refused_at: "bind"
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack"
+determinism:
+  repeat: 3
+  identical: true

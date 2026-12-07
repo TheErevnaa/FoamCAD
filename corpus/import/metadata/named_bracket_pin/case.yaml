@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Imported names/colors/layers
+# class (§20.1). The STEP carries per-solid labels and colours;
+# the golden geometry is closed-form. §8.3: the importer names
+# structurally, so metadata seeds naming rather than surviving raw.
+case_id: import.metadata.named_bracket_pin
+operation: DOC.IMPORT.STEP
+geometry_class: assembly
+source: step
+description: "a red bracket and a blue pin, named and coloured"
+input:
+  file: metadata/named_bracket_pin/input/metadata.step
+  units: mm
+  source_labels: [Bracket, Pin]
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 2
+  total_volume: { value: 10000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

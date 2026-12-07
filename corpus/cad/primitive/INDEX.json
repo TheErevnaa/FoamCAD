@@ -1,0 +1,50 @@
+[
+  {
+    "case": "unit_cube",
+    "description": "control: a 10 mm cube, volume 1000 exactly",
+    "type": "box",
+    "volume_mm3": 1000.0
+  },
+  {
+    "case": "box_40x30x20",
+    "description": "rectangular block, all three dimensions distinct",
+    "type": "box",
+    "volume_mm3": 24000.0
+  },
+  {
+    "case": "cylinder_r15_h50",
+    "description": "right circular cylinder",
+    "type": "cylinder",
+    "volume_mm3": 35342.917353
+  },
+  {
+    "case": "sphere_r25",
+    "description": "sphere; volume is the robust truth, one B-rep face",
+    "type": "sphere",
+    "volume_mm3": 65449.84695
+  },
+  {
+    "case": "cone_r20_h60",
+    "description": "full cone to a sharp apex",
+    "type": "cone",
+    "volume_mm3": 25132.741229
+  },
+  {
+    "case": "wide_cylinder_r30_h100",
+    "description": "a wider, taller cylinder",
+    "type": "cylinder",
+    "volume_mm3": 282743.338823
+  },
+  {
+    "case": "small_cone_r10_h20",
+    "description": "a small cone",
+    "type": "cone",
+    "volume_mm3": 2094.395102
+  },
+  {
+    "case": "slab_box_100x100x5",
+    "description": "a thin square slab",
+    "type": "box",
+    "volume_mm3": 50000.0
+  }
+]

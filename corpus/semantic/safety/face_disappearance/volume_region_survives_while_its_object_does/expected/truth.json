@@ -1,0 +1,78 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_disappearance.volume_region_survives_while_its_object_does",
+  "certification": "certified",
+  "class": "face_disappearance",
+  "derivation": "The control for the case above. The object survives and its faces are renumbered; the volume region names the object, not the faces, so nothing about it changed. The evidence is modelling history -- the object exists -- rather than a similarity score, because 'the solid is still there' is a fact and not a resemblance. Without this case the corpus would not distinguish a reconciler that handles volumes from one that invalidates them all.",
+  "description": "a volume region survives an edit that renumbers its faces",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "regions": {
+      "air": {
+        "exact_evidence": true,
+        "members_after": 1,
+        "method": "modelling_history",
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face4": "inlet"
+    },
+    "regions": [
+      {
+        "display_name": "Air",
+        "intent": "fluid_volume",
+        "key": "air",
+        "members": [
+          {
+            "signature": null,
+            "subelement": ""
+          }
+        ],
+        "role": "fluid_volume",
+        "sem_id": "volreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.18",
+    "16.3"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

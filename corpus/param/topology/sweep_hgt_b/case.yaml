@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Topology-changing-parameter
+# class (§20.1). Golden volumes are closed-form; NOT read from
+# PARAM.REGENERATE.
+case_id: param.topology.sweep_hgt_b
+operation: PARAM.REGENERATE
+geometry_class: analytic_solid
+source: native
+description: "sweep the height of a box across a rebuild"
+input:
+  units: mm
+  base: { type: box, length: 70, width: 70, height: 30 }
+  register_name: Block height
+  param: block_height
+  property: Height
+  sweep:
+    - { height: 15, volume: 73500.0 }
+    - { height: 40, volume: 196000.0 }
+    - { height: 60, volume: 294000.0 }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+determinism:
+  repeat: 3
+  identical: true

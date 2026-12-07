@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/feature/authoring/author_hole.py
+#
+# Golden volume is l*w*h - pi*(d/2)^2*h in closed form, NOT read
+# from CAD.HOLE.
+case_id: cad.feature.hole_through_30x30x30_d8
+operation: CAD.HOLE
+geometry_class: analytic_solid
+source: native
+description: "8 mm through hole in a cube"
+input:
+  units: mm
+  base: { type: box, length: 30, width: 30, height: 30 }
+  diameter: 8
+  axis: Z
+  through: true
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 25492.035526, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

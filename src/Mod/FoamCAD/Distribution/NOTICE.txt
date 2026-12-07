@@ -1,0 +1,27 @@
+FoamCAD is a modified distribution based on FreeCAD.
+
+FoamCAD modifications are licensed under LGPL-2.1-or-later. FreeCAD is
+copyright its contributors and is licensed under LGPL-2.0-or-later. Open
+CASCADE Technology is copyright OPEN CASCADE SAS and is licensed under
+LGPL-2.1 with the Open CASCADE exception.
+
+FoamCAD is not affiliated with or endorsed by Ansys, Inc. Corresponding
+source and the complete third-party notices must accompany a public release.
+
+Principal bundled third-party components (S10 dependency baseline):
+Open CASCADE Technology 8.0.1 (LGPL-2.1 with the OCCT exception); Qt and
+PySide 6.11.3 (LGPL-3.0); CPython 3.14 (PSF licence); VTK 9.6.2 (BSD-3-Clause);
+Boost 1.90 (BSL-1.0); ICU 78 (Unicode-3.0); Brotli (MIT); mpdecimal
+(BSD-2-Clause); OpenJPH (BSD-2-Clause). FoamCAD does not bundle SMESH,
+CalculiX or the FreeCAD FEM workbench.
+
+Display effects: the textures, dynamic grid, live turntable and the other
+scene display effects are adapted and modified from ShowRoom 1.3.0
+(https://github.com/oficinerobotica/ShowRoom), Copyright (c) 2025-2026
+OficineRobotica, licensed under LGPL-2.1-or-later. The scene tools' icons
+(Resources/showroom-icons) and the light badge drawings are ShowRoom 1.3.0's
+own, used unchanged with their licence headers kept, under the same licence.
+ShowRoom grew out of Display Tools by OficineRobotica, licensed under the MIT
+licence; its notice, "Copyright (c) 2025 [OficineRobotica]" and the MIT
+permission notice, is kept
+in LICENSES/MIT-DisplayTools.txt and ships with every distribution.

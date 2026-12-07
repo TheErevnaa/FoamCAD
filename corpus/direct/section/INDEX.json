@@ -1,0 +1,26 @@
+[
+  {
+    "case": "section_z12_keep_below_40x30x20",
+    "operation": "DIRECT.SECTION_EDIT",
+    "section_permitted": true,
+    "volume_mm3": 14400.0
+  },
+  {
+    "case": "section_x15_keep_above_36x28x22",
+    "operation": "DIRECT.SECTION_EDIT",
+    "section_permitted": true,
+    "volume_mm3": 12936.0
+  },
+  {
+    "case": "section_y9_keep_below_44x26x18",
+    "operation": "DIRECT.SECTION_EDIT",
+    "section_permitted": true,
+    "volume_mm3": 7128.0
+  },
+  {
+    "case": "section_z99_outside_20x20x20",
+    "operation": "DIRECT.SECTION_EDIT",
+    "section_permitted": false,
+    "volume_mm3": 8000.0
+  }
+]

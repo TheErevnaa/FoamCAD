@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Golden is a closed-form area;
+# NOT read from the operation. Surface-only reference class (§20.1).
+case_id: cad.surface.fill_boundary_40x25
+operation: CAD.SURFACE.FILL
+geometry_class: complex_surface
+source: native
+description: "fill a 40x25 closed boundary into a face"
+input:
+  units: mm
+  recipe: fill
+  params:
+    w: 40
+    h: 25
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  area: { value: 1000.0, unit: mm^2, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

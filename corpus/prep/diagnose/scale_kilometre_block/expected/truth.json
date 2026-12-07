@@ -1,0 +1,20 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.scale_kilometre_block",
+  "construction": {
+    "diagonal_above": 1000000.0,
+    "faces": 6,
+    "free_edges": 0,
+    "solids": 1
+  },
+  "defect": "bounding-box diagonal 1.0872e6 mm (>1 km): metres read as millimetres",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [],
+    "scale_finding_ids": [
+      "SCALE.SUSPICIOUSLY_LARGE"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/viewport-campaign.schema.json",
+  "title": "FoamCAD large-assembly viewport campaign",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "policy", "required_models", "results", "missing_models", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.viewport-campaign"},
+    "version": {"const": 1},
+    "policy": {"$ref": "#/$defs/policy"},
+    "required_models": {"type": "array", "items": {"$ref": "#/$defs/sha256"}, "uniqueItems": true},
+    "results": {"type": "array", "items": {"$ref": "#/$defs/result"}},
+    "missing_models": {"type": "array", "items": {"$ref": "#/$defs/sha256"}, "uniqueItems": true},
+    "decision": {"enum": ["pass", "fail", "incomplete"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "campaign_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "policy": {
+      "type": "object",
+      "required": ["policy_id", "maximum_parts", "minimum_fps", "maximum_p95_frame_ms", "maximum_input_p95_ms", "maximum_load_seconds", "maximum_crashes", "minimum_duration_seconds"],
+      "properties": {
+        "policy_id": {"type": "string"},
+        "maximum_parts": {"type": "integer", "maximum": 1000},
+        "minimum_fps": {"type": "number", "exclusiveMinimum": 0},
+        "maximum_p95_frame_ms": {"type": "number", "exclusiveMinimum": 0},
+        "maximum_input_p95_ms": {"type": "number", "exclusiveMinimum": 0},
+        "maximum_load_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "maximum_crashes": {"type": "integer", "minimum": 0},
+        "minimum_duration_seconds": {"type": "integer", "minimum": 1}
+      }
+    },
+    "result": {
+      "type": "object",
+      "required": ["measurement", "failures", "decision"],
+      "properties": {
+        "measurement": {"type": "object"},
+        "failures": {"type": "array", "items": {"type": "string"}},
+        "decision": {"enum": ["pass", "fail"]}
+      }
+    }
+  }
+}

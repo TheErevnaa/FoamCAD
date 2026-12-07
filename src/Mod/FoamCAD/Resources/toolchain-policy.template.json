@@ -1,0 +1,74 @@
+{
+  "format": "foamcad.toolchain-policy-template",
+  "version": 1,
+  "template_only": true,
+  "description": "Replace every placeholder with reviewed version and digest pins from the frozen build image.",
+  "requirements": [
+    {
+      "tool_id": "cmake",
+      "product": "CMake",
+      "version": "REPLACE_WITH_PINNED_VERSION",
+      "executable": "CMake/bin/cmake.exe",
+      "executable_sha256": "REPLACE_WITH_SHA256",
+      "architecture": "x64",
+      "purpose": "configure and generate the build",
+      "redistributable": false
+    },
+    {
+      "tool_id": "msvc-cl",
+      "product": "Microsoft Visual C++ Compiler",
+      "version": "REPLACE_WITH_PINNED_VERSION",
+      "executable": "MSVC/bin/Hostx64/x64/cl.exe",
+      "executable_sha256": "REPLACE_WITH_SHA256",
+      "architecture": "x64",
+      "purpose": "compile native targets",
+      "redistributable": false
+    },
+    {
+      "tool_id": "windows-sdk",
+      "product": "Windows SDK",
+      "version": "REPLACE_WITH_PINNED_VERSION",
+      "executable": "WindowsSDK/bin/x64/rc.exe",
+      "executable_sha256": "REPLACE_WITH_SHA256",
+      "architecture": "x64",
+      "purpose": "compile Windows resources",
+      "redistributable": false
+    },
+    {
+      "tool_id": "python",
+      "product": "CPython",
+      "version": "REPLACE_WITH_PINNED_VERSION",
+      "executable": "Python/python.exe",
+      "executable_sha256": "REPLACE_WITH_SHA256",
+      "architecture": "x64",
+      "purpose": "execute generators and release qualification",
+      "redistributable": false
+    },
+    {
+      "tool_id": "nsis",
+      "product": "NSIS",
+      "version": "REPLACE_WITH_PINNED_VERSION",
+      "executable": "NSIS/makensis.exe",
+      "executable_sha256": "REPLACE_WITH_SHA256",
+      "architecture": "x64",
+      "purpose": "compile the Windows installer",
+      "redistributable": false
+    },
+    {
+      "tool_id": "signtool",
+      "product": "Microsoft SignTool",
+      "version": "REPLACE_WITH_PINNED_VERSION",
+      "executable": "WindowsSDK/bin/x64/signtool.exe",
+      "executable_sha256": "REPLACE_WITH_SHA256",
+      "architecture": "x64",
+      "purpose": "apply and verify Authenticode signatures",
+      "redistributable": false
+    }
+  ],
+  "campaign_rules": [
+    "Capture executable bytes and version output on two independent hosts and images.",
+    "Reject tools that are observed but absent from the approved requirement set.",
+    "Verify executable signatures and publisher identities without online fallback.",
+    "Bind the resulting campaign digest to every clean-build request."
+  ]
+}

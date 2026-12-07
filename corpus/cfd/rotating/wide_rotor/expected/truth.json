@@ -1,0 +1,25 @@
+{
+  "analytic": {
+    "fluid_volume_mm3": 4021238.596595,
+    "inside_volume_mm3": 665232.244398,
+    "outside_volume_mm3": 3356006.352197,
+    "rule": "inside=pi*r^2*h; outside=pi*R^2*H-inside"
+  },
+  "case_id": "cfd.rotating.wide_rotor",
+  "fluid": {
+    "height": 200,
+    "radius": 80,
+    "type": "cylinder"
+  },
+  "operation": "CFD.ROTATING_REGION",
+  "role": "rotating_volume",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  },
+  "zone": {
+    "base_z": 65,
+    "height": 70,
+    "radius": 55,
+    "type": "cylinder"
+  }
+}

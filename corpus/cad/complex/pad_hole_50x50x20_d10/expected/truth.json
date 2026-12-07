@@ -1,0 +1,16 @@
+{
+  "analytic": {
+    "volume_mm3": 48429.203673
+  },
+  "case_id": "cad.complex.pad_hole_50x50x20_d10",
+  "params": {
+    "d": 10,
+    "h": 50,
+    "length": 20,
+    "w": 50
+  },
+  "recipe": "pad_hole",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

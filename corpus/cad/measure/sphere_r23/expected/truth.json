@@ -1,0 +1,17 @@
+{
+  "analytic": {
+    "area_mm2": 6647.610055,
+    "area_rule": "4*pi*r^2",
+    "volume_mm3": 50965.010422,
+    "volume_rule": "4/3*pi*r^3"
+  },
+  "case_id": "cad.measure.sphere_r23",
+  "operation": "CAD.MEASURE",
+  "params": {
+    "radius": 23,
+    "type": "sphere"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

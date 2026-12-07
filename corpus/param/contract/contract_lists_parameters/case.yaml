@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.contract.contract_lists_parameters
+operation: PARAM.STUDY_CONTRACT
+geometry_class: any
+source: native
+description: "the study contract carries every registered parameter"
+input:
+  fixture: box_100x60x40
+  scenario: contract
+expect:
+  parameter_count: 3
+determinism:
+  repeat: 3
+  identical: true

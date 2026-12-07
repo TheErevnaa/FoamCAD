@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CONICAL.
+case_id: direct.pull.pullconical_pocket_44x34x22_by8_t12
+operation: DIRECT.PULL.CONICAL
+geometry_class: analytic_solid
+source: native
+description: "sink a 12 deg draughted pocket 8 mm into a block"
+input:
+  units: mm
+  base: { type: box, length: 44, width: 34, height: 22 }
+  face_selection: plus_z
+  distance: -8
+  taper_deg: 12
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 21974.239276580218, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,63 @@
+{
+  "$id": "https://foamcad.invalid/schemas/evidence-contract-store-audit.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "artifacts": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "audit_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "catalog_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete"
+      ]
+    },
+    "evaluations": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "events": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "failures": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.evidence-contract-store-audit"
+    },
+    "root": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "root",
+    "failures",
+    "decision",
+    "created_ns",
+    "audit_sha256"
+  ],
+  "type": "object"
+}

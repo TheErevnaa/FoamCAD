@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/pattern/authoring/author_cases.py
+#
+# Golden volume is count*seed_volume in closed form (copies do not
+# overlap), NOT read from the pattern operation.
+case_id: cad.pattern.circular_cube_x6
+operation: CAD.PATTERN.CIRCULAR
+geometry_class: analytic_solid
+source: native
+description: "six cubes evenly spaced around Z"
+input:
+  units: mm
+  seed: { type: box, length: 4, width: 4, height: 4, position: [20, 0, 0] }
+  count: 6
+  angle: 360
+  axis: Z
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 6
+  valid: true
+  volume: { value: 384.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

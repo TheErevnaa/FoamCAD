@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/matrix-spec.schema.json",
+  "title": "FoamCAD qualification matrix specification",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["matrix_id", "dimensions", "expected_cells"],
+  "properties": {
+    "matrix_id": {"$ref": "#/$defs/id"},
+    "expected_cells": {"type": "integer", "minimum": 1},
+    "dimensions": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "uniqueItems": true,
+        "items": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}
+      }
+    }
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"}
+  }
+}

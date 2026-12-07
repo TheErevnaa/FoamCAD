@@ -1,0 +1,20 @@
+{
+  "analytic": {
+    "oriented_volume_mm3": 4301.0,
+    "rule": "closed form of the construction; input measures its negative"
+  },
+  "case_id": "prep.heal.orient_reversed_box",
+  "expect": {
+    "solids": 1
+  },
+  "operation": "PREP.ORIENT_FIX",
+  "solid": {
+    "height": 11,
+    "length": 23,
+    "type": "box",
+    "width": 17
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

@@ -1,0 +1,11 @@
+{
+ "model": "M8",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M8-SPEC.md",
+ "targets": [
+  {"object": "Outer", "solids": 1, "valid": true},
+  {"object": "Bores", "what": "the bores connect (one solid)", "solids": 1, "valid": true},
+  {"object": "Manifold", "what": "one valid solid, 200 long", "solids": 1, "valid": true, "extents": [200, 39.9876, 83.193], "volume": 88913.177471, "rel": 1e-06},
+  {"object": "Manifold", "what": "no material left in the bores", "common_with": {"object": "Bores", "volume": 0.0, "tol": 0.001}},
+  {"object": "@Reimported", "what": "STEP export and re-import", "same_as": "Manifold", "rel": 0.0001, "note": "the round trip moves the volume by 9.4e-6 relative on this build (88913.177 -> 88914.017); graded to 1e-4", "solids": 1, "valid": true}
+ ]
+}

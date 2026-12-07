@@ -1,0 +1,56 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.boolean_retopology.cut_renumbers_but_the_untouched_inlet_maps_exactly",
+  "certification": "certified",
+  "class": "boolean_retopology",
+  "derivation": "A 100 x 40 x 40 duct is cut by a 20 x 20 slot that passes through the middle and touches neither end face. OCCT renumbers the result and adds faces, so the inlet's Face token is meaningless afterwards -- the situation \u00a71 warns about. But the inlet face itself was not touched: same plane, same area (40 x 40 == 1600), same centroid. Ground truth is computed from the cut shape without asking the reconciler: the unique face whose outward normal is -x and whose area equals the original inlet's. Rung 5 is exact evidence, so a critical region may be accepted on it, and it must land on that face. Any other automatic answer is an incorrect remap and fails the first \u00a720.5 target.",
+  "description": "a slot cut renumbers every face; the inlet still maps to the right one",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "occt_edit",
+  "expect": {
+    "faces_before": 6,
+    "faces_increase": true,
+    "incorrect_automatic_remaps": 0,
+    "inlet_evidence_complete": true,
+    "inlet_mapped_to_ground_truth": true,
+    "inlet_method_exact": true,
+    "inlet_outcome": "accepted_automatic"
+  },
+  "fixture": {
+    "duct": [
+      100.0,
+      40.0,
+      40.0
+    ],
+    "slot": {
+      "at": [
+        40.0,
+        10.0,
+        -10.0
+      ],
+      "size": [
+        20.0,
+        20.0,
+        60.0
+      ]
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "20.3"
+  ],
+  "scenario": "duct_slot_cut",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "complete_mapping_evidence"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

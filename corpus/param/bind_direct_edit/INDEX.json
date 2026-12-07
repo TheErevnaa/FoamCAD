@@ -1,0 +1,22 @@
+[
+  {
+    "case": "pull_distance_drives_volume",
+    "param": "pull_distance",
+    "points": 2
+  },
+  {
+    "case": "pull_distance_thin_plate",
+    "param": "plate_pull",
+    "points": 2
+  },
+  {
+    "case": "unknown_property_refused_at_bind",
+    "param": "bogus_pull",
+    "points": 0
+  },
+  {
+    "case": "misspelled_distance_refused_at_bind",
+    "param": "typo_pull",
+    "points": 0
+  }
+]

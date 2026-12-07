@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Contract E.4: refusal is the default.
+case_id: publish.generate_exact_refused_undernamed
+operation: PUB.GENERATE_EXACT
+geometry_class: any
+source: native
+description: >
+  an under-named model (one face named, five unnamed, no volume) is refused
+  and no geometry file is written
+input:
+  fixture: box_100x60x40
+  scenario: generate_exact_refused
+expect:
+  generated: false
+  step_written: false
+determinism:
+  repeat: 3
+  identical: true

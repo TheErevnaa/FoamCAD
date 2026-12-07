@@ -1,0 +1,8 @@
+{
+  "case_id": "cfd.thin.solid_refused_as_baffle",
+  "expect": {
+    "defined": false
+  },
+  "operation": "CFD.BAFFLE_DEFINE",
+  "scenario": "solid"
+}

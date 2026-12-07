@@ -1,0 +1,45 @@
+{
+  "analytic": {
+    "area_rule_matched": 5,
+    "faces_before": 7,
+    "hole_rule_matched": 1,
+    "rule": "areas 690, 690, 1050, 1050, 3207.4336, 3207.4336 and a bore wall of pi x 4 x 15 = 188.4955. Under 1200: the four small planes plus the bore wall = 5. The bore is also the one face under the 6 mm diameter rule, so the union is 5, not 6.",
+    "union_matched": 5,
+    "volume_before_mm3": 48111.504440784614
+  },
+  "authored_by": "corpus/prep/govern/authoring/author_cases.py",
+  "case_id": "prep.govern.rule_mixed_batch_unfillable_face",
+  "certifies": "10.3",
+  "derivation": "closed-form: every golden is arithmetic on the fixture's own dimensions, never a reading of the operation under test",
+  "expect": {
+    "batch_refused": false,
+    "created": 1,
+    "failure_names_each_rule": true,
+    "failure_reported_individually": true,
+    "lifecycle": "COMMITTED",
+    "others_still_processed": true,
+    "target_unchanged": true
+  },
+  "fixture": {
+    "height": 15.0,
+    "holes": [
+      {
+        "diameter": 4.0,
+        "x": 35.0,
+        "y": 23.0
+      }
+    ],
+    "kind": "drilled_block",
+    "length": 70.0,
+    "width": 46.0
+  },
+  "operation": "PREP.DEFEATURE.RULE",
+  "params": {
+    "max_hole_diameter_mm": 6.0,
+    "min_face_area_mm2": 1200.0,
+    "policy": "unbounded"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

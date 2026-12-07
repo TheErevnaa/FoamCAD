@@ -1,0 +1,43 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.dependencies.the_chain_is_the_plan_order
+operation: QUERY.DEPENDENCIES
+model: dependencies_and_stale_state
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "the \u00a73.11 chain is reported in the Master Plan's order, with the four upstream artifacts current on evidence and the five downstream ones conservatively stale"
+derivation: "the chain is transcribed from \u00a73.11, not imported from the code under test; on a recomputed, fully named, gate-clear document the first four artifacts are current and everything from publication onward is stale by \u00a73.14's conservative rule; three commands on a root revision give an ancestry of depth 3 over four revisions"
+input:
+  fixture: named_domain
+  scenario: dependencies_named_domain
+expect:
+  chain: ["authoring_document", "evaluated_geometry", "semantic_memberships", "validation_evidence", "geometry_publication", "mesh_revision", "solver_case_revision", "result_revision", "report_revision"]
+  authoring_document: "CURRENT"
+  evaluated_geometry: "CURRENT"
+  semantic_memberships: "CURRENT"
+  validation_evidence: "CURRENT"
+  geometry_publication: "STALE"
+  mesh_revision: "STALE"
+  solver_case_revision: "STALE"
+  result_revision: "STALE"
+  report_revision: "STALE"
+  stale_count: 5
+  publishable: true
+  touched_objects: []
+  invalid_objects: []
+  unhealthy_regions: []
+  blocking_findings: []
+  external_mutations: false
+  ungoverned_mutations: false
+  revision_status: "committed"
+  ancestry_depth: 3
+  revision_count: 4
+  open_drafts: []
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

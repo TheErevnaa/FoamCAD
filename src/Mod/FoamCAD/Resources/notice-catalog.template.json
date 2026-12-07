@@ -1,0 +1,20 @@
+{
+  "format": "foamcad.notice-catalog-template",
+  "version": 1,
+  "template_only": true,
+  "component_fields": ["name", "version", "supplier", "purl", "license_expression", "license_text_path", "source_offer", "source_archive_sha256", "distribution_scope"],
+  "distribution_scopes": ["runtime", "installer", "source", "build-only", "test-only"],
+  "dispositions": ["ship-with-notice", "ship-with-source", "ship-with-offer", "internal-only", "prohibited"],
+  "checks": [
+    "Every runtime and installer component is present in the native SBOM.",
+    "Every declared license expression is syntactically valid and policy-approved.",
+    "Every required license text exists and is included in the distribution.",
+    "Every copyleft component has corresponding-source material or an approved offer.",
+    "Build-only and test-only components are absent from the runtime stage.",
+    "Prohibited components are absent from every published artifact."
+  ],
+  "components": [
+    {"name": "ShowRoom", "version": "1.3.0", "supplier": "OficineRobotica", "purl": "pkg:github/oficinerobotica/ShowRoom@1.3.0", "license_expression": "LGPL-2.1-or-later", "license_text_path": "LICENSES/LGPL-2.1.txt", "source_offer": "https://github.com/oficinerobotica/ShowRoom", "source_archive_sha256": "", "distribution_scope": "runtime", "disposition": "ship-with-source", "notice": "Display effects (textures, dynamic grid, turntable, scene effects) ported and modified for FoamCAD; Copyright (c) 2025-2026 OficineRobotica"},
+    {"name": "Display Tools", "version": "unversioned", "supplier": "OficineRobotica", "purl": "pkg:github/oficinerobotica/ShowRoom", "license_expression": "MIT", "license_text_path": "LICENSES/MIT-DisplayTools.txt", "source_offer": "", "source_archive_sha256": "", "distribution_scope": "runtime", "disposition": "ship-with-notice", "notice": "ShowRoom grew out of Display Tools; its MIT notice (Copyright (c) 2025 [OficineRobotica]) ships with the portions FoamCAD carries"}
+  ]
+}

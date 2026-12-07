@@ -1,0 +1,24 @@
+{
+  "analytic": {
+    "rule": "pi*(r+d)^2*h",
+    "volume_mm3": 24740.04214701962
+  },
+  "base": {
+    "height": 35.0,
+    "radius": 12.0,
+    "type": "cylinder"
+  },
+  "case_id": "direct.pull.pullcyl_boss_r12_h35_by3",
+  "distance": 3,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylindrical",
+  "fixture": "cylinder_boss",
+  "operation": "DIRECT.PULL.CYLINDRICAL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "flush boolean tools; closed-form volume"
+  }
+}

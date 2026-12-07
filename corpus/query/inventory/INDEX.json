@@ -1,0 +1,29 @@
+[
+  {
+    "case": "a_cut_hides_the_operands_it_consumed",
+    "description": "a Boolean's operands stay in the document with live shapes but are not top-level; a client that measured every object would double-count",
+    "fixture": "cut_domain",
+    "model": "document_inventory",
+    "model_version": 1,
+    "operation": "QUERY.DOCUMENT_INVENTORY",
+    "scenario": "inventory_cut_domain"
+  },
+  {
+    "case": "bare_box_is_one_top_level_solid",
+    "description": "a document holding one box reports one top-level solid, measured analytically, with no semantic regions claimed",
+    "fixture": "bare_box",
+    "model": "document_inventory",
+    "model_version": 1,
+    "operation": "QUERY.DOCUMENT_INVENTORY",
+    "scenario": "inventory_bare_box"
+  },
+  {
+    "case": "named_geometry_carries_its_regions",
+    "description": "the geometry-to-semantics join \u00a712.18 exists to remove is performed by the read model, not by the client",
+    "fixture": "named_domain",
+    "model": "document_inventory",
+    "model_version": 1,
+    "operation": "QUERY.DOCUMENT_INVENTORY",
+    "scenario": "inventory_named_domain"
+  }
+]

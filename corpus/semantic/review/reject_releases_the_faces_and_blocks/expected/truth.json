@@ -1,0 +1,22 @@
+{
+  "case_id": "semantic.review.reject_releases_the_faces_and_blocks",
+  "expect": {
+    "display_unchanged": true,
+    "member_count": 0,
+    "publishable": false,
+    "role_unchanged": true,
+    "sem_id_unchanged": true,
+    "state": "invalidated",
+    "unassigned_count": 1,
+    "unassigned_findings": 1,
+    "unresolved_review_findings": 1
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.REVIEW.RESOLVE",
+  "scenario": "review_reject"
+}

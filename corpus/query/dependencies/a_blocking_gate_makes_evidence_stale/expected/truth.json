@@ -1,0 +1,30 @@
+{
+  "case_id": "query.dependencies.a_blocking_gate_makes_evidence_stale",
+  "derivation": "two published regions are driven onto one export name -- the way a reload reaches it, since the Facade refuses to create it -- so one gate blocks; the geometry never moved, so only the validation evidence goes stale",
+  "expect": {
+    "authoring_document": "CURRENT",
+    "blocking_findings": [
+      "NAME.DUPLICATE_EXPORT"
+    ],
+    "evaluated_geometry": "CURRENT",
+    "publishable": false,
+    "semantic_memberships": "CURRENT",
+    "touched_objects": [],
+    "validation_evidence": "STALE"
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "dependencies_and_stale_state",
+  "model_version": 1,
+  "operation": "QUERY.DEPENDENCIES",
+  "scenario": "dependencies_duplicate_export",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

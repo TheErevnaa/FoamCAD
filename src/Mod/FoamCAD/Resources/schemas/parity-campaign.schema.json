@@ -1,0 +1,71 @@
+{
+  "$id": "https://foamcad.invalid/schemas/parity-campaign.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "contract_divergences": {
+      "const": 0
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "format": {
+      "const": "foamcad.parity-campaign"
+    },
+    "gui_record": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "headless_record": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "required_operations": {
+      "minimum": 104,
+      "type": "integer"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "target_operations": {
+      "const": 0
+    },
+    "unattended_cycles": {
+      "minimum": 3,
+      "type": "integer"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "required_operations",
+    "target_operations",
+    "contract_divergences",
+    "unattended_cycles",
+    "gui_record",
+    "headless_record"
+  ],
+  "title": "FoamCAD foamcad.parity-campaign evidence",
+  "type": "object"
+}

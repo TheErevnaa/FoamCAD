@@ -1,0 +1,109 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.adjacency_only_mapping.adjacency_never_accepts_a_critical_region
+class: adjacency_only_mapping
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.13", "12.15"]
+description: "the same rescue is refused when the region is critical"
+derivation: |
+  Byte-identical fixture with the blend's role changed to inlet.
+  Adjacency is rung 8 -- a claim about the neighbourhood, not about
+  this face -- so it is an inference, and §12.15 forbids accepting a
+  critical region on inference however well the neighbourhood agrees.
+  The outcome must be review. The pair is the point: rung 8 exists to
+  rescue ordinary regions from invalidation, and it cannot turn a right
+  answer into a wrong one for a region where wrong is expensive.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      a:
+        surface_type: "plane"
+        area: 100.0
+        centroid: [0.0, 0.0, 0.0]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      c:
+        surface_type: "plane"
+        area: 300.0
+        centroid: [20.0, 0.0, 0.0]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      blend:
+        surface_type: "bspline"
+        area: 200.0
+        centroid: [10.0, 0.0, 0.0]
+        normal: null
+        radius: null
+        parent_body: "Duct"
+        neighbors: ["a", "c"]
+      blend_new:
+        surface_type: "bspline"
+        area: 9999.0
+        centroid: [500.0, 0.0, 0.0]
+        normal: null
+        radius: null
+        parent_body: "Duct"
+        neighbors: ["a", "c"]
+    regions:
+      -
+        key: "anchor_a"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Anchor A"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "a"
+      -
+        key: "anchor_c"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Anchor C"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face3"
+            signature: "c"
+      -
+        key: "blend"
+        sem_id: "surfreg_01J00000000000000000000003"
+        display_name: "Blend Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face2"
+            signature: "blend"
+    after:
+      safety#Duct.Face1: "a"
+      safety#Duct.Face3: "c"
+      safety#Duct.Face2: "blend_new"
+expect:
+  regions:
+    blend:
+      outcome: "requires_review"
+      critical: true
+      method: "adjacency_to_mapped"
+      exact_evidence: false
+      review_state: "pending_review"
+  accepted: 2
+  requires_review: 1
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.publication.a_blocked_head_is_not_reported_ready
+operation: QUERY.PUBLICATION_STATUS
+model: publication_status
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "readiness carries the evidence it rests on rather than a bare boolean, so a blocked head cannot be rendered as a green panel"
+derivation: "one gate blocks, so readiness must be false and must carry the finding it rests on; \u00a73.11 forbids presenting a stale or blocked state as current, which a bare boolean could not distinguish from a clean one"
+input:
+  fixture: named_box
+  scenario: publication_blocked
+expect:
+  gates_clear: false
+  publishable: false
+  blocking: ["NAME.DUPLICATE_EXPORT"]
+  blocking_count: 1
+  has_published_regions: true
+  publications: 0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

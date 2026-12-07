@@ -1,0 +1,40 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/overset/authoring/author_cases.py
+#
+# Goldens are closed-form: every solid is an axis-aligned box, so
+# region, overlap and outside volumes are products of the integers
+# chosen here. NOT read from CFD.OVERSET_REGION.
+#
+# The region overlaps the background by construction -- that is the
+# point of an overset region, not a defect. The background must be
+# unchanged by the operation (§3.8).
+case_id: cfd.overset.overset_protruding_corner
+operation: CFD.OVERSET_REGION
+scenario: protruding
+geometry_class: analytic_solid
+source: native
+description: "a region leaving the background on three axes at once"
+input:
+  units: mm
+  background: { type: box, length: 400, width: 300, height: 200, position: [0, 0, 0] }
+  body: { type: box, length: 30, width: 24, height: 20, position: [360, 260, 170] }
+  flow_axis: "+x"
+  up_axis: "+z"
+  margins:
+    upstream: 10
+    downstream: 30
+    side: 25
+    top: 20
+    bottom: 14
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REVIEW_OR_COMMITTED
+  region_volume: { value: 279720.0, unit: mm^3, tol_rel: 1e-09 }
+  overlap_volume: { value: 143000.0, unit: mm^3, tol_rel: 1e-09 }
+  outside_volume: { value: 136720.0, unit: mm^3, tol_rel: 1e-09 }
+  contained: false
+  role: overset_volume
+determinism:
+  repeat: 3
+  identical: true

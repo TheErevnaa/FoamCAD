@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/internal/facade/authoring/author_cases.py
+#
+# Expectations are derived by CONSTRUCTION -- the fluid is modelled
+# first and the wall cut from it -- never recorded from the
+# extractor. Written to ADR-RG4-001's boundary: sealed cavities and
+# joint leaks are certified automatic; an uncapped duct is refused.
+case_id: cfd.internal.facade.sealed_cavity_single
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: native
+description: "one enclosed cavity in a single solid: the certified automatic class"
+scenario: sealed
+input:
+  units: mm
+  recipe: {"cavities": [{"height": 14, "length": 40, "width": 24, "x": 10, "y": 10, "z": 10}], "outer": {"height": 34, "length": 60, "width": 44, "x": 0, "y": 0, "z": 0}}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  succeeds: true
+  cavities: 1
+  leaks: 0
+  method: "enclosed_shell"
+analytic:
+  cavity_volumes_mm3: [13440.0]
+  total_cavity_volume_mm3: 13440.0
+  wall_volume_mm3: 76320.0
+  rule: "each cavity is l*w*h; wall = outer - sum(cavities)"
+determinism:
+  repeat: 3
+  identical: true

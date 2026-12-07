@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/move/authoring/author_cases.py
+case_id: direct.move.move_body_15x12x9_xyz
+operation: DIRECT.MOVE.BODY
+geometry_class: analytic_solid
+source: native
+description: "rigid translate by [30, 40, 20] preserves volume"
+input:
+  units: mm
+  base: { type: box, length: 15, width: 12, height: 9 }
+  translate: [30, 40, 20]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 1620.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

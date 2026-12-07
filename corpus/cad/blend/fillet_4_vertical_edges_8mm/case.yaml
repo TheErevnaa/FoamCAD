@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# Golden volume is closed-form (four independent corner blends),
+# NOT read from CAD.FILLET.
+case_id: cad.blend.fillet_4_vertical_edges_8mm
+operation: CAD.FILLET
+geometry_class: analytic_solid
+source: native
+description: "fillet the four vertical edges r=8 mm"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 40, height: 60 }
+  edge_selection: vertical
+  radius: 8
+tolerance_basis:
+  derived_tol_rel: 1e-06
+  note: four separate corners; removed volume is exact
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 92703.71579, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

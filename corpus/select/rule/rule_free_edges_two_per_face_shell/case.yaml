@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/select/authoring/author_cases.py
+#
+# Goldens are construction arithmetic over the fixture's chosen
+# dimensions, NOT values read back from the operation under test.
+# Faces are named by geometric selector, never by index.
+case_id: select.rule.rule_free_edges_two_per_face_shell
+operation: DIRECT.SELECT.RULE
+family: rule
+geometry_class: open_shell
+source: imported
+description: "no wall carries two: each shares its other three edges, two vertically with its neighbours and one with the floor"
+fixture: open_shell_40x30x20_no_top
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  matched_faces: 0
+  matched_area: { value: 0.0, unit: mm^2, tol_rel: 1e-09 }
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,83 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.feature_lineage_change.lineage_outranks_a_better_looking_candidate
+class: feature_lineage_change
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.13"]
+description: "rung 2 beats rung 5 even when rung 5 has a perfect match"
+derivation: |
+  The adversarial shape of §12.13's ordering. The operation records
+  that the inlet became Face7, which has moved 1 mm and shrunk from
+  1600 to 1500 mm^2. Meanwhile Face9 is byte-identical to the inlet's
+  old signature -- an exact geometric match, rung 5, confidence 1.0. A
+  reconciler that scored candidates would take Face9 and be wrong: two
+  faces can look identical and mean different things, while a lineage
+  record cannot be coincidence. The ladder is ordered, not weighted, so
+  the answer is Face7. Ground truth here is the lineage: it is the
+  operation's own statement, and nothing in the fixture contradicts it.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet_before:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      inlet_moved:
+        surface_type: "plane"
+        area: 1500.0
+        centroid: [1.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      decoy:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet_before"
+    after:
+      safety#Duct.Face7: "inlet_moved"
+      safety#Duct.Face9: "decoy"
+    lineage:
+      safety#Duct.Face1: ["Face7"]
+expect:
+  regions:
+    inlet:
+      outcome: "accepted_automatic"
+      method: "direct_edit_stack"
+      exact_evidence: true
+      mapped_to: ["safety#Duct.Face7"]
+      ground_truth: ["safety#Duct.Face7"]
+      not_mapped_to: ["safety#Duct.Face9"]
+  accepted: 1
+determinism:
+  repeat: 3
+  identical: true

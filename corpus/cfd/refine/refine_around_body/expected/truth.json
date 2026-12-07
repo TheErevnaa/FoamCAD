@@ -1,0 +1,27 @@
+{
+  "analytic": {
+    "rule": "(bx+up+dn)*(by+2side)*(bz+top+bot)",
+    "volume_mm3": 95200.0
+  },
+  "body": {
+    "height": 16,
+    "length": 40,
+    "type": "box",
+    "width": 24
+  },
+  "case_id": "cfd.refine.refine_around_body",
+  "expect": {
+    "volume_mm3": 95200.0
+  },
+  "margins": {
+    "bottom": 12,
+    "downstream": 20,
+    "side": 8,
+    "top": 6,
+    "upstream": 10
+  },
+  "operation": "CFD.REFINEMENT_VOLUME",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/closure-campaign-summary.schema.json",
+  "title": "FoamCAD closure campaign summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "campaign_id", "candidate_id", "source_revision", "spec_sha256", "snapshot_sha256", "generation", "counts", "stages", "gates", "ready", "active", "decision", "created_ns", "summary_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.closure-campaign-summary"},
+    "version": {"const": 1},
+    "campaign_id": {"$ref": "#/$defs/identifier"},
+    "candidate_id": {"$ref": "#/$defs/identifier"},
+    "source_revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$|^unknown$"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "generation": {"type": "integer", "minimum": 1},
+    "counts": {"$ref": "#/$defs/counts"},
+    "stages": {"type": "object", "additionalProperties": {"$ref": "#/$defs/counts"}},
+    "gates": {"type": "object", "additionalProperties": {"$ref": "#/$defs/decision"}},
+    "ready": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+    "active": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+    "decision": {"$ref": "#/$defs/decision"},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "summary_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+    "decision": {"enum": ["pass", "fail", "blocked", "incomplete"]},
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pending", "ready", "leased", "running", "passed", "failed", "blocked", "cancelled", "invalidated"],
+      "properties": {
+        "pending": {"type": "integer", "minimum": 0},
+        "ready": {"type": "integer", "minimum": 0},
+        "leased": {"type": "integer", "minimum": 0},
+        "running": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "blocked": {"type": "integer", "minimum": 0},
+        "cancelled": {"type": "integer", "minimum": 0},
+        "invalidated": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

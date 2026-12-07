@@ -1,0 +1,29 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cad/primitive/authoring/author_cases.py
+#
+# The golden volume is the closed-form formula, NOT read from
+# CAD.PRIMITIVE.CREATE. The STEP is a reference artefact only.
+case_id: cad.primitive.cone_r20_h60
+operation: CAD.PRIMITIVE.CREATE
+geometry_class: analytic_solid
+source: native
+description: "full cone to a sharp apex"
+input:
+  reference_file: input/cone_r20_h60.step
+  units: mm
+  params:
+    type: cone
+    radius: 20
+    height: 60
+tolerance_basis:
+  step_roundtrip_rel: 1.197e-12
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 2
+  valid: true
+  volume: { value: 25132.741229, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

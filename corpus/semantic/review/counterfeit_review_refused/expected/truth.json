@@ -1,0 +1,16 @@
+{
+  "case_id": "semantic.review.counterfeit_review_refused",
+  "expect": {
+    "state": "pending_review",
+    "third_decision_refused": true,
+    "undoubted_refused": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.REVIEW.RESOLVE",
+  "scenario": "review_counterfeit"
+}

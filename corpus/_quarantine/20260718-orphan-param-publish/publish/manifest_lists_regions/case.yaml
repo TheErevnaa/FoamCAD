@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Counts, export names and areas are
+# fixture arithmetic: inlet = Face1 (60x40 = 2400), walls = the other five
+# faces (24800 - 2400 = 22400), one fluid volume over one body.
+case_id: publish.manifest_lists_regions
+operation: PUB.GENERATE_MANIFEST
+geometry_class: any
+source: native
+description: >
+  the manifest lists exactly the regions constructed - inlet(1 face),
+  walls(5 faces), air(1 body) - with fixture-arithmetic areas
+input:
+  fixture: box_100x60x40
+  scenario: generate_manifest
+expect:
+  generated: true
+  surface_export_names: [inlet, walls]
+  volume_export_names: [air]
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/transparency-checkpoint.schema.json",
+  "title": "FoamCAD publication transparency checkpoint", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "tree_size", "head_sha256", "entries_sha256", "created_ns", "checkpoint_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.transparency-checkpoint"}, "version": {"const": 1}, "tree_size": {"type": "integer", "minimum": 0},
+    "head_sha256": {"$ref": "#/$defs/sha256"}, "entries_sha256": {"$ref": "#/$defs/sha256"}, "created_ns": {"type": "integer", "minimum": 1}, "checkpoint_sha256": {"$ref": "#/$defs/sha256"}
+  }, "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

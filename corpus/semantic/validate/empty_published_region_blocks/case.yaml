@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.empty_published_region_blocks
+operation: SEM.VALIDATE
+geometry_class: any
+source: native
+description: "a published region with no member entities is the single blocker: the six faces are all assigned elsewhere so nothing is unassigned, and the gate fires on a region that has no membership row at all -- the hole that made it silently unfireable (12.16, 20.5)"
+input:
+  fixture: box_100x60x40
+  scenario: validate_empty_region
+expect:
+  publishable: false
+  empty_findings: 1
+  unassigned_findings: 0
+  blocking: 1
+  faces_examined: 6
+  fires_without_a_membership_row: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,37 @@
+{
+  "analytic": {
+    "matched_area_mm2": 980.17690792,
+    "matched_faces": 4,
+    "rule": "filleting the four vertical edges with one radius yields four quarter cylinders of area (pi*r/2)*H each"
+  },
+  "case_id": "select.intent.intent_same_radius_fillet",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "intent",
+  "fixture": {
+    "base": {
+      "height": 26,
+      "length": 52,
+      "width": 34
+    },
+    "builder": "box_fillet_vertical",
+    "id": "fillet_52x34x26_r6",
+    "radius": 6
+  },
+  "intent": "same_radius",
+  "operation": "DIRECT.SELECT",
+  "seed": {
+    "centroid_below": [
+      26.0,
+      17.0,
+      null
+    ],
+    "radius": 6,
+    "surface_type": "Cylinder"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

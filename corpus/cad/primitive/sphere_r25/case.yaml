@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cad/primitive/authoring/author_cases.py
+#
+# The golden volume is the closed-form formula, NOT read from
+# CAD.PRIMITIVE.CREATE. The STEP is a reference artefact only.
+case_id: cad.primitive.sphere_r25
+operation: CAD.PRIMITIVE.CREATE
+geometry_class: analytic_solid
+source: native
+description: "sphere; volume is the robust truth, one B-rep face"
+input:
+  reference_file: input/sphere_r25.step
+  units: mm
+  params:
+    type: sphere
+    radius: 25
+tolerance_basis:
+  step_roundtrip_rel: 0.0
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 1
+  valid: true
+  volume: { value: 65449.84695, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,834 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""One resolver for edits on a linked body (PLAN-027 C): ADR-DM-001 groups and assembly components.
+
+Two kinds of instance show another body's shape:
+
+- a **copy** in a Symmetry / Pattern group (``relation_group``): a Part::Mirroring or a pattern of the group's
+  source. ADR-DM-001 point 2: an edit to any member is applied to every member.
+- a **component**: an ``App::Link`` to a part. Lead decision (BUG-3686/3687/3882): a direct tool on a component
+  face edits the component's source part, so every instance updates.
+
+``resolve`` maps a pick on an instance (the object and its FaceN / EdgeN indices) to the same faces on the source.
+The facade runs every edit through ``run`` (``Facade._run``), so the commit and a facade preview resolve alike;
+the GUI's pick can call ``resolve`` for the same answer. After the edit, ``propagate`` points every instance at the
+edited source: the group's copies, and every link to it. The new feature takes the source's place in the tree and
+its visibility, so nothing new appears at the top level. All of it is one command, so it is one undo step.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+from . import relation_group as rg
+
+#: Ops whose result is an edit of their `base` (its new tip). Mirror, Pattern and the move ops are not: a copy or a
+#: placement is not a new shape of the same body.
+_EDIT_PREFIX = "DIRECT."
+_NOT_EDITS = frozenset({"DIRECT.MOVE.BODY", "DIRECT.MOVE.COMPONENT", "DIRECT.SELECT", "DIRECT.SELECT.RULE",
+                        "DIRECT.STACK.REORDER", "DIRECT.SUPPRESS",
+                        # BUG-4180: the pieces are new bodies, not a new shape of the copy; redirected, the hidden
+                        # source was split and the pattern stayed whole beside its pieces
+                        "DIRECT.SPLIT.BODY"})
+_CAD_EDITS = frozenset({"CAD.FILLET", "CAD.CHAMFER", "CAD.FILLET.VARIABLE", "CAD.SHELL"})
+#: Ops that combine several bodies: the tool body is not an instance edit, so `base` is not redirected.
+_NO_REDIRECT_PREFIX = ("DIRECT.COMBINE.",)
+
+#: Matching tolerance for a face / edge found again on the source (mm, and relative for areas / lengths).
+_TOL = 1e-4
+_REL = 1e-6
+
+
+def is_edit(command_id: str) -> bool:
+    return (command_id.startswith(_EDIT_PREFIX) and command_id not in _NOT_EDITS) or command_id in _CAD_EDITS
+
+
+# ------------------------------------------------------------------ pure geometry (unit-tested)
+
+
+def mirror_point(point, base, normal):
+    """`point` mirrored in the plane through `base` with `normal` (tuples)."""
+    length = sum(n * n for n in normal) ** 0.5 or 1.0
+    unit = [n / length for n in normal]
+    side = sum((p - b) * u for p, b, u in zip(point, base, unit))
+    return tuple(p - 2.0 * side * u for p, u in zip(point, unit))
+
+
+def match_elements(picked, source, transforms) -> list:
+    """For each picked signature, the 1-based index of the source element that some transform maps onto it.
+
+    A signature is ``(centre, size)`` (centre of mass, area or length). `transforms` map a source point into the
+    instance's frame. An element that no transform finds is None.
+    """
+    out = []
+    for centre, size in picked:
+        found = None
+        for transform in transforms:
+            for index, (s_centre, s_size) in enumerate(source, start=1):
+                if abs(s_size - size) > _TOL + _REL * max(abs(size), 1.0):
+                    continue
+                moved = transform(s_centre)
+                if sum((a - b) ** 2 for a, b in zip(moved, centre)) <= _TOL * _TOL:
+                    found = index
+                    break
+            if found is not None:
+                break
+        out.append(found)
+    return out
+
+
+# ------------------------------------------------------------------ the resolver
+
+
+@dataclass
+class Redirect:
+    """A pick on `instance` resolved to `source`: `params` are the command's parameters on the source."""
+
+    kind: str  # "mirror" | "pattern" | "component"
+    instance: object
+    source: object
+    params: dict
+    instances: list = field(default_factory=list)
+
+
+#: Keys that hold FaceN / EdgeN indices on `base` in ops the recorder table (facade.params.REFERENCES) leaves out
+#: (Offset face, Shell, Replace face, Fill...): carried like the listed ones, never left pointing at the copy.
+_INDEX_KEYS = ("faces", "seed", "edges")
+
+
+def _index_keys(command_id: str) -> list[str]:
+    from ..facade.params import REFERENCES  # noqa: PLC0415
+
+    refs = REFERENCES.get(command_id) or {}
+    listed = [key for key, form in refs.items() if form == ("index", "base")]
+    return listed + [key for key in _INDEX_KEYS if key not in listed]
+
+
+def _sigs(shape, key: str):
+    elements = shape.Edges if key == "edges" else shape.Faces
+    out = []
+    for element in elements:
+        centre = element.CenterOfMass
+        out.append(((centre.x, centre.y, centre.z), element.Length if key == "edges" else element.Area))
+    return out
+
+
+def _indices(value) -> list[int] | None:
+    if value is None:
+        return None
+    items = value if isinstance(value, (list, tuple)) else [value]
+    try:
+        return [int(str(v).replace("Face", "").replace("Edge", "")) for v in items]
+    except ValueError:
+        return None
+
+
+def _vec(v):
+    return (v.x, v.y, v.z)
+
+
+def _mirror_transforms(copy):
+    """Source point -> the copy. Part::Mirroring bakes the mirror image in world coordinates and then places it by
+    its own Placement (BUG-4167: a copy turned by Move Body, as the tilted fixture row is, keeps that placement on
+    top of the mirror; without it no picked face or edge was found on the source)."""
+    base, normal = _vec(copy.Base), _vec(copy.Normal)
+    placement = getattr(copy, "Placement", None)
+    if placement is None or placement.isIdentity():
+        return [lambda p: mirror_point(p, base, normal)]
+    return [lambda p: _vec(placement.multVec(_vector(mirror_point(p, base, normal))))]
+
+
+def _array_transforms(copy, source):
+    """Source point -> each pattern copy, from the Draft array's own placement rules."""
+    try:
+        from draftobjects import array as draft_array  # noqa: PLC0415
+    except ImportError:
+        return []
+    kind = getattr(copy, "ArrayType", None)
+    pl = source.Placement
+    if kind == "ortho":
+        pls = draft_array.rect_placements(pl, copy.IntervalX, copy.IntervalY, copy.IntervalZ,
+                                          copy.NumberX, copy.NumberY, copy.NumberZ)
+    elif kind == "polar":
+        pls = draft_array.polar_placements(pl, copy.Center, copy.Angle.Value, copy.NumberPolar, copy.Axis,
+                                           getattr(copy, "IntervalAxis", None))
+    elif kind == "circular":
+        pls = draft_array.circ_placements(pl, copy.RadialDistance, copy.TangentialDistance, copy.Axis,
+                                          copy.Center, copy.NumberCircles, copy.Symmetry)
+    else:
+        return []
+    inverse = source.Shape.Placement.inverse()  # Draft takes the base shape out of its own placement
+    out = []
+    for placement in pls:
+        whole = copy.Placement.multiply(placement).multiply(inverse)
+        out.append(lambda p, m=whole: _vec(m.multVec(_vector(p))))
+    return out
+
+
+def _vector(p):
+    import FoamApp  # noqa: PLC0415
+
+    return FoamApp.Vector(*p)
+
+
+def _component_source(link):
+    from .instances import is_link, source_of  # noqa: PLC0415
+
+    if not is_link(link):
+        return None
+    source = source_of(link)
+    return None if source is link else source
+
+
+def _link_leaves(link, source):
+    """(leaf, subname through the link) of each shape the component shows: the source itself, or the bodies of an
+    App::Part definition."""
+    if getattr(source, "TypeId", "") != "App::Part":
+        return [(source, "")]
+    from .context_edit import _shape_objects  # noqa: PLC0415
+
+    out = []
+    for leaf in _shape_objects(source):
+        chain, owner = [leaf.Name], leaf.getParentGeoFeatureGroup()
+        while owner is not None and owner is not source:
+            chain.insert(0, owner.Name)
+            owner = owner.getParentGeoFeatureGroup()
+        out.append((leaf, ".".join(chain) + "."))
+    return out
+
+
+#: BUG-3680 / BUG-3919: face edits that build a Direct Edit Stack node on their base. On the tip feature of a
+#: PartDesign Body the node read the feature's shape, which is in the Body's own frame, so the result lost the
+#: Body's placement (it jumped to the origin, or turned on its side). They are made on the Body, whose shape is
+#: the tip's, face for face, where the Body is.
+_BODY_FRAME_OPS = frozenset({"DIRECT.PULL.PLANAR", "DIRECT.PULL.CYLINDRICAL", "DIRECT.PULL.CONICAL",
+                             "DIRECT.MOVE.FACE", "DIRECT.OFFSET.FACE", "DIRECT.PULL.EDGE_ROUND",
+                             "DIRECT.FILL.HOLE", "DIRECT.FILL.FACE_SET", "DIRECT.FILL.ROUND", "DIRECT.SHELL"})
+
+
+def _tip_body(instance, command_id: str, params: dict):
+    """The PartDesign Body whose tip `instance` is, for a face edit made on the Body (see _BODY_FRAME_OPS)."""
+    if command_id not in _BODY_FRAME_OPS:
+        return None
+    if command_id == "DIRECT.PULL.PLANAR":
+        from ..direct.pull_result import has_options  # noqa: PLC0415
+
+        if (params.get("result_policy") or "modify") != "modify" or has_options(params):
+            return None  # Join / Cut / New body keep their in-Body path (pull_result, ISSUE-22)
+    return body_of_tip(instance)
+
+
+def body_of_tip(instance):
+    """The PartDesign Body whose Tip `instance` is, else None. The Body's shape is the tip's placed in the world:
+    the tip's own shape is in the Body's frame, so a face read from it is off in a moved or turned Body."""
+    type_id = str(getattr(instance, "TypeId", ""))
+    if not type_id.startswith("PartDesign::") or type_id == "PartDesign::Body":
+        return None
+    getter = getattr(instance, "getParentGeoFeatureGroup", None)
+    body = getter() if getter is not None else None
+    if getattr(body, "TypeId", "") != "PartDesign::Body" or getattr(body, "Tip", None) is not instance:
+        return None
+    return body
+
+
+def resolve(doc, command_id: str, params: dict) -> Redirect | None:
+    """The same edit on the source when `params["base"]` is a linked instance, else None.
+
+    Raises ValueError with the reason when the instance is linked but the pick cannot be carried to its source.
+    """
+    if command_id.startswith(_NO_REDIRECT_PREFIX) or not is_edit(command_id):
+        return None
+    name = params.get("base")
+    instance = doc.getObject(str(name)) if isinstance(name, str) and doc is not None else None
+    if instance is None:
+        return None
+    keys = [k for k in _index_keys(command_id) if params.get(k) is not None]
+
+    body = _tip_body(instance, command_id, params)
+    if body is not None:
+        moved = dict(params, base=body.Name)
+        return resolve(doc, command_id, moved) or Redirect("body", instance, body, moved)
+
+    component = _component_source(instance)
+    if component is not None:
+        source_doc = getattr(component, "Document", doc)
+        if source_doc is not doc:
+            raise ValueError(f"{instance.Label} shows part {component.Label} of {file_label(source_doc)}; nothing was "
+                             f"changed. Right-click {instance.Label} and choose Open Part to edit the part in its own "
+                             "file (Edit in Context edits a part stored in this document)")
+        leaves = _link_leaves(instance, component)
+        if len(leaves) == 1 and leaves[0][1] == "":
+            return Redirect("component", instance, component, dict(params, base=component.Name),
+                            _links_to(doc, component))
+        return _redirect_leaf(doc, command_id, params, instance, component, leaves, keys)
+
+    group = rg.group_of(instance)
+    source = rg.source_of(instance) if group is not None else None
+    if source is None or rg.group_of(source) is not group:
+        return None  # not a linked copy: a source, a plain body, or a copy moved out of its group
+    kind = rg.relation(group)
+    transforms = (_mirror_transforms(instance) if instance.TypeId == "Part::Mirroring"
+                  else _array_transforms(instance, source))
+    new = dict(params, base=source.Name)
+    for key in keys:
+        wanted = _indices(params[key])
+        if wanted is None or not transforms:
+            raise ValueError(f"{instance.Label} is a linked {kind} copy of {source.Label}, and its picked "
+                             f"{key} could not be carried to the source")
+        sigs = _sigs(instance.Shape, key)
+        picked = [sigs[i - 1] for i in wanted if 1 <= i <= len(sigs)]
+        found = match_elements(picked, _sigs(source.Shape, key), transforms)
+        if len(picked) != len(wanted) or None in found:
+            raise ValueError(f"{instance.Label} is a linked {kind} copy of {source.Label}: the picked {key} "
+                             f"is not on the source (a face made where copies meet); pick it on {source.Label}")
+        new[key] = found if isinstance(params[key], (list, tuple)) else found[0]
+    return Redirect(kind, instance, source, new, [m for m in group.Group if m is not source])
+
+
+def _redirect_leaf(doc, command_id, params, link, component, leaves, keys):
+    """A component that shows several bodies (an App::Part): the body the pick is on, by geometry."""
+    import Part  # noqa: PLC0415
+
+    if not keys:
+        raise ValueError(f"{link.Label} shows the bodies of part {component.Label}; pick a face on one of them")
+    whole = Part.getShape(link, "", needSubElement=False, transform=True)
+    for leaf, sub in leaves:
+        through = Part.getShape(link, sub, needSubElement=False, transform=True)
+        new, ok = dict(params, base=leaf.Name), True
+        for key in keys:
+            wanted = _indices(params[key])
+            sigs = _sigs(whole, key)
+            picked = [sigs[i - 1] for i in wanted or () if 1 <= i <= len(sigs)]
+            found = match_elements(picked, _sigs(through, key), [lambda p: p])
+            if not picked or len(picked) != len(wanted) or None in found:
+                ok = False
+                break
+            new[key] = found if isinstance(params[key], (list, tuple)) else found[0]
+        if ok:
+            return Redirect("component", link, leaf, new, _links_to(doc, component))
+    raise ValueError(f"the picked faces of {link.Label} are not on one body of part {component.Label}")
+
+
+def _links_to(doc, source) -> list:
+    from .instances import is_link, source_of  # noqa: PLC0415
+
+    return [o for o in getattr(doc, "Objects", ()) if is_link(o) and source_of(o) is source]
+
+
+# ------------------------------------------------------------------ after the edit
+
+
+def _new_tip(created, source):
+    from ..direct.stack import base_object  # noqa: PLC0415
+
+    tip = None
+    for obj in created:
+        if base_object(obj) is source:
+            tip = obj
+    if tip is None:
+        # BUG-3549: a result that does not hold its body in `Base` -- a Shell (Part::Thickness links it in `Faces`)
+        # or an open shell's Cut of created helpers -- is the last created solid built on `source`.
+        for obj in created:
+            solid = getattr(getattr(obj, "Shape", None), "Solids", None)
+            if solid and source in (getattr(obj, "OutListRecursive", None) or ()):
+                tip = obj
+    return tip
+
+
+def repoint(source, tip, doc) -> tuple[list, list]:
+    """Point every instance of `source` at `tip`: (copies of its group, links). `tip` takes `source`'s place."""
+    copies, links = [], []
+    group = rg.group_of(source)
+    if group is not None:
+        members = list(group.Group)
+        group.Group = [tip if m is source else m for m in members if m is not tip]
+        for member in members:
+            name = rg.copy_link(member)
+            if member is not source and member is not tip and name and getattr(member, name, None) is source:
+                setattr(member, name, tip)
+                copies.append(member)
+    from .instances import is_link  # noqa: PLC0415
+
+    for obj in list(getattr(doc, "Objects", ())):
+        if is_link(obj) and getattr(obj, "LinkedObject", None) is source:
+            obj.LinkedObject = tip
+            links.append(obj)
+    return copies, links
+
+
+def _assembly_of(obj):
+    """The assembly `obj` is a component of (through its groups), else None."""
+    from .assembly_export import is_assembly  # noqa: PLC0415
+
+    seen, pending = set(), list(getattr(obj, "InList", ()) or ())
+    while pending:
+        parent = pending.pop()
+        if id(parent) in seen:
+            continue
+        seen.add(id(parent))
+        if is_assembly(parent):
+            return parent
+        pending.extend(getattr(parent, "InList", ()) or ())
+    return None
+
+
+def refuse_components(doc, command_id: str, params: dict) -> None:
+    """BUG-3882: Scale and Combine do not edit a part through its assembly component.
+
+    They build a new top-level body from the component's shape and hide the component: the result left the
+    assembly, its joints kept pointing at the hidden component, and the part (in its file or in this document)
+    did not change. Raises ValueError naming the component and the way to edit its part (D17)."""
+    from .assembly_export import is_occurrence  # noqa: PLC0415
+
+    keys, tool = (("target",), "Scale") if command_id == SCALE else (("base", "tool", "tools"), "Combine")
+    for key in keys:
+        raw = params.get(key)
+        for name in [raw] if isinstance(raw, str) else list(raw or ()):
+            obj = doc.getObject(str(name)) if isinstance(name, str) else None
+            assembly = _assembly_of(obj) if obj is not None and is_occurrence(obj) else None
+            if assembly is None:
+                continue
+            part = _component_source(obj) or getattr(obj, "LinkedObject", None)
+            part_doc = getattr(part, "Document", None)
+            if part is not None and part_doc is not doc:
+                how = (f"Right-click {obj.Label} and choose Open Part to edit part {part.Label} in its own file "
+                       f"({file_label(part_doc)})")
+            else:
+                how = f"Double-click {obj.Label} to edit its part in context"
+            raise ValueError(f"{obj.Label} is a component of {assembly.Label}; {tool} changes bodies, not components, "
+                             f"so nothing was changed. {how}")
+
+
+def run(ctx, handler) -> None:
+    """Run `handler` for ctx's command with the instance resolved to its source, then update every instance."""
+    doc = ctx.document
+    command_id = ctx.command.command_id
+    if hasattr(doc, "getObject") and (command_id == SCALE or command_id.startswith(_NO_REDIRECT_PREFIX)):
+        try:
+            refuse_components(doc, command_id, dict(ctx.command.params))
+        except ValueError as exc:
+            from .handlers import GeometryError  # noqa: PLC0415
+
+            raise GeometryError(f"{command_id}: {exc}") from None
+    if command_id == SCALE and hasattr(doc, "getObject"):
+        _run_scale(ctx, handler)
+        return
+    if command_id == MOVE_BODY and hasattr(doc, "getObject"):
+        _run_move(ctx, handler)
+        return
+    if not hasattr(doc, "getObject") or not is_edit(command_id):
+        handler(ctx)
+        return
+    try:
+        redirect = resolve(doc, command_id, dict(ctx.command.params))
+    except ValueError as exc:
+        from .handlers import GeometryError  # noqa: PLC0415
+
+        raise GeometryError(f"{command_id}: {exc}") from None
+    if redirect is not None:
+        ctx.command = replace(ctx.command, params=redirect.params)
+    shown = {o.Name: bool(getattr(o, "Visibility", True)) for o in getattr(doc, "Objects", ())}
+    handler(ctx)
+    propagate(ctx, shown)
+
+
+def propagate(ctx, shown: dict) -> None:
+    doc = ctx.document
+    created = [doc.getObject(ref.identifier) for ref in ctx.created if ref.kind == "object"]
+    created = [o for o in created if o is not None]
+    name = ctx.command.params.get("base")
+    source = doc.getObject(str(name)) if isinstance(name, str) else None
+    tip = _new_tip(created, source) if source is not None else None
+    if tip is None:
+        return
+    _follow(ctx, source, tip, shown)
+
+
+def members_shown(copies, source_shown: bool) -> int:
+    """BUG-4178: the bodies on screen that follow an edit of a group's source: every element of a pattern copy
+    (a Draft array's ``Count``, which includes the source's own place; the source is hidden behind it), one per
+    other copy (a mirror), and the source when it is shown. Counting objects said 2 for a 4-element pattern."""
+    return sum(max(1, int(getattr(copy, "Count", 0) or 0)) for copy in copies) + (1 if source_shown else 0)
+
+
+def _follow(ctx, source, tip, shown: dict) -> None:
+    """Every instance of `source` shows `tip` now; `tip` takes `source`'s place and visibility."""
+    from ..facade.envelope import EntityRef  # noqa: PLC0415
+    from .handlers import _recompute  # noqa: PLC0415
+
+    doc = ctx.document
+    copies, links = repoint(source, tip, doc)
+    part, part_links = (source, links) if links else _definition(source, doc)
+    if part_links and not links:
+        _join_definition(ctx, part, source, tip)
+    if not copies and not part_links:
+        return
+    try:
+        tip.Visibility = shown.get(source.Name, True)
+        source.Visibility = False
+    except Exception:  # noqa: BLE001 - display state never fails an edit
+        pass
+    for obj in copies + links:
+        _recompute(ctx, obj)
+        ref = EntityRef("object", obj.Name)
+        if ref not in ctx.modified:
+            ctx.modified.append(ref)
+    group = rg.group_of(tip)
+    if copies and group is not None:
+        count = members_shown(copies, shown.get(source.Name, True))
+        ctx.warnings.append(f"Applied to the {count} linked members of {group.Label}")
+    if part_links:
+        ctx.warnings.append(f"Edited part {part.Label} ({len(part_links)} instances)")
+
+
+#: D23 (owner 2026-11-24): CAD.SCALE on a member of a Symmetry / Pattern group scales the group's source about the
+#: chosen centre and the copies re-derive from it (ADR-DM-001 point 2). With `copy` (Keep original) it makes an
+#: independent scaled body and the group is not touched.
+SCALE = "CAD.SCALE"
+
+
+def scale_targets(doc, params: dict) -> tuple[dict, list] | None:
+    """(params with each group member's target replaced by its group source, those sources), or None when no target
+    is in a relation group or `copy` is set. A group picked twice (source and copy) is scaled once."""
+    if params.get("copy"):
+        return None
+    raw = params.get("target")
+    names = [raw] if isinstance(raw, str) else list(raw or ())
+    targets, sources = [], []
+    for name in names:
+        obj = doc.getObject(str(name))
+        group = rg.group_of(obj) if obj is not None else None
+        source = rg.group_source(group) if group is not None else None
+        if source is not None and source not in sources:
+            sources.append(source)
+        target = source.Name if source is not None else str(name)
+        if target not in targets:
+            targets.append(target)
+    if not sources:
+        return None
+    return dict(params, target=targets[0] if isinstance(raw, str) else targets), sources
+
+
+def _run_scale(ctx, handler) -> None:
+    """D23: scale the group sources, then point every copy at its source's scaled body (one command, one undo)."""
+    doc = ctx.document
+    found = scale_targets(doc, dict(ctx.command.params))
+    if found is None:
+        handler(ctx)
+        return
+    params, sources = found
+    ctx.command = replace(ctx.command, params=params)
+    shown = {o.Name: bool(getattr(o, "Visibility", True)) for o in getattr(doc, "Objects", ())}
+    handler(ctx)
+    results = {row["source"]: row["result"] for artifact in getattr(ctx, "artifacts", ())
+               if getattr(artifact, "kind", "") == "scale_report" for row in artifact.payload.get("targets", ())}
+    for source in sources:
+        tip = doc.getObject(results.get(source.Name, ""))
+        if tip is not None:
+            _follow(ctx, source, tip, shown)
+
+
+#: BUG-4282: Move Body on a linked mirror copy (ADR-DM-001 point 2) moves the group's source so that the copy lands
+#: where it was asked and stays its mirror image; the other members follow. BUG-4286: the same for a pattern copy (a
+#: Draft array) when the move can be made by moving the source; otherwise it is refused. A move with `copy` makes
+#: independent bodies and is left alone.
+MOVE_BODY = "DIRECT.MOVE.BODY"
+
+
+def _matmul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(4)) for j in range(4)] for i in range(4)]
+
+
+def mirror_matrix(base, normal):
+    """The 4x4 reflection in the plane through `base` with `normal` (rows)."""
+    length = sum(n * n for n in normal) ** 0.5 or 1.0
+    n = [v / length for v in normal]
+    d = sum(b * u for b, u in zip(base, n))
+    return [[(1.0 if i == j else 0.0) - 2.0 * n[i] * n[j] for j in range(3)] + [2.0 * d * n[i]] for i in range(3)] \
+        + [[0.0, 0.0, 0.0, 1.0]]
+
+
+def mirrored_motion(local, base, normal):
+    """The rigid motion of the source that moves its mirror image by `local` (4x4 rows): M . local . M."""
+    m = mirror_matrix(base, normal)
+    return _matmul(_matmul(m, local), m)
+
+
+def _linked_mirror(obj) -> bool:
+    if obj is None or getattr(obj, "TypeId", "") != "Part::Mirroring":
+        return False
+    group = rg.group_of(obj)
+    source = rg.source_of(obj) if group is not None else None
+    return source is not None and rg.group_of(source) is group
+
+
+def _linked_pattern(obj) -> bool:
+    if obj is None or getattr(obj, "TypeId", "") == "Part::Mirroring":
+        return False
+    group = rg.group_of(obj)
+    source = rg.source_of(obj) if group is not None else None
+    return source is not None and rg.group_of(source) is group
+
+
+def _invert(m):
+    """The inverse of a rigid 4x4 motion (rows)."""
+    r = [[m[j][i] for j in range(3)] for i in range(3)]
+    t = [-sum(r[i][k] * m[k][3] for k in range(3)) for i in range(3)]
+    return [r[i] + [t[i]] for i in range(3)] + [[0.0, 0.0, 0.0, 1.0]]
+
+
+def pattern_motion(delta, array, steps):
+    """BUG-4286: the motion of a pattern's source that moves the whole pattern by `delta` (world, 4x4 rows), or None.
+
+    A Draft array places copy i of its source S at A . G_i . S (A the array's own placement, G_i the pattern step:
+    a shift for a linear pattern, a turn about the pattern axis for a circular one). Moving S by L moves copy i by
+    A . G_i . L . G_i^-1 . A^-1, which is `delta` for every copy only when L = A^-1 . delta . A and L commutes with
+    every step: any shift of a linear pattern, a shift along or a turn about the axis of a circular one."""
+    motion = _matmul(_matmul(_invert(array), delta), array)
+    for step in steps:
+        a, b = _matmul(step, motion), _matmul(motion, step)
+        if any(abs(a[i][j] - b[i][j]) > _TOL for i in range(3) for j in range(4)):
+            return None
+    return motion
+
+
+def _pattern_steps(array) -> list | None:
+    """The steps G_i of a pattern copy (4x4 rows), from its own placement rules, or None for a pattern whose steps
+    change when the source moves (path, point, up-to, driven)."""
+    import json  # noqa: PLC0415
+
+    import FoamApp  # noqa: PLC0415
+
+    try:
+        from draftobjects import array as draft_array  # noqa: PLC0415
+    except ImportError:
+        return None
+    kind = getattr(array, "ArrayType", None)
+    axis, center = getattr(array, "Axis", None), getattr(array, "Center", None)
+    reference = getattr(array, "AxisReference", None)
+    if reference is not None and hasattr(reference, "Placement"):
+        axis, center = reference.Placement.Rotation.multVec(FoamApp.Vector(0, 0, 1)), reference.Placement.Base
+    identity = FoamApp.Placement()
+    if type(getattr(array, "Proxy", None)).__name__ == "ShapePattern":
+        # a feature pattern with options (pattern_ext): world steps. An up-to reference or a driven layout changes
+        # with the source (its count or points), so only a plain linear or circular one maps
+        link = getattr(array, "Reference", None)
+        if (link and link[0] is not None) or json.loads(array.Spec).get("kind") not in ("linear", "circular"):
+            return None
+        pls = [identity] + list(array.Proxy._placements(array, None, None))
+    elif kind == "ortho":
+        pls = draft_array.rect_placements(identity, array.IntervalX, array.IntervalY, array.IntervalZ,
+                                          array.NumberX, array.NumberY, array.NumberZ)
+    elif kind == "polar":
+        pls = draft_array.polar_placements(identity, center, array.Angle.Value, array.NumberPolar, axis,
+                                           getattr(array, "IntervalAxis", None))
+    elif kind == "circular":
+        pls = draft_array.circ_placements(identity, array.RadialDistance, array.TangentialDistance, axis, center,
+                                          array.NumberCircles, array.Symmetry)
+    else:
+        return None
+    return [_rows(placement.toMatrix()) for placement in pls]
+
+
+def _refuse_pattern_move(member, source) -> None:
+    from .handlers import GeometryError  # noqa: PLC0415
+
+    kind = getattr(member, "ArrayType", "")
+    if kind == "ortho":
+        how = "A linear pattern moves with its source by a shift; a turn would change the pattern's rows"
+    elif kind in ("polar", "circular"):
+        how = ("A circular pattern moves with its source only along its axis or turned about its axis; any other "
+               "move would put the copies off the pattern's circle")
+    else:
+        how = f"{member.Label} is not a linear or circular pattern, so its placements cannot be worked back"
+    raise GeometryError(f"{MOVE_BODY}: {member.Label} is a linked pattern of {source.Label}, and this move cannot "
+                        f"be made by moving {source.Label}; nothing was moved. {how}. Move {source.Label} itself, "
+                        f"or take {member.Label} out of its group to move it alone")
+
+
+def _rows(matrix):
+    return [[getattr(matrix, f"A{i}{j}") for j in range(1, 5)] for i in range(1, 5)]
+
+
+def _move_member(member, delta):
+    """Move `member` by the world motion `delta` (a Placement); a linked mirror copy passes it on to its source,
+    mirrored, so the copy's shape moves by `delta`. Returns the object whose Placement changed."""
+    import FoamApp  # noqa: PLC0415
+
+    if _linked_mirror(member):
+        source = rg.source_of(member)
+        placement = member.Placement
+        local = placement.inverse().multiply(delta).multiply(placement)
+        if plane_moves_with(member, source):
+            # the mirror plane is a face of the source: moving the source carries the plane, so the image moves
+            # by the source's own motion, not by its mirror
+            return _move_member(source, local)
+        moved = mirrored_motion(_rows(local.toMatrix()), _vec(member.Base), _vec(member.Normal))
+        return _move_member(source, FoamApp.Placement(FoamApp.Matrix(*sum(moved, []))))
+    if _linked_pattern(member):
+        source = rg.source_of(member)
+        steps = _pattern_steps(member)
+        moved = pattern_motion(_rows(delta.toMatrix()), _rows(member.Placement.toMatrix()), steps)             if steps is not None else None
+        if moved is None:
+            _refuse_pattern_move(member, source)
+        return _move_member(source, FoamApp.Placement(FoamApp.Matrix(*sum(moved, []))))
+    type_id = str(getattr(member, "TypeId", ""))
+    if type_id.startswith("PartDesign::") and type_id != "PartDesign::Body":
+        from .handlers import GeometryError  # noqa: PLC0415
+
+        raise GeometryError(f"{MOVE_BODY}: the linked copies are made from {member.Label}, a feature inside a Body, which "
+                            f"has no placement of its own to move; nothing was moved. Move the Body, or take the "
+                            f"copy out of its group to move it alone")
+    member.Placement = delta.multiply(member.Placement)
+    return member
+
+
+def plane_moves_with(copy, source) -> bool:
+    """Whether `copy`'s mirror plane is taken from `source` (a face of it, or of the Body it is the tip of)."""
+    plane = getattr(copy, "MirrorPlane", None)
+    obj = plane[0] if isinstance(plane, (list, tuple)) and plane else plane
+    return obj is not None and (obj is source or obj is body_of_tip(source))
+
+
+def _run_move(ctx, handler) -> None:
+    """BUG-4282 / BUG-4286: run the move on the copy, then hand that motion to the source and put the copy back."""
+    import FoamApp  # noqa: PLC0415
+
+    from ..facade.envelope import EntityRef  # noqa: PLC0415
+    from .handlers import _recompute  # noqa: PLC0415
+
+    doc = ctx.document
+    params = ctx.command.params
+    name = params.get("base", params.get("target"))
+    copy = doc.getObject(name) if isinstance(name, str) else None
+    if params.get("copy") or not (_linked_mirror(copy) or _linked_pattern(copy)):
+        handler(ctx)
+        return
+    before = FoamApp.Placement(copy.Placement)
+    handler(ctx)
+    delta = copy.Placement.multiply(before.inverse())
+    if delta.isIdentity():
+        return
+    copy.Placement = before
+    moved = _move_member(copy, delta)
+    group = rg.group_of(copy)
+    for obj in [moved] + [m for m in group.Group if m is not moved]:
+        _recompute(ctx, obj)
+        ref = EntityRef("object", obj.Name)
+        if ref not in ctx.modified:
+            ctx.modified.append(ref)
+    ctx.warnings.append(f"Moved {moved.Label}, the source of {group.Label}; the {len(group.Group)} linked members "
+                        f"follow, so {copy.Label} is where it was asked and stays "
+                        f"{'its mirror image' if _linked_mirror(copy) else 'its pattern'}")
+
+
+def file_label(document) -> str:
+    """How a document is named in a message: its file, else its label."""
+    path = str(getattr(document, "FileName", "") or "")
+    return path.replace("\\", "/").rsplit("/", 1)[-1] or str(getattr(document, "Label", "") or document.Name)
+
+
+def current_body(source):
+    """The body that stands for `source` after edits in its own file: an edit that replaces a body records its result
+    on it (`facade.result_names`)."""
+    from ..facade.result_names import BODY_LABEL  # noqa: PLC0415
+
+    seen = set()
+    while BODY_LABEL in (getattr(source, "PropertiesList", None) or ()) and source.Name not in seen:
+        seen.add(source.Name)
+        results = [source.Document.getObject(name) for name in getattr(source, BODY_LABEL)[1:]]
+        results = [obj for obj in results if obj is not None]
+        if len(results) != 1:
+            break
+        source = results[0]
+    return source
+
+
+#: Hidden on a link that followed its part to a new body: the part's file, then the names of the bodies it showed
+#: before, oldest first. An undo in the part's file deletes the new body and clears the link.
+FOLLOWED = "FoamCADFollowed"
+
+
+def stored_file(link) -> str:
+    """The absolute path of the file a link's part is stored in, read from the link itself ('' for this document)."""
+    import io  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    import zipfile  # noqa: PLC0415
+    from xml.etree import ElementTree  # noqa: PLC0415
+
+    with zipfile.ZipFile(io.BytesIO(bytes(link.dumpPropertyContent("LinkedObject")))) as content:
+        xlink = ElementTree.fromstring(content.read("Persistence.xml")).find("XLink")
+    path = xlink.get("file", "") if xlink is not None else ""
+    return os.path.abspath(os.path.join(os.path.dirname(link.Document.FileName), path)) if path else ""
+
+
+def _earlier_body(link):
+    """The body a link showed before its present one was undone in the part's file, or None."""
+    import os  # noqa: PLC0415
+    from .assembly_operations import _open_documents  # noqa: PLC0415
+
+    recorded = getattr(link, FOLLOWED, None)
+    if not recorded:
+        return None
+    paths = {os.path.normcase(os.path.abspath(path)) for path in (stored_file(link), recorded[0]) if path}
+    for doc in _open_documents():
+        if doc.FileName and os.path.normcase(os.path.abspath(doc.FileName)) in paths:
+            return next((obj for name in reversed(recorded[1:]) if (obj := doc.getObject(name)) is not None), None)
+    return None
+
+
+def follow_files(ctx, links) -> bool:
+    """D17: point each of `links` at the current body of its part, when the part was edited in another file. True
+    when one changed."""
+    from ..facade.envelope import EntityRef  # noqa: PLC0415
+    from .handlers import _recompute  # noqa: PLC0415
+
+    followed = False
+    for link in links:
+        source = getattr(link, "LinkedObject", None) or _earlier_body(link)
+        if source is None or source.Document is link.Document:
+            continue
+        current = current_body(source)
+        if current is not link.LinkedObject:
+            if FOLLOWED not in link.PropertiesList:
+                link.addProperty("App::PropertyStringList", FOLLOWED, "FoamCAD", "Earlier bodies of the part shown", 8)
+                link.setEditorMode(FOLLOWED, 2)
+            earlier = [name for name in getattr(link, FOLLOWED)[1:] if name not in (source.Name, current.Name)]
+            setattr(link, FOLLOWED, [source.Document.FileName] + earlier + [source.Name])
+            link.LinkedObject = current
+        elif "Touched" not in link.State:
+            continue
+        followed = True
+        _recompute(ctx, link)
+        ctx.modified.append(EntityRef("object", link.Name))
+    return followed
+
+
+def definition_of(source):
+    """The App::Part that holds `source` (through its Body), or None."""
+    owner = source.getParentGeoFeatureGroup() if hasattr(source, "getParentGeoFeatureGroup") else None
+    while owner is not None and getattr(owner, "TypeId", "") != "App::Part":
+        owner = owner.getParentGeoFeatureGroup() if hasattr(owner, "getParentGeoFeatureGroup") else None
+    return owner
+
+
+def _definition(source, doc):
+    """(part, links to it) when `source` is a body of a component definition (an App::Part with links)."""
+    part = definition_of(source)
+    return (part, _links_to(doc, part)) if part is not None else (None, [])
+
+
+def _join_definition(ctx, part, source, tip) -> None:
+    """The edit of a body of a component definition stays in the definition, in place of the edited body, so every
+    instance shows it and nothing appears outside the assembly (BUG-3882). A PartDesign feature's Body is what the
+    part showed: it is hidden as its feature would be."""
+    from ..facade.envelope import EntityRef  # noqa: PLC0415
+
+    if tip.getParentGeoFeatureGroup() is None:
+        part.Group = list(part.Group) + [tip]  # not addObject: a GeoFeatureGroup would pull in tip's link closure
+        ctx.modified.append(EntityRef("object", part.Name))
+    holder = source.getParentGeoFeatureGroup()
+    if holder is not None and holder is not part and getattr(holder, "TypeId", "") == "PartDesign::Body":
+        try:
+            holder.Visibility = False
+        except Exception:  # noqa: BLE001
+            pass

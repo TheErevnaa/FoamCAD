@@ -1,0 +1,15 @@
+{
+  "case_id": "param.register_stores_mm",
+  "expect": {
+    "dimension": "length",
+    "stored_value_mm": 60.0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PARAM.REGISTER",
+  "scenario": "register_metres"
+}

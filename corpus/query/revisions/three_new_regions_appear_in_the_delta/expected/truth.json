@@ -1,0 +1,49 @@
+{
+  "case_id": "query.revisions.three_new_regions_appear_in_the_delta",
+  "derivation": "three naming commands on the root revision add three regions and remove none; the left revision is the right's ancestor three steps back, so it is its own common ancestor at distance 0 and the head is at distance 3",
+  "expect": {
+    "added_ids_are_sorted": true,
+    "changed": true,
+    "common_ancestor_is_left": true,
+    "identical_revision": false,
+    "left_distance_to_ancestor": 0,
+    "left_is_ancestor_of_right": true,
+    "membership_changed": 0,
+    "regions_added": 3,
+    "regions_removed": 0,
+    "regions_unchanged": 0,
+    "right_distance_to_ancestor": 3,
+    "right_is_ancestor_of_left": false,
+    "validation_after": "PUBLISHABLE",
+    "validation_before": "STALE",
+    "validation_changed": true
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "revision_comparison",
+  "model_version": 1,
+  "operation": "QUERY.REVISION_COMPARISON",
+  "scenario": "revisions_root_to_head",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

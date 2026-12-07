@@ -1,0 +1,16 @@
+{
+  "base": {
+    "height": 10,
+    "length": 10,
+    "type": "box",
+    "width": 10
+  },
+  "case_id": "direct.select.select_single_seed3_cube10",
+  "expect": {
+    "selected_faces": 1,
+    "semantically_inert": true
+  },
+  "intent": "single",
+  "operation": "DIRECT.SELECT",
+  "seed": 3
+}

@@ -1,0 +1,30 @@
+{
+  "analytic": {
+    "body_volume_mm3": 5616.0,
+    "enclosure_volume_mm3": 197568.0,
+    "fluid_volume_mm3": 191952.0,
+    "rule": "(bx+up+down)*(by+2*side)*(bz+top+bottom); fluid=enclosure-body"
+  },
+  "body": {
+    "height": 12,
+    "length": 18,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "cfd.external.enclosure_slim_body",
+  "expect": {
+    "enclosure_volume_mm3": 197568.0,
+    "fluid_volume_mm3": 191952.0
+  },
+  "margins": {
+    "bottom": 14,
+    "downstream": 60,
+    "side": 15,
+    "top": 10,
+    "upstream": 20
+  },
+  "operation": "CFD.ENCLOSURE.BOX",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "analytic": {
+    "fluid_volume_mm3": 2770884.720466,
+    "inside_volume_mm3": 100530.964915,
+    "outside_volume_mm3": 2670353.755551,
+    "rule": "inside=pi*r^2*h; outside=pi*R^2*H-inside"
+  },
+  "case_id": "cfd.rotating.thin_rotor_disk",
+  "fluid": {
+    "height": 180,
+    "radius": 70,
+    "type": "cylinder"
+  },
+  "operation": "CFD.ROTATING_REGION",
+  "role": "rotating_volume",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  },
+  "zone": {
+    "base_z": 80,
+    "height": 20,
+    "radius": 40,
+    "type": "cylinder"
+  }
+}

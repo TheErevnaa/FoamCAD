@@ -1,0 +1,22 @@
+[
+  {
+    "case": "component_17x13x11_to_23_31_41",
+    "operation": "DIRECT.MOVE.COMPONENT",
+    "position_mm": [
+      23,
+      31,
+      41
+    ],
+    "volume_mm3": 2431.0
+  },
+  {
+    "case": "component_9x7x5_to_-12_6_-3",
+    "operation": "DIRECT.MOVE.COMPONENT",
+    "position_mm": [
+      -12,
+      6,
+      -3
+    ],
+    "volume_mm3": 315.0
+  }
+]

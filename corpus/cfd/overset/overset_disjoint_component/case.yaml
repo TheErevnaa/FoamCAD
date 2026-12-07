@@ -1,0 +1,37 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/overset/authoring/author_cases.py
+#
+# Goldens are closed-form: every solid is an axis-aligned box, so
+# region, overlap and outside volumes are products of the integers
+# chosen here. NOT read from CFD.OVERSET_REGION.
+#
+# The region overlaps the background by construction -- that is the
+# point of an overset region, not a defect. The background must be
+# unchanged by the operation (§3.8).
+case_id: cfd.overset.overset_disjoint_component
+operation: CFD.OVERSET_REGION
+scenario: disjoint
+geometry_class: analytic_solid
+source: native
+description: "a component placed clear of the background: refused, having no donor cells"
+input:
+  units: mm
+  background: { type: box, length: 400, width: 300, height: 200, position: [0, 0, 0] }
+  body: { type: box, length: 40, width: 30, height: 20, position: [500, 100, 60] }
+  flow_axis: "+x"
+  up_axis: "+z"
+  margins:
+    upstream: 20
+    downstream: 30
+    side: 15
+    top: 10
+    bottom: 10
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REFUSED
+  region_volume: { value: 216000.0, unit: mm^3, tol_rel: 1e-09 }
+  reason: no_overlap
+determinism:
+  repeat: 3
+  identical: true

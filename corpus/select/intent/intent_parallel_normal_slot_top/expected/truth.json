@@ -1,0 +1,46 @@
+{
+  "analytic": {
+    "matched_area_mm2": 2400.0,
+    "matched_faces": 3,
+    "rule": "three faces have outward normal +Z: the two tops and the slot floor; `parallel_normal` is same-facing, so the bottom (-Z) is excluded"
+  },
+  "case_id": "select.intent.intent_parallel_normal_slot_top",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "intent",
+  "fixture": {
+    "base": {
+      "height": 30,
+      "length": 60,
+      "width": 40
+    },
+    "builder": "box_cut",
+    "id": "slot_60x40x30",
+    "tool": {
+      "height": 20,
+      "length": 16,
+      "position": [
+        18,
+        -10,
+        20
+      ],
+      "width": 60
+    }
+  },
+  "intent": "parallel_normal",
+  "operation": "DIRECT.SELECT",
+  "seed": {
+    "area": 720,
+    "normal": [
+      0,
+      0,
+      1
+    ],
+    "surface_type": "Plane"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

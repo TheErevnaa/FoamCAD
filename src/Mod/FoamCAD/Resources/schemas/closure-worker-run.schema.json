@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/closure-worker-run.schema.json",
+  "title": "FoamCAD offline closure worker run",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "bundle", "execution", "output", "decision"],
+  "properties": {
+    "format": {"const": "foamcad.closure-worker-run"},
+    "version": {"const": 1},
+    "bundle": {"type": "object"},
+    "execution": {"type": "object"},
+    "output": {"type": "string", "minLength": 1},
+    "decision": {"enum": ["pass", "fail"]}
+  }
+}

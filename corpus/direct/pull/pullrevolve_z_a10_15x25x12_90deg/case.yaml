@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.REVOLVE.
+case_id: direct.pull.pullrevolve_z_a10_15x25x12_90deg
+operation: DIRECT.PULL.REVOLVE
+geometry_class: analytic_solid
+source: native
+description: "revolve a block's inner face a quarter turn about Z"
+input:
+  units: mm
+  base: { type: box, length: 15, width: 25, height: 12, position: [10, -25, 0] }
+  face_selection: y0_plane
+  axis: Z
+  angle_deg: 90
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 9448.008429403924, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,18 @@
+{
+ "model": "M7",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M7-SPEC.md",
+ "steps": {"PullBack2": "BUG-4541"},
+ "targets": [
+  {"object": "Shaft", "what": "plain shaft", "volume": 73827.4, "tol": 0.05, "extents": [150, 30, 30], "solids": 1, "shells": 1, "valid": true},
+  {"object": "Grooved1", "what": "first circlip groove", "delta": {"from": "Shaft", "volume": -39.82, "tol": 0.005}, "solids": 1, "valid": true},
+  {"object": "Grooved", "what": "second circlip groove", "delta": {"from": "Grooved1", "volume": -39.82, "tol": 0.005}, "solids": 1, "valid": true},
+  {"object": "Keyed", "what": "keyway 6 x 3.5 x 25", "delta": {"from": "Grooved", "volume": -509.9087, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "PullUp2", "what": "Pull d20 left step up 2 (only that face, BUG-4541)", "bug": "BUG-4541", "delta": {"from": "Shaft", "volume": 4146.9023, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "PullUp8", "what": "Pull d20 right step up 2 (only that face, BUG-4541)", "bug": "BUG-4541", "delta": {"from": "Shaft", "volume": 4146.9023, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "PullTrip2", "what": "pulled up 2 and back down 2: the pull is gone, Shaft is as it was (D21)", "absent": true},
+  {"object": "Shaft", "what": "after the round trip", "volume": 73827.427359, "visible": true},
+  {"object": "PullUp4", "what": "Pull d30 step up 2", "delta": {"from": "Shaft", "volume": 10053.0965, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "PullUp6", "what": "Pull d25 step up 2", "delta": {"from": "Shaft", "volume": 6785.8401, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "Chamfered", "what": "1 x 45 chamfers on both ends", "delta": {"from": "Keyed", "volume": -60.7375, "tol": 0.01}, "extents": [150, 30, 30], "solids": 1, "shells": 1, "valid": true}
+ ]
+}

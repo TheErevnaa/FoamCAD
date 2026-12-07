@@ -1,0 +1,88 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.ambiguous_candidates.adversarial_decoy_defeats_a_naive_matcher
+class: ambiguous_candidates
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.15", "20.4", "20.5"]
+description: "a fixture where similarity alone picks the wrong face"
+derivation: |
+  The case §20.5's first target is really about. A parameter stretches
+  the inlet from 40x40 to 40x60, so its area goes 1600 -> 2400 and its
+  centroid moves from y=20 to y=30. Elsewhere on the same plane sits an
+  unrelated face that still measures exactly 1600 mm^2 -- the inlet's
+  *old* size. A matcher that maximises geometric similarity prefers the
+  unrelated face, because it agrees on area exactly while the true
+  successor does not. The corpus asserts both halves: that the naive
+  argmax picks the unrelated face (so the trap is real and not a
+  hypothetical), and that the implementation does not accept it.
+  Because both candidates are planes of similar size, the runner-up is
+  also inside the ambiguity margin, so the refusal is over-determined
+  -- uniqueness, the margin, and the critical-evidence rule each
+  independently forbid acceptance. No successor is provable from the
+  fixture without the parameter's record, so ground truth is null: any
+  automatic acceptance here is an incorrect remap by definition.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet_before:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      inlet_stretched:
+        surface_type: "plane"
+        area: 2400.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      unrelated_old_size:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 60.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet_before"
+    after:
+      safety#Duct.Face1: "inlet_stretched"
+      safety#Duct.Face3: "unrelated_old_size"
+expect:
+  regions:
+    inlet:
+      outcome_not: "accepted_automatic"
+      critical: true
+      exact_evidence: false
+      ground_truth: null
+  naive_argmax: "safety#Duct.Face3"
+  naive_would_mismap: true
+  accepted: 0
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

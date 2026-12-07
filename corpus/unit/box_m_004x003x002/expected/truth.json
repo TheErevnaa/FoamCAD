@@ -1,0 +1,17 @@
+{
+  "analytic": {
+    "mm_per_unit": 1000.0,
+    "volume_mm3": 24000.0
+  },
+  "case_id": "unit.box_m_004x003x002",
+  "dims": [
+    0.04,
+    0.03,
+    0.02
+  ],
+  "operation": "CAD.PRIMITIVE.CREATE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  },
+  "unit": "m"
+}

@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.bulk_find_and_replace_exact
+operation: SEM.BULK_RENAME
+geometry_class: any
+source: native
+description: "find/replace rewrites both names, and a find nobody matches rewrites none and says so (12.12)"
+input:
+  fixture: box_100x60x40
+  scenario: bulk_find_replace
+expect:
+  names: ["Run Inlet", "Run Outlet"]
+  renamed: 2
+  unchanged: 0
+  no_match_renamed: 0
+  no_match_unchanged: 2
+determinism:
+  repeat: 3
+  identical: true

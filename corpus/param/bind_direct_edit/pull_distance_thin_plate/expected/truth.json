@@ -1,0 +1,37 @@
+{
+  "authored_volume_mm3": 14000.0,
+  "base_volume_mm3": 10000.0,
+  "binding": "direct_edit",
+  "case_id": "param.bind_direct_edit.pull_distance_thin_plate",
+  "expect": {
+    "bound": true,
+    "warns_not_recovered_intent": true
+  },
+  "fixture": {
+    "authored_distance": 4,
+    "height": 10,
+    "length": 50,
+    "type": "direct_edit_pull",
+    "width": 20
+  },
+  "name": "pull_distance_thin_plate",
+  "operation": "PARAM.BIND.DIRECT_EDIT",
+  "param": "plate_pull",
+  "pulled_face_area_mm2": 1000.0,
+  "register_name": "Plate pull",
+  "sweep": [
+    {
+      "value": 6,
+      "volume_mm3": 16000.0
+    },
+    {
+      "value": 15,
+      "volume_mm3": 25000.0
+    }
+  ],
+  "target": "Distance",
+  "tolerance_basis": {
+    "basis": "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack",
+    "derived_tol_rel": 1e-09
+  }
+}

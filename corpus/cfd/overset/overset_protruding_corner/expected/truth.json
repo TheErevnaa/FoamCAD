@@ -1,0 +1,96 @@
+{
+  "analytic": {
+    "background_max_mm": [
+      400.0,
+      300.0,
+      200.0
+    ],
+    "background_min_mm": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "background_volume_mm3": 24000000.0,
+    "body_max_mm": [
+      390.0,
+      284.0,
+      190.0
+    ],
+    "body_min_mm": [
+      360.0,
+      260.0,
+      170.0
+    ],
+    "contained": false,
+    "outside_volume_mm3": 136720.0,
+    "overlap_fraction": 0.5112255112255112,
+    "overlap_max_mm": [
+      400.0,
+      300.0,
+      200.0
+    ],
+    "overlap_min_mm": [
+      350.0,
+      235.0,
+      156.0
+    ],
+    "overlap_volume_mm3": 143000.0,
+    "region_max_mm": [
+      420.0,
+      309.0,
+      210.0
+    ],
+    "region_min_mm": [
+      350.0,
+      235.0,
+      156.0
+    ],
+    "region_volume_mm3": 279720.0,
+    "rule": "region = body bbox + margins on (+x flow, +z up); overlap = region n background per axis; outside = volume(region) - volume(overlap)"
+  },
+  "background": {
+    "height": 200,
+    "length": 400,
+    "position": [
+      0,
+      0,
+      0
+    ],
+    "type": "box",
+    "width": 300
+  },
+  "body": {
+    "height": 20,
+    "length": 30,
+    "position": [
+      360,
+      260,
+      170
+    ],
+    "type": "box",
+    "width": 24
+  },
+  "case_id": "cfd.overset.overset_protruding_corner",
+  "expect": {
+    "contained": false,
+    "outside_volume_mm3": 136720.0,
+    "overlap_volume_mm3": 143000.0,
+    "refused": false,
+    "region_volume_mm3": 279720.0,
+    "role": "overset_volume"
+  },
+  "flow_axis": "+x",
+  "margins": {
+    "bottom": 14,
+    "downstream": 30,
+    "side": 25,
+    "top": 20,
+    "upstream": 10
+  },
+  "operation": "CFD.OVERSET_REGION",
+  "scenario": "protruding",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  },
+  "up_axis": "+z"
+}

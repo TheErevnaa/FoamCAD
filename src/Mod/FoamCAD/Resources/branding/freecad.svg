@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DO NOT RENAME. This is the FoamCAD mark under FreeCAD's name, on purpose.
+
+  MainGui.cpp:198 hardcodes App::Application::Config()["AppIcon"] = "freecad",
+  and "AppIcon" is not in the branding whitelist (App/Branding.cpp:34-67), so
+  branding.xml cannot reassign it. Three call sites resolve that name through
+  BitmapFactory: Gui/Application.cpp:2438 (window icon), Gui/CommandView.cpp:2174
+  (About dialog) and Gui/Thumbnail.cpp:142 (saved-document thumbnails).
+
+  BitmapFactory registers the ProgramIcons directory before "%1/icons",
+  the user AppData icons dir, ":/icons/" and ":/Icons/"
+  (Gui/BitmapFactory.cpp:66-79), and QDir search paths resolve in list order.
+  A file named freecad.svg in this directory is therefore found ahead of the
+  compiled-in :/icons/freecad.svg, and all three call sites draw this mark –
+  with no edit to FreeCAD source, which is what keeps the patch thin (3.2).
+
+  Shadowing by filename is narrow by construction: only names that exist in
+  this directory are affected, and "freecad" is the only one intended.
+
+  Kept byte-identical to foamcad.svg by Distribution/make_branding_assets.py
+  apart from this comment; Test/fc1_distribution_check.py asserts they agree.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"
+     width="256" height="256">
+  <defs>
+    <linearGradient id="erevnaa" x1="0.18" y1="0" x2="0.72" y2="1">
+      <stop offset="0" stop-color="#00D4C2"/>
+      <stop offset="0.5" stop-color="#018EB1"/>
+      <stop offset="1" stop-color="#023A82"/>
+    </linearGradient>
+    <linearGradient id="chamfer" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#7BF3E4"/>
+      <stop offset="1" stop-color="#0AA7BE"/>
+    </linearGradient>
+  </defs>
+  <path d="M74 0 H256 V256 H0 V74 Z" fill="url(#erevnaa)"/>
+  <path d="M74 0 L0 74 V128 L128 0 Z" fill="url(#chamfer)" opacity="0.85"/>
+  <path d="M 239.7 197.3 L 257.6 213.5 L 246.0 231.1 L 224.1 221.2 L 200.5 237.2 L 201.7 261.3 L 181.1 265.6 L 172.6 243.0 L 144.7 237.7 L 128.5 255.6 L 110.9 244.0 L 120.8 222.1 L 104.8 198.5 L 80.7 199.7 L 76.4 179.1 L 99.0 170.6 L 104.3 142.7 L 86.4 126.5 L 98.0 108.9 L 119.9 118.8 L 143.5 102.8 L 142.3 78.7 L 162.9 74.4 L 171.4 97.0 L 199.3 102.3 L 215.5 84.4 L 233.1 96.0 L 223.2 117.9 L 239.2 141.5 L 263.3 140.3 L 267.6 160.9 L 245.0 169.4 Z M 205.0 170.0 A 33.0 33.0 0 1 0 139.0 170.0 A 33.0 33.0 0 1 0 205.0 170.0 Z" fill="#ffffff" fill-rule="evenodd" opacity="0.3"/>
+  <path d="M96 56 h104 v38 h-62 v30 h52 v38 h-52 v76 h-42 Z" fill="#ffffff"/>
+</svg>

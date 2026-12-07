@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Gapped/invalid class (§20.1).
+# Regenerate with:
+#   python corpus/prep/dirty/authoring/author_cases.py
+case_id: prep.dirty.invalid_solid_open_boundary
+operation: PREP.ANALYZE
+geometry_class: any
+source: native
+description: "a Part.Solid built over an open shell: the kernel calls it invalid"
+input:
+  recipe: invalid_solid
+expect:
+  classification: invalid
+  finding_ids: ["GEOM.FREE_EDGES", "GEOM.INVALID_SHAPE", "GEOM.OPEN_SHELL"]
+# closes: GEOM.INVALID_SHAPE (kernel-invalid solid), previously untested outside mocks
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,24 @@
+{
+  "analytic": {
+    "rule": "l*w*h - (1 - pi/4)*r^2*h",
+    "volume_mm3": 14914.194671058465
+  },
+  "base": {
+    "height": 18,
+    "length": 32,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "direct.pull.pulledge_32x26x18_r4",
+  "edge_selection": "vertical_x0_y0",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "DIRECT.PULL.EDGE_ROUND",
+  "radius": 4,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "single straight-edge round; closed-form volume"
+  }
+}

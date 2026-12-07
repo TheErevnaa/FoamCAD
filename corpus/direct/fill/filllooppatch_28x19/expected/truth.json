@@ -1,0 +1,23 @@
+{
+  "analytic": {
+    "area_mm2": 532.0,
+    "rule": "w*h"
+  },
+  "case_id": "direct.fill.filllooppatch_28x19",
+  "expect": {
+    "solids": 0,
+    "valid": true
+  },
+  "loop": {
+    "height": 19,
+    "plane": "XY",
+    "type": "rectangle",
+    "width": 28
+  },
+  "operation": "DIRECT.FILL.LOOP_PATCH",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "patch of a closed rectangular loop; closed-form area"
+  },
+  "wire": 0
+}

@@ -1,0 +1,37 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.geometry.a_through_hole_adds_one_internal_cylinder
+operation: QUERY.GEOMETRY_PROPERTIES
+model: geometry_properties
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a boolean's new surface is measured and classified from the kernel: one internal cylinder of the tool's radius, two pierced planes, five unchanged"
+derivation: "the hole removes pi*r^2*h of material, replaces a pi*r^2 disc on each of the two pierced faces with a 2*pi*r*h wall, and adds exactly one analytic cylindrical face whose radius is the tool's radius; the cut is a closed solid so it has one solid, and the hole's wall is internal"
+input:
+  fixture: cut_domain
+  scenario: geometry_cut_object
+expect:
+  face_count: 7
+  surface_types: {"Cylinder": 1, "Plane": 6}
+  volume_mm3: 231957.52280681
+  area_mm2: 26408.495438638
+  cylinder_radius: 8.0
+  cylinder_area_mm2: 2010.619298297
+  cylinder_is_internal: true
+  cylinder_centroid: [50.0, 30.0, 20.0]
+  plane_face_areas: [2400.0, 2400.0, 4000.0, 4000.0, 5798.93807017, 5798.93807017]
+  pierced_face_count: 2
+  pierced_face_area_mm2: 5798.93807017
+  internal_face_count: 1
+  solid_count: 1
+  edge_count: 15
+  vertex_count: 10
+  bbox_lengths: [100.0, 60.0, 40.0]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

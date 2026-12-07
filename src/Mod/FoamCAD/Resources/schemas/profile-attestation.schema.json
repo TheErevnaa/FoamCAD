@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/profile-attestation.schema.json",
+  "title": "FoamCAD independent build-profile attestation",
+  "type": "object",
+  "required": ["format", "version", "primary_matrix", "independent_matrix", "profiles", "comparisons", "failures", "status"],
+  "properties": {
+    "format": {"const": "foamcad.profile-attestation"},
+    "version": {"const": 1},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "primary_matrix": {"$ref": "#/$defs/evidence"},
+    "independent_matrix": {"$ref": "#/$defs/evidence"},
+    "profiles": {
+      "type": "array", "minItems": 3, "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["profile", "primary", "independent", "inventory_equal", "binary_equal", "failures", "status"],
+        "properties": {
+          "profile": {"enum": ["standard", "full", "worker"]},
+          "primary": {"$ref": "#/$defs/profile"},
+          "independent": {"$ref": "#/$defs/profile"},
+          "inventory_equal": {"type": "boolean"},
+          "binary_equal": {"type": "boolean"},
+          "failures": {"type": "array", "items": {"type": "string"}},
+          "status": {"enum": ["pass", "fail"]}
+        }
+      }
+    },
+    "comparisons": {
+      "type": "object",
+      "properties": {
+        "same_revision": {"type": "boolean"},
+        "independent_roots": {"type": "boolean"},
+        "worker_excludes_gui": {"type": "boolean"},
+        "all_inventories_equal": {"type": "boolean"},
+        "all_binaries_equal": {"type": "boolean"}
+      }
+    },
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "status": {"enum": ["pass", "fail"]},
+    "attestation_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "evidence": {
+      "type": "object", "required": ["path", "sha256"],
+      "properties": {"path": {"type": "string", "minLength": 1}, "sha256": {"$ref": "#/$defs/sha256"}}
+    },
+    "profile": {
+      "type": "object",
+      "required": ["profile", "stage", "inventory_sha256", "binary_sha256", "revision", "dirty", "production"],
+      "properties": {
+        "profile": {"enum": ["standard", "full", "worker"]},
+        "stage": {"type": "string", "minLength": 1},
+        "inventory_sha256": {"$ref": "#/$defs/sha256"},
+        "binary_sha256": {"$ref": "#/$defs/sha256"},
+        "revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$"},
+        "dirty": {"type": "boolean"},
+        "production": {"type": "boolean"},
+        "file_count": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+BUG-441: apply ONLY after step_instance_colour_check is green natively.
+1. foamcad/cad/step_compare.py l.58-60: UNSUPPORTED = ("pmi", "material")  (delete the instance_colour comment)
+   l.~380: in the colours branch keep the `miss("colours", ...)` for both cases; delete the
+   `if occ.get("colour_override"): losses.append({"attribute": "instance_colour", ...}) else:` wrapper.
+2. Test/test_step_compare.py test_instance_colour_override_is_a_declared_loss (~l.134):
+   assertNotIn("instance_colour", sc.UNSUPPORTED); losses == []; mismatches == []; lost["lossless"] True when the
+   file carries the colour (snap(src) vs snap(src)), and a dropped colour is a "colours" mismatch.
+3. Test/q13_step_assembly_check.py ~l.242: kinds == set(); label "a layer, edge colours and a link colour override are carried".
+4. Test/step_roundtrip_check.py ~l.269: "instance_colour" not in kinds_of(colour_bad) and not in colour_losses.

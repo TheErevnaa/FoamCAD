@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.revisions.a_comparison_without_two_revisions_is_refused
+operation: QUERY.REVISION_COMPARISON
+model: revision_comparison
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "the three ways a comparison can be unaskable are refused distinctly"
+derivation: "a comparison needs two revision IDs; one is missing, a surface-region ID is not a revision at all, and a well-formed revision ID from no graph is in no graph -- three different fixes, so a missing parameter and a mistyped one are BAD_REQUEST while an unknown one is NOT_FOUND"
+input:
+  fixture: named_box
+  scenario: revisions_bad_request
+expect:
+  missing_right_answered: false
+  missing_right_reason: "bad_request"
+  wrong_kind_answered: false
+  wrong_kind_reason: "bad_request"
+  absent_revision_answered: false
+  absent_revision_reason: "not_found"
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

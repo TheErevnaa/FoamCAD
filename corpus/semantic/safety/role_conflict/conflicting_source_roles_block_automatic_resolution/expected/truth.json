@@ -1,0 +1,136 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.role_conflict.conflicting_source_roles_block_automatic_resolution",
+  "certification": "certified",
+  "class": "role_conflict",
+  "derivation": "The two halves of the end face belong to different regions with different roles, and the edit leaves one face where there were two. \u00a712.14 is explicit: 'conflicting source region roles must block automatic resolution'. No lineage is recorded, so both regions reach rung 6 and compete for the same survivor. Whichever the reconciler considers first, the critical region cannot accept on inference and the other cannot reach the surviving face once it is claimed. The assertion is therefore order-independent and is the safety property itself: zero automatic acceptances, and publication blocked.",
+  "description": "an inlet and a wall competing for one surviving face resolve to neither",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "no_region_accepted": true
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "merged",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "lower",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "wall",
+        "members": [
+          {
+            "signature": "upper",
+            "subelement": "Face7"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      }
+    ],
+    "signatures": {
+      "lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "merged": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

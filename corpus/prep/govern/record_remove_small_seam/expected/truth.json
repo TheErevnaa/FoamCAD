@@ -1,0 +1,90 @@
+{
+  "analytic": {
+    "changed_entity_count": 4,
+    "faces_after": 6,
+    "faces_before": 10,
+    "faces_below_threshold": 4,
+    "max_deviation_mm": 0.0,
+    "rule": "52 x 26 x 14 = 18928 mm^3, unchanged: merging coplanar faces moves no material. Faces 4x2+2 = 10 -> 6. Below 400 mm^2: 364, 364, 266, 266 (the next is 462).",
+    "volume_after_mm3": 18928.0,
+    "volume_before_mm3": 18928.0
+  },
+  "authored_by": "corpus/prep/govern/authoring/author_cases.py",
+  "case_id": "prep.govern.record_remove_small_seam",
+  "certifies": "9.3",
+  "derivation": "closed-form: every golden is arithmetic on the fixture's own dimensions, never a reading of the operation under test",
+  "expect": {
+    "lifecycle": "REQUIRES_REVIEW",
+    "semantic_impacts_populated": true,
+    "validation": "valid",
+    "within_budget": true
+  },
+  "fixture": {
+    "height": 14.0,
+    "kind": "seamed_block",
+    "length": 52.0,
+    "seam_x": 19.0,
+    "width": 26.0
+  },
+  "named_region": "Plate Wall",
+  "operation": "PREP.REMOVE_SMALL",
+  "params": {
+    "maximum_tolerance_mm": 0.001,
+    "min_area_mm2": 400.0,
+    "policy": "declared_tolerance",
+    "working_tolerance_mm": 0.001
+  },
+  "required_fields": [
+    {
+      "field": "input_revision",
+      "requirement": "Input revision"
+    },
+    {
+      "field": "entities",
+      "requirement": "Selected bodies or entities"
+    },
+    {
+      "field": "tolerance.policy",
+      "requirement": "Repair policy"
+    },
+    {
+      "field": "tolerance.working_mm",
+      "requirement": "Working tolerance"
+    },
+    {
+      "field": "tolerance.maximum_mm",
+      "requirement": "Maximum tolerance"
+    },
+    {
+      "field": "changed_entity_count",
+      "requirement": "Changed entity count"
+    },
+    {
+      "field": "max_deviation_mm",
+      "requirement": "Maximum reported deviation"
+    },
+    {
+      "field": "topology",
+      "requirement": "Topology changes"
+    },
+    {
+      "field": "created",
+      "requirement": "Created entities"
+    },
+    {
+      "field": "deleted",
+      "requirement": "Deleted entities"
+    },
+    {
+      "field": "semantic_impacts",
+      "requirement": "Named-region impacts"
+    },
+    {
+      "field": "validation",
+      "requirement": "Validation result"
+    }
+  ],
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

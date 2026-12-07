@@ -1,0 +1,18 @@
+{
+  "case_id": "semantic.validate.undernamed_box_blocks",
+  "expect": {
+    "blocking": 5,
+    "faces_examined": 6,
+    "no_fluid_findings": 1,
+    "publishable": false,
+    "unassigned_findings": 4
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VALIDATE",
+  "scenario": "validate_undernamed"
+}

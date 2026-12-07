@@ -1,0 +1,24 @@
+{
+  "analytic": {
+    "area_mm2": 513.0,
+    "derivation": "27 * 19"
+  },
+  "expect": {
+    "closed_boundary": true,
+    "faces": 1,
+    "valid": true
+  },
+  "fixture": "closed_rectangle_loop",
+  "ground_truth": "closed_form_independent_of_implementation",
+  "operation": "DIRECT.FILL.LOOP_PATCH",
+  "region": {
+    "height": 19.0,
+    "plane": "XY",
+    "type": "rectangle",
+    "width": 27.0
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  },
+  "units": "mm"
+}

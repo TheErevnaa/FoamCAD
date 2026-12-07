@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/extension-registry-audit.schema.json",
+  "title": "FoamCAD locked extension registry audit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "profile", "definitions", "results", "findings", "decision", "formal_approval", "created_ns", "registry_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.extension-registry-audit"},
+    "version": {"const": 1},
+    "profile": {"enum": ["standard", "full", "worker"]},
+    "definitions": {"type": "array", "items": {"$ref": "#/$defs/definition"}},
+    "results": {"type": "array", "items": {"type": "object"}},
+    "findings": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "formal_approval": {"const": "required-external"},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "registry_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "definition": {
+      "type": "object",
+      "required": ["extension_id", "version", "publisher", "root", "entry_points", "permissions", "files", "signature_sha256", "production_approved", "manifest_sha256"],
+      "properties": {
+        "extension_id": {"type": "string"},
+        "version": {"type": "string"},
+        "publisher": {"type": "string"},
+        "root": {"type": "string"},
+        "entry_points": {"type": "array", "uniqueItems": true},
+        "permissions": {"type": "array"},
+        "files": {"type": "array"},
+        "signature_sha256": {"anyOf": [{"$ref": "#/$defs/sha256"}, {"const": ""}]},
+        "production_approved": {"type": "boolean"},
+        "manifest_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

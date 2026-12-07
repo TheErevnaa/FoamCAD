@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/findings-ledger.schema.json",
+  "title": "FoamCAD append-only findings ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "findings",
+    "summary",
+    "created_ns",
+    "ledger_sha256"
+  ],
+  "properties": {
+    "format": {
+      "const": "foamcad.findings-ledger"
+    },
+    "version": {
+      "const": 1
+    },
+    "created_ns": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "ledger_sha256": {
+      "$ref": "#/$defs/sha256"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["definition", "state", "transitions", "effective_blocking", "stale_waiver"],
+        "properties": {
+          "definition": {
+            "type": "object",
+            "required": ["finding_id", "title", "severity", "requirement_id", "blocking", "opened_ns"]
+          },
+          "state": {
+            "enum": ["open", "investigating", "remediated", "verified", "closed", "waived"]
+          },
+          "transitions": {
+            "type": "array"
+          },
+          "effective_blocking": {
+            "type": "boolean"
+          },
+          "stale_waiver": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "blocking", "stale_waivers", "by_state", "by_severity"],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blocking": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "stale_waivers": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "by_state": {
+          "type": "object"
+        },
+        "by_severity": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

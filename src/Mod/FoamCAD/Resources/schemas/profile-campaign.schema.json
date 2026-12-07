@@ -1,0 +1,66 @@
+{
+  "$id": "https://foamcad.invalid/schemas/profile-campaign.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "attestations": {
+      "minItems": 6,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.profile-campaign"
+    },
+    "hosts": {
+      "minItems": 2,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "profiles": {
+      "minItems": 3,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "profiles",
+    "hosts",
+    "attestations",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.profile-campaign evidence",
+  "type": "object"
+}

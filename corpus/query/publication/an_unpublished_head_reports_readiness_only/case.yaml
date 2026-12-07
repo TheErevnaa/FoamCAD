@@ -1,0 +1,34 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.publication.an_unpublished_head_reports_readiness_only
+operation: QUERY.PUBLICATION_STATUS
+model: publication_status
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "history and readiness are answered separately: no publications yet, and a head that would pass the gates"
+derivation: "nothing has been published, so the history is empty; the head is committed, gate-clear and holds three published regions, so the readiness half says it could be -- two questions a client conflates at its peril"
+input:
+  fixture: named_domain
+  scenario: publication_unpublished
+expect:
+  publications: 0
+  latest_publication: null
+  gates_clear: true
+  publishable: true
+  has_published_regions: true
+  blocking: []
+  blocking_count: 0
+  revision_status: "committed"
+  published_regions: 3
+  externally_modified: false
+  developer_modified: false
+  provider_bound: false
+  revisions: 4
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

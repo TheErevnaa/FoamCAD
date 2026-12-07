@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.auto_group_leaves_named_faces_alone
+operation: SEM.AUTO_GROUP
+geometry_class: any
+source: native
+description: "faces a user already named are excluded before any signal runs, so the 2400 class drops to one face and stops being a group at all: 6-2=4 considered, two candidates left (11.1, 12.11)"
+input:
+  fixture: box_100x60x40
+  scenario: auto_group_skips_named
+expect:
+  considered: 4
+  count: 2
+  sizes: [2, 2]
+  group_areas: [4000.0, 6000.0]
+  named_faces_absent: true
+  region_count: 1
+determinism:
+  repeat: 3
+  identical: true

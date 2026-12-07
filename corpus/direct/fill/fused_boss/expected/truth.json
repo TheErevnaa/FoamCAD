@@ -1,0 +1,41 @@
+{
+  "analytic": {
+    "before_rule": "l*w*h + pi*r^2*extent",
+    "faces_after": 6,
+    "feature_volume_mm3": 628.3185307179592,
+    "rule": "l*w*h",
+    "volume_before_mm3": 24628.31853071796,
+    "volume_mm3": 24000.0
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "direct.fill.fused_boss",
+  "expect": {
+    "cylindrical_faces_after": 0,
+    "solids": 1,
+    "valid": true
+  },
+  "expect_faces": 2,
+  "face_selection": "boss_cylinder_and_free_end",
+  "feature": {
+    "depth": 8,
+    "diameter": 10,
+    "extent": 8.0,
+    "kind": "boss",
+    "position": [
+      20.0,
+      15.0,
+      20.0
+    ],
+    "through": false
+  },
+  "operation": "DIRECT.FILL.HOLE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "boss filled; the plain block's closed form"
+  }
+}

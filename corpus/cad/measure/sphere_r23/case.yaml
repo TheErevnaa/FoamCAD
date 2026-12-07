@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/measure/authoring/author_cases.py
+#
+# Goldens are closed-form, NOT read from CAD.MEASURE.
+case_id: cad.measure.sphere_r23
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a sphere"
+input:
+  units: mm
+  params:
+    type: sphere
+    radius: 23
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  volume: { value: 50965.010422, unit: mm^3, tol_rel: 1e-06 }
+  area: { value: 6647.610055, unit: mm^2, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

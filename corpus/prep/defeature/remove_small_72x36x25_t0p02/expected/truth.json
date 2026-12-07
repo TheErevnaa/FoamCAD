@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "rule": "volume = l*w*(h+t), preserved exactly: dropping sliver faces merges coplanar geometry and moves no wall",
+    "sliver_areas_mm2": [
+      0.72,
+      1.44
+    ],
+    "volume_mm3": 64851.84
+  },
+  "base": {
+    "height": 25,
+    "length": 72,
+    "type": "box",
+    "width": 36
+  },
+  "case_id": "prep.defeature.remove_small_72x36x25_t0p02",
+  "expect": {
+    "faces_after": 6,
+    "faces_before": 10,
+    "max_deviation_mm": 0.0,
+    "succeeds": true
+  },
+  "fixture": {
+    "kind": "slab",
+    "thickness": 0.02
+  },
+  "min_area_mm2": 2.0,
+  "operation": "PREP.REMOVE_SMALL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

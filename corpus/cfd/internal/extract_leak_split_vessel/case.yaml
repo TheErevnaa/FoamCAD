@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4; ADR-RG4-001 criterion 1: a joint gap
+# is detected, measured and located, and a leaking assembly gets NO
+# fluid volume). The gap is the construction's own lid offset.
+case_id: cfd.internal.extract_leak_split_vessel
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: native
+description: "a two-part vessel whose lid floats 0.1 mm high: refused, leak located"
+input:
+  units: mm
+  lower: { type: box, length: 60, width: 50, height: 20 }
+  pocket: { type: box, length: 30, width: 20, height: 10, x: 15, y: 15, z: 10 }
+  lid: { type: box, length: 60, width: 50, height: 20 }
+  gap_mm: 0.1
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REFUSED
+  cavities_extracted: 0
+  leaks: 1
+  leak_gap: { value: 0.1, unit: mm, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.selection.an_unknown_reference_is_not_invented
+operation: QUERY.CURRENT_SELECTION
+model: current_selection
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a selection entry naming an absent object is reported as unresolved rather than silently dropped or silently resolved"
+derivation: "the only reference given names an object the document does not contain, so the one entry must be reported as unresolved with no regions"
+input:
+  fixture: named_domain
+  scenario: selection_unresolved
+expect:
+  entries: 1
+  unresolved: 1
+  exists: false
+  regions: []
+  kind: "face"
+  object: "Ghost"
+  named: 0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

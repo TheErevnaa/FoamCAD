@@ -1,0 +1,18 @@
+{
+  "analytic": {
+    "area_mm2": 2890.466871,
+    "area_rule": "pi*r*(r+sqrt(r^2+h^2))",
+    "volume_mm3": 9987.123046,
+    "volume_rule": "pi*r^2*h/3"
+  },
+  "case_id": "cad.measure.cone_r17_h33",
+  "operation": "CAD.MEASURE",
+  "params": {
+    "height": 33,
+    "radius": 17,
+    "type": "cone"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.duplicate_export_name_blocks
+operation: SEM.VALIDATE
+geometry_class: any
+source: native
+description: "two published patches carrying one export name -- reached the way a reload reaches it, since the Facade refuses to create it -- is one blocking finding (12.3, 12.16)"
+input:
+  fixture: box_100x60x40
+  scenario: validate_duplicate_export
+expect:
+  publishable: false
+  duplicate_findings: 1
+  blocking: 1
+determinism:
+  repeat: 3
+  identical: true

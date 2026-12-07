@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/closure-execution.schema.json",
+  "title": "FoamCAD bounded closure worker execution",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "campaign_id", "candidate_id", "source_revision", "spec_sha256", "task_id", "lease_sha256", "recipe_sha256", "worker_id", "steps", "artifacts", "failures", "started_ns", "ended_ns", "decision", "execution_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.closure-execution"},
+    "version": {"const": 1},
+    "campaign_id": {"$ref": "#/$defs/identifier"},
+    "candidate_id": {"$ref": "#/$defs/identifier"},
+    "source_revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$|^unknown$"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "task_id": {"$ref": "#/$defs/identifier"},
+    "lease_sha256": {"$ref": "#/$defs/sha256"},
+    "recipe_sha256": {"$ref": "#/$defs/sha256"},
+    "worker_id": {"$ref": "#/$defs/identifier"},
+    "steps": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "started_ns": {"type": "integer", "minimum": 1},
+    "ended_ns": {"type": "integer", "minimum": 1},
+    "decision": {"enum": ["pass", "fail"]},
+    "execution_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["artifact_id", "path", "artifact_format", "sha256", "size"],
+      "properties": {
+        "artifact_id": {"$ref": "#/$defs/identifier"},
+        "path": {"type": "string", "minLength": 1},
+        "artifact_format": {"$ref": "#/$defs/identifier"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

@@ -1,0 +1,152 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_split.noncritical_split_keeps_identity",
+  "certification": "certified",
+  "class": "face_split",
+  "derivation": "Same split, on a wall rather than an inlet. \u00a712.14: 'the existing semantic surface region should retain its stable ID when the resulting faces preserve the same engineering meaning' and 'all child faces may remain members of the same region'. A wall split into two walls preserves its meaning, the lineage is exact, and \u00a712.15's stricter invariants apply only to critical roles -- so this accepts automatically with two members and the same sem_id it started with. The control this case provides matters: a corpus in which every scenario ends in review would certify a reconciler that never works.",
+  "description": "a non-critical region survives a split with its stable ID and both children",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "invalidated": 0,
+    "regions": {
+      "wall": {
+        "critical": false,
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face1",
+          "safety#Duct.Face7"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1",
+          "safety#Duct.Face7"
+        ],
+        "members_after": 2,
+        "members_before": 1,
+        "method": "direct_edit_stack",
+        "outcome": "accepted_automatic",
+        "review_state": "unreviewed",
+        "sem_id_unchanged": true,
+        "split": true
+      }
+    },
+    "requires_review": 0
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "wall_lower",
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face7": "wall_upper"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face1",
+        "Face7"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "wall",
+        "members": [
+          {
+            "signature": "wall_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "wall_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "wall_lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "wall_upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14",
+    "12.18"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

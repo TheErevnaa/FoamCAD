@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/airgap-campaign.schema.json",
+  "title": "FoamCAD offline runtime campaign", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "results", "failures", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.airgap-campaign"}, "version": {"const": 1},
+    "results": {"type": "array", "items": {"type": "object", "required": ["format", "version", "scenario", "observation", "network_results", "failures", "decision", "created_ns", "evaluation_sha256"]}},
+    "failures": {"type": "array", "items": {"type": "string"}}, "decision": {"enum": ["pass", "fail"]}, "created_ns": {"type": "integer", "minimum": 1}, "campaign_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

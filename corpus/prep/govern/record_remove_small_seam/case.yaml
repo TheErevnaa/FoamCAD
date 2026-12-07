@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/govern/authoring/author_cases.py
+case_id: prep.govern.record_remove_small_seam
+operation: PREP.REMOVE_SMALL
+certifies: "Master Plan §9.3"
+geometry_class: analytic_solid
+source: native
+description: "a seamed block: the record must carry all ten §9.3 fields, with a deviation of exactly zero"
+input:
+  units: mm
+  fixture: {"kind": "seamed_block", "length": 52.0, "width": 26.0, "height": 14.0, "seam_x": 19.0}
+params: {"min_area_mm2": 400.0, "policy": "declared_tolerance", "working_tolerance_mm": 0.001, "maximum_tolerance_mm": 0.001}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: {"lifecycle": "REQUIRES_REVIEW", "validation": "valid", "within_budget": true, "semantic_impacts_populated": true}
+determinism:
+  repeat: 3
+  identical: true

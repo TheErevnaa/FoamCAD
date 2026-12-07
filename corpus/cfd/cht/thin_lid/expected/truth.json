@@ -1,0 +1,22 @@
+{
+  "case_id": "cfd.cht.thin_lid",
+  "coolant": {
+    "height": 30,
+    "length": 60,
+    "width": 60
+  },
+  "expect": {
+    "paired": true
+  },
+  "operation": "CFD.CHT_SPLIT",
+  "position": [
+    0,
+    0,
+    30
+  ],
+  "solid": {
+    "height": 6,
+    "length": 60,
+    "width": 60
+  }
+}

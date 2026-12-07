@@ -1,0 +1,26 @@
+{
+  "analytic": {
+    "bore_volume_mm3": 16084.95438637974,
+    "rule": "an uncapped bore reaches the outside: there is no enclosed cavity to extract, and none may be invented",
+    "wall_volume_mm3": 20106.192982974677
+  },
+  "case_id": "cfd.internal.facade.open_duct_uncapped",
+  "expect": {
+    "cavities": 0,
+    "leaks": 0,
+    "method": "none",
+    "succeeds": false
+  },
+  "operation": "CFD.EXTRACT_INTERNAL",
+  "recipe": {
+    "duct": {
+      "height": 80,
+      "inner_radius": 8,
+      "outer_radius": 12
+    }
+  },
+  "scenario": "open_duct",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

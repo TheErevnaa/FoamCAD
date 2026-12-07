@@ -1,0 +1,13 @@
+{
+  "analytic": {
+    "solids": 2,
+    "total_volume_mm3": 19200.0
+  },
+  "case_id": "import.assembly.asm_pair_flat",
+  "operation": "DOC.IMPORT.STEP",
+  "parts": 2,
+  "reference_file": "input/assembly.step",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

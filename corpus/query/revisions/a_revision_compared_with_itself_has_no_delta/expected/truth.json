@@ -1,0 +1,45 @@
+{
+  "case_id": "query.revisions.a_revision_compared_with_itself_has_no_delta",
+  "derivation": "a revision is trivially its own ancestor at distance zero, and nothing differs between a thing and itself",
+  "expect": {
+    "changed": false,
+    "identical_revision": true,
+    "left_distance_to_ancestor": 0,
+    "left_is_ancestor_of_right": true,
+    "membership_changed": 0,
+    "operations_empty": true,
+    "parameters_empty": true,
+    "regions_added": 0,
+    "regions_removed": 0,
+    "right_distance_to_ancestor": 0,
+    "right_is_ancestor_of_left": true
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "revision_comparison",
+  "model_version": 1,
+  "operation": "QUERY.REVISION_COMPARISON",
+  "scenario": "revisions_self",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

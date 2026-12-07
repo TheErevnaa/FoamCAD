@@ -1,0 +1,17 @@
+[
+  {
+    "case": "fuse_corner_overlap",
+    "operation": "CAD.BOOLEAN.FUSE",
+    "volume_mm3": 68000.0
+  },
+  {
+    "case": "cut_corner_notch",
+    "operation": "CAD.BOOLEAN.CUT",
+    "volume_mm3": 60000.0
+  },
+  {
+    "case": "common_corner",
+    "operation": "CAD.BOOLEAN.COMMON",
+    "volume_mm3": 4000
+  }
+]

@@ -1,0 +1,66 @@
+{
+  "$id": "https://foamcad.invalid/schemas/signing-evidence.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "certificate_valid": {
+      "const": true
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.signing-evidence"
+    },
+    "signed_files": {
+      "minItems": 1,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "timestamped": {
+      "const": true
+    },
+    "trusted_on_clean_host": {
+      "const": true
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "signed_files",
+    "timestamped",
+    "trusted_on_clean_host",
+    "certificate_valid",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.signing-evidence evidence",
+  "type": "object"
+}

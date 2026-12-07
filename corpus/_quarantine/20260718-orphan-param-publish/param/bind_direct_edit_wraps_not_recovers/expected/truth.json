@@ -1,0 +1,18 @@
+{
+  "case_id": "param.bind_direct_edit_wraps_not_recovers",
+  "closed_form": "volume = l*w*h + (l*w)*d = 100*60*40 + 6000*3",
+  "expect": {
+    "bound": true,
+    "warned_wrapped_not_recovered": true,
+    "volume_mm3": 258000.0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "pulled_face": "top",
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PARAM.BIND.DIRECT_EDIT",
+  "scenario": "direct_edit_wraps_not_recovers"
+}

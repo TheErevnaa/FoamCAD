@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+#
+# The golden below is the plain shape's own closed form, known before
+# the feature was made -- NOT read from DIRECT.FILL.HOLE.
+case_id: direct.fill.fused_boss
+operation: DIRECT.FILL.HOLE
+geometry_class: analytic_solid
+source: native
+description: "ISSUE-1 regression: remove an R5 x 8 boss fused onto a 40x30x20 block"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 30, height: 20 }
+  feature: { kind: boss, diameter: 10, through: false, depth: 8, extent: 8, position: [20, 15, 20] }
+  face_selection: boss_cylinder_and_free_end
+  expect_faces: 2
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 24000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

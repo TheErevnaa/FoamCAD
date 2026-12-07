@@ -1,0 +1,29 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/combine/authoring/author_split_face_imprint.py
+#
+# Goldens are closed-form face/solid counts and volumes, NOT read
+# from DIRECT.SPLIT.FACE. The tool is an unbounded-in-practice
+# plane at z = cut_z, built large enough to cross the base.
+case_id: direct.combine.split_face_plane_22x18x14_at_z9
+operation: DIRECT.SPLIT.FACE
+geometry_class: analytic_solid
+source: native
+description: "imprint and divide a smaller block above mid-height"
+input:
+  units: mm
+  base: { type: box, length: 22, width: 18, height: 14 }
+  tool: { type: plane, normal: z, cut_z: 9 }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  faces_before: 6
+  faces_after: 11
+  solids: 2
+  piece_volumes: [1980.0, 3564.0]
+  total_volume: { value: 5544.0, unit: mm^3, tol_rel: 1e-09 }
+  total_area: { value: 2704.0, unit: mm^2, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

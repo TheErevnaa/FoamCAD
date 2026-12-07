@@ -1,0 +1,33 @@
+{
+  "analytic": {
+    "body_volume_mm3": 18720.0,
+    "enclosure_volume_mm3": 404238.4583589046,
+    "fluid_volume_mm3": 385518.4583589046,
+    "length_mm": 90.0,
+    "radius_mm": 37.8113883008419,
+    "rule": "R=sqrt((a/2)^2+(b/2)^2)+side over the two cross-flow lengths; L=along+upstream+downstream; V=pi*R^2*L; fluid=enclosure-body"
+  },
+  "body": {
+    "height": 40,
+    "length": 26,
+    "type": "box",
+    "width": 18
+  },
+  "case_id": "cfd.external.cylinder_flow_z_tall",
+  "expect": {
+    "enclosure_volume_mm3": 404238.4583589046,
+    "fluid_volume_mm3": 385518.4583589046
+  },
+  "flow_axis": "+z",
+  "margins": {
+    "bottom": 0,
+    "downstream": 35,
+    "side": 22,
+    "top": 0,
+    "upstream": 15
+  },
+  "operation": "CFD.ENCLOSURE.CYLINDER",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

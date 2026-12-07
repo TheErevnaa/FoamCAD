@@ -1,0 +1,56 @@
+{
+  "analytic": {
+    "area_mm2": 8566.816620146,
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        38,
+        38,
+        7.0
+      ],
+      "min": [
+        -38,
+        -38,
+        -7.0
+      ]
+    },
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "counts": {
+      "faces": 1,
+      "solids": 1
+    },
+    "formulas": {
+      "area": "4*pi^2*R*r (Pappus)",
+      "bbox": "(-(R+r),-(R+r),-r)-((R+r),(R+r),r)",
+      "com": "the centre, by symmetry",
+      "counts": "a single toroidal face",
+      "volume": "2*pi^2*R*r^2 (Pappus)"
+    },
+    "is_closed": true,
+    "is_valid": true,
+    "volume_mm3": 29983.858170509
+  },
+  "case_id": "measure.torus_R31_r7",
+  "expect": {
+    "semantically_inert": true
+  },
+  "fixture": {
+    "builder": "primitive",
+    "id": "torus_R31_r7",
+    "params": {
+      "radius1": 31,
+      "radius2": 7,
+      "type": "torus"
+    }
+  },
+  "operation": "CAD.MEASURE",
+  "tolerance_basis": {
+    "coordinate_tol_abs_mm": 1e-06,
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

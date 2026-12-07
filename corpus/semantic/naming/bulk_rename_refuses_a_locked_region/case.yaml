@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.bulk_rename_refuses_a_locked_region
+operation: SEM.BULK_RENAME
+geometry_class: any
+source: native
+description: "one locked region refuses the whole bulk edit; neither name moves (12.4)"
+input:
+  fixture: box_100x60x40
+  scenario: bulk_locked
+expect:
+  refused: true
+  names: ["Inlet", "Outlet"]
+determinism:
+  repeat: 3
+  identical: true

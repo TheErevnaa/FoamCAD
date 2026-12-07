@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.bulk_rename_find_replace
+operation: SEM.BULK_RENAME
+geometry_class: any
+source: native
+description: "find/replace edits exactly the 2 matching names; an editless call is refused (12.12)"
+input:
+  fixture: box_100x60x40
+  scenario: bulk_find_replace
+expect:
+  committed: true
+  renamed_count: 2
+  unchanged_count: 1
+  displays: ["Inlet", "Left Panel", "Right Panel"]
+  exports_unchanged: true
+  no_edit_refused: true
+determinism:
+  repeat: 3
+  identical: true

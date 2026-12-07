@@ -1,0 +1,37 @@
+[
+  {
+    "case": "overset_contained_component",
+    "outside_mm3": 0.0,
+    "overlap_mm3": 252000.0,
+    "region_mm3": 252000.0,
+    "scenario": "contained"
+  },
+  {
+    "case": "overset_contained_deep_wake",
+    "outside_mm3": 0.0,
+    "overlap_mm3": 816000.0,
+    "region_mm3": 816000.0,
+    "scenario": "contained"
+  },
+  {
+    "case": "overset_protruding_downstream",
+    "outside_mm3": 201600.0,
+    "overlap_mm3": 529200.0,
+    "region_mm3": 730800.0,
+    "scenario": "protruding"
+  },
+  {
+    "case": "overset_protruding_corner",
+    "outside_mm3": 136720.0,
+    "overlap_mm3": 143000.0,
+    "region_mm3": 279720.0,
+    "scenario": "protruding"
+  },
+  {
+    "case": "overset_disjoint_component",
+    "outside_mm3": 216000.0,
+    "overlap_mm3": 0.0,
+    "region_mm3": 216000.0,
+    "scenario": "disjoint"
+  }
+]

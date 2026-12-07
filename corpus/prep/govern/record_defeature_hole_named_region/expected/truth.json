@@ -1,0 +1,97 @@
+{
+  "analytic": {
+    "changed_entity_count": 1,
+    "deleted_count": 1,
+    "faces_after": 6,
+    "faces_before": 7,
+    "max_deviation_mm": 4.5,
+    "rule": "64 x 38 x 22 = 53504 mm^3 restored; the bore removed pi/4 x 9^2 x 22 = 1399.5795... mm^3. A box is 6 faces and a through bore adds its wall, so 7 -> 6. Filling a void adds material inside the original boundary, so NO VERTEX MOVES -- which is exactly why the reported deviation is how far the changed material reaches from the original faces -- the bore radius d/2 -- rather than the vertex distance of 0 that would read as though nothing had happened (3.8).",
+    "solids_after": 1,
+    "volume_after_mm3": 53504.0,
+    "volume_before_mm3": 52104.42047282575
+  },
+  "authored_by": "corpus/prep/govern/authoring/author_cases.py",
+  "case_id": "prep.govern.record_defeature_hole_named_region",
+  "certifies": "9.3",
+  "derivation": "closed-form: every golden is arithmetic on the fixture's own dimensions, never a reading of the operation under test",
+  "expect": {
+    "lifecycle": "REQUIRES_REVIEW",
+    "semantic_impacts_populated": true,
+    "validation": "valid",
+    "within_budget": true
+  },
+  "fixture": {
+    "height": 22.0,
+    "holes": [
+      {
+        "diameter": 9.0,
+        "x": 32.0,
+        "y": 19.0
+      }
+    ],
+    "kind": "drilled_block",
+    "length": 64.0,
+    "width": 38.0
+  },
+  "named_region": "Duct Wall",
+  "operation": "PREP.DEFEATURE.HOLE",
+  "params": {
+    "max_diameter_mm": 12.0,
+    "maximum_tolerance_mm": 12.0,
+    "policy": "declared_tolerance",
+    "working_tolerance_mm": 0.01
+  },
+  "required_fields": [
+    {
+      "field": "input_revision",
+      "requirement": "Input revision"
+    },
+    {
+      "field": "entities",
+      "requirement": "Selected bodies or entities"
+    },
+    {
+      "field": "tolerance.policy",
+      "requirement": "Repair policy"
+    },
+    {
+      "field": "tolerance.working_mm",
+      "requirement": "Working tolerance"
+    },
+    {
+      "field": "tolerance.maximum_mm",
+      "requirement": "Maximum tolerance"
+    },
+    {
+      "field": "changed_entity_count",
+      "requirement": "Changed entity count"
+    },
+    {
+      "field": "max_deviation_mm",
+      "requirement": "Maximum reported deviation"
+    },
+    {
+      "field": "topology",
+      "requirement": "Topology changes"
+    },
+    {
+      "field": "created",
+      "requirement": "Created entities"
+    },
+    {
+      "field": "deleted",
+      "requirement": "Deleted entities"
+    },
+    {
+      "field": "semantic_impacts",
+      "requirement": "Named-region impacts"
+    },
+    {
+      "field": "validation",
+      "requirement": "Validation result"
+    }
+  ],
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

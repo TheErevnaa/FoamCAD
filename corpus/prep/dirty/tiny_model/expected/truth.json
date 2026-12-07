@@ -1,0 +1,24 @@
+{
+  "authored_by": "corpus/prep/dirty/authoring/author_cases.py",
+  "case_id": "prep.dirty.tiny_model",
+  "construction": {
+    "faces": 6,
+    "free_edges": 0,
+    "rule": "0.01^3 = 1e-6 mm^3, at the zero-volume bar (the test is <=)",
+    "solids": 1,
+    "valid": true,
+    "volume_mm3": 1e-06
+  },
+  "derivation": "constructed: the defect was put there; the check re-measures the construction from raw topology before believing the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.ZERO_VOLUME"
+    ]
+  },
+  "not_detected": [
+    "mixed unit or scale (the 0.0173 mm diagonal clears the 1e-3 mm bar)"
+  ],
+  "operation": "PREP.ANALYZE",
+  "recipe": "tiny"
+}

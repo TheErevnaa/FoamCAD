@@ -1,0 +1,117 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_disappearance.partial_loss_is_partially_unmapped",
+  "certification": "certified",
+  "class": "face_disappearance",
+  "derivation": "The region names two faces: the planar inlet and a small cylindrical boss. The edit leaves the inlet untouched -- byte-identical surface type, area and centroid, so rung 5 matches it exactly -- and removes the boss, whose only surviving candidates are planes and therefore score 0. \u00a712.14 offers exactly two words for this, 'partially or completely unmapped', and this is the partial one: one of two members survives, so members_after == 1 and the membership status is partially_unmapped. Publication is blocked, because a boundary patch that lost half its geometry is not a patch anyone should mesh.",
+  "description": "a region that keeps one face and loses another is partially unmapped",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "blocks_publication": true,
+    "regions": {
+      "mixed": {
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1"
+        ],
+        "members_after": 1,
+        "members_before": 2,
+        "outcome": "invalidated",
+        "status": "partially_unmapped"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Mixed Patch",
+        "intent": "publish_as_surface",
+        "key": "mixed",
+        "members": [
+          {
+            "signature": "inlet",
+            "subelement": "Face1"
+          },
+          {
+            "signature": "boss",
+            "subelement": "Face9"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "boss": {
+        "area": 90.0,
+        "centroid": [
+          50.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 3.0,
+        "surface_type": "cylinder"
+      },
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

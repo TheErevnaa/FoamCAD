@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/measure/authoring/author_cases.py
+#
+# Goldens are closed-form construction arithmetic, NOT values
+# read back from CAD.MEASURE.
+case_id: measure.plate_90x50x12_bores
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a plate with three through bores of two distinct radii"
+fixture: plate_90x50x12_bores
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  coordinate_tol_abs_mm: 1e-06
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  volume: { value: 49702.301249889, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 13000.884901332, unit: mm^2, tol_rel: 1e-09 }
+  center_of_mass: { value: [44.260464141, 25.0, 6.0], unit: mm, tol_abs: 1e-06 }
+  bounding_box: { min: [0.0, 0.0, 0.0], max: [90.0, 50.0, 12.0], unit: mm, tol_abs: 1e-06 }
+  counts: {"faces": 9, "solids": 1}
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

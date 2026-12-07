@@ -1,0 +1,33 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (the product of the given extents, or
+# pi*R^2*h for a supplied tube; fluid = enclosure - body). NOT read
+# from CFD.ENCLOSURE.CUSTOM / CFD.SUBTRACT_OBSTACLE.
+#
+# The walls are given here, so containment is checked rather than
+# guaranteed: the clearances below are the check, and a negative
+# one is a body outside its own far field.
+case_id: cfd.external.custom_shape_cylinder_tunnel
+operation: CFD.ENCLOSURE.CUSTOM
+geometry_class: analytic_solid
+source: native
+description: "a tube the analyst modelled themselves, adopted as the enclosure"
+input:
+  units: mm
+  body: { type: box, length: 24, width: 20, height: 16 }
+  shape:
+    type: cylinder
+    radius: 30
+    height: 36
+    position: [12, 10, -10]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REVIEW_OR_COMMITTED
+  enclosure_volume: { value: 101787.601976, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 94107.601976, unit: mm^3, tol_rel: 1e-09 }
+  flush_walls: []
+determinism:
+  repeat: 3
+  identical: true

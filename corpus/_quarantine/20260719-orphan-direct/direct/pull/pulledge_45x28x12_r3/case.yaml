@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# Golden volume is l*w*h - (1 - pi/4)*r^2*h in closed form (the
+# rounded edge is vertical, length h), NOT read from
+# DIRECT.PULL.EDGE_ROUND.
+case_id: direct.pull.pulledge_45x28x12_r3
+operation: DIRECT.PULL.EDGE_ROUND
+geometry_class: analytic_solid
+source: native
+description: "round one vertical edge of a plate with r=3 mm"
+input:
+  units: mm
+  base: { type: box, length: 45, width: 28, height: 12 }
+  edge_selection: vertical_x0_y0
+  radius: 3
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: { solids: 1, valid: true, volume_mm3: 15096.823001646924 }

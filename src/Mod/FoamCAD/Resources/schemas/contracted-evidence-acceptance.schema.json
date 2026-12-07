@@ -1,0 +1,65 @@
+{
+  "$id": "https://foamcad.invalid/schemas/contracted-evidence-acceptance.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "artifact_custody": {
+      "type": "object"
+    },
+    "artifact_path": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "campaign_attachment": {
+      "type": "object"
+    },
+    "campaign_generation": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete"
+      ]
+    },
+    "evaluation": {
+      "type": "object"
+    },
+    "evaluation_custody": {
+      "type": "object"
+    },
+    "format": {
+      "const": "foamcad.contracted-evidence-acceptance"
+    },
+    "receipt": {
+      "type": "object"
+    },
+    "task_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "task_id",
+    "artifact_path",
+    "artifact_custody",
+    "evaluation_custody",
+    "campaign_attachment",
+    "evaluation",
+    "receipt",
+    "campaign_generation",
+    "decision"
+  ],
+  "type": "object"
+}

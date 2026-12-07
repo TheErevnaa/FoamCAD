@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Golden is the pre-pull box
+# volume; NOT read from DIRECT.STACK.SUPPRESS.
+case_id: direct.stack.suppress_pull_50x50x10_by20
+operation: DIRECT.STACK.SUPPRESS
+geometry_class: analytic_solid
+source: native
+description: "suppress a +20 pull on a plate"
+input:
+  units: mm
+  base: { type: box, length: 50, width: 50, height: 10 }
+  face_selection: plus_z
+  pull_distance: 20
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  pulled_volume: { value: 75000.0, unit: mm^3, tol_rel: 1e-09 }
+  suppressed_volume: { value: 25000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

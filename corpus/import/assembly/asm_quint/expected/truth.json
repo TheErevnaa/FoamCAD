@@ -1,0 +1,13 @@
+{
+  "analytic": {
+    "solids": 5,
+    "total_volume_mm3": 29603.0
+  },
+  "case_id": "import.assembly.asm_quint",
+  "operation": "DOC.IMPORT.STEP",
+  "parts": 5,
+  "reference_file": "input/assembly.step",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

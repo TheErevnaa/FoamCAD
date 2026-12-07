@@ -1,0 +1,22 @@
+{
+  "case_id": "cfd.cht.gapped_far",
+  "coolant": {
+    "height": 50,
+    "length": 100,
+    "width": 100
+  },
+  "expect": {
+    "paired": false
+  },
+  "operation": "CFD.CHT_SPLIT",
+  "position": [
+    500,
+    0,
+    0
+  ],
+  "solid": {
+    "height": 10,
+    "length": 10,
+    "width": 10
+  }
+}

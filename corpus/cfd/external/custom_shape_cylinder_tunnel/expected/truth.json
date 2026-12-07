@@ -1,0 +1,56 @@
+{
+  "analytic": {
+    "body_volume_mm3": 7680.0,
+    "clearances_mm": {
+      "xmax": 18.0,
+      "xmin": 18.0,
+      "ymax": 20.0,
+      "ymin": 20.0,
+      "zmax": 10.0,
+      "zmin": 10.0
+    },
+    "enclosure_max_mm": [
+      42.0,
+      40.0,
+      26.0
+    ],
+    "enclosure_min_mm": [
+      -18.0,
+      -20.0,
+      -10.0
+    ],
+    "enclosure_volume_mm3": 101787.60197630929,
+    "fluid_volume_mm3": 94107.60197630929,
+    "flush_walls": [],
+    "protruding_walls": [],
+    "rule": "V = pi*R^2*h of the supplied solid, copied unchanged; clearances from the body bbox to the solid's bounding box"
+  },
+  "body": {
+    "height": 16,
+    "length": 24,
+    "type": "box",
+    "width": 20
+  },
+  "case_id": "cfd.external.custom_shape_cylinder_tunnel",
+  "custom": {
+    "height": 36,
+    "kind": "shape",
+    "position": [
+      12,
+      10,
+      -10
+    ],
+    "radius": 30,
+    "shape": "cylinder"
+  },
+  "expect": {
+    "enclosure_volume_mm3": 101787.60197630929,
+    "fluid_volume_mm3": 94107.60197630929,
+    "flush_walls": [],
+    "refused": false
+  },
+  "operation": "CFD.ENCLOSURE.CUSTOM",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

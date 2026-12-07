@@ -1,0 +1,33 @@
+{
+  "analytic": {
+    "body_volume_mm3": 7200.0,
+    "enclosure_volume_mm3": 317867.2296433107,
+    "fluid_volume_mm3": 310667.2296433107,
+    "length_mm": 115.0,
+    "radius_mm": 29.6619037896906,
+    "rule": "R=sqrt((a/2)^2+(b/2)^2)+side over the two cross-flow lengths; L=along+upstream+downstream; V=pi*R^2*L; fluid=enclosure-body"
+  },
+  "body": {
+    "height": 12,
+    "length": 30,
+    "type": "box",
+    "width": 20
+  },
+  "case_id": "cfd.external.cylinder_flow_x_wake",
+  "expect": {
+    "enclosure_volume_mm3": 317867.2296433107,
+    "fluid_volume_mm3": 310667.2296433107
+  },
+  "flow_axis": "+x",
+  "margins": {
+    "bottom": 0,
+    "downstream": 60,
+    "side": 18,
+    "top": 0,
+    "upstream": 25
+  },
+  "operation": "CFD.ENCLOSURE.CYLINDER",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

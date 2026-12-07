@@ -1,0 +1,38 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.repeated_run_determinism.three_runs_agree_on_real_boolean_geometry
+class: repeated_run_determinism
+operation: SEM.REMAP
+engine: determinism
+scenario: repeat_occt_cut
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["deterministic_mapping"]
+plan_refs: ["20.3", "20.5"]
+description: "determinism holds on geometry OCCT produced, not only on fixtures"
+derivation: |
+  The synthetic determinism cases control their inputs exactly, which
+  is what makes them decisive -- and also what a sceptic would point
+  at. This one runs the duct-and-slot Boolean three times from scratch,
+  extracting signatures from the kernel each time, and compares the
+  canonical digest of the reconciliation report. If OCCT's face order
+  or floating-point output varied between identical builds, this would
+  catch it; if the reconciler leaked iteration order into a decision,
+  this would catch that too.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    duct: [100.0, 40.0, 40.0]
+    slot:
+      size: [20.0, 20.0, 60.0]
+      at: [40.0, 10.0, -10.0]
+expect:
+  runs: 3
+  identical_digests: true
+determinism:
+  repeat: 3
+  identical: true

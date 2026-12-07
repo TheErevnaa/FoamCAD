@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden volumes are closed-form on
+# the fixture's own dimensions, NOT read from the operation.
+case_id: param.bind_direct_edit.misspelled_distance_refused_at_bind
+operation: PARAM.BIND.DIRECT_EDIT
+geometry_class: analytic_solid
+source: native
+description: "the realistic failure: one letter short of the property the node does carry, refused with the same rule"
+input:
+  units: mm
+  fixture: {"type": "direct_edit_pull", "length": 50, "width": 20, "height": 10, "authored_distance": 4}
+  register_name: Typo pull
+  param: typo_pull
+  target: Distanc
+expect:
+  bound: false
+  geometry_unchanged: true
+  refused_at: "bind"
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack"
+determinism:
+  repeat: 3
+  identical: true

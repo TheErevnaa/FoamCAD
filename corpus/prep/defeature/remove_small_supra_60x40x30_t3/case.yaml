@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/defeature/authoring/author_cases.py
+#
+# Golden is closed-form: the fused fixture's own volume.
+# Simplification is structural, so the volume must NOT move.
+# Not read from PREP.REMOVE_SMALL.
+case_id: prep.defeature.remove_small_supra_60x40x30_t3
+operation: PREP.REMOVE_SMALL
+geometry_class: analytic_solid
+source: native
+description: "a 3 mm step is not a sliver: its smallest face is 120 mm^2, nothing is below the threshold, and the operation refuses rather than touching it"
+input:
+  units: mm
+  base: { type: box, length: 60, width: 40, height: 30 }
+  fixture: { kind: slab, thickness: 3 }
+  min_area: 1.5
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REFUSED
+  sliver_areas_mm2: [120.0, 180.0]
+  faces_before: 10
+determinism:
+  repeat: 3
+  identical: true

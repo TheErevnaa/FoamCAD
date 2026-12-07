@@ -1,0 +1,113 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.ambiguous_candidates.clear_winner_accepts_for_a_noncritical_region",
+  "certification": "certified",
+  "class": "ambiguous_candidates",
+  "derivation": "The control for the margin case. The same panel, the same near candidate, and a second face that is a small cylinder 170 mm away -- a different surface type, which rung 6 scores at 0 outright. So there is exactly one candidate above the review floor, the separation is the whole score, and every invariant holds. An ordinary region accepts. Without this case the margin case would be consistent with a reconciler that reviews everything.",
+  "description": "one strong candidate and one irrelevant face accepts automatically",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "regions": {
+      "panel": {
+        "candidate_count": 1,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1"
+        ],
+        "outcome": "accepted_automatic",
+        "unique": true
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "near_a",
+      "safety#Duct.Face2": "unrelated"
+    },
+    "regions": [
+      {
+        "display_name": "Side Panel",
+        "intent": "publish_as_surface",
+        "key": "panel",
+        "members": [
+          {
+            "signature": "panel",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "near_a": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.02
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "panel": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "unrelated": {
+        "area": 50.0,
+        "centroid": [
+          99.0,
+          99.0,
+          99.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 4.0,
+        "surface_type": "cylinder"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

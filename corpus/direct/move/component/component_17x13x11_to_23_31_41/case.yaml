@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/move/authoring/author_component_cases.py
+#
+# Goldens are rigid-motion invariants plus the commanded position
+# in closed form, NOT read from DIRECT.MOVE.COMPONENT.
+# Lives in the component/ subfamily so consumers that branch on
+# MOVE.FACE vs MOVE.BODY never see it.
+case_id: direct.move.component.component_17x13x11_to_23_31_41
+operation: DIRECT.MOVE.COMPONENT
+geometry_class: analytic_solid
+source: native
+description: "place a component at a positive station"
+input:
+  units: mm
+  base: { type: box, length: 17, width: 13, height: 11 }
+  position: [23, 31, 41]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  derived_tol_abs_mm: 1e-06
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 2431.0, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 1102.0, unit: mm^2, tol_rel: 1e-09 }
+  bbox_min: [23.0, 31.0, 41.0]
+  bbox_max: [40.0, 44.0, 52.0]
+  centroid: [31.5, 37.5, 46.5]
+determinism:
+  repeat: 3
+  identical: true

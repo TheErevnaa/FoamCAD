@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/defeature/authoring/author_cases.py
+#
+# Golden is the plain box volume l*w*h; the filleted input is
+# l*w*h - n*(1-pi/4)*r^2*h. NOT read from PREP.DEFEATURE.FILLET.
+case_id: prep.defeature.fillet_one_edge_40x30x20_r3
+operation: PREP.DEFEATURE.FILLET
+geometry_class: analytic_solid
+source: native
+description: "remove a single R3 vertical round and restore the sharp block"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 30, height: 20 }
+  fillet_radius: 3.0
+  filleted_vertical_edges: 1
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  filleted_volume: { value: 23961.37166941154, unit: mm^3, tol_rel: 1e-09 }
+  defeatured_volume: { value: 24000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

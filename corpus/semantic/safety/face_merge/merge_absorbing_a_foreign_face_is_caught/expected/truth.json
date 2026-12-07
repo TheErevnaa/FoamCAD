@@ -1,0 +1,132 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_merge.merge_absorbing_a_foreign_face_is_caught",
+  "certification": "certified",
+  "class": "face_merge",
+  "derivation": "The dangerous merge: the lower half is the inlet and the upper half is a wall, and the edit fuses them into one face. \u00a712.14 forbids automatic resolution when source roles conflict. Both regions hold the operation's own lineage record pointing at the same surviving face, so each maps there -- and that is the point: one physical face cannot be both an inlet and a wall in a published partition. \u00a712.9 makes the published partition exclusive and \u00a712.16 blocks on overlap, so validation must report the face as claimed by two patches and refuse to publish. The safety property is the refusal, not which of the two wins: whichever the reconciler prefers, the package cannot be produced.",
+  "description": "a merge that fuses an inlet with a wall cannot publish",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "blocks_publication": false,
+    "regions": {},
+    "validate": {
+      "findings": {
+        "PARTITION.OVERLAP": 1
+      },
+      "publishable": false
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "merged"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face1"
+      ],
+      "safety#Duct.Face7": [
+        "Face1"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "lower",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "wall",
+        "members": [
+          {
+            "signature": "upper",
+            "subelement": "Face7"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      }
+    ],
+    "signatures": {
+      "lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "merged": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.9",
+    "12.14",
+    "12.16"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,16 @@
+{
+  "analytic": {
+    "volume_mm3": 4500.0
+  },
+  "case_id": "cad.complex.sweep_5x5_on_50x40",
+  "params": {
+    "H": 40,
+    "W": 50,
+    "ph": 5,
+    "pw": 5
+  },
+  "recipe": "sweep",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

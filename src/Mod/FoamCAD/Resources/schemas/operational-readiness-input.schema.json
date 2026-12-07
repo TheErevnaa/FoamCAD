@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/operational-readiness-input.schema.json",
+  "title": "FoamCAD operational readiness rehearsal input",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "artifact_sha256", "evidence_archive_sha256", "test_double", "requirements"],
+  "properties": {
+    "format": {"const": "foamcad.operational-readiness-input"},
+    "version": {"const": 1},
+    "artifact_sha256": {"$ref": "#/$defs/sha256"},
+    "evidence_archive_sha256": {"$ref": "#/$defs/sha256"},
+    "test_double": {"const": false},
+    "requirements": {
+      "type": "array", "minItems": 10, "maxItems": 100,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["identifier", "owner", "tested_at", "expires_at", "runbook", "attachment", "observed", "passed"],
+        "properties": {
+          "identifier": {"enum": ["support-intake", "incident-escalation", "release-rollback", "signature-revocation", "evidence-retention", "publication-verification", "dependency-response", "known-limitations", "backup-restore", "on-call-handoff"]},
+          "owner": {"type": "string", "minLength": 1, "maxLength": 255},
+          "tested_at": {"type": "string", "format": "date-time"},
+          "expires_at": {"type": "string", "format": "date-time"},
+          "runbook": {"$ref": "#/$defs/file"},
+          "attachment": {"$ref": "#/$defs/file"},
+          "observed": {"type": "string", "minLength": 1, "maxLength": 4096},
+          "passed": {"type": "boolean"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 32768, "not": {"pattern": "(^[A-Za-z]:|^/|(^|/)\\.\\.(/|$))"}},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

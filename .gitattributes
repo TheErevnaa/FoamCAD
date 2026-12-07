@@ -1,0 +1,14 @@
+# FoamCAD paths only. The rest of the tree keeps upstream FoamCAD's
+# per-directory .gitattributes files; src/Mod/.gitattributes already marks the
+# module's source types (*.py, *.md, *.json, *.csv...) as text, and
+# src/Mod/FoamCAD/.gitattributes keeps *.bat CRLF. These lines cover what those
+# leave unspecified, so a checkout on any platform or core.autocrlf setting
+# stores LF text and never diffs binaries.
+src/Mod/FoamCAD/** text=auto
+src/Mod/FoamCAD/**/*.png binary
+src/Mod/FoamCAD/**/*.ico binary
+src/Mod/FoamCAD/**/*.FCStd binary
+src/Mod/FoamCAD/**/*.FCBak binary
+src/Mod/FoamCAD/**/*.svg text
+src/Mod/FoamCAD/**/*.nsi text
+.github/workflows/foamcad.yml text eol=lf

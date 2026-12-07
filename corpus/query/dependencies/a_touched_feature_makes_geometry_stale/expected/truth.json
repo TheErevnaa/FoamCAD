@@ -1,0 +1,30 @@
+{
+  "case_id": "query.dependencies.a_touched_feature_makes_geometry_stale",
+  "derivation": "exactly one object is touched, so the authoring document and the evaluated geometry are stale; nothing was said about the memberships, so they stay current -- invalidation flows forward along the chain, not sideways",
+  "expect": {
+    "authoring_document": "STALE",
+    "evaluated_geometry": "STALE",
+    "inventory_touched_count": 1,
+    "publishable": false,
+    "semantic_memberships": "CURRENT",
+    "stale_includes_downstream": true,
+    "touched_objects": [
+      "Block"
+    ]
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "dependencies_and_stale_state",
+  "model_version": 1,
+  "operation": "QUERY.DEPENDENCIES",
+  "scenario": "dependencies_touched",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

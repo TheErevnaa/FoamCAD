@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). §17.4 / risk register §27: assuming 1:1
+# is the named risk, so the split answer (the fc9 test consumer decomposes
+# the 5-face wall into 5 patches) must be preserved, not flattened.
+case_id: publish.mapping.split_accepted
+operation: PUB.INGEST_MAPPING
+geometry_class: any
+source: native
+description: >
+  the test consumer splits the 5-face wall into 5 patches; the response is
+  accepted and the split is recorded, not flattened to 1:1
+input:
+  fixture: box_100x60x40
+  scenario: mapping_split_accepted
+expect:
+  accepted: true
+  mapping_written: true
+  statuses: {exact: 2, split: 1}
+  wall_patch_count: 5   # walls has 5 member faces, fixture arithmetic
+determinism:
+  repeat: 3
+  identical: true

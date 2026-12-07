@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). The caller-supplied deviation is a
+# Quantity (Contract A.3); it must be honoured and recorded (§17.2).
+case_id: publish.tessellation_explicit_deviation
+operation: PUB.GENERATE_TESSELLATION
+geometry_class: any
+source: native
+description: >
+  a 0.5 mm deviation passed as a Quantity is applied and recorded; the mesh
+  volume stays within the deviation-derived bound
+input:
+  fixture: box_100x60x40
+  scenario: generate_tessellation_quantity
+expect:
+  generated: true
+  triangles_positive: true
+  deviation_recorded_mm: 0.5
+  volume_within_bound: true
+tolerance_basis:
+  deviation_mm: 0.5
+  total_area_mm2: 24800
+  volume_bound_mm3: 12400
+determinism:
+  repeat: 3
+  identical: true

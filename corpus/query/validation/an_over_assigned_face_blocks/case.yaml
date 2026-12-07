@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.validation.an_over_assigned_face_blocks
+operation: QUERY.VALIDATION
+model: validation
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "one face claimed by two published patches is the single blocker, and the finding names the face"
+derivation: "a fourth published region claims a face the wall patch already holds, so exactly one face is claimed twice; nothing is unassigned, because the face is over-assigned rather than orphaned"
+input:
+  fixture: named_box
+  scenario: validation_overlap
+expect:
+  findings: 2
+  blocking: 1
+  publishable: false
+  blocking_ids: ["PARTITION.OVERLAP"]
+  overlap_entity_is_a_face: true
+  region_count: 4
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

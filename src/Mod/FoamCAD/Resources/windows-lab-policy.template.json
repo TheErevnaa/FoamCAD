@@ -1,0 +1,23 @@
+{
+  "format": "foamcad.windows-lab-policy-template",
+  "version": 1,
+  "template_only": true,
+  "description": "Minimum clean Windows laboratory axes for lifecycle and distribution qualification.",
+  "supported_os": [
+    {"family": "Windows 10", "release": "22H2", "architectures": ["x64"], "servicing": "fully patched"},
+    {"family": "Windows 11", "release": "23H2", "architectures": ["x64"], "servicing": "fully patched"},
+    {"family": "Windows 11", "release": "24H2", "architectures": ["x64", "arm64"], "servicing": "fully patched"}
+  ],
+  "privilege_modes": ["standard-user", "administrator"],
+  "install_scopes": ["per-user", "per-machine"],
+  "source_states": ["fresh", "prior-supported", "prior-corrupt", "interrupted-install", "interrupted-uninstall"],
+  "artifact_forms": ["signed-installer", "signed-zip"],
+  "required_assertions": [
+    "installer-exit-code", "expected-files", "expected-registrations", "launcher-starts",
+    "headless-starts", "relocated-path-starts", "upgrade-preserves-user-data",
+    "rollback-preserves-original", "uninstall-removes-owned-files", "uninstall-preserves-user-data",
+    "no-product-process-remains", "authenticode-chain-valid", "timestamp-valid"
+  ],
+  "lease_policy": {"maximum_seconds": 14400, "single_campaign_per_environment": true, "reimage_after_campaign": true},
+  "evidence_policy": {"screenshots_are_supplemental": true, "structured_observations_required": true, "clock_synchronization_required": true}
+}

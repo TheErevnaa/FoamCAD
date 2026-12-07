@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 4).
+case_id: cfd.cht.thin_lid
+operation: CFD.CHT_SPLIT
+geometry_class: any
+source: native
+description: "a thin lid pairs across the whole top"
+input:
+  coolant: { length: 60, width: 60, height: 30 }
+  solid: { length: 60, width: 60, height: 6 }
+  position: [0, 0, 30]
+expect:
+  paired: true
+determinism:
+  repeat: 3
+  identical: true

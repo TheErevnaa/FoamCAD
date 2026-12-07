@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.add_member_without_members_refused
+operation: SEM.SURFACE.ADD_MEMBER
+geometry_class: any
+source: native
+description: "an add of nothing is refused and the two-face patch is untouched"
+input:
+  fixture: box_100x60x40
+  scenario: add_no_members
+expect:
+  refused: true
+  member_count: 2
+determinism:
+  repeat: 3
+  identical: true

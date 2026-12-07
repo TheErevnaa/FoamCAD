@@ -1,0 +1,29 @@
+[
+  {
+    "case": "a_bound_job_service_is_reported_in_a_stable_order",
+    "description": "an injected job service is reported alongside the journal, deterministically ordered rather than in provider order",
+    "fixture": "named_domain",
+    "model": "job_status",
+    "model_version": 1,
+    "operation": "QUERY.JOB_STATUS",
+    "scenario": "jobs_provider"
+  },
+  {
+    "case": "an_idle_runtime_reports_nothing_rather_than_inventing",
+    "description": "a runtime that has done nothing reports zero of everything, and still answers rather than refusing",
+    "fixture": "bare_box",
+    "model": "job_status",
+    "model_version": 1,
+    "operation": "QUERY.JOB_STATUS",
+    "scenario": "jobs_bare_box"
+  },
+  {
+    "case": "the_journal_accounts_for_every_command",
+    "description": "\u00a721.1's record of what actually ran is readable without holding a JobManager, and it matches the commands the check itself issued",
+    "fixture": "named_domain",
+    "model": "job_status",
+    "model_version": 1,
+    "operation": "QUERY.JOB_STATUS",
+    "scenario": "jobs_named_domain"
+  }
+]

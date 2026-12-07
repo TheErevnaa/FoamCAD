@@ -1,0 +1,23 @@
+{
+  "case_id": "publish.tessellation_explicit_deviation",
+  "expect": {
+    "generated": true,
+    "triangles_positive": true,
+    "deviation_recorded_mm": 0.5,
+    "volume_within_bound": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.GENERATE_TESSELLATION",
+  "scenario": "generate_tessellation_quantity",
+  "tolerance_basis": {
+    "deviation_mm": 0.5,
+    "note": "|V_mesh - 240000| <= deviation * total_area",
+    "total_area_mm2": 24800,
+    "volume_bound_mm3": 12400
+  }
+}

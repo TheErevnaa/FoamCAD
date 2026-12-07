@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Goldens are closed-form
+# (inside = pi*r^2*h; outside = fluid - inside); NOT read from
+# CFD.ROTATING_REGION.
+case_id: cfd.rotating.rotor_in_cylinder
+operation: CFD.ROTATING_REGION
+geometry_class: analytic_solid
+source: native
+description: "an MRF rotor zone coaxial inside the fluid"
+input:
+  units: mm
+  fluid: { type: cylinder, radius: 50, height: 200 }
+  zone: { type: cylinder, radius: 30, height: 40, base_z: 80 }
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: REVIEW_OR_COMMITTED
+  inside_volume: { value: 113097.335529, unit: mm^3, tol_rel: 1e-06 }
+  outside_volume: { value: 1457698.991266, unit: mm^3, tol_rel: 1e-06 }
+  role: rotating_volume
+determinism:
+  repeat: 3
+  identical: true

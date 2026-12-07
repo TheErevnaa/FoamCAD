@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/closure-control-policy.schema.json",
+  "title": "FoamCAD closure control policy inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "policy_id", "policy_sha256", "task_count", "external_task_count", "manual_task_count", "stages", "profiles", "lifecycle_cells", "recovery_cells", "migration_cells", "integration_journeys", "inventory_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.closure-control-policy"},
+    "version": {"const": 1},
+    "policy_id": {"$ref": "#/$defs/identifier"},
+    "policy_sha256": {"$ref": "#/$defs/sha256"},
+    "task_count": {"type": "integer", "minimum": 1},
+    "external_task_count": {"type": "integer", "minimum": 0},
+    "manual_task_count": {"type": "integer", "minimum": 0},
+    "stages": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 1}},
+    "profiles": {"type": "array", "const": ["standard", "full", "worker"]},
+    "lifecycle_cells": {"const": 30},
+    "recovery_cells": {"const": 27},
+    "migration_cells": {"type": "integer", "minimum": 1},
+    "integration_journeys": {"enum": [0, 3]},
+    "inventory_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

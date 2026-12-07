@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: publish.publish_refused_when_invalid
+operation: PUB.PUBLISH_PACKAGE
+geometry_class: any
+source: native
+description: "publishing an under-named model is refused"
+input:
+  fixture: box_100x60x40
+  scenario: publish_invalid
+expect:
+  published: false
+  wrote_files: false
+determinism:
+  repeat: 3
+  identical: true

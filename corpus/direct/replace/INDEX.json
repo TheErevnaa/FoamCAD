@@ -1,0 +1,10 @@
+[
+  {
+    "case": "replace_top_40x30x20_by7",
+    "volume_mm3": 32400.0
+  },
+  {
+    "case": "replace_top_30x30x30_by12",
+    "volume_mm3": 37800.0
+  }
+]

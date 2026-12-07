@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.review.resolve_accept_clears_queue
+operation: SEM.REVIEW.RESOLVE
+geometry_class: any
+source: native
+description: "accepting the one doubted region empties the queue; otherwise inert by design (12.15)"
+input:
+  fixture: box_100x60x40
+  scenario: resolve_accept
+expect:
+  queued_before: 1
+  resolve_committed: true
+  state_after: "reviewed_ok"
+  queued_after: 0
+  sem_id_unchanged: true
+  display_unchanged: true
+  export_unchanged: true
+  member_count: 1
+determinism:
+  repeat: 3
+  identical: true

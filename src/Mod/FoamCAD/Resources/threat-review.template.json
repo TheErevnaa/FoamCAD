@@ -1,0 +1,17 @@
+{
+  "format": "foamcad.threat-review-template",
+  "version": 1,
+  "template_only": true,
+  "method": "STRIDE-oriented boundary review with evidence-bound mitigations",
+  "boundaries": [
+    {"id": "TB-01", "name": "GUI to document model", "assets": ["user geometry", "document integrity", "undo history"]},
+    {"id": "TB-02", "name": "GUI to Worker scheduler", "assets": ["job contract", "identity", "resource limits"]},
+    {"id": "TB-03", "name": "Worker to external product families", "assets": ["inputs", "solver configuration", "results"]},
+    {"id": "TB-04", "name": "extension package to runtime", "assets": ["code execution", "filesystem", "network"]},
+    {"id": "TB-05", "name": "release pipeline to signing service", "assets": ["private-key operation", "timestamp", "artifact bytes"]},
+    {"id": "TB-06", "name": "support bundle to support operator", "assets": ["logs", "paths", "user identifiers", "geometry"]}
+  ],
+  "required_categories": ["spoofing", "tampering", "repudiation", "information-disclosure", "denial-of-service", "elevation-of-privilege"],
+  "required_fields": ["threat_id", "boundary_id", "scenario", "preconditions", "impact", "likelihood", "owner", "mitigation_ids"],
+  "closure_rule": "Every high or critical threat has an implemented mitigation and independently verified evidence, or a time-bounded signed exception."
+}

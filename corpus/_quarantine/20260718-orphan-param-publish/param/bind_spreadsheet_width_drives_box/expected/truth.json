@@ -1,0 +1,17 @@
+{
+  "case_id": "param.bind_spreadsheet_width_drives_box",
+  "closed_form": "volume = length * width * height = 100 * 75 * 40",
+  "expect": {
+    "bound": true,
+    "driven_value_mm": 75.0,
+    "volume_mm3": 300000.0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PARAM.BIND.SPREADSHEET",
+  "scenario": "spreadsheet_width_drives_box"
+}

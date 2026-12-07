@@ -1,0 +1,10 @@
+{
+ "model": "M4",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M4-SPEC.md; reference inventory sessions/w3-M4/M4-REFERENCE.md",
+ "upto": "r1_s13",
+ "upto_note": "Only the ring is replayed (steps r1_s1..r1_s13: three sweeps and two cuts). The rest of the recipe (perforation panels, 81 grilles, vents, the 2172-face result) takes minutes per boolean and would load the shared machine; it stays in recipe.json for PLAN-025.",
+ "targets": [
+  {"object": "Shell", "what": "the plain ring (Outer - Inner sweep) before any opening", "volume": 937604639383, "tol": 1.0, "faces": 10, "shells": 2, "solids": 1, "valid": true},
+  {"object": "ShellDuct", "solids": 1, "valid": true}
+ ]
+}

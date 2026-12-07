@@ -1,0 +1,29 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cad/primitive/authoring/author_cases.py
+#
+# The golden volume is the closed-form formula, NOT read from
+# CAD.PRIMITIVE.CREATE. The STEP is a reference artefact only.
+case_id: cad.primitive.wide_cylinder_r30_h100
+operation: CAD.PRIMITIVE.CREATE
+geometry_class: analytic_solid
+source: native
+description: "a wider, taller cylinder"
+input:
+  reference_file: input/wide_cylinder_r30_h100.step
+  units: mm
+  params:
+    type: cylinder
+    radius: 30
+    height: 100
+tolerance_basis:
+  step_roundtrip_rel: 0.0
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 3
+  valid: true
+  volume: { value: 282743.338823, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

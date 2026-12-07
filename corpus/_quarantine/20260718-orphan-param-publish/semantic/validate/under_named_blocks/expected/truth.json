@@ -1,0 +1,20 @@
+{
+  "case_id": "semantic.validate.under_named_blocks",
+  "expect": {
+    "blocking_count": 6,
+    "committed": true,
+    "faces_examined": 6,
+    "no_fluid_findings": 1,
+    "publishable": false,
+    "unassigned_findings": 5,
+    "warning_count": 0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VALIDATE",
+  "scenario": "validate_under_named"
+}

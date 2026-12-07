@@ -1,0 +1,17 @@
+{
+  "analytic": {
+    "mm_per_unit": 25.4,
+    "volume_mm3": 16387.064
+  },
+  "case_id": "unit.cube_in_1",
+  "dims": [
+    1,
+    1,
+    1
+  ],
+  "operation": "CAD.PRIMITIVE.CREATE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  },
+  "unit": "in"
+}

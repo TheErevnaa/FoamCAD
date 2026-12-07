@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Goldens are closed-form
+# (inside = pi*r^2*h; outside = fluid - inside); NOT read from
+# CFD.POROUS_REGION.
+case_id: cfd.porous.porous_slab_thick
+operation: CFD.POROUS_REGION
+geometry_class: analytic_solid
+source: native
+description: "a thick full-radius porous slab"
+input:
+  units: mm
+  fluid: { type: cylinder, radius: 60, height: 220 }
+  zone: { type: cylinder, radius: 60, height: 50, base_z: 20 }
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: REVIEW_OR_COMMITTED
+  inside_volume: { value: 565486.677646, unit: mm^3, tol_rel: 1e-06 }
+  outside_volume: { value: 1922654.703997, unit: mm^3, tol_rel: 1e-06 }
+  role: porous_volume
+determinism:
+  repeat: 3
+  identical: true

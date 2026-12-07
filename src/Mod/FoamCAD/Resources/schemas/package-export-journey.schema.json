@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/package-export-journey.schema.json",
+  "title": "FoamCAD package-export journey",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "version", "journey_id", "context", "outcome", "runtime_package",
+    "attachments", "test_double", "overall_ok"
+  ],
+  "properties": {
+    "format": {"const": "foamcad.package-export-journey"},
+    "version": {"const": 1},
+    "journey_id": {"$ref": "#/$defs/identifier"},
+    "context": {"enum": ["gui", "worker"]},
+    "outcome": {"enum": ["written", "refused"]},
+    "test_double": {"const": false},
+    "overall_ok": {"const": true},
+    "runtime_package": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "publication_id", "sha256", "schema_version", "authoring_history_included",
+        "confidentiality_reviewed"
+      ],
+      "properties": {
+        "publication_id": {"$ref": "#/$defs/identifier"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "schema_version": {"type": "string", "minLength": 1, "maxLength": 64},
+        "authoring_history_included": {"const": false},
+        "confidentiality_reviewed": {"const": true}
+      }
+    },
+    "attachments": {
+      "type": "array", "minItems": 1, "maxItems": 1000,
+      "items": {"$ref": "#/$defs/attachment"}
+    }
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{1,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "attachment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "path", "size", "sha256"],
+      "properties": {
+        "kind": {"$ref": "#/$defs/identifier"},
+        "path": {"type": "string", "minLength": 1, "maxLength": 32768},
+        "size": {"type": "integer", "minimum": 0},
+        "sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

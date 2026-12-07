@@ -1,0 +1,84 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.feature_lineage_change.lineage_naming_an_absent_face_is_not_validated
+class: feature_lineage_change
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: recorded_gap
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.13", "12.15", "20.5"]
+description: "RECORDED GAP: rungs 1-2 do not check their references against the new revision"
+derivation: |
+  The new revision contains Face7 and Face2 only. The lineage record
+  claims the inlet became Face999. Face999 is not in the revision, so
+  there is no face for the region to consist of; §12.14's rule for a
+  face that is gone is that the region is unmapped and publication is
+  blocked. The construction-derived expectation is therefore an
+  invalidated region with no members. The check records the divergence
+  and does not certify the target on this case.
+gap_reason: |
+  Rungs 5-8 can only return references drawn from the new revision's
+  signature map, because they iterate it. Rungs 1-2 do not: the lineage
+  dict is trusted verbatim, so a record naming a face the new revision
+  does not contain is accepted at confidence 1.0 for a critical region,
+  and the membership then holds a token that resolves to nothing -- the
+  exact failure Reconciler._reconcile_region's own comment says it
+  exists to prevent. No producer in the product can emit such a record
+  today (param/lineage.derive builds every target from the new shape,
+  and it is the only caller), so this is a missing invariant rather
+  than a live defect. It is recorded here rather than certified,
+  because a corpus that quietly asserted the current behaviour as
+  correct would make the gap invisible the day a second producer
+  appears.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet"
+    after:
+      safety#Duct.Face7: "inlet"
+      safety#Duct.Face2: "outlet"
+    lineage:
+      safety#Duct.Face1: ["Face999"]
+expect:
+  regions:
+    inlet:
+      outcome: "invalidated"
+      members_after: 0
+      ground_truth: []
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

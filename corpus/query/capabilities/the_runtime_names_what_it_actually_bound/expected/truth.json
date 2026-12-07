@@ -1,0 +1,26 @@
+{
+  "case_id": "query.capabilities.the_runtime_names_what_it_actually_bound",
+  "derivation": "the check registers exactly the naming and publish command modules and keeps the operation IDs those registrations returned; the payload's bound_operations must be that set exactly, and the unbound-V1 list must be disjoint from it",
+  "expect": {
+    "bound_equals_registered": true,
+    "bound_nonempty": true,
+    "every_bound_row_is_in_the_matrix": true,
+    "unbound_v1_excludes_bound": true,
+    "unbound_v1_nonempty": true
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "capability_discovery",
+  "model_version": 1,
+  "operation": "QUERY.CAPABILITIES",
+  "scenario": "capabilities_bound",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="hr" sourcelanguage="en">
+  <context>
+    <name>StartGui::FirstStartWidget</name>
+    <message>
+      <location filename="../../FirstStartWidget.cpp" line="92"/>
+      <source>Done</source>
+      <translation>Gotovo</translation>
+    </message>
+    <message>
+      <location filename="../../FirstStartWidget.cpp" line="95"/>
+      <source>Welcome to %1</source>
+      <translation>Dobrodošli u %1.</translation>
+    </message>
+    <message>
+      <location filename="../../FirstStartWidget.cpp" line="98"/>
+      <source>Set your basic configuration options below.</source>
+      <translation>Postavite svoju početnu konfiguraciju ispod.</translation>
+    </message>
+    <message>
+      <location filename="../../FirstStartWidget.cpp" line="99"/>
+      <source>These options (and many more) can be changed later in the preferences.</source>
+      <translation>Ove opcije (i puno drugih) mogu se kasnije promijeniti u postavkama.</translation>
+    </message>
+  </context>
+  <context>
+    <name>StartGui::GeneralSettingsWidget</name>
+    <message>
+      <location filename="../../GeneralSettingsWidget.cpp" line="222"/>
+      <source>Language</source>
+      <translation>Jezik</translation>
+    </message>
+    <message>
+      <location filename="../../GeneralSettingsWidget.cpp" line="223"/>
+      <source>Unit System</source>
+      <translation>Sustav jedinica</translation>
+    </message>
+    <message>
+      <location filename="../../GeneralSettingsWidget.cpp" line="240"/>
+      <source>Navigation Style</source>
+      <translation>Stil navigacije</translation>
+    </message>
+  </context>
+  <context>
+    <name>CmdStart</name>
+    <message>
+      <location filename="../../Manipulator.cpp" line="45"/>
+      <source>Start</source>
+      <translation>Počni</translation>
+    </message>
+    <message>
+      <location filename="../../Manipulator.cpp" line="46"/>
+      <source>&amp;Start Page</source>
+      <translation>&amp;Početna stranica</translation>
+    </message>
+    <message>
+      <location filename="../../Manipulator.cpp" line="47"/>
+      <source>Displays the start page</source>
+      <translation>Prikaži početnu stranicu</translation>
+    </message>
+  </context>
+  <context>
+    <name>StartGui::StartView</name>
+    <message>
+      <location filename="../../StartView.cpp" line="211"/>
+      <source>Open File</source>
+      <translation>Otvori datoteku</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="221"/>
+      <source>Assembly</source>
+      <translation>Montaža</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="226"/>
+      <source>2D Draft</source>
+      <translation>2D Nacrt</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="226"/>
+      <source>Creates a 2D Draft document</source>
+      <translation>Stvori 2D nacrt dokument </translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="229"/>
+      <source>BIM/Architecture</source>
+      <translation>BIM/Arhitektura</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="206"/>
+      <source>Empty File</source>
+      <translation>Prazna datoteka</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="207"/>
+      <source>Creates a new empty FoamCAD file</source>
+      <translation>Stvori jedanu praznu FoamCAD datoteku</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="212"/>
+      <source>Opens an existing CAD file or 3D model</source>
+      <translation>Otvori jednu postojeću CAD datoteku ili 3D model</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="216"/>
+      <source>Parametric Body</source>
+      <translation>Parametarsko Tijelo</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="217"/>
+      <source>Creates a body with the Part Design workbench</source>
+      <translation>Stvori tijelo sa Oblikovanje Dijelova radnom površinom</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="222"/>
+      <source>Creates an assembly project</source>
+      <translation>Kreira Sklapanje projekt</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="230"/>
+      <source>Creates an architectural project</source>
+      <translation>Stvori jedan arhitektonski projekt</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="509"/>
+      <source>New File</source>
+      <translation>Nova datoteka</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="510"/>
+      <source>Examples</source>
+      <translation>Primjeri</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="511"/>
+      <source>Recent Files</source>
+      <translation>Nedavne datoteke</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="527"/>
+      <source>Open First Start Setup</source>
+      <translation>Otvori prvotno postavljanje</translation>
+    </message>
+    <message>
+      <location filename="../../StartView.cpp" line="528"/>
+      <source>Do not show this Start page again (start with blank screen)</source>
+      <translation>Ne prikazuj ovu Početnu stranicu ponovo (pokreni sa zatamljenim zaslonom)</translation>
+    </message>
+  </context>
+  <context>
+    <name>Workbench</name>
+    <message>
+      <location filename="../../StartView.cpp" line="503"/>
+      <source>Start</source>
+      <translation>Počni</translation>
+    </message>
+  </context>
+  <context>
+    <name>StartGui::ThemeSelectorWidget</name>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="114"/>
+      <source>Classic</source>
+      <translation>Classic</translation>
+    </message>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="115"/>
+      <source>Dark</source>
+      <translation>Dark</translation>
+    </message>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="116"/>
+      <source>Light</source>
+      <translation>Light</translation>
+    </message>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="247"/>
+      <source>Theme</source>
+      <translation>Tema</translation>
+    </message>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="257"/>
+      <source>Dark</source>
+      <comment>Visual theme name</comment>
+      <translation>Dark</translation>
+    </message>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="258"/>
+      <source>Light</source>
+      <comment>Visual theme name</comment>
+      <translation>Light</translation>
+    </message>
+    <message>
+      <location filename="../../ThemeSelectorWidget.cpp" line="259"/>
+      <source>Classic</source>
+      <comment>Visual theme name</comment>
+      <translation>Classic</translation>
+    </message>
+  </context>
+  <context>
+    <name>DlgStartPreferences</name>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="14"/>
+      <source>General</source>
+      <translation>Općenito</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="20"/>
+      <source>Contents</source>
+      <translation>Sadržaj</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="26"/>
+      <location filename="../../DlgStartPreferences.ui" line="86"/>
+      <source>Show only FoamCAD files in additional folder</source>
+      <translation>Prikaži samo FoamCAD datoteke u dodatnoj mapi</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="33"/>
+      <source>Show examples folder contents</source>
+      <translation>Prikaži primjere u mapi sadržaja</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="40"/>
+      <source>Show additional folder contents</source>
+      <translation>Pokaži dodatne mape sadržaja</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="47"/>
+      <source>An optional custom folder to be displayed on the Start page.
+Multiple folders can be added using ";;" to separate paths.</source>
+      <translation>Jedna opcionalno prilagođena mapa koja se prikazuje na Početnoj stranici.
+Višestruke mape se mogu dodati koristeći ";;" za razdvajanje putanji.</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="64"/>
+      <source>Shows example files on the start page</source>
+      <translation>Prikaži datoteke primjera na početnoj stranici</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="114"/>
+      <source>The start page is closed automatically when FoamCAD launches</source>
+      <translation>Kada se pokrene FoamCAD Početna stranica se zatvara automatski</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="108"/>
+      <source>Options</source>
+      <translation>Mogućnosti</translation>
+    </message>
+    <message>
+      <location filename="../../DlgStartPreferences.ui" line="133"/>
+      <source>Close start page after loading</source>
+      <translation>Zatvori početnu stranicu nakon učitavanja</translation>
+    </message>
+  </context>
+  <context>
+    <name>QObject</name>
+    <message>
+      <location filename="../../AppStartGui.cpp" line="125"/>
+      <source>Start</source>
+      <translation>Počni</translation>
+    </message>
+  </context>
+</TS>

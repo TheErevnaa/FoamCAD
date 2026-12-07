@@ -1,0 +1,61 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_disappearance.empty_published_region_detected
+class: face_disappearance
+operation: SEM.VALIDATE
+engine: validation_gate
+scenario: validation_gate
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["empty_published_regions"]
+plan_refs: ["12.16", "20.3", "20.5"]
+description: "every published region with no members is detected"
+derivation: |
+  Three published regions, of which two hold no member entity in this
+  revision and one holds a face. §12.16 forbids empty regions and §20.5
+  requires 100% detection, so exactly two NAME.EMPTY_REGION findings
+  are owed -- not one, and not a boolean 'something was wrong'. The
+  count is the test: an exhaustive gate and a sampled one differ only
+  when there is more than one fault, which is precisely when it
+  matters.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    regions:
+      -
+        key: "full"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: null
+      -
+        key: "empty_a"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Return Outlet"
+        role: "outlet"
+        intent: "publish_as_surface"
+        members: []
+      -
+        key: "empty_b"
+        sem_id: "surfreg_01J00000000000000000000003"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members: []
+expect:
+  findings:
+    NAME.EMPTY_REGION: 2
+  blocking_ids: ["NAME.EMPTY_REGION"]
+  publishable: false
+  detection_rate: 1.0
+determinism:
+  repeat: 3
+  identical: true

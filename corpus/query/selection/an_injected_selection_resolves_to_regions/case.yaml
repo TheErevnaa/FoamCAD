@@ -1,0 +1,33 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.selection.an_injected_selection_resolves_to_regions
+operation: QUERY.CURRENT_SELECTION
+model: current_selection
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "each selected entity is resolved to its object, its kind, and the regions that claim it -- the join a GUI panel and an agent would otherwise each write differently"
+derivation: "the provider is handed exactly three references -- the solid, one named face of it, and a face of an object that does not exist -- so two resolve and one does not; entries sort by (object, subelement, reference), which orders Domain, Domain.Face1, Ghost.Face1 regardless of provider order"
+input:
+  fixture: named_domain
+  scenario: selection_resolved
+expect:
+  entries: 3
+  objects: 2
+  faces: 2
+  edges: 0
+  vertices: 0
+  unresolved: 1
+  named: 2
+  order: [["Domain", ""], ["Domain", "Face1"], ["Ghost", "Face1"]]
+  face_entry_region_count: 1
+  object_entry_region_count: 3
+  ghost_exists: false
+  ghost_regions: []
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

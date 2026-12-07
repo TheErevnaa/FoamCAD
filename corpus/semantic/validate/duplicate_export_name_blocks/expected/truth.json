@@ -1,0 +1,16 @@
+{
+  "case_id": "semantic.validate.duplicate_export_name_blocks",
+  "expect": {
+    "blocking": 1,
+    "duplicate_findings": 1,
+    "publishable": false
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VALIDATE",
+  "scenario": "validate_duplicate_export"
+}

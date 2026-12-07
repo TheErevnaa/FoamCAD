@@ -1,0 +1,42 @@
+{
+  "case_id": "query.publication.a_bound_publication_is_reported_with_its_id",
+  "derivation": "the check mints the publication ID itself and binds it to the head, so the reported ID must be that exact ID; \u00a716.5 makes the binding atomic, so the revision's status and validation status move with it",
+  "expect": {
+    "gates_clear": true,
+    "has_published_regions": true,
+    "latest_id_is_the_minted_id": true,
+    "latest_is_head": true,
+    "publication_revision_is_head": true,
+    "publications": 1,
+    "revision_status": "published",
+    "validation_status": "PUBLISHED"
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "publication_status",
+  "model_version": 1,
+  "operation": "QUERY.PUBLICATION_STATUS",
+  "scenario": "publication_bound",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

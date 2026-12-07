@@ -1,0 +1,26 @@
+{
+  "base_volume_mm3": 12000.0,
+  "binding": "sketch",
+  "case_id": "param.bind_sketch.unnamed_constraint_refused",
+  "expect": {
+    "bound": false,
+    "geometry_unchanged": true,
+    "refused_at": "bind"
+  },
+  "fixture": {
+    "height": 30,
+    "pad_length": 10,
+    "type": "sketch_pad",
+    "width": 40
+  },
+  "name": "unnamed_constraint_refused",
+  "operation": "PARAM.BIND.SKETCH",
+  "param": "profile_width",
+  "register_name": "Profile width",
+  "sweep": [],
+  "target": "not_a_named_constraint",
+  "tolerance_basis": {
+    "basis": "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack",
+    "derived_tol_rel": 1e-09
+  }
+}

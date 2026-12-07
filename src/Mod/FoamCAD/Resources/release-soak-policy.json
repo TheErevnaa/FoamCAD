@@ -1,0 +1,22 @@
+{
+  "name": "foamcad-release-duration",
+  "qualification_class": "release",
+  "command": ["{foamcadcmd}", "{probe}"],
+  "duration_s": 28800,
+  "cycle_timeout_s": 900,
+  "minimum_cycles": 50,
+  "maximum_failures": 0,
+  "sample_interval_s": 1.0,
+  "max_working_set_bytes": 8589934592,
+  "max_handle_count": 10000,
+  "max_child_count": 32,
+  "require_deterministic_artifacts": true,
+  "artifact_globs": ["result.brep", "result.json"],
+  "expected_markers": ["[PASS] qualification soak deterministic geometry"],
+  "forbidden_markers": [
+    "[FAIL]",
+    "Traceback (most recent call last)",
+    "Exception while processing file"
+  ],
+  "output_limit_bytes": 8388608
+}

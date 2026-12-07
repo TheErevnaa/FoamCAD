@@ -1,0 +1,14 @@
+{
+  "case_id": "semantic.naming.semantic_id_survives_display_rename",
+  "expect": {
+    "sem_id_unchanged": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.RENAME.DISPLAY",
+  "scenario": "id_stable_rename"
+}

@@ -1,0 +1,71 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_merge.duplicate_export_name_detected",
+  "certification": "certified",
+  "class": "face_merge",
+  "derivation": "\u00a712.3 requires export names to be unique across the model, because two patches with one name is a mesh that silently merges them. Two published surface regions are given the same export name 'inlet_main'. There are exactly two, so exactly one duplicate group exists and exactly one NAME.DUPLICATE_EXPORT finding is owed; the finding must be blocking, and the report must not be publishable. 100% detection means the count is checked, not merely its non-emptiness -- a gate that reported one of two duplicates would pass an existence test and still ship a broken package.",
+  "description": "two published regions carrying one export name are detected",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "validation_gate",
+  "expect": {
+    "blocking_ids": [
+      "NAME.DUPLICATE_EXPORT"
+    ],
+    "detection_rate": 1.0,
+    "findings": {
+      "NAME.DUPLICATE_EXPORT": 1
+    },
+    "publishable": false
+  },
+  "fixture": {
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "export_name": "inlet_main",
+        "intent": "publish_as_surface",
+        "key": "a",
+        "members": [
+          {
+            "signature": null,
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Secondary Port",
+        "export_name": "inlet_main",
+        "intent": "publish_as_surface",
+        "key": "b",
+        "members": [
+          {
+            "signature": null,
+            "subelement": "Face2"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      }
+    ]
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.VALIDATE",
+  "plan_refs": [
+    "12.3",
+    "12.16",
+    "20.3",
+    "20.5"
+  ],
+  "scenario": "validation_gate",
+  "targets": [
+    "duplicate_export_names"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

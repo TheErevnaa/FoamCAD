@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (4/3*pi*R^3 with R the circumscribing
+# radius + clearance, or the radius as given; fluid = enclosure -
+# body). NOT read from CFD.ENCLOSURE.SPHERE.
+case_id: cfd.external.sphere_explicit_radius
+operation: CFD.ENCLOSURE.SPHERE
+geometry_class: analytic_solid
+source: native
+description: "a second far field given as an absolute radius"
+input:
+  units: mm
+  body: { type: box, length: 26, width: 20, height: 16 }
+  radius: 40
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  radius: { value: 40.0, unit: mm, tol_rel: 1e-09 }
+  enclosure_volume: { value: 268082.573106, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 259762.573106, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

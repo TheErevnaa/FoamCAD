@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# Golden volume is closed-form (four independent corner blends),
+# NOT read from CAD.CHAMFER.
+case_id: cad.blend.chamfer_4_vertical_edges_3mm
+operation: CAD.CHAMFER
+geometry_class: analytic_solid
+source: native
+description: "chamfer the four vertical edges 3 mm"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 40, height: 60 }
+  edge_selection: vertical
+  distance: 3
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: four separate corners; removed volume is exact
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 94920.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

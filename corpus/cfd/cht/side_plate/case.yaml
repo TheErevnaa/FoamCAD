@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 4).
+case_id: cfd.cht.side_plate
+operation: CFD.CHT_SPLIT
+geometry_class: any
+source: native
+description: "a plate against the +X side pairs at that face"
+input:
+  coolant: { length: 80, width: 60, height: 40 }
+  solid: { length: 20, width: 60, height: 40 }
+  position: [80, 0, 0]
+expect:
+  paired: true
+determinism:
+  repeat: 3
+  identical: true

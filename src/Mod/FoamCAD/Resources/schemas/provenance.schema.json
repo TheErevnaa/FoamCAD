@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/provenance.schema.json",
+  "title": "FoamCAD immutable provenance",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["revision", "source_sha256", "source_dirty", "host_id", "root_id", "captured_ns"],
+  "properties": {
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$"},
+    "source_sha256": {"$ref": "#/$defs/sha256"},
+    "source_dirty": {"type": "boolean"},
+    "host_id": {"$ref": "#/$defs/id"},
+    "root_id": {"$ref": "#/$defs/id"},
+    "captured_ns": {"type": "integer", "minimum": 1},
+    "toolchain_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

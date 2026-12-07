@@ -1,0 +1,46 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.boolean_retopology.cut_renumbers_but_the_untouched_inlet_maps_exactly
+class: boolean_retopology
+operation: SEM.REMAP
+engine: occt_edit
+scenario: duct_slot_cut
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps", "complete_mapping_evidence"]
+plan_refs: ["12.13", "20.3"]
+description: "a slot cut renumbers every face; the inlet still maps to the right one"
+derivation: |
+  A 100 x 40 x 40 duct is cut by a 20 x 20 slot that passes through the
+  middle and touches neither end face. OCCT renumbers the result and
+  adds faces, so the inlet's Face token is meaningless afterwards --
+  the situation §1 warns about. But the inlet face itself was not
+  touched: same plane, same area (40 x 40 == 1600), same centroid.
+  Ground truth is computed from the cut shape without asking the
+  reconciler: the unique face whose outward normal is -x and whose area
+  equals the original inlet's. Rung 5 is exact evidence, so a critical
+  region may be accepted on it, and it must land on that face. Any
+  other automatic answer is an incorrect remap and fails the first
+  §20.5 target.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    duct: [100.0, 40.0, 40.0]
+    slot:
+      size: [20.0, 20.0, 60.0]
+      at: [40.0, 10.0, -10.0]
+expect:
+  faces_before: 6
+  faces_increase: true
+  inlet_outcome: "accepted_automatic"
+  inlet_mapped_to_ground_truth: true
+  inlet_method_exact: true
+  inlet_evidence_complete: true
+  incorrect_automatic_remaps: 0
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). §12.17 / F.3: after a mapping is
+# ingested the handoff carries the mesh entities each region resolves to,
+# keyed by sem_id. The wall split into 5 patches must arrive as 5 names.
+case_id: publish.handoff.with_mapping
+operation: PUB.GENERATE_HANDOFF
+geometry_class: any
+source: native
+description: >
+  after ingesting the consumer's mapping, the handoff carries mesh entities
+  for every published region; the split wall carries all 5 patch names
+input:
+  fixture: box_100x60x40
+  scenario: handoff_with_mapping
+expect:
+  generated: true
+  with_mesh_mapping: true
+  surfaces: 2
+  volumes: 1
+  all_regions_carry_mesh_entities: true
+  wall_patch_count: 5   # walls has 5 member faces, fixture arithmetic
+determinism:
+  repeat: 3
+  identical: true

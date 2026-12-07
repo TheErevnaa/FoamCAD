@@ -1,0 +1,37 @@
+{
+  "authored_by": "corpus/cfd/internal/authoring/author_cases.py",
+  "case_id": "cfd.internal.two_disconnected_chambers.extract",
+  "derivation": "constructed: fluid modelled first, wall cut from it",
+  "measured": {
+    "centroid_mm": [
+      93.296703,
+      50.0,
+      50.0
+    ],
+    "solids": 2,
+    "volume_mm3": 47647.488579
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "measured before any extractor existed",
+    "step_roundtrip_rel": 0.0
+  },
+  "truth": {
+    "analytic_volume_mm3": 47647.48857944519,
+    "caps": [],
+    "cavities": 2,
+    "cavity_volumes": [
+      14137.166941154068,
+      33510.32163829113
+    ],
+    "leaks": [],
+    "sealed": true
+  },
+  "wall": {
+    "shells": 3,
+    "solids": 1,
+    "valid": true,
+    "volume_mm3": 1552352.511421
+  }
+}

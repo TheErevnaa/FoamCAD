@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: cad.sketch.rect_60x60_xz
+operation: CAD.SKETCH.CONSTRAIN
+geometry_class: sketch
+source: native
+description: "constrained 60x60 rectangle on XZ"
+input:
+  units: mm
+  plane: XZ
+  width: 60
+  height: 60
+expect:
+  status: COMMITTED
+  edges: 4
+  bbox: { w: 60, h: 60 }
+determinism:
+  repeat: 3
+  identical: true

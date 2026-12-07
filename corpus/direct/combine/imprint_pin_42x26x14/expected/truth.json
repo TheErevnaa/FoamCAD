@@ -1,0 +1,45 @@
+{
+  "analytic": {
+    "base_volume_mm3": 15288.0,
+    "fragment_volumes_mm3": [
+      384.0,
+      384.0,
+      672.0,
+      14616.0
+    ],
+    "intersection_volume_mm3": 672.0,
+    "rule": "inclusion-exclusion: V = Vb + Vt - Vint; with the tool footprint inside the base footprint the fragments are B\\T, B^T and one piece of T per end that protrudes, so solids = 2 + protruding ends",
+    "solids": 4,
+    "tool_volume_mm3": 1440.0,
+    "total_volume_mm3": 16056.0
+  },
+  "case_id": "direct.combine.imprint_pin_42x26x14",
+  "expect": {
+    "edges_increase": true,
+    "solids": 4
+  },
+  "operands": {
+    "base": {
+      "height": 14,
+      "length": 42,
+      "type": "box",
+      "width": 26
+    },
+    "tool": {
+      "height": 30,
+      "length": 8,
+      "position": [
+        10,
+        9,
+        -8
+      ],
+      "type": "box",
+      "width": 6
+    }
+  },
+  "operation": "DIRECT.IMPRINT",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

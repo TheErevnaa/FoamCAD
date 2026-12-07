@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Goldens are construction-derived:
+# closed-form volumes, fixture arithmetic on the named partition, and
+# a tessellation tolerance derived from the tessellation parameters.
+case_id: publish.manifest_lists_the_three_named_regions
+operation: PUB.GENERATE_MANIFEST
+geometry_class: analytic_solid
+source: native
+description: "the manifest lists exactly a three-way partition of the box, by export name"
+input:
+  units: mm
+  fixture: {"type": "box", "length": 100, "width": 60, "height": 40}
+  scenario: generate_manifest
+  regions: [{"display_name": "Inlet", "export_name": "inlet", "role": "inlet", "face_indices": [1], "member_count": 1, "area_mm2": 2400.0}, {"display_name": "Outlet", "export_name": "outlet", "role": "outlet", "face_indices": [2], "member_count": 1, "area_mm2": 2400.0}, {"display_name": "Walls", "export_name": "walls", "role": "wall", "face_indices": [3, 4, 5, 6], "member_count": 4, "area_mm2": 20000.0}]
+expect:
+  surface_count: 3
+  volume_count: 1
+  export_names: ["inlet", "outlet", "walls"]
+  member_counts: {"inlet": 1, "outlet": 1, "walls": 4}
+  areas_mm2: {"inlet": 2400.0, "outlet": 2400.0, "walls": 20000.0}
+  volume_export_names: ["air"]
+  volume_body_counts: {"air": 1}
+  volume_mm3: {"air": 240000.0}
+  required_fields_present: ["schema_version", "package_version", "project_id", "document_name", "revision_id", "parent_revision_id", "publication_id", "units", "software", "semantics", "parameters", "validation", "provenance", "content_hashes"]
+  carries_no_face_token: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "each region's area is the sum of the box faces the fixture assigned to it; the box's face areas are products of its own dimensions"
+determinism:
+  repeat: 3
+  identical: true

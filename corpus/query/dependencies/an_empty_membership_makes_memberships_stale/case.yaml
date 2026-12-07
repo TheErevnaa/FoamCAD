@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.dependencies.an_empty_membership_makes_memberships_stale
+operation: QUERY.DEPENDENCIES
+model: dependencies_and_stale_state
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a published region that owns no geometry is reported as an unhealthy membership rather than as a valid empty one"
+derivation: "the inlet's membership is emptied, so exactly one of two regions is unhealthy; an empty membership is a semantic failure, not a geometric one, so evaluated geometry stays current while memberships and the evidence that rests on them do not"
+input:
+  fixture: named_box
+  scenario: dependencies_empty_membership
+expect:
+  unhealthy_region_count: 1
+  semantic_memberships: "STALE"
+  validation_evidence: "STALE"
+  evaluated_geometry: "CURRENT"
+  authoring_document: "CURRENT"
+  publishable: false
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

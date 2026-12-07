@@ -1,0 +1,14 @@
+{
+  "case_id": "semantic.naming.invalid_export_name_refused",
+  "expect": {
+    "refused": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.RENAME.EXPORT",
+  "scenario": "invalid_export"
+}

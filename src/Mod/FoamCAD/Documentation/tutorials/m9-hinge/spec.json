@@ -1,0 +1,17 @@
+{
+ "model": "M9",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M9-SPEC.md",
+ "targets": [
+  {"object": "PlateA", "volume": 7200.0, "extents": [60, 40, 3]},
+  {"object": "PlateB", "volume": 7200.0, "extents": [60, 40, 3]},
+  {"object": "Pin", "volume": 1217.4, "tol": 0.05, "extents": [62, 5, 5]},
+  {"object": "LeafA", "what": "leaf with three knuckles", "solids": 1, "shells": 1, "valid": true, "extents": [60, 49, 10]},
+  {"object": "LeafB", "what": "leaf with two knuckles", "solids": 1, "shells": 1, "valid": true, "extents": [60, 49, 10]},
+  {"object": "Pin", "what": "radial clearance in leaf A's bores", "distance_to": {"object": "LeafA", "distance": 0.1, "tol": 1e-06}},
+  {"object": "Pin", "what": "radial clearance in leaf B's bores", "distance_to": {"object": "LeafB", "distance": 0.1, "tol": 1e-06}},
+  {"object": "LeafA", "what": "knuckle gap to leaf B", "distance_to": {"object": "LeafB", "distance": 0.5, "tol": 1e-06}},
+  {"object": "LeafA", "what": "no interference with leaf B", "common_with": {"object": "LeafB", "volume": 0.0, "tol": 1e-06}},
+  {"object": "@LeafBOpen", "what": "leaf B turned 90 deg", "extents": [60, 10, 49], "solids": 1, "valid": true, "same_as": "LeafB"},
+  {"object": "LeafA", "what": "no interference with leaf B turned 90 deg", "common_with": {"object": "@LeafBOpen", "volume": 0.0, "tol": 1e-06}}
+ ]
+}

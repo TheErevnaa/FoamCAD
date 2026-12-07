@@ -1,0 +1,42 @@
+/tests:
+  /TestAssemblyWorkbench :
+    test: /usr/bin/FoamCADCmd -t  TestAssemblyWorkbench
+  /TestArch              :
+    test: /usr/bin/FoamCADCmd -t  TestArch
+  /TestCAMApp            :
+    test: /usr/bin/FoamCADCmd -t  TestCAMApp
+  /TestDraft             :
+    test: /usr/bin/FoamCADCmd -t  TestDraft
+  /TestFemApp            :
+    test: /usr/bin/FoamCADCmd -t  TestFemApp
+  /TestMaterialsApp      :
+    test: /usr/bin/FoamCADCmd -t  TestMaterialsApp
+  /MeshTestsApp          :
+    test: /usr/bin/FoamCADCmd -t  MeshTestsApp
+  /TestPartApp           :
+    test: /usr/bin/FoamCADCmd -t  TestPartApp
+  /TestPartDesignApp     :
+    test: /usr/bin/FoamCADCmd -t  TestPartDesignApp
+  /TestSketcherApp       :
+    test: /usr/bin/FoamCADCmd -t  TestSketcherApp
+  /TestSpreadsheet       :
+    test: /usr/bin/FoamCADCmd -t  TestSpreadsheet
+  /TestSurfaceApp        :
+    test: /usr/bin/FoamCADCmd -t  TestSurfaceApp
+  /TestTechDrawApp       :
+    test: /usr/bin/FoamCADCmd -t  TestTechDrawApp
+  /BaseTests             :
+    test: /usr/bin/FoamCADCmd -t  BaseTests
+  /UnitTests             :
+    test: /usr/bin/FoamCADCmd -t  UnitTests
+  /Document              :
+    test: /usr/bin/FoamCADCmd -t  Document
+  /Metadata              :
+    test: /usr/bin/FoamCADCmd -t  Metadata
+  /StringHasher          :
+    test: /usr/bin/FoamCADCmd -t  StringHasher
+  /UnicodeTests          :
+    test: /usr/bin/FoamCADCmd -t  UnicodeTests
+  /TestPythonSyntax      :
+    test: /usr/bin/FoamCADCmd -t  TestPythonSyntax
+

@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.selection.an_absent_selection_service_refuses
+operation: QUERY.CURRENT_SELECTION
+model: current_selection
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "without a GUI selection service the model refuses NO_PROVIDER rather than answering with an empty selection"
+derivation: "no selection provider is bound, and a headless runtime genuinely has no selection; answering with zero entries would assert 'nothing is selected', which is a different and false claim"
+input:
+  fixture: named_domain
+  scenario: selection_no_provider
+expect:
+  answered: false
+  reason: "no_provider"
+  remedy_nonempty: true
+  entries_absent: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

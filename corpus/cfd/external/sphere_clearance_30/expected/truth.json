@@ -1,0 +1,27 @@
+{
+  "analytic": {
+    "body_volume_mm3": 7200.0,
+    "enclosure_volume_mm3": 492806.97880291403,
+    "fluid_volume_mm3": 485606.97880291403,
+    "radius_mm": 49.0,
+    "rule": "R=sqrt(bx^2+by^2+bz^2)/2+clearance (or R=radius); V=4/3*pi*R^3; fluid=enclosure-body"
+  },
+  "body": {
+    "height": 12,
+    "length": 30,
+    "type": "box",
+    "width": 20
+  },
+  "case_id": "cfd.external.sphere_clearance_30",
+  "expect": {
+    "enclosure_volume_mm3": 492806.97880291403,
+    "fluid_volume_mm3": 485606.97880291403
+  },
+  "operation": "CFD.ENCLOSURE.SPHERE",
+  "sphere": {
+    "clearance": 30
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

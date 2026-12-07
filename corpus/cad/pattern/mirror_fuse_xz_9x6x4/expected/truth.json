@@ -1,0 +1,46 @@
+{
+  "analytic": {
+    "bbox_max_mm": [
+      9.0,
+      -12.0,
+      4.0
+    ],
+    "bbox_min_mm": [
+      0.0,
+      -18.0,
+      0.0
+    ],
+    "bbox_rule": "c -> 2*pivot_k - c on the reflected axis; other axes unchanged",
+    "fused_rule": "disjoint source + copy: 2*l*w*h",
+    "fused_volume_mm3": 432.0,
+    "reflected_axis": "y",
+    "rule": "l*w*h (reflection is an isometry)",
+    "volume_mm3": 216.0
+  },
+  "case_id": "cad.pattern.mirror_fuse_xz_9x6x4",
+  "expect": {
+    "faces": 6,
+    "fused_solids": 2,
+    "solids": 1,
+    "valid": true
+  },
+  "fuse": true,
+  "operation": "CAD.MIRROR",
+  "pivot": null,
+  "plane": "XZ",
+  "source": {
+    "height": 4,
+    "length": 9,
+    "position": [
+      0,
+      12,
+      0
+    ],
+    "type": "box",
+    "width": 6
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "reflection is an isometry; closed-form volume and extents"
+  }
+}

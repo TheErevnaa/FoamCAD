@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/defeature/authoring/author_cases.py
+#
+# Golden is closed-form: the box minus the holes the rule KEEPS.
+# NOT read from PREP.DEFEATURE.RULE.
+case_id: prep.defeature.rule_threshold_below_all_80x50x20_d6
+operation: PREP.DEFEATURE.RULE
+geometry_class: analytic_solid
+source: native
+description: "a threshold below every hole matches nothing and the batch is refused, with the per-rule count reported (10.3)"
+input:
+  units: mm
+  base: { type: box, length: 80, width: 50, height: 20 }
+  holes:
+    - { diameter: 6, x: 20, y: 25 }
+  max_hole_diameter: 2
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REFUSED
+  matched: 0
+  removed_diameters: []
+  kept_diameters: [6]
+  drilled_volume: { value: 79434.513322354, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

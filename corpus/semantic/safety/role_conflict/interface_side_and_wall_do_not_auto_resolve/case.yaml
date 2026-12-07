@@ -1,0 +1,91 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.role_conflict.interface_side_and_wall_do_not_auto_resolve
+class: role_conflict
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.14", "12.15"]
+description: "the same conflict with an interface side instead of an inlet"
+derivation: |
+  The same construction with the critical role changed to
+  interface_side. §12.15 lists fluid-solid interfaces alongside inlets
+  among the roles whose misassignment silently corrupts a simulation,
+  so the invariant must not be inlet-specific. The expectation is
+  identical: no automatic acceptance, publication blocked. Repeating
+  the fixture across roles is how the corpus certifies a rule rather
+  than a special case.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      merged:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "side"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Coupling Side A"
+        role: "interface_side"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "lower"
+      -
+        key: "wall"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face7"
+            signature: "upper"
+    after:
+      safety#Duct.Face1: "merged"
+      safety#Duct.Face2: "outlet"
+expect:
+  accepted: 0
+  blocks_publication: true
+  no_region_accepted: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,22 @@
+[
+  {
+    "case": "heal_open_shell",
+    "diagnose_case": "open_shell_missing_face",
+    "operation": "PREP.HEAL"
+  },
+  {
+    "case": "sew_closed_shell",
+    "diagnose_case": "closed_shell_not_solid",
+    "operation": "PREP.SEW"
+  },
+  {
+    "case": "orient_reversed_box",
+    "operation": "PREP.ORIENT_FIX",
+    "oriented_volume_mm3": 4301.0
+  },
+  {
+    "case": "orient_reversed_cylinder",
+    "operation": "PREP.ORIENT_FIX",
+    "oriented_volume_mm3": 6616.194128460104
+  }
+]

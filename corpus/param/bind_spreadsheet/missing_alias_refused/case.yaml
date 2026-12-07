@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden volumes are closed-form on
+# the fixture's own dimensions, NOT read from the operation.
+case_id: param.bind_spreadsheet.missing_alias_refused
+operation: PARAM.BIND.SPREADSHEET
+geometry_class: analytic_solid
+source: native
+description: "binding to an alias the sheet does not carry is refused"
+input:
+  units: mm
+  fixture: {"type": "spreadsheet_box", "length": 50, "width": 20, "height": 5, "driven_property": "Length", "alias": "plate_len"}
+  register_name: Plate len
+  param: plate_len
+  target: no_such_alias
+expect:
+  bound: false
+  geometry_unchanged: true
+  refused_at: "bind"
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack"
+determinism:
+  repeat: 3
+  identical: true

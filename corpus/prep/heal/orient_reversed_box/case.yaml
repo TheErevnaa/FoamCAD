@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/heal/authoring/author_cases.py
+#
+# Golden is the closed form of the construction; the input is the
+# same solid reversed, which measures its negative. NOT read from
+# PREP.ORIENT_FIX.
+case_id: prep.heal.orient_reversed_box
+operation: PREP.ORIENT_FIX
+geometry_class: analytic_solid
+source: native
+description: "a box built inside-out is turned outward again"
+input:
+  units: mm
+  solid: { type: box, length: 23, width: 17, height: 11 }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  oriented_volume: { value: 4301.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

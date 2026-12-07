@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/section/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen
+# dimensions, NOT read from DIRECT.SECTION_EDIT.
+case_id: direct.section.section_x15_keep_above_36x28x22
+operation: DIRECT.SECTION_EDIT
+geometry_class: analytic_solid
+source: native
+description: "section a block at X = 15 and keep the larger-X part"
+input:
+  units: mm
+  base: { type: box, length: 36, width: 28, height: 22 }
+  axis: X
+  offset: 15
+  keep_positive: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  section_permitted: true
+  solids: 1
+  faces: 6
+  valid: true
+  volume: { value: 12936.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

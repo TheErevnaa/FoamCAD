@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (pi*R^2*L with R the bbox corner reach +
+# side clearance; fluid = enclosure - body). NOT read from
+# CFD.ENCLOSURE.CYLINDER / CFD.SUBTRACT_OBSTACLE.
+case_id: cfd.external.cyl_tunnel_compact_body
+operation: CFD.ENCLOSURE.CYLINDER
+geometry_class: analytic_solid
+source: native
+description: "a compact tube along +x around a small body"
+input:
+  units: mm
+  body: { type: box, length: 24, width: 18, height: 12 }
+  flow_axis: "+x"
+  margins:
+    upstream: 10
+    downstream: 30
+    side: 8
+    top: 0
+    bottom: 0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  radius: { value: 18.816653826, unit: mm, tol_rel: 1e-09 }
+  length: { value: 64.0, unit: mm, tol_rel: 1e-09 }
+  enclosure_volume: { value: 71189.285981, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 66005.285981, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

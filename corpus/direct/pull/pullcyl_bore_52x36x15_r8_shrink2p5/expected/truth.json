@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "block_volume_mm3": 28080.0,
+    "feature_volume_mm3": 1425.4976665663687,
+    "rule": "l*w*h - pi*(r+d)^2*h",
+    "volume_before_mm3": 25064.071052553798,
+    "volume_mm3": 26654.502333433633
+  },
+  "base": {
+    "height": 15,
+    "length": 52,
+    "type": "box",
+    "width": 36
+  },
+  "case_id": "direct.pull.pullcyl_bore_52x36x15_r8_shrink2p5",
+  "distance": -2.5,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylinder_of_radius",
+  "feature": {
+    "height": 15,
+    "kind": "bore",
+    "radius": 8
+  },
+  "operation": "DIRECT.PULL.CYLINDRICAL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "radius change; closed-form volume"
+  }
+}

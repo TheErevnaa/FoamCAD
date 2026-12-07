@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.duplicate_display_name_refused
+operation: SEM.SURFACE.CREATE
+geometry_class: any
+source: native
+description: "a second region with an existing display name is refused (16.5)"
+input:
+  fixture: box_100x60x40
+  scenario: duplicate_name
+expect:
+  second_refused: true
+  table_unchanged: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.invalid_export_name_refused
+operation: SEM.RENAME.EXPORT
+geometry_class: any
+source: native
+description: "an invalid export name is refused (12.3)"
+input:
+  fixture: box_100x60x40
+  scenario: invalid_export
+expect:
+  refused: true
+determinism:
+  repeat: 3
+  identical: true

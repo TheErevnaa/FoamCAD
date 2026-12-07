@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden is closed-form; NOT read
+# from the operation. Complex Part Design reference class (§20.1).
+case_id: cad.complex.pad_hole_80x60x10_d12
+operation: CAD.HOLE
+geometry_class: analytic_solid
+source: native
+description: "pad an 80x60 plate 10 mm, then drill a 12 mm hole"
+input:
+  units: mm
+  recipe: pad_hole
+  params:
+    w: 80
+    h: 60
+    length: 10
+    d: 12
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  volume: { value: 46869.026645, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.unassigned_five_of_six
+operation: SEM.FIND_UNASSIGNED
+geometry_class: any
+source: native
+description: "with one of six box faces named, five are unassigned"
+input:
+  fixture: box_100x60x40
+  scenario: one_named_face
+expect:
+  unassigned_count: 5
+  checked: true
+determinism:
+  repeat: 3
+  identical: true

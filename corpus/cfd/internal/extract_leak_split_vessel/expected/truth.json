@@ -1,0 +1,35 @@
+{
+  "analytic": {
+    "leak_gap_mm": 0.1,
+    "rule": "gap = the lid's constructed z offset; no fluid exists"
+  },
+  "case_id": "cfd.internal.extract_leak_split_vessel",
+  "expect": {
+    "cavities": 0,
+    "leaks": 1,
+    "sealed": false
+  },
+  "gap_mm": 0.1,
+  "lid": {
+    "height": 20,
+    "length": 60,
+    "width": 50
+  },
+  "lower": {
+    "height": 20,
+    "length": 60,
+    "width": 50
+  },
+  "operation": "CFD.EXTRACT_INTERNAL",
+  "pocket": {
+    "height": 10,
+    "length": 30,
+    "width": 20,
+    "x": 15,
+    "y": 15,
+    "z": 10
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

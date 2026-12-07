@@ -1,0 +1,8 @@
+{
+ "model": "M10",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M10-SPEC.md; reference sessions/w1-M10/SESSION.md (baseline after import)",
+ "targets": [
+  {"object": "@Imported", "what": "as imported", "volume": 121133.525, "area": 42626.302, "rel": 1e-05, "note": "w1-M10 read V 121133.525 in the GUI on build e6aba94bbe; Part.read and DOC.IMPORT.STEP on this build give 121134.116 (4.9e-6 relative), so the volume is graded to 1e-5", "extents": [155, 155, 20], "solids": 1, "faces": 409, "valid": true},
+  {"object": "@Reimported", "what": "STEP export and re-import", "same_as": "@Imported", "rel": 1e-06, "solids": 1, "faces": 409, "valid": true}
+ ]
+}

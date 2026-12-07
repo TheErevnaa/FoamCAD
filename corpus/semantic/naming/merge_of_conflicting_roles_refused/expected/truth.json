@@ -1,0 +1,18 @@
+{
+  "case_id": "semantic.naming.merge_of_conflicting_roles_refused",
+  "expect": {
+    "refused": true,
+    "region_count": 2,
+    "source_member_count": 1,
+    "source_role": "inlet",
+    "target_member_count": 2
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.MERGE",
+  "scenario": "merge_conflicting"
+}

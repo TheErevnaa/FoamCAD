@@ -1,0 +1,42 @@
+{
+  "analytic": {
+    "cavity_volumes_mm3": [
+      13440.0
+    ],
+    "rule": "each cavity is l*w*h; wall = outer - sum(cavities)",
+    "total_cavity_volume_mm3": 13440.0,
+    "wall_volume_mm3": 76320.0
+  },
+  "case_id": "cfd.internal.facade.sealed_cavity_single",
+  "expect": {
+    "cavities": 1,
+    "leaks": 0,
+    "method": "enclosed_shell",
+    "succeeds": true
+  },
+  "operation": "CFD.EXTRACT_INTERNAL",
+  "recipe": {
+    "cavities": [
+      {
+        "height": 14,
+        "length": 40,
+        "width": 24,
+        "x": 10,
+        "y": 10,
+        "z": 10
+      }
+    ],
+    "outer": {
+      "height": 34,
+      "length": 60,
+      "width": 44,
+      "x": 0,
+      "y": 0,
+      "z": 0
+    }
+  },
+  "scenario": "sealed",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

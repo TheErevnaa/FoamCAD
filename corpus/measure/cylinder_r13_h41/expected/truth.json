@@ -1,0 +1,56 @@
+{
+  "analytic": {
+    "area_mm2": 4410.79608564,
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        13.0,
+        13.0,
+        41.0
+      ],
+      "min": [
+        -13.0,
+        -13.0,
+        0.0
+      ]
+    },
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      20.5
+    ],
+    "counts": {
+      "faces": 3,
+      "solids": 1
+    },
+    "formulas": {
+      "area": "2*pi*r*(r+h)",
+      "bbox": "(-r,-r,0)-(r,r,h)",
+      "com": "(0, 0, h/2) by axial symmetry",
+      "counts": "one lateral cylindrical face and two planar caps",
+      "volume": "pi*r^2*h"
+    },
+    "is_closed": true,
+    "is_valid": true,
+    "volume_mm3": 21768.095496724
+  },
+  "case_id": "measure.cylinder_r13_h41",
+  "expect": {
+    "semantically_inert": true
+  },
+  "fixture": {
+    "builder": "primitive",
+    "id": "cylinder_r13_h41",
+    "params": {
+      "height": 41,
+      "radius": 13,
+      "type": "cylinder"
+    }
+  },
+  "operation": "CAD.MEASURE",
+  "tolerance_basis": {
+    "coordinate_tol_abs_mm": 1e-06,
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

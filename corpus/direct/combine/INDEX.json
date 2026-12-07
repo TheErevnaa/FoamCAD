@@ -1,0 +1,65 @@
+[
+  {
+    "case": "merge_two_blocks",
+    "operation": "DIRECT.COMBINE.MERGE",
+    "volume_mm3": 79000.0
+  },
+  {
+    "case": "subtract_pocket",
+    "operation": "DIRECT.COMBINE.SUBTRACT",
+    "volume_mm3": 52000.0
+  },
+  {
+    "case": "intersect_overlap",
+    "operation": "DIRECT.COMBINE.INTERSECT",
+    "volume_mm3": 8000.0
+  },
+  {
+    "case": "split_face_plane_36x26x16_at_z6",
+    "faces_after": 11,
+    "operation": "DIRECT.SPLIT.FACE",
+    "volume_mm3": 14976.0
+  },
+  {
+    "case": "split_face_plane_22x18x14_at_z9",
+    "faces_after": 11,
+    "operation": "DIRECT.SPLIT.FACE",
+    "volume_mm3": 5544.0
+  },
+  {
+    "case": "split_face_44x28x16_at_z6",
+    "faces_after": 11,
+    "operation": "DIRECT.SPLIT.FACE",
+    "volume_mm3": 19712.0
+  },
+  {
+    "case": "split_face_36x22x12_at_z9",
+    "faces_after": 11,
+    "operation": "DIRECT.SPLIT.FACE",
+    "volume_mm3": 9504.0
+  },
+  {
+    "case": "imprint_through_34x26x18_by_12x8",
+    "operation": "DIRECT.IMPRINT",
+    "solids": 4,
+    "volume_mm3": 18984.0
+  },
+  {
+    "case": "imprint_blind_28x24x15_by_10x6",
+    "operation": "DIRECT.IMPRINT",
+    "solids": 3,
+    "volume_mm3": 10680.0
+  },
+  {
+    "case": "imprint_pin_42x26x14",
+    "operation": "DIRECT.IMPRINT",
+    "solids": 4,
+    "volume_mm3": 16056.0
+  },
+  {
+    "case": "imprint_pin_34x24x10",
+    "operation": "DIRECT.IMPRINT",
+    "solids": 4,
+    "volume_mm3": 8580.0
+  }
+]

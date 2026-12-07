@@ -1,0 +1,8 @@
+{
+  "case_id": "revision.labelled_revision_created",
+  "expect": {
+    "created": true
+  },
+  "operation": "DOC.REVISION.CREATE",
+  "scenario": "create_revision"
+}

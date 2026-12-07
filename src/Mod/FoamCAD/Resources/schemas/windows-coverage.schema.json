@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/windows-coverage.schema.json",
+  "title": "FoamCAD supported Windows coverage",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "policies", "observations", "results", "failures", "decision", "created_ns", "coverage_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.windows-coverage"},
+    "version": {"const": 1},
+    "policies": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "observations": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/observation"}},
+    "results": {"type": "array", "items": {"type": "object"}},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "incomplete"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "coverage_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "observation": {
+      "type": "object",
+      "required": ["observation_id", "environment_id", "edition", "release", "build", "architecture", "locale", "filesystem", "long_paths_enabled", "secure_boot_enabled", "free_bytes", "integrity_level", "elevated", "pending_reboot", "interactive_session", "remote_session", "inventory_sha256", "captured_ns"],
+      "properties": {
+        "observation_id": {"type": "string"},
+        "environment_id": {"type": "string"},
+        "build": {"type": "string", "pattern": "^[0-9]+(?:\\.[0-9]+){1,3}$"},
+        "architecture": {"enum": ["x64", "arm64"]},
+        "long_paths_enabled": {"type": "boolean"},
+        "secure_boot_enabled": {"type": "boolean"},
+        "free_bytes": {"type": "integer", "minimum": 0},
+        "integrity_level": {"enum": ["low", "medium", "high", "system"]},
+        "pending_reboot": {"type": "boolean"},
+        "inventory_sha256": {"$ref": "#/$defs/sha256"},
+        "captured_ns": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

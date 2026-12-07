@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/measure/authoring/author_cases.py
+#
+# Goldens are closed-form construction arithmetic, NOT values
+# read back from CAD.MEASURE.
+case_id: measure.torus_R31_r7
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a torus: volume and area by Pappus; bounding box declared uncertified"
+fixture: torus_R31_r7
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  coordinate_tol_abs_mm: 1e-06
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  volume: { value: 29983.858170509, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 8566.816620146, unit: mm^2, tol_rel: 1e-09 }
+  center_of_mass: { value: [0.0, 0.0, 0.0], unit: mm, tol_abs: 1e-06 }
+  bounding_box: { min: [-38, -38, -7.0], max: [38, 38, 7.0], unit: mm, tol_abs: 1e-06 }
+  counts: {"faces": 1, "solids": 1}
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,50 @@
+[
+  {
+    "case": "exact_step_roundtrips_box",
+    "operation": "PUB.GENERATE_EXACT"
+  },
+  {
+    "case": "exact_step_roundtrips_cylinder",
+    "operation": "PUB.GENERATE_EXACT"
+  },
+  {
+    "case": "manifest_lists_the_six_named_regions",
+    "operation": "PUB.GENERATE_MANIFEST"
+  },
+  {
+    "case": "manifest_lists_the_three_named_regions",
+    "operation": "PUB.GENERATE_MANIFEST"
+  },
+  {
+    "case": "tessellation_deviation_drives_the_mesher",
+    "operation": "PUB.GENERATE_TESSELLATION"
+  },
+  {
+    "case": "tessellation_deviation_is_an_upper_bound_once_angular_saturates",
+    "operation": "PUB.GENERATE_TESSELLATION"
+  },
+  {
+    "case": "tessellation_of_cylinder_within_chordal_bound",
+    "operation": "PUB.GENERATE_TESSELLATION"
+  },
+  {
+    "case": "tessellation_of_planar_box_is_exact",
+    "operation": "PUB.GENERATE_TESSELLATION"
+  },
+  {
+    "case": "publish_refused_when_invalid",
+    "operation": "PUB.PUBLISH_PACKAGE"
+  },
+  {
+    "case": "publish_writes_package",
+    "operation": "PUB.PUBLISH_PACKAGE"
+  },
+  {
+    "case": "fully_named_is_publishable",
+    "operation": "PUB.VALIDATE_PACKAGE"
+  },
+  {
+    "case": "undernamed_is_blocked",
+    "operation": "PUB.VALIDATE_PACKAGE"
+  }
+]

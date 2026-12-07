@@ -1,0 +1,42 @@
+[
+  {
+    "case": "rotating/rotor_in_cylinder",
+    "inside_mm3": 113097.335529
+  },
+  {
+    "case": "rotating/small_rotor",
+    "inside_mm3": 37699.111843
+  },
+  {
+    "case": "rotating/tall_rotor",
+    "inside_mm3": 230907.060039
+  },
+  {
+    "case": "rotating/thin_rotor_disk",
+    "inside_mm3": 100530.964915
+  },
+  {
+    "case": "rotating/narrow_rotor",
+    "inside_mm3": 35342.917353
+  },
+  {
+    "case": "rotating/wide_rotor",
+    "inside_mm3": 665232.244398
+  },
+  {
+    "case": "porous/filter_full_radius",
+    "inside_mm3": 235619.449019
+  },
+  {
+    "case": "porous/porous_core",
+    "inside_mm3": 78539.81634
+  },
+  {
+    "case": "porous/porous_slab_thick",
+    "inside_mm3": 565486.677646
+  },
+  {
+    "case": "porous/porous_plug",
+    "inside_mm3": 169646.003294
+  }
+]

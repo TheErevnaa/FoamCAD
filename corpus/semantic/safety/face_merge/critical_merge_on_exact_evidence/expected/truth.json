@@ -1,0 +1,153 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_merge.critical_merge_on_exact_evidence",
+  "certification": "certified",
+  "class": "face_merge",
+  "derivation": "The same merge on an inlet. \u00a712.14 permits identity to survive when every source face belonged to this region, and both did. \u00a712.15's stricter critical invariant is about the *kind* of evidence, not the kind of change: recorded lineage is a statement about what the operation did, so it is in the exact set and can carry a critical region. The merged face is precisely the union of the two inlet halves -- 800 + 800 == 1600 with the centroid at their midpoint -- so there is no third source whose meaning could have been absorbed. Accepting is therefore correct, and the evidence must be complete because \u00a720.5 requires it for every automatically remapped critical region.",
+  "description": "a critical region whose own two faces merge maps on the operation's record",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "regions": {
+      "inlet": {
+        "critical": true,
+        "evidence_complete": true,
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1"
+        ],
+        "members_after": 1,
+        "members_before": 2,
+        "merged": true,
+        "method": "direct_edit_stack",
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "merged",
+      "safety#Duct.Face2": "outlet"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face1"
+      ],
+      "safety#Duct.Face7": [
+        "Face1"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "lower",
+            "subelement": "Face1"
+          },
+          {
+            "signature": "upper",
+            "subelement": "Face7"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "merged": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "complete_mapping_evidence"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

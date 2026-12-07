@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+
+# ***************************************************************************
+# *                                                                         *
+# *   Copyright (c) 2024 Yorik van Havre <yorik@uncreated.net>              *
+# *                                                                         *
+# *   This file is part of FreeCAD.                                         *
+# *                                                                         *
+# *   FreeCAD is free software: you can redistribute it and/or modify it    *
+# *   under the terms of the GNU Lesser General Public License as           *
+# *   published by the Free Software Foundation, either version 2.1 of the  *
+# *   License, or (at your option) any later version.                       *
+# *                                                                         *
+# *   FreeCAD is distributed in the hope that it will be useful, but        *
+# *   WITHOUT ANY WARRANTY; without even the implied warranty of            *
+# *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU      *
+# *   Lesser General Public License for more details.                       *
+# *                                                                         *
+# *   You should have received a copy of the GNU Lesser General Public      *
+# *   License along with FreeCAD. If not, see                               *
+# *   <https://www.gnu.org/licenses/>.                                      *
+# *                                                                         *
+# ***************************************************************************
+
+"""BIM Rebar command"""
+
+import FoamApp
+import FoamGui
+
+QT_TRANSLATE_NOOP = FoamApp.Qt.QT_TRANSLATE_NOOP
+translate = FoamApp.Qt.translate
+
+PARAMS = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/BIM")
+
+
+class Arch_Reference:
+    "the Arch Reference command definition"
+
+    def GetResources(self):
+
+        return {
+            "Pixmap": "Arch_Reference",
+            "MenuText": QT_TRANSLATE_NOOP("Arch_Reference", "External Reference"),
+            "Accel": "E, X",
+            "ToolTip": QT_TRANSLATE_NOOP("Arch_Reference", "Creates an external reference object"),
+        }
+
+    def IsActive(self):
+
+        v = hasattr(FoamGui.getMainWindow().getActiveWindow(), "getSceneGraph")
+        return v
+
+    def Activated(self):
+
+        FoamGui.Control.closeDialog()
+        FoamApp.ActiveDocument.openTransaction(translate("Arch", "Create external reference"))
+        FoamGui.addModule("Arch")
+        FoamGui.addModule("Draft")
+        FoamGui.doCommand("obj = Arch.makeReference()")
+        FoamGui.doCommand("Draft.autogroup(obj)")
+        FoamApp.ActiveDocument.commitTransaction()
+        FoamGui.doCommand("obj.ViewObject.Document.setEdit(obj.ViewObject, 0)")
+
+
+FoamGui.addCommand("Arch_Reference", Arch_Reference())

@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "derivation": "42 * 32 * 21 (plain block restored)",
+    "volume_mm3": 28224.0
+  },
+  "base": {
+    "height": 21.0,
+    "length": 42.0,
+    "width": 32.0
+  },
+  "expect": {
+    "faces_after": 6,
+    "solids": 1,
+    "valid": true
+  },
+  "feature": {
+    "base": [
+      21.0,
+      16.0,
+      21.0
+    ],
+    "height": 9.0,
+    "radius": 7.0
+  },
+  "fixture": "fused_boss",
+  "ground_truth": "closed_form_independent_of_implementation",
+  "operation": "DIRECT.FILL.FACE_SET",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  },
+  "units": "mm"
+}

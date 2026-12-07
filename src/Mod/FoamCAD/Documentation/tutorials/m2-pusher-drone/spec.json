@@ -1,0 +1,13 @@
+{
+ "model": "M2",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M2-SPEC.md; reference: the top-level bodies of Pusher_Drone.foamcad as saved",
+ "upto": "r1_s114",
+ "note": "The standing run stops after r1_s114 (session 1, about 6 s); W6_FULL=1 replays all 251 steps (about 11 min on the shared machine, all green on 2026-12-05) and adds the full targets.",
+ "targets": [
+  {"object": "Body001", "volume": 156322.580069, "area": 15564.543137, "rel": 1e-06, "extents": [81.0, 60.0, 60.0], "bbox_tol": 0.001, "solids": 1, "faces": 2, "valid": true},
+  {"object": "Propeller", "volume": 167144.456288, "area": 28350.663911, "rel": 1e-06, "extents": [81.0, 60.0, 300.0], "bbox_tol": 0.001, "solids": 1, "faces": 8, "valid": true}
+ ],
+ "full": {"targets": [
+  {"object": "FilletFinBoom", "volume": 14103203.710066, "area": 1350968.227298, "rel": 1e-06, "extents": [1450.0, 2392.0, 2425.881], "bbox_tol": 0.001, "solids": 1, "faces": 46, "valid": true}
+ ]}
+}

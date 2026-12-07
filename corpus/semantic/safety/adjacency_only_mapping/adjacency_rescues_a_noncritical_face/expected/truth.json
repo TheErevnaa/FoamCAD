@@ -1,0 +1,160 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.adjacency_only_mapping.adjacency_rescues_a_noncritical_face",
+  "certification": "certified",
+  "class": "adjacency_only_mapping",
+  "derivation": "Three faces in a row: A, the blend, and C. A and C are unchanged, so both map by exact equivalence and become witnesses. The blend is reshaped beyond recognition -- its area goes from 200 to 9999 and its centroid moves 490 mm -- so rung 6 scores it below the review floor and would invalidate it. Rung 8 asks a different question: the blend's two neighbours were mapped to two faces, and exactly one face in the new revision is adjacent to both. Two witnesses meet the quorum, the answer is unique, and the region is ordinary, so it is rescued rather than invalidated. Adjacency is an inference, which is why the rescue is available here and not in the next case.",
+  "description": "a reshaped ordinary face is found by where its neighbours landed",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 3,
+    "blocks_publication": false,
+    "regions": {
+      "blend": {
+        "critical": false,
+        "exact_evidence": false,
+        "ground_truth": [
+          "safety#Duct.Face2"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face2"
+        ],
+        "method": "adjacency_to_mapped",
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "a",
+      "safety#Duct.Face2": "blend_new",
+      "safety#Duct.Face3": "c"
+    },
+    "regions": [
+      {
+        "display_name": "Anchor A",
+        "intent": "publish_as_surface",
+        "key": "anchor_a",
+        "members": [
+          {
+            "signature": "a",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Anchor C",
+        "intent": "publish_as_surface",
+        "key": "anchor_c",
+        "members": [
+          {
+            "signature": "c",
+            "subelement": "Face3"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      },
+      {
+        "display_name": "Blend Surface",
+        "intent": "publish_as_surface",
+        "key": "blend",
+        "members": [
+          {
+            "signature": "blend",
+            "subelement": "Face2"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000003"
+      }
+    ],
+    "signatures": {
+      "a": {
+        "area": 100.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "blend": {
+        "area": 200.0,
+        "centroid": [
+          10.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [
+          "a",
+          "c"
+        ],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "bspline"
+      },
+      "blend_new": {
+        "area": 9999.0,
+        "centroid": [
+          500.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [
+          "a",
+          "c"
+        ],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "bspline"
+      },
+      "c": {
+        "area": 300.0,
+        "centroid": [
+          20.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

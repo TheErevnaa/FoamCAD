@@ -1,0 +1,12 @@
+{
+  "case_id": "cad.sketch.rect_60x60_xz",
+  "expect": {
+    "bbox_h": 60,
+    "bbox_w": 60,
+    "edges": 4
+  },
+  "height": 60,
+  "operation": "CAD.SKETCH.CONSTRAIN",
+  "plane": "XZ",
+  "width": 60
+}

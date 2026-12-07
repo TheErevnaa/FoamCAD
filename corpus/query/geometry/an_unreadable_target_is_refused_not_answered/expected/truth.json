@@ -1,0 +1,28 @@
+{
+  "case_id": "query.geometry.an_unreadable_target_is_refused_not_answered",
+  "derivation": "the box holds six faces and one object called Block, so 'Nonexistent' and 'Block.Face99' name nothing that exists and an empty target names nothing at all; each is a different fix, so each must be a different reason code",
+  "expect": {
+    "empty_target_answered": false,
+    "empty_target_reason": "bad_request",
+    "remedy_names_the_alternatives": true,
+    "unknown_object_answered": false,
+    "unknown_object_reason": "not_found",
+    "unknown_subelement_answered": false,
+    "unknown_subelement_reason": "not_found"
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "bare_box",
+  "model": "geometry_properties",
+  "model_version": 1,
+  "operation": "QUERY.GEOMETRY_PROPERTIES",
+  "scenario": "geometry_refusals",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

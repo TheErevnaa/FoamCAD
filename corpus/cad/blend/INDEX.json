@@ -1,0 +1,88 @@
+[
+  {
+    "case": "chamfer_4_vertical_edges",
+    "operation": "CAD.CHAMFER",
+    "volume_mm3": 93000.0
+  },
+  {
+    "case": "chamfer_4_vertical_edges_3mm",
+    "operation": "CAD.CHAMFER",
+    "volume_mm3": 94920.0
+  },
+  {
+    "case": "draft_box_40x40x60_5deg_inward",
+    "operation": "CAD.DRAFT",
+    "volume_certified": true,
+    "volume_mm3": 73007.693583
+  },
+  {
+    "case": "draft_box_40x40x60_5deg_outward",
+    "operation": "CAD.DRAFT",
+    "volume_certified": true,
+    "volume_mm3": 123401.163774
+  },
+  {
+    "case": "draft_box_50x50x30_3deg_inward",
+    "operation": "CAD.DRAFT",
+    "volume_certified": true,
+    "volume_mm3": 70382.176576
+  },
+  {
+    "case": "draft_refusal_40x40x60_25deg",
+    "expect_refused": true,
+    "operation": "CAD.DRAFT",
+    "volume_mm3": null
+  },
+  {
+    "case": "draft_refusal_curved_neutral_cyl_r20_h40",
+    "expect_refused": true,
+    "operation": "CAD.DRAFT",
+    "volume_mm3": null
+  },
+  {
+    "case": "fillet_4_vertical_edges",
+    "operation": "CAD.FILLET",
+    "volume_mm3": 94712.38898
+  },
+  {
+    "case": "fillet_4_vertical_edges_8mm",
+    "operation": "CAD.FILLET",
+    "volume_mm3": 92703.71579
+  },
+  {
+    "case": "fillet_variable_2_to_6_50x40x30",
+    "operation": "CAD.FILLET.VARIABLE",
+    "volume_bounds_mm3": [
+      59072.920066,
+      59896.991118
+    ],
+    "volume_certified": false,
+    "volume_mm3": null
+  },
+  {
+    "case": "fillet_variable_3_to_7_40x40x60",
+    "operation": "CAD.FILLET.VARIABLE",
+    "volume_bounds_mm3": [
+      93476.282402,
+      95536.460033
+    ],
+    "volume_certified": false,
+    "volume_mm3": null
+  },
+  {
+    "case": "fillet_variable_7_to_3_40x40x60",
+    "operation": "CAD.FILLET.VARIABLE",
+    "volume_bounds_mm3": [
+      93476.282402,
+      95536.460033
+    ],
+    "volume_certified": false,
+    "volume_mm3": null
+  },
+  {
+    "case": "fillet_variable_refusal_3_to_25_40x40x60",
+    "expect_refused": true,
+    "operation": "CAD.FILLET.VARIABLE",
+    "volume_mm3": null
+  }
+]

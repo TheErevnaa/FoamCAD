@@ -1,0 +1,61 @@
+{
+  "authored_by": "corpus/cfd/internal/authoring/author_cases.py",
+  "case_id": "cfd.internal.reducer.extract",
+  "derivation": "constructed: fluid modelled first, wall cut from it",
+  "measured": {
+    "centroid_mm": [
+      -0.0,
+      -0.0,
+      54.807692
+    ],
+    "solids": 1,
+    "volume_mm3": 153152.641863
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "measured before any extractor existed",
+    "step_roundtrip_rel": 4.392e-15
+  },
+  "truth": {
+    "analytic_volume_mm3": 153152.6418625024,
+    "caps": [
+      {
+        "centre": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "radius": 25.0
+      },
+      {
+        "centre": [
+          0.0,
+          0.0,
+          150.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "radius": 10.0
+      }
+    ],
+    "cavities": 1,
+    "cavity_volumes": [],
+    "leaks": [],
+    "sealed": false
+  },
+  "wall": {
+    "shells": 1,
+    "solids": 1,
+    "valid": true,
+    "volume_mm3": 212057.504117
+  }
+}

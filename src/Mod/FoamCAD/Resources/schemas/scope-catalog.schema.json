@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/scope-catalog.schema.json",
+  "title": "FoamCAD certified scope catalog", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "candidate_id", "source_revision", "claims", "failures", "catalog_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.scope-catalog"}, "version": {"const": 1}, "candidate_id": {"type": "string"}, "source_revision": {"type": "string"},
+    "claims": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["capability_id", "public_name", "status", "profile", "limit_text", "evidence_ids"], "properties": {"capability_id": {"type": "string", "minLength": 1, "maxLength": 256}, "public_name": {"type": "string", "minLength": 1, "maxLength": 512}, "status": {"enum": ["certified", "inherited", "preview", "research", "deferred", "unsupported"]}, "profile": {"enum": ["standard", "full", "worker", "all"]}, "limit_text": {"type": "string", "maxLength": 8192}, "evidence_ids": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true}}}},
+    "failures": {"type": "array", "items": {"type": "string"}}, "catalog_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

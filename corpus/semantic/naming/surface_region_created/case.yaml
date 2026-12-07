@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.surface_region_created
+operation: SEM.SURFACE.CREATE
+geometry_class: any
+source: native
+description: "naming one face creates a surface region with a stable ID"
+input:
+  fixture: box_100x60x40
+  scenario: create_inlet
+expect:
+  created: true
+  has_sem_id: true
+determinism:
+  repeat: 3
+  identical: true

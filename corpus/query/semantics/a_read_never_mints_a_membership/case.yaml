@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.semantics.a_read_never_mints_a_membership
+operation: QUERY.SEMANTIC_REGIONS
+model: semantic_regions
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "the documented purity rule is proven positively: a region with no membership still has none after all ten models have run"
+derivation: "a fourth region is placed in the table with no membership at any revision; `RegionTable.membership()` would create one as a side effect of being asked, so if any read model used it the (orphan, head) key would appear -- the region-count/table-total gap and the unchanged key set prove it did not"
+input:
+  fixture: named_domain
+  scenario: semantics_orphan_region
+expect:
+  regions: 3
+  table_total: 4
+  membership_keys_unchanged: true
+  orphan_absent_from_rows: true
+  orphan_membership_absent: true
+  every_model_answered: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

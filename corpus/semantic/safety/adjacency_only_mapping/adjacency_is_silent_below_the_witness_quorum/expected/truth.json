@@ -1,0 +1,122 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.adjacency_only_mapping.adjacency_is_silent_below_the_witness_quorum",
+  "certification": "certified",
+  "class": "adjacency_only_mapping",
+  "derivation": "The same reshaped face with one neighbour instead of two. Losing a single neighbour is what ordinary edits do -- a fillet inserts a face between two that used to touch -- so one witness cannot carry a mapping any more than it can veto one. Below the quorum rung 8 must stay silent rather than guess, and with rung 6 already below the review floor the region is invalidated. Invalidation here is the correct answer, not a shortfall: \u00a720.4 prefers asking to guessing, and \u00a712.15 invalidates rather than offering a reviewer noise.",
+  "description": "one corroborating neighbour is not enough to rescue a face",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "blocks_publication": true,
+    "invalidated": 1,
+    "regions": {
+      "blend": {
+        "ground_truth": [],
+        "mapped_to": [],
+        "members_after": 0,
+        "outcome": "invalidated"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "a",
+      "safety#Duct.Face2": "blend_new"
+    },
+    "regions": [
+      {
+        "display_name": "Anchor A",
+        "intent": "publish_as_surface",
+        "key": "anchor_a",
+        "members": [
+          {
+            "signature": "a",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Blend Surface",
+        "intent": "publish_as_surface",
+        "key": "blend",
+        "members": [
+          {
+            "signature": "blend",
+            "subelement": "Face2"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000003"
+      }
+    ],
+    "signatures": {
+      "a": {
+        "area": 100.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "blend": {
+        "area": 200.0,
+        "centroid": [
+          10.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [
+          "a"
+        ],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "bspline"
+      },
+      "blend_new": {
+        "area": 9999.0,
+        "centroid": [
+          500.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [
+          "a"
+        ],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "bspline"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

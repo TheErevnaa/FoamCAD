@@ -1,0 +1,82 @@
+{
+  "case_id": "query.semantics.three_regions_partition_the_cut",
+  "derivation": "three commands create three regions over a 7-face solid: Inlet takes one face, Walls the other six, Air the solid -- so 7 + 1 = 8 members; an inlet is a critical role (\u00a712.15); rows sort by (kind, display name), giving Inlet, Walls, Air; the inlet's one face is the x-normal face of area w*h",
+  "expect": {
+    "air_member_count": 1,
+    "by_kind": {
+      "surfreg": 2,
+      "volreg": 1
+    },
+    "by_membership_status": {
+      "current": 3
+    },
+    "by_review_state": {
+      "unreviewed": 3
+    },
+    "by_role": {
+      "fluid_volume": 1,
+      "inlet": 1,
+      "wall": 1
+    },
+    "critical": 1,
+    "empty": 0,
+    "export_names": [
+      "air",
+      "inlet",
+      "walls"
+    ],
+    "inlet_critical": true,
+    "inlet_member_count": 1,
+    "inlet_total_area_mm2": 2400.0,
+    "locked": 0,
+    "members": 8,
+    "members_are_sorted": true,
+    "order": [
+      [
+        "surfreg",
+        "Inlet"
+      ],
+      [
+        "surfreg",
+        "Walls"
+      ],
+      [
+        "volreg",
+        "Air"
+      ]
+    ],
+    "pending_review": [],
+    "published": 3,
+    "regions": 3,
+    "table_total": 3,
+    "walls_member_count": 6
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "semantic_regions",
+  "model_version": 1,
+  "operation": "QUERY.SEMANTIC_REGIONS",
+  "scenario": "semantics_named_domain",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "$id": "https://foamcad.invalid/schemas/evidence-campaign-dashboard.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blockers": {
+      "type": "array"
+    },
+    "campaign_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "completion_percent": {
+      "maximum": 100,
+      "minimum": 0,
+      "type": "number"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "dashboard_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete"
+      ]
+    },
+    "evaluation_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "format": {
+      "const": "foamcad.evidence-campaign-dashboard"
+    },
+    "gates": {
+      "type": "object"
+    },
+    "independence": {
+      "type": "array"
+    },
+    "missing": {
+      "type": "array"
+    },
+    "passed_tasks": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "release_candidates": {
+      "type": "object"
+    },
+    "required_tasks": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "stages": {
+      "type": "object"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "campaign_id",
+    "candidate_id",
+    "source_revision",
+    "evaluation_sha256",
+    "completion_percent",
+    "passed_tasks",
+    "required_tasks",
+    "gates",
+    "release_candidates",
+    "stages",
+    "independence",
+    "blockers",
+    "missing",
+    "decision",
+    "dashboard_sha256"
+  ],
+  "type": "object"
+}

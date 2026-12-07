@@ -1,0 +1,40 @@
+{
+  "case_id": "query.selection.an_attached_agent_may_read_the_selection",
+  "derivation": "the matrix row for QUERY.CURRENT_SELECTION is automation_safe with headless=n/a, and the matrix is the authority on who may ask (dispatch.is_permitted), so with a selection provider bound all five actors are answered (BUG-2825: an agent attached to a live session must be able to ask what the person selected). What keeps a headless study or worker from acting on a highlight is that only a live GUI session binds the provider -- see an_absent_selection_service_refuses",
+  "expect": {
+    "agent_answered": true,
+    "cli_answered": true,
+    "every_actor_is_answered": true,
+    "study_answered": true,
+    "user_answered": true,
+    "worker_answered": true
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "current_selection",
+  "model_version": 1,
+  "operation": "QUERY.CURRENT_SELECTION",
+  "scenario": "selection_actors",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

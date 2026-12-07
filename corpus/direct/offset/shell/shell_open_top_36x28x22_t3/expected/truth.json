@@ -1,0 +1,38 @@
+{
+  "analytic": {
+    "area_mm2": 6808.0,
+    "area_parts_mm2": {
+      "inner": 2636.0,
+      "outer": 3824.0,
+      "rim": 348.0
+    },
+    "cavity_mm": [
+      30,
+      22,
+      19
+    ],
+    "faces": 11,
+    "rule": "open-top shell: cavity (l-2t) x (w-2t) x (h-t); V = l*w*h - (l-2t)*(w-2t)*(h-t); A = [l*w + 2*(l*h + w*h)] + [li*wi + 2*(li*hi + wi*hi)] + [l*w - li*wi]; faces = 5 outer + 5 inner + 1 rim = 11",
+    "volume_mm3": 9636.0
+  },
+  "base": {
+    "height": 22,
+    "length": 36,
+    "type": "box",
+    "width": 28
+  },
+  "case_id": "direct.offset.shell.shell_open_top_36x28x22_t3",
+  "expect": {
+    "faces": 11,
+    "solids": 1,
+    "valid": true
+  },
+  "inward": true,
+  "open_face_selection": "plus_z",
+  "operation": "DIRECT.SHELL",
+  "thickness": 3,
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

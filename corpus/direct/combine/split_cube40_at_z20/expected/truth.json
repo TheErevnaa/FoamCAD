@@ -1,0 +1,22 @@
+{
+  "analytic": {
+    "rule": "split conserves volume (sum of pieces = l*w*h)",
+    "total_volume_mm3": 64000.0
+  },
+  "base": {
+    "height": 40,
+    "length": 40,
+    "type": "box",
+    "width": 40
+  },
+  "case_id": "direct.combine.split_cube40_at_z20",
+  "cut_z": 20,
+  "expect": {
+    "solids": 2,
+    "total_volume_mm3": 64000.0
+  },
+  "operation": "DIRECT.SPLIT.BODY",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "case_id": "semantic.naming.classify_volume_reroled",
+  "expect": {
+    "role_after_rotating": "rotating_volume",
+    "role_after_solid": "solid_volume",
+    "rotating_committed": true,
+    "sem_id_unchanged": true,
+    "solid_committed": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VOLUME.CLASSIFY",
+  "scenario": "classify_two_roles"
+}

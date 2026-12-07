@@ -1,0 +1,35 @@
+{
+  "base_volume_mm3": 8000.0,
+  "binding": "spreadsheet",
+  "case_id": "param.bind_spreadsheet.alias_drives_box_width",
+  "expect": {
+    "bound": true
+  },
+  "fixture": {
+    "alias": "rib_wid",
+    "driven_property": "Width",
+    "height": 8,
+    "length": 25,
+    "type": "spreadsheet_box",
+    "width": 40
+  },
+  "name": "alias_drives_box_width",
+  "operation": "PARAM.BIND.SPREADSHEET",
+  "param": "rib_wid",
+  "register_name": "Rib wid",
+  "sweep": [
+    {
+      "value": 30,
+      "volume_mm3": 6000.0
+    },
+    {
+      "value": 60,
+      "volume_mm3": 12000.0
+    }
+  ],
+  "target": "rib_wid",
+  "tolerance_basis": {
+    "basis": "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack",
+    "derived_tol_rel": 1e-09
+  }
+}

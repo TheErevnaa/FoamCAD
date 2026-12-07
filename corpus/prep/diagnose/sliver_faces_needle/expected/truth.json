@@ -1,0 +1,25 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.sliver_faces_needle",
+  "construction": {
+    "faces": 6,
+    "free_edges": 0,
+    "min_edge_at_least": 0.0001,
+    "sliver_faces": {
+      "area_below": 1e-06,
+      "count": 2
+    },
+    "solids": 1,
+    "volume_above": 1e-06
+  },
+  "defect": "two end faces of 2e-8 mm^2, below the 1e-6 sliver bar",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.SHORT_EDGES",
+      "GEOM.SLIVER_FACES"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

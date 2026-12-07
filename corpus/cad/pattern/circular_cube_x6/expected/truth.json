@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "rule": "count*seed_volume",
+    "seed_volume_mm3": 64.0,
+    "volume_mm3": 384.0
+  },
+  "angle": 360,
+  "axis": "Z",
+  "case_id": "cad.pattern.circular_cube_x6",
+  "count": 6,
+  "expect": {
+    "solids": 6,
+    "valid": true
+  },
+  "operation": "CAD.PATTERN.CIRCULAR",
+  "seed": {
+    "height": 4,
+    "length": 4,
+    "position": [
+      20,
+      0,
+      0
+    ],
+    "type": "box",
+    "width": 4
+  },
+  "spacing": null,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "non-overlapping copies; closed-form total"
+  }
+}

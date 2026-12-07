@@ -1,0 +1,42 @@
+{
+  "format": "foamcad.lineage-policy-template",
+  "version": 1,
+  "template_only": true,
+  "description": "Required derivation kinds for candidate artifact provenance.",
+  "root_kinds": [
+    "source",
+    "policy",
+    "toolchain",
+    "external-input"
+  ],
+  "derivation_operations": [
+    "configure",
+    "compile",
+    "test",
+    "install",
+    "stage",
+    "package",
+    "inspect",
+    "sign",
+    "timestamp",
+    "publish",
+    "archive"
+  ],
+  "published_kinds": [
+    "signed-installer",
+    "signed-zip",
+    "source-archive",
+    "notices",
+    "sbom",
+    "release-archive"
+  ],
+  "requirements": [
+    "Every internal non-root node has exactly one derivation producer.",
+    "Every derivation binds its recipe and pinned toolchain digest.",
+    "Every input and output node exists in the candidate graph.",
+    "The graph contains no derivation cycle.",
+    "All internal nodes bind one candidate and one source revision.",
+    "Every retained node contributes to at least one published node.",
+    "External nodes are explicitly labelled and independently provenance-checked."
+  ]
+}

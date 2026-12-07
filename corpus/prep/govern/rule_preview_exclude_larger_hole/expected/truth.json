@@ -1,0 +1,52 @@
+{
+  "analytic": {
+    "changed_entity_count": 1,
+    "deleted_count": 1,
+    "excluded_diameter": 7.0,
+    "faces_after": 7,
+    "faces_before": 8,
+    "included_diameter": 5.0,
+    "max_deviation_mm": 2.5,
+    "preview_matched": 2,
+    "rule": "both bores are under the 10 mm threshold so the preview matches 2. The reported deviation is how far the fill reaches from the original faces, the bore radius 5/2; no vertex moves, so the vertex measure alone would report 0 (3.8). Filling only the 5 mm bore leaves 84 x 52 x 17 - pi/4 x 7^2 x 17 = 73601.7633... mm^3 and a single cylindrical face of radius 3.5.",
+    "surviving_radii": [
+      3.5
+    ],
+    "volume_after_mm3": 73601.76332988993,
+    "volume_before_mm3": 73267.969110446
+  },
+  "authored_by": "corpus/prep/govern/authoring/author_cases.py",
+  "case_id": "prep.govern.rule_preview_exclude_larger_hole",
+  "certifies": "10.3",
+  "derivation": "closed-form: every golden is arithmetic on the fixture's own dimensions, never a reading of the operation under test",
+  "expect": {
+    "lifecycle": "COMMITTED",
+    "validation": "valid"
+  },
+  "fixture": {
+    "height": 17.0,
+    "holes": [
+      {
+        "diameter": 5.0,
+        "x": 21.0,
+        "y": 26.0
+      },
+      {
+        "diameter": 7.0,
+        "x": 63.0,
+        "y": 26.0
+      }
+    ],
+    "kind": "drilled_block",
+    "length": 84.0,
+    "width": 52.0
+  },
+  "operation": "PREP.DEFEATURE.RULE",
+  "params": {
+    "max_hole_diameter_mm": 10.0,
+    "policy": "unbounded"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

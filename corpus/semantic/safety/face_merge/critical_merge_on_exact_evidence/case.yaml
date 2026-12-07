@@ -1,0 +1,102 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_merge.critical_merge_on_exact_evidence
+class: face_merge
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps", "complete_mapping_evidence"]
+plan_refs: ["12.14", "12.15"]
+description: "a critical region whose own two faces merge maps on the operation's record"
+derivation: |
+  The same merge on an inlet. §12.14 permits identity to survive when
+  every source face belonged to this region, and both did. §12.15's
+  stricter critical invariant is about the *kind* of evidence, not the
+  kind of change: recorded lineage is a statement about what the
+  operation did, so it is in the exact set and can carry a critical
+  region. The merged face is precisely the union of the two inlet
+  halves -- 800 + 800 == 1600 with the centroid at their midpoint -- so
+  there is no third source whose meaning could have been absorbed.
+  Accepting is therefore correct, and the evidence must be complete
+  because §20.5 requires it for every automatically remapped critical
+  region.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      merged:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "lower"
+          -
+            subelement: "Face7"
+            signature: "upper"
+    after:
+      safety#Duct.Face1: "merged"
+      safety#Duct.Face2: "outlet"
+    lineage:
+      safety#Duct.Face1: ["Face1"]
+      safety#Duct.Face7: ["Face1"]
+expect:
+  regions:
+    inlet:
+      outcome: "accepted_automatic"
+      members_before: 2
+      members_after: 1
+      merged: true
+      critical: true
+      method: "direct_edit_stack"
+      exact_evidence: true
+      mapped_to: ["safety#Duct.Face1"]
+      ground_truth: ["safety#Duct.Face1"]
+      evidence_complete: true
+  accepted: 1
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

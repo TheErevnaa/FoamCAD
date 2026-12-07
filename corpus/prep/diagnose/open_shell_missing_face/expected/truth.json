@@ -1,0 +1,18 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.open_shell_missing_face",
+  "construction": {
+    "free_edges": 4,
+    "solids": 0
+  },
+  "defect": "one face removed from a closed box shell",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "open_shell",
+    "finding_ids": [
+      "GEOM.FREE_EDGES",
+      "GEOM.NO_SOLID"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

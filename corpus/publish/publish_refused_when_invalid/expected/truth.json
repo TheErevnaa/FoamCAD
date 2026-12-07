@@ -1,0 +1,15 @@
+{
+  "case_id": "publish.publish_refused_when_invalid",
+  "expect": {
+    "published": false,
+    "wrote_files": false
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.PUBLISH_PACKAGE",
+  "scenario": "publish_invalid"
+}

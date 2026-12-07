@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/select/authoring/author_cases.py
+#
+# Goldens are construction arithmetic over the fixture's chosen
+# dimensions, NOT values read back from the operation under test.
+# Faces are named by geometric selector, never by index.
+case_id: select.intent.intent_same_radius_spike_from_cylinder
+operation: DIRECT.SELECT
+family: intent
+geometry_class: analytic_solid
+source: native
+description: "§6.1 'select cylindrical OR conical faces of the same radius': the shaft and the tip fused to it share base radius r, so a cylinder seed must return both. The planar base disc has no radius and cannot join them. An intent that required the two faces to be of one surface family would return the shaft alone"
+fixture: spike_r9_h23_c15
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  matched_faces: 2
+  matched_area: { value: 1795.218200766, unit: mm^2, tol_rel: 1e-09 }
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

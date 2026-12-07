@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.capabilities.the_runtime_names_what_it_actually_bound
+operation: QUERY.CAPABILITIES
+model: capability_discovery
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "\u00a73.10's distinction between what the matrix says exists and what this runtime can actually run, checked against the registrations themselves"
+derivation: "the check registers exactly the naming and publish command modules and keeps the operation IDs those registrations returned; the payload's bound_operations must be that set exactly, and the unbound-V1 list must be disjoint from it"
+input:
+  fixture: named_box
+  scenario: capabilities_bound
+expect:
+  bound_equals_registered: true
+  unbound_v1_excludes_bound: true
+  unbound_v1_nonempty: true
+  bound_nonempty: true
+  every_bound_row_is_in_the_matrix: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

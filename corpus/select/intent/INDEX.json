@@ -1,0 +1,114 @@
+[
+  {
+    "case": "intent/intent_single_slot_top",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 720.0,
+    "matched_faces": 1,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_coplanar_slot_top",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 1760.0,
+    "matched_faces": 2,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_parallel_normal_slot_top",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 2400.0,
+    "matched_faces": 3,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_opposite_normal_slot_top",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 3120.0,
+    "matched_faces": 2,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_same_area_slot_top",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 720.0,
+    "matched_faces": 1,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_same_area_slot_end",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 2400.0,
+    "matched_faces": 2,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_connected_slot",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 11280.0,
+    "matched_faces": 10,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_external_slot",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 11280.0,
+    "matched_faces": 10,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_internal_slot_empty",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 0.0,
+    "matched_faces": 0,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_all_holes_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 1357.168026351,
+    "matched_faces": 3,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_internal_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 1357.168026351,
+    "matched_faces": 3,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_same_radius_fillet",
+    "fixture": "fillet_52x34x26_r6",
+    "matched_area_mm2": 980.17690792,
+    "matched_faces": 4,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_same_radius_spike_from_cylinder",
+    "fixture": "spike_r9_h23_c15",
+    "matched_area_mm2": 1795.218200766,
+    "matched_faces": 2,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_same_radius_spike_from_cone",
+    "fixture": "spike_r9_h23_c15",
+    "matched_area_mm2": 1795.218200766,
+    "matched_faces": 2,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_tangent_chain_fillet",
+    "fixture": "fillet_52x34x26_r6",
+    "matched_area_mm2": 4204.17690792,
+    "matched_faces": 8,
+    "operation": "DIRECT.SELECT"
+  },
+  {
+    "case": "intent/intent_tangent_chain_slot_top_alone",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 720.0,
+    "matched_faces": 1,
+    "operation": "DIRECT.SELECT"
+  }
+]

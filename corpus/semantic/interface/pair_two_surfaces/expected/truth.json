@@ -1,0 +1,14 @@
+{
+  "case_id": "semantic.interface.pair_two_surfaces",
+  "expect": {
+    "created": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.INTERFACE.CREATE",
+  "scenario": "pair_surfaces"
+}

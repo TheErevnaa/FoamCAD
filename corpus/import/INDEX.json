@@ -1,0 +1,24 @@
+[
+  {
+    "class": "step",
+    "operation": "DOC.IMPORT.STEP",
+    "volume_mm3": 120000.0
+  },
+  {
+    "class": "brep",
+    "operation": "DOC.IMPORT.BREP",
+    "volume_mm3": 120000.0
+  },
+  {
+    "case": "box_60x50x40",
+    "class": "obj",
+    "operation": "DOC.IMPORT.OBJ",
+    "volume_mm3": 120000.0
+  },
+  {
+    "case": "ell_60x50x40_notch30x25",
+    "class": "obj",
+    "operation": "DOC.IMPORT.OBJ",
+    "volume_mm3": 90000.0
+  }
+]

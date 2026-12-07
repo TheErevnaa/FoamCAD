@@ -1,0 +1,12 @@
+{
+  "case_id": "cad.sketch.rect_40x30_xy",
+  "expect": {
+    "bbox_h": 30,
+    "bbox_w": 40,
+    "edges": 4
+  },
+  "height": 30,
+  "operation": "CAD.SKETCH.CONSTRAIN",
+  "plane": "XY",
+  "width": 40
+}

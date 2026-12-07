@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/measure/authoring/author_cases.py
+#
+# Goldens are closed-form construction arithmetic, NOT values
+# read back from CAD.MEASURE.
+case_id: measure.spike_r9_h23_c15
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a cylinder fused to a coaxial cone: centroid by mass-weighted moments"
+fixture: spike_r9_h23_c15
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  coordinate_tol_abs_mm: 1e-06
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  volume: { value: 7125.132138342, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 2049.687205707, unit: mm^2, tol_rel: 1e-09 }
+  center_of_mass: { value: [0.0, 0.0, 14.223214286], unit: mm, tol_abs: 1e-06 }
+  bounding_box: { min: [-9.0, -9.0, 0.0], max: [9.0, 9.0, 38.0], unit: mm, tol_abs: 1e-06 }
+  counts: {"faces": 3, "solids": 1}
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,136 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.role_conflict.interface_side_and_wall_do_not_auto_resolve",
+  "certification": "certified",
+  "class": "role_conflict",
+  "derivation": "The same construction with the critical role changed to interface_side. \u00a712.15 lists fluid-solid interfaces alongside inlets among the roles whose misassignment silently corrupts a simulation, so the invariant must not be inlet-specific. The expectation is identical: no automatic acceptance, publication blocked. Repeating the fixture across roles is how the corpus certifies a rule rather than a special case.",
+  "description": "the same conflict with an interface side instead of an inlet",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "no_region_accepted": true
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "merged",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Coupling Side A",
+        "intent": "publish_as_surface",
+        "key": "side",
+        "members": [
+          {
+            "signature": "lower",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "interface_side",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "wall",
+        "members": [
+          {
+            "signature": "upper",
+            "subelement": "Face7"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      }
+    ],
+    "signatures": {
+      "lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "merged": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

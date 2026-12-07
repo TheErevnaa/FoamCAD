@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.merge_same_role_absorbs
+operation: SEM.SURFACE.MERGE
+geometry_class: any
+source: native
+description: "same-role merge: 2 + 1 faces == 3, source retired, target ID kept (12.14)"
+input:
+  fixture: box_100x60x40
+  scenario: merge_same_role
+expect:
+  committed: true
+  into_count: 3
+  source_retired: true
+  region_total: 1
+  into_id_unchanged: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,69 @@
+{
+  "$id": "https://foamcad.invalid/schemas/promotion-lock.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "blocking_findings": {
+      "const": 0
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "format": {
+      "const": "foamcad.promotion-lock"
+    },
+    "gates_passed": {
+      "minItems": 9,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "locked": {
+      "const": true
+    },
+    "rc1": {
+      "const": true
+    },
+    "rc2": {
+      "const": true
+    },
+    "rc3": {
+      "const": true
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "gates_passed",
+    "rc1",
+    "rc2",
+    "rc3",
+    "blocking_findings",
+    "locked"
+  ],
+  "title": "FoamCAD foamcad.promotion-lock evidence",
+  "type": "object"
+}

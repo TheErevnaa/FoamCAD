@@ -1,0 +1,30 @@
+[
+  {
+    "case": "group/group_static_bores_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 0.0,
+    "matched_faces": 3,
+    "operation": "SEM.SELECTION.SAVE"
+  },
+  {
+    "case": "group/group_rule_bores_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 0.0,
+    "matched_faces": 0,
+    "operation": "SEM.SELECTION.SAVE"
+  },
+  {
+    "case": "group/group_hybrid_bores_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 0.0,
+    "matched_faces": 3,
+    "operation": "SEM.SELECTION.SAVE"
+  },
+  {
+    "case": "group/group_convert_static_to_rule_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 0.0,
+    "matched_faces": 0,
+    "operation": "SEM.SELECTION.SAVE"
+  }
+]

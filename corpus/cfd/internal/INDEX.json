@@ -1,0 +1,88 @@
+[
+  {
+    "case": "straight_pipe",
+    "cavities": 1,
+    "description": "the archetype: tube open both ends",
+    "leaks": 0
+  },
+  {
+    "case": "reducer",
+    "cavities": 1,
+    "description": "two openings of different diameter",
+    "leaks": 0
+  },
+  {
+    "case": "mitre_elbow",
+    "cavities": 1,
+    "description": "a right-angle bend",
+    "leaks": 0
+  },
+  {
+    "case": "tee_junction",
+    "cavities": 1,
+    "description": "three openings, one cavity",
+    "leaks": 0
+  },
+  {
+    "case": "blind_pocket",
+    "cavities": 1,
+    "description": "a dead end is not an opening",
+    "leaks": 0
+  },
+  {
+    "case": "sealed_void",
+    "cavities": 1,
+    "description": "an enclosed cavity, no openings",
+    "leaks": 0
+  },
+  {
+    "case": "two_disconnected_chambers",
+    "cavities": 2,
+    "description": "two cavities, enumerated",
+    "leaks": 0
+  },
+  {
+    "case": "connected_chambers",
+    "cavities": 1,
+    "description": "one cavity through a throat",
+    "leaks": 0
+  },
+  {
+    "case": "assembly_sealed_coincident",
+    "cavities": 1,
+    "description": "coincident joint is not a leak",
+    "leaks": 0
+  },
+  {
+    "case": "leak_pinhole",
+    "cavities": 1,
+    "description": "a 0.5 mm hole to atmosphere, located",
+    "leaks": 1
+  },
+  {
+    "case": "leak_gap_at_joint",
+    "cavities": 1,
+    "description": "a 0.1 mm joint gap",
+    "leaks": 1
+  },
+  {
+    "case": "leak_wide_gap",
+    "cavities": 1,
+    "description": "a 2 mm joint gap",
+    "leaks": 1
+  },
+  {
+    "case": "extract_sealed_box_cavity",
+    "cavities": 1,
+    "description": "a box vessel with a rectangular void; the fluid is the void, exactly",
+    "leaks": 0,
+    "operation": "CFD.EXTRACT_INTERNAL"
+  },
+  {
+    "case": "extract_leak_split_vessel",
+    "cavities": 0,
+    "description": "a two-part vessel whose lid floats 0.1 mm high: refused, leak located",
+    "leaks": 1,
+    "operation": "CFD.EXTRACT_INTERNAL"
+  }
+]

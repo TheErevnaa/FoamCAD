@@ -1,0 +1,15 @@
+{
+  "case_id": "semantic.naming.surface_region_created",
+  "expect": {
+    "created": true,
+    "has_sem_id": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.CREATE",
+  "scenario": "create_inlet"
+}

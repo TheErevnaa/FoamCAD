@@ -1,0 +1,48 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.boolean_retopology.unassigned_external_faces_detected
+class: boolean_retopology
+operation: SEM.VALIDATE
+engine: validation_gate
+scenario: validation_gate
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["unassigned_external_faces"]
+plan_refs: ["12.16", "20.3", "20.5"]
+description: "every required external face with no patch is reported individually"
+derivation: |
+  A box has six external faces. One published region claims Face1.
+  §12.16 permits sweeping leftovers into default_wall, but only as an
+  explicit reviewed action -- never as an invisible fallback -- so the
+  other five must each be reported. Exactly five
+  PARTITION.UNASSIGNED_FACE findings are owed, one per face, and the
+  report must not be publishable. Six minus one is the whole
+  derivation.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: null
+    required_external_faces: ["Face1", "Face2", "Face3", "Face4", "Face5", "Face6"]
+expect:
+  findings:
+    PARTITION.UNASSIGNED_FACE: 5
+  blocking_ids: ["PARTITION.UNASSIGNED_FACE"]
+  publishable: false
+  detection_rate: 1.0
+determinism:
+  repeat: 3
+  identical: true

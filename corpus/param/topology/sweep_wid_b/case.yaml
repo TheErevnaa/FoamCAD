@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Topology-changing-parameter
+# class (§20.1). Golden volumes are closed-form; NOT read from
+# PARAM.REGENERATE.
+case_id: param.topology.sweep_wid_b
+operation: PARAM.REGENERATE
+geometry_class: analytic_solid
+source: native
+description: "sweep the width of a box across a rebuild"
+input:
+  units: mm
+  base: { type: box, length: 80, width: 40, height: 40 }
+  register_name: Block width
+  param: block_width
+  property: Width
+  sweep:
+    - { width: 20, volume: 64000.0 }
+    - { width: 55, volume: 176000.0 }
+    - { width: 75, volume: 240000.0 }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+determinism:
+  repeat: 3
+  identical: true

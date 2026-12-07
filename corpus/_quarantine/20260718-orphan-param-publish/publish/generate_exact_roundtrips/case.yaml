@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: publish.generate_exact_roundtrips
+operation: PUB.GENERATE_EXACT
+geometry_class: any
+source: native
+description: >
+  the exact B-rep of a fully-named 100x60x40 box reimports to the
+  closed-form volume 240000 mm^3
+input:
+  fixture: box_100x60x40
+  scenario: generate_exact
+expect:
+  generated: true
+  step_written: true
+  reimported_volume_mm3: 240000.0   # 100 * 60 * 40, closed form
+determinism:
+  repeat: 3
+  identical: true

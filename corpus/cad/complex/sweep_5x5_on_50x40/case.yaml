@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden is closed-form; NOT read
+# from the operation. Complex Part Design reference class (§20.1).
+case_id: cad.complex.sweep_5x5_on_50x40
+operation: CAD.SWEEP
+geometry_class: analytic_solid
+source: native
+description: "a 5 mm square section swept around a 50x40 rectangular path"
+input:
+  units: mm
+  recipe: sweep
+  params:
+    pw: 5
+    ph: 5
+    W: 50
+    H: 40
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  volume: { value: 4500.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

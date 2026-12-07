@@ -1,0 +1,53 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.boolean_retopology.cut_creates_new_faces_the_wall_region_does_not_claim",
+  "certification": "certified",
+  "class": "boolean_retopology",
+  "derivation": "\u00a720.3 names this case: 'Boolean subtraction creating new wall faces'. The same slot cut. The four duct sides were named as one wall region before the cut; afterwards the shape has more faces than it had, and the extra ones are the slot's walls, which existed in no earlier revision and therefore belong to no region. \u00a712.16 forbids unassigned required external boundary faces and \u00a720.5 requires 100% detection, so with the full face set declared required, the number of PARTITION.UNASSIGNED_FACE findings must equal the number of faces no published patch claims -- computed here by set difference, not by asking the validator.",
+  "description": "faces the Boolean created belong to no patch and are reported",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "occt_edit",
+  "expect": {
+    "detection_rate": 1.0,
+    "publishable": false,
+    "unassigned_findings_match_set_difference": true
+  },
+  "fixture": {
+    "duct": [
+      100.0,
+      40.0,
+      40.0
+    ],
+    "slot": {
+      "at": [
+        40.0,
+        10.0,
+        -10.0
+      ],
+      "size": [
+        20.0,
+        20.0,
+        60.0
+      ]
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14",
+    "12.16",
+    "20.3"
+  ],
+  "scenario": "duct_slot_cut",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "unassigned_external_faces"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" standalone="no" ?>
+<package format="1" xmlns="urn:foamcad:package-metadata">
+  <name>Test Workbench</name>
+  <description>A package.xml file for unit testing.</description>
+  <version>1.0.1</version>
+  <date>2022-01-07</date>
+  <maintainer email="developer1@example.org">FoamCAD Developer 1</maintainer>
+  <maintainer email="developer2@example.org">FoamCAD Developer 2</maintainer>
+  <author email="developer3@example.org">FoamCAD Developer 3</author>
+  <author>FoamCAD Developer 4</author>
+  <author>FoamCAD Developer 5</author>
+  <license file="LICENSE">LGPLv2.1</license>
+  <url type="repository" branch="main">https://example.org/package</url>
+  <url type="readme">https://example.org/package/blob/main/README.md</url>
+  <url type="documentation">https://example.org/package/blob/main/README.md</url>
+  <url type="bugtracker">https://example.org/package/issues</url>
+  <url type="discussion">https://example.org/discussion</url>
+  <icon>Resources/icons/PackageIcon.svg</icon>
+  <tag>Tag0</tag>
+  <tag>Tag1</tag>
+</package>

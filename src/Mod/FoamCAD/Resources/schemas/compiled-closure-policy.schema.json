@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/compiled-closure-policy.schema.json",
+  "title": "FoamCAD compiled production-closure policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "policy_id", "policy_sha256", "inventory", "tasks", "topological_order", "compiled_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.compiled-closure-policy"},
+    "version": {"const": 1},
+    "policy_id": {"$ref": "#/$defs/identifier"},
+    "policy_sha256": {"$ref": "#/$defs/sha256"},
+    "inventory": {"type": "object"},
+    "tasks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/task"}},
+    "topological_order": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+    "compiled_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["maximum_attempts", "retry_on_failure", "retry_on_expiry"],
+      "properties": {
+        "maximum_attempts": {"type": "integer", "minimum": 1, "maximum": 20},
+        "retry_on_failure": {"type": "boolean"},
+        "retry_on_expiry": {"type": "boolean"}
+      }
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_id", "title", "stage", "gate", "dependencies", "required_formats", "authorities", "capabilities", "external", "manual", "timeout_seconds", "retry"],
+      "properties": {
+        "task_id": {"$ref": "#/$defs/identifier"},
+        "title": {"type": "string", "minLength": 1},
+        "stage": {"$ref": "#/$defs/identifier"},
+        "gate": {"$ref": "#/$defs/identifier"},
+        "dependencies": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "required_formats": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "authorities": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "capabilities": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "external": {"type": "boolean"},
+        "manual": {"type": "boolean"},
+        "timeout_seconds": {"type": "integer", "minimum": 30, "maximum": 604800},
+        "retry": {"$ref": "#/$defs/retry"}
+      }
+    }
+  }
+}

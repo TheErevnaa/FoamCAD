@@ -1,0 +1,22 @@
+[
+  {
+    "area_mm2": 400.0,
+    "case": "fill_boundary_20x20",
+    "recipe": "fill"
+  },
+  {
+    "area_mm2": 1000.0,
+    "case": "fill_boundary_40x25",
+    "recipe": "fill"
+  },
+  {
+    "area_mm2": 800.0,
+    "case": "sew_two_20x20",
+    "recipe": "sew"
+  },
+  {
+    "area_mm2": 450.0,
+    "case": "sew_three_15x10",
+    "recipe": "sew"
+  }
+]

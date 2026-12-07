@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/import/authoring/author_cases.py
+#
+# Golden volume is l*w*h in closed form, NOT read from the importer.
+case_id: import.step.box
+operation: DOC.IMPORT.STEP
+geometry_class: analytic_solid
+source: step
+description: "import a 60x50x40 box and preserve its volume"
+input:
+  file: step/box_60x50x40/input/box.step
+  units: mm
+tolerance_basis:
+  step_roundtrip_rel: 0.0
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 6
+  valid: true
+  volume: { value: 120000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

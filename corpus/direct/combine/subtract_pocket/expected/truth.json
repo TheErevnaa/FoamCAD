@@ -1,0 +1,40 @@
+{
+  "analytic": {
+    "volume_A_mm3": 60000.0,
+    "volume_B_mm3": 27000.0,
+    "volume_intersection_mm3": 8000.0,
+    "volume_mm3": 52000.0
+  },
+  "case_id": "direct.combine.subtract_pocket",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operands": {
+    "base": {
+      "height": 30,
+      "length": 50,
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "width": 40
+    },
+    "tool": {
+      "height": 30,
+      "length": 30,
+      "position": [
+        30,
+        20,
+        10
+      ],
+      "width": 30
+    }
+  },
+  "operation": "DIRECT.COMBINE.SUBTRACT",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "axis-aligned boxes; closed-form inclusion-exclusion"
+  }
+}

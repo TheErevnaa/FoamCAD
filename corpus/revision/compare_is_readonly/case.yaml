@@ -1,0 +1,14 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: revision.compare_is_readonly
+operation: DOC.REVISION.COMPARE
+geometry_class: any
+source: native
+description: "comparing revisions is read-only and reports a diff"
+input:
+  scenario: compare_revisions
+expect:
+  read_only: true
+  compared: true
+determinism:
+  repeat: 3
+  identical: true

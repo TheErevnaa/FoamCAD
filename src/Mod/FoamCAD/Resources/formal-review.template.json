@@ -1,0 +1,17 @@
+{
+  "format": "foamcad.formal-review-template",
+  "version": 1,
+  "template_only": true,
+  "reviews": [
+    {"type": "security", "independent": true, "questions": ["Are trust boundaries complete?", "Are high threats closed?", "Are secret and geometry handling rules enforced?"]},
+    {"type": "confidentiality", "independent": true, "questions": ["Are diagnostics minimized?", "Are support redactions effective?", "Are dumps consent-gated?"]},
+    {"type": "licensing", "independent": true, "questions": ["Does every shipped component have a disposition?", "Are notices complete?", "Is corresponding source reproducible?"]},
+    {"type": "supply-chain", "independent": true, "questions": ["Does the SBOM cover native and interpreted dependencies?", "Are all bytes provenance-bound?", "Are signatures verified offline?"]},
+    {"type": "extensions", "independent": true, "questions": ["Is the extension registry locked?", "Are permissions least-privilege?", "Does Worker reject interactive extensions?"]},
+    {"type": "operations", "independent": true, "questions": ["Were all rehearsals executed?", "Are escalation paths usable?", "Are retention and restore procedures tested?"]},
+    {"type": "release-management", "independent": true, "questions": ["Are candidate inputs immutable?", "Are stale inputs rejected?", "Are all gates derived from evidence?"]},
+    {"type": "product", "independent": true, "questions": ["Are certified scope labels truthful?", "Do all downstream journeys use real environments?", "Are known limitations visible?"]}
+  ],
+  "record_requirements": ["reviewer identity", "reviewer role", "packet digest", "started and completed timestamps", "findings", "disposition", "signature reference"],
+  "independence_rule": "The author of a review packet may not be its sole approver."
+}

@@ -1,0 +1,27 @@
+{
+  "authored_by": "corpus/prep/dirty/authoring/author_cases.py",
+  "case_id": "prep.dirty.coincident_boxes_overlap",
+  "construction": {
+    "compound_volume_mm3": 25920.0,
+    "faces": 12,
+    "free_edges": 0,
+    "overlap_volume_mm3": 4320.0,
+    "rule": "two 30 x 24 x 18 boxes offset 20 mm in x. Each is 12960 mm^3; the overlap is the 10 x 24 x 18 slab they share = 4320 mm^3. A compound sums its solids (25920) while the union is 25920 - 4320 = 21600, so the interference is measurable to the millimetre.",
+    "solids": 2,
+    "union_volume_mm3": 21600.0,
+    "valid": true
+  },
+  "derivation": "constructed: the defect was put there; the check re-measures the construction from raw topology before believing the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.MULTIPLE_SOLIDS",
+      "GEOM.OVERLAP"
+    ]
+  },
+  "not_detected": [
+    "coincident bodies"
+  ],
+  "operation": "PREP.ANALYZE",
+  "recipe": "coincident_boxes"
+}

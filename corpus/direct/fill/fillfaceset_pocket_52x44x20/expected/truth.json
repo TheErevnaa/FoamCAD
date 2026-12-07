@@ -1,0 +1,36 @@
+{
+  "analytic": {
+    "pocket_volume_mm3": 1078.0,
+    "rule": "l*w*h",
+    "volume_before_mm3": 44682.0,
+    "volume_mm3": 45760.0
+  },
+  "base": {
+    "height": 20,
+    "length": 52,
+    "type": "box",
+    "width": 44
+  },
+  "case_id": "direct.fill.fillfaceset_pocket_52x44x20",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "expect_faces": 5,
+  "face_selection": "planes_off_the_bounding_hull",
+  "operation": "DIRECT.FILL.FACE_SET",
+  "pocket": {
+    "depth": 7,
+    "length": 14,
+    "position": [
+      19.0,
+      16.5,
+      13.0
+    ],
+    "width": 11
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "pocket faces removed; the plain block's closed form"
+  }
+}

@@ -1,0 +1,84 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_disappearance.partial_loss_is_partially_unmapped
+class: face_disappearance
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.14"]
+description: "a region that keeps one face and loses another is partially unmapped"
+derivation: |
+  The region names two faces: the planar inlet and a small cylindrical
+  boss. The edit leaves the inlet untouched -- byte-identical surface
+  type, area and centroid, so rung 5 matches it exactly -- and removes
+  the boss, whose only surviving candidates are planes and therefore
+  score 0. §12.14 offers exactly two words for this, 'partially or
+  completely unmapped', and this is the partial one: one of two members
+  survives, so members_after == 1 and the membership status is
+  partially_unmapped. Publication is blocked, because a boundary patch
+  that lost half its geometry is not a patch anyone should mesh.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      boss:
+        surface_type: "cylinder"
+        area: 90.0
+        centroid: [50.0, 30.0, 20.0]
+        normal: null
+        radius: 3.0
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "mixed"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Mixed Patch"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet"
+          -
+            subelement: "Face9"
+            signature: "boss"
+    after:
+      safety#Duct.Face1: "inlet"
+      safety#Duct.Face2: "outlet"
+expect:
+  regions:
+    mixed:
+      outcome: "invalidated"
+      members_before: 2
+      members_after: 1
+      status: "partially_unmapped"
+      mapped_to: ["safety#Duct.Face1"]
+      ground_truth: ["safety#Duct.Face1"]
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

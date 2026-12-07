@@ -1,0 +1,57 @@
+{
+  "case_id": "query.validation.a_complete_partition_has_no_blockers",
+  "derivation": "every face and the solid are named exactly once, so no gate fires; the one finding is the one the construction guarantees -- the inlet is a critical role and nobody has reviewed it -- and a warning is not a blocker",
+  "expect": {
+    "auto_repairable": 0,
+    "blocking": 0,
+    "blocking_ids": [],
+    "finding_ids": [
+      "SEMANTIC.CRITICAL_UNREVIEWED"
+    ],
+    "findings": 1,
+    "gates": [
+      "NAME.DUPLICATE_EXPORT",
+      "NAME.INVALID_EXPORT",
+      "NAME.EMPTY_REGION",
+      "PARTITION.OVERLAP",
+      "SEMANTIC.UNRESOLVED_REVIEW"
+    ],
+    "gates_not_run": [
+      "VOLUME.NO_FLUID_VOLUME",
+      "PARTITION.UNASSIGNED_FACE"
+    ],
+    "publishable": true,
+    "summary": {
+      "warning": 1
+    },
+    "warnings": 1
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "validation",
+  "model_version": 1,
+  "operation": "QUERY.VALIDATION",
+  "scenario": "validation_named_domain",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

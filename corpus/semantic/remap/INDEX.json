@@ -1,0 +1,10 @@
+[
+  {
+    "case": "no_change_maps_identically",
+    "scenario": "remap_no_change"
+  },
+  {
+    "case": "force_is_refused",
+    "scenario": "remap_force"
+  }
+]

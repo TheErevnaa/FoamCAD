@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.SWEEP.
+case_id: direct.pull.pullsweep_arc_30x20x12_r28_60deg
+operation: DIRECT.PULL.SWEEP
+geometry_class: analytic_solid
+source: native
+description: "sweep a block's top face 60 deg round an R28 arc"
+input:
+  units: mm
+  base: { type: box, length: 30, width: 20, height: 12 }
+  face_selection: plus_z
+  path: { kind: arc, radius: 28, angle_deg: 60, plane: XZ }
+  frenet: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 24792.91886010284, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

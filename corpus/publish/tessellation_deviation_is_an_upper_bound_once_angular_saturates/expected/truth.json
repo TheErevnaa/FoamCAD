@@ -1,0 +1,66 @@
+{
+  "case_id": "publish.tessellation_deviation_is_an_upper_bound_once_angular_saturates",
+  "deviations_mm": [
+    0.1,
+    5.0
+  ],
+  "expect": {
+    "angular_deflection_rad_by_deviation": {
+      "0.1": 0.1,
+      "5.0": 0.1
+    },
+    "coarsest_alone_matches": true,
+    "deficit_rel_max_by_deviation": {
+      "0.1": 0.010000000000000002,
+      "5.0": 0.5
+    },
+    "deficit_rel_min": 0.0,
+    "distinct_triangle_counts": 1,
+    "exact_volume_mm3": 28274.333882308136,
+    "triangles_decrease_with_deviation": false,
+    "volume_converges_with_finer_deviation": false
+  },
+  "fixture": {
+    "height": 40,
+    "radius": 15,
+    "type": "cylinder"
+  },
+  "operation": "PUB.GENERATE_TESSELLATION",
+  "regions": [
+    {
+      "area_mm2": null,
+      "display_name": "Skin 1",
+      "export_name": "skin_1",
+      "face_indices": [
+        1
+      ],
+      "member_count": 1,
+      "role": "wall"
+    },
+    {
+      "area_mm2": null,
+      "display_name": "Skin 2",
+      "export_name": "skin_2",
+      "face_indices": [
+        2
+      ],
+      "member_count": 1,
+      "role": "wall"
+    },
+    {
+      "area_mm2": null,
+      "display_name": "Skin 3",
+      "export_name": "skin_3",
+      "face_indices": [
+        3
+      ],
+      "member_count": 1,
+      "role": "wall"
+    }
+  ],
+  "scenario": "deviation_controls_mesh",
+  "tolerance_basis": {
+    "basis": "FoamCAD derives an angular criterion min(0.1, 5d + 0.005) rad from the linear deviation d and applies the finer of the two, so on a cylinder the facet count is governed by the angular term whenever d exceeds 0.019 mm. Both deviations here ([0.1, 5.0]) are above it, so both derive 0.1 rad and one mesh answers both -- finer than either asked for. The chordal bound 1.5 d/R still holds for each, which is the claim deviation_is_upper_bound makes: a bound, not an achieved chordal error.",
+    "derived_tol_rel": 0.5
+  }
+}

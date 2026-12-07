@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/import/authoring/author_iges.py
+#
+# Golden volume is l*w*h in closed form, NOT read from the importer.
+# IGES is surface-exchange: the importer sews the closed shell into a solid.
+case_id: import.iges.box
+operation: DOC.IMPORT.IGES
+geometry_class: analytic_solid
+source: iges
+description: "import a 60x50x40 box via IGES; volume preserved, sewn into one solid"
+input:
+  file: iges/box_60x50x40/input/box.iges
+  units: mm
+tolerance_basis:
+  roundtrip_rel: 0.0
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 6
+  volume: { value: 120000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

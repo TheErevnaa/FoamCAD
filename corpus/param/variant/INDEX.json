@@ -1,0 +1,12 @@
+[
+  {
+    "case": "length_sweep_block",
+    "param": "block_length",
+    "points": 3
+  },
+  {
+    "case": "width_sweep_block",
+    "param": "block_width",
+    "points": 3
+  }
+]

@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/pattern/authoring/author_cases.py
+#
+# Golden volume is count*seed_volume in closed form (copies do not
+# overlap), NOT read from the pattern operation.
+case_id: cad.pattern.linear_cube_x4
+operation: CAD.PATTERN.LINEAR
+geometry_class: analytic_solid
+source: native
+description: "four non-overlapping cubes spaced along X"
+input:
+  units: mm
+  seed: { type: box, length: 5, width: 5, height: 5 }
+  count: 4
+  spacing: 12
+  axis: X
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 4
+  valid: true
+  volume: { value: 500.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

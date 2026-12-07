@@ -1,0 +1,6 @@
+[
+  {
+    "case": "doc/create_named_document",
+    "operation": "DOC.CREATE"
+  }
+]

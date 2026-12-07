@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: publish.undernamed_is_blocked
+operation: PUB.VALIDATE_PACKAGE
+geometry_class: any
+source: native
+description: "leaving faces unnamed blocks the package with a named finding"
+input:
+  fixture: box_100x60x40
+  scenario: undernamed_blocked
+expect:
+  publishable: false
+  blocking_has_unassigned: true
+determinism:
+  repeat: 3
+  identical: true

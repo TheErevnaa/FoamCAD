@@ -1,0 +1,37 @@
+{
+  "analytic": {
+    "box_volume_mm3": 80000.0,
+    "defeatured_volume_mm3": null,
+    "drilled_volume_mm3": 79434.513322354,
+    "rule": "defeatured = l*w*h - sum(pi*r^2*h) over holes ABOVE the threshold (the ones the rule keeps)"
+  },
+  "base": {
+    "height": 20,
+    "length": 80,
+    "type": "box",
+    "width": 50
+  },
+  "case_id": "prep.defeature.rule_threshold_below_all_80x50x20_d6",
+  "expect": {
+    "kept_diameters": [
+      6
+    ],
+    "matched": 0,
+    "removed_diameters": [],
+    "succeeds": false
+  },
+  "holes": [
+    {
+      "diameter": 6,
+      "x": 20,
+      "y": 25
+    }
+  ],
+  "operation": "PREP.DEFEATURE.RULE",
+  "rule": {
+    "max_hole_diameter": 2
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

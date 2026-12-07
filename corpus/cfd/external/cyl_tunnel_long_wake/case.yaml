@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (pi*R^2*L with R the bbox corner reach +
+# side clearance; fluid = enclosure - body). NOT read from
+# CFD.ENCLOSURE.CYLINDER / CFD.SUBTRACT_OBSTACLE.
+case_id: cfd.external.cyl_tunnel_long_wake
+operation: CFD.ENCLOSURE.CYLINDER
+geometry_class: analytic_solid
+source: native
+description: "a tube along +x with a long wake behind a squat body"
+input:
+  units: mm
+  body: { type: box, length: 32, width: 22, height: 14 }
+  flow_axis: "+x"
+  margins:
+    upstream: 12
+    downstream: 44
+    side: 9
+    top: 0
+    bottom: 0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  radius: { value: 22.03840481, unit: mm, tol_rel: 1e-09 }
+  length: { value: 88.0, unit: mm, tol_rel: 1e-09 }
+  enclosure_volume: { value: 134274.287651, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 124418.287651, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

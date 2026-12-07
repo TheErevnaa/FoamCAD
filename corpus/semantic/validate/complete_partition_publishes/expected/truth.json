@@ -1,0 +1,17 @@
+{
+  "case_id": "semantic.validate.complete_partition_publishes",
+  "expect": {
+    "blocking": 0,
+    "critical_unreviewed": 1,
+    "faces_examined": 6,
+    "publishable": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VALIDATE",
+  "scenario": "validate_complete"
+}

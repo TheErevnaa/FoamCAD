@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4; ADR-RG4-001 bounded class: enclosed
+# cavity in a single solid). Golden is the void's own l*w*h, closed
+# form; NOT read from CFD.EXTRACT_INTERNAL.
+case_id: cfd.internal.extract_sealed_box_cavity
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: native
+description: "a box vessel with a rectangular void; the fluid is the void, exactly"
+input:
+  units: mm
+  outer: { type: box, length: 60, width: 50, height: 40 }
+  cavity: { type: box, length: 30, width: 20, height: 10, x: 15, y: 15, z: 15 }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  cavities: 1
+  leaks: 0
+  fluid_volume: { value: 6000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

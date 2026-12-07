@@ -1,0 +1,56 @@
+{
+  "$id": "https://foamcad.invalid/schemas/confidentiality-review.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "approved": {
+      "const": true
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "format": {
+      "const": "foamcad.confidentiality-review"
+    },
+    "open_blockers": {
+      "const": 0
+    },
+    "reviewer_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "approved",
+    "open_blockers",
+    "reviewer_id"
+  ],
+  "title": "FoamCAD foamcad.confidentiality-review evidence",
+  "type": "object"
+}

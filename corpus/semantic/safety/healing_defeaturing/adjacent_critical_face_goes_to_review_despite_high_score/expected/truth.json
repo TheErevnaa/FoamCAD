@@ -1,0 +1,116 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.healing_defeaturing.adjacent_critical_face_goes_to_review_despite_high_score",
+  "certification": "certified",
+  "class": "healing_defeaturing",
+  "derivation": "Removing the fillet returns its area to the flats, so the critical port face grows from 900 to 960 mm^2 and its centroid shifts by 0.3 mm. That is a similarity in the high nineties -- above the 0.95 an ordinary region needs -- and it is still not exact, so the evidence is rung 6 inference. \u00a712.15: 'automatic acceptance requires more than a geometric similarity score', and a critical region needs an exact statement about what happened. The outcome is review. This is the case that distinguishes a threshold from an invariant: raise the threshold to 0.999 and an ordinary region fails too; keep the invariant and only the critical one is held back.",
+  "description": "a near-perfect similarity score is still not enough for an inlet",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "regions": {
+      "port": {
+        "confidence_above": 0.95,
+        "critical": true,
+        "exact_evidence": false,
+        "method": "geometric_signature",
+        "outcome": "requires_review",
+        "review_state": "pending_review"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "flat_a_grown",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Supply Port",
+        "intent": "publish_as_surface",
+        "key": "port",
+        "members": [
+          {
+            "signature": "flat_a",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "flat_a": {
+        "area": 900.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "flat_a_grown": {
+        "area": 960.0,
+        "centroid": [
+          0.0,
+          10.3,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15",
+    "20.3",
+    "20.4"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

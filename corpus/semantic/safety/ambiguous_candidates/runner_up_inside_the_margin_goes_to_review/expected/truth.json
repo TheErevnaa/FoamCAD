@@ -1,0 +1,115 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.ambiguous_candidates.runner_up_inside_the_margin_goes_to_review",
+  "certification": "certified",
+  "class": "ambiguous_candidates",
+  "derivation": "Two candidate faces at 0.02 mm and 0.03 mm from the named face's plane, identical in type, area and normal. Both score in the high nines, and their scores differ by far less than the configured ambiguity margin. The region is not critical, so the score alone would clear the ordinary threshold -- and it is still refused, because \u00a712.15's rule is 'no competing candidate within the configured ambiguity margin', not 'a high enough score'. \u00a720.4: a coin flip is worse than asking. The separation must be strictly below the margin and the outcome must not be an acceptance.",
+  "description": "an ordinary region with two near-tied candidates still goes to review",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "regions": {
+      "panel": {
+        "candidate_count": 2,
+        "critical": false,
+        "ground_truth": null,
+        "outcome": "requires_review",
+        "separation_below_margin": true,
+        "unique": false
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "near_a",
+      "safety#Duct.Face2": "near_b"
+    },
+    "regions": [
+      {
+        "display_name": "Side Panel",
+        "intent": "publish_as_surface",
+        "key": "panel",
+        "members": [
+          {
+            "signature": "panel",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "near_a": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.02
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "near_b": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.03
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "panel": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15",
+    "20.4"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

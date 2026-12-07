@@ -1,0 +1,41 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1612.0,
+    "matched_faces": 2,
+    "rule": "a vertical-edge fillet meets exactly two faces smoothly: the end and the side plane it blends, whose normals are perpendicular to the fillet axis. The caps share an edge with it but meet at ninety degrees, so they are excluded"
+  },
+  "case_id": "select.rule.rule_tangent_to_corner_round_fillet",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 26,
+      "length": 52,
+      "width": 34
+    },
+    "builder": "box_fillet_vertical",
+    "id": "fillet_52x34x26_r6",
+    "radius": 6
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "angle_tol_deg": 0.1,
+    "predicate": "tangent_to",
+    "reference": "@seed"
+  },
+  "reference_selector": {
+    "centroid_below": [
+      26.0,
+      17.0,
+      null
+    ],
+    "radius": 6.0,
+    "surface_type": "Cylinder"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

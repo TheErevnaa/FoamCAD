@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden volumes are closed-form on
+# the fixture's own dimensions, NOT read from the operation.
+case_id: param.bind_sketch.unnamed_constraint_refused
+operation: PARAM.BIND.SKETCH
+geometry_class: analytic_solid
+source: native
+description: "binding to a constraint the sketch does not name is refused"
+input:
+  units: mm
+  fixture: {"type": "sketch_pad", "width": 40, "height": 30, "pad_length": 10}
+  register_name: Profile width
+  param: profile_width
+  target: not_a_named_constraint
+expect:
+  bound: false
+  geometry_unchanged: true
+  refused_at: "bind"
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack"
+determinism:
+  repeat: 3
+  identical: true

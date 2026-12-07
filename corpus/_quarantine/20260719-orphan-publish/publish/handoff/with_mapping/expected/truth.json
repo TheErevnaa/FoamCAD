@@ -1,0 +1,20 @@
+{
+  "case_id": "publish.handoff.with_mapping",
+  "closed_form": "2 surfaces + 1 volume published; walls -> 5 split patches",
+  "expect": {
+    "generated": true,
+    "with_mesh_mapping": true,
+    "surfaces": 2,
+    "volumes": 1,
+    "all_regions_carry_mesh_entities": true,
+    "wall_patch_count": 5
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.GENERATE_HANDOFF",
+  "scenario": "handoff_with_mapping"
+}

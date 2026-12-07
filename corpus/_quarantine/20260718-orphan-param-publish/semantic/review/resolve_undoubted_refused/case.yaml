@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.review.resolve_undoubted_refused
+operation: SEM.REVIEW.RESOLVE
+geometry_class: any
+source: native
+description: "resolving a region nobody doubted, or with a non-decision, is refused (12.15)"
+input:
+  fixture: box_100x60x40
+  scenario: resolve_undoubted
+expect:
+  refused: true
+  state_unchanged: "unreviewed"
+  bad_decision_refused: true
+determinism:
+  repeat: 3
+  identical: true

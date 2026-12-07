@@ -1,0 +1,47 @@
+{
+  "case_id": "query.publication.an_unpublished_head_reports_readiness_only",
+  "derivation": "nothing has been published, so the history is empty; the head is committed, gate-clear and holds three published regions, so the readiness half says it could be -- two questions a client conflates at its peril",
+  "expect": {
+    "blocking": [],
+    "blocking_count": 0,
+    "developer_modified": false,
+    "externally_modified": false,
+    "gates_clear": true,
+    "has_published_regions": true,
+    "latest_publication": null,
+    "provider_bound": false,
+    "publications": 0,
+    "publishable": true,
+    "published_regions": 3,
+    "revision_status": "committed",
+    "revisions": 4
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "publication_status",
+  "model_version": 1,
+  "operation": "QUERY.PUBLICATION_STATUS",
+  "scenario": "publication_unpublished",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

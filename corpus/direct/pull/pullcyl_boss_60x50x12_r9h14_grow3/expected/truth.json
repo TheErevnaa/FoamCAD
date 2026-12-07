@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "block_volume_mm3": 36000.0,
+    "feature_volume_mm3": 6333.450789637023,
+    "rule": "l*w*h + pi*(r+d)^2*hf",
+    "volume_before_mm3": 39562.566069170825,
+    "volume_mm3": 42333.45078963702
+  },
+  "base": {
+    "height": 12,
+    "length": 60,
+    "type": "box",
+    "width": 50
+  },
+  "case_id": "direct.pull.pullcyl_boss_60x50x12_r9h14_grow3",
+  "distance": 3,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylinder_of_radius",
+  "feature": {
+    "height": 14,
+    "kind": "boss",
+    "radius": 9
+  },
+  "operation": "DIRECT.PULL.CYLINDRICAL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "radius change; closed-form volume"
+  }
+}

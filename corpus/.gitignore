@@ -1,0 +1,7 @@
+# Regenerable measurement output. Evidence dirs hold machine-specific timings
+# and timestamps produced by the harnesses (Test/rg5_parity_check.py,
+# Test/rg6_benchmark_check.py); they churn on every run and are reproduced by
+# re-running the harness. The durable record of what was measured lives inline
+# in the ADRs and the gate log (artifact 6). Same convention the CFD corpus
+# already follows -- its evidence/ dirs are not tracked either.
+evidence/

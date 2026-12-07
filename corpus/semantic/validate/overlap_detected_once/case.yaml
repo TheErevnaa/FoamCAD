@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.overlap_detected_once
+operation: SEM.DETECT_OVERLAP
+geometry_class: any
+source: native
+description: "two regions sharing a face are reported as one overlap"
+input:
+  fixture: box_100x60x40
+  scenario: shared_face
+expect:
+  overlap_count: 1
+determinism:
+  repeat: 3
+  identical: true

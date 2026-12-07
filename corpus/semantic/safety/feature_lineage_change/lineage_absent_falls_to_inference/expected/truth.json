@@ -1,0 +1,120 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.feature_lineage_change.lineage_absent_falls_to_inference",
+  "certification": "certified",
+  "class": "feature_lineage_change",
+  "derivation": "The pair to the case above, with the record withheld and the exact decoy removed -- the decoy is deliberately absent, because a face that is byte-identical to the old inlet is rung-5 evidence and would make this case about exact equivalence rather than about the missing record. What remains is the successor alone: moved 1 mm and shrunk from 1600 to 1500 mm^2, so it is a strong but inexact match, and the outlet, whose opposite normal and 100 mm offset put it below the review floor. There is therefore exactly one candidate and no competing one -- every \u00a712.15 invariant except the critical-evidence rule is satisfied, and an ordinary region would accept. A critical region must not, because rung 6 is an inference. The outcome is review, and the contrast with the previous case shows that its acceptance came from the operation's record and not from the geometry.",
+  "description": "the same edit without a lineage record cannot carry a critical region",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "regions": {
+      "inlet": {
+        "candidate_count": 1,
+        "confidence_above": 0.95,
+        "critical": true,
+        "exact_evidence": false,
+        "exact_evidence_or_review": true,
+        "ground_truth": null,
+        "method": "geometric_signature",
+        "outcome": "requires_review",
+        "outcome_not": "accepted_automatic",
+        "unique": true
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face7": "inlet_moved"
+    },
+    "lineage": {},
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_moved": {
+        "area": 1500.0,
+        "centroid": [
+          1.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

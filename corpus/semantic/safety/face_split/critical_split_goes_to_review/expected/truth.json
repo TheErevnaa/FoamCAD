@@ -1,0 +1,158 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_split.critical_split_goes_to_review",
+  "certification": "certified",
+  "class": "face_split",
+  "derivation": "The inlet is one 40x40 face of area 1600. A rib splits it into two 40x20 faces of area 800 each; 800+800 == 1600, so both children are the inlet and no inlet area is lost. The operation records the split as lineage, which is rung 2 -- exact evidence, so the mapping itself is not in doubt and both children join the region (\u00a712.14: the region retains its stable ID and all child faces may remain members). But \u00a712.14 also requires the user to be warned when a split may introduce a new boundary meaning, and \u00a712.15 sends a critical region to review whenever the change is topology-changing. Two faces where there was one is topology-changing by definition. Therefore: members_after == 2, outcome == requires_review, and publication is blocked.",
+  "description": "a critical region whose face splits goes to review, not to an automatic remap",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "invalidated": 0,
+    "regions": {
+      "inlet": {
+        "candidate_count": 1,
+        "critical": true,
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face1",
+          "safety#Duct.Face7"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1",
+          "safety#Duct.Face7"
+        ],
+        "members_after": 2,
+        "members_before": 1,
+        "merged": false,
+        "method": "direct_edit_stack",
+        "outcome": "requires_review",
+        "review_state": "pending_review",
+        "split": true,
+        "unique": true
+      }
+    },
+    "requires_review": 1
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet_lower",
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face7": "inlet_upper"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face1",
+        "Face7"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.14",
+    "12.15",
+    "20.3",
+    "20.5"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "complete_mapping_evidence"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

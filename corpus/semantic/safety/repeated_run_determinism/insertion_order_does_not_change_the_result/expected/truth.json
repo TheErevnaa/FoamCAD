@@ -1,0 +1,179 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.repeated_run_determinism.insertion_order_does_not_change_the_result",
+  "certification": "certified",
+  "class": "repeated_run_determinism",
+  "derivation": "The same world, with the regions added to the table in reverse and then in rotated order while their pinned IDs stay fixed. Regions must be reconciled in stable-ID order, so dict insertion order must not reach a mapping decision. If it did, the result would depend on the sequence a user happened to name things in, which is a hidden input and would make the determinism target true only for replayed sessions. Three insertion orders, one digest.",
+  "description": "building the same world in a different order gives the same digest",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "determinism",
+  "expect": {
+    "identical_digests": true,
+    "runs": 3
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet",
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face3": "lower",
+      "safety#Duct.Face5": "upper"
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Return Outlet",
+        "intent": "publish_as_surface",
+        "key": "outlet",
+        "members": [
+          {
+            "signature": "outlet",
+            "subelement": "Face2"
+          }
+        ],
+        "role": "outlet",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      },
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "wall",
+        "members": [
+          {
+            "signature": "lower",
+            "subelement": "Face3"
+          },
+          {
+            "signature": "upper",
+            "subelement": "Face4"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000003"
+      },
+      {
+        "display_name": "Boss Face",
+        "intent": "publish_as_surface",
+        "key": "boss",
+        "members": [
+          {
+            "signature": "boss",
+            "subelement": "Face9"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000004"
+      }
+    ],
+    "signatures": {
+      "boss": {
+        "area": 90.0,
+        "centroid": [
+          50.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 3.0,
+        "surface_type": "cylinder"
+      },
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "20.5"
+  ],
+  "scenario": "repeat_shuffled_insertion",
+  "targets": [
+    "deterministic_mapping"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

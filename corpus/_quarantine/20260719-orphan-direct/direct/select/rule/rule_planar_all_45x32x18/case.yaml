@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Golden is combinatorial (box face
+# areas from construction arithmetic); NOT read from DIRECT.SELECT.RULE.
+case_id: direct.select.rule_planar_all_45x32x18
+operation: DIRECT.SELECT.RULE
+geometry_class: analytic_solid
+source: native
+description: "every face of a box is planar: rule matches all six"
+input:
+  units: mm
+  base: { type: box, length: 45, width: 32, height: 18 }
+rule:
+  surface_type: Plane
+expect:
+  matched_faces: 6
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

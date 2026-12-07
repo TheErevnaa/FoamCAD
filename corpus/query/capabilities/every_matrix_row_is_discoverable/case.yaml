@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.capabilities.every_matrix_row_is_discoverable
+operation: QUERY.CAPABILITIES
+model: capability_discovery
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "the whole matrix is discoverable through the query, checked against the CSV rather than against the query's own previous answer"
+derivation: "the Capability Assurance Matrix CSV is parsed independently of the read model and its row count, release-class histogram and family list are compared against the payload; a model that dropped or invented a row would disagree with the file"
+input:
+  fixture: named_box
+  scenario: capabilities_all
+expect:
+  matrix_total_equals_csv_rows: true
+  operations_equal_matrix_total: true
+  rows_sorted_by_operation_id: true
+  release_classes_match_csv: true
+  families_match_csv: true
+  profile: "standard"
+  mode: "standard"
+  filter_release_class: null
+  certified_never_exceeds_operations: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

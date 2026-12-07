@@ -1,0 +1,21 @@
+{
+  "authored_by": "corpus/prep/dirty/authoring/author_cases.py",
+  "case_id": "prep.dirty.open_box_missing_top",
+  "construction": {
+    "faces": 5,
+    "free_edges": 4,
+    "rule": "one face removed from a 6-face box shell leaves its 4 edges used once",
+    "solids": 0,
+    "valid": true
+  },
+  "derivation": "constructed: the defect was put there; the check re-measures the construction from raw topology before believing the diagnostic",
+  "expect": {
+    "classification": "open_shell",
+    "finding_ids": [
+      "GEOM.FREE_EDGES",
+      "GEOM.NO_SOLID"
+    ]
+  },
+  "operation": "PREP.ANALYZE",
+  "recipe": "open_shell"
+}

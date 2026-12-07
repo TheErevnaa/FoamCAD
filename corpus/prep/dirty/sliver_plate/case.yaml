@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Gapped/invalid class (§20.1).
+# Regenerate with:
+#   python corpus/prep/dirty/authoring/author_cases.py
+case_id: prep.dirty.sliver_plate
+operation: PREP.ANALYZE
+geometry_class: any
+source: native
+description: "a 10000:1 aspect plate that no §9.1 bar catches"
+input:
+  recipe: sliver
+expect:
+  classification: solid
+  finding_ids: ["GEOM.SHORT_EDGES", "GEOM.SLIVER_FACES"]
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,27 @@
+{
+  "analytic": {
+    "derivation": "38 * 24 * 16 (sharp block restored)",
+    "volume_mm3": 14592.0
+  },
+  "base": {
+    "height": 16.0,
+    "length": 38.0,
+    "width": 24.0
+  },
+  "expect": {
+    "faces_after": 6,
+    "solids": 1,
+    "valid": true
+  },
+  "feature": {
+    "edge_selection": "vertical_x0_y0",
+    "radius": 6.0
+  },
+  "fixture": "filleted_edge",
+  "ground_truth": "closed_form_independent_of_implementation",
+  "operation": "DIRECT.FILL.ROUND",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  },
+  "units": "mm"
+}

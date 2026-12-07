@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Gapped/invalid class (§20.1).
+# Regenerate with:
+#   python corpus/prep/dirty/authoring/author_cases.py
+case_id: prep.dirty.two_solid_compound
+operation: PREP.ANALYZE
+geometry_class: any
+source: native
+description: "a compound of two disjoint solids (analyzed as solid-bearing)"
+input:
+  recipe: multiple_solids
+expect:
+  classification: solid
+  finding_ids: ["GEOM.MULTIPLE_SOLIDS"]
+determinism:
+  repeat: 3
+  identical: true

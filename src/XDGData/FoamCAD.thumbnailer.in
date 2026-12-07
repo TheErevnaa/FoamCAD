@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=@CMAKE_INSTALL_BINDIR@/foamcad-thumbnailer
+Exec=@CMAKE_INSTALL_BINDIR@/foamcad-thumbnailer -s %s %i %o
+MimeType=application/x-extension-fcstd;

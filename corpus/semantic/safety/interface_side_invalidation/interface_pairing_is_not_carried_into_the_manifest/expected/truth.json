@@ -1,0 +1,32 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.interface_side_invalidation.interface_pairing_is_not_carried_into_the_manifest",
+  "certification": "recorded_gap",
+  "class": "interface_side_invalidation",
+  "derivation": "An interface is created from two valid sides. The construction-derived expectation, from \u00a712.16 and \u00a712.17, is that the model can answer 'which two regions does this interface pair?' afterwards -- by storing the pair on the interface region, or by carrying it into the manifest. The check looks for the relation in the region table and reports whether it is discoverable.",
+  "description": "RECORDED GAP: the side-to-side relation is not stored on the region",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "facade_gate",
+  "expect": {
+    "pairing_discoverable_on_the_region": true
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "SEM.INTERFACE.CREATE validates both sides and then records the pairing only in the operation's `interface_pair` artifact. The created region carries role INTERFACE_SIDE but no reference to the two regions it paired, and PackageManifest.interfaces has no producer anywhere in the tree. Two consequences follow. \u00a712.16's 'all interfaces have two valid sides' and 'interface sides belong to the expected parent volumes' cannot be re-evaluated at publication time for an interface created in an earlier session, because the relation to evaluate is not in the model. And \u00a712.17's published 'interface relationship' field is empty in every package. What IS certified is the other half, in the four cases above: creation-time refusal of every invalid pairing, and publication blocking when a side's own membership is lost. The residual exposure is an interface that was valid when created and whose sides both remain non-empty but no longer face each other -- nothing re-checks that. Recorded rather than certified.",
+  "object": "Duct",
+  "operation": "SEM.INTERFACE.CREATE",
+  "plan_refs": [
+    "12.16",
+    "12.17",
+    "20.5"
+  ],
+  "scenario": "interface_pairing_persistence",
+  "targets": [
+    "interface_sides_block_publication"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

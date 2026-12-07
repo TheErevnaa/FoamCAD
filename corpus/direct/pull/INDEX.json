@@ -1,0 +1,97 @@
+[
+  {
+    "case": "pull_top_40x30x20_by5",
+    "operation": "DIRECT.PULL.PLANAR",
+    "volume_mm3": 30000.0
+  },
+  {
+    "case": "pull_top_50x50x10_by20",
+    "operation": "DIRECT.PULL.PLANAR",
+    "volume_mm3": 75000.0
+  },
+  {
+    "case": "pullcyl_boss_60x50x12_r9h14_grow3",
+    "operation": "DIRECT.PULL.CYLINDRICAL",
+    "volume_mm3": 42333.45078963702
+  },
+  {
+    "case": "pullcyl_boss_44x38x9_r7h11_shrink2",
+    "operation": "DIRECT.PULL.CYLINDRICAL",
+    "volume_mm3": 15911.937979737193
+  },
+  {
+    "case": "pullcyl_bore_70x45x18_r7_grow3",
+    "operation": "DIRECT.PULL.CYLINDRICAL",
+    "volume_mm3": 51045.133223538374
+  },
+  {
+    "case": "pullcyl_bore_52x36x15_r8_shrink2p5",
+    "operation": "DIRECT.PULL.CYLINDRICAL",
+    "volume_mm3": 26654.502333433633
+  },
+  {
+    "case": "pulledge_44x26x16_r5",
+    "operation": "DIRECT.PULL.EDGE_ROUND",
+    "volume_mm3": 17960.63706143592
+  },
+  {
+    "case": "pulledge_36x28x22_r4",
+    "operation": "DIRECT.PULL.EDGE_ROUND",
+    "volume_mm3": 21873.840614063607
+  },
+  {
+    "case": "pullregion_26x17_by9",
+    "operation": "DIRECT.PULL.SKETCH_REGION",
+    "volume_mm3": 3978.0
+  },
+  {
+    "case": "pullregion_34x12_by6",
+    "operation": "DIRECT.PULL.SKETCH_REGION",
+    "volume_mm3": 2448.0
+  },
+  {
+    "case": "pullconical_grow_40x30x20_by6_t10",
+    "operation": "DIRECT.PULL.CONICAL",
+    "volume_mm3": 30764.610275402887
+  },
+  {
+    "case": "pullconical_grow_52x36x14_by9_t15",
+    "operation": "DIRECT.PULL.CONICAL",
+    "volume_mm3": 41215.84461652316
+  },
+  {
+    "case": "pullconical_pocket_44x34x22_by8_t12",
+    "operation": "DIRECT.PULL.CONICAL",
+    "volume_mm3": 21974.239276580218
+  },
+  {
+    "case": "pullrevolve_z_a10_15x25x12_90deg",
+    "operation": "DIRECT.PULL.REVOLVE",
+    "volume_mm3": 9448.008429403924
+  },
+  {
+    "case": "pullrevolve_z_a8_20x18x10_180deg",
+    "operation": "DIRECT.PULL.REVOLVE",
+    "volume_mm3": 14909.733552923255
+  },
+  {
+    "case": "pullrevolve_z_a14_12x22x16_120deg",
+    "operation": "DIRECT.PULL.REVOLVE",
+    "volume_mm3": 12266.477193189869
+  },
+  {
+    "case": "pullsweep_line_38x26x14_by12",
+    "operation": "DIRECT.PULL.SWEEP",
+    "volume_mm3": 25688.0
+  },
+  {
+    "case": "pullsweep_line_oblique_34x22x16_by5x10",
+    "operation": "DIRECT.PULL.SWEEP",
+    "volume_mm3": 19448.0
+  },
+  {
+    "case": "pullsweep_arc_30x20x12_r28_60deg",
+    "operation": "DIRECT.PULL.SWEEP",
+    "volume_mm3": 24792.91886010284
+  }
+]

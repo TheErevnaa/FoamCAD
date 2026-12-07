@@ -1,0 +1,11 @@
+{
+ "model": "M5",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M5-SPEC.md",
+ "targets": [
+  {"object": "Revolved", "what": "revolve before the holes", "volume": 224309.7155, "rel": 1e-06, "extents": [120, 120, 52], "solids": 1, "valid": true},
+  {"object": "Housing", "what": "before dress-up", "volume": 219729.3, "tol": 0.06, "extents": [120, 120, 52], "solids": 1, "shells": 1, "valid": true},
+  {"object": "HubFillet", "what": "fillet hub-to-flange R4", "delta": {"from": "Housing", "volume": 774.3704, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "BoreChamfer", "what": "chamfer bore 1 x 45", "delta": {"from": "HubFillet", "volume": -63.8791, "tol": 0.01}, "solids": 1, "valid": true},
+  {"object": "Dressed", "what": "counterbores 15 x 6", "delta": {"from": "BoreChamfer", "volume": -4071.5041, "tol": 0.01}, "extents": [120, 120, 52], "solids": 1, "shells": 1, "valid": true}
+ ]
+}

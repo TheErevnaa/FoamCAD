@@ -1,0 +1,47 @@
+{
+  "analytic": {
+    "matched_area_mm2": 8283.716874982,
+    "matched_faces": 2,
+    "rule": "each cap of the plate is pierced by all three bores, so it is bounded by one outer loop plus three hole loops = 4; no other face of the fixture reaches four, because a rectangle is bounded by one loop and a bore's lateral face by its two end circles at most"
+  },
+  "case_id": "select.rule.rule_loop_count_pierced_caps_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "minimum": 4,
+    "predicate": "loop_count"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

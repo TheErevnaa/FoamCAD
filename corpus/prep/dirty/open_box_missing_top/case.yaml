@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Gapped/invalid class (§20.1).
+# Regenerate with:
+#   python corpus/prep/dirty/authoring/author_cases.py
+case_id: prep.dirty.open_box_missing_top
+operation: PREP.ANALYZE
+geometry_class: any
+source: native
+description: "a box with its top face removed"
+input:
+  recipe: open_shell
+expect:
+  classification: open_shell
+  finding_ids: ["GEOM.FREE_EDGES", "GEOM.NO_SOLID"]
+determinism:
+  repeat: 3
+  identical: true

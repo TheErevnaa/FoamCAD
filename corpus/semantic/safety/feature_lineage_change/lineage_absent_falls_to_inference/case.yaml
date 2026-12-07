@@ -1,0 +1,92 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.feature_lineage_change.lineage_absent_falls_to_inference
+class: feature_lineage_change
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.13", "12.15"]
+description: "the same edit without a lineage record cannot carry a critical region"
+derivation: |
+  The pair to the case above, with the record withheld and the exact
+  decoy removed -- the decoy is deliberately absent, because a face
+  that is byte-identical to the old inlet is rung-5 evidence and would
+  make this case about exact equivalence rather than about the missing
+  record. What remains is the successor alone: moved 1 mm and shrunk
+  from 1600 to 1500 mm^2, so it is a strong but inexact match, and the
+  outlet, whose opposite normal and 100 mm offset put it below the
+  review floor. There is therefore exactly one candidate and no
+  competing one -- every §12.15 invariant except the critical-evidence
+  rule is satisfied, and an ordinary region would accept. A critical
+  region must not, because rung 6 is an inference. The outcome is
+  review, and the contrast with the previous case shows that its
+  acceptance came from the operation's record and not from the
+  geometry.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet_before:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      inlet_moved:
+        surface_type: "plane"
+        area: 1500.0
+        centroid: [1.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet_before"
+    after:
+      safety#Duct.Face7: "inlet_moved"
+      safety#Duct.Face2: "outlet"
+    lineage: {}
+expect:
+  regions:
+    inlet:
+      outcome: "requires_review"
+      outcome_not: "accepted_automatic"
+      critical: true
+      method: "geometric_signature"
+      exact_evidence: false
+      unique: true
+      candidate_count: 1
+      confidence_above: 0.95
+      exact_evidence_or_review: true
+      ground_truth: null
+  accepted: 0
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

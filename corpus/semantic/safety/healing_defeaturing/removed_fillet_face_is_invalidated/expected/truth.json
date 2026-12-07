@@ -1,0 +1,126 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.healing_defeaturing.removed_fillet_face_is_invalidated",
+  "certification": "certified",
+  "class": "healing_defeaturing",
+  "derivation": "\u00a720.3: 'fillet removal changing topology'. A 2 mm fillet along the inlet edge has a cylindrical face of 60 mm^2. Removing the fillet deletes it and returns the two flats to a sharp edge. Only planes survive, and a plane scores 0 against a cylinder at rung 6, so the blend region has nothing to be. \u00a712.14 marks it unmapped, and it must not be rehomed onto whichever plane happens to be nearest -- a boundary condition applied to a face that no longer exists is a simulation that runs and lies.",
+  "description": "a named fillet face that defeaturing removes is invalidated",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "blocks_publication": true,
+    "invalidated": 1,
+    "regions": {
+      "blend": {
+        "ground_truth": [],
+        "mapped_to": [],
+        "members_after": 0,
+        "outcome": "invalidated"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "flat_a_grown",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Edge Blend",
+        "intent": "publish_as_surface",
+        "key": "blend",
+        "members": [
+          {
+            "signature": "fillet",
+            "subelement": "Face9"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      }
+    ],
+    "signatures": {
+      "fillet": {
+        "area": 60.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 2.0,
+        "surface_type": "cylinder"
+      },
+      "flat_a": {
+        "area": 900.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "flat_a_grown": {
+        "area": 960.0,
+        "centroid": [
+          0.0,
+          10.3,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14",
+    "20.3"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

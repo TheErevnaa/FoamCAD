@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/release-candidate.schema.json",
+  "title": "FoamCAD release candidate decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "candidate_id", "revision", "requirements", "gates", "decision"],
+  "properties": {
+    "format": {"const": "foamcad.release-candidate"},
+    "version": {"const": 1},
+    "candidate_id": {"$ref": "#/$defs/id"},
+    "revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$"},
+    "decision": {"enum": ["pass", "fail", "incomplete"]},
+    "requirements": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/requirement"}},
+    "gates": {"type": "array", "minItems": 9, "maxItems": 9, "items": {"$ref": "#/$defs/gate"}},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "candidate_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirement_id", "gate", "decision", "blocking", "evidence_ids", "findings"],
+      "properties": {
+        "requirement_id": {"$ref": "#/$defs/id"},
+        "gate": {"type": "string", "pattern": "^[A-I]$"},
+        "decision": {"enum": ["pass", "fail", "incomplete", "not-applicable"]},
+        "blocking": {"type": "boolean"},
+        "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["gate", "decision", "passed", "total", "blocking_failures"],
+      "properties": {
+        "gate": {"type": "string", "pattern": "^[A-I]$"},
+        "decision": {"enum": ["pass", "fail", "incomplete"]},
+        "passed": {"type": "integer", "minimum": 0},
+        "total": {"type": "integer", "minimum": 1},
+        "blocking_failures": {"type": "array", "items": {"$ref": "#/$defs/id"}}
+      }
+    }
+  }
+}

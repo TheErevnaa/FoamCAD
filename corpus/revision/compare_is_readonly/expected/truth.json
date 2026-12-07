@@ -1,0 +1,9 @@
+{
+  "case_id": "revision.compare_is_readonly",
+  "expect": {
+    "compared": true,
+    "read_only": true
+  },
+  "operation": "DOC.REVISION.COMPARE",
+  "scenario": "compare_revisions"
+}

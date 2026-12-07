@@ -1,0 +1,39 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.parameter_topology_change.topology_moving_parameter_is_declared_before_it_runs
+class: parameter_topology_change
+operation: PARAM.REGENERATE
+engine: occt_edit
+scenario: topology_mover_declaration
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["no_silent_unattended_continuation"]
+plan_refs: ["14.2", "14.5", "20.5"]
+description: "a parameter that may change topology says so before the rebuild"
+derivation: |
+  §14.2 requires a parameter to declare `may_change_topology`, and
+  §14.5 exists so FoamStudy can reason about a design point without
+  opening a document. A parameter registered with that flag must
+  surface it in the design-point record when it is applied, so an
+  unattended study can refuse the point before spending a mesh on it.
+  The assertion is that the flag reaches the operation record: the
+  design_point artifact lists the parameter among its topology movers,
+  and the command carries a warning. Nothing here is about geometry; it
+  is about the disclosure §20.5's last target depends on.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    length_before: 100.0
+    length_after: 120.0
+    width: 60.0
+    height: 40.0
+expect:
+  topology_mover_declared: true
+  warning_present: true
+determinism:
+  repeat: 3
+  identical: true

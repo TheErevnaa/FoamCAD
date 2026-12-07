@@ -1,0 +1,36 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.parameter_topology_change.unattended_job_halts_on_invalidation",
+  "certification": "certified",
+  "class": "parameter_topology_change",
+  "derivation": "\u00a720.5's last target: no unattended design point may continue silently after semantic invalidation. A job of three steps is submitted by an agent actor. Step 2 changes a parameter in a way that leaves a critical published region without valid members; \u00a712.16's gates then produce a blocking finding, so the Facade lands the revision as REQUIRES_REVIEW rather than COMMITTED. \u00a715.7's job loop stops at the first step that does not commit, so step 3 must never run. Two assertions follow by construction: the job is not ok, and the number of steps recorded is strictly less than the number submitted. 'Silently' is also tested: the step must carry a warning that names the reason, because a job that stops without saying why is a job somebody restarts.",
+  "description": "an unattended job stops at the step that invalidated a critical region",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "job_halt",
+  "expect": {
+    "final_step_skipped": true,
+    "halting_status_not_committed": true,
+    "job_ok": false,
+    "warning_mentions_review_or_publication": true
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "PARAM.REGENERATE",
+  "plan_refs": [
+    "3.12",
+    "15.7",
+    "20.4",
+    "20.5"
+  ],
+  "scenario": "design_point_invalidates_a_critical_region",
+  "targets": [
+    "no_silent_unattended_continuation"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

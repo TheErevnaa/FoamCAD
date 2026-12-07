@@ -1,0 +1,30 @@
+{
+  "base": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "case_id": "param.topology.sweep_hgt_a",
+  "operation": "PARAM.REGENERATE",
+  "param": "block_height",
+  "property": "Height",
+  "register_name": "Block height",
+  "sweep": [
+    {
+      "value": 20,
+      "volume_mm3": 120000.0
+    },
+    {
+      "value": 55,
+      "volume_mm3": 330000.0
+    },
+    {
+      "value": 85,
+      "volume_mm3": 510000.0
+    }
+  ],
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

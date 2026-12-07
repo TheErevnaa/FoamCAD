@@ -1,0 +1,26 @@
+{
+  "case_id": "semantic.naming.auto_group_proposes_without_committing",
+  "expect": {
+    "advisory": true,
+    "applied": false,
+    "artifact_committed": false,
+    "committed": false,
+    "considered": 6,
+    "evaluated": 6,
+    "every_group_has_a_reason": true,
+    "every_group_unreviewed": true,
+    "refused": false,
+    "region_count": 0,
+    "regions_created": 0,
+    "requires_review": true,
+    "warned_nothing_created": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.AUTO_GROUP",
+  "scenario": "auto_group_proposes_only"
+}

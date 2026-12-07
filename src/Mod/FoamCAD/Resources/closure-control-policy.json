@@ -1,0 +1,4467 @@
+{
+  "compiled_sha256": "90f63d6a75242bfd5a6238b4e90cb2876e58fe44974164ca2ff777161d725ef0",
+  "format": "foamcad.compiled-closure-policy",
+  "inventory": {
+    "external_task_count": 132,
+    "format": "foamcad.closure-control-policy",
+    "integration_journeys": 3,
+    "inventory_sha256": "260b09e09bf13d235db4c383b45ea3d4ce1fefbb7fe1a5c4d6652c1fc560f180",
+    "lifecycle_cells": 30,
+    "manual_task_count": 22,
+    "migration_cells": 30,
+    "policy_id": "hardened-v1",
+    "policy_sha256": "8f28c4c8b0701ff925ac91bf5fb75dca422a0aa9436bba270b167ccc20516117",
+    "profiles": [
+      "standard",
+      "full",
+      "worker"
+    ],
+    "recovery_cells": 27,
+    "stages": {
+      "assurance": 8,
+      "baseline": 5,
+      "distribution": 13,
+      "integration": 4,
+      "lifecycle": 31,
+      "migration": 31,
+      "operations": 13,
+      "profiles": 10,
+      "promotion": 11,
+      "recovery": 28,
+      "security": 8
+    },
+    "task_count": 162,
+    "version": 1
+  },
+  "policy_id": "hardened-v1",
+  "policy_sha256": "8f28c4c8b0701ff925ac91bf5fb75dca422a0aa9436bba270b167ccc20516117",
+  "tasks": [
+    {
+      "authorities": [],
+      "capabilities": [
+        "git"
+      ],
+      "dependencies": [],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.source-baseline"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": false
+      },
+      "stage": "baseline",
+      "task_id": "baseline-source",
+      "timeout_seconds": 3600,
+      "title": "Freeze clean committed source"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "python"
+      ],
+      "dependencies": [
+        "baseline-source"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.scope-catalog"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "baseline",
+      "task_id": "baseline-matrix",
+      "timeout_seconds": 3600,
+      "title": "Bind capability matrix and corpus"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "toolchain-audit"
+      ],
+      "dependencies": [
+        "baseline-source"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.toolchain-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "baseline",
+      "task_id": "baseline-toolchain",
+      "timeout_seconds": 3600,
+      "title": "Resolve pinned toolchain policy"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "git"
+      ],
+      "dependencies": [
+        "baseline-source"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.artifact-lineage"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "baseline",
+      "task_id": "baseline-lineage",
+      "timeout_seconds": 3600,
+      "title": "Verify upstream and patch lineage"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-seal"
+      ],
+      "dependencies": [
+        "baseline-matrix",
+        "baseline-toolchain",
+        "baseline-lineage"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.source-baseline"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": false
+      },
+      "stage": "baseline",
+      "task_id": "baseline-seal",
+      "timeout_seconds": 3600,
+      "title": "Seal the production baseline"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "cmake",
+        "compiler",
+        "clean-root",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "baseline-seal"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-attestation"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "build-standard-windows-host-a",
+      "timeout_seconds": 86400,
+      "title": "Build Standard from clean root on windows-host-a"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "cmake",
+        "compiler",
+        "clean-root",
+        "profile-full"
+      ],
+      "dependencies": [
+        "baseline-seal"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-attestation"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "build-full-windows-host-a",
+      "timeout_seconds": 86400,
+      "title": "Build Full from clean root on windows-host-a"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "cmake",
+        "compiler",
+        "clean-root",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "baseline-seal"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-attestation"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "build-worker-windows-host-a",
+      "timeout_seconds": 86400,
+      "title": "Build Worker from clean root on windows-host-a"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "cmake",
+        "compiler",
+        "clean-root",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "baseline-seal"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-attestation"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "build-standard-windows-host-b",
+      "timeout_seconds": 86400,
+      "title": "Build Standard from clean root on windows-host-b"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "cmake",
+        "compiler",
+        "clean-root",
+        "profile-full"
+      ],
+      "dependencies": [
+        "baseline-seal"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-attestation"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "build-full-windows-host-b",
+      "timeout_seconds": 86400,
+      "title": "Build Full from clean root on windows-host-b"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "cmake",
+        "compiler",
+        "clean-root",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "baseline-seal"
+      ],
+      "external": true,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-attestation"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "build-worker-windows-host-b",
+      "timeout_seconds": 86400,
+      "title": "Build Worker from clean root on windows-host-b"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "artifact-diff"
+      ],
+      "dependencies": [
+        "build-standard-windows-host-a",
+        "build-standard-windows-host-b"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "compare-standard",
+      "timeout_seconds": 3600,
+      "title": "Compare independent Standard artifacts"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "artifact-diff"
+      ],
+      "dependencies": [
+        "build-full-windows-host-a",
+        "build-full-windows-host-b"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "compare-full",
+      "timeout_seconds": 3600,
+      "title": "Compare independent Full artifacts"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "artifact-diff"
+      ],
+      "dependencies": [
+        "build-worker-windows-host-a",
+        "build-worker-windows-host-b"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "compare-worker",
+      "timeout_seconds": 3600,
+      "title": "Compare independent Worker artifacts"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "compare-standard",
+        "compare-full",
+        "compare-worker"
+      ],
+      "external": false,
+      "gate": "A",
+      "manual": false,
+      "required_formats": [
+        "foamcad.profile-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "profiles",
+      "task_id": "profiles-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close three-profile reproducibility campaign"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "python"
+      ],
+      "dependencies": [
+        "profiles-campaign"
+      ],
+      "external": false,
+      "gate": "C",
+      "manual": false,
+      "required_formats": [
+        "foamcad.corpus-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "assurance",
+      "task_id": "assurance-unit",
+      "timeout_seconds": 14400,
+      "title": "Run complete pure-Python unit suite"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "profiles-campaign"
+      ],
+      "external": false,
+      "gate": "C",
+      "manual": false,
+      "required_formats": [
+        "foamcad.corpus-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "assurance",
+      "task_id": "assurance-corpus",
+      "timeout_seconds": 28800,
+      "title": "Run complete copied-build corpus"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "windows-gui",
+        "interactive-desktop"
+      ],
+      "dependencies": [
+        "profiles-campaign"
+      ],
+      "external": true,
+      "gate": "B",
+      "manual": false,
+      "required_formats": [
+        "foamcad.gui-evidence"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "assurance",
+      "task_id": "assurance-gui",
+      "timeout_seconds": 14400,
+      "title": "Run live GUI evidence programmes"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "artifact-diff"
+      ],
+      "dependencies": [
+        "assurance-corpus",
+        "assurance-gui"
+      ],
+      "external": false,
+      "gate": "B",
+      "manual": false,
+      "required_formats": [
+        "foamcad.parity-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "assurance",
+      "task_id": "assurance-parity",
+      "timeout_seconds": 3600,
+      "title": "Compare GUI and Worker outcomes"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "windows-gui",
+        "gpu-measurement"
+      ],
+      "dependencies": [
+        "assurance-gui"
+      ],
+      "external": true,
+      "gate": "B",
+      "manual": false,
+      "required_formats": [
+        "foamcad.viewport-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "assurance",
+      "task_id": "assurance-viewport",
+      "timeout_seconds": 28800,
+      "title": "Measure large-assembly viewport policy"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "benchmark"
+      ],
+      "dependencies": [
+        "assurance-corpus"
+      ],
+      "external": true,
+      "gate": "B",
+      "manual": false,
+      "required_formats": [
+        "foamcad.performance-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "assurance",
+      "task_id": "assurance-performance",
+      "timeout_seconds": 28800,
+      "title": "Measure deferred infrastructure benchmarks"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "assurance-corpus"
+      ],
+      "external": false,
+      "gate": "C",
+      "manual": false,
+      "required_formats": [
+        "foamcad.corpus-repetitions"
+      ],
+      "retry": {
+        "maximum_attempts": 1,
+        "retry_on_expiry": true,
+        "retry_on_failure": false
+      },
+      "stage": "assurance",
+      "task_id": "assurance-repetitions",
+      "timeout_seconds": 3600,
+      "title": "Import three clean-source corpus repetitions"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "assurance-corpus"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.release-soak"
+      ],
+      "retry": {
+        "maximum_attempts": 1,
+        "retry_on_expiry": true,
+        "retry_on_failure": false
+      },
+      "stage": "assurance",
+      "task_id": "assurance-soak",
+      "timeout_seconds": 3600,
+      "title": "Import eight-hour fifty-cycle soak"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "package-stage"
+      ],
+      "dependencies": [
+        "profiles-campaign"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.runtime-stage"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-stage",
+      "timeout_seconds": 14400,
+      "title": "Stage relocatable runtime"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "zip"
+      ],
+      "dependencies": [
+        "package-stage"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.zip-bundle"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-zip",
+      "timeout_seconds": 3600,
+      "title": "Build deterministic ZIP bundle"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "nsis"
+      ],
+      "dependencies": [
+        "package-stage"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.installer-compile"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-installer",
+      "timeout_seconds": 7200,
+      "title": "Compile NSIS installer"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "artifact-diff"
+      ],
+      "dependencies": [
+        "package-installer"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.installer-reproducibility"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-reproducibility",
+      "timeout_seconds": 3600,
+      "title": "Compare independently compiled installers"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "native-inventory"
+      ],
+      "dependencies": [
+        "package-zip",
+        "package-installer"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.native-closure"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-native-inventory",
+      "timeout_seconds": 3600,
+      "title": "Inventory all native signable artifacts"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "signtool",
+        "release-certificate"
+      ],
+      "dependencies": [
+        "package-native-inventory"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.signing-evidence"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-sign",
+      "timeout_seconds": 7200,
+      "title": "Authenticode-sign and timestamp release artifacts"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "trust-verify"
+      ],
+      "dependencies": [
+        "package-sign"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.trust-evaluation"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "package-trust",
+      "timeout_seconds": 3600,
+      "title": "Verify signatures on clean trust roots"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "installer"
+      ],
+      "dependencies": [
+        "package-sign"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.relocation-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "relocation-short-local",
+      "timeout_seconds": 7200,
+      "title": "Verify moved-path install: short-local"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "installer"
+      ],
+      "dependencies": [
+        "package-sign"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.relocation-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "relocation-spaced-local",
+      "timeout_seconds": 7200,
+      "title": "Verify moved-path install: spaced-local"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "installer"
+      ],
+      "dependencies": [
+        "package-sign"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.relocation-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "relocation-unicode-local",
+      "timeout_seconds": 7200,
+      "title": "Verify moved-path install: unicode-local"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "installer"
+      ],
+      "dependencies": [
+        "package-sign"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.relocation-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "relocation-long-local",
+      "timeout_seconds": 7200,
+      "title": "Verify moved-path install: long-local"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "relocation-short-local",
+        "relocation-spaced-local",
+        "relocation-unicode-local",
+        "relocation-long-local"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.relocation-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "relocation-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close relocation campaign"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "package-zip",
+        "package-reproducibility",
+        "package-trust",
+        "relocation-campaign"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.package-qualification"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "distribution",
+      "task_id": "distribution-close",
+      "timeout_seconds": 3600,
+      "title": "Bind ZIP, installer, signatures, trust, and relocation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-standard-user-clean-install",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/standard-user/clean-install"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-standard-user-upgrade",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/standard-user/upgrade"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-standard-user-repair",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/standard-user/repair"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-standard-user-rollback",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/standard-user/rollback"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-standard-user-uninstall",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/standard-user/uninstall"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-administrator-clean-install",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/administrator/clean-install"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-administrator-upgrade",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/administrator/upgrade"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-administrator-repair",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/administrator/repair"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-administrator-rollback",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/administrator/rollback"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win10-22h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win10-22h2-administrator-uninstall",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win10-22h2/administrator/uninstall"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-standard-user-clean-install",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/standard-user/clean-install"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-standard-user-upgrade",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/standard-user/upgrade"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-standard-user-repair",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/standard-user/repair"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-standard-user-rollback",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/standard-user/rollback"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-standard-user-uninstall",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/standard-user/uninstall"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-administrator-clean-install",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/administrator/clean-install"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-administrator-upgrade",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/administrator/upgrade"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-administrator-repair",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/administrator/repair"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-administrator-rollback",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/administrator/rollback"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-23h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-23h2-administrator-uninstall",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-23h2/administrator/uninstall"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-standard-user-clean-install",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/standard-user/clean-install"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-standard-user-upgrade",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/standard-user/upgrade"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-standard-user-repair",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/standard-user/repair"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-standard-user-rollback",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/standard-user/rollback"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "standard-user",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-standard-user-uninstall",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/standard-user/uninstall"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-administrator-clean-install",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/administrator/clean-install"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-administrator-upgrade",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/administrator/upgrade"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-administrator-repair",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/administrator/repair"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-administrator-rollback",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/administrator/rollback"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "win11-24h2",
+        "administrator",
+        "installer"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.windows-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-win11-24h2-administrator-uninstall",
+      "timeout_seconds": 10800,
+      "title": "Lifecycle win11-24h2/administrator/uninstall"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "lifecycle-win10-22h2-standard-user-clean-install",
+        "lifecycle-win10-22h2-standard-user-upgrade",
+        "lifecycle-win10-22h2-standard-user-repair",
+        "lifecycle-win10-22h2-standard-user-rollback",
+        "lifecycle-win10-22h2-standard-user-uninstall",
+        "lifecycle-win10-22h2-administrator-clean-install",
+        "lifecycle-win10-22h2-administrator-upgrade",
+        "lifecycle-win10-22h2-administrator-repair",
+        "lifecycle-win10-22h2-administrator-rollback",
+        "lifecycle-win10-22h2-administrator-uninstall",
+        "lifecycle-win11-23h2-standard-user-clean-install",
+        "lifecycle-win11-23h2-standard-user-upgrade",
+        "lifecycle-win11-23h2-standard-user-repair",
+        "lifecycle-win11-23h2-standard-user-rollback",
+        "lifecycle-win11-23h2-standard-user-uninstall",
+        "lifecycle-win11-23h2-administrator-clean-install",
+        "lifecycle-win11-23h2-administrator-upgrade",
+        "lifecycle-win11-23h2-administrator-repair",
+        "lifecycle-win11-23h2-administrator-rollback",
+        "lifecycle-win11-23h2-administrator-uninstall",
+        "lifecycle-win11-24h2-standard-user-clean-install",
+        "lifecycle-win11-24h2-standard-user-upgrade",
+        "lifecycle-win11-24h2-standard-user-repair",
+        "lifecycle-win11-24h2-standard-user-rollback",
+        "lifecycle-win11-24h2-standard-user-uninstall",
+        "lifecycle-win11-24h2-administrator-clean-install",
+        "lifecycle-win11-24h2-administrator-upgrade",
+        "lifecycle-win11-24h2-administrator-repair",
+        "lifecycle-win11-24h2-administrator-rollback",
+        "lifecycle-win11-24h2-administrator-uninstall"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.matrix-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "lifecycle",
+      "task_id": "lifecycle-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close thirty-cell Windows lifecycle matrix"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-after-journal",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/after-journal"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-during-copy",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/during-copy"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-before-activation",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/before-activation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-after-activation",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/after-activation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-during-save",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/during-save"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-during-publish",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/during-publish"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-worker-timeout",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/worker-timeout"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-worker-crash",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/worker-crash"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-standard"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-standard-disk-full",
+      "timeout_seconds": 7200,
+      "title": "Recovery standard/disk-full"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-after-journal",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/after-journal"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-during-copy",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/during-copy"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-before-activation",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/before-activation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-after-activation",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/after-activation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-during-save",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/during-save"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-during-publish",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/during-publish"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-worker-timeout",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/worker-timeout"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-worker-crash",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/worker-crash"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-full"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-full-disk-full",
+      "timeout_seconds": 7200,
+      "title": "Recovery full/disk-full"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-after-journal",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/after-journal"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-during-copy",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/during-copy"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-before-activation",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/before-activation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-after-activation",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/after-activation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-during-save",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/during-save"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-during-publish",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/during-publish"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-worker-timeout",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/worker-timeout"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-worker-crash",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/worker-crash"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "fault-injection",
+        "profile-worker"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-drill-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-worker-disk-full",
+      "timeout_seconds": 7200,
+      "title": "Recovery worker/disk-full"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "recovery-standard-after-journal",
+        "recovery-standard-during-copy",
+        "recovery-standard-before-activation",
+        "recovery-standard-after-activation",
+        "recovery-standard-during-save",
+        "recovery-standard-during-publish",
+        "recovery-standard-worker-timeout",
+        "recovery-standard-worker-crash",
+        "recovery-standard-disk-full",
+        "recovery-full-after-journal",
+        "recovery-full-during-copy",
+        "recovery-full-before-activation",
+        "recovery-full-after-activation",
+        "recovery-full-during-save",
+        "recovery-full-during-publish",
+        "recovery-full-worker-timeout",
+        "recovery-full-worker-crash",
+        "recovery-full-disk-full",
+        "recovery-worker-after-journal",
+        "recovery-worker-during-copy",
+        "recovery-worker-before-activation",
+        "recovery-worker-after-activation",
+        "recovery-worker-during-save",
+        "recovery-worker-during-publish",
+        "recovery-worker-worker-timeout",
+        "recovery-worker-worker-crash",
+        "recovery-worker-disk-full",
+        "assurance-soak"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.recovery-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "recovery",
+      "task_id": "recovery-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close twenty-seven-cell recovery matrix"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-application-minimal-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/application/minimal/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-application-minimal-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/application/minimal/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-application-representative-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/application/representative/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-application-representative-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/application/representative/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-application-adversarial-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/application/adversarial/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-application-adversarial-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/application/adversarial/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-document-minimal-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/document/minimal/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-document-minimal-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/document/minimal/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-document-representative-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/document/representative/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-document-representative-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/document/representative/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-document-adversarial-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/document/adversarial/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-document-adversarial-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/document/adversarial/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-preferences-minimal-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/preferences/minimal/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-preferences-minimal-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/preferences/minimal/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-preferences-representative-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/preferences/representative/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-preferences-representative-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/preferences/representative/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-preferences-adversarial-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/preferences/adversarial/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-preferences-adversarial-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/preferences/adversarial/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-metadata-minimal-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/metadata/minimal/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-metadata-minimal-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/metadata/minimal/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-metadata-representative-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/metadata/representative/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-metadata-representative-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/metadata/representative/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-metadata-adversarial-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/metadata/adversarial/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-metadata-adversarial-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/metadata/adversarial/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-recovery-minimal-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/recovery/minimal/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-recovery-minimal-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/recovery/minimal/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-recovery-representative-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/recovery/representative/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-recovery-representative-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/recovery/representative/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "windows-gui"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-recovery-adversarial-gui",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/recovery/adversarial/gui"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "foamcadcmd"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-cell-result"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-1.0.0-recovery-adversarial-headless",
+      "timeout_seconds": 7200,
+      "title": "Migrate 1.0.0/recovery/adversarial/headless"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "migration-1.0.0-application-minimal-gui",
+        "migration-1.0.0-application-minimal-headless",
+        "migration-1.0.0-application-representative-gui",
+        "migration-1.0.0-application-representative-headless",
+        "migration-1.0.0-application-adversarial-gui",
+        "migration-1.0.0-application-adversarial-headless",
+        "migration-1.0.0-document-minimal-gui",
+        "migration-1.0.0-document-minimal-headless",
+        "migration-1.0.0-document-representative-gui",
+        "migration-1.0.0-document-representative-headless",
+        "migration-1.0.0-document-adversarial-gui",
+        "migration-1.0.0-document-adversarial-headless",
+        "migration-1.0.0-preferences-minimal-gui",
+        "migration-1.0.0-preferences-minimal-headless",
+        "migration-1.0.0-preferences-representative-gui",
+        "migration-1.0.0-preferences-representative-headless",
+        "migration-1.0.0-preferences-adversarial-gui",
+        "migration-1.0.0-preferences-adversarial-headless",
+        "migration-1.0.0-metadata-minimal-gui",
+        "migration-1.0.0-metadata-minimal-headless",
+        "migration-1.0.0-metadata-representative-gui",
+        "migration-1.0.0-metadata-representative-headless",
+        "migration-1.0.0-metadata-adversarial-gui",
+        "migration-1.0.0-metadata-adversarial-headless",
+        "migration-1.0.0-recovery-minimal-gui",
+        "migration-1.0.0-recovery-minimal-headless",
+        "migration-1.0.0-recovery-representative-gui",
+        "migration-1.0.0-recovery-representative-headless",
+        "migration-1.0.0-recovery-adversarial-gui",
+        "migration-1.0.0-recovery-adversarial-headless"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.migration-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "migration",
+      "task_id": "migration-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close application and document migration matrix"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "sbom"
+      ],
+      "dependencies": [
+        "package-native-inventory"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "CycloneDX"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-sbom",
+      "timeout_seconds": 3600,
+      "title": "Generate native-inclusive CycloneDX SBOM"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "license-audit"
+      ],
+      "dependencies": [
+        "security-sbom"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.notices-audit"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-notices",
+      "timeout_seconds": 3600,
+      "title": "Generate notices and license inventory"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "source-material"
+      ],
+      "dependencies": [
+        "security-notices",
+        "baseline-seal"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.source-material-audit"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-source-material",
+      "timeout_seconds": 3600,
+      "title": "Assemble corresponding-source material"
+    },
+    {
+      "authorities": [
+        "security"
+      ],
+      "capabilities": [
+        "security-review"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.threat-model"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-threat",
+      "timeout_seconds": 604800,
+      "title": "Execute formal threat review"
+    },
+    {
+      "authorities": [
+        "security"
+      ],
+      "capabilities": [
+        "security-review"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.confidentiality-review"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-confidentiality",
+      "timeout_seconds": 604800,
+      "title": "Execute confidentiality review"
+    },
+    {
+      "authorities": [
+        "security",
+        "product"
+      ],
+      "capabilities": [
+        "extension-review"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.extension-registry-audit"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-extensions",
+      "timeout_seconds": 604800,
+      "title": "Execute extension-policy review"
+    },
+    {
+      "authorities": [
+        "licensing"
+      ],
+      "capabilities": [
+        "license-review"
+      ],
+      "dependencies": [
+        "security-source-material"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.formal-review-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-license-review",
+      "timeout_seconds": 604800,
+      "title": "Execute formal licensing review"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "security-threat",
+        "security-confidentiality",
+        "security-extensions",
+        "security-license-review"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.security-audit"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "security",
+      "task_id": "security-close",
+      "timeout_seconds": 3600,
+      "title": "Close security, confidentiality, extensions, and licensing"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "documentation-audit"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.documentation-audit"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "documentation-audit",
+      "timeout_seconds": 3600,
+      "title": "Validate final artifact documentation"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "clean-windows",
+        "interactive-desktop"
+      ],
+      "dependencies": [
+        "documentation-audit"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.tutorial-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "tutorial-campaign",
+      "timeout_seconds": 28800,
+      "title": "Rehearse clean-install tutorials"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-clean-install",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: clean-install"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-upgrade",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: upgrade"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-rollback",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: rollback"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-recovery",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: recovery"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-repair",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: repair"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-uninstall",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: uninstall"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-diagnostics",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: diagnostics"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-worker-failure",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: worker-failure"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-package-rejection",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: package-rejection"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "clean-windows",
+        "operations"
+      ],
+      "dependencies": [
+        "documentation-audit",
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.rehearsal-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-license-request",
+      "timeout_seconds": 28800,
+      "title": "Operational rehearsal: license-request"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "operations-clean-install",
+        "operations-upgrade",
+        "operations-rollback",
+        "operations-recovery",
+        "operations-repair",
+        "operations-uninstall",
+        "operations-diagnostics",
+        "operations-worker-failure",
+        "operations-package-rejection",
+        "operations-license-request",
+        "tutorial-campaign"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.operations-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "operations",
+      "task_id": "operations-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close ten operational rehearsals"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "foamcadcmd",
+        "package-export"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "H",
+      "manual": false,
+      "required_formats": [
+        "foamcad.package-export-journey"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "integration",
+      "task_id": "integration-package-export-complete",
+      "timeout_seconds": 7200,
+      "title": "Package export journey: package-export-complete"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "foamcadcmd",
+        "package-export"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "H",
+      "manual": false,
+      "required_formats": [
+        "foamcad.package-export-journey"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "integration",
+      "task_id": "integration-package-export-refused",
+      "timeout_seconds": 7200,
+      "title": "Package export journey: package-export-refused"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "foamcadcmd",
+        "package-export"
+      ],
+      "dependencies": [
+        "distribution-close"
+      ],
+      "external": true,
+      "gate": "H",
+      "manual": false,
+      "required_formats": [
+        "foamcad.package-export-journey"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "integration",
+      "task_id": "integration-package-export-confidential",
+      "timeout_seconds": 7200,
+      "title": "Package export journey: package-export-confidential"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "integration-package-export-complete",
+        "integration-package-export-refused",
+        "integration-package-export-confidential"
+      ],
+      "external": false,
+      "gate": "H",
+      "manual": false,
+      "required_formats": [
+        "foamcad.integration-campaign"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "integration",
+      "task_id": "integration-campaign",
+      "timeout_seconds": 3600,
+      "title": "Close three package-export journeys"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "assurance-parity",
+        "assurance-viewport",
+        "assurance-performance",
+        "distribution-close",
+        "lifecycle-campaign",
+        "recovery-campaign",
+        "migration-campaign",
+        "security-close",
+        "operations-campaign",
+        "assurance-repetitions",
+        "assurance-soak",
+        "integration-campaign"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.candidate-assembly"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "candidate-assemble",
+      "timeout_seconds": 3600,
+      "title": "Assemble candidate from revision-bound evidence"
+    },
+    {
+      "authorities": [
+        "release"
+      ],
+      "capabilities": [
+        "finding-review"
+      ],
+      "dependencies": [
+        "candidate-assemble"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.finding-dispositions"
+      ],
+      "retry": {
+        "maximum_attempts": 3,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "findings-close",
+      "timeout_seconds": 604800,
+      "title": "Close or formally dispose all blocking findings"
+    },
+    {
+      "authorities": [
+        "qa"
+      ],
+      "capabilities": [
+        "formal-approval"
+      ],
+      "dependencies": [
+        "findings-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.release-approval"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-qa",
+      "timeout_seconds": 604800,
+      "title": "Independent qa approval"
+    },
+    {
+      "authorities": [
+        "security"
+      ],
+      "capabilities": [
+        "formal-approval"
+      ],
+      "dependencies": [
+        "findings-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.release-approval"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-security",
+      "timeout_seconds": 604800,
+      "title": "Independent security approval"
+    },
+    {
+      "authorities": [
+        "licensing"
+      ],
+      "capabilities": [
+        "formal-approval"
+      ],
+      "dependencies": [
+        "findings-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.release-approval"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-licensing",
+      "timeout_seconds": 604800,
+      "title": "Independent licensing approval"
+    },
+    {
+      "authorities": [
+        "support"
+      ],
+      "capabilities": [
+        "formal-approval"
+      ],
+      "dependencies": [
+        "findings-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.release-approval"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-support",
+      "timeout_seconds": 604800,
+      "title": "Independent support approval"
+    },
+    {
+      "authorities": [
+        "product"
+      ],
+      "capabilities": [
+        "formal-approval"
+      ],
+      "dependencies": [
+        "findings-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.release-approval"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-product",
+      "timeout_seconds": 604800,
+      "title": "Independent product approval"
+    },
+    {
+      "authorities": [
+        "release"
+      ],
+      "capabilities": [
+        "formal-approval"
+      ],
+      "dependencies": [
+        "findings-close"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.release-approval"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-release",
+      "timeout_seconds": 604800,
+      "title": "Independent release approval"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "release-audit"
+      ],
+      "dependencies": [
+        "approval-qa",
+        "approval-security",
+        "approval-licensing",
+        "approval-support",
+        "approval-product",
+        "approval-release"
+      ],
+      "external": false,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.approval-ledger"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "approval-ledger",
+      "timeout_seconds": 3600,
+      "title": "Bind six independent approvals"
+    },
+    {
+      "authorities": [],
+      "capabilities": [
+        "archive",
+        "release-certificate"
+      ],
+      "dependencies": [
+        "approval-ledger",
+        "candidate-assemble"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": false,
+      "required_formats": [
+        "foamcad.release-archive"
+      ],
+      "retry": {
+        "maximum_attempts": 2,
+        "retry_on_expiry": true,
+        "retry_on_failure": true
+      },
+      "stage": "promotion",
+      "task_id": "archive-seal",
+      "timeout_seconds": 14400,
+      "title": "Seal and sign final release archive"
+    },
+    {
+      "authorities": [
+        "release"
+      ],
+      "capabilities": [
+        "release-promotion"
+      ],
+      "dependencies": [
+        "archive-seal"
+      ],
+      "external": true,
+      "gate": "I",
+      "manual": true,
+      "required_formats": [
+        "foamcad.promotion-lock"
+      ],
+      "retry": {
+        "maximum_attempts": 1,
+        "retry_on_expiry": true,
+        "retry_on_failure": false
+      },
+      "stage": "promotion",
+      "task_id": "promotion-lock",
+      "timeout_seconds": 3600,
+      "title": "Create immutable promotion lock"
+    }
+  ],
+  "topological_order": [
+    "baseline-source",
+    "baseline-lineage",
+    "baseline-matrix",
+    "baseline-toolchain",
+    "baseline-seal",
+    "build-full-windows-host-a",
+    "build-full-windows-host-b",
+    "build-standard-windows-host-a",
+    "build-standard-windows-host-b",
+    "build-worker-windows-host-a",
+    "build-worker-windows-host-b",
+    "compare-full",
+    "compare-standard",
+    "compare-worker",
+    "profiles-campaign",
+    "assurance-corpus",
+    "assurance-gui",
+    "assurance-unit",
+    "package-stage",
+    "assurance-parity",
+    "assurance-performance",
+    "assurance-repetitions",
+    "assurance-soak",
+    "assurance-viewport",
+    "package-installer",
+    "package-zip",
+    "package-native-inventory",
+    "package-reproducibility",
+    "package-sign",
+    "security-sbom",
+    "package-trust",
+    "relocation-long-local",
+    "relocation-short-local",
+    "relocation-spaced-local",
+    "relocation-unicode-local",
+    "security-notices",
+    "relocation-campaign",
+    "security-source-material",
+    "distribution-close",
+    "security-license-review",
+    "documentation-audit",
+    "integration-package-export-complete",
+    "integration-package-export-confidential",
+    "integration-package-export-refused",
+    "lifecycle-win10-22h2-administrator-clean-install",
+    "lifecycle-win10-22h2-administrator-repair",
+    "lifecycle-win10-22h2-administrator-rollback",
+    "lifecycle-win10-22h2-administrator-uninstall",
+    "lifecycle-win10-22h2-administrator-upgrade",
+    "lifecycle-win10-22h2-standard-user-clean-install",
+    "lifecycle-win10-22h2-standard-user-repair",
+    "lifecycle-win10-22h2-standard-user-rollback",
+    "lifecycle-win10-22h2-standard-user-uninstall",
+    "lifecycle-win10-22h2-standard-user-upgrade",
+    "lifecycle-win11-23h2-administrator-clean-install",
+    "lifecycle-win11-23h2-administrator-repair",
+    "lifecycle-win11-23h2-administrator-rollback",
+    "lifecycle-win11-23h2-administrator-uninstall",
+    "lifecycle-win11-23h2-administrator-upgrade",
+    "lifecycle-win11-23h2-standard-user-clean-install",
+    "lifecycle-win11-23h2-standard-user-repair",
+    "lifecycle-win11-23h2-standard-user-rollback",
+    "lifecycle-win11-23h2-standard-user-uninstall",
+    "lifecycle-win11-23h2-standard-user-upgrade",
+    "lifecycle-win11-24h2-administrator-clean-install",
+    "lifecycle-win11-24h2-administrator-repair",
+    "lifecycle-win11-24h2-administrator-rollback",
+    "lifecycle-win11-24h2-administrator-uninstall",
+    "lifecycle-win11-24h2-administrator-upgrade",
+    "lifecycle-win11-24h2-standard-user-clean-install",
+    "lifecycle-win11-24h2-standard-user-repair",
+    "lifecycle-win11-24h2-standard-user-rollback",
+    "lifecycle-win11-24h2-standard-user-uninstall",
+    "lifecycle-win11-24h2-standard-user-upgrade",
+    "migration-1.0.0-application-adversarial-gui",
+    "migration-1.0.0-application-adversarial-headless",
+    "migration-1.0.0-application-minimal-gui",
+    "migration-1.0.0-application-minimal-headless",
+    "migration-1.0.0-application-representative-gui",
+    "migration-1.0.0-application-representative-headless",
+    "migration-1.0.0-document-adversarial-gui",
+    "migration-1.0.0-document-adversarial-headless",
+    "migration-1.0.0-document-minimal-gui",
+    "migration-1.0.0-document-minimal-headless",
+    "migration-1.0.0-document-representative-gui",
+    "migration-1.0.0-document-representative-headless",
+    "migration-1.0.0-metadata-adversarial-gui",
+    "migration-1.0.0-metadata-adversarial-headless",
+    "migration-1.0.0-metadata-minimal-gui",
+    "migration-1.0.0-metadata-minimal-headless",
+    "migration-1.0.0-metadata-representative-gui",
+    "migration-1.0.0-metadata-representative-headless",
+    "migration-1.0.0-preferences-adversarial-gui",
+    "migration-1.0.0-preferences-adversarial-headless",
+    "migration-1.0.0-preferences-minimal-gui",
+    "migration-1.0.0-preferences-minimal-headless",
+    "migration-1.0.0-preferences-representative-gui",
+    "migration-1.0.0-preferences-representative-headless",
+    "migration-1.0.0-recovery-adversarial-gui",
+    "migration-1.0.0-recovery-adversarial-headless",
+    "migration-1.0.0-recovery-minimal-gui",
+    "migration-1.0.0-recovery-minimal-headless",
+    "migration-1.0.0-recovery-representative-gui",
+    "migration-1.0.0-recovery-representative-headless",
+    "recovery-full-after-activation",
+    "recovery-full-after-journal",
+    "recovery-full-before-activation",
+    "recovery-full-disk-full",
+    "recovery-full-during-copy",
+    "recovery-full-during-publish",
+    "recovery-full-during-save",
+    "recovery-full-worker-crash",
+    "recovery-full-worker-timeout",
+    "recovery-standard-after-activation",
+    "recovery-standard-after-journal",
+    "recovery-standard-before-activation",
+    "recovery-standard-disk-full",
+    "recovery-standard-during-copy",
+    "recovery-standard-during-publish",
+    "recovery-standard-during-save",
+    "recovery-standard-worker-crash",
+    "recovery-standard-worker-timeout",
+    "recovery-worker-after-activation",
+    "recovery-worker-after-journal",
+    "recovery-worker-before-activation",
+    "recovery-worker-disk-full",
+    "recovery-worker-during-copy",
+    "recovery-worker-during-publish",
+    "recovery-worker-during-save",
+    "recovery-worker-worker-crash",
+    "recovery-worker-worker-timeout",
+    "security-confidentiality",
+    "security-extensions",
+    "security-threat",
+    "integration-campaign",
+    "lifecycle-campaign",
+    "migration-campaign",
+    "operations-clean-install",
+    "operations-diagnostics",
+    "operations-license-request",
+    "operations-package-rejection",
+    "operations-recovery",
+    "operations-repair",
+    "operations-rollback",
+    "operations-uninstall",
+    "operations-upgrade",
+    "operations-worker-failure",
+    "recovery-campaign",
+    "security-close",
+    "tutorial-campaign",
+    "operations-campaign",
+    "candidate-assemble",
+    "findings-close",
+    "approval-licensing",
+    "approval-product",
+    "approval-qa",
+    "approval-release",
+    "approval-security",
+    "approval-support",
+    "approval-ledger",
+    "archive-seal",
+    "promotion-lock"
+  ],
+  "version": 1
+}

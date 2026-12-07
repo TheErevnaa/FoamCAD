@@ -1,0 +1,93 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.role_conflict.conflicting_source_roles_block_automatic_resolution
+class: role_conflict
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.14", "12.15"]
+description: "an inlet and a wall competing for one surviving face resolve to neither"
+derivation: |
+  The two halves of the end face belong to different regions with
+  different roles, and the edit leaves one face where there were two.
+  §12.14 is explicit: 'conflicting source region roles must block
+  automatic resolution'. No lineage is recorded, so both regions reach
+  rung 6 and compete for the same survivor. Whichever the reconciler
+  considers first, the critical region cannot accept on inference and
+  the other cannot reach the surviving face once it is claimed. The
+  assertion is therefore order-independent and is the safety property
+  itself: zero automatic acceptances, and publication blocked.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      merged:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "lower"
+      -
+        key: "wall"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face7"
+            signature: "upper"
+    after:
+      safety#Duct.Face1: "merged"
+      safety#Duct.Face2: "outlet"
+expect:
+  accepted: 0
+  blocks_publication: true
+  no_region_accepted: true
+determinism:
+  repeat: 3
+  identical: true

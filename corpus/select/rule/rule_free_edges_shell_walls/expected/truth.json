@@ -1,0 +1,31 @@
+{
+  "analytic": {
+    "matched_area_mm2": 2800.0,
+    "matched_faces": 4,
+    "rule": "one free edge per wall (the edge the removed top used to share) and none on the floor, whose four edges are still shared with the walls"
+  },
+  "case_id": "select.rule.rule_free_edges_shell_walls",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 20,
+      "length": 40,
+      "width": 30
+    },
+    "builder": "open_shell_box",
+    "id": "open_shell_40x30x20_no_top",
+    "open_face": "z_max"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "minimum": 1,
+    "predicate": "free_edges"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

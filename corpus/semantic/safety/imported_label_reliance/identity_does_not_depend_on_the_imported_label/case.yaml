@@ -1,0 +1,78 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.imported_label_reliance.identity_does_not_depend_on_the_imported_label
+class: imported_label_reliance
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.2", "12.18", "20.3"]
+description: "a changed imported label does not change the region's identity"
+derivation: |
+  §20.3 requires the corpus to cover imported labels changing between
+  CAD revisions. The safety property that matters is the negative one:
+  §12.2 makes the semantic ID immutable and §12.18 makes the region
+  independent of what implements it, so a vendor renaming a STEP entity
+  between releases must not disturb anything. Here the label changes
+  from INLET_PORT to PORT_A while the geometry is untouched; the
+  mapping is decided by exact geometric equivalence, the region keeps
+  its stable ID, and the outcome is identical to the run with the old
+  label. That is a real certification even though rung 4 is dead: it
+  certifies that identity is not label-derived, which is the property
+  the label rung must never be allowed to weaken.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet"
+    after:
+      safety#Duct.Face1: "inlet"
+      safety#Duct.Face2: "outlet"
+    imported_labels:
+      safety#Duct.Face1: "PORT_A"
+expect:
+  regions:
+    inlet:
+      outcome: "accepted_automatic"
+      method: "exact_geometric_equivalence"
+      exact_evidence: true
+      mapped_to: ["safety#Duct.Face1"]
+      ground_truth: ["safety#Duct.Face1"]
+      sem_id_unchanged: true
+  label_independence: true
+  accepted: 1
+determinism:
+  repeat: 3
+  identical: true

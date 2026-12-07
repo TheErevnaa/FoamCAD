@@ -1,0 +1,8 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+id: direct-fill-looppatch_27x19
+class: hole_fillet_chamfer_thin_feature
+operation: DIRECT.FILL.LOOP_PATCH
+fixture: closed_rectangle_loop
+truth: expected/truth.json
+license: CC0-1.0

@@ -1,0 +1,38 @@
+[
+  {
+    "case": "a_blocking_gate_makes_evidence_stale",
+    "description": "a gate failure invalidates the validation evidence and nothing upstream of it, and the failing finding ID is returned as the evidence",
+    "fixture": "named_box",
+    "model": "dependencies_and_stale_state",
+    "model_version": 1,
+    "operation": "QUERY.DEPENDENCIES",
+    "scenario": "dependencies_duplicate_export"
+  },
+  {
+    "case": "a_touched_feature_makes_geometry_stale",
+    "description": "\u00a73.11's rule that a stale artifact must never be silently treated as current, checked against a feature the check itself touched",
+    "fixture": "named_box",
+    "model": "dependencies_and_stale_state",
+    "model_version": 1,
+    "operation": "QUERY.DEPENDENCIES",
+    "scenario": "dependencies_touched"
+  },
+  {
+    "case": "an_empty_membership_makes_memberships_stale",
+    "description": "a published region that owns no geometry is reported as an unhealthy membership rather than as a valid empty one",
+    "fixture": "named_box",
+    "model": "dependencies_and_stale_state",
+    "model_version": 1,
+    "operation": "QUERY.DEPENDENCIES",
+    "scenario": "dependencies_empty_membership"
+  },
+  {
+    "case": "the_chain_is_the_plan_order",
+    "description": "the \u00a73.11 chain is reported in the Master Plan's order, with the four upstream artifacts current on evidence and the five downstream ones conservatively stale",
+    "fixture": "named_domain",
+    "model": "dependencies_and_stale_state",
+    "model_version": 1,
+    "operation": "QUERY.DEPENDENCIES",
+    "scenario": "dependencies_named_domain"
+  }
+]

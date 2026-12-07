@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.scale_micron_block
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "millimetres read as metres: degenerate at every bar"
+input:
+  file: input/scale_micron_block.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: ['GEOM.SHORT_EDGES', 'GEOM.SLIVER_FACES', 'GEOM.ZERO_VOLUME']
+  scale_finding_ids: ['SCALE.SUSPICIOUSLY_SMALL']
+determinism:
+  repeat: 3
+  identical: true

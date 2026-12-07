@@ -1,0 +1,87 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.healing_defeaturing.removed_fillet_face_is_invalidated
+class: healing_defeaturing
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.14", "20.3"]
+description: "a named fillet face that defeaturing removes is invalidated"
+derivation: |
+  §20.3: 'fillet removal changing topology'. A 2 mm fillet along the
+  inlet edge has a cylindrical face of 60 mm^2. Removing the fillet
+  deletes it and returns the two flats to a sharp edge. Only planes
+  survive, and a plane scores 0 against a cylinder at rung 6, so the
+  blend region has nothing to be. §12.14 marks it unmapped, and it must
+  not be rehomed onto whichever plane happens to be nearest -- a
+  boundary condition applied to a face that no longer exists is a
+  simulation that runs and lies.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      fillet:
+        surface_type: "cylinder"
+        area: 60.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: null
+        radius: 2.0
+        parent_body: "Duct"
+        neighbors: []
+      flat_a:
+        surface_type: "plane"
+        area: 900.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      flat_a_grown:
+        surface_type: "plane"
+        area: 960.0
+        centroid: [0.0, 10.3, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "blend"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Edge Blend"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face9"
+            signature: "fillet"
+    after:
+      safety#Duct.Face1: "flat_a_grown"
+      safety#Duct.Face2: "outlet"
+expect:
+  regions:
+    blend:
+      outcome: "invalidated"
+      members_after: 0
+      mapped_to: []
+      ground_truth: []
+  invalidated: 1
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

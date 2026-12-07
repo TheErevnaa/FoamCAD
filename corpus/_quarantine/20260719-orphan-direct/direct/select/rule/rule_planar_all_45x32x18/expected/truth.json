@@ -1,0 +1,20 @@
+{
+  "analytic": {
+    "rule": "box face areas {w*h x2, l*h x2, l*w x2}; count matched"
+  },
+  "base": {
+    "height": 18,
+    "length": 45,
+    "type": "box",
+    "width": 32
+  },
+  "case_id": "direct.select.rule_planar_all_45x32x18",
+  "expect": {
+    "matched_faces": 6,
+    "semantically_inert": true
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "rule": {
+    "surface_type": "Plane"
+  }
+}

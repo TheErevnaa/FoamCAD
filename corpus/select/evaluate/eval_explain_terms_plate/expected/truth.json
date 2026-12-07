@@ -1,0 +1,68 @@
+{
+  "analytic": {
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "rule": "per-term admission counts diagnose an empty preview: the surface-type term alone admits the three bores, the radius term alone admits the two equal ones, and the conjunction admits two"
+  },
+  "case_id": "select.evaluate.eval_explain_terms_plate",
+  "evaluated": 9,
+  "expect": {
+    "semantically_inert": true
+  },
+  "explain": [
+    {
+      "admits": 3,
+      "predicate": "surface_type"
+    },
+    {
+      "admits": 2,
+      "predicate": "radius_equals"
+    }
+  ],
+  "family": "evaluate",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "SEM.RULE.EVALUATE",
+  "predicate": {
+    "predicate": "and",
+    "terms": [
+      {
+        "predicate": "surface_type",
+        "surface_type": "cylinder"
+      },
+      {
+        "predicate": "radius_equals",
+        "tolerance": 1e-06,
+        "value": 5.0
+      }
+    ]
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

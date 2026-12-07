@@ -1,0 +1,29 @@
+{
+  "authored_volume_mm3": 14000.0,
+  "base_volume_mm3": 10000.0,
+  "binding": "direct_edit",
+  "case_id": "param.bind_direct_edit.misspelled_distance_refused_at_bind",
+  "expect": {
+    "bound": false,
+    "geometry_unchanged": true,
+    "refused_at": "bind"
+  },
+  "fixture": {
+    "authored_distance": 4,
+    "height": 10,
+    "length": 50,
+    "type": "direct_edit_pull",
+    "width": 20
+  },
+  "name": "misspelled_distance_refused_at_bind",
+  "operation": "PARAM.BIND.DIRECT_EDIT",
+  "param": "typo_pull",
+  "pulled_face_area_mm2": 1000.0,
+  "register_name": "Typo pull",
+  "sweep": [],
+  "target": "Distanc",
+  "tolerance_basis": {
+    "basis": "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack",
+    "derived_tol_rel": 1e-09
+  }
+}

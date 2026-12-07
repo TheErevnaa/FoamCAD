@@ -1,0 +1,10 @@
+[
+  {
+    "case": "surface_accepted_as_baffle",
+    "scenario": "surface"
+  },
+  {
+    "case": "solid_refused_as_baffle",
+    "scenario": "solid"
+  }
+]

@@ -1,0 +1,25 @@
+{
+  "analytic": {
+    "box_volume_mm3": 24000.0,
+    "defeatured_volume_mm3": 24000.0,
+    "filleted_volume_mm3": 23961.37166941154,
+    "removed_volume_mm3": 38.628330588459306,
+    "rule": "defeatured = l*w*h; filleted = l*w*h - n*(1-pi/4)*r^2*h"
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "prep.defeature.fillet_one_edge_40x30x20_r3",
+  "expect": {
+    "solids": 1
+  },
+  "fillet_radius": 3.0,
+  "filleted_vertical_edges": 1,
+  "operation": "PREP.DEFEATURE.FILLET",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

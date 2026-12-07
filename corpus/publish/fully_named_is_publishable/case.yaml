@@ -1,0 +1,14 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: publish.fully_named_is_publishable
+operation: PUB.VALIDATE_PACKAGE
+geometry_class: any
+source: native
+description: "a box with every face and its volume named validates"
+input:
+  fixture: box_100x60x40
+  scenario: named_publishable
+expect:
+  publishable: true
+determinism:
+  repeat: 3
+  identical: true

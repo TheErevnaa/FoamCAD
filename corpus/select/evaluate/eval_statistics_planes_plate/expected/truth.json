@@ -1,0 +1,50 @@
+{
+  "analytic": {
+    "matched_area_mm2": 11643.716874982,
+    "matched_faces": 6,
+    "rule": "\u00a76.1 'display selection statistics': min and max area over the six planar faces are W*H and the pierced cap"
+  },
+  "case_id": "select.evaluate.eval_statistics_planes_plate",
+  "evaluated": 9,
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "evaluate",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "max_area": 4141.858437491,
+  "min_area": 600,
+  "operation": "SEM.RULE.EVALUATE",
+  "predicate": {
+    "predicate": "surface_type",
+    "surface_type": "plane"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

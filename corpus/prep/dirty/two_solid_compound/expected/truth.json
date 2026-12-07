@@ -1,0 +1,21 @@
+{
+  "authored_by": "corpus/prep/dirty/authoring/author_cases.py",
+  "case_id": "prep.dirty.two_solid_compound",
+  "construction": {
+    "faces": 12,
+    "free_edges": 0,
+    "rule": "20^3 + 15^3 = 8000 + 3375; the solids are disjoint so the sum is the union",
+    "solids": 2,
+    "valid": true,
+    "volume_mm3": 11375.0
+  },
+  "derivation": "constructed: the defect was put there; the check re-measures the construction from raw topology before believing the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.MULTIPLE_SOLIDS"
+    ]
+  },
+  "operation": "PREP.ANALYZE",
+  "recipe": "multiple_solids"
+}

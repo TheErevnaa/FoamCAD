@@ -1,0 +1,23 @@
+{
+  "analytic": {
+    "rule": "l*w*(h+d)",
+    "volume_mm3": 31200.0
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "direct.offset.offset_top_40x30x20_by6",
+  "distance": 6,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "plus_z",
+  "operation": "DIRECT.OFFSET.FACE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

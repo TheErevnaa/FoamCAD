@@ -1,0 +1,9 @@
+{
+  "case_id": "prep.heal.heal_open_shell",
+  "diagnose_case": "open_shell_missing_face",
+  "expect": {
+    "free_edges": 4,
+    "valid": true
+  },
+  "operation": "PREP.HEAL"
+}

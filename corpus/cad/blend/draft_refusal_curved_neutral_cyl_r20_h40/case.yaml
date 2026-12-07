@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# A REFUSAL case. The threshold below is derived in closed form, so
+# 'this configuration is refused' is a golden, not an observation.
+case_id: cad.blend.draft_refusal_curved_neutral_cyl_r20_h40
+operation: CAD.DRAFT
+geometry_class: analytic_solid
+source: native
+description: "draft whose nominated neutral face is a cylinder, not a plane"
+input:
+  units: mm
+  angle_deg: 5
+  base: {"type": "cylinder", "radius": 20, "height": 40}
+  face_selection: "planar"
+  neutral_face_selection: "curved"
+  outward: false
+tolerance_basis:
+  derived_tol_rel: 0.0
+  note: a refusal is exact
+expect:
+  status: REFUSED
+  succeeds: false
+  message_contains: "is a Cylinder, not a plane"
+determinism:
+  repeat: 3
+  identical: true

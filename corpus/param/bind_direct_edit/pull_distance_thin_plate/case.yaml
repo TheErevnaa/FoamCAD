@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Golden volumes are closed-form on
+# the fixture's own dimensions, NOT read from the operation.
+case_id: param.bind_direct_edit.pull_distance_thin_plate
+operation: PARAM.BIND.DIRECT_EDIT
+geometry_class: analytic_solid
+source: native
+description: "the same binding on a thinner plate; the slab is the face's own area"
+input:
+  units: mm
+  fixture: {"type": "direct_edit_pull", "length": 50, "width": 20, "height": 10, "authored_distance": 4}
+  register_name: Plate pull
+  param: plate_pull
+  target: Distance
+  sweep:
+    - { value: 6, volume: 16000.0 }
+    - { value: 15, volume: 25000.0 }
+expect:
+  bound: true
+  warns_not_recovered_intent: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack"
+determinism:
+  repeat: 3
+  identical: true

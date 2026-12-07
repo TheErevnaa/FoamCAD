@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.volume_classified_every_class
+operation: SEM.VOLUME.CLASSIFY
+geometry_class: any
+source: native
+description: "fluid, solid, rotating and porous each apply in turn; the ID never moves (12.5)"
+input:
+  fixture: box_100x60x40
+  scenario: classify_cycle
+expect:
+  every_class_applied: true
+  final_role: "fluid_volume"
+  sem_id_unchanged: true
+  region_count: 1
+determinism:
+  repeat: 3
+  identical: true

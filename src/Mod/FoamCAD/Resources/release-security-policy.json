@@ -1,0 +1,25 @@
+{
+  "allowed_plugin_groups": [
+    "platforms",
+    "imageformats",
+    "iconengines",
+    "styles"
+  ],
+  "allowed_script_roots": [
+    "Mod/FoamCAD/",
+    "Ext/",
+    "Lib/",
+    "data/Mod/",
+    "bin/Lib/"
+  ],
+  "fail_severity": "high",
+  "forbidden_suffixes": [
+    ".pem",
+    ".key",
+    ".pfx",
+    ".p12",
+    ".kdbx"
+  ],
+  "max_single_file_bytes": 2147483648,
+  "waivers": {}
+}

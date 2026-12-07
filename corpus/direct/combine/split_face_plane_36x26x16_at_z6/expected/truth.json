@@ -1,0 +1,31 @@
+{
+  "analytic": {
+    "faces_after": 11,
+    "faces_before": 6,
+    "piece_volumes_mm3": [
+      5616.0,
+      9360.0
+    ],
+    "rule": "a plane at z=c takes a box from 6 faces to 11 (4 lateral splits + 1 section) and yields 2 solids of l*w*c and l*w*(h-c) summing to l*w*h; OCCT sums each closed solid's boundary, so the section face is counted once per piece and the compound area is 2*(l*w + l*h + w*h) + 2*(l*w)",
+    "solids": 2,
+    "total_area_mm2": 5728.0,
+    "total_volume_mm3": 14976.0
+  },
+  "base": {
+    "height": 16,
+    "length": 36,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "direct.combine.split_face_plane_36x26x16_at_z6",
+  "cut_z": 6,
+  "expect": {
+    "faces": 11,
+    "solids": 2
+  },
+  "operation": "DIRECT.SPLIT.FACE",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

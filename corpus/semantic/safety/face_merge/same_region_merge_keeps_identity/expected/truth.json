@@ -1,0 +1,151 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_merge.same_region_merge_keeps_identity",
+  "certification": "certified",
+  "class": "face_merge",
+  "derivation": "The rib is removed, so the two 800 mm^2 halves become one 1600 mm^2 face again. Both sources belonged to the same region, which is exactly \u00a712.14's condition: 'their region identity may remain if all source faces belonged to the same semantic region'. The lineage records both -> Face1, so the evidence is exact. members_before == 2 and members_after == 1, so the outcome is a merge, and the region keeps its ID.",
+  "description": "two faces of one region merging into one keeps the region",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "regions": {
+      "wall": {
+        "critical": false,
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1"
+        ],
+        "members_after": 1,
+        "members_before": 2,
+        "merged": true,
+        "method": "direct_edit_stack",
+        "outcome": "accepted_automatic",
+        "sem_id_unchanged": true
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "merged",
+      "safety#Duct.Face2": "outlet"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face1"
+      ],
+      "safety#Duct.Face7": [
+        "Face1"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "wall",
+        "members": [
+          {
+            "signature": "lower",
+            "subelement": "Face1"
+          },
+          {
+            "signature": "upper",
+            "subelement": "Face7"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "merged": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.14"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CYLINDRICAL.
+case_id: direct.pull.pullcyl_boss_44x38x9_r7h11_shrink2
+operation: DIRECT.PULL.CYLINDRICAL
+geometry_class: analytic_solid
+source: native
+description: "shrink a boss from R7 to R5 without gouging the block it stands on"
+input:
+  units: mm
+  base: { type: box, length: 44, width: 38, height: 9 }
+  feature: { kind: boss, radius: 7, height: 11 }
+  face_selection: cylinder_of_radius
+  distance: -2
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 15911.937979737193, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

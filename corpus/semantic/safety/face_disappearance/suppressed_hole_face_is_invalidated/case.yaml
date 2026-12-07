@@ -1,0 +1,90 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_disappearance.suppressed_hole_face_is_invalidated
+class: face_disappearance
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps", "empty_published_regions"]
+plan_refs: ["12.13", "12.14", "12.16", "20.3"]
+description: "a named cylindrical hole face that is suppressed is invalidated, not rehomed"
+derivation: |
+  A 10 mm-radius hole through the 40 mm duct wall has a cylindrical
+  face; suppressing the hole removes it. The surviving faces are the
+  two planar duct ends. §12.13's rung 6 scores a different surface type
+  at 0 outright -- a plane is not a slightly-different cylinder -- so
+  no candidate reaches the review floor and no rung below can speak
+  (there is no lineage, no rule, and adjacency needs mapped
+  neighbours). §12.14: 'if a face disappears, FoamCAD must mark its
+  region as partially or completely unmapped'. Completely, here: one
+  member, none mapped. The region's membership for the new revision is
+  therefore empty, which is what §12.16's empty-region gate then blocks
+  on.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      hole:
+        surface_type: "cylinder"
+        area: 1256.637
+        centroid: [50.0, 30.0, 20.0]
+        normal: null
+        radius: 10.0
+        parent_body: "Duct"
+        neighbors: []
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "hole"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Bore Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face9"
+            signature: "hole"
+    after:
+      safety#Duct.Face1: "inlet"
+      safety#Duct.Face2: "outlet"
+expect:
+  regions:
+    hole:
+      outcome: "invalidated"
+      members_before: 1
+      members_after: 0
+      status: "unmapped"
+      mapped_to: []
+      ground_truth: []
+      membership_empty: true
+  accepted: 0
+  invalidated: 1
+  blocks_publication: true
+  validate:
+    findings:
+      NAME.EMPTY_REGION: 1
+    publishable: false
+determinism:
+  repeat: 3
+  identical: true

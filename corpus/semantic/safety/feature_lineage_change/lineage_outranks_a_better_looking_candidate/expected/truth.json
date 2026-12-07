@@ -1,0 +1,124 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.feature_lineage_change.lineage_outranks_a_better_looking_candidate",
+  "certification": "certified",
+  "class": "feature_lineage_change",
+  "derivation": "The adversarial shape of \u00a712.13's ordering. The operation records that the inlet became Face7, which has moved 1 mm and shrunk from 1600 to 1500 mm^2. Meanwhile Face9 is byte-identical to the inlet's old signature -- an exact geometric match, rung 5, confidence 1.0. A reconciler that scored candidates would take Face9 and be wrong: two faces can look identical and mean different things, while a lineage record cannot be coincidence. The ladder is ordered, not weighted, so the answer is Face7. Ground truth here is the lineage: it is the operation's own statement, and nothing in the fixture contradicts it.",
+  "description": "rung 2 beats rung 5 even when rung 5 has a perfect match",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "regions": {
+      "inlet": {
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face7"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face7"
+        ],
+        "method": "direct_edit_stack",
+        "not_mapped_to": [
+          "safety#Duct.Face9"
+        ],
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face7": "inlet_moved",
+      "safety#Duct.Face9": "decoy"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face7"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "decoy": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_moved": {
+        "area": 1500.0,
+        "centroid": [
+          1.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

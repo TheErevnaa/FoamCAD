@@ -1,0 +1,17 @@
+{
+  "case_id": "semantic.naming.merge_conflicting_roles_refused",
+  "expect": {
+    "inlet_count": 1,
+    "refused": true,
+    "region_total": 2,
+    "walls_count": 5
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.MERGE",
+  "scenario": "merge_conflicting_roles"
+}

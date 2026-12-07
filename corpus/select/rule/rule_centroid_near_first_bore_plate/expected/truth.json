@@ -1,0 +1,52 @@
+{
+  "analytic": {
+    "matched_area_mm2": 376.991118431,
+    "matched_faces": 1,
+    "rule": "a point-proximity predicate distinct from distance_from_point: the first bore's face centroid sits on its axis at mid-thickness and no other face centroid does"
+  },
+  "case_id": "select.rule.rule_centroid_near_first_bore_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "point": [
+      20,
+      25,
+      6.0
+    ],
+    "predicate": "centroid_near",
+    "tolerance": 1e-06
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

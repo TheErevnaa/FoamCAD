@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: cad.sketch.rect_40x30_xy
+operation: CAD.SKETCH.CONSTRAIN
+geometry_class: sketch
+source: native
+description: "constrained 40x30 rectangle on XY"
+input:
+  units: mm
+  plane: XY
+  width: 40
+  height: 30
+expect:
+  status: COMMITTED
+  edges: 4
+  bbox: { w: 40, h: 30 }
+determinism:
+  repeat: 3
+  identical: true

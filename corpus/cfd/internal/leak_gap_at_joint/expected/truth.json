@@ -1,0 +1,36 @@
+{
+  "authored_by": "corpus/cfd/internal/authoring/author_cases.py",
+  "case_id": "cfd.internal.leak_gap_at_joint.extract",
+  "derivation": "constructed: fluid modelled first, wall cut from it",
+  "measured": {},
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "measured before any extractor existed",
+    "step_roundtrip_rel": 0.0
+  },
+  "truth": {
+    "analytic_volume_mm3": null,
+    "caps": [],
+    "cavities": 1,
+    "cavity_volumes": [],
+    "leaks": [
+      {
+        "gap": 0.1,
+        "kind": "joint_gap",
+        "location": [
+          50.0,
+          50.0,
+          50.05
+        ]
+      }
+    ],
+    "sealed": false
+  },
+  "wall": {
+    "shells": 2,
+    "solids": 2,
+    "valid": true,
+    "volume_mm3": 874336.293856
+  }
+}

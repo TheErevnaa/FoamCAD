@@ -1,0 +1,55 @@
+{
+  "analytic": {
+    "area_mm2": 4536.459791784,
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        19.0,
+        19.0,
+        19.0
+      ],
+      "min": [
+        -19.0,
+        -19.0,
+        -19.0
+      ]
+    },
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "counts": {
+      "faces": 1,
+      "solids": 1
+    },
+    "formulas": {
+      "area": "4*pi*r^2",
+      "bbox": "(-r,-r,-r)-(r,r,r)",
+      "com": "the centre, by central symmetry",
+      "counts": "a single spherical face",
+      "volume": "4/3*pi*r^3"
+    },
+    "is_closed": true,
+    "is_valid": true,
+    "volume_mm3": 28730.91201463
+  },
+  "case_id": "measure.sphere_r19",
+  "expect": {
+    "semantically_inert": true
+  },
+  "fixture": {
+    "builder": "primitive",
+    "id": "sphere_r19",
+    "params": {
+      "radius": 19,
+      "type": "sphere"
+    }
+  },
+  "operation": "CAD.MEASURE",
+  "tolerance_basis": {
+    "coordinate_tol_abs_mm": 1e-06,
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

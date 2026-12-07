@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.selection.an_attached_agent_may_read_the_selection
+operation: QUERY.CURRENT_SELECTION
+model: current_selection
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "where a live session binds the selection, an attached agent reads it like the person does; headless there is no selection to read"
+derivation: "the matrix row for QUERY.CURRENT_SELECTION is automation_safe with headless=n/a, and the matrix is the authority on who may ask (dispatch.is_permitted), so with a selection provider bound all five actors are answered (BUG-2825: an agent attached to a live session must be able to ask what the person selected). What keeps a headless study or worker from acting on a highlight is that only a live GUI session binds the provider -- see an_absent_selection_service_refuses"
+input:
+  fixture: named_domain
+  scenario: selection_actors
+expect:
+  user_answered: true
+  cli_answered: true
+  study_answered: true
+  agent_answered: true
+  worker_answered: true
+  every_actor_is_answered: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

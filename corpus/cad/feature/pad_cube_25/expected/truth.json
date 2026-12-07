@@ -1,0 +1,23 @@
+{
+  "analytic": {
+    "rule": "width*height*length",
+    "volume_mm3": 15625.0
+  },
+  "case_id": "cad.feature.pad_cube_25",
+  "expect": {
+    "faces": 6,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.PAD",
+  "pad_length": 25,
+  "profile": {
+    "height": 25,
+    "plane": "XY",
+    "width": 25
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "rectangular prism; closed-form volume"
+  }
+}

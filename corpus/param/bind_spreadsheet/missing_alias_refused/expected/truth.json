@@ -1,0 +1,28 @@
+{
+  "base_volume_mm3": 5000.0,
+  "binding": "spreadsheet",
+  "case_id": "param.bind_spreadsheet.missing_alias_refused",
+  "expect": {
+    "bound": false,
+    "geometry_unchanged": true,
+    "refused_at": "bind"
+  },
+  "fixture": {
+    "alias": "plate_len",
+    "driven_property": "Length",
+    "height": 5,
+    "length": 50,
+    "type": "spreadsheet_box",
+    "width": 20
+  },
+  "name": "missing_alias_refused",
+  "operation": "PARAM.BIND.SPREADSHEET",
+  "param": "plate_len",
+  "register_name": "Plate len",
+  "sweep": [],
+  "target": "no_such_alias",
+  "tolerance_basis": {
+    "basis": "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack",
+    "derived_tol_rel": 1e-09
+  }
+}

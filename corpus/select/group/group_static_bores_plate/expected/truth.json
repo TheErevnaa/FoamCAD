@@ -1,0 +1,52 @@
+{
+  "analytic": {
+    "matched_area_mm2": 0.0,
+    "matched_faces": 3,
+    "rule": "\u00a712.7 static: an explicit current entity list. The list is produced by a rule whose count is closed form (three bores), then saved as members"
+  },
+  "case_id": "select.group.group_static_bores_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "group",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "identity": {
+    "assigned": true
+  },
+  "member_count": 3,
+  "members_from": {
+    "internal": true,
+    "predicate": "is_internal"
+  },
+  "mode": "static",
+  "operation": "SEM.SELECTION.SAVE",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

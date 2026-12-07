@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Goldens are rigid-motion
+# invariants in closed form; NOT read from DIRECT.MOVE.COMPONENT.
+case_id: direct.move.move_component_21x17x13_to_567
+operation: DIRECT.MOVE.COMPONENT
+geometry_class: analytic_solid
+source: native
+description: "rigid place at [5, 6, 7]: volume preserved, bbox min = position"
+input:
+  units: mm
+  base: { type: box, length: 21, width: 17, height: 13 }
+  position: [5, 6, 7]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 4641.0, unit: mm^3, tol_rel: 1e-09 }
+  bbox_min: [5, 6, 7]
+  centroid: [15.5, 14.5, 13.5]
+determinism:
+  repeat: 3
+  identical: true

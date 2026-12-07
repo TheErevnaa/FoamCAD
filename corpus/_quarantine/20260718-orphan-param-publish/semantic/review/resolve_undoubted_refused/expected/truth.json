@@ -1,0 +1,16 @@
+{
+  "case_id": "semantic.review.resolve_undoubted_refused",
+  "expect": {
+    "bad_decision_refused": true,
+    "refused": true,
+    "state_unchanged": "unreviewed"
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.REVIEW.RESOLVE",
+  "scenario": "resolve_undoubted"
+}

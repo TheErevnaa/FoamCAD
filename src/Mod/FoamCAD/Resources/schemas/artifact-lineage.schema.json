@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/artifact-lineage.schema.json",
+  "title": "FoamCAD candidate artifact lineage", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "nodes", "derivations", "published_node_ids", "reachable_node_ids", "failures", "decision", "created_ns", "lineage_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.artifact-lineage"}, "version": {"const": 1}, "nodes": {"type": "array", "minItems": 1, "items": {"type": "object"}}, "derivations": {"type": "array", "items": {"type": "object"}},
+    "published_node_ids": {"type": "array", "minItems": 1, "items": {"type": "string"}, "uniqueItems": true}, "reachable_node_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "failures": {"type": "array", "items": {"type": "string"}}, "decision": {"enum": ["pass", "fail"]}, "created_ns": {"type": "integer", "minimum": 1}, "lineage_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

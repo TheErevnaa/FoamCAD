@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/govern/authoring/author_cases.py
+case_id: prep.govern.record_defeature_hole_named_region
+operation: PREP.DEFEATURE.HOLE
+certifies: "Master Plan §9.3"
+geometry_class: analytic_solid
+source: native
+description: "filling a bore under a named region: all ten §9.3 fields, and the review gate §9.3's last clause requires"
+input:
+  units: mm
+  fixture: {"kind": "drilled_block", "length": 64.0, "width": 38.0, "height": 22.0, "holes": [{"diameter": 9.0, "x": 32.0, "y": 19.0}]}
+params: {"max_diameter_mm": 12.0, "policy": "declared_tolerance", "working_tolerance_mm": 0.01, "maximum_tolerance_mm": 12.0}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: {"lifecycle": "REQUIRES_REVIEW", "validation": "valid", "within_budget": true, "semantic_impacts_populated": true}
+determinism:
+  repeat: 3
+  identical: true

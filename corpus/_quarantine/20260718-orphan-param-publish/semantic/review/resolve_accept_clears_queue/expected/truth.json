@@ -1,0 +1,21 @@
+{
+  "case_id": "semantic.review.resolve_accept_clears_queue",
+  "expect": {
+    "display_unchanged": true,
+    "export_unchanged": true,
+    "member_count": 1,
+    "queued_after": 0,
+    "queued_before": 1,
+    "resolve_committed": true,
+    "sem_id_unchanged": true,
+    "state_after": "reviewed_ok"
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.REVIEW.RESOLVE",
+  "scenario": "resolve_accept"
+}

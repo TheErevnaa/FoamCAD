@@ -1,0 +1,14 @@
+{
+  "analytic": {
+    "area_mm2": 1000.0
+  },
+  "case_id": "cad.surface.fill_boundary_40x25",
+  "params": {
+    "h": 25,
+    "w": 40
+  },
+  "recipe": "fill",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

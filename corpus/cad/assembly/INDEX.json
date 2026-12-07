@@ -1,0 +1,10 @@
+[
+  {
+    "case": "place_12x8x6_at_100",
+    "volume_mm3": 576.0
+  },
+  {
+    "case": "place_20x20x20_at_xyz",
+    "volume_mm3": 8000.0
+  }
+]

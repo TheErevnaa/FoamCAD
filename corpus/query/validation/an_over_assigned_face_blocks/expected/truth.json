@@ -1,0 +1,29 @@
+{
+  "case_id": "query.validation.an_over_assigned_face_blocks",
+  "derivation": "a fourth published region claims a face the wall patch already holds, so exactly one face is claimed twice; nothing is unassigned, because the face is over-assigned rather than orphaned",
+  "expect": {
+    "blocking": 1,
+    "blocking_ids": [
+      "PARTITION.OVERLAP"
+    ],
+    "findings": 2,
+    "overlap_entity_is_a_face": true,
+    "publishable": false,
+    "region_count": 4
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "validation",
+  "model_version": 1,
+  "operation": "QUERY.VALIDATION",
+  "scenario": "validation_overlap",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

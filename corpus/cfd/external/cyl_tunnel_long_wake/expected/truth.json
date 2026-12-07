@@ -1,0 +1,33 @@
+{
+  "analytic": {
+    "body_volume_mm3": 9856.0,
+    "enclosure_volume_mm3": 134274.28765125954,
+    "fluid_volume_mm3": 124418.28765125954,
+    "length_mm": 88.0,
+    "radius_mm": 22.038404810405297,
+    "rule": "R=sqrt((a/2)^2+(b/2)^2)+side over the two cross-flow lengths; L=along+upstream+downstream; V=pi*R^2*L; fluid=enclosure-body"
+  },
+  "body": {
+    "height": 14,
+    "length": 32,
+    "type": "box",
+    "width": 22
+  },
+  "case_id": "cfd.external.cyl_tunnel_long_wake",
+  "expect": {
+    "enclosure_volume_mm3": 134274.28765125954,
+    "fluid_volume_mm3": 124418.28765125954
+  },
+  "flow_axis": "+x",
+  "margins": {
+    "bottom": 0,
+    "downstream": 44,
+    "side": 9,
+    "top": 0,
+    "upstream": 12
+  },
+  "operation": "CFD.ENCLOSURE.CYLINDER",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

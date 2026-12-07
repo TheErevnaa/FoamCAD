@@ -1,0 +1,29 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.interface_side_invalidation.one_region_as_both_sides_refused
+class: interface_side_invalidation
+operation: SEM.INTERFACE.CREATE
+engine: facade_gate
+scenario: interface_same_region
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["interface_sides_block_publication"]
+plan_refs: ["12.16"]
+description: "a region paired with itself is refused"
+derivation: |
+  The degenerate case, and the cheapest to get wrong in a scripted
+  workflow that resolves both sides from one variable. One region
+  cannot be both sides of an interface; the command must refuse.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture: {}
+expect:
+  refused: true
+  interface_regions: 0
+determinism:
+  repeat: 3
+  identical: true

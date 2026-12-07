@@ -1,0 +1,19 @@
+{
+  "analytic": {
+    "oriented_volume_mm3": 6616.194128460104,
+    "rule": "closed form of the construction; input measures its negative"
+  },
+  "case_id": "prep.heal.orient_reversed_cylinder",
+  "expect": {
+    "solids": 1
+  },
+  "operation": "PREP.ORIENT_FIX",
+  "solid": {
+    "height": 26,
+    "radius": 9,
+    "type": "cylinder"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

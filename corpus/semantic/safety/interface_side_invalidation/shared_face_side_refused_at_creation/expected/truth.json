@@ -1,0 +1,32 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.interface_side_invalidation.shared_face_side_refused_at_creation",
+  "certification": "certified",
+  "class": "interface_side_invalidation",
+  "derivation": "A face that is its own interface partner is not a pair; it is a mistake that meshes. The two sides are given overlapping membership, so at least one face would appear on both sides of the coupling. \u00a712.16's 'two valid sides' is a statement about validity, not just arity, so the command must refuse and create nothing.",
+  "description": "two sides that share a face are refused",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "facade_gate",
+  "expect": {
+    "interface_regions": 0,
+    "refused": true
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.INTERFACE.CREATE",
+  "plan_refs": [
+    "12.16",
+    "20.5"
+  ],
+  "scenario": "interface_shared_face",
+  "targets": [
+    "interface_sides_block_publication"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

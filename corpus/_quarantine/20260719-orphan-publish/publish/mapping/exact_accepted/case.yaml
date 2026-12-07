@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Contract F: a 1:1 response built from
+# the published manifest (2 surfaces + 1 volume) is accepted and written
+# beside the package.
+case_id: publish.mapping.exact_accepted
+operation: PUB.INGEST_MAPPING
+geometry_class: any
+source: native
+description: >
+  a mapping response covering every published region 1:1 is accepted and
+  mapping.json is written beside the package
+input:
+  fixture: box_100x60x40
+  scenario: mapping_exact_accepted
+expect:
+  accepted: true
+  mapping_written: true
+  statuses: {exact: 3}   # 2 surfaces + 1 volume, fixture arithmetic
+determinism:
+  repeat: 3
+  identical: true

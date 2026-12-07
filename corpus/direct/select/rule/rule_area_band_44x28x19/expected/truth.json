@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1672.0,
+    "matched_faces": 2,
+    "rule": "with l > w > h the three distinct face areas are w*h < l*h < l*w, each occurring twice; a band between the midpoints of consecutive distinct areas isolates exactly the two l*h faces, total area 2*l*h"
+  },
+  "base": {
+    "height": 19,
+    "length": 44,
+    "type": "box",
+    "width": 28
+  },
+  "case_id": "direct.select.rule.rule_area_band_44x28x19",
+  "expect": {
+    "matched_faces": 2,
+    "semantically_inert": true,
+    "total_faces": 6
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "rule": {
+    "max_area": 1034.0,
+    "min_area": 684.0
+  },
+  "rule_units": "min_area/max_area are mm^2 magnitudes; pass as Quantity(v, '')",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

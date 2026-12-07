@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/select/authoring/author_rule_cases.py
+#
+# Goldens are box-face combinatorics in closed form, NOT read from
+# DIRECT.SELECT.RULE. min_area/max_area are mm^2 magnitudes passed
+# as dimensionless Quantities (the handler uses to_scalar).
+# Lives in the rule/ subfamily so it is not mistaken for a
+# DIRECT.SELECT case by consumers that do not filter on operation.
+case_id: direct.select.rule.rule_no_cylinders_37x29x13
+operation: DIRECT.SELECT.RULE
+geometry_class: analytic_solid
+source: native
+description: "surface_type=Cylinder matches nothing on a box"
+input:
+  units: mm
+  base: { type: box, length: 37, width: 29, height: 13 }
+  rule:
+    surface_type: Cylinder
+  rule_units: min_area/max_area are mm^2 magnitudes, dimensionless Quantity
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  matched_faces: 0
+  matched_area: { value: 0.0, unit: mm^2, tol_rel: 1e-09 }
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

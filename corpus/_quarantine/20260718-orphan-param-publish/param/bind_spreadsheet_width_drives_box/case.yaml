@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.bind_spreadsheet_width_drives_box
+operation: PARAM.BIND.SPREADSHEET
+geometry_class: any
+source: native
+description: >
+  a parameter bound to a spreadsheet alias drives the box width through a
+  document expression; volume tracks l*w*h with the new width
+input:
+  fixture: box_100x60x40_sheet_width
+  scenario: spreadsheet_width_drives_box
+expect:
+  bound: true
+  driven_value_mm: 75.0
+  volume_mm3: 300000.0   # 100 * 75 * 40, closed form
+determinism:
+  repeat: 3
+  identical: true

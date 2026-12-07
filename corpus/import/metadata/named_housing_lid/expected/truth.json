@@ -1,0 +1,16 @@
+{
+  "analytic": {
+    "solids": 2,
+    "total_volume_mm3": 50000.0
+  },
+  "case_id": "import.metadata.named_housing_lid",
+  "operation": "DOC.IMPORT.STEP",
+  "reference_file": "input/metadata.step",
+  "source_labels": [
+    "Housing",
+    "Lid"
+  ],
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/lab-campaign.schema.json",
+  "title": "FoamCAD clean Windows lab campaign",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "campaign_id", "matrix_sha256", "leases", "observations", "results", "passed_cells", "expected_cells", "failures", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.lab-campaign"},
+    "version": {"const": 1},
+    "campaign_id": {"type": "string"},
+    "matrix_sha256": {"$ref": "#/$defs/sha256"},
+    "leases": {"type": "array", "items": {"$ref": "#/$defs/lease"}},
+    "observations": {"type": "array", "items": {"type": "object"}},
+    "results": {"type": "array", "items": {"type": "object"}},
+    "passed_cells": {"type": "integer", "minimum": 0},
+    "expected_cells": {"type": "integer", "minimum": 1},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "incomplete"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "campaign_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "lease": {
+      "type": "object",
+      "required": ["lease_id", "campaign_id", "matrix_sha256", "cell_id", "candidate_sha256", "environment_id", "issued_ns", "expires_ns", "nonce_sha256", "lease_sha256"],
+      "properties": {
+        "lease_id": {"type": "string"},
+        "campaign_id": {"type": "string"},
+        "matrix_sha256": {"$ref": "#/$defs/sha256"},
+        "cell_id": {"type": "string"},
+        "candidate_sha256": {"$ref": "#/$defs/sha256"},
+        "environment_id": {"type": "string"},
+        "issued_ns": {"type": "integer", "minimum": 1},
+        "expires_ns": {"type": "integer", "minimum": 1},
+        "nonce_sha256": {"$ref": "#/$defs/sha256"},
+        "lease_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

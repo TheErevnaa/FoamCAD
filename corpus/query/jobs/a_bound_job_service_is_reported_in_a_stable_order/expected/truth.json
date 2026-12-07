@@ -1,0 +1,47 @@
+{
+  "case_id": "query.jobs.a_bound_job_service_is_reported_in_a_stable_order",
+  "derivation": "the provider is handed two jobs in the order job-b then job-a, one successful and one rolled back; \u00a720.5's byte-identical target means the payload must sort them by job ID whatever order they arrived in",
+  "expect": {
+    "cancelled": 0,
+    "first_job_ok": true,
+    "job_ids": [
+      "job-a",
+      "job-b"
+    ],
+    "jobs": 2,
+    "journal_entries": 3,
+    "ok": 1,
+    "provider_bound": true,
+    "rolled_back": 1,
+    "second_job_rolled_back": true,
+    "supplied_out_of_order": true
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "job_status",
+  "model_version": 1,
+  "operation": "QUERY.JOB_STATUS",
+  "scenario": "jobs_provider",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

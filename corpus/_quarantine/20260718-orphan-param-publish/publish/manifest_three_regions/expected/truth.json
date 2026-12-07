@@ -1,0 +1,20 @@
+{
+  "case_id": "publish.manifest_three_regions",
+  "closed_form": "areas: inlet = outlet = 60*40 = 2400; walls = 24800 - 4800 = 20000",
+  "expect": {
+    "generated": true,
+    "surface_export_names": ["inlet", "outlet", "walls"],
+    "surface_member_counts": {"inlet": 1, "outlet": 1, "walls": 4},
+    "surface_areas_mm2": {"inlet": 2400.0, "outlet": 2400.0, "walls": 20000.0},
+    "volume_export_names": ["air"],
+    "volume_body_counts": {"air": 1}
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.GENERATE_MANIFEST",
+  "scenario": "generate_manifest_three_regions"
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/scheduler-job.schema.json",
+  "title": "FoamCAD Worker scheduled-job evaluation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "job", "leases", "attempts", "attempt_evaluations", "decision", "created_ns", "evaluation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.scheduler-job"},
+    "version": {"const": 1},
+    "job": {"$ref": "#/$defs/job"},
+    "leases": {"type": "array", "items": {"type": "object"}},
+    "attempts": {"type": "array", "items": {"type": "object"}},
+    "attempt_evaluations": {"type": "array", "items": {"type": "object"}},
+    "decision": {"enum": ["pass", "fail", "incomplete"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "evaluation_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "job": {
+      "type": "object",
+      "required": ["job_id", "candidate_id", "operation", "maximum_attempts", "wall_seconds", "memory_bytes", "output_bytes"],
+      "properties": {
+        "job_id": {"type": "string"},
+        "candidate_id": {"type": "string"},
+        "operation": {"type": "string"},
+        "maximum_attempts": {"type": "integer", "minimum": 1},
+        "wall_seconds": {"type": "integer", "minimum": 1},
+        "memory_bytes": {"type": "integer", "minimum": 1},
+        "output_bytes": {"type": "integer", "minimum": 1}
+      }
+    }
+  }
+}

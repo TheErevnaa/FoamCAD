@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.closed_shell_not_solid
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "watertight shell, never made a solid"
+input:
+  file: input/closed_shell_not_solid.step
+  units: mm
+expect:
+  classification: surface
+  finding_ids: ['GEOM.NO_SOLID']
+determinism:
+  repeat: 3
+  identical: true

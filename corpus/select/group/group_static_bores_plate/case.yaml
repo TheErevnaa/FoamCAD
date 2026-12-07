@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/select/authoring/author_cases.py
+#
+# Goldens are construction arithmetic over the fixture's chosen
+# dimensions, NOT values read back from the operation under test.
+# Faces are named by geometric selector, never by index.
+case_id: select.group.group_static_bores_plate
+operation: SEM.SELECTION.SAVE
+family: group
+geometry_class: analytic_solid
+source: native
+description: "§12.7 static: an explicit current entity list. The list is produced by a rule whose count is closed form (three bores), then saved as members"
+fixture: plate_90x50x12_bores
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  matched_faces: 3
+  matched_area: { value: 0.0, unit: mm^2, tol_rel: 1e-09 }
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

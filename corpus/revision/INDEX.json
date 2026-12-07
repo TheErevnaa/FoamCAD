@@ -1,0 +1,10 @@
+[
+  {
+    "case": "revision/labelled_revision_created",
+    "operation": "DOC.REVISION.CREATE"
+  },
+  {
+    "case": "revision/compare_is_readonly",
+    "operation": "DOC.REVISION.COMPARE"
+  }
+]

@@ -1,0 +1,23 @@
+{
+  "authored_by": "corpus/prep/dirty/authoring/author_cases.py",
+  "case_id": "prep.dirty.invalid_solid_open_boundary",
+  "closes": "GEOM.INVALID_SHAPE (kernel-invalid solid), previously untested outside mocks",
+  "construction": {
+    "faces": 5,
+    "free_edges": 4,
+    "rule": "a 46 x 34 x 28 box shell with the +Z face removed, promoted to a Solid: 1 solid whose boundary is open, so isValid() is False by construction",
+    "solids": 1,
+    "valid": false
+  },
+  "derivation": "constructed: the defect was put there; the check re-measures the construction from raw topology before believing the diagnostic",
+  "expect": {
+    "classification": "invalid",
+    "finding_ids": [
+      "GEOM.FREE_EDGES",
+      "GEOM.INVALID_SHAPE",
+      "GEOM.OPEN_SHELL"
+    ]
+  },
+  "operation": "PREP.ANALYZE",
+  "recipe": "invalid_solid"
+}

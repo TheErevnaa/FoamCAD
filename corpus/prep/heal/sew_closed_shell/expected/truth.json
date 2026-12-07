@@ -1,0 +1,9 @@
+{
+  "case_id": "prep.heal.sew_closed_shell",
+  "diagnose_case": "closed_shell_not_solid",
+  "expect": {
+    "free_edges": 0,
+    "valid": true
+  },
+  "operation": "PREP.SEW"
+}

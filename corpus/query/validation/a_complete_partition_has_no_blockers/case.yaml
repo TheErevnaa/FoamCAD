@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.validation.a_complete_partition_has_no_blockers
+operation: QUERY.VALIDATION
+model: validation
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a clean model produces exactly the one warning its construction implies, and the query names the two gates it did not run"
+derivation: "every face and the solid are named exactly once, so no gate fires; the one finding is the one the construction guarantees -- the inlet is a critical role and nobody has reviewed it -- and a warning is not a blocker"
+input:
+  fixture: named_domain
+  scenario: validation_named_domain
+expect:
+  findings: 1
+  blocking: 0
+  warnings: 1
+  auto_repairable: 0
+  publishable: true
+  blocking_ids: []
+  summary: {"warning": 1}
+  finding_ids: ["SEMANTIC.CRITICAL_UNREVIEWED"]
+  gates: ["NAME.DUPLICATE_EXPORT", "NAME.INVALID_EXPORT", "NAME.EMPTY_REGION", "PARTITION.OVERLAP", "SEMANTIC.UNRESOLVED_REVIEW"]
+  gates_not_run: ["VOLUME.NO_FLUID_VOLUME", "PARTITION.UNASSIGNED_FACE"]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

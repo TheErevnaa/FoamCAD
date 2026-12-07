@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "formula": "1/3*pi*r^2*h",
+    "volume_mm3": 25132.741229
+  },
+  "case_id": "cad.primitive.cone_r20_h60",
+  "expect": {
+    "bbox_mm": {
+      "xlen": 40.0,
+      "ylen": 40.0,
+      "zlen": 60.0
+    },
+    "faces": 2,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.PRIMITIVE.CREATE",
+  "params": {
+    "height": 60,
+    "radius": 20,
+    "type": "cone"
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "golden volume is closed-form; never read from the operation under test",
+    "step_roundtrip_rel": 1.197e-12
+  }
+}

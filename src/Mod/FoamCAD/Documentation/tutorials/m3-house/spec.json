@@ -1,0 +1,12 @@
+{
+ "model": "M3",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M3-SPEC.md; reference inventory sessions/w3-M3/M3-REFERENCE.md",
+ "targets": [
+  {"object": "House", "what": "fused house", "volume": 263775.0, "area": 30160.0, "extents": [110, 70, 68], "solids": 1, "shells": 1, "faces": 24, "valid": true},
+  {"object": "Base", "volume": 192000.0},
+  {"object": "Roof", "volume": 50400.0},
+  {"object": "Chimney", "volume": 2000.0},
+  {"object": "Annex", "volume": 15000.0},
+  {"object": "Canopy", "volume": 4375.0}
+ ]
+}

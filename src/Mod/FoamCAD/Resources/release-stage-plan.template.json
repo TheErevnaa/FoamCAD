@@ -1,0 +1,41 @@
+{
+  "format": "foamcad.runtime-stage-plan-template",
+  "version": 1,
+  "template_only": true,
+  "description": "Replace placeholders from a clean installed tree; never stage an entire directory implicitly.",
+  "profiles": {
+    "standard": {
+      "required_roots": ["bin", "Mod", "data"],
+      "rules": [
+        {"source": "bin/FoamCAD.exe", "destination": "bin/FoamCAD.exe", "executable": true, "optional": false},
+        {"source": "bin/FoamCADCmd.exe", "destination": "bin/FoamCADCmd.exe", "executable": true, "optional": false},
+        {"source": "Mod/FoamCAD/Init.py", "destination": "Mod/FoamCAD/Init.py", "executable": false, "optional": false},
+        {"source": "Mod/FoamCAD/InitGui.py", "destination": "Mod/FoamCAD/InitGui.py", "executable": false, "optional": false},
+        {"source": "data/License.txt", "destination": "data/License.txt", "executable": false, "optional": false}
+      ]
+    },
+    "full": {
+      "required_roots": ["bin", "Mod", "data"],
+      "inherits": "standard",
+      "additional_rules": [
+        {"source": "Mod/Part/Init.py", "destination": "Mod/Part/Init.py", "executable": false, "optional": false},
+        {"source": "Mod/PartDesign/Init.py", "destination": "Mod/PartDesign/Init.py", "executable": false, "optional": false}
+      ]
+    },
+    "worker": {
+      "required_roots": ["bin", "Mod", "data"],
+      "forbidden_destinations": ["Mod/FoamCAD/InitGui.py", "bin/FoamCAD.exe"],
+      "rules": [
+        {"source": "bin/FoamCADCmd.exe", "destination": "bin/FoamCADCmd.exe", "executable": true, "optional": false},
+        {"source": "Mod/FoamCAD/Init.py", "destination": "Mod/FoamCAD/Init.py", "executable": false, "optional": false},
+        {"source": "data/License.txt", "destination": "data/License.txt", "executable": false, "optional": false}
+      ]
+    }
+  },
+  "requirements": [
+    "Every source and destination is relative and explicit.",
+    "No symbolic-link component may be traversed.",
+    "Case-folded destination names are unique.",
+    "The generated runtime manifest is bound to the candidate and source revision."
+  ]
+}

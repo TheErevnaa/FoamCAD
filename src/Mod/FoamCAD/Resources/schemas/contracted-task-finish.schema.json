@@ -1,0 +1,44 @@
+{
+  "$id": "https://foamcad.invalid/schemas/contracted-task-finish.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "campaign_generation": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete"
+      ]
+    },
+    "format": {
+      "const": "foamcad.contracted-task-finish"
+    },
+    "proof": {
+      "type": "object"
+    },
+    "task_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "task_id",
+    "proof",
+    "campaign_generation",
+    "decision"
+  ],
+  "type": "object"
+}

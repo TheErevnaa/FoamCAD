@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/closure-campaign-snapshot.schema.json",
+  "title": "FoamCAD closure campaign snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "spec_sha256", "generation", "records", "receipts", "events", "created_ns", "updated_ns", "snapshot_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.closure-campaign-snapshot"},
+    "version": {"const": 1},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "generation": {"type": "integer", "minimum": 1},
+    "records": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/record"}
+    },
+    "receipts": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/receipt"}
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/event"}
+    },
+    "created_ns": {"type": "integer", "minimum": 1},
+    "updated_ns": {"type": "integer", "minimum": 1},
+    "snapshot_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+    "decision": {"enum": ["pass", "fail", "blocked", "incomplete"]},
+    "state": {"enum": ["pending", "ready", "leased", "running", "passed", "failed", "blocked", "cancelled", "invalidated"]},
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "worker_id", "lease_sha256", "started_ns", "ended_ns", "decision", "detail", "receipt_ids"],
+      "properties": {
+        "attempt": {"type": "integer", "minimum": 1},
+        "worker_id": {"$ref": "#/$defs/identifier"},
+        "lease_sha256": {"$ref": "#/$defs/sha256"},
+        "started_ns": {"type": "integer", "minimum": 1},
+        "ended_ns": {"type": "integer", "minimum": 1},
+        "decision": {"$ref": "#/$defs/decision"},
+        "detail": {"type": "string"},
+        "receipt_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}}
+      }
+    },
+    "lease": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lease_id", "task_id", "worker_id", "worker_environment_sha256", "attempt", "issued_ns", "expires_ns", "nonce_sha256", "lease_sha256"],
+      "properties": {
+        "lease_id": {"$ref": "#/$defs/identifier"},
+        "task_id": {"$ref": "#/$defs/identifier"},
+        "worker_id": {"$ref": "#/$defs/identifier"},
+        "worker_environment_sha256": {"$ref": "#/$defs/sha256"},
+        "attempt": {"type": "integer", "minimum": 1},
+        "issued_ns": {"type": "integer", "minimum": 1},
+        "expires_ns": {"type": "integer", "minimum": 1},
+        "nonce_sha256": {"$ref": "#/$defs/sha256"},
+        "lease_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_id", "state", "attempts", "lease", "receipt_ids", "detail", "updated_ns"],
+      "properties": {
+        "task_id": {"$ref": "#/$defs/identifier"},
+        "state": {"$ref": "#/$defs/state"},
+        "attempts": {"type": "array", "items": {"$ref": "#/$defs/attempt"}},
+        "lease": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/lease"}]},
+        "receipt_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/identifier"}},
+        "detail": {"type": "string"},
+        "updated_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["receipt_id", "artifact_format", "artifact_sha256", "candidate_id", "source_revision", "producer_id", "environment_id", "created_ns", "imported_ns", "decision", "verified", "external", "clean_source", "real_environment", "attachment_sha256", "evaluation_sha256", "contract_sha256", "catalog_sha256", "receipt_sha256"],
+      "properties": {
+        "receipt_id": {"$ref": "#/$defs/identifier"},
+        "artifact_format": {"$ref": "#/$defs/identifier"},
+        "artifact_sha256": {"$ref": "#/$defs/sha256"},
+        "candidate_id": {"$ref": "#/$defs/identifier"},
+        "source_revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$|^unknown$"},
+        "producer_id": {"$ref": "#/$defs/identifier"},
+        "environment_id": {"$ref": "#/$defs/identifier"},
+        "created_ns": {"type": "integer", "minimum": 1},
+        "imported_ns": {"type": "integer", "minimum": 1},
+        "decision": {"$ref": "#/$defs/decision"},
+        "verified": {"type": "boolean"},
+        "external": {"type": "boolean"},
+        "clean_source": {"type": "boolean"},
+        "real_environment": {"type": "boolean"},
+        "attachment_sha256": {"oneOf": [{"const": ""}, {"$ref": "#/$defs/sha256"}]},
+        "evaluation_sha256": {"oneOf": [{"const": ""}, {"$ref": "#/$defs/sha256"}]},
+        "contract_sha256": {"oneOf": [{"const": ""}, {"$ref": "#/$defs/sha256"}]},
+        "catalog_sha256": {"oneOf": [{"const": ""}, {"$ref": "#/$defs/sha256"}]},
+        "receipt_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    },
+    "event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sequence", "kind", "task_id", "actor", "created_ns", "detail", "previous_sha256", "payload_sha256", "event_sha256"],
+      "properties": {
+        "sequence": {"type": "integer", "minimum": 1},
+        "kind": {"enum": ["created", "refreshed", "leased", "started", "receipt-attached", "passed", "failed", "blocked", "cancelled", "invalidated", "lease-expired", "retried"]},
+        "task_id": {"type": "string", "pattern": "^$|^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+        "actor": {"$ref": "#/$defs/identifier"},
+        "created_ns": {"type": "integer", "minimum": 1},
+        "detail": {"type": "string"},
+        "previous_sha256": {"$ref": "#/$defs/sha256"},
+        "payload_sha256": {"$ref": "#/$defs/sha256"},
+        "event_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_merge.merge_absorbing_a_foreign_face_is_caught
+class: face_merge
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.9", "12.14", "12.16"]
+description: "a merge that fuses an inlet with a wall cannot publish"
+derivation: |
+  The dangerous merge: the lower half is the inlet and the upper half
+  is a wall, and the edit fuses them into one face. §12.14 forbids
+  automatic resolution when source roles conflict. Both regions hold
+  the operation's own lineage record pointing at the same surviving
+  face, so each maps there -- and that is the point: one physical face
+  cannot be both an inlet and a wall in a published partition. §12.9
+  makes the published partition exclusive and §12.16 blocks on overlap,
+  so validation must report the face as claimed by two patches and
+  refuse to publish. The safety property is the refusal, not which of
+  the two wins: whichever the reconciler prefers, the package cannot be
+  produced.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      merged:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "lower"
+      -
+        key: "wall"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face7"
+            signature: "upper"
+    after:
+      safety#Duct.Face1: "merged"
+    lineage:
+      safety#Duct.Face1: ["Face1"]
+      safety#Duct.Face7: ["Face1"]
+expect:
+  regions: {}
+  validate:
+    findings:
+      PARTITION.OVERLAP: 1
+    publishable: false
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

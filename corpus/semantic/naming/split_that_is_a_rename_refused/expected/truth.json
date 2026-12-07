@@ -1,0 +1,17 @@
+{
+  "case_id": "semantic.naming.split_that_is_a_rename_refused",
+  "expect": {
+    "every_face_refused": true,
+    "member_count": 2,
+    "non_member_refused": true,
+    "region_count": 1
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.SPLIT",
+  "scenario": "split_refused"
+}

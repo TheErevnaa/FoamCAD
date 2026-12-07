@@ -1,0 +1,157 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.adjacency_only_mapping.adjacency_never_accepts_a_critical_region",
+  "certification": "certified",
+  "class": "adjacency_only_mapping",
+  "derivation": "Byte-identical fixture with the blend's role changed to inlet. Adjacency is rung 8 -- a claim about the neighbourhood, not about this face -- so it is an inference, and \u00a712.15 forbids accepting a critical region on inference however well the neighbourhood agrees. The outcome must be review. The pair is the point: rung 8 exists to rescue ordinary regions from invalidation, and it cannot turn a right answer into a wrong one for a region where wrong is expensive.",
+  "description": "the same rescue is refused when the region is critical",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 2,
+    "blocks_publication": true,
+    "regions": {
+      "blend": {
+        "critical": true,
+        "exact_evidence": false,
+        "method": "adjacency_to_mapped",
+        "outcome": "requires_review",
+        "review_state": "pending_review"
+      }
+    },
+    "requires_review": 1
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "a",
+      "safety#Duct.Face2": "blend_new",
+      "safety#Duct.Face3": "c"
+    },
+    "regions": [
+      {
+        "display_name": "Anchor A",
+        "intent": "publish_as_surface",
+        "key": "anchor_a",
+        "members": [
+          {
+            "signature": "a",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Anchor C",
+        "intent": "publish_as_surface",
+        "key": "anchor_c",
+        "members": [
+          {
+            "signature": "c",
+            "subelement": "Face3"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      },
+      {
+        "display_name": "Blend Inlet",
+        "intent": "publish_as_surface",
+        "key": "blend",
+        "members": [
+          {
+            "signature": "blend",
+            "subelement": "Face2"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000003"
+      }
+    ],
+    "signatures": {
+      "a": {
+        "area": 100.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "blend": {
+        "area": 200.0,
+        "centroid": [
+          10.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [
+          "a",
+          "c"
+        ],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "bspline"
+      },
+      "blend_new": {
+        "area": 9999.0,
+        "centroid": [
+          500.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [
+          "a",
+          "c"
+        ],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "bspline"
+      },
+      "c": {
+        "area": 300.0,
+        "centroid": [
+          20.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

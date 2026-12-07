@@ -1,0 +1,28 @@
+{
+  "analytic": {
+    "matched_area_mm2": 0.0,
+    "matched_faces": 0,
+    "rule": "a box has no cylindrical faces, so the rule matches 0 faces of 0 area"
+  },
+  "base": {
+    "height": 13,
+    "length": 37,
+    "type": "box",
+    "width": 29
+  },
+  "case_id": "direct.select.rule.rule_no_cylinders_37x29x13",
+  "expect": {
+    "matched_faces": 0,
+    "semantically_inert": true,
+    "total_faces": 6
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "rule": {
+    "surface_type": "Cylinder"
+  },
+  "rule_units": "min_area/max_area are mm^2 magnitudes; pass as Quantity(v, '')",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

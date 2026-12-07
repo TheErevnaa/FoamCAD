@@ -1,0 +1,686 @@
+tab,group,label,action,status,facade,kind,route,reason
+File,Project,New Project,FoamCAD_DocCreate,wired,DOC.CREATE,facade op,typed_op,
+File,Project,Open,Std_Open,native,,native FoamCAD cmd,mcp_tool,document_open (P3: DOC.OPEN stays on the app endpoint)
+File,Project,Save,Std_Save,native,,native FoamCAD cmd,equivalent_op,DOC.SAVE (P3)
+File,Project,Save As,Std_SaveAs,native,,native FoamCAD cmd,equivalent_op,DOC.SAVE_AS (P3)
+File,Project,Revert,FoamCAD_Revert,native,,native FoamCAD cmd,equivalent_op,DOC.REVERT (P3)
+File,Project,Print,Std_Print,native,,native FoamCAD cmd,excluded,"A10: GUI view state, printing or application chrome with no model effect"
+File,Project,Print to PDF,Std_PrintPdf,native,,native FoamCAD cmd,excluded,"A10: GUI view state, printing or application chrome with no model effect"
+File,Project,Print Preview,Std_PrintPreview,native,,native FoamCAD cmd,excluded,"A10: GUI view state, printing or application chrome with no model effect"
+File,Project,Pack and Go,FoamCAD_PackAndGo,wired,DOC.PACK_AND_GO,facade op,typed_op,
+File,Project,Missing References...,FoamCAD_MissingReferences,wired,DOC.REFERENCES.QUERY,facade op,typed_op,
+File,Import,STEP,FoamCAD_ImportStep,wired,DOC.IMPORT.STEP,facade op,typed_op,
+File,Import,Update from File...,FoamCAD_UpdateFromFile,wired,DOC.REIMPORT.STEP,facade op,typed_op,
+File,Import,DXF,FoamCAD_ImportDxf,wired,SKETCH.IMPORT.DXF,facade op,typed_op,
+File,Import,IGES,FoamCAD_ImportIges,wired,DOC.IMPORT.IGES,facade op,typed_op,
+File,Import,BREP,FoamCAD_ImportBrep,wired,DOC.IMPORT.BREP,facade op,typed_op,
+File,Import,STL,FoamCAD_ImportStl,wired,DOC.IMPORT.STL,facade op,typed_op,
+File,Import,OBJ,FoamCAD_ImportObj,wired,DOC.IMPORT.OBJ,facade op,typed_op,
+File,Import,glTF,FoamCAD_ImportGltf,wired,DOC.IMPORT.GLTF,facade op,typed_op,
+File,Import,PLY / 3MF,FoamCAD_ImportMesh,wired,DOC.IMPORT.MESH,facade op,typed_op,
+File,Import,Image Underlay,FoamCAD_ReferenceImage,wired,CAD.REFERENCE.IMAGE,facade op,typed_op,
+File,Import,Edit Underlay,FoamCAD_EditUnderlay,wired,CAD.REFERENCE.IMAGE,facade op,typed_op,
+File,Import,Export,FoamCAD_Export,wired,,FoamCAD GUI cmd (no op),equivalent_op,DOC.EXPORT.* (the Export dialog's formats)
+File,Import,Export with Options…,FoamCAD_ExportWithOptions,wired,,FoamCAD GUI cmd (no op),equivalent_op,DOC.EXPORT.* (the Export dialog's formats)
+File,Revision,Mark Revision,FoamCAD_RevisionCreate,wired,DOC.REVISION.CREATE,facade op,typed_op,
+File,Revision,Compare Revisions,FoamCAD_RevisionCompare,wired,DOC.REVISION.COMPARE,facade op,typed_op,
+File,Publish,FoamCAD Options,ui:preferences,native,,layout/workbench,layout,
+File,Help,Quick Start,FoamCAD_QuickStart,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
+File,Help,Find Command,FoamCAD_CommandSearch,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
+File,Help,Keyboard Shortcuts,FoamCAD_KeyboardShortcuts,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
+File,Help,Check for Updates,FoamCAD_CheckForUpdates,wired,,FoamCAD GUI cmd (no op),excluded,"A10: GUI view state, printing or application chrome with no model effect"
+File,Help,Support Bundle,FoamCAD_SupportBundle,wired,,FoamCAD GUI cmd (no op),excluded,D8: writes a local diagnostics zip for the user; application chrome
+Design,Editing,Paste,FoamCAD_Paste,native,,native FoamCAD cmd,equivalent_op,CAD.OBJECT.COPY (PLAN-024 4-D: copy + paste is one op)
+Design,Editing,Cut,FoamCAD_CutToClipboard,wired,CAD.DELETE,facade op,typed_op,
+Design,Editing,Copy,FoamCAD_Copy,native,,native FoamCAD cmd,equivalent_op,CAD.OBJECT.COPY (PLAN-024 4-D: copy + paste is one op)
+Design,Editing,Duplicate,Std_DuplicateSelection,native,,native FoamCAD cmd,equivalent_op,CAD.OBJECT.COPY (PLAN-024 4-D: copy + paste is one op)
+Design,Editing,Undo,Std_Undo,native,,native FoamCAD cmd,equivalent_op,"DOC.HISTORY.UNDO (P3, ADR-MCP-002: facade-journaled steps only)"
+Design,Editing,Redo,Std_Redo,native,,native FoamCAD cmd,equivalent_op,"DOC.HISTORY.REDO (P3, ADR-MCP-002: facade-journaled steps only)"
+Design,Editing,Delete,FoamCAD_Delete,wired,CAD.DELETE,facade op,typed_op,
+Design,Editing,Delete with Operands,FoamCAD_DeleteWithHistory,wired,CAD.DELETE,facade op,typed_op,
+Design,Editing,Recompute,Std_Refresh,native,DOC.RECOMPUTE,facade op,typed_op,DOC.RECOMPUTE (P3)
+Design,Editing,Select All,FoamCAD_SelectAll,native,,native FoamCAD cmd,view_tool,view_select (PLAN-024 BUG-2858 / BUG-2961: select all / visible)
+Design,Mode & History,Section,FoamCAD_SectionPanel,wired,DIRECT.SECTION_EDIT,facade op,typed_op,view_section (P4)
+Design,Mode & History,3D Mode,ui:3d-mode,wired,UI.MODE.3D,UI mode (no op),excluded,§5 human_decision interaction state (UI.MODE.*)
+Design,Mode & History,Feature Browser,FoamCAD_FeatureBrowser,wired,,FoamCAD GUI cmd (no op),mcp_tool,document_inspect (20261108: features and their parameters)
+Design,Mode & History,Model Workflow,FoamCAD_WorkflowHistory,wired,,FoamCAD GUI cmd (no op),mcp_tool,workflow_state (20261108: with workflow_edit / workflow_run / workflow_suppress)
+Design,Mode & History,Edit Stack,FoamCAD_ShowStack,wired,DIRECT.SELECT,facade op,typed_op,
+Design,Mode & History,Suppress,FoamCAD_SuppressEdit,wired,DIRECT.STACK.SUPPRESS,facade op,typed_op,
+Design,Mode & History,Roll Back to Here,FoamCAD_RollbackTo,wired,CAD.HISTORY.ROLLBACK,facade op,typed_op,
+Design,Mode & History,Roll Forward,FoamCAD_RollForward,wired,CAD.HISTORY.ROLLBACK,facade op,typed_op,
+Design,Mode & History,Suppress Feature,FoamCAD_SuppressFeature,wired,CAD.FEATURE.SUPPRESS,facade op,typed_op,
+Design,Mode & History,Unsuppress Feature,FoamCAD_UnsuppressFeature,wired,CAD.FEATURE.SUPPRESS,facade op,typed_op,
+Design,Mode & History,Roll Back to Before Here,FoamCAD_RollbackBefore,wired,CAD.HISTORY.ROLLBACK,facade op,typed_op,
+Design,Mode & History,Insert Feature Here...,FoamCAD_InsertAtBar,wired,CAD.HISTORY.INSERT,facade op,typed_op,
+Design,Mode & History,Move Edit Earlier,FoamCAD_MoveEditEarlier,wired,DIRECT.STACK.REORDER,facade op,typed_op,
+Design,Mode & History,Move Edit Later,FoamCAD_MoveEditLater,wired,DIRECT.STACK.REORDER,facade op,typed_op,
+Design,Mode & History,Fix Feature,FoamCAD_FixFeature,wired,CAD.FEATURE.EDIT,facade op,typed_op,
+Design,Mode & History,Rename / Comment...,FoamCAD_RenameObject,wired,CAD.OBJECT.RENAME,facade op,typed_op,
+Design,Edit,Select,FoamCAD_Select,wired,DIRECT.SELECT,facade op,typed_op,
+Design,Edit,Tangent Chain,FoamCAD_SelectTangent,wired,DIRECT.SELECT,facade op,typed_op,
+Design,Edit,Coplanar,FoamCAD_SelectCoplanar,wired,DIRECT.SELECT,facade op,typed_op,
+Design,Edit,Same Radius,FoamCAD_SelectSameRadius,wired,DIRECT.SELECT,facade op,typed_op,
+Design,Edit,Holes,FoamCAD_SelectHoles,wired,DIRECT.SELECT,facade op,typed_op,
+Design,Edit,By Rule,FoamCAD_DirectSelectByRule,wired,DIRECT.SELECT.RULE,facade op,typed_op,
+Design,Edit,Edge Loop,FoamCAD_SelectEdgeLoop,wired,,FoamCAD GUI cmd (no op),excluded,D8: selection-only (a GUI pick helper); an agent names the entities it wants
+Design,Edit,Edge Ring,FoamCAD_SelectEdgeRing,wired,,FoamCAD GUI cmd (no op),excluded,D8: selection-only (a GUI pick helper); an agent names the entities it wants
+Design,Edit,By Size,FoamCAD_SelectBySize,wired,,FoamCAD GUI cmd (no op),excluded,D8: selection-only (a GUI pick helper); an agent names the entities it wants
+Design,Edit,By Colour,FoamCAD_SelectByColour,wired,,FoamCAD GUI cmd (no op),excluded,D8: selection-only (a GUI pick helper); an agent names the entities it wants
+Design,Edit,Pull,FoamCAD_Pull,exact-entry,DIRECT.PULL.PLANAR,facade op,typed_op,
+Design,Edit,Pull Radius,FoamCAD_PullRadius,wired,DIRECT.PULL.CYLINDRICAL,facade op,typed_op,
+Design,Edit,Pull Up To,FoamCAD_DirectPullUpTo,wired,DIRECT.PULL.UP_TO,facade op,typed_op,
+Design,Edit,Pull Sketch Region,FoamCAD_DirectPullSketchRegion,wired,DIRECT.PULL.SKETCH_REGION,facade op,typed_op,
+Design,Edit,Round Edge,FoamCAD_DirectPullEdgeRound,wired,DIRECT.PULL.EDGE_ROUND,facade op,typed_op,
+Design,Edit,Conical Pull,FoamCAD_DirectPullConical,wired,DIRECT.PULL.CONICAL,facade op,typed_op,
+Design,Edit,Revolve Pull,FoamCAD_DirectPullRevolve,wired,DIRECT.PULL.REVOLVE,facade op,typed_op,
+Design,Edit,Sweep Pull,FoamCAD_DirectPullSweep,wired,DIRECT.PULL.SWEEP,facade op,typed_op,
+Design,Edit,Move,FoamCAD_MoveFace,exact-entry,DIRECT.MOVE.FACE,facade op,typed_op,
+Design,Edit,Move with Relations,FoamCAD_DirectEditRelations,wired,DIRECT.MOVE.FACE,facade op,typed_op,
+Design,Edit,Move Body,FoamCAD_DirectMoveBody,wired,DIRECT.MOVE.BODY,facade op,typed_op,
+Design,Edit,Move Component,FoamCAD_DirectMoveComponent,wired,DIRECT.MOVE.COMPONENT,facade op,typed_op,
+Design,Edit,Fill,FoamCAD_Fill,wired,DIRECT.FILL.FACE_SET,facade op,typed_op,
+Design,Edit,Patch Loop,FoamCAD_DirectFillLoopPatch,wired,DIRECT.FILL.LOOP_PATCH,facade op,typed_op,
+Design,Edit,Fill Holes,FoamCAD_FillHole,wired,DIRECT.FILL.HOLE,facade op,typed_op,
+Design,Edit,Fill Round,FoamCAD_FillRound,wired,DIRECT.FILL.ROUND,facade op,typed_op,
+Design,Intersect & Adjust,Combine,FoamCAD_DirectCombineMerge,wired,DIRECT.COMBINE.MERGE,facade op,typed_op,
+Design,Intersect & Adjust,Subtract,FoamCAD_DirectCombineSubtract,wired,DIRECT.COMBINE.SUBTRACT,facade op,typed_op,
+Design,Intersect & Adjust,Intersect,FoamCAD_DirectCombineIntersect,wired,DIRECT.COMBINE.INTERSECT,facade op,typed_op,
+Design,Intersect & Adjust,Split Body,FoamCAD_DirectSplitBody,wired,DIRECT.SPLIT.BODY,facade op,typed_op,
+Design,Intersect & Adjust,Split Face,FoamCAD_DirectSplitFace,wired,DIRECT.SPLIT.FACE,facade op,typed_op,
+Design,Intersect & Adjust,Imprint,FoamCAD_DirectImprint,wired,DIRECT.IMPRINT,facade op,typed_op,
+Design,Intersect & Adjust,Replace,FoamCAD_DirectReplaceFace,exact-entry,DIRECT.REPLACE_FACE.ANALYTIC,facade op,typed_op,
+Design,Intersect & Adjust,Replace NURBS,FoamCAD_DirectReplaceFaceNurbs,exact-entry,DIRECT.REPLACE_FACE.NURBS,facade op,typed_op,
+Design,Intersect & Adjust,Offset Face,FoamCAD_OffsetFace,exact-entry,DIRECT.OFFSET.FACE,facade op,typed_op,
+Design,Create,Box,FoamCAD_CreateBox,exact-entry,CAD.PRIMITIVE.CREATE,facade op,typed_op,
+Design,Create,Sphere,FoamCAD_CreateSphere,exact-entry,CAD.PRIMITIVE.CREATE,facade op,typed_op,
+Design,Create,Cone,FoamCAD_CreateCone,exact-entry,CAD.PRIMITIVE.CREATE,facade op,typed_op,
+Design,Create,Torus,FoamCAD_CreateTorus,exact-entry,CAD.PRIMITIVE.CREATE,facade op,typed_op,
+Design,Create,Cylinder,FoamCAD_CreateCylinder,exact-entry,CAD.PRIMITIVE.CREATE,facade op,typed_op,
+Design,Create,Exact...,FoamCAD_CreationPanel,wired,CAD.PRIMITIVE.CREATE,facade op,typed_op,
+Design,Create,Pad,FoamCAD_Pad,exact-entry,CAD.PAD,facade op,typed_op,
+Design,Create,Pocket,FoamCAD_Pocket,exact-entry,CAD.POCKET,facade op,typed_op,
+Design,Create,Revolve,FoamCAD_Revolve,exact-entry,CAD.REVOLVE,facade op,typed_op,
+Design,Create,Sweep,FoamCAD_Sweep,wired,CAD.SWEEP,facade op,typed_op,
+Design,Create,Loft,FoamCAD_Loft,wired,CAD.LOFT,facade op,typed_op,
+Design,Create,Hole,FoamCAD_Hole,exact-entry,CAD.HOLE,facade op,typed_op,
+Design,Create,Datum,FoamCAD_CreateDatum,wired,CAD.DATUM.CREATE,facade op,typed_op,
+Design,Create,Move/Rotate Datum,FoamCAD_EditDatum,wired,CAD.DATUM.EDIT,facade op,typed_op,
+Design,Create,Mean Plane,FoamCAD_MeanPlane,wired,CAD.DATUM.MEAN_PLANE,facade op,typed_op,
+Design,Create,Bounding Box Datums,FoamCAD_BBoxDatums,wired,CAD.DATUM.BBOX,facade op,typed_op,
+Design,Create,Relation,FoamCAD_FeatureRelation,wired,CAD.RELATION.CREATE,facade op,typed_op,
+Design,Create,List Relations,FoamCAD_FeatureRelationList,wired,CAD.RELATION.LIST,facade op,typed_op,
+Design,Create,Delete Relation,FoamCAD_FeatureRelationDelete,wired,CAD.RELATION.DELETE,facade op,typed_op,
+Design,Dress-Up,Fillet,FoamCAD_Fillet,exact-entry,CAD.FILLET,facade op,typed_op,
+Design,Dress-Up,Chamfer,FoamCAD_Chamfer,exact-entry,CAD.CHAMFER,facade op,typed_op,
+Design,Dress-Up,Draft,FoamCAD_Draft,exact-entry,CAD.DRAFT,facade op,typed_op,
+Design,Dress-Up,Shell,FoamCAD_Shell,exact-entry,CAD.SHELL,facade op,typed_op,
+Design,Dress-Up,Mirror,FoamCAD_Mirror,exact-entry,CAD.MIRROR,facade op,typed_op,
+Design,Dress-Up,Pattern,FoamCAD_PatternLinear,exact-entry,CAD.PATTERN.LINEAR,facade op,typed_op,
+Design,Dress-Up,Circular Pattern,FoamCAD_PatternCircular,wired,CAD.PATTERN.CIRCULAR,facade op,typed_op,
+Design,Dress-Up,Driven Pattern,FoamCAD_PatternDriven,wired,CAD.PATTERN.DRIVEN,facade op,typed_op,
+Design,Dress-Up,Link Linear Array,FoamCAD_LinkLinearArray,wired,CAD.PATTERN.LINK_LINEAR,facade op,typed_op,
+Design,Dress-Up,Link Circular Array,FoamCAD_LinkCircularArray,wired,CAD.PATTERN.LINK_CIRCULAR,facade op,typed_op,
+Design,Dress-Up,Link Path Array,FoamCAD_LinkPathArray,wired,CAD.PATTERN.LINK_PATH,facade op,typed_op,
+Design,Dress-Up,Link Point Array,FoamCAD_LinkPointArray,wired,CAD.PATTERN.LINK_POINT,facade op,typed_op,
+Design,Dress-Up,Suppress Instances,FoamCAD_LinkArraySuppress,wired,CAD.PATTERN.LINK_SUPPRESS,facade op,typed_op,
+Design,Dress-Up,Edit Link Array,FoamCAD_LinkArrayEdit,wired,CAD.PATTERN.LINK_EDIT,facade op,typed_op,
+Design,Features,Rib,FoamCAD_Rib,wired,CAD.RIB,facade op,typed_op,
+Design,Features,Dome,FoamCAD_Dome,wired,CAD.DOME,facade op,typed_op,
+Design,Features,Thread,FoamCAD_Thread,wired,CAD.THREAD,facade op,typed_op,
+Design,Features,Scale,FoamCAD_Scale,wired,CAD.SCALE,facade op,typed_op,
+Design,Features,Wrap,FoamCAD_Wrap,wired,CAD.WRAP,facade op,typed_op,
+Design,Features,Split Line,FoamCAD_SplitLine,wired,CAD.SPLIT_LINE,facade op,typed_op,
+Design,Features,Boundary Boss,FoamCAD_BoundaryBoss,wired,CAD.BOUNDARY.BOSS,facade op,typed_op,
+Sketch,Sketch,New Sketch,FoamCAD_CreateSketch,exact-entry,CAD.SKETCH.CREATE,facade op,typed_op,
+Sketch,Sketch,Sketch at Station,FoamCAD_SketchAtStation,exact-entry,CAD.SKETCH.CREATE,facade op,typed_op,
+Sketch,Sketch,Import DXF...,FoamCAD_ImportDxf,wired,SKETCH.IMPORT.DXF,facade op,typed_op,
+Sketch,Sketch,Export DXF...,FoamCAD_ExportDxf,wired,SKETCH.EXPORT.DXF,facade op,typed_op,
+Sketch,Sketch,Edit Sketch,Sketcher_EditSketch,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
+Sketch,Sketch,Hold Rebuild,FoamCAD_HoldRebuild,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.GEOMETRY.REPLACE (20261108: one rebuild via replacements (BUG-083))
+Sketch,Sketch,Attach,Sketcher_MapSketch,native,CAD.SKETCH.ATTACH,facade op,typed_op,CAD.SKETCH.ATTACH (PLAN-024 4-C: support + mode)
+Sketch,Sketch,Reorient,Sketcher_ReorientSketch,native,CAD.SKETCH.REORIENT,facade op,typed_op,CAD.SKETCH.REORIENT (PLAN-024 4-C: plane/reverse/offset)
+Sketch,Sketch,Mirror Sketch,Sketcher_MirrorSketch,native,CAD.SKETCH.MIRROR_SKETCH,facade op,typed_op,CAD.SKETCH.MIRROR_SKETCH (PLAN-024 4-C: about x_axis/y_axis/origin)
+Sketch,Sketch,Validate,FoamCAD_SketchValidate,wired,,FoamCAD GUI cmd (no op),equivalent_op,"CAD.SKETCH.STATUS (20261108: the solver's verdict, read only)"
+Sketch,Sketch,Merge,Sketcher_MergeSketches,native,CAD.SKETCH.MERGE,facade op,typed_op,CAD.SKETCH.MERGE (PLAN-024 4-C)
+Sketch,Sketch,View Sketch,Sketcher_ViewSketch,native,,native FoamCAD cmd,view_tool,view_set (P4: align_to the sketch)
+Sketch,Sketch,View Section,Sketcher_ViewSection,native,,native FoamCAD cmd,view_tool,view_section (P4: at the sketch)
+Sketch,Sketch,Grid,Sketcher_Grid,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
+Sketch,Sketch,Show Grid,FoamCAD_SketchGridShow,wired,CAD.DISPLAY.SET,facade op,typed_op,
+Sketch,Sketch,Auto Spacing,FoamCAD_SketchGridAuto,wired,CAD.DISPLAY.SET,facade op,typed_op,
+Sketch,Sketch,Grid Spacing...,FoamCAD_SketchGridSpacing,wired,CAD.DISPLAY.SET,facade op,typed_op,
+Sketch,Sketch,Snap to Grid,FoamCAD_SketchSnapToGrid,wired,,FoamCAD GUI cmd (no op),excluded,§5 interaction state or utility with no model effect
+Sketch,Sketch,Snap,Sketcher_Snap,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
+Sketch,Sketch,Leave Sketch,Sketcher_LeaveSketch,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
+Sketch,Sketch,Extrude Region,FoamCAD_SketchExtrudeRegion,wired,DIRECT.PULL.SKETCH_REGION,facade op,typed_op,
+Sketch,Draw,Line,Sketcher_CreatePolyline,native,CAD.SKETCH.POLYLINE,facade op,typed_op,"CAD.SKETCH.POLYLINE (PLAN-024 4-C: line segments, closed)"
+Sketch,Draw,Single Line,Sketcher_CreateLine,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Rectangle,Sketcher_CreateRectangle,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.RECTANGLE (20261108: mode corner / centre)
+Sketch,Draw,Center Rectangle,Sketcher_CreateRectangle_Center,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.RECTANGLE (20261108: mode corner / centre)
+Sketch,Draw,Oblong,Sketcher_CreateOblong,native,CAD.SKETCH.RECTANGLE,facade op,typed_op,CAD.SKETCH.RECTANGLE (PLAN-024 4-C: corner_radius)
+Sketch,Draw,3-Point Rectangle,FoamCAD_SketchRectangle3,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.RECTANGLE (E2 BUG-801)
+Sketch,Draw,Center 3-Point Rectangle,FoamCAD_SketchRectangle3Center,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.RECTANGLE (E2 BUG-801)
+Sketch,Draw,Circle,Sketcher_CreateCircle,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Ellipse,Sketcher_CreateEllipseByCenter,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Arc of Ellipse,Sketcher_CreateArcOfEllipse,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,3-Point Circle,Sketcher_Create3PointCircle,native,CAD.SKETCH.GEOMETRY.CREATE,facade op,typed_op,CAD.SKETCH.GEOMETRY.CREATE (PLAN-024 4-C: circle/arc through three points)
+Sketch,Draw,Arc,Sketcher_CreateArc,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,3-Point Arc,Sketcher_Create3PointArc,native,CAD.SKETCH.GEOMETRY.CREATE,facade op,typed_op,CAD.SKETCH.GEOMETRY.CREATE (PLAN-024 4-C: circle/arc through three points)
+Sketch,Draw,Spline,Sketcher_CreateBSpline,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Interpolated Spline,Sketcher_CreateBSplineByInterpolation,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Closed Interpolated Spline,Sketcher_CreatePeriodicBSplineByInterpolation,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Closed Spline,Sketcher_CreatePeriodicBSpline,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.CREATE (20261108: geometry line/circle/arc/ellipse/bspline)
+Sketch,Draw,Point,Sketcher_CreatePoint,native,CAD.SKETCH.GEOMETRY.CREATE,facade op,typed_op,CAD.SKETCH.GEOMETRY.CREATE (PLAN-024 4-C: geometry point)
+Sketch,Draw,Slot,Sketcher_CreateSlot,native,CAD.SKETCH.SLOT,facade op,typed_op,CAD.SKETCH.SLOT (PLAN-024 4-C)
+Sketch,Draw,Arc Slot,Sketcher_CreateArcSlot,native,CAD.SKETCH.ARC_SLOT,facade op,typed_op,CAD.SKETCH.ARC_SLOT (PLAN-024 4-C: ends round/flat)
+Sketch,Draw,Polygon,Sketcher_CreateRegularPolygon,native,CAD.SKETCH.POLYGON,facade op,typed_op,CAD.SKETCH.POLYGON (PLAN-024 4-C: sides)
+Sketch,Draw,Sketch Fillet,FoamCAD_SketchFillet,wired,CAD.SKETCH.FILLET,facade op,typed_op,
+Sketch,Draw,Sketch Chamfer,FoamCAD_SketchChamfer,wired,CAD.SKETCH.CHAMFER,facade op,typed_op,
+Sketch,Draw,Trim,Sketcher_Trimming,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.TRIM (SK-1)
+Sketch,Draw,Corner Trim,FoamCAD_SketchCornerTrim,wired,CAD.SKETCH.CORNER_TRIM,facade op,typed_op,
+Sketch,Draw,Extend,Sketcher_Extend,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.EXTEND (SK-1)
+Sketch,Draw,Split,Sketcher_Split,native,CAD.SKETCH.SPLIT,facade op,typed_op,CAD.SKETCH.SPLIT (PLAN-024 4-C)
+Sketch,Draw,Join Curves,Sketcher_JoinCurves,native,CAD.SKETCH.JOIN,facade op,typed_op,CAD.SKETCH.JOIN (PLAN-024 4-C: continuity g0/g1/auto)
+Sketch,Draw,Offset,Sketcher_Offset,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.OFFSET (SK-1)
+Sketch,Draw,Offset Entities,FoamCAD_SketchOffsetEntities,wired,CAD.SKETCH.OFFSET,facade op,typed_op,
+Sketch,Draw,External,Sketcher_Projection,native,,native FoamCAD cmd,equivalent_op,"CAD.SKETCH.CONVERT (20261108: mode project, link true)"
+Sketch,Draw,Convert Entities,FoamCAD_SketchConvertEntities,wired,CAD.SKETCH.CONVERT,facade op,typed_op,
+Sketch,Draw,Carbon Copy,Sketcher_CarbonCopy,native,CAD.SKETCH.CARBON_COPY,facade op,typed_op,CAD.SKETCH.CARBON_COPY (PLAN-024 4-C)
+Sketch,Draw,Construction,Sketcher_ToggleConstruction,native,CAD.SKETCH.CONSTRUCTION,facade op,typed_op,CAD.SKETCH.CONSTRUCTION (PLAN-024 4-C: set or toggle)
+Sketch,Draw,Sized Rectangle,FoamCAD_SketchConstrain,wired,CAD.SKETCH.CONSTRAIN,facade op,typed_op,
+Sketch,Modify,Move,Sketcher_Translate,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.MOVE (A1 SK-1)
+Sketch,Modify,Rotate,Sketcher_Rotate,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.ROTATE (A1 SK-1)
+Sketch,Modify,Scale,Sketcher_Scale,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.SCALE (A1 SK-1)
+Sketch,Modify,Array,Sketcher_RectangularArray,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.PATTERN.LINEAR (A1 SK-1)
+Sketch,Modify,Sketch Linear Pattern,FoamCAD_SketchLinearPattern,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.PATTERN.LINEAR (PLAN-021 A3-14)
+Sketch,Modify,Sketch Circular Pattern,FoamCAD_SketchCircularPattern,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.PATTERN.CIRCULAR (PLAN-021 A3-14)
+Sketch,Modify,Mirror,Sketcher_Symmetry,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.MIRROR (PLAN-021 A3-06)
+Sketch,Modify,Copy,Sketcher_CopyClipboard,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.COPY (PLAN-024 4-D: copy / cut + paste is one op)
+Sketch,Modify,Cut,Sketcher_Cut,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.COPY (PLAN-024 4-D: copy / cut + paste is one op)
+Sketch,Modify,Paste,Sketcher_Paste,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.GEOMETRY.COPY (PLAN-024 4-D: copy / cut + paste is one op)
+Sketch,Modify,Text,FoamCAD_SketchText,wired,CAD.SKETCH.TEXT,facade op,typed_op,
+Sketch,Modify,Auto Constraints,FoamCAD_SketchAutoConstraints,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.CONSTRAINT.AUTO (PLAN-024 4-D: the constraints the toggle adds)
+Sketch,Constrain,Dimension,Sketcher_Dimension,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Edit Dimension,FoamCAD_SketchEditDimension,wired,CAD.SKETCH.CONSTRAINT.SET,facade op,typed_op,
+Sketch,Constrain,Distance,Sketcher_ConstrainDistance,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Horizontal Dist.,Sketcher_ConstrainDistanceX,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Vertical Dist.,Sketcher_ConstrainDistanceY,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Radius,Sketcher_ConstrainRadius,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Diameter,Sketcher_ConstrainDiameter,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (PLAN-021 A3-06: diameter)
+Sketch,Constrain,Angle,Sketcher_ConstrainAngle,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Coincident,Sketcher_ConstrainCoincident,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Horizontal,Sketcher_ConstrainHorizontal,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Vertical,Sketcher_ConstrainVertical,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Parallel,Sketcher_ConstrainParallel,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Perpendicular,Sketcher_ConstrainPerpendicular,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Tangent,Sketcher_ConstrainTangent,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Equal,Sketcher_ConstrainEqual,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Symmetric,Sketcher_ConstrainSymmetric,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Point on Object,Sketcher_ConstrainPointOnObject,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Lock,Sketcher_ConstrainLock,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Block,Sketcher_ConstrainBlock,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Driving/Reference,Sketcher_ToggleDrivingConstraint,native,CAD.SKETCH.CONSTRAINT.DRIVING,facade op,typed_op,CAD.SKETCH.CONSTRAINT.DRIVING (PLAN-024 4-C: set or toggle)
+Surface,Curves,Spline,FoamCAD_CurveSpline,wired,CAD.CURVE.CREATE,facade op,typed_op,
+Surface,Curves,Polyline,FoamCAD_CurvePolyline,wired,CAD.CURVE.CREATE,facade op,typed_op,
+Surface,Curves,Helix,FoamCAD_CurveHelix,wired,CAD.CURVE.CREATE,facade op,typed_op,
+Surface,Curves,Iso Curve,FoamCAD_CurveIso,wired,CAD.CURVE.CREATE,facade op,typed_op,
+Surface,Curves,Project,FoamCAD_CurveProject,wired,CAD.CURVE.PROJECT,facade op,typed_op,
+Surface,Curves,Curve Intersect,FoamCAD_CurveIntersect,wired,CAD.CURVE.INTERSECT,facade op,typed_op,
+Surface,Curves,Stations,FoamCAD_CurveStations,wired,CAD.CURVE.INTERSECT,facade op,typed_op,
+Surface,Curves,Blend Curve,FoamCAD_CurveBlend,wired,CAD.CURVE.BLEND,facade op,typed_op,
+Surface,Curves,Offset Curve,FoamCAD_CurveOffset,wired,CAD.CURVE.OFFSET,facade op,typed_op,
+Surface,Curves,Trim Curve,FoamCAD_CurveTrim,wired,CAD.CURVE.TRIM,facade op,typed_op,
+Surface,Curves,Curve on Surface,FoamCAD_CurveOnSurface,wired,CAD.CURVE.ON_SURFACE,facade op,typed_op,
+Surface,Curves,Mesh Section,FoamCAD_CurveMeshSection,wired,CAD.CURVE.MESH_SECTION,facade op,typed_op,
+Surface,Curves,Composite Curve,FoamCAD_CompositeCurve,wired,CAD.CURVE.COMPOSITE,facade op,typed_op,
+Surface,Curves,Curve from File,FoamCAD_CurveFromFile,wired,CAD.CURVE.FROM_FILE,facade op,typed_op,
+Surface,Curves,3D Sketch,FoamCAD_Sketch3D,wired,CAD.SKETCH3D.CREATE,facade op,typed_op,
+Surface,Surfaces,Surface Fill,FoamCAD_SurfaceFill,wired,CAD.SURFACE.FILL,facade op,typed_op,
+Surface,Surfaces,Network,FoamCAD_SurfaceNetwork,wired,CAD.SURFACE.NETWORK,facade op,typed_op,
+Surface,Surfaces,Blend Surface,FoamCAD_SurfaceBlend,wired,CAD.SURFACE.BLEND,facade op,typed_op,
+Surface,Surfaces,Sew,FoamCAD_SurfaceSew,wired,CAD.SURFACE.SEW,facade op,typed_op,
+Surface,Surfaces,Two-Rail Sweep,FoamCAD_SurfaceSweep2,wired,CAD.SURFACE.SWEEP2,facade op,typed_op,
+Surface,Surfaces,Surface from Curves,FoamCAD_SurfaceFromCurves,wired,,FoamCAD GUI cmd (no op),equivalent_op,"CAD.LOFT (PLAN-024 BUG-2852: the tool picks CAD.LOFT, CAD.SWEEP, CAD.SURFACE.FILL or CAD.SURFACE.NETWORK from the picked curves)"
+Surface,Surfaces,Boundary Surface,FoamCAD_SurfaceBoundary,wired,CAD.SURFACE.BOUNDARY,facade op,typed_op,
+Surface,Surfaces,Ruled Surface,FoamCAD_SurfaceRuled,wired,CAD.SURFACE.RULED,facade op,typed_op,
+Surface,Surfaces,Planar Surface,FoamCAD_SurfacePlanar,wired,CAD.SURFACE.PLANAR,facade op,typed_op,
+Surface,Surfaces,Surface from Profile,FoamCAD_SurfaceProfile,wired,CAD.SURFACE.PROFILE,facade op,typed_op,
+Surface,Edit,Edit Curve,FoamCAD_EditCurve,wired,CAD.CURVE.EDIT,facade op,typed_op,
+Surface,Edit,Style Spline,FoamCAD_StyleSpline,wired,CAD.CURVE.STYLE,facade op,typed_op,
+Surface,Edit,Edit 3D Sketch,FoamCAD_Sketch3DEdit,wired,CAD.SKETCH3D.EDIT,facade op,typed_op,
+Surface,Edit,Edit Surface,FoamCAD_EditSurface,wired,CAD.SURFACE.EDIT,facade op,typed_op,
+Surface,Edit,Extend Surface,FoamCAD_SurfaceExtend,wired,CAD.SURFACE.EXTEND,facade op,typed_op,
+Surface,Edit,Trim Surface,FoamCAD_SurfaceTrim,wired,CAD.SURFACE.TRIM,facade op,typed_op,
+Surface,Edit,Offset Surface,FoamCAD_SurfaceOffset,wired,CAD.SURFACE.OFFSET,facade op,typed_op,
+Surface,Edit,Thicken,FoamCAD_SurfaceThicken,wired,CAD.SURFACE.THICKEN,facade op,typed_op,
+Surface,Edit,Match,FoamCAD_SurfaceMatch,wired,CAD.SURFACE.MATCH,facade op,typed_op,
+Surface,Edit,Symmetric,FoamCAD_SurfaceSymmetric,wired,CAD.SURFACE.SYMMETRIC,facade op,typed_op,
+Surface,Edit,Move / Rotate / Scale,FoamCAD_SurfaceTransform,wired,CAD.SURFACE.TRANSFORM,facade op,typed_op,
+Surface,Edit,Fair Surface,FoamCAD_SurfaceFair,wired,CAD.SURFACE.FAIR,facade op,typed_op,
+Surface,Edit,Bend / Twist / Lattice,FoamCAD_SurfaceDeform,wired,CAD.SURFACE.DEFORM,facade op,typed_op,
+Surface,Edit,Flatten Surface,FoamCAD_SurfaceFlatten,wired,CAD.SURFACE.FLATTEN,facade op,typed_op,
+Surface,Edit,Untrim,FoamCAD_SurfaceUntrim,wired,CAD.SURFACE.UNTRIM,facade op,typed_op,
+Surface,Edit,Delete Face and Patch,FoamCAD_SurfaceDeleteFace,wired,CAD.SURFACE.DELETE_FACE,facade op,typed_op,
+Surface,Edit,Rebuild Surface,FoamCAD_SurfaceRebuild,wired,CAD.SURFACE.REBUILD,facade op,typed_op,
+Surface,Edit,Convert to NURBS,FoamCAD_SurfaceToNurbs,wired,CAD.SURFACE.TO_NURBS,facade op,typed_op,
+Surface,Edit,Flip / Unify Normals,FoamCAD_SurfaceOrient,wired,CAD.SURFACE.ORIENT,facade op,typed_op,
+Surface,Analyse,Curve Analysis,FoamCAD_CurveAnalysis,wired,CAD.CURVE.ANALYZE,facade op,typed_op,
+Surface,Analyse,Curvature,FoamCAD_Curvature,wired,CAD.CURVATURE,facade op,typed_op,
+Surface,Analyse,Continuity,FoamCAD_SurfaceContinuity,wired,CAD.SURFACE.CONTINUITY,facade op,typed_op,
+Surface,Analyse,Quality Report,FoamCAD_QualityReport,wired,CAD.ANALYZE.CONTINUITY,facade op,typed_op,
+Surface,Analyse,Check Self-Intersection,FoamCAD_CheckGeometry,wired,CAD.CHECK.GEOMETRY,facade op,typed_op,
+Surface,Analyse,Deviation,FoamCAD_SurfaceDeviation,wired,CAD.SURFACE.DEVIATION,facade op,typed_op,
+Surface,Analyse,Edge Tolerances,FoamCAD_SurfaceTolerance,wired,CAD.SURFACE.TOLERANCE,facade op,typed_op,
+Surface,Analyse,Zebra Stripes,FoamCAD_Zebra,wired,,FoamCAD GUI cmd (no op),mcp_tool,view_capture (display=zebra / curvature)
+Surface,Analyse,Curvature Map,FoamCAD_CurvatureMap,wired,,FoamCAD GUI cmd (no op),mcp_tool,view_capture (display=zebra / curvature)
+Surface,Analyse,Draft Analysis,FoamCAD_DraftAnalysis,wired,CAD.ANALYZE.DRAFT,facade op,typed_op,
+Surface,Analyse,Compare Bodies,FoamCAD_CompareBodies,wired,CAD.COMPARE.BODIES,facade op,typed_op,
+Display,Orient,Isometric,Std_ViewIsometric,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Dimetric,Std_ViewDimetric,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Trimetric,Std_ViewTrimetric,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Front,Std_ViewFront,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Top,Std_ViewTop,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Right,Std_ViewRight,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Rear,Std_ViewRear,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Bottom,Std_ViewBottom,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Left,Std_ViewLeft,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Zoom Extents,Std_ViewFitAll,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Zoom Selection,Std_ViewFitSelection,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Align to Selection,FoamCAD_AlignToSelection,wired,,FoamCAD GUI cmd (no op),view_tool,view_set (P4 camera)
+Display,Orient,Home,Std_ViewHome,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Named Views,FoamCAD_NamedViews,wired,,FoamCAD GUI cmd (no op),view_tool,"view_named (PLAN-024 BUG-2779: list / apply / save / delete / rename, one store with CAD.CAMERA.*)"
+Display,Orient,Save View,FoamCAD_SaveNamedView,wired,,FoamCAD GUI cmd (no op),view_tool,"view_named (PLAN-024 BUG-2779: list / apply / save / delete / rename, one store with CAD.CAMERA.*)"
+Display,Orient,Camera,FoamCAD_Camera,wired,CAD.CAMERA.SET,facade op,typed_op,
+Display,Orient,Match Photo Camera,FoamCAD_MatchPhotoCamera,wired,CAD.CAMERA.SOLVE,facade op,typed_op,
+Display,Orient,Render Camera Image,FoamCAD_RenderCamera,wired,CAD.CAMERA.RENDER,facade op,typed_op,
+Display,Orient,Delete Camera,FoamCAD_DeleteCamera,wired,CAD.CAMERA.DELETE,facade op,typed_op,
+Display,Orient,Perspective,Std_PerspectiveCamera,native,,native FoamCAD cmd,view_tool,view_set (PLAN-024 BUG-2780: projection)
+Display,Orient,Orthographic,Std_OrthographicCamera,native,,native FoamCAD cmd,view_tool,view_set (PLAN-024 BUG-2780: projection)
+Display,Orient,Spin,Std_ViewRotateRight,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Zoom In,Std_ViewZoomIn,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Zoom Out,Std_ViewZoomOut,native,,native FoamCAD cmd,view_tool,view_set (P4 camera)
+Display,Orient,Box Zoom,Std_ViewBoxZoom,native,,native FoamCAD cmd,view_tool,"view_set (PLAN-024 BUG-2857 / BUG-2962: region, the dragged box)"
+Display,Orient,Lock SpaceMouse Rotation,FoamCAD_SpaceMouseLockRotation,wired,,FoamCAD GUI cmd (no op),mcp_tool,scene_spacemouse (PLAN-028 PC: action set values lock_rotation / lock_translation / lock_horizon / orbit_selection)
+Display,Orient,Lock SpaceMouse Translation,FoamCAD_SpaceMouseLockTranslation,wired,,FoamCAD GUI cmd (no op),mcp_tool,scene_spacemouse (PLAN-028 PC: action set values lock_rotation / lock_translation / lock_horizon / orbit_selection)
+Display,Orient,Lock SpaceMouse Horizon,FoamCAD_SpaceMouseLockHorizon,wired,,FoamCAD GUI cmd (no op),mcp_tool,scene_spacemouse (PLAN-028 PC: action set values lock_rotation / lock_translation / lock_horizon / orbit_selection)
+Display,Orient,Rotate Around Selection,FoamCAD_SpaceMouseOrbitSelection,wired,,FoamCAD GUI cmd (no op),mcp_tool,scene_spacemouse (PLAN-028 PC: action set values lock_rotation / lock_translation / lock_horizon / orbit_selection)
+Display,Style,Shaded,Std_DrawStyleShaded,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,Flat Lines,Std_DrawStyleFlatLines,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,Wireframe,Std_DrawStyleWireframe,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,Hidden Line,Std_DrawStyleHiddenLine,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,No Shading,Std_DrawStyleNoShading,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,Points,Std_DrawStylePoints,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,As Is,Std_DrawStyleAsIs,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,Translucent,Std_ToggleTransparency,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Scene,Shadows,FoamCAD_SceneShadows,wired,CAD.SCENE.SET,facade op,typed_op,"view_style (PLAN-028 A3: shadows / shadow_catcher / ambient_occlusion, one CAD.SCENE.SET)"
+Display,Scene,Shadow Catcher,FoamCAD_SceneShadowCatcher,wired,CAD.SCENE.SET,facade op,typed_op,"view_style (PLAN-028 A3: shadows / shadow_catcher / ambient_occlusion, one CAD.SCENE.SET)"
+Display,Scene,Ambient Occlusion,FoamCAD_SceneAmbientOcclusion,wired,CAD.SCENE.SET,facade op,typed_op,"view_style (PLAN-028 A3: shadows / shadow_catcher / ambient_occlusion, one CAD.SCENE.SET)"
+Display,Scene,Scene Settings,FoamCAD_SceneSettings,wired,CAD.SCENE.SET,facade op,typed_op,
+Display,Scene,Lights,FoamCAD_SceneLights,wired,CAD.SCENE.LIGHT.SET,facade op,typed_op,
+Display,Scene,Sun,FoamCAD_AddSunLight,wired,CAD.SCENE.LIGHT.ADD,facade op,typed_op,
+Display,Scene,Spot,FoamCAD_AddSpotLight,wired,CAD.SCENE.LIGHT.ADD,facade op,typed_op,
+Display,Scene,Point,FoamCAD_AddPointLight,wired,CAD.SCENE.LIGHT.ADD,facade op,typed_op,
+Display,Scene,Three-point rig,FoamCAD_RigThreePoint,wired,CAD.SCENE.RIG,facade op,typed_op,
+Display,Scene,Studio rig,FoamCAD_RigStudio,wired,CAD.SCENE.RIG,facade op,typed_op,
+Display,Scene,Sun rig,FoamCAD_RigSun,wired,CAD.SCENE.RIG,facade op,typed_op,
+Display,Scene,Dynamic Grid,FoamCAD_DynamicGrid,wired,CAD.SCENE.GRID.SET,facade op,typed_op,
+Display,Scene,Turntable,FoamCAD_TurntableLive,wired,,FoamCAD GUI cmd (no op),mcp_tool,scene_gui (PLAN-028 MCP lane: action turntable_start / turntable_stop / turntable_status)
+Display,Scene,Turntable Frames…,FoamCAD_Turntable,wired,,FoamCAD GUI cmd (no op),view_tool,view_turntable (PLAN-024 BUG-2859)
+Display,Show,Grid,Draft_ToggleGrid,native,,native FoamCAD cmd,view_tool,view_overlay (P4)
+Display,Show,Axes,Std_AxisCross,native,,native FoamCAD cmd,view_tool,view_overlay (P4)
+Display,Show,Section View,FoamCAD_SectionPanel,wired,,FoamCAD GUI cmd (no op),view_tool,view_section (P4)
+Display,Show,Section Planes,Std_ToggleClipPlane,native,,native FoamCAD cmd,view_tool,"view_section (PLAN-024 BUG-3208: one plane at any point / normal (the dialog's X, Y, Z or view plane); ui_state section_plane.planes reads the dialog's planes back)"
+Display,Show,Show,FoamCAD_ShowSelection,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Show All,FoamCAD_ShowAll,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Show Hidden…,FoamCAD_ShowHidden,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Invert Visibility,FoamCAD_InvertVisibility,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Hide,FoamCAD_HideSelection,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Isolate,FoamCAD_IsolateSelection,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Exit Isolation,FoamCAD_ExitIsolation,wired,CAD.VISIBILITY.SET,facade op,typed_op,
+Display,Show,Focus,FoamCAD_FocusFaces,wired,,FoamCAD GUI cmd (no op),view_tool,view_focus (PLAN-024 BUG-2783: mode / scope / exit)
+Display,Show,Hide Other Faces of Part,FoamCAD_FocusOtherFaces,wired,,FoamCAD GUI cmd (no op),view_tool,view_focus (PLAN-024 BUG-2783: mode / scope / exit)
+Display,Show,Focus (Keep Outlines),FoamCAD_FocusFacesWireframe,wired,,FoamCAD GUI cmd (no op),view_tool,view_focus (PLAN-024 BUG-2783: mode / scope / exit)
+Display,Show,Focus (Ghost Others),FoamCAD_FocusFacesTransparent,wired,,FoamCAD GUI cmd (no op),view_tool,view_focus (PLAN-024 BUG-2783: mode / scope / exit)
+Display,Show,Exit Focus,FoamCAD_ExitFocus,wired,,FoamCAD GUI cmd (no op),view_tool,view_focus (PLAN-024 BUG-2783: mode / scope / exit)
+Display,Show,Select Visible,Std_SelectVisibleObjects,native,,native FoamCAD cmd,view_tool,view_select (PLAN-024 BUG-2858 / BUG-2961: select all / visible)
+Display,Show,Appearance,FoamCAD_Appearance,wired,CAD.APPEARANCE.SET,facade op,typed_op,
+Display,Show,Random Color,Std_RandomColor,native,,native FoamCAD cmd,view_tool,view_style (PLAN-024 BUG-2858: random_color runs Std_RandomColor)
+Display,Show,Bounding Box,FoamCAD_BoundingBox,native,,native FoamCAD cmd,view_tool,"view_overlay (P4: per-object bounding_box, not the selection-highlight preference)"
+Display,Show,Capture,FoamCAD_CaptureImage,wired,,FoamCAD GUI cmd (no op),mcp_tool,view_capture (A10 IO-6)
+Display,Show,Screenshot,Std_ViewScreenShot,native,,native FoamCAD cmd,mcp_tool,view_capture (P4)
+Display,Region Display,Color by Region,ui:color-by-region,wired,UI.REGION.COLOR_BY_REGION,UI mode (no op),view_tool,view_regions (P4: UI.REGION.*)
+Display,Region Display,Show Unassigned,ui:show-unassigned,wired,UI.REGION.SHOW_UNASSIGNED,UI mode (no op),view_tool,view_regions (P4: UI.REGION.*)
+Display,Region Display,Isolate Domain,ui:isolate-domain,wired,UI.REGION.ISOLATE_DOMAIN,UI mode (no op),view_tool,view_regions (P4: UI.REGION.*)
+Display,Region Display,Interface X-Ray,ui:interface-xray,wired,UI.REGION.INTERFACE_XRAY,UI mode (no op),view_tool,view_regions (P4: UI.REGION.*)
+Display,Panels,Structure,ui:structure,wired,,layout/workbench,layout,
+Display,Panels,Options,ui:options,wired,,layout/workbench,layout,
+Display,Panels,Properties,ui:properties,wired,,layout/workbench,layout,
+Display,Panels,Report View,ui:report-view,wired,,layout/workbench,layout,
+Display,Panels,Selection View,ui:selection-view,wired,,layout/workbench,layout,
+Assembly,Component,Make Component,FoamCAD_MakeComponent,wired,CAD.COMPONENT.CREATE,facade op,typed_op,
+Assembly,Component,Move,FoamCAD_DirectMoveComponent,wired,DIRECT.MOVE.COMPONENT,facade op,typed_op,
+Assembly,Component,Place Component,FoamCAD_AssemblyPlace,wired,CAD.ASSEMBLY.PLACE,facade op,typed_op,
+Assembly,Component,Drag component…,FoamCAD_AssemblyDrag,wired,CAD.ASSEMBLY.DRAG,facade op,typed_op,
+Assembly,Component,Activate,Assembly_ActivateAssembly,native,,native FoamCAD cmd,equivalent_op,CAD.ASSEMBLY.INSERT (PLAN-024 4-D: the active assembly is the assembly input of the CAD.ASSEMBLY ops; activating changes no model data)
+Assembly,Instances,Insert part…,FoamCAD_AssemblyInsert,wired,CAD.ASSEMBLY.INSERT,facade op,typed_op,
+Assembly,Instances,Copy,FoamCAD_AssemblyCopy,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.ASSEMBLY.DUPLICATE (P3: copy + paste linked is one op)
+Assembly,Instances,Paste linked,FoamCAD_AssemblyPasteLinked,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.ASSEMBLY.DUPLICATE (P3: copy + paste linked is one op)
+Assembly,Instances,Paste independent,FoamCAD_AssemblyPasteIndependent,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.ASSEMBLY.COPY.INDEPENDENT (P3)
+Assembly,Instances,Duplicate instance,FoamCAD_AssemblyDuplicate,wired,CAD.ASSEMBLY.DUPLICATE,facade op,typed_op,
+Assembly,Instances,Make independent copy…,FoamCAD_AssemblyIndependentCopy,wired,CAD.ASSEMBLY.COPY.INDEPENDENT,facade op,typed_op,
+Assembly,Instances,Component pattern…,FoamCAD_AssemblyPattern,wired,CAD.ASSEMBLY.PATTERN,facade op,typed_op,
+Assembly,Instances,Replace component…,FoamCAD_AssemblyReplace,wired,CAD.ASSEMBLY.REPLACE,facade op,typed_op,
+Assembly,Instances,Occurrence configuration…,FoamCAD_AssemblyOccurrenceConfig,wired,CAD.ASSEMBLY.OCCURRENCE.CONFIGURE,facade op,typed_op,
+Assembly,Instances,Move to assembly…,FoamCAD_AssemblyReparent,wired,CAD.ASSEMBLY.REPARENT,facade op,typed_op,
+Assembly,Instances,Rename,FoamCAD_AssemblyRename,wired,CAD.ASSEMBLY.RENAME,facade op,typed_op,
+Assembly,Instances,Delete occurrence,FoamCAD_AssemblyDeleteOccurrence,wired,CAD.ASSEMBLY.DELETE.OCCURRENCE,facade op,typed_op,
+Assembly,Instances,Isolate,FoamCAD_AssemblyIsolate,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.VISIBILITY.SET (isolate / visible)
+Assembly,Instances,"Isolate, others see-through",FoamCAD_AssemblyIsolateTransparent,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.VISIBILITY.SET (isolate / visible)
+Assembly,Instances,Exit isolation,FoamCAD_AssemblyExitIsolation,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.VISIBILITY.SET (isolate / visible)
+Assembly,Assembly actions,New Assembly,FoamCAD_AssemblyCreate,wired,CAD.ASSEMBLY.CREATE,facade op,typed_op,
+Assembly,Assembly actions,Fix / Float,FoamCAD_AssemblyGround,wired,CAD.ASSEMBLY.GROUND,facade op,typed_op,
+Assembly,Assembly actions,Mate…,FoamCAD_AssemblyMate,wired,CAD.ASSEMBLY.MATE.CREATE,facade op,typed_op,
+Assembly,Assembly actions,Create joint,FoamCAD_AssemblyJointCreate,wired,CAD.ASSEMBLY.JOINT.CREATE,facade op,typed_op,
+Assembly,Assembly actions,Edit joint,FoamCAD_AssemblyJointEdit,wired,CAD.ASSEMBLY.JOINT.EDIT,facade op,typed_op,
+Assembly,Assembly actions,Repair joint references…,FoamCAD_AssemblyJointRepair,wired,CAD.ASSEMBLY.JOINT.REPAIR,facade op,typed_op,
+Assembly,Assembly actions,Remove joint,FoamCAD_AssemblyJointRemove,wired,CAD.ASSEMBLY.JOINT.REMOVE,facade op,typed_op,
+Assembly,Assembly actions,Joint diagnostics,FoamCAD_AssemblyJointQuery,wired,CAD.ASSEMBLY.DOF,facade op,typed_op,
+Assembly,Assembly actions,Solve,FoamCAD_AssemblySolve,wired,CAD.ASSEMBLY.SOLVE,facade op,typed_op,
+Assembly,Assembly actions,Assembly interference…,FoamCAD_AssemblyInterference,wired,CAD.ASSEMBLY.INTERFERENCE,facade op,typed_op,
+Assembly,Assembly actions,Bill of Materials…,FoamCAD_AssemblyBom,wired,CAD.ASSEMBLY.BOM,facade op,typed_op,
+Assembly,Assembly actions,Motion…,FoamCAD_AssemblyMotion,wired,CAD.ASSEMBLY.MOTION.CREATE,facade op,typed_op,
+Assembly,Assembly actions,Assembly mass…,FoamCAD_AssemblyMass,wired,CAD.ASSEMBLY.MASS,facade op,typed_op,
+Assembly,Assembly actions,Flexible / Rigid,FoamCAD_AssemblyFlexible,wired,CAD.ASSEMBLY.FLEXIBLE,facade op,typed_op,
+Assembly,Assembly actions,Part properties…,FoamCAD_PartProperties,wired,CAD.PART.METADATA.SET,facade op,typed_op,
+Assembly,Assembly actions,Export STEP / BOM…,FoamCAD_AssemblyExport,wired,CAD.ASSEMBLY.EXPORT,facade op,typed_op,
+Assembly,In context,Edit in Context,FoamCAD_ContextEdit,wired,,FoamCAD GUI cmd (no op),gap,
+Assembly,In context,Open Part,FoamCAD_OpenPart,wired,,FoamCAD GUI cmd (no op),mcp_tool,document_open (P3: DOC.OPEN stays on the app endpoint)
+Assembly,In context,Exit context,FoamCAD_ContextExit,wired,,FoamCAD GUI cmd (no op),gap,
+Assembly,In context,Reference sibling face…,FoamCAD_ContextReference,wired,CAD.CONTEXT.REFERENCE,facade op,typed_op,
+Assembly,In context,Update references,FoamCAD_ContextUpdate,wired,CAD.CONTEXT.UPDATE,facade op,typed_op,
+Assembly,In context,Context references,FoamCAD_ContextPanel,wired,CAD.CONTEXT.WHERE_USED,facade op,typed_op,
+Assembly,Configurations,Save configuration…,FoamCAD_AssemblyConfigSave,wired,CAD.ASSEMBLY.CONFIG.SAVE,facade op,typed_op,
+Assembly,Configurations,Apply configuration…,FoamCAD_AssemblyConfigApply,wired,CAD.ASSEMBLY.CONFIG.APPLY,facade op,typed_op,
+Assembly,Configurations,Delete configuration…,FoamCAD_AssemblyConfigDelete,wired,CAD.ASSEMBLY.CONFIG.DELETE,facade op,typed_op,
+Assembly,Configurations,Explode…,FoamCAD_AssemblyExplode,wired,CAD.ASSEMBLY.EXPLODE,facade op,typed_op,
+Assembly,Configurations,Explode steps…,FoamCAD_AssemblyExplodeSteps,wired,CAD.ASSEMBLY.EXPLODE.STEP,facade op,typed_op,
+Assembly,Configurations,Explode lines,FoamCAD_AssemblyExplodeLines,wired,CAD.ASSEMBLY.EXPLODE.LINES,facade op,typed_op,
+Assembly,Large assemblies,Lightweight…,FoamCAD_AssemblyLightweight,wired,CAD.ASSEMBLY.LIGHTWEIGHT,facade op,typed_op,
+Assembly,Large assemblies,Suppress component…,FoamCAD_AssemblySuppressComponent,wired,CAD.ASSEMBLY.SUPPRESS.COMPONENT,facade op,typed_op,
+Assembly,Large assemblies,Large-assembly mode…,FoamCAD_AssemblyLargeMode,wired,CAD.ASSEMBLY.LARGE_MODE,facade op,typed_op,
+Assembly,Mate references,Mate Reference…,FoamCAD_MateReference,wired,CAD.ASSEMBLY.MATEREF.SET,facade op,typed_op,
+Assembly,Mate references,Apply Mate References,FoamCAD_MateReferenceApply,wired,CAD.ASSEMBLY.MATEREF.APPLY,facade op,typed_op,
+Assembly,Mate references,Mate References…,FoamCAD_MateReferenceList,wired,CAD.ASSEMBLY.MATEREF.LIST,facade op,typed_op,
+Measure,Inspect,Measure,FoamCAD_Measure,wired,CAD.MEASURE,facade op,typed_op,
+Measure,Inspect,Mass Properties,FoamCAD_QueryGeometryProperties,wired,QUERY.GEOMETRY_PROPERTIES,query,query,
+Measure,Inspect,Units Calculator,Std_UnitsCalculator,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
+Measure,Quality,Check Geometry,FoamCAD_PrepAnalyze,wired,PREP.ANALYZE,facade op,typed_op,
+Measure,Quality,Faults,ui:analysis-faults,wired,,layout/workbench,layout,
+Measure,Quality,Interference,FoamCAD_Interference,wired,CAD.INTERFERENCE,facade op,typed_op,
+Measure,Quality,Clearance,FoamCAD_Clearance,wired,CAD.CLEARANCE,facade op,typed_op,
+Measure,Quality,Wall Thickness,FoamCAD_WallThickness,wired,CAD.WALL_THICKNESS,facade op,typed_op,
+Measure,Quality,Surface Quality,FoamCAD_SurfaceQuality,wired,PREP.ANALYZE,facade op,typed_op,
+Measure,Queries,Inspect Dock,ui:inspect-dock,wired,,layout/workbench,layout,
+Measure,Queries,Inventory,FoamCAD_QueryDocumentInventory,wired,QUERY.DOCUMENT_INVENTORY,query,query,
+Measure,Queries,Dependencies,FoamCAD_QueryDependencies,wired,QUERY.DEPENDENCIES,query,query,
+Measure,Queries,Current Selection,FoamCAD_QueryCurrentSelection,wired,QUERY.CURRENT_SELECTION,query,query,
+Measure,Queries,Semantic Regions,FoamCAD_QuerySemanticRegions,wired,QUERY.SEMANTIC_REGIONS,query,query,
+Measure,Queries,Validation,FoamCAD_QueryValidation,wired,QUERY.VALIDATION,query,query,
+Measure,Queries,Publication Status,FoamCAD_QueryPublicationStatus,wired,QUERY.PUBLICATION_STATUS,query,query,
+Measure,Drawing,Make Drawing,FoamCAD_DrawingMake,wired,DRAWING.MAKE,facade op,typed_op,
+Drawing,Sheet,New Drawing Sheet,FoamCAD_DrawingNewSheet,wired,DRAWING.NEW_SHEET,facade op,typed_op,
+Drawing,Sheet,Make Drawing,FoamCAD_DrawingMake,wired,DRAWING.MAKE,facade op,typed_op,
+Drawing,Sheet,Rename Sheet,FoamCAD_DrawingRename,wired,DRAWING.SHEET.RENAME,facade op,typed_op,
+Drawing,Sheet,Title Block...,FoamCAD_DrawingTitleBlock,wired,DRAWING.TITLEBLOCK.SET,facade op,typed_op,
+Drawing,Sheet,Refresh Drawing,FoamCAD_DrawingRefresh,wired,DRAWING.REFRESH,facade op,typed_op,
+Drawing,Sheet,Delete Drawing Objects,FoamCAD_DrawingDelete,wired,DRAWING.DELETE,facade op,typed_op,
+Drawing,Views,Base View,FoamCAD_DrawingBaseView,wired,DRAWING.VIEW.BASE,facade op,typed_op,
+Drawing,Views,Projected View,FoamCAD_DrawingProjectedView,wired,DRAWING.VIEW.PROJECTED,facade op,typed_op,
+Drawing,Views,Section View,FoamCAD_DrawingSection,wired,DRAWING.VIEW.SECTION,facade op,typed_op,
+Drawing,Views,Detail View,FoamCAD_DrawingDetail,wired,DRAWING.VIEW.DETAIL,facade op,typed_op,
+Drawing,Views,Broken View,FoamCAD_DrawingBroken,wired,DRAWING.VIEW.BROKEN,facade op,typed_op,
+Drawing,Views,Auxiliary View,FoamCAD_DrawingAuxiliary,wired,DRAWING.VIEW.AUXILIARY,facade op,typed_op,
+Drawing,Views,Crop View,FoamCAD_DrawingCrop,wired,DRAWING.VIEW.CROP,facade op,typed_op,
+Drawing,Dimension,Drawing Dimension,FoamCAD_DrawingDimension,wired,DRAWING.DIMENSION,facade op,typed_op,
+Drawing,Dimension,Auto Dimension,FoamCAD_DrawingAutoDimension,wired,DRAWING.DIMENSION.AUTO,facade op,typed_op,
+Drawing,Dimension,Hole/Chamfer Callout,FoamCAD_DrawingCallout,wired,DRAWING.DIMENSION.CALLOUT,facade op,typed_op,
+Drawing,Dimension,Baseline / Chain / Ordinate,FoamCAD_DrawingSeries,wired,DRAWING.DIMENSION.SERIES,facade op,typed_op,
+Drawing,Dimension,Import Model Dimensions,FoamCAD_DrawingImportDimensions,wired,DRAWING.DIMENSION.IMPORT,facade op,typed_op,
+Drawing,Dimension,Resolve Dimension,FoamCAD_DrawingResolve,wired,DRAWING.DIMENSION.RESOLVE,facade op,typed_op,
+Drawing,Annotate,Note,FoamCAD_DrawingNote,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Surface Finish,FoamCAD_DrawingSurfaceFinish,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Weld Symbol,FoamCAD_DrawingWeld,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Centre Mark,FoamCAD_DrawingCentreMark,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Centre Line,FoamCAD_DrawingCentreLine,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Cosmetic Thread,FoamCAD_DrawingCosmeticThread,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,GD&T Frame,FoamCAD_DrawingGdt,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Datum Feature,FoamCAD_DrawingDatum,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Annotate,Hatch,FoamCAD_DrawingHatch,wired,DRAWING.HATCH,facade op,typed_op,
+Drawing,Tables,Revision Table,FoamCAD_DrawingRevision,wired,DRAWING.ANNOTATE,facade op,typed_op,
+Drawing,Tables,Bill of Materials,FoamCAD_DrawingBom,wired,DRAWING.BOM,facade op,typed_op,
+Drawing,Tables,Balloon,FoamCAD_DrawingBalloon,wired,DRAWING.BALLOON,facade op,typed_op,
+Drawing,Output,Export PDF,FoamCAD_DrawingExportPdf,wired,DRAWING.EXPORT.PDF,facade op,typed_op,
+Drawing,Output,Print to Scale,FoamCAD_DrawingPrint,wired,DRAWING.PRINT,facade op,typed_op,
+Drawing,Output,Export SVG,FoamCAD_DrawingExportSvg,wired,DRAWING.EXPORT.SVG,facade op,typed_op,
+Drawing,Output,Export DXF,FoamCAD_DrawingExportDxf,wired,DRAWING.EXPORT.DXF,facade op,typed_op,
+Drawing,Output,Export DWG,FoamCAD_DrawingExportDwg,wired,DRAWING.EXPORT.DWG,facade op,typed_op,
+Drafting,Draw,Line,Draft_Line,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Polyline,Draft_Wire,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Rectangle,Draft_Rectangle,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Circle,Draft_Circle,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Arc,Draft_Arc,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Arc by 3 Points,Draft_Arc_3Points,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Polygon,Draft_Polygon,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Ellipse,Draft_Ellipse,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,B-spline,Draft_BSpline,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Bezier Curve,Draft_BezCurve,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (E2 BUG-991)
+Drafting,Draw,Point,Draft_Point,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Modify,Move,Draft_Move,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Rotate,Draft_Rotate,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Scale,Draft_Scale,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Offset,Draft_Offset,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Trim / Extend,Draft_Trimex,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
+Drafting,Modify,Mirror,Draft_Mirror,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Stretch,Draft_Stretch,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
+Drafting,Modify,Fillet,Draft_Fillet,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Join,Draft_Join,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Split,Draft_Split,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
+Drafting,Modify,Clone,Draft_Clone,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Array,Draft_OrthoArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Polar Array,Draft_PolarArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Path Array,Draft_PathArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
+Drafting,Modify,Point Array,Draft_PointArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
+Drafting,Modify,Upgrade,Draft_Upgrade,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Downgrade,Draft_Downgrade,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Edit Points,Draft_Edit,native,,native FoamCAD cmd,equivalent_op,DRAFT.EDIT (PLAN-024 4-D: node move / insert / delete)
+Drafting,Annotate,Dimension,Draft_Dimension,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Annotate,Text,Draft_Text,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Annotate,Label,Draft_Label,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (E2 BUG-991)
+Drafting,Annotate,Shape from Text,Draft_ShapeString,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (E2 BUG-991)
+Drafting,Annotate,Hatch,Draft_Hatch,native,,native FoamCAD cmd,equivalent_op,DRAFT.HATCH (C1 DR-6)
+Drafting,Annotate,Annotation Style,Draft_AnnotationStyleEditor,native,,native FoamCAD cmd,equivalent_op,DRAFT.ANNOTATION_STYLE (PLAN-024 4-D: create / update / rename / delete / apply)
+Drafting,Layers,New Layer,Draft_Layer,native,,native FoamCAD cmd,equivalent_op,DRAFT.LAYER (C1 DR-6)
+Drafting,Layers,Layer Manager,Draft_LayerManager,native,,native FoamCAD cmd,equivalent_op,"DRAFT.LAYER (PLAN-024 4-D: the manager's create / add / lock; 4-D FU: its row (name, on/off, colours, width, draw style, transparency) is create and set)"
+Drafting,Layers,Add to Layer,Draft_AddToLayer,native,,native FoamCAD cmd,equivalent_op,DRAFT.LAYER (C1 DR-6)
+Drafting,Layers,Construction Mode,Draft_ToggleConstructionMode,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Snap Lock,Draft_Snap_Lock,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Angle Snap,Draft_Snap_Angle,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Extension Snap,Draft_Snap_Extension,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Parallel Snap,Draft_Snap_Parallel,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Special Snap,Draft_Snap_Special,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Dimension Snap,Draft_Snap_Dimensions,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Working Plane Snap,Draft_Snap_WorkingPlane,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Endpoint,Draft_Snap_Endpoint,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Midpoint,Draft_Snap_Midpoint,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Center,Draft_Snap_Center,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Intersection,Draft_Snap_Intersection,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Perpendicular,Draft_Snap_Perpendicular,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Nearest,Draft_Snap_Near,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Ortho,Draft_Snap_Ortho,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Grid Snap,Draft_Snap_Grid,native,,native FoamCAD cmd,excluded,"C1 DR-6: Draft interaction state (snaps, working plane, point editing) or a settings dialog"
+Drafting,Snap,Show Grid,Draft_ToggleGrid,native,,native FoamCAD cmd,view_tool,view_overlay (P4)
+Drafting,Snap,Working Plane,Draft_SelectPlane,native,,native FoamCAD cmd,equivalent_op,"DRAFT.DRAW (PLAN-024 4-D: plane XY / XZ / YZ / a face, plane_offset)"
+Drafting,Sketch Bridge,Draft to Sketch,FoamCAD_DraftToSketch,wired,DRAFT.SKETCH.BRIDGE,facade op,typed_op,
+Drafting,Sketch Bridge,Sketch to Draft,FoamCAD_SketchToDraft,wired,DRAFT.SKETCH.BRIDGE,facade op,typed_op,
+BIM,Building,Level,FoamCAD_BimLevel,wired,CAD.BIM.LEVEL,facade op,typed_op,
+BIM,Building,Project,FoamCAD_BimProject,wired,CAD.BIM.HIERARCHY,facade op,typed_op,
+BIM,Building,Site,FoamCAD_BimSite,wired,CAD.BIM.HIERARCHY,facade op,typed_op,
+BIM,Building,Building,FoamCAD_BimBuilding,wired,CAD.BIM.HIERARCHY,facade op,typed_op,
+BIM,Building,Levels & Views,BIM_Views,native,,native FoamCAD cmd,equivalent_op,CAD.BIM.LEVEL (PLAN-024 4-D: the Levels & Views dock lists and edits levels; rename / show are CAD.OBJECT.RENAME / CAD.VISIBILITY.SET)
+BIM,Grids,Axis,Arch_Axis,native,,native FoamCAD cmd,equivalent_op,CAD.BIM.AXIS (PLAN-024 4-D)
+BIM,Grids,Axis System,Arch_AxisSystem,native,,native FoamCAD cmd,equivalent_op,CAD.BIM.AXIS_SYSTEM (PLAN-024 4-D)
+BIM,Grids,Grid,FoamCAD_BimGrid,wired,CAD.BIM.GRID,facade op,typed_op,
+BIM,Elements,Wall,FoamCAD_BimWall,wired,CAD.BIM.WALL,facade op,typed_op,
+BIM,Elements,Column,FoamCAD_BimColumn,wired,CAD.BIM.STRUCTURE,facade op,typed_op,
+BIM,Elements,Beam,FoamCAD_BimBeam,wired,CAD.BIM.STRUCTURE,facade op,typed_op,
+BIM,Elements,Slab,FoamCAD_BimSlab,wired,CAD.BIM.STRUCTURE,facade op,typed_op,
+BIM,Elements,Roof,FoamCAD_BimRoof,wired,CAD.BIM.ROOF,facade op,typed_op,
+BIM,Elements,Stairs,FoamCAD_BimStairs,wired,CAD.BIM.STAIRS,facade op,typed_op,
+BIM,Elements,Window,FoamCAD_BimWindow,wired,CAD.BIM.OPENING,facade op,typed_op,
+BIM,Elements,Door,FoamCAD_BimDoor,wired,CAD.BIM.OPENING,facade op,typed_op,
+BIM,Spaces,Space,FoamCAD_BimSpace,wired,CAD.BIM.SPACE,facade op,typed_op,
+BIM,Spaces,Section Plane,FoamCAD_BimSectionPlane,wired,CAD.BIM.SECTION_PLANE,facade op,typed_op,
+BIM,IFC,IFC Import...,FoamCAD_ImportIfc,wired,PUB.IFC_IMPORT,facade op,typed_op,
+BIM,IFC,IFC Export...,FoamCAD_PublishIfc,wired,PUB.IFC_EXPORT,facade op,typed_op,
+BIM,IFC,Auto-Classify,FoamCAD_IfcClassify,wired,PUB.IFC_CLASSIFY,facade op,typed_op,
+BIM,IFC,Classification,BIM_Classification,native,,native FoamCAD cmd,equivalent_op,CAD.BIM.CLASSIFICATION (PLAN-024 4-D)
+BIM,IFC,IFC Properties,BIM_IfcProperties,native,,native FoamCAD cmd,equivalent_op,CAD.BIM.IFC_PROPERTIES (PLAN-024 4-D)
+BIM,IFC,IFC Elements,BIM_IfcElements,native,,native FoamCAD cmd,equivalent_op,CAD.BIM.IFC_ELEMENTS (PLAN-024 4-D)
+Repair,Check,Check,FoamCAD_RepairCheck,wired,PREP.ANALYZE,facade op,typed_op,
+Repair,Check,Free Edges,ui:analysis-free-edges,wired,,layout/workbench,layout,
+Repair,Check,Import Report,ui:import-report,wired,,layout/workbench,layout,
+Repair,Fix,Fix All,FoamCAD_RepairFixAll,wired,PREP.FIX,facade op,typed_op,
+Repair,Advanced,Advanced,FoamCAD_RepairAdvanced,wired,,FoamCAD GUI cmd (no op),excluded,PLAN-024 BUG-2851: opens the Advanced menu only; each entry carries its own op
+Repair,Advanced,Stitch,FoamCAD_PrepSew,wired,PREP.SEW,facade op,typed_op,
+Repair,Advanced,Heal,FoamCAD_PrepHeal,wired,PREP.HEAL,facade op,typed_op,
+Repair,Advanced,Missing Faces,FoamCAD_SurfaceFill,wired,CAD.SURFACE.FILL,facade op,typed_op,
+Repair,Advanced,Small Faces,FoamCAD_PrepRemoveSmall,wired,PREP.REMOVE_SMALL,facade op,typed_op,
+Repair,Advanced,Fix Orientation,FoamCAD_OrientFix,wired,PREP.ORIENT_FIX,facade op,typed_op,
+Repair,Advanced,Duplicates,FoamCAD_PrepRemoveDuplicates,wired,PREP.REMOVE_DUPLICATES,facade op,typed_op,
+Repair,Advanced,Extra Edges,FoamCAD_PrepRemoveExtraEdges,wired,PREP.REMOVE_EXTRA_EDGES,facade op,typed_op,
+Repair,Advanced,Inexact Edges,FoamCAD_PrepFixInexactEdges,wired,PREP.FIX_INEXACT_EDGES,facade op,typed_op,
+Repair,Advanced,Simplify,FoamCAD_PrepSimplify,wired,PREP.SIMPLIFY,facade op,typed_op,
+Repair,Advanced,Merge Faces,FoamCAD_PrepMergeFaces,wired,PREP.MERGE_FACES,facade op,typed_op,
+Repair,Advanced,Mesh to Solid,FoamCAD_MeshToSolid,wired,PREP.MESH_TO_SOLID,facade op,typed_op,
+Repair,Advanced,Fill All Holes,FoamCAD_PrepFillHoles,wired,PREP.FILL_HOLES,facade op,typed_op,
+Repair,Advanced,Fix Topology,FoamCAD_PrepFixTopology,wired,PREP.FIX_TOPOLOGY,facade op,typed_op,
+Prepare,Domain,Volume Extract,FoamCAD_VolumeExtract,wired,CFD.EXTRACT_INTERNAL,facade op,typed_op,
+Prepare,Domain,Enclosure,FoamCAD_EnclosureBox,exact-entry,CFD.ENCLOSURE.BOX,facade op,typed_op,
+Prepare,Domain,Cylindrical Enclosure,FoamCAD_EnclosureCylinder,wired,CFD.ENCLOSURE.CYLINDER,facade op,typed_op,
+Prepare,Domain,Spherical Enclosure,FoamCAD_EnclosureSphere,wired,CFD.ENCLOSURE.SPHERE,facade op,typed_op,
+Prepare,Domain,Custom Enclosure,FoamCAD_EnclosureCustom,wired,CFD.ENCLOSURE.CUSTOM,facade op,typed_op,
+Prepare,Domain,Detect Openings,FoamCAD_DetectOpenings,wired,CFD.DETECT_OPENINGS,facade op,typed_op,
+Prepare,Domain,Cap Openings,FoamCAD_PrepCapOpening,wired,PREP.CAP_OPENING,facade op,typed_op,
+Prepare,Domain,Subtract Obstacle,FoamCAD_SubtractObstacle,wired,CFD.SUBTRACT_OBSTACLE,facade op,typed_op,
+Prepare,CFD Regions,Rotating Region,FoamCAD_RotatingRegion,exact-entry,CFD.ROTATING_REGION,facade op,typed_op,
+Prepare,CFD Regions,Porous Region,FoamCAD_PorousRegion,exact-entry,CFD.POROUS_REGION,facade op,typed_op,
+Prepare,CFD Regions,Refinement Volume,FoamCAD_RefinementVolume,wired,CFD.REFINEMENT_VOLUME,facade op,typed_op,
+Prepare,CFD Regions,CHT Contact,FoamCAD_ChtSplit,wired,CFD.CHT_SPLIT,facade op,typed_op,
+Prepare,CFD Regions,Interface Report...,FoamCAD_InterfaceReport,wired,CFD.INTERFACE_REPORT,facade op,typed_op,
+Prepare,CFD Regions,Share Topology,FoamCAD_ShareTopology,wired,PREP.SHARE_TOPOLOGY,facade op,typed_op,
+Prepare,CFD Regions,Baffle/Membrane,FoamCAD_BaffleDefine,wired,CFD.BAFFLE_DEFINE,facade op,typed_op,
+Prepare,CFD Regions,Overset Volume,FoamCAD_OversetRegion,exact-entry,CFD.OVERSET_REGION,facade op,typed_op,
+Prepare,Domain Cuts,Symmetry Cut,FoamCAD_SymmetryCut,wired,CFD.SYMMETRY_CUT,facade op,typed_op,
+Prepare,Domain Cuts,Periodic Sector,FoamCAD_PeriodicSector,wired,CFD.PERIODIC_SECTOR,facade op,typed_op,
+Prepare,Domain Cuts,Midsurface,FoamCAD_Midsurface,wired,CFD.MIDSURFACE,facade op,typed_op,
+Prepare,Solver Prep,Cap All Openings,FoamCAD_CapAllOpenings,wired,CFD.CAP_ALL_OPENINGS,facade op,typed_op,
+Prepare,Solver Prep,Fan Surface,FoamCAD_FanSurface,wired,CFD.FAN_SURFACE,facade op,typed_op,
+Prepare,Solver Prep,Porous Jump,FoamCAD_PorousJump,wired,CFD.POROUS_JUMP,facade op,typed_op,
+Prepare,Solver Prep,Select Touching Faces,FoamCAD_SelectAdjacent,wired,SEM.SELECT_ADJACENT,facade op,typed_op,
+Prepare,Solver Prep,Size Hint,FoamCAD_SizeHint,wired,CFD.SIZE_HINT,facade op,typed_op,
+Prepare,Solver Prep,Proximity Hints,FoamCAD_ProximityHints,wired,CFD.PROXIMITY_HINTS,facade op,typed_op,
+Prepare,Auto-Prep,Auto-Prep,FoamCAD_PrepAuto,wired,PREP.AUTO,facade op,typed_op,
+Prepare,Auto-Prep,Protect Faces,FoamCAD_PrepProtect,wired,PREP.PROTECT,facade op,typed_op,
+Prepare,Auto-Prep,Wrap Envelope,FoamCAD_PrepWrap,wired,PREP.WRAP.ENVELOPE,facade op,typed_op,
+Prepare,Defeature,Defeature,FoamCAD_DefeatureRule,wired,PREP.DEFEATURE.RULE,facade op,typed_op,
+Prepare,Defeature,Remove Selected Rounds,FoamCAD_PrepDefeatureFillet,wired,PREP.DEFEATURE.FILLET,facade op,typed_op,
+Prepare,Defeature,Remove Selected Holes,FoamCAD_PrepDefeatureHole,wired,PREP.DEFEATURE.HOLE,facade op,typed_op,
+Prepare,Defeature,Remove Selected Faces,FoamCAD_Fill,wired,DIRECT.FILL.FACE_SET,facade op,typed_op,
+Prepare,Defeature,Imprint,FoamCAD_DirectImprint,wired,DIRECT.IMPRINT,facade op,typed_op,
+Regions,Name,Name Surface,FoamCAD_NameSurface,exact-entry,SEM.SURFACE.CREATE,facade op,typed_op,
+Regions,Name,Name Volume,FoamCAD_NameVolume,exact-entry,SEM.VOLUME.CREATE,facade op,typed_op,
+Regions,Name,Save Selection,FoamCAD_SaveSelection,wired,SEM.SELECTION.SAVE,facade op,typed_op,
+Regions,Boundaries & Zones,Interface Pair,FoamCAD_CreateInterface,wired,SEM.INTERFACE.CREATE,facade op,typed_op,
+Regions,Boundaries & Zones,Periodic Pair,FoamCAD_CreatePeriodicInterface,wired,SEM.INTERFACE.CREATE,facade op,typed_op,
+Regions,Boundaries & Zones,Boundary Group,FoamCAD_BoundaryGroup,wired,SEM.BOUNDARY_GROUP.CREATE,facade op,typed_op,
+Regions,Boundaries & Zones,Cell-Zone Intent,FoamCAD_CellZoneIntent,wired,SEM.CELL_ZONE_INTENT.CREATE,facade op,typed_op,
+Regions,Boundaries & Zones,Face-Zone Intent,FoamCAD_FaceZoneIntent,wired,SEM.FACE_ZONE_INTENT.CREATE,facade op,typed_op,
+Regions,Automate,Suggest Names,FoamCAD_SuggestNames,wired,SEM.SUGGEST_NAMES,facade op,typed_op,
+Regions,Automate,Selection Rules,FoamCAD_DirectSelectByRule,wired,DIRECT.SELECT.RULE,facade op,typed_op,
+Regions,Automate,Evaluate Rule,FoamCAD_EvaluateRule,wired,SEM.RULE.EVALUATE,facade op,typed_op,
+Regions,Automate,Bulk Rename,FoamCAD_BulkRename,wired,SEM.BULK_RENAME,facade op,typed_op,
+Regions,Automate,Suggest Groups,FoamCAD_AutoGroup,wired,SEM.AUTO_GROUP,facade op,typed_op,
+Regions,Automate,Split Region,FoamCAD_SplitRegion,wired,SEM.SURFACE.SPLIT,facade op,typed_op,
+Regions,Automate,Merge Regions,FoamCAD_MergeRegions,wired,SEM.SURFACE.MERGE,facade op,typed_op,
+Regions,Automate,Rename Export,FoamCAD_RenameExport,wired,SEM.RENAME.EXPORT,facade op,typed_op,
+Regions,Check,Detect Overlap,FoamCAD_DetectOverlap,wired,SEM.DETECT_OVERLAP,facade op,typed_op,
+Regions,Check,Find Unassigned,FoamCAD_FindUnassigned,wired,SEM.FIND_UNASSIGNED,facade op,typed_op,
+Regions,Check,Validate Names,FoamCAD_ValidateNames,wired,SEM.VALIDATE,facade op,typed_op,
+Regions,Check,Review List,FoamCAD_ReviewQueue,wired,SEM.REVIEW.LIST,facade op,typed_op,
+Regions,Check,Remap Names,FoamCAD_RemapNames,wired,SEM.REMAP,facade op,typed_op,
+Regions,Check,Check References,FoamCAD_CheckReferences,wired,SEMANTIC.REFERENCES.CHECK,facade op,typed_op,
+Regions,Check,Regions Panel,FoamCAD_NamedRegionsPanel,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
+Regions,Check,Pairs Panel,FoamCAD_PairsPanel,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels stay GUI-only (FoamMesh hand-off F14/F24; their ops have routes)
+Regions,Check,CFD Data,FoamCAD_CfdDataPanel,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels stay GUI-only (FoamMesh hand-off F14/F24; their ops have routes)
+Parameters,Define & Bind,Register Parameter,FoamCAD_ParamRegister,wired,PARAM.REGISTER,facade op,typed_op,
+Parameters,Define & Bind,Register Several,FoamCAD_ParamRegisterBatch,wired,PARAM.REGISTER.BATCH,facade op,typed_op,
+Parameters,Define & Bind,Rename,FoamCAD_ParamRename,wired,PARAM.RENAME,facade op,typed_op,
+Parameters,Define & Bind,Edit Definition,FoamCAD_ParamReplace,wired,PARAM.REPLACE,facade op,typed_op,
+Parameters,Define & Bind,Unregister,FoamCAD_ParamUnregister,wired,PARAM.UNREGISTER,facade op,typed_op,
+Parameters,Define & Bind,Bind Property,FoamCAD_ParamBindProperty,wired,PARAM.BIND.PROPERTY,facade op,typed_op,
+Parameters,Define & Bind,Bind Constraint,FoamCAD_ParamBindSketch,wired,PARAM.BIND.SKETCH,facade op,typed_op,
+Parameters,Define & Bind,Bind Alias,FoamCAD_ParamBindSpreadsheet,wired,PARAM.BIND.SPREADSHEET,facade op,typed_op,
+Parameters,Define & Bind,Bind Direct Edit,FoamCAD_ParamBindDirectEdit,wired,PARAM.BIND.DIRECT_EDIT,facade op,typed_op,
+Parameters,Define & Bind,Set Value,FoamCAD_ParamSet,wired,PARAM.SET,facade op,typed_op,
+Parameters,Variants & Studies,Generate Variant,FoamCAD_ParamRegenerate,wired,PARAM.REGENERATE,facade op,typed_op,
+Parameters,Variants & Studies,Compare Variants,FoamCAD_ParamCompare,wired,PARAM.COMPARE,facade op,typed_op,
+Parameters,Variants & Studies,Run Study,FoamCAD_ParamStudyRun,wired,PARAM.STUDY.RUN,facade op,typed_op,
+Parameters,Variants & Studies,Study Contract,FoamCAD_ParamStudyContract,wired,PARAM.STUDY_CONTRACT,facade op,typed_op,
+Parameters,Variants & Studies,Parameters Panel,FoamCAD_ParametersPanel,wired,,FoamCAD GUI cmd (no op),mcp_tool,param_slider (PLAN-028 MCP lane: the panel's sliders (list / begin / set / commit / cancel) and range preview)
+Parameters,Configurations,Activate,FoamCAD_ParamConfigActivate,wired,PARAM.CONFIG.ACTIVATE,facade op,typed_op,
+Parameters,Configurations,Add,FoamCAD_ParamConfigAdd,wired,PARAM.CONFIG.ADD,facade op,typed_op,
+Parameters,Configurations,Edit,FoamCAD_ParamConfigEdit,wired,PARAM.CONFIG.UPDATE,facade op,typed_op,
+Parameters,Configurations,Delete,FoamCAD_ParamConfigDelete,wired,PARAM.CONFIG.DELETE,facade op,typed_op,
+Parameters,Configurations,From Table,FoamCAD_ParamConfigFromTable,wired,PARAM.CONFIG.FROM_TABLE,facade op,typed_op,
+Parameters,Master Layout,Use Master...,FoamCAD_LayoutConsume,wired,CAD.LAYOUT.CONSUME,facade op,typed_op,
+Parameters,Master Layout,Publish...,FoamCAD_LayoutPublish,wired,CAD.LAYOUT.PUBLISH,facade op,typed_op,
+Parameters,Master Layout,Unpublish,FoamCAD_LayoutUnpublish,wired,CAD.LAYOUT.UNPUBLISH,facade op,typed_op,
+Parameters,Master Layout,Update,FoamCAD_LayoutUpdate,wired,CAD.LAYOUT.UPDATE,facade op,typed_op,
+Parameters,Master Layout,Update Mode...,FoamCAD_LayoutMode,wired,CAD.LAYOUT.UPDATE_MODE,facade op,typed_op,
+Parameters,Master Layout,Where Used,FoamCAD_LayoutWhereUsed,wired,CAD.LAYOUT.WHERE_USED,facade op,typed_op,
+Parameters,Master Layout,Repair...,FoamCAD_LayoutRepair,wired,CAD.LAYOUT.REPAIR,facade op,typed_op,
+Parameters,Spreadsheet,New Sheet,Spreadsheet_CreateSheet,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.CREATE (PLAN-024 4-D)
+Parameters,Spreadsheet,Set Alias,Spreadsheet_SetAlias,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.ALIAS (PLAN-024 4-D)
+Parameters,Spreadsheet,Import CSV,Spreadsheet_Import,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.IMPORT (PLAN-024 4-D)
+Parameters,Spreadsheet,Export CSV,Spreadsheet_Export,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.EXPORT (PLAN-024 4-D)
+Publish,Validate,Validate Package,FoamCAD_ValidatePackage,wired,PUB.VALIDATE_PACKAGE,facade op,typed_op,
+Publish,Package,Revision Summary,FoamCAD_QueryRevisionComparison,wired,QUERY.REVISION_COMPARISON,query,query,
+Publish,Package,Exact Geometry,FoamCAD_GenerateExact,wired,PUB.GENERATE_EXACT,facade op,typed_op,
+Publish,Package,Tessellation,FoamCAD_GenerateTessellation,wired,PUB.GENERATE_TESSELLATION,facade op,typed_op,
+Publish,Package,Manifest,FoamCAD_GenerateManifest,wired,PUB.GENERATE_MANIFEST,facade op,typed_op,
+Publish,Publish,Validate & Export Package...,FoamCAD_PublishPackage,wired,PUB.PUBLISH_PACKAGE,facade op,typed_op,
+Publish,Publish,Publish to FoamMesh,FoamCAD_PublishToFoamMesh,wired,PUB.FOAMMESH_SECTION,facade op,typed_op,
+Publish,Publish,CFD Geometry...,FoamCAD_PublishCfdGeometry,wired,PUB.CFD_GEOMETRY,facade op,typed_op,
+Publish,Publish,Export for Solver...,FoamCAD_ExportForSolver,wired,PUB.EXPORT_FOR_SOLVER,facade op,typed_op,
+Publish,Publish,IFC Export...,FoamCAD_PublishIfc,wired,PUB.IFC_EXPORT,facade op,typed_op,
+Publish,Publish,Publish Panel,FoamCAD_PublishPanel,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
+Advanced,FoamCAD Workbenches,Part Design,wb:PartDesignWorkbench,native,,layout/workbench,layout,
+Advanced,FoamCAD Workbenches,Sketcher,wb:SketcherWorkbench,native,,layout/workbench,layout,
+Advanced,FoamCAD Workbenches,Surface,wb:SurfaceWorkbench,native,,layout/workbench,layout,
+Advanced,FoamCAD Workbenches,Draft,wb:DraftWorkbench,native,,layout/workbench,layout,
+Advanced,FoamCAD Workbenches,Spreadsheet,wb:SpreadsheetWorkbench,native,,layout/workbench,layout,
+Advanced,FoamCAD Workbenches,Part,wb:PartWorkbench,native,,layout/workbench,layout,
+Advanced,Developer,Python Console,ui:python-console,wired,,layout/workbench,layout,
+Advanced,Developer,Job Status,FoamCAD_QueryJobStatus,wired,QUERY.JOB_STATUS,query,query,
+Advanced,Developer,Run Macro,Std_DlgMacroExecute,native,,native FoamCAD cmd,excluded,§5 Advanced › Developer: arbitrary code or internal access
+Advanced,Developer,Execute Directly,Std_DlgMacroExecuteDirect,native,,native FoamCAD cmd,excluded,§5 Advanced › Developer: arbitrary code or internal access
+Advanced,Developer,Record Macro,Std_DlgMacroRecord,native,,native FoamCAD cmd,excluded,§5 Advanced › Developer: arbitrary code or internal access
+Advanced,Developer,Record Operations,FoamCAD_MacroRecord,wired,,FoamCAD GUI cmd (no op),excluded,D8: records and replays Facade calls; an agent already issues them itself
+Advanced,Developer,Play Operations,FoamCAD_MacroPlay,wired,,FoamCAD GUI cmd (no op),excluded,D8: records and replays Facade calls; an agent already issues them itself
+Advanced,Developer,Scene Inspector,Std_SceneInspector,native,,native FoamCAD cmd,excluded,§5 Advanced › Developer: arbitrary code or internal access
+Advanced,Developer,Dependency Graph,FoamCAD_DependencyGraph,native,,native FoamCAD cmd,excluded,§5 Advanced › Developer: arbitrary code or internal access
+Advanced,Developer,Parameter Editor,Std_DlgParameter,native,,native FoamCAD cmd,excluded,§5 Advanced › Developer: arbitrary code or internal access
+Advanced,Governance,Capability Registry,FoamCAD_QueryCapabilities,wired,QUERY.CAPABILITIES,query,query,
+Advanced,Governance,Start Agent Session,FoamCAD_StartAgentSession,wired,,FoamCAD GUI cmd (no op),excluded,§5 Advanced › Governance: GUI configuration or the human starting the session
+Advanced,Governance,UI Mode,ui:mode-switch,wired,,layout/workbench,layout,
+Advanced,Governance,Customize,Std_DlgCustomize,native,,native FoamCAD cmd,excluded,§5 Advanced › Governance: GUI configuration or the human starting the session
+Advanced,Governance,What's This,Std_WhatsThis,native,,native FoamCAD cmd,excluded,§5 Advanced › Governance: GUI configuration or the human starting the session

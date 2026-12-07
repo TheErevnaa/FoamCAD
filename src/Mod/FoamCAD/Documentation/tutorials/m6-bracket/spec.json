@@ -1,0 +1,12 @@
+{
+ "model": "M6",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/M6-SPEC.md",
+ "targets": [
+  {"object": "BasePlate", "volume": 48000.0, "extents": [100, 60, 8]},
+  {"object": "Upright", "volume": 38400.0, "extents": [8, 60, 80]},
+  {"object": "Rib1", "volume": 4800.0, "extents": [40, 6, 40]},
+  {"object": "Rib2", "volume": 4800.0, "extents": [40, 6, 40]},
+  {"object": "Frame", "what": "fused, before the holes", "volume": 96000.0, "extents": [100, 60, 88], "solids": 1, "valid": true},
+  {"object": "Bracket", "what": "before dress-up", "volume": 94768.5, "tol": 0.06, "extents": [100, 60, 88], "solids": 1, "shells": 1, "valid": true}
+ ]
+}

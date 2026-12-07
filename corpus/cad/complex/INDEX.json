@@ -1,0 +1,52 @@
+[
+  {
+    "case": "loft_sq20_to_sq10_h30",
+    "recipe": "loft",
+    "volume_mm3": 7000.0
+  },
+  {
+    "case": "loft_sq30_to_sq12_h40",
+    "recipe": "loft",
+    "volume_mm3": 18720.0
+  },
+  {
+    "case": "sweep_4x4_on_40x30",
+    "recipe": "sweep",
+    "volume_mm3": 2240.0
+  },
+  {
+    "case": "sweep_5x5_on_50x40",
+    "recipe": "sweep",
+    "volume_mm3": 4500.0
+  },
+  {
+    "case": "pad_hole_80x60x10_d12",
+    "recipe": "pad_hole",
+    "volume_mm3": 46869.026645
+  },
+  {
+    "case": "pad_hole_50x50x20_d10",
+    "recipe": "pad_hole",
+    "volume_mm3": 48429.203673
+  },
+  {
+    "case": "loft_sq40_to_sq8_h50",
+    "recipe": "loft",
+    "volume_mm3": 33066.666667
+  },
+  {
+    "case": "sweep_6x3_on_60x20",
+    "recipe": "sweep",
+    "volume_mm3": 2880.0
+  },
+  {
+    "case": "revolve_ring_cx20_w10_h20",
+    "recipe": "revolve",
+    "volume_mm3": 25132.741229
+  },
+  {
+    "case": "revolve_ring_cx30_w8_h24",
+    "recipe": "revolve",
+    "volume_mm3": 36191.147369
+  }
+]

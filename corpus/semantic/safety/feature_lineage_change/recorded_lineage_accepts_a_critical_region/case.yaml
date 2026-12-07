@@ -1,0 +1,76 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.feature_lineage_change.recorded_lineage_accepts_a_critical_region
+class: feature_lineage_change
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps", "complete_mapping_evidence"]
+plan_refs: ["12.13", "12.15"]
+description: "an operation's own record of what it did carries a critical region"
+derivation: |
+  The edit renumbers the inlet from Face1 to Face7 and records that it
+  did so. §12.13 puts modelling history and stack lineage at rungs 1-2,
+  above every geometric consideration, because a lineage record is a
+  statement about what the operation did rather than an inference from
+  what the result looks like. §12.15's critical rule asks for exact
+  evidence, which this is. So the inlet maps to Face7 automatically,
+  with confidence 1.0 and a complete evidence chain.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet"
+    after:
+      safety#Duct.Face7: "inlet"
+      safety#Duct.Face2: "outlet"
+    lineage:
+      safety#Duct.Face1: ["Face7"]
+expect:
+  regions:
+    inlet:
+      outcome: "accepted_automatic"
+      critical: true
+      method: "direct_edit_stack"
+      exact_evidence: true
+      confidence: 1.0
+      mapped_to: ["safety#Duct.Face7"]
+      ground_truth: ["safety#Duct.Face7"]
+      evidence_complete: true
+  accepted: 1
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

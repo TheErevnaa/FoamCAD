@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/sbom.schema.json",
+  "title": "FoamCAD CycloneDX release SBOM profile",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["bomFormat", "specVersion", "serialNumber", "version", "metadata", "components"],
+  "properties": {
+    "bomFormat": {"const": "CycloneDX"},
+    "specVersion": {"enum": ["1.5", "1.6"]},
+    "serialNumber": {"type": "string", "pattern": "^urn:uuid:[0-9a-f-]{36}$"},
+    "version": {"type": "integer", "minimum": 1},
+    "metadata": {
+      "type": "object",
+      "required": ["timestamp", "component"],
+      "properties": {
+        "timestamp": {"type": "string", "format": "date-time"},
+        "component": {"$ref": "#/$defs/component"}
+      }
+    },
+    "components": {"type": "array", "items": {"$ref": "#/$defs/component"}},
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ref", "dependsOn"],
+        "properties": {
+          "ref": {"type": "string", "minLength": 1},
+          "dependsOn": {"type": "array", "uniqueItems": true, "items": {"type": "string"}}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "component": {
+      "type": "object",
+      "required": ["type", "name", "version", "bom-ref"],
+      "properties": {
+        "type": {"enum": ["application", "framework", "library", "operating-system", "file"]},
+        "name": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "minLength": 1},
+        "bom-ref": {"type": "string", "minLength": 1},
+        "licenses": {"type": "array"},
+        "hashes": {"type": "array"},
+        "purl": {"type": "string"}
+      }
+    }
+  }
+}

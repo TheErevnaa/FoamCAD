@@ -1,0 +1,75 @@
+[
+  {
+    "case": "defeature_hole_50x50x40_d10",
+    "defeatured_volume_mm3": 100000.0
+  },
+  {
+    "case": "defeature_hole_60x40x30_d8",
+    "defeatured_volume_mm3": 72000.0
+  },
+  {
+    "case": "rule_holes_80x50x20_d6_keep_d16",
+    "defeatured_volume_mm3": 75978.761403405,
+    "matched": 1,
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "rule_holes_90x55x18_d4_d8_keep_d20",
+    "defeatured_volume_mm3": 83445.133223538,
+    "matched": 2,
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "rule_threshold_below_all_80x50x20_d6",
+    "defeatured_volume_mm3": null,
+    "matched": 0,
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "rule_small_hole_60x40x20",
+    "defeatured_volume_mm3": 43978.761403405,
+    "matched": 1,
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "rule_two_small_holes_70x30x24",
+    "defeatured_volume_mm3": 47685.663947298,
+    "matched": 2,
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "remove_small_44x28x16_t0p01",
+    "operation": "PREP.REMOVE_SMALL",
+    "volume_mm3": 19724.320000000003
+  },
+  {
+    "case": "remove_small_72x36x25_t0p02",
+    "operation": "PREP.REMOVE_SMALL",
+    "volume_mm3": 64851.84
+  },
+  {
+    "case": "remove_small_supra_60x40x30_t3",
+    "operation": "PREP.REMOVE_SMALL",
+    "volume_mm3": null
+  },
+  {
+    "case": "remove_small_seam_40x30x10",
+    "operation": "PREP.REMOVE_SMALL",
+    "volume_mm3": 12000.0
+  },
+  {
+    "case": "remove_small_seam_52x26x14",
+    "operation": "PREP.REMOVE_SMALL",
+    "volume_mm3": 18928.0
+  },
+  {
+    "case": "fillet_one_edge_40x30x20_r3",
+    "defeatured_volume_mm3": 24000.0,
+    "operation": "PREP.DEFEATURE.FILLET"
+  },
+  {
+    "case": "fillet_two_edges_36x28x18_r4",
+    "defeatured_volume_mm3": 18144.0,
+    "operation": "PREP.DEFEATURE.FILLET"
+  }
+]

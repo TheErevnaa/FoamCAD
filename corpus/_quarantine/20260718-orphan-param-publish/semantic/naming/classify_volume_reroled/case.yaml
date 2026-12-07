@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.classify_volume_reroled
+operation: SEM.VOLUME.CLASSIFY
+geometry_class: any
+source: native
+description: "a volume reclassifies fluid -> solid -> rotating; the ID never changes (12.1)"
+input:
+  fixture: box_100x60x40
+  scenario: classify_two_roles
+expect:
+  solid_committed: true
+  role_after_solid: "solid_volume"
+  rotating_committed: true
+  role_after_rotating: "rotating_volume"
+  sem_id_unchanged: true
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,38 @@
+[
+  {
+    "case": "a_face_is_measured_by_the_axis_it_faces",
+    "description": "asking for one face returns exactly that face, measured, while the object-level surface-type histogram still describes the whole object",
+    "fixture": "bare_box",
+    "model": "geometry_properties",
+    "model_version": 1,
+    "operation": "QUERY.GEOMETRY_PROPERTIES",
+    "scenario": "geometry_box_face"
+  },
+  {
+    "case": "a_through_hole_adds_one_internal_cylinder",
+    "description": "a boolean's new surface is measured and classified from the kernel: one internal cylinder of the tool's radius, two pierced planes, five unchanged",
+    "fixture": "cut_domain",
+    "model": "geometry_properties",
+    "model_version": 1,
+    "operation": "QUERY.GEOMETRY_PROPERTIES",
+    "scenario": "geometry_cut_object"
+  },
+  {
+    "case": "an_unreadable_target_is_refused_not_answered",
+    "description": "an object that is not there, a face that is not there, and a request with no subject are three distinct refusals, never an empty success",
+    "fixture": "bare_box",
+    "model": "geometry_properties",
+    "model_version": 1,
+    "operation": "QUERY.GEOMETRY_PROPERTIES",
+    "scenario": "geometry_refusals"
+  },
+  {
+    "case": "box_is_measured_against_closed_form",
+    "description": "every measured quantity is checked against arithmetic on the fixture's own dimensions, never against the read model's previous answer",
+    "fixture": "bare_box",
+    "model": "geometry_properties",
+    "model_version": 1,
+    "operation": "QUERY.GEOMETRY_PROPERTIES",
+    "scenario": "geometry_box_object"
+  }
+]

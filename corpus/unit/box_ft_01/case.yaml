@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Golden is the exact converted
+# volume in mm^3; NOT read from the operation. Unit-systems class (§20.1).
+case_id: unit.box_ft_01
+operation: CAD.PRIMITIVE.CREATE
+geometry_class: analytic_solid
+source: native
+unit_system: true
+description: "a 0.1 ft cube (30.48 mm)"
+input:
+  unit: ft
+  dims: [0.1, 0.1, 0.1]
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  volume: { value: 28316.846592, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

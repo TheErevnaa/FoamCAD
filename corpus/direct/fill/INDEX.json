@@ -1,0 +1,52 @@
+[
+  {
+    "case": "fillhole_through_55x38x22_d12",
+    "operation": "DIRECT.FILL.HOLE",
+    "volume_mm3": 45980.0
+  },
+  {
+    "case": "fillhole_blind_48x36x24_d10x9",
+    "operation": "DIRECT.FILL.HOLE",
+    "volume_mm3": 41472.0
+  },
+  {
+    "case": "through_bore",
+    "operation": "DIRECT.FILL.HOLE",
+    "volume_mm3": 24000.0
+  },
+  {
+    "case": "fused_boss",
+    "operation": "DIRECT.FILL.HOLE",
+    "volume_mm3": 24000.0
+  },
+  {
+    "case": "fillround_42x34x18_r6",
+    "operation": "DIRECT.FILL.ROUND",
+    "volume_mm3": 25704.0
+  },
+  {
+    "case": "fillround_30x24x14_r3",
+    "operation": "DIRECT.FILL.ROUND",
+    "volume_mm3": 10080.0
+  },
+  {
+    "case": "fillfaceset_pocket_52x44x20",
+    "operation": "DIRECT.FILL.FACE_SET",
+    "volume_mm3": 45760.0
+  },
+  {
+    "case": "fillfaceset_pocket_36x30x16",
+    "operation": "DIRECT.FILL.FACE_SET",
+    "volume_mm3": 17280.0
+  },
+  {
+    "area_mm2": 532.0,
+    "case": "filllooppatch_28x19",
+    "operation": "DIRECT.FILL.LOOP_PATCH"
+  },
+  {
+    "area_mm2": 540.0,
+    "case": "filllooppatch_45x12",
+    "operation": "DIRECT.FILL.LOOP_PATCH"
+  }
+]

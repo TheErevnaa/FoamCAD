@@ -1,0 +1,26 @@
+[
+  {
+    "case": "reorder_top_then_bottom_40x30x20_d5_e7",
+    "operation": "DIRECT.STACK.REORDER",
+    "reorder_permitted": true,
+    "volume_mm3": 38400.0
+  },
+  {
+    "case": "reorder_bottom_then_top_36x24x18_d4_e9",
+    "operation": "DIRECT.STACK.REORDER",
+    "reorder_permitted": true,
+    "volume_mm3": 26784.0
+  },
+  {
+    "case": "reorder_plusx_after_top_44x28x16_d5_e6",
+    "operation": "DIRECT.STACK.REORDER",
+    "reorder_permitted": false,
+    "volume_mm3": 29400.0
+  },
+  {
+    "case": "reorder_restacked_top_38x26x14_d6_e3",
+    "operation": "DIRECT.STACK.REORDER",
+    "reorder_permitted": false,
+    "volume_mm3": 22724.0
+  }
+]

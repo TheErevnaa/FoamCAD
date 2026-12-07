@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/qualification-gap-report.schema.json",
+  "title": "FoamCAD production qualification gap report",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "rules",
+    "observations",
+    "evaluations",
+    "gates",
+    "decision",
+    "created_ns",
+    "report_sha256"
+  ],
+  "properties": {
+    "format": {
+      "const": "foamcad.qualification-gap-report"
+    },
+    "version": {
+      "const": 1
+    },
+    "candidate_id": {
+      "$ref": "#/$defs/id"
+    },
+    "source_revision": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,64}$"
+    },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "observations": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "evaluations": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/evaluation"
+      }
+    },
+    "gates": {
+      "type": "object",
+      "required": ["A", "B", "C", "D", "E", "F", "G", "H", "I"],
+      "additionalProperties": false,
+      "properties": {
+        "A": {"$ref": "#/$defs/decision"},
+        "B": {"$ref": "#/$defs/decision"},
+        "C": {"$ref": "#/$defs/decision"},
+        "D": {"$ref": "#/$defs/decision"},
+        "E": {"$ref": "#/$defs/decision"},
+        "F": {"$ref": "#/$defs/decision"},
+        "G": {"$ref": "#/$defs/decision"},
+        "H": {"$ref": "#/$defs/decision"},
+        "I": {"$ref": "#/$defs/decision"}
+      }
+    },
+    "decision": {
+      "$ref": "#/$defs/decision"
+    },
+    "created_ns": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "report_sha256": {
+      "$ref": "#/$defs/sha256"
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "decision": {
+      "enum": ["pass", "fail", "blocked", "incomplete"]
+    },
+    "evaluation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["requirement_id", "gate", "decision", "accepted_artifact_ids", "rejected", "gaps"],
+      "properties": {
+        "requirement_id": {"$ref": "#/$defs/id"},
+        "gate": {"type": "string", "pattern": "^[A-I]$"},
+        "decision": {"$ref": "#/$defs/decision"},
+        "accepted_artifact_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+        "rejected": {"type": "array"},
+        "gaps": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

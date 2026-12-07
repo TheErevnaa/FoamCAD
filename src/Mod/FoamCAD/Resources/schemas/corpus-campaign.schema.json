@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/corpus-campaign.schema.json",
+  "title": "FoamCAD repeated corpus campaign",
+  "type": "object",
+  "required": ["format", "version", "minimum_repetitions", "repetitions", "stability", "failures", "status"],
+  "properties": {
+    "format": {"const": "foamcad.corpus-campaign"},
+    "version": {"const": 1},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "minimum_repetitions": {"type": "integer", "minimum": 3},
+    "repetitions": {
+      "type": "array", "minItems": 3, "maxItems": 100,
+      "items": {
+        "type": "object",
+        "required": ["index", "evidence", "evidence_sha256", "foamcadcmd", "foamcadcmd_sha256", "revision", "dirty", "check_count", "unit_summary", "overall_ok", "failures", "checks"],
+        "properties": {
+          "index": {"type": "integer", "minimum": 1},
+          "evidence": {"type": "string", "minLength": 1},
+          "evidence_sha256": {"$ref": "#/$defs/sha256"},
+          "foamcadcmd": {"type": "string", "minLength": 1},
+          "foamcadcmd_sha256": {"$ref": "#/$defs/sha256"},
+          "revision": {"type": "string", "pattern": "^[0-9a-f]{7,64}$"},
+          "branch": {"type": "string"},
+          "dirty": {"type": "boolean"},
+          "check_count": {"type": "integer", "minimum": 11},
+          "unit_summary": {"type": "string", "minLength": 1},
+          "observations_sha256": {"$ref": "#/$defs/sha256"},
+          "overall_ok": {"type": "boolean"},
+          "command_returncode": {"type": ["integer", "null"]},
+          "command_timed_out": {"type": "boolean"},
+          "wall_time_s": {"type": "number", "minimum": 0},
+          "failures": {"type": "array", "items": {"type": "string"}},
+          "checks": {"type": "array", "minItems": 11, "items": {"$ref": "#/$defs/check"}}
+        }
+      }
+    },
+    "stability": {
+      "type": "object",
+      "properties": {
+        "same_binary": {"type": "boolean"},
+        "same_revision": {"type": "boolean"},
+        "same_branch": {"type": "boolean"},
+        "same_check_results": {"type": "boolean"},
+        "same_unit_summary": {"type": "boolean"},
+        "clean_provenance": {"type": "boolean"}
+      }
+    },
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "status": {"enum": ["pass", "fail"]},
+    "campaign_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "check": {
+      "type": "object", "required": ["check", "passes", "fails", "returncode", "timed_out", "ok"],
+      "properties": {
+        "check": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+\\.py$"},
+        "passes": {"type": "integer", "minimum": 0},
+        "fails": {"type": "integer", "minimum": 0},
+        "returncode": {"type": "integer"},
+        "timed_out": {"type": "boolean"},
+        "ok": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "$id": "https://foamcad.invalid/schemas/gui-evidence.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assertions": {
+      "minimum": 26,
+      "type": "integer"
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "display_backed": {
+      "const": true
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.gui-evidence"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "display_backed",
+    "assertions",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.gui-evidence evidence",
+  "type": "object"
+}

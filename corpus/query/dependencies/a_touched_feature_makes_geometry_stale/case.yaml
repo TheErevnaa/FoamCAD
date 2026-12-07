@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.dependencies.a_touched_feature_makes_geometry_stale
+operation: QUERY.DEPENDENCIES
+model: dependencies_and_stale_state
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "\u00a73.11's rule that a stale artifact must never be silently treated as current, checked against a feature the check itself touched"
+derivation: "exactly one object is touched, so the authoring document and the evaluated geometry are stale; nothing was said about the memberships, so they stay current -- invalidation flows forward along the chain, not sideways"
+input:
+  fixture: named_box
+  scenario: dependencies_touched
+expect:
+  touched_objects: ["Block"]
+  authoring_document: "STALE"
+  evaluated_geometry: "STALE"
+  semantic_memberships: "CURRENT"
+  publishable: false
+  stale_includes_downstream: true
+  inventory_touched_count: 1
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

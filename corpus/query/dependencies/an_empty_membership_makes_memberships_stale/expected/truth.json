@@ -1,0 +1,27 @@
+{
+  "case_id": "query.dependencies.an_empty_membership_makes_memberships_stale",
+  "derivation": "the inlet's membership is emptied, so exactly one of two regions is unhealthy; an empty membership is a semantic failure, not a geometric one, so evaluated geometry stays current while memberships and the evidence that rests on them do not",
+  "expect": {
+    "authoring_document": "CURRENT",
+    "evaluated_geometry": "CURRENT",
+    "publishable": false,
+    "semantic_memberships": "STALE",
+    "unhealthy_region_count": 1,
+    "validation_evidence": "STALE"
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "dependencies_and_stale_state",
+  "model_version": 1,
+  "operation": "QUERY.DEPENDENCIES",
+  "scenario": "dependencies_empty_membership",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

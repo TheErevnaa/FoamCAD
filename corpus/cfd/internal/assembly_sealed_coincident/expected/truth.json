@@ -1,0 +1,61 @@
+{
+  "authored_by": "corpus/cfd/internal/authoring/author_cases.py",
+  "case_id": "cfd.internal.assembly_sealed_coincident.extract",
+  "derivation": "constructed: fluid modelled first, wall cut from it",
+  "measured": {
+    "centroid_mm": [
+      50.0,
+      50.0,
+      50.0
+    ],
+    "solids": 1,
+    "volume_mm3": 125663.706144
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "measured before any extractor existed",
+    "step_roundtrip_rel": 0.0
+  },
+  "truth": {
+    "analytic_volume_mm3": 125663.70614359173,
+    "caps": [
+      {
+        "centre": [
+          50.0,
+          50.0,
+          0.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "radius": 20.0
+      },
+      {
+        "centre": [
+          50.0,
+          50.0,
+          100.0
+        ],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "radius": 20.0
+      }
+    ],
+    "cavities": 1,
+    "cavity_volumes": [],
+    "leaks": [],
+    "sealed": false
+  },
+  "wall": {
+    "shells": 2,
+    "solids": 2,
+    "valid": true,
+    "volume_mm3": 874336.293856
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "case_id": "query.geometry.box_is_measured_against_closed_form",
+  "derivation": "a box has three pairs of faces with areas w*h, l*h and l*w; the six areas sum to the closed-form surface area, and each face's area is fixed by the axis its normal points along",
+  "expect": {
+    "area_mm2": 24800.0,
+    "bbox_lengths": [
+      100.0,
+      60.0,
+      40.0
+    ],
+    "center_of_mass": [
+      50.0,
+      30.0,
+      20.0
+    ],
+    "edge_count": 12,
+    "every_face_area_matches_its_normal": true,
+    "face_areas": [
+      2400.0,
+      2400.0,
+      4000.0,
+      4000.0,
+      6000.0,
+      6000.0
+    ],
+    "face_count": 6,
+    "is_closed": true,
+    "is_valid_shape": true,
+    "no_internal_faces": true,
+    "placement_angle_deg": 0.0,
+    "placement_position": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "shape_type": "Solid",
+    "shell_count": 1,
+    "solid_count": 1,
+    "subelement": "",
+    "surface_types": {
+      "Plane": 6
+    },
+    "vertex_count": 8,
+    "volume_mm3": 240000.0
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "bare_box",
+  "model": "geometry_properties",
+  "model_version": 1,
+  "operation": "QUERY.GEOMETRY_PROPERTIES",
+  "scenario": "geometry_box_object",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

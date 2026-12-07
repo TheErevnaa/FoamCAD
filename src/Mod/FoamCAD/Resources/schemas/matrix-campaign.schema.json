@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/matrix-campaign.schema.json",
+  "title": "FoamCAD matrix execution campaign",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "matrix_id", "results", "summary", "decision"],
+  "properties": {
+    "format": {"const": "foamcad.matrix-campaign"},
+    "version": {"const": 1},
+    "matrix_id": {"$ref": "#/$defs/id"},
+    "decision": {"enum": ["pass", "fail", "incomplete", "not-applicable"]},
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expected", "executed", "passed", "failed", "incomplete"],
+      "properties": {
+        "expected": {"type": "integer", "minimum": 1},
+        "executed": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "incomplete": {"type": "integer", "minimum": 0}
+      }
+    },
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cell_id", "coordinates", "decision", "evidence_ids"],
+        "properties": {
+          "cell_id": {"$ref": "#/$defs/id"},
+          "coordinates": {"type": "object", "additionalProperties": {"type": "string"}},
+          "decision": {"enum": ["pass", "fail", "incomplete", "not-applicable"]},
+          "evidence_ids": {"type": "array", "uniqueItems": true, "items": {"$ref": "#/$defs/id"}},
+          "notes": {"type": "string", "maxLength": 4096}
+        }
+      }
+    }
+  },
+  "$defs": {"id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"}}
+}

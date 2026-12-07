@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/internal/facade/authoring/author_cases.py
+#
+# Expectations are derived by CONSTRUCTION -- the fluid is modelled
+# first and the wall cut from it -- never recorded from the
+# extractor. Written to ADR-RG4-001's boundary: sealed cavities and
+# joint leaks are certified automatic; an uncapped duct is refused.
+case_id: cfd.internal.facade.open_duct_uncapped
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: native
+description: "an uncapped duct has no inner shell: the certified behaviour is to return no cavity and say so (§21.5 guided workflow; ADR-RG4-001)"
+scenario: open_duct
+input:
+  units: mm
+  recipe: {"duct": {"height": 80, "inner_radius": 8, "outer_radius": 12}}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  succeeds: false
+  cavities: 0
+  leaks: 0
+  method: "none"
+analytic:
+  bore_volume_mm3: 16084.95438637974
+  wall_volume_mm3: 20106.192982974677
+  rule: "an uncapped bore reaches the outside: there is no enclosed cavity to extract, and none may be invented"
+determinism:
+  repeat: 3
+  identical: true

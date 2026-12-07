@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.overlapping_partition_blocks
+operation: SEM.VALIDATE
+geometry_class: any
+source: native
+description: "one face claimed by two published patches is the single blocker: nothing is unassigned because the face is over-assigned (12.9, 12.16)"
+input:
+  fixture: box_100x60x40
+  scenario: validate_overlap
+expect:
+  publishable: false
+  overlap_findings: 1
+  unassigned_findings: 0
+  blocking: 1
+determinism:
+  repeat: 3
+  identical: true

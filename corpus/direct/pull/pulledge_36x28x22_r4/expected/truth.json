@@ -1,0 +1,28 @@
+{
+  "analytic": {
+    "edge_length_total_mm": 88.0,
+    "removed_volume_mm3": 302.1593859363928,
+    "rule": "l*w*h - (1 - pi/4)*r^2*L",
+    "volume_before_mm3": 22176.0,
+    "volume_mm3": 21873.840614063607
+  },
+  "base": {
+    "height": 22,
+    "length": 36,
+    "type": "box",
+    "width": 28
+  },
+  "case_id": "direct.pull.pulledge_36x28x22_r4",
+  "edge_selection": "parallel_to_z",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "expect_edges": 4,
+  "operation": "DIRECT.PULL.EDGE_ROUND",
+  "radius": 4,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "four non-intersecting rounds; closed-form volume"
+  }
+}

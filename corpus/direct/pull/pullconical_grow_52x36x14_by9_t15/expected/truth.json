@@ -1,0 +1,28 @@
+{
+  "analytic": {
+    "frustum_volume_mm3": 15007.844616523162,
+    "inset_mm": 2.4115427318801044,
+    "rule": "l*w*h + |d|*(l*w - t*(l+w) + (4/3)*t^2), t = |d|*tan(taper)",
+    "volume_before_mm3": 26208.0,
+    "volume_mm3": 41215.84461652316
+  },
+  "base": {
+    "height": 14,
+    "length": 52,
+    "type": "box",
+    "width": 36
+  },
+  "case_id": "direct.pull.pullconical_grow_52x36x14_by9_t15",
+  "distance": 9,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "plus_z",
+  "operation": "DIRECT.PULL.CONICAL",
+  "taper_deg": 15,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "prismatoid rule, exact for a linearly tapered rectangular section"
+  }
+}

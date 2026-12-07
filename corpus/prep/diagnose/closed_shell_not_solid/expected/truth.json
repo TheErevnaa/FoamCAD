@@ -1,0 +1,17 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.closed_shell_not_solid",
+  "construction": {
+    "free_edges": 0,
+    "solids": 0
+  },
+  "defect": "closed shell, never made a solid",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "surface",
+    "finding_ids": [
+      "GEOM.NO_SOLID"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

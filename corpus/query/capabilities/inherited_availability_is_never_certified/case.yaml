@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.capabilities.inherited_availability_is_never_certified
+operation: QUERY.CAPABILITIES
+model: capability_discovery
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "filtering to the inherited release class returns rows, and not one of them claims certification"
+derivation: "\u00a73.10: inherited availability must not be presented as FoamCAD certification, so every row in the inherited class must report certified=false -- a single certified inherited row would break the rule"
+input:
+  fixture: named_box
+  scenario: capabilities_inherited
+expect:
+  rows_present: true
+  certified: 0
+  every_row_is_inherited: true
+  filter_release_class: "inherited"
+  fewer_than_unfiltered: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

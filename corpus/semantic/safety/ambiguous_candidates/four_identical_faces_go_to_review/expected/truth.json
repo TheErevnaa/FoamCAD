@@ -1,0 +1,80 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.ambiguous_candidates.four_identical_faces_go_to_review",
+  "certification": "certified",
+  "class": "ambiguous_candidates",
+  "derivation": "A cube's four side faces are congruent. The named face's signature matches all four exactly -- same surface type, same 2500 mm^2 area, and the centroid deliberately carries no distinguishing information. Rung 5 therefore returns four candidates, not one. \u00a712.15 requires a unique mapping, so candidate_count is 4, score_separation is exactly 0.0, and uniqueness fails. A confidence of 1.0 does not rescue it: the gate is a conjunction, and being certain about four different answers is not being certain.",
+  "description": "a symmetric part offers four indistinguishable candidates",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "regions": {
+      "inlet": {
+        "candidate_count": 4,
+        "confidence": 1.0,
+        "critical": true,
+        "ground_truth": null,
+        "outcome": "requires_review",
+        "score_separation": 0.0,
+        "unique": false
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "side",
+      "safety#Duct.Face2": "side",
+      "safety#Duct.Face3": "side",
+      "safety#Duct.Face4": "side"
+    },
+    "regions": [
+      {
+        "display_name": "Cube Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "side",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "side": {
+        "area": 2500.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15",
+    "20.3"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

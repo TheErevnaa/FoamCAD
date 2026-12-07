@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.PLANAR.
+case_id: direct.pull.pull_top_50x50x10_by20
+operation: DIRECT.PULL.PLANAR
+geometry_class: analytic_solid
+source: native
+description: "double-and-more a thin plate's thickness"
+input:
+  units: mm
+  base: { type: box, length: 50, width: 50, height: 10 }
+  face_selection: plus_z
+  distance: 20
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 75000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

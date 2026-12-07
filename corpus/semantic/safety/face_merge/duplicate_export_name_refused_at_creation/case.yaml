@@ -1,0 +1,33 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_merge.duplicate_export_name_refused_at_creation
+class: face_merge
+operation: SEM.SURFACE.CREATE
+engine: facade_gate
+scenario: duplicate_export_at_creation
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["duplicate_export_names"]
+plan_refs: ["12.3", "12.16"]
+description: "the naming command refuses a duplicate export name outright"
+derivation: |
+  Detection at publish time is the last line, not the first. §12.3's
+  check lives in the create path so a duplicate is found while the user
+  is still thinking about the name. Two SEM.SURFACE.CREATE commands
+  asking for display names that normalise to one export name: the
+  second must not commit, and the region table must be left with
+  exactly one region -- a refusal that half-created something would be
+  worse than none.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture: {}
+expect:
+  second_refused: true
+  region_count: 1
+determinism:
+  repeat: 3
+  identical: true

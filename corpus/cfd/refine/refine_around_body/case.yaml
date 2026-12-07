@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 4). Golden is bbox+margins product;
+# NOT read from CFD.REFINEMENT_VOLUME.
+case_id: cfd.refine.refine_around_body
+operation: CFD.REFINEMENT_VOLUME
+geometry_class: analytic_solid
+source: native
+description: "an asymmetric refinement box around a body"
+input:
+  units: mm
+  body: { type: box, length: 40, width: 24, height: 16 }
+  margins:
+    upstream: 10
+    downstream: 20
+    side: 8
+    top: 6
+    bottom: 12
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  volume: { value: 95200.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

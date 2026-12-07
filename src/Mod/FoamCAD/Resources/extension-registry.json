@@ -1,0 +1,13 @@
+{
+  "format": "foamcad.extension-registry",
+  "version": 1,
+  "policy": {
+    "default": "deny",
+    "case_sensitive_paths": false,
+    "native_signature_required": true,
+    "script_boundary_required": true,
+    "unknown_extension_action": "block-release"
+  },
+  "extensions": [],
+  "qualification_note": "A release engineer must populate this registry from the exact staged package. Empty is valid only when the stage contains no discoverable extensions."
+}

@@ -1,0 +1,18 @@
+{
+  "case_id": "semantic.naming.bulk_rename_refuses_a_locked_region",
+  "expect": {
+    "names": [
+      "Inlet",
+      "Outlet"
+    ],
+    "refused": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.BULK_RENAME",
+  "scenario": "bulk_locked"
+}

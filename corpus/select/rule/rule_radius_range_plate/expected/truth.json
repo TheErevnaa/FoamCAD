@@ -1,0 +1,57 @@
+{
+  "analytic": {
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "rule": "a band around the small radius that excludes the large one"
+  },
+  "case_id": "select.rule.rule_radius_range_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "and",
+    "terms": [
+      {
+        "predicate": "surface_type",
+        "surface_type": "cylinder"
+      },
+      {
+        "maximum": 6.0,
+        "minimum": 4.0,
+        "predicate": "radius_range"
+      }
+    ]
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

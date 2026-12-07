@@ -1,0 +1,32 @@
+[
+  {
+    "case": "sealed_cavity_single",
+    "cavities": 1,
+    "leaks": 0,
+    "scenario": "sealed"
+  },
+  {
+    "case": "sealed_cavities_disconnected",
+    "cavities": 2,
+    "leaks": 0,
+    "scenario": "sealed"
+  },
+  {
+    "case": "leak_joint_gap_0p15",
+    "cavities": 0,
+    "leaks": 1,
+    "scenario": "leaking_joint"
+  },
+  {
+    "case": "leak_joint_gap_1p25",
+    "cavities": 0,
+    "leaks": 1,
+    "scenario": "leaking_joint"
+  },
+  {
+    "case": "open_duct_uncapped",
+    "cavities": 0,
+    "leaks": 0,
+    "scenario": "open_duct"
+  }
+]

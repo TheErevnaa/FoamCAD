@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: cad.datum.datum_plane_xz
+operation: CAD.DATUM.CREATE
+geometry_class: datum
+source: native
+description: "datum plane on XZ"
+input:
+  units: mm
+  kind: plane
+  plane: XZ
+expect:
+  status: COMMITTED
+  created_objects: 1
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

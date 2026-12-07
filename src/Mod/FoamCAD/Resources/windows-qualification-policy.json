@@ -1,0 +1,54 @@
+{
+  "format": "foamcad.windows-qualification-policy",
+  "version": 1,
+  "targets": [
+    {
+      "identifier": "windows-11-23h2",
+      "display_name": "Windows 11 23H2",
+      "minimum_build": 22631,
+      "maximum_build": 22631,
+      "architectures": ["x86_64"],
+      "editions": ["Pro", "Enterprise"]
+    },
+    {
+      "identifier": "windows-11-24h2",
+      "display_name": "Windows 11 24H2",
+      "minimum_build": 26100,
+      "maximum_build": 26299,
+      "architectures": ["x86_64"],
+      "editions": ["Pro", "Enterprise"]
+    },
+    {
+      "identifier": "windows-server-2022-worker",
+      "display_name": "Windows Server 2022 Worker",
+      "minimum_build": 20348,
+      "maximum_build": 20348,
+      "architectures": ["x86_64"],
+      "editions": ["Standard", "Datacenter"]
+    }
+  ],
+  "predecessors": ["clean", "0.11.0"],
+  "privileges": ["standard-user", "administrator"],
+  "install_modes": ["interactive", "silent"],
+  "required_scenarios": [
+    "clean-install",
+    "first-launch",
+    "existing-profile-launch",
+    "upgrade",
+    "rollback",
+    "repair-corruption",
+    "uninstall-preserve-user-data",
+    "uninstall-explicit-purge",
+    "locked-file-reboot",
+    "moved-path-launch",
+    "signature-trust",
+    "offline-install"
+  ],
+  "required_attachments": [
+    "system",
+    "install-log",
+    "launch-log",
+    "uninstall-log",
+    "signature-verification"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/relocation-campaign.schema.json",
+  "title": "FoamCAD moved-path runtime campaign", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "required_classes", "results", "failures", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.relocation-campaign"}, "version": {"const": 1},
+    "required_classes": {"type": "array", "items": {"enum": ["short-local", "spaced-local", "unicode-local", "long-local", "read-only-parent", "network"]}, "uniqueItems": true},
+    "results": {"type": "array", "items": {"type": "object", "required": ["case", "observation", "failures", "decision"]}}, "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "fail"]}, "created_ns": {"type": "integer", "minimum": 1}, "campaign_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

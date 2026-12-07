@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.register_stores_mm
+operation: PARAM.REGISTER
+geometry_class: any
+source: native
+description: "0.06 m registers as 60 mm with an inferred length dimension"
+input:
+  fixture: box_100x60x40
+  scenario: register_metres
+expect:
+  stored_value_mm: 60.0
+  dimension: "length"
+determinism:
+  repeat: 3
+  identical: true

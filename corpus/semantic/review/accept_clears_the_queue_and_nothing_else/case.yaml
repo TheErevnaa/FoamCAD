@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.review.accept_clears_the_queue_and_nothing_else
+operation: SEM.REVIEW.RESOLVE
+geometry_class: any
+source: native
+description: "RECORDED LIMITATION, certified: accepting a doubted mapping clears the queue and unblocks publication and changes nothing else -- names, role, intent, membership, ID and table size are all compared before/after (12.15)"
+input:
+  fixture: box_100x60x40
+  scenario: review_accept
+expect:
+  queue_before: 1
+  queue_after: 0
+  accepted: true
+  state: "reviewed_ok"
+  reviewer: "user"
+  note: "checked"
+  semantically_inert: true
+  sem_id_unchanged: true
+  publishable: true
+determinism:
+  repeat: 3
+  identical: true

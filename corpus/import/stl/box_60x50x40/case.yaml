@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Golden volume is l*w*h; NOT read
+# from the importer. STL is tessellated: a 12-triangle shell (8.1).
+case_id: import.stl.box
+operation: DOC.IMPORT.STL
+geometry_class: mesh
+source: stl
+description: "import a 60x50x40 box via STL; tessellated shell, volume preserved"
+input:
+  file: stl/box_60x50x40/input/box.stl
+  units: mm
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 0
+  faces: 12
+  volume: { value: 120000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

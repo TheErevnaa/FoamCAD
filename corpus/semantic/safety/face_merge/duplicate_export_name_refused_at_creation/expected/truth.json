@@ -1,0 +1,32 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_merge.duplicate_export_name_refused_at_creation",
+  "certification": "certified",
+  "class": "face_merge",
+  "derivation": "Detection at publish time is the last line, not the first. \u00a712.3's check lives in the create path so a duplicate is found while the user is still thinking about the name. Two SEM.SURFACE.CREATE commands asking for display names that normalise to one export name: the second must not commit, and the region table must be left with exactly one region -- a refusal that half-created something would be worse than none.",
+  "description": "the naming command refuses a duplicate export name outright",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "facade_gate",
+  "expect": {
+    "region_count": 1,
+    "second_refused": true
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.SURFACE.CREATE",
+  "plan_refs": [
+    "12.3",
+    "12.16"
+  ],
+  "scenario": "duplicate_export_at_creation",
+  "targets": [
+    "duplicate_export_names"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

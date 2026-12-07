@@ -1,0 +1,22 @@
+[
+  {
+    "case": "stacked_plate",
+    "paired": true
+  },
+  {
+    "case": "side_plate",
+    "paired": true
+  },
+  {
+    "case": "thin_lid",
+    "paired": true
+  },
+  {
+    "case": "gapped_far",
+    "paired": false
+  },
+  {
+    "case": "gapped_small",
+    "paired": false
+  }
+]

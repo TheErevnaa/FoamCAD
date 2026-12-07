@@ -1,0 +1,177 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# FoamCAD CI (IF-08). Upstream FreeCAD's workflows build the whole tree on
+# hosted runners; this one gates the FoamCAD module on a self-hosted Windows
+# runner that already holds the pixi environment and a configured
+# build/release tree (a full configure + build is hours, an incremental
+# FoamCAD target is seconds).
+#
+# Runner requirements:
+#   * labels: self-hosted, Windows, X64, foamcad
+#   * pixi on PATH; `pixi install` has been run once in the checkout, and
+#     build/release was configured once with `pixi run configure-release`
+#   * for the nightly GUI job the runner must run as a logged-in user with an
+#     interactive desktop (not as a Windows service), or Qt has no display
+#   * optional: FOAMCAD_PLAN_ROOT names a checkout of the programme repo whose
+#     Plan/artifacts/improvement-audit-20260927/F-robustness-quality/harness
+#     holds the stress and fuzz corpus
+#
+# Per PR: incremental build, the unit suite, the headless checks.
+# Nightly (and on demand): the same plus stress/fuzz and live GUI evidence.
+# Every job fails on red; there is no allow-failure.
+
+name: FoamCAD
+
+on:
+  pull_request:
+    paths:
+      - "src/Mod/FoamCAD/**"
+      - ".github/workflows/foamcad.yml"
+      - "pixi.toml"
+      - "pixi.lock"
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: foamcad-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+env:
+  PYTHONNOUSERSITE: "1"
+  QT_QPA_PLATFORM: offscreen
+  PYTHONFAULTHANDLER: "1"
+
+jobs:
+  pr:
+    name: Unit suite and headless checks
+    runs-on: [self-hosted, Windows, X64, foamcad]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+          submodules: recursive
+
+      - name: Build FoamCAD target
+        run: pixi run cmake --build build/release --target FoamCAD
+
+      - name: Unit suite
+        working-directory: src/Mod/FoamCAD
+        run: pixi run python -m unittest discover -s Test -p "test_*.py"
+
+      - name: Headless checks
+        working-directory: src/Mod/FoamCAD
+        run: pixi run python Distribution/run_checks.py --no-units --json "${{ runner.temp }}/release-evidence.json"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foamcad-pr-evidence
+          path: |
+            ${{ runner.temp }}/release-evidence.json
+            src/Mod/FoamCAD/Distribution/anomalies/
+          if-no-files-found: ignore
+
+  nightly:
+    name: Stress, fuzz and GUI evidence
+    if: github.event_name != 'pull_request'
+    runs-on: [self-hosted, Windows, X64, foamcad]
+    timeout-minutes: 360
+    env:
+      QT_QPA_PLATFORM: ""
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          clean: false
+          submodules: recursive
+
+      - name: Build FoamCAD target
+        run: pixi run cmake --build build/release --target FoamCAD
+
+      - name: Unit suite and headless checks
+        working-directory: src/Mod/FoamCAD
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: pixi run python Distribution/run_checks.py --json "${{ runner.temp }}/release-evidence.json"
+
+      - name: Stress and fuzz corpus
+        env:
+          AUDIT_OUT: ${{ runner.temp }}/audit_qa_stress.json
+        run: |
+          if (-not $env:FOAMCAD_PLAN_ROOT) {
+            Write-Output "::warning::FOAMCAD_PLAN_ROOT is not set; stress/fuzz corpus skipped"
+            exit 0
+          }
+          $harness = Join-Path $env:FOAMCAD_PLAN_ROOT "Plan/artifacts/improvement-audit-20260927/F-robustness-quality/harness"
+          $cmd = "build/release/bin/FoamCADCmd.exe"
+          # A script passed to FoamCADCmd as a file loses its stdout and exits 0
+          # on an uncaught exception; run through -c both reach the job.
+          $run = "import os, runpy; runpy.run_path(os.environ['FOAMCAD_HARNESS'], run_name='harness')"
+          $failed = 0
+          Write-Output "--- audit_qa_stress.py"
+          $env:FOAMCAD_HARNESS = Join-Path $harness "audit_qa_stress.py"
+          pixi run $cmd -c $run
+          if ($LASTEXITCODE -ne 0) { $failed++ }
+          # audit_qa_fuzz1.py runs the one case named by CASE per process. Each
+          # case must refuse cleanly or succeed with a valid shape; a crash,
+          # an escaped exception or a bad shape fails the step.
+          $env:FOAMCAD_HARNESS = Join-Path $harness "audit_qa_fuzz1.py"
+          $count = [int](pixi run python -c "import ast, os; t = ast.parse(open(os.environ['FOAMCAD_HARNESS'], encoding='utf-8').read()); print(next(len(n.value.elts) for n in ast.walk(t) if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'cases'))")
+          Write-Output "--- audit_qa_fuzz1.py ($count cases)"
+          for ($i = 0; $i -lt $count; $i++) {
+            $env:CASE = "$i"
+            $out = pixi run $cmd -c $run 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $line = ($out -split "`r?`n") | Where-Object { $_ -like "RESULT|*" } | Select-Object -First 1
+            if ($code -ne 0 -or -not $line -or $line -like "*|ok_but_bad_shape|*") {
+              Write-Output "::error::fuzz case ${i}: rc=$code $line"
+              Write-Output $out
+              $failed++
+            } else {
+              Write-Output $line
+            }
+          }
+          exit $failed
+
+      - name: Live GUI evidence
+        working-directory: src/Mod/FoamCAD
+        env:
+          # gui_evidence.py does not default the checks' output variables;
+          # unset, usability aborts and the rest write into the checkout.
+          FOAMCAD_USABILITY_OUT: ${{ runner.temp }}/usability
+          FOAMCAD_JOINT_REPAIR_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_PREPARED_GUI_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_LIVE009_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_LIVE006_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_SKETCH_RENDER_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_POINTER_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_OPTIONS_GUI_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_PULL_REFERENCE_OUT: ${{ runner.temp }}/gui-out
+          FOAMCAD_REFERENCE_FRAME_OUT: ${{ runner.temp }}/gui-out
+        run: |
+          New-Item -ItemType Directory -Force "${{ runner.temp }}/usability", "${{ runner.temp }}/gui-out" | Out-Null
+          $scripts = pixi run python -c "import sys; sys.path.insert(0, 'Distribution'); import run_checks as r; from pathlib import Path; print('\n'.join('Test/' + p.name for p in sorted(Path('Test').glob('*_check.py')) if r.gui_only_reason(p.name)))"
+          $selected = @()
+          foreach ($s in ($scripts -split "`n")) { if ($s.Trim()) { $selected += @("--script", $s.Trim()) } }
+          pixi run python Distribution/gui_evidence.py @selected --timeout 7200 --json "${{ runner.temp }}/gui-evidence.json"
+          # The session record is the verdict, not the exit code (CLAUDE.md 4).
+          pixi run python -c "import json, sys; d = json.load(open(r'${{ runner.temp }}/gui-evidence.json', encoding='utf-8')); print(json.dumps(d, indent=1)[:4000]); sys.exit(0 if d.get('overall_ok') else 1)"
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: foamcad-nightly-evidence
+          path: |
+            ${{ runner.temp }}/*.json
+            src/Mod/FoamCAD/Distribution/anomalies/
+          if-no-files-found: ignore

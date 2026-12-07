@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/feature/authoring/author_pocket.py
+#
+# Golden volume is l*w*h - a*b*d in closed form, NOT read from
+# CAD.POCKET. The profile is strictly inside the box footprint, so
+# the removal is exactly the profile prism.
+case_id: cad.feature.pocket_blind_40x26x14_12x8d5
+operation: CAD.POCKET
+geometry_class: analytic_solid
+source: native
+description: "a blind rectangular pocket cut down from the top face"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 26, height: 14 }
+  profile: { plane: XY, width: 12, height: 8, position: [20.0, 13.0, 14] }
+  depth: 5
+  reversed: true
+  entered_face: top
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: prism removed from a prism; volume and area are exact
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 11
+  valid: true
+  volume: { value: 14080.0, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 4128.0, unit: mm^2, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

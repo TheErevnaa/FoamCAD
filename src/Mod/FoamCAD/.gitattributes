@@ -1,0 +1,12 @@
+# A batch file must reach disk with CRLF or cmd.exe will not run it.
+#
+# Not a style preference. cmd.exe misparses an LF-only .bat and reports
+# "'foamcad.bat' is not recognized as an internal or external command", which
+# points at the launcher being missing rather than at its line endings. That
+# cost real time here; the launcher was written LF-only and failed exactly that
+# way, on a machine where the file plainly existed.
+#
+# core.autocrlf=true happens to produce CRLF when checked out on Windows, so
+# this looks unnecessary right up until someone checks out on Linux to
+# cross-build a Windows package — and then the launcher ships broken.
+*.bat text eol=crlf

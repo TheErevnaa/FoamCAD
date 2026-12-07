@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/combine/authoring/author_split_face_imprint.py
+#
+# Goldens are inclusion-exclusion arithmetic on the construction
+# dimensions, NOT read from DIRECT.IMPRINT.
+case_id: direct.combine.imprint_blind_28x24x15_by_10x6
+operation: DIRECT.IMPRINT
+geometry_class: analytic_solid
+source: native
+description: "imprint a blind tool that pokes out only the top"
+input:
+  units: mm
+  base: { type: box, length: 28, width: 24, height: 15 }
+  tool: { type: box, length: 10, width: 6, height: 20, position: [9, 8, 5] }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  solids: 3
+  fragment_volumes: [600.0, 600.0, 9480.0]
+  total_volume: { value: 10680.0, unit: mm^3, tol_rel: 1e-09 }
+  edges_increase: true
+determinism:
+  repeat: 3
+  identical: true

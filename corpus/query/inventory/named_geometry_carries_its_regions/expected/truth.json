@@ -1,0 +1,43 @@
+{
+  "case_id": "query.inventory.named_geometry_carries_its_regions",
+  "derivation": "all seven faces and the solid are named on Domain and nothing is named on Block or Tool, so exactly one of three rows carries regions, and that row carries all three region IDs (two surface, one volume)",
+  "expect": {
+    "block_regions": [],
+    "domain_region_count": 3,
+    "domain_regions_sorted": true,
+    "named": 1,
+    "objects": 3,
+    "tool_regions": [],
+    "top_level": [
+      "Domain"
+    ]
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "document_inventory",
+  "model_version": 1,
+  "operation": "QUERY.DOCUMENT_INVENTORY",
+  "scenario": "inventory_named_domain",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "case_id": "publish.fully_named_is_publishable",
+  "expect": {
+    "publishable": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.VALIDATE_PACKAGE",
+  "scenario": "named_publishable"
+}

@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "block_volume_mm3": 15048.0,
+    "feature_volume_mm3": 863.9379797371931,
+    "rule": "l*w*h + pi*(r+d)^2*hf",
+    "volume_before_mm3": 16741.3184402849,
+    "volume_mm3": 15911.937979737193
+  },
+  "base": {
+    "height": 9,
+    "length": 44,
+    "type": "box",
+    "width": 38
+  },
+  "case_id": "direct.pull.pullcyl_boss_44x38x9_r7h11_shrink2",
+  "distance": -2,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylinder_of_radius",
+  "feature": {
+    "height": 11,
+    "kind": "boss",
+    "radius": 7
+  },
+  "operation": "DIRECT.PULL.CYLINDRICAL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "radius change; closed-form volume"
+  }
+}

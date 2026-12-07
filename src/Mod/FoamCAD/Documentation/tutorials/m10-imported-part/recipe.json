@@ -1,0 +1,11 @@
+{
+ "schema_version": 1,
+ "slug": "m10-imported-part",
+ "name": "M10 Imported part (Schenkel.stp)",
+ "source": "PLAN-026 reference model M10 (specs/M10-SPEC.md): the STEP file chosen in w1-M10",
+ "steps": [
+  {"command_id": "DOC.IMPORT.STEP", "schema_version": 1, "params": {"path": "{examples}/Schenkel.stp"}, "confirmed": false, "note": "the shipped example Schenkel.stp", "step_id": "Imported"},
+  {"command_id": "DOC.EXPORT.STEP", "schema_version": 1, "params": {"path": "{tmp}/Schenkel_roundtrip.step", "objects": [{"$type": "output", "step": "Imported", "index": 0}], "overwrite": true}, "confirmed": false, "note": "STEP round trip: export", "step_id": "Export"},
+  {"command_id": "DOC.IMPORT.STEP", "schema_version": 1, "params": {"path": "{tmp}/Schenkel_roundtrip.step"}, "confirmed": false, "note": "STEP round trip: import again", "step_id": "Reimported"}
+ ]
+}

@@ -1,0 +1,62 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1357.168026351,
+    "matched_faces": 3,
+    "rule": "all three bores were drilled along Z"
+  },
+  "case_id": "select.rule.rule_axis_parallel_to_z_bores_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "and",
+    "terms": [
+      {
+        "predicate": "surface_type",
+        "surface_type": "cylinder"
+      },
+      {
+        "angle_tol_deg": 0.1,
+        "axis": [
+          0,
+          0,
+          1
+        ],
+        "mode": "either",
+        "predicate": "axis_parallel_to"
+      }
+    ]
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

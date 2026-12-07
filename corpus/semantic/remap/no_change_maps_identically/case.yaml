@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth by construction.
+case_id: semantic.remap.no_change_maps_identically
+operation: SEM.REMAP
+geometry_class: any
+source: native
+description: "unchanged geometry reconciles a named region to itself"
+input:
+  fixture: box_100x60x40
+  scenario: remap_no_change
+expect:
+  report_produced: true
+  some_accepted_automatic: true
+determinism:
+  repeat: 3
+  identical: true

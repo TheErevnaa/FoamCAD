@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/rehearsal-campaign.schema.json",
+  "title": "FoamCAD operational rehearsal campaign", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "required_scenarios", "results", "failures", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.rehearsal-campaign"}, "version": {"const": 1},
+    "required_scenarios": {"type": "array", "minItems": 10, "maxItems": 10, "uniqueItems": true, "items": {"type": "string"}},
+    "results": {"type": "array", "items": {"type": "object", "required": ["definition", "observation", "failures", "decision"]}},
+    "failures": {"type": "array", "items": {"type": "string"}}, "decision": {"enum": ["pass", "incomplete"]}, "created_ns": {"type": "integer", "minimum": 1}, "campaign_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

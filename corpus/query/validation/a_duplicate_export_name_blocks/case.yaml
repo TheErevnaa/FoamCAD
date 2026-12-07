@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.validation.a_duplicate_export_name_blocks
+operation: QUERY.VALIDATION
+model: validation
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "\u00a720.5's 100%-detection target for duplicate export names, read through the query rather than through the publication gate"
+derivation: "two published regions carry one export name, which is one duplicate gate failure; the critical-unreviewed warning from the construction is still there, so two findings, and blocking sorts before warning"
+input:
+  fixture: named_box
+  scenario: validation_duplicate_export
+expect:
+  findings: 2
+  blocking: 1
+  warnings: 1
+  auto_repairable: 1
+  publishable: false
+  blocking_ids: ["NAME.DUPLICATE_EXPORT"]
+  summary: {"blocking_error": 1, "warning": 1}
+  first_finding_severity: "blocking_error"
+  duplicated_export_name: "inlet"
+  findings_sorted_by_severity: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

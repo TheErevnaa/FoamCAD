@@ -1,0 +1,15 @@
+{
+  "case_id": "semantic.naming.duplicate_display_name_refused",
+  "expect": {
+    "second_refused": true,
+    "table_unchanged": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.CREATE",
+  "scenario": "duplicate_name"
+}

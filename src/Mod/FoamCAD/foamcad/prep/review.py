@@ -1,0 +1,170 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""The review a repair reports before it is applied (III.4(3), 3.8).
+
+A geometry-changing prep operation, run as a preview (DRY_RUN) or for real,
+attaches one `prep_review` artifact: what changed, how far, how much material,
+and what is still wrong. The numbers are the repair's own measurements, the
+same ones its tolerance check used, so the review cannot disagree with the
+verdict.
+
+A *finding* here is one connected piece of changed material (a plug that filled
+a bore, a sliver ledge that was shaved off), measured against the other side's
+surface. That is the unit a person reviews: "this 1.2 mm bore was filled, the
+wall moved 0.6 mm, 4.5 mm3 of material". A repair that moved no material
+(orientation, same-domain merge) reports one `topology_only` finding.
+
+The kernel is imported lazily so the schema and the summary helpers run on a
+bare interpreter.
+"""
+
+from __future__ import annotations
+
+SCHEMA = "foamcad.prep-review.v1"
+
+#: At most this many changed pieces are itemised; the rest are summed.
+MAX_FINDINGS = 24
+
+#: Blocking and warning diagnostics that a repair leaves behind are "unresolved".
+_UNRESOLVED = ("blocking_error", "warning")
+
+
+def _round(value: float) -> float:
+    return round(float(value), 9)
+
+
+def _sample_points(piece) -> list:
+    points = [v.Point for v in piece.Vertexes]
+    for face in piece.Faces:
+        try:
+            deflection = max(face.BoundBox.DiagonalLength * 0.1, 1e-3)
+            mesh = list(face.tessellate(deflection)[0])
+            points += mesh[:: max(1, len(mesh) // 48)]
+        except Exception:  # noqa: BLE001 - vertices alone still bound it
+            pass
+        try:  # a planar cap tessellates to its boundary; its interior is where the wall moved
+            u0, u1, v0, v1 = face.ParameterRange
+            for i in range(1, 6):
+                for j in range(1, 6):
+                    u, v = u0 + (u1 - u0) * i / 6.0, v0 + (v1 - v0) * j / 6.0
+                    if face.isPartOfDomain(u, v):
+                        points.append(face.valueAt(u, v))
+        except Exception:  # noqa: BLE001
+            pass
+    return points
+
+
+def change_regions(before, after) -> list[dict] | None:
+    """The connected pieces of material a repair added or removed.
+
+    None when the kernel could not difference the two shapes (the caller then
+    reports the whole-shape figures only, which is honest about the gap).
+    """
+    import Part  # noqa: PLC0415
+
+    try:
+        added = list(after.cut(before).Solids)
+        removed = list(before.cut(after).Solids)
+    except Exception:  # noqa: BLE001 - overlapping or non-manifold input
+        return None
+    pieces = []
+    for kind, solids, reference_shape in (
+        ("material_added", added, before), ("material_removed", removed, after),
+    ):
+        reference = Part.makeCompound(list(reference_shape.Faces))
+        for piece in solids:
+            try:
+                volume = abs(float(piece.Volume))
+            except Exception:  # noqa: BLE001
+                continue
+            if volume <= 1e-12:
+                continue
+            worst = 0.0
+            for point in _sample_points(piece):
+                try:
+                    worst = max(worst, reference.distToShape(Part.Vertex(point))[0])
+                except Exception:  # noqa: BLE001
+                    continue
+            centre = piece.CenterOfMass
+            pieces.append({
+                "kind": kind,
+                "deviation_mm": _round(worst),
+                "volume_change_mm3": _round(volume if kind == "material_added" else -volume),
+                "centre": [round(float(centre.x), 6), round(float(centre.y), 6), round(float(centre.z), 6)],
+            })
+    return pieces
+
+
+def summarize(pieces: list[dict] | None, topology_changed: bool) -> list[dict]:
+    """Number the pieces, itemise the worst, and fold the rest into one row."""
+    if pieces is None:
+        return []
+    ordered = sorted(pieces, key=lambda p: (-p["deviation_mm"], -abs(p["volume_change_mm3"])))
+    shown = ordered[:MAX_FINDINGS]
+    findings = [dict(p, id="F%d" % n) for n, p in enumerate(shown, start=1)]
+    rest = ordered[MAX_FINDINGS:]
+    if rest:
+        findings.append({
+            "id": "F%d" % (len(findings) + 1),
+            "kind": "more",
+            "count": len(rest),
+            "deviation_mm": max(p["deviation_mm"] for p in rest),
+            "volume_change_mm3": _round(sum(p["volume_change_mm3"] for p in rest)),
+        })
+    if not findings and topology_changed:
+        findings.append({"id": "F1", "kind": "topology_only", "deviation_mm": 0.0,
+                         "volume_change_mm3": 0.0})
+    return findings
+
+
+def unresolved(shape, entity: str, *, interference: bool = True) -> list[dict]:
+    """The blocking and warning diagnostics still present in `shape`."""
+    from . import diagnose  # noqa: PLC0415
+
+    try:
+        solids = len(shape.Solids)
+        found = diagnose.analyze(shape, entity, interference=interference and 1 < solids <= 60)
+    except Exception as exc:  # noqa: BLE001 - a check that cannot run is itself unresolved
+        return [{"id": "REVIEW.CHECK_FAILED", "severity": "warning",
+                 "explanation": "the post-repair check could not run: %s" % exc}]
+    out = []
+    for finding in found.findings:
+        if finding.severity.value in _UNRESOLVED:
+            out.append({
+                "id": finding.finding_id,
+                "severity": finding.severity.value,
+                "explanation": finding.explanation,
+            })
+    return out
+
+
+def build(*, operation: str, target: str, before, after, deviation_mm: float,
+          budget_mm: float | None, topology_changed: bool,
+          findings: list[dict] | None = None, notes: list[str] | None = None) -> dict:
+    """The review payload for one repair, before its verdict is known."""
+    if findings is None:
+        findings = summarize(change_regions(before, after), topology_changed)
+    try:
+        # Sum the solids: a loose face in a compound adds a spurious term to Volume.
+        from ..cad.volume import report_volume  # noqa: PLC0415 - BUG-257: OffsetSurface solids
+
+        v_before = sum(abs(report_volume(x)) for x in before.Solids) if before.Solids else None
+        v_after = sum(abs(report_volume(x)) for x in after.Solids) if after.Solids else None
+    except Exception:  # noqa: BLE001
+        v_before = v_after = None
+    return {
+        "schema": SCHEMA,
+        "operation": operation,
+        "target": target,
+        "max_deviation_mm": _round(deviation_mm),
+        "budget_mm": budget_mm,
+        "volume_before_mm3": None if v_before is None else _round(v_before),
+        "volume_after_mm3": None if v_after is None else _round(v_after),
+        "volume_change_mm3": None if v_before is None or v_after is None else _round(v_after - v_before),
+        "findings": findings,
+        "unresolved": unresolved(after, target),
+        "notes": list(notes or []),
+        "original_retained": target,
+        "verdict": "pending",
+        "result": None,
+        "committed": False,
+    }

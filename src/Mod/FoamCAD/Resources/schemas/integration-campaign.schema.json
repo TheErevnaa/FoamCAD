@@ -1,0 +1,63 @@
+{
+  "$id": "https://foamcad.invalid/schemas/integration-campaign.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "exports_validated": {
+      "const": true
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.integration-campaign"
+    },
+    "journeys": {
+      "minItems": 3,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "passed_journeys": {
+      "minimum": 3,
+      "type": "integer"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "journeys",
+    "passed_journeys",
+    "exports_validated",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.integration-campaign evidence",
+  "type": "object"
+}

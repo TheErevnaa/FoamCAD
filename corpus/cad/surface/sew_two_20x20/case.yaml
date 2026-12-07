@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Golden is a closed-form area;
+# NOT read from the operation. Surface-only reference class (§20.1).
+case_id: cad.surface.sew_two_20x20
+operation: CAD.SURFACE.SEW
+geometry_class: complex_surface
+source: native
+description: "sew two 20x20 faces into a shell"
+input:
+  units: mm
+  recipe: sew
+  params:
+    w: 20
+    h: 20
+    n: 2
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  area: { value: 800.0, unit: mm^2, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

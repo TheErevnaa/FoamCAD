@@ -1,0 +1,39 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.inventory.a_cut_hides_the_operands_it_consumed
+operation: QUERY.DOCUMENT_INVENTORY
+model: document_inventory
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a Boolean's operands stay in the document with live shapes but are not top-level; a client that measured every object would double-count"
+derivation: "the Boolean consumes Block and Tool, so of three objects exactly one is top-level; rows sort by name, giving Block, Domain, Tool; face counts are 6 (box) + 3 (cylinder) + 7 (cut) = 16; the cut's volume is the box less the swept hole and its area is the box less two discs plus the hole wall"
+input:
+  fixture: cut_domain
+  scenario: inventory_cut_domain
+expect:
+  names: ["Block", "Domain", "Tool"]
+  top_level: ["Domain"]
+  objects: 3
+  top_level_count: 1
+  with_shape: 3
+  solids: 3
+  faces: 16
+  by_type: {"Part::Box": 1, "Part::Cut": 1, "Part::Cylinder": 1}
+  domain_depends_on: ["Block", "Tool"]
+  domain_used_by: []
+  block_used_by: ["Domain"]
+  block_depends_on: []
+  block_is_top_level: false
+  tool_is_top_level: false
+  domain_face_count: 7
+  domain_volume_mm3: 231957.52280681
+  domain_area_mm2: 26408.495438638
+  domain_bbox_lengths: [100.0, 60.0, 40.0]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

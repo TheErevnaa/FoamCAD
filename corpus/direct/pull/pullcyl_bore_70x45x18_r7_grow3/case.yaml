@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CYLINDRICAL.
+case_id: direct.pull.pullcyl_bore_70x45x18_r7_grow3
+operation: DIRECT.PULL.CYLINDRICAL
+geometry_class: analytic_solid
+source: native
+description: "grow a through bore from R7 to R10 over its full depth"
+input:
+  units: mm
+  base: { type: box, length: 70, width: 45, height: 18 }
+  feature: { kind: bore, radius: 7, height: 18 }
+  face_selection: cylinder_of_radius
+  distance: 3
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 51045.133223538374, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

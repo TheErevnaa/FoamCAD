@@ -1,0 +1,2399 @@
+{
+  "checks": [
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_config_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "MbD: Convergence = 0\nTime = 0\n[PASS] reopened assembly solves after restore\n[PASS] name-less apply refused when already assembled\nASSEMBLY CONFIG: 41 pass, 0 fail\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 41,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_contract_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 11,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 122,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_export_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "  [PASS] native STEP is nonempty\n  [PASS] STEP imports both part occurrences\n  [PASS] STEP importer retains nested product structure\n  [PASS] STEP importer retains both occurrence world placements\nASSEMBLY EXPORT: 0 failure(s)\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 7,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_insert_pose_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "MbD: Assembling system. \nMbD: Convergence = 0\nTime = 0\n[PASS] guided local XYZ and rotation equal committed native link pose under rotated parent\n[PASS] transient Coin ghost, native subface frame and invalid-offset refusal\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 2,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_joint_keep_position_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "[PASS] BUG-089: CAD.ASSEMBLY.RENAME repairs a joint label in one revision and one undo step (revisions +1, undo +1)\n[PASS] BUG-089: one undo restores the previous joint label\n[PASS] BUG-089: a taken or empty joint label is refused and the label kept\n[PASS] BUG-089: a stock default label still follows the type (Ball042)\nJOINT KEEP POSITION: 19 pass, 0 fail\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 19,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_joint_repair_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "[PASS] uniquely matching geometry repairs renamed Face999 to native Face1\n[PASS] valid Face1 with changed geometry refuses automatic rebind\n[PASS] recreated same-name source is refused by persistent UUID\n[PASS] duplicate coincident face geometry refuses automatic repair\n[PASS] SaveAs/reopen repair works; legacy joint without provenance refuses\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 9,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_operations_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 4,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "assembly_subassembly_joint_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "[PASS] refused: both connectors in one sub-assembly (both connectors are on Mod, which moves as one rigid body here; create the joint inside sub-assembly Mod instead)\n[PASS] refused: a face on a sub-assembly itself (CAD.ASSEMBLY.JOINT.CREATE: Face1 on Sub2: a sub-assembly has no faces of its own; reference the part link inside it that carries the face)\n[PASS] refused: an object outside the assembly (CAD.ASSEMBLY.JOINT.CREATE: L_Bulk is not inside assembly Mod; a joint connects components of the assembly that owns it)\n[PASS] refused: the joint's own assembly (CAD.ASSEMBLY.JOINT.CREATE: Mod is the joint's own assembly; reference a component inside it)\nSUBASSEMBLY JOINT: 17 pass, 0 fail\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 17,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "batch_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nBody: BRep_API: command not done\nFillet: BRep_API: command not done",
+      "passes": 15,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "blend_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 23,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "boolean_scale_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 10,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "bspline_geometry_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 53,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cad_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nRD_draft_refusal_40x40x60_25deg: \nRF_fillet_variable_refusal_3_to_25_40x40: BRep_API: command not done\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing BREP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing IGES via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 465,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cap_identity_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 9,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cap_units_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 6,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cfd_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 377,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cfd_enclosure_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 12,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cfd_share_topology_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 76,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cfd_split_integrity_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 65,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "cfd_stress_1000_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 11,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "closed_shell_tree_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkin_Offset: BRepOffsetAPI_MakeOffsetShape not done\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkin_Offset: BRepOffsetAPI_MakeOffsetShape not done",
+      "passes": 11,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "complex_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 54,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "consumed_profile_visibility_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 5,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "curvature_map_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 26,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "curve_edit_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 56,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "curve_ops_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 103,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "direct_b2_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 13,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "direct_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nPartDesign::Pad: Link(s) to object(s) 'SRP19' go out of the allowed scope 'SRR20'. Instead, the linked object(s) reside within 'N/A'.\nPartDesign::Pad: Link(s) to object(s) 'SRP21' go out of the allowed scope 'SRR22'. Instead, the linked object(s) reside within 'N/A'.",
+      "passes": 323,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "direct_structure_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 225,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "doc_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 9,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "export_limits_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "  [PASS] gltf.gltf: tessellated, and says so -- ['GEOM.NO_SOLID: the shape contains no solids; it is a surface model. CFD domain creation needs a closed solid.', 'GEOM.NO_SOLID: the shape contains no solids; it is a surface model. CFD domain creati\n  [PASS] gltf.gltf: no scratch document is left -- ['exportlimitsgltf', 'exportlimitsgltfback']\n  [PASS] gltf: an empty file is refused -- DOC.IMPORT.GLTF: empty.glb is empty\n\nPASS: 0 failure(s)\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 31,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "export_names_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "  [PASS] gltf: the buffer is m.bin and the file points at it -- ['m.bin']\n  [PASS] gltf: no staging file left -- []\n  [PASS] brep: two solids sharing one face (11 faces) -- 2 solids, 11 faces\n\nPASS: 0 failure(s)\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 25,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "extraction_workflow_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 17,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "facade_tolerance_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 24,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc10_agent_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 29,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc11_release_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 89,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc1_distribution_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 45,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc2_persistence_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 24,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc3_model_workspace_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 47,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc4_direct_edit_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\nTraceback (most recent call last):\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\direct\\stack.py\", line 2691, in execute\n    _relink(obj, base_shape)\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\direct\\stack.py\", line 199, in _relink\n    raise DirectEditError(f\"{obj.Name}: {exc}\") from exc\n<class 'foamcad.direct.stack.DirectEditError'>: FillHole: Face2 cannot be relinked: no face in the current shape (8 faces) matches the signature this edit was authored against (Cylinder, area 100.531 mm^2 at (30.0, 20.0, 31.0)). The face was changed or removed upstream, so the edit's meaning is unknown. Note: renumbering is survived; a face that changed size, moved, or was split is not recognised.\nFillHole: FillHole: Face2 cannot be relinked: no face in the current shape (8 faces) matches the signature this edit was authored against (Cylinder, area 100.531 mm^2 at (30.0, 20.0, 31.0)). The face was changed or removed upstream, so the edit's meaning is unknown. Note: renumbering is survived; a face that changed size, moved, or was split is not recognised.",
+      "passes": 45,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc5_prepare_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 142,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc6_domain_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "the certification, not a shortfall: it is what the gate returned.\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 63,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc7_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "        BLOCKS publication, and SEM.REVIEW.RESOLVE (human only,\n        journaled) is the operation that clears it.\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 26,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc8_parametric_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "these parameters from another product yet, and that integration is\nFoamStudy's milestone, not FC8's.\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 39,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc9_publish_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Outside FoamCAD's walls: a real FoamMesh and FoamFlow. The consumer\nhere is a test double; the contracts it exercises are the product's.\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 39,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fill_free_loops_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 4,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "free_edge_seam_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 5,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "gui_coverage_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 9,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "import_carryover_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Importing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 41,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "import_record_roundtrip_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 17,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "loft_conditions_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Traceback (most recent call last):\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\loft_conditions.py\", line 332, in execute\n    shape, report = build([s.Shape for s in obj.Sections], self.spec(obj, \"Start\"),\n                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\loft_conditions.py\", line 267, in build\n    raise ValueError(\"solid needs closed sections; set solid to false for a surface\")\n<class 'ValueError'>: solid needs closed sections; set solid to false for a surface\nBad: solid needs closed sections; set solid to false for a surface",
+      "passes": 35,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "loft_crossing_section_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 3,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "loft_max_degree_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 12,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "loft_normalize_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nTraceback (most recent call last):\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\loft_sections.py\", line 223, in execute\n    raise ValueError(f\"{source.Name} deviates {worst:.4g} mm from its normalized \"\n<class 'ValueError'>: Sec3 deviates 0.111 mm from its normalized section; the tolerance is 0.05 mm\nSec3_Normalized: Sec3 deviates 0.111 mm from its normalized section; the tolerance is 0.05 mm",
+      "passes": 43,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "loft_section_batch_replace_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nBlade: BRep_API: command not done",
+      "passes": 24,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "match_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Traceback (most recent call last):\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\match.py\", line 696, in execute\n    face, report = match(target, reference, obj.Side, obj.Continuity, tuple(obj.Locks), limit)\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\match.py\", line 648, in match\n    raise MatchError(f\"the match moves the surface {moved:.4g} mm, above max_deformation \"\n<class 'foamcad.cad.match.MatchError'>: the match moves the surface 0.3013 mm, above max_deformation 0.1 mm\nMatched: the match moves the surface 0.3013 mm, above max_deformation 0.1 mm",
+      "passes": 56,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_batch_matrix_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 34,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_operation_examples_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 20,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_surface_ops_matrix_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 92,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_surfacing_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 4,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_thicken_t2_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 81,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "measure_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 107,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "merge_headless_move_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 18,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "move_component_frame_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "  [PASS] A vector axis turns the part about that world direction\n  [PASS] An invalid axis [0, 0, 0] is refused\n  [PASS] An invalid axis 'W' is refused\n  [PASS] A typed x, y, z axis (the Place panel) is accepted\nMOVE COMPONENT FRAME: 0 failure(s)\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 10,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "op_scaling_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 8,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "options_offscreen_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Open CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n----------------------------------------------------------------------\nRan 7 tests in 2.178s\n\nOK",
+      "passes": 7,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "param_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 123,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "param_fuzz_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 26,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "param_regenerate_scope_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 10,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "partdesign_body_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nPartDesign::Pad: Link(s) to object(s) 'Roof' go out of the allowed scope 'Pad003'. Instead, the linked object(s) reside within 'N/A'.",
+      "passes": 66,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "partdesign_hole_datum_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "This product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nLooking for thread definitions in: D:\\FoamCAD\\foamcad-src\\build\\release\\data\\Mod/PartDesign/Resources/Hole C:\\Users\\kiran\\AppData\\Roaming\\FoamCAD\\v0-1\\PartDesign/Hole \nLooking for thread definitions in: D:\\FoamCAD\\foamcad-src\\build\\release\\data\\Mod/PartDesign/Resources/Hole C:\\Users\\kiran\\AppData\\Roaming\\FoamCAD\\v0-1\\PartDesign/Hole \nLooking for thread definitions in: D:\\FoamCAD\\foamcad-src\\build\\release\\data\\Mod/PartDesign/Resources/Hole C:\\Users\\kiran\\AppData\\Roaming\\FoamCAD\\v0-1\\PartDesign/Hole \nLooking for thread definitions in: D:\\FoamCAD\\foamcad-src\\build\\release\\data\\Mod/PartDesign/Resources/Hole C:\\Users\\kiran\\AppData\\Roaming\\FoamCAD\\v0-1\\PartDesign/Hole \nLooking for thread definitions in: D:\\FoamCAD\\foamcad-src\\build\\release\\data\\Mod/PartDesign/Resources/Hole C:\\Users\\kiran\\AppData\\Roaming\\FoamCAD\\v0-1\\PartDesign/Hole ",
+      "passes": 43,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "precise_volume_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nTailSkin_Closed_Offset: CPnts_AbscissaPoint::Parameter() - no result",
+      "passes": 7,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "prep_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 394,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "preview_metrics_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(50 %)\t\n\t\t\t\t\t\t(75 %)\t\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nFillet: BRep_API: command not done",
+      "passes": 21,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "prop_root_boolean_fillet_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nRootFil: BRep_API: command not done",
+      "passes": 23,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "prop_root_fillet_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Corresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nPlainFillet: BRep_API: command not done\nRootFil06: BRep_API: command not done\nRootFil03: BRep_API: command not done",
+      "passes": 18,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "publish_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "PUBLISH CORPUS CHECK: ALL CHECKS PASSED\n========================================================================\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 156,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "pull_preview_delta_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Importing project files......\n\t\t\t\t\t\t(33 %)\t\n\t\t\t\t\t\t(66 %)\t\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 6,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "query_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 544,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "query_facade_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Matrix rows (\u00a76.8). Permission is governed by the query specs until\nthey land; `capability_gaps()` reports the gap at run time.\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 71,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "reference_frame_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 13,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "reference_image_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 33,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "refinement_volume_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 28,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "region_docname_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 8,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "restore_guard_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 14,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "rg2_reconciliation_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 21,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "rg4_extraction_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 45,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "rg5_parity_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "========================================================================\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing BREP via 'Part' is deprecated. Use 'ImportGui' instead.\n<Part> Importing IGES via 'Part' is deprecated. Use 'ImportGui' instead.\nPartDesign::Pad: Link(s) to object(s) 'CovRegion' go out of the allowed scope 'CovPullRegion'. Instead, the linked object(s) reside within 'N/A'.",
+      "passes": 4,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "rg6_benchmark_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 26,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "rg7_nurbs_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Traceback (most recent call last):\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\direct\\nurbs.py\", line 483, in execute\n    bound = bound_or_refuse(original, new_face, limit, f\"Face{index}\")\n            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\direct\\nurbs.py\", line 571, in bound_or_refuse\n    raise GeometryError(\n<class 'foamcad.cad.handlers.GeometryError'>: DIRECT.REPLACE_FACE.NURBS: the certified deviation bound for Face6 is 3 mm, over the max_deviation of 1 mm; the faces differ by more than the limit. Nothing was modified and the previous revision is intact. Fallback: native Surface workbench.\nReplaceBump: DIRECT.REPLACE_FACE.NURBS: the certified deviation bound for Face6 is 3 mm, over the max_deviation of 1 mm; the faces differ by more than the limit. Nothing was modified and the previous revision is intact. Fallback: native Surface workbench.",
+      "passes": 25,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "ribbon_coverage_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 23,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "select_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 498,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "semantic_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 185,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "semantic_safety_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 419,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "sew_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "Traceback (most recent call last):\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\sew.py\", line 335, in execute\n    out, _ = sew(_faces_of(obj.Source), _refs(obj.Source), float(obj.Tolerance),\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\sew.py\", line 277, in sew\n    raise SewError(f\"cannot make a solid: the sewn shell is open at {tolerance:g} mm with \"\n<class 'foamcad.cad.sew.SewError'>: cannot make a solid: the sewn shell is open at 0.01 mm with 8 free edge(s): Cup.Face2 at [20.0, 10.0, 20.0] (gap 0.5 mm); Cup.Face3 at [10.0, 0.0, 20.0] (gap 0.5 mm); Cup.Face1 at [0.0, 10.0, 20.0] (gap 0.5 mm); Cup.Face4 at [10.0, 20.0, 20.0] (gap 0.5 mm); Lid.Face1 at [0.0, 10.0, 20.5] (gap 0.5 mm). A gap closes at a tolerance at or above its width; an opening needs a face (CAD.SURFACE.FILL)\nClosed: cannot make a solid: the sewn shell is open at 0.01 mm with 8 free edge(s): Cup.Face2 at [20.0, 10.0, 20.0] (gap 0.5 mm); Cup.Face3 at [10.0, 0.0, 20.0] (gap 0.5 mm); Cup.Face1 at [0.0, 10.0, 20.0] (gap 0.5 mm); Cup.Face4 at [10.0, 20.0, 20.0] (gap 0.5 mm); Lid.Face1 at [0.0, 10.0, 20.5] (gap 0.5 mm). A gap closes at a tolerance at or above its width; an opening needs a face (CAD.SURFACE.FILL)",
+      "passes": 34,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "shell_benchmark_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkin_BODY_OML_Arched_11_out_Closed_Offset: BRepOffsetAPI_MakeOffsetShape not done\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkin_BODY_OML_Arched_11_out_Closed_Offset: BRepOffsetAPI_MakeOffsetShape not done\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkinOut_Offset: BRepOffsetAPI_MakeOffsetShape not done\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkinOut_Offset: BRepOffsetAPI_MakeOffsetShape not done",
+      "passes": 42,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "shell_open_removed_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nSkin233_rear: BRep_API: command not done\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkin233_rear_Closed_Offset: BRepOffsetAPI_MakeOffsetShape not done\n<Exception> TopoShapeExpansion.cpp(2511): BRepOffsetAPI_MakeOffsetShape not done\nSkin233_rear_Closed_Offset: BRepOffsetAPI_MakeOffsetShape not done",
+      "passes": 4,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "sketch_station_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 24,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "sm35_bounds_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 36,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "surface_analysis_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 35,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "surface_edit_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "                           ^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\surface_edit.py\", line 273, in surface\n    s, reversed_ = SurfaceEditFeature.base(obj)\n                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\build\\release\\Mod\\FoamCAD\\foamcad\\cad\\surface_edit.py\", line 265, in base\n    raise SurfaceEditError(f\"{src.Name}.{sub} changed from {nu} x {nv} poles (degree {du}/{dv}) to \"\n<class 'foamcad.cad.surface_edit.SurfaceEditError'>: Patch.Face1 changed from 5 x 3 poles (degree 3/2) to 6 x 3 (degree 3/2); its 6 stored edit(s) name poles by index and no longer apply. Undo the source change, or delete SurfaceEdit and edit again\nSurfaceEdit: Patch.Face1 changed from 5 x 3 poles (degree 3/2) to 6 x 3 (degree 3/2); its 6 stored edit(s) name poles by index and no longer apply. Undo the source change, or delete SurfaceEdit and edit again",
+      "passes": 50,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "surface_filling_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 48,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "surface_network_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 39,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "surface_quality_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 13,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "surface_utils_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nMap entry 0 is empty. Source-to-piece correspondence information is probably incomplete.",
+      "passes": 91,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "sweep_laws_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 24,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "symmetric_native_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 44,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "unit_corpus_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 11,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "wall_thickness_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "FoamCAD is a modified distribution based on FoamCAD.\nFoamCAD (C) 2001-2026 FoamCAD contributors, licensed under LGPL2+.\nFoamCAD modifications (C) 2026 FoamCAD contributors.\nCorresponding source and full licence texts are included with this distribution.\nOpen CASCADE Technology (C) OPEN CASCADE SAS, licensed under LGPL2.1 with exception.\nThis product is not affiliated with or endorsed by Ansys, Inc.\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 20,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "worker_process_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 78,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "workflow_cad_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 140,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "workflow_cfd_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "WORKFLOW CFD CHECK: ALL CHECKS PASSED\n========================================================================\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 131,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "workflow_study_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "WORKFLOW STUDY CHECK: ALL CHECKS PASSED\n========================================================================\nTessellating 1 bodies...\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 141,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "fc0_vertical_slice.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "  3. Basic edit executed, identity preserved ............. met (facade path)\n  4. Named geometry exported, FoamMesh consumer reads it .. met\n\nPackage: C:\\Users\\kiran\\AppData\\Local\\Temp\\foamcad_fc0_9204h8od\\foamcad-runtime-package\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\n<Part> Importing STEP via 'Part' is deprecated. Use 'ImportGui' instead.",
+      "passes": 33,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_plan_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 6,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "mcp_manipulation_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\nPostprocessing......\n\t\t\t\t\t\t(100 %)\t\n\t\t\t\t\t\t\t\t\n\n[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.",
+      "passes": 4,
+      "returncode": 0,
+      "timed_out": false
+    },
+    {
+      "aborted": false,
+      "anomaly_log": "",
+      "check": "human_edit_plan_check.py",
+      "discrepancy": "",
+      "fails": 0,
+      "ok": true,
+      "output_tail": "[FoamCAD] a PySide6 outside this installation precedes it on sys.path: C:\\Users\\kiran\\AppData\\Roaming\\Python\\Python311\\site-packages\n[FoamCAD] moving the bundled libraries ahead of it so the bundled Qt is used. The other packages remain importable.\nReading failed from embedded file: Outer0.InternalShape.bin (0 bytes, 2 bytes compressed)\nReading failed from embedded file: Outer1.InternalShape.bin (0 bytes, 2 bytes compressed)\nReading failed from embedded file: Outer2.InternalShape.bin (0 bytes, 2 bytes compressed)\nReading failed from embedded file: Inner0.InternalShape.bin (0 bytes, 2 bytes compressed)\nReading failed from embedded file: Inner1.InternalShape.bin (0 bytes, 2 bytes compressed)\nReading failed from embedded file: Inner2.InternalShape.bin (0 bytes, 2 bytes compressed)",
+      "passes": 6,
+      "returncode": 0,
+      "timed_out": false
+    }
+  ],
+  "checks_passed": 118,
+  "checks_skipped": [
+    {
+      "check": "appearance_revert_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/appearance_revert_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "assembly_config_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/assembly_config_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "assembly_joint_keep_position_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/assembly_joint_keep_position_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "assembly_joint_repair_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/assembly_joint_repair_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "assembly_subassembly_joint_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/assembly_subassembly_joint_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "boolean_refine_volume_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/boolean_refine_volume_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "checkpoint_cost_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/checkpoint_cost_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "combined_model_check.py",
+      "reason": "needs a real GUI session: its first assertion is that one is active, so headless it reports the runner's own state rather than the product's. Run: python Distribution/gui_evidence.py --script Test/combined_model_check.py",
+      "skipped": true
+    },
+    {
+      "check": "curvature_map_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/curvature_map_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "datum_surface_bug_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/datum_surface_bug_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "datum_tool_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/datum_tool_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "display_ops_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/display_ops_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "display_routes_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/display_routes_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "extraction_workflow_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/extraction_workflow_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "fc1_gui_landing_check.py",
+      "reason": "needs a real GUI session: it asks which workbench the application actually landed in, which only exists once Qt has built the main window. Run: python Distribution/gui_evidence.py --script Test/fc1_gui_landing_check.py",
+      "skipped": true
+    },
+    {
+      "check": "field_axis_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/field_axis_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "fillet_variable_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/fillet_variable_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "first_command_latency_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/first_command_latency_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "folder_show_operands_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/folder_show_operands_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "gui_fillet_roundtrip_check.py",
+      "reason": "needs a real GUI session: the point of the check is that view providers attach on load, which is the half FoamCADCmd cannot supply -- headless it would re-test the case that was already clean. Run: python Distribution/gui_evidence.py --script Test/gui_fillet_roundtrip_check.py",
+      "skipped": true
+    },
+    {
+      "check": "gui_handle_render_check.py",
+      "reason": "needs a real GUI session: its evidence is what the View3DInventor actually rendered, captured with view.saveImage, and the end-on test it asserts on reads the live camera. Headless there is no camera and no GL context to capture. Run: python Distribution/gui_evidence.py --script Test/gui_handle_render_check.py",
+      "skipped": true
+    },
+    {
+      "check": "gui_interaction_reliability_check.py",
+      "reason": "needs a real GUI session: it drives pointer interaction against live Qt docks and a Coin manipulator, neither of which exists headless. Run: python Distribution/gui_evidence.py --script Test/gui_interaction_reliability_check.py",
+      "skipped": true
+    },
+    {
+      "check": "gui_rendering_parity_check.py",
+      "reason": "needs a real GUI session: operand visibility and highlight parity are properties of the rendered view. Run: python Distribution/gui_evidence.py --script Test/gui_rendering_parity_check.py",
+      "skipped": true
+    },
+    {
+      "check": "gui_sketch_render_check.py",
+      "reason": "needs a real GUI session: it activates a workbench and renders sketch geometry in a live view. Run: python Distribution/gui_evidence.py --script Test/gui_sketch_render_check.py",
+      "skipped": true
+    },
+    {
+      "check": "gui_workflows_check.py",
+      "reason": "needs a real GUI session: every assertion is about live Qt docks, Coin draggers and an application-lifetime timer. Headless it can only report that FoamApp.GuiUp is false, which is a property of the runner, not of the product. Run: python Distribution/gui_evidence.py --script Test/gui_workflows_check.py",
+      "skipped": true
+    },
+    {
+      "check": "hold_rebuild_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/hold_rebuild_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "import_carryover_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/import_carryover_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "interference_options_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/interference_options_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "issue_limits_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/issue_limits_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "known_limits_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/known_limits_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "live_pointer_drag_check.py",
+      "reason": "needs a real GUI session: it drives pointer drags against the live manipulator and scores nothing at all without a viewport. Run: python Distribution/gui_evidence.py --script Test/live_pointer_drag_check.py",
+      "skipped": true
+    },
+    {
+      "check": "loft_max_degree_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/loft_max_degree_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "loft_normalize_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/loft_normalize_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "mcp_document_lifecycle_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/mcp_document_lifecycle_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "mcp_history_mixed_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/mcp_history_mixed_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "mcp_live_matrix_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/mcp_live_matrix_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "mcp_view_tools_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/mcp_view_tools_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "merge_property_move_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/merge_property_move_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "new_capabilities_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/new_capabilities_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "option_fields_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/option_fields_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "options_move_visible_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/options_move_visible_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "param_apply_touched_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/param_apply_touched_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "param_ribbon_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/param_ribbon_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "part_metadata_bom_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/part_metadata_bom_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "pole_editor_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/pole_editor_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "prop_root_fillet_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/prop_root_fillet_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "pull_reference_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/pull_reference_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "rebrand_audit_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/rebrand_audit_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "recovery_tool_focus_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/recovery_tool_focus_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "reference_frame_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/reference_frame_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "refinement_volume_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/refinement_volume_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "save_recovery_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/save_recovery_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "shell_benchmark_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/shell_benchmark_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "sketch_station_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/sketch_station_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_armed_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_armed_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_options_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_options_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_tab_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_tab_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_thicken_faces_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_thicken_faces_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_thicken_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_thicken_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_thicken_reedit_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_thicken_reedit_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_thicken_result_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_thicken_result_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "surface_thicken_walls_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/surface_thicken_walls_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "sweep_nonplanar_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/sweep_nonplanar_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "theme_lines_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/theme_lines_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "underlay_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/underlay_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "undo_steps_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/undo_steps_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "usability_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/usability_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "view_capture_fit_target_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/view_capture_fit_target_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "view_capture_window_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/view_capture_window_gui_check.py",
+      "skipped": true
+    },
+    {
+      "check": "zebra_gui_check.py",
+      "reason": "needs a real GUI session (a *_gui_check.py drives the main window or a live view). Run: python Distribution/gui_evidence.py --script Test/zebra_gui_check.py",
+      "skipped": true
+    }
+  ],
+  "checks_total": 118,
+  "copied_module": false,
+  "foamcadcmd": "D:\\FoamCAD\\foamcad-src\\build\\release\\bin\\FoamCADCmd.exe",
+  "module_root": "D:\\FoamCAD\\foamcad-src\\src\\Mod\\FoamCAD",
+  "native_units": {
+    "modules": {
+      "test_boolean_inverted_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 4,
+        "run": 4,
+        "seconds": 0.7,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_boolean_operand_visibility_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 2,
+        "run": 2,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_boolean_refine_volume_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 2,
+        "run": 2,
+        "seconds": 0.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_boolean_shapefix_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 4,
+        "run": 4,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_cad_api_contracts": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 0.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_datum_edit_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 15,
+        "run": 15,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_datum_modes_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 25,
+        "run": 25,
+        "seconds": 0.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_direct_relink_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 17,
+        "run": 17,
+        "seconds": 0.8,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_discard_empty_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_display_cache_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 2,
+        "run": 2,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_execution_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 13,
+        "run": 13,
+        "seconds": 5.8,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_feature_set_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 21,
+        "run": 21,
+        "seconds": 1.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_fillet_stations_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 1.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_geometry_preview": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 11,
+        "run": 11,
+        "seconds": 0.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_gp7": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 17,
+        "run": 17,
+        "seconds": 0.6,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_gui_fillet_audit_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 1,
+        "run": 1,
+        "seconds": 0.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_handler_spec_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 12,
+        "run": 12,
+        "seconds": 1.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_handoff_freeform_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 10.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_history_observer_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 6,
+        "run": 6,
+        "seconds": 0.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_known_limits_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 13,
+        "run": 13,
+        "seconds": 6.7,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_manipulator_directions_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 1,
+        "run": 1,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_measure_centroid_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 64.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_measure_offset_shell_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 1,
+        "run": 1,
+        "seconds": 7.5,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_model_state_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 1,
+        "run": 1,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_move_triad_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 0.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_occt_threads_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 4,
+        "run": 4,
+        "seconds": 1.4,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_param_replace_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_param_variant_undo_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 4,
+        "run": 4,
+        "seconds": 0.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_pattern_name_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 2,
+        "run": 2,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_pick_anchor_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 15,
+        "run": 15,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_prep_ib": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 17,
+        "run": 17,
+        "seconds": 3.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_prep_noop": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 23,
+        "run": 23,
+        "seconds": 0.7,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_preview_scale": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 11,
+        "run": 11,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_primitive_placement_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 8,
+        "run": 8,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_pull_imprint_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 0.5,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_pull_mixed_compound_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 1,
+        "run": 1,
+        "seconds": 0.0,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_pull_result_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 42,
+        "run": 42,
+        "seconds": 2.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_recording": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 19,
+        "run": 19,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_refine_shared_tolerance_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 0.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_shell_closed_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 0.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_shell_limits_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 257.8,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_shell_open_fallback_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 8,
+        "run": 8,
+        "seconds": 408.4,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_sketch_operations_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 12,
+        "run": 12,
+        "seconds": 0.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_sketch_surface": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 14,
+        "run": 14,
+        "seconds": 2.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_step_freeform_readback_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 3,
+        "run": 3,
+        "seconds": 6.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_defects_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 13,
+        "run": 13,
+        "seconds": 18.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_faces_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 16,
+        "run": 16,
+        "seconds": 6.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_faces_r2_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 15,
+        "run": 15,
+        "seconds": 176.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_geometry_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 1.9,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_legacy_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 12,
+        "run": 12,
+        "seconds": 8.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 16,
+        "run": 16,
+        "seconds": 21.1,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_offsets_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 9,
+        "run": 9,
+        "seconds": 186.6,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_result_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 30,
+        "run": 30,
+        "seconds": 2.4,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_topology_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 19,
+        "run": 19,
+        "seconds": 54.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_surface_thicken_walls_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 20,
+        "run": 20,
+        "seconds": 40.3,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_sweep_nonplanar_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 7,
+        "run": 7,
+        "seconds": 8.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_thicken_t3_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 8,
+        "run": 8,
+        "seconds": 2.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_thicken_volume_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 19,
+        "run": 19,
+        "seconds": 82.2,
+        "skipped": 0,
+        "skips": []
+      },
+      "test_workflow_native": {
+        "errors": 0,
+        "failed": [],
+        "failures": 0,
+        "loaded": 5,
+        "run": 5,
+        "seconds": 12.4,
+        "skipped": 0,
+        "skips": []
+      }
+    },
+    "ok": true,
+    "output_tail": "            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\src\\Mod\\FoamCAD\\foamcad\\cad\\sweep_laws.py\", line 240, in <listcomp>\n    wires = [profile_wire(p) for p in profiles]\n             ^^^^^^^^^^^^^^^\n  File \"D:\\FoamCAD\\foamcad-src\\src\\Mod\\FoamCAD\\foamcad\\cad\\sweep_laws.py\", line 182, in profile_wire\n    raise ValueError(\"a face profile must be one face without holes; sweep its outer wire instead\")\n<class 'ValueError'>: a face profile must be one face without holes; sweep its outer wire instead\nBad: a face profile must be one face without holes; sweep its outer wire instead",
+    "problems": [],
+    "returncode": 0,
+    "summary": "59/59 modules, 588 tests, 0 failures, 0 errors, 0 skipped",
+    "timed_out": false,
+    "totals": {
+      "errors": 0,
+      "failures": 0,
+      "loaded": 588,
+      "run": 588,
+      "skipped": 0
+    }
+  },
+  "overall_ok": true,
+  "pixi_env": "D:\\FoamCAD\\foamcad-src\\.pixi\\envs\\default",
+  "provenance": {
+    "branch": "foamcad/fix-round-1",
+    "dirty": true,
+    "source_revision": "ca5a825ac7dacbf38a2f8565b4a7c0fc9218aea8",
+    "source_revision_short": "ca5a825ac7"
+  },
+  "units": {
+    "interpreter": "D:\\FoamCAD\\foamcad-src\\.pixi\\envs\\default\\python.exe",
+    "ok": true,
+    "output_tail": "                     [--compact]\n                     {list,queue,integrity,status,events,cancel,recover,summary,verify,bundle}\n                     ...\nHost.operator: error: argument command: invalid choice: 'not-a-command' (choose from 'list', 'queue', 'integrity', 'status', 'events', 'cancel', 'recover', 'summary', 'verify', 'bundle')\n..{\"error\": \"JobStoreError\", \"message\": \"job no-such-job is not in the store\"}\n..{\"error\": \"JobStoreError\", \"message\": \"job no-such-job is not in the store\"}\n............................................................................................................................................................ssssssss..........................................................................................................................................................................................................................................................................................sssssssssssss......................................................................................................................................sssssssssssssssssssssssssssssssssss................................................ssss...sss................................................s......................................................ssss.................ssssss.......................................................................................sssssssssssss..............................................................locked_build: refusing to build: held\n............................................................s.....................................................................ssss............................................................s......sssss...................................................ssss........................................................................................................................................................................................................................sssss.........................................ssss.....................................................................ss...........................................ssssssss................................................................................ssssssssss...sssssssssssss....................................s................ssssssss........ERROR: refusing to capture production provenance: the source worktree is dirty (1 entries); mark the build developer-only or commit the tree\n..ERROR: no provenance record at C:\\Users\\kiran\\AppData\\Local\\Temp\\tmpz88h8z73\\no.json\n..........................................................................................sss.............................................................................................................................................................................................................................................................ss..........................................sss.........................................................................................................................................................................................................................................release qualification error: invalid release policy: [Errno 2] No such file or directory: 'C:\\\\Users\\\\kiran\\\\AppData\\\\Local\\\\Temp\\\\tmp1hmdvvwk\\\\missing-policy.json'\n....usage: python.exe -m unittest [-h]\n                              {specs,evidence-verify,seal-verify,recovery-discover,sbom,archive-seal,archive-verify,schema-audit,policy-audit,documentation-audit,installer-audit,confidentiality-audit,security-audit}\n                              ...\npython.exe -m unittest: error: the following arguments are required: command\n......................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................release packaging error: cannot read release JSON C:\\Users\\kiran\\AppData\\Local\\Temp\\tmp4slc8187\\missing.json: [Errno 2] No such file or directory: 'C:\\\\Users\\\\kiran\\\\AppData\\\\Local\\\\Temp\\\\tmp4slc8187\\\\missing.json'\n..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................ssssssssssssssss.........................................................ssssssssssss.............ssssssssssssss......sss..................................................................................................................................................................................................................................sssssssssssss.........sssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss......................sssssssssssssssssssssssssssssssssssssss..........................................s........................................sssssssssssssssssssssssssss.......................................................................................................................................................................................................................................................................................................................................................................................................................sssss.......................\n----------------------------------------------------------------------\nRan 5464 tests in 802.414s\n\nOK (skipped=447)",
+    "returncode": 0,
+    "summary": "Ran 5464 tests in 802.414s"
+  }
+}

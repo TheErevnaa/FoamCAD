@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/defeature/authoring/author_cases.py
+#
+# Golden is closed-form: the box minus the holes the rule KEEPS.
+# NOT read from PREP.DEFEATURE.RULE.
+case_id: prep.defeature.rule_holes_90x55x18_d4_d8_keep_d20
+operation: PREP.DEFEATURE.RULE
+geometry_class: analytic_solid
+source: native
+description: "two holes below the threshold go, the 20 mm bore stays"
+input:
+  units: mm
+  base: { type: box, length: 90, width: 55, height: 18 }
+  holes:
+    - { diameter: 4, x: 15, y: 14 }
+    - { diameter: 8, x: 45, y: 30 }
+    - { diameter: 20, x: 72, y: 27 }
+  max_hole_diameter: 10
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  matched: 2
+  removed_diameters: [4, 8]
+  kept_diameters: [20]
+  drilled_volume: { value: 82314.159868246, unit: mm^3, tol_rel: 1e-09 }
+  defeatured_volume: { value: 83445.133223538, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

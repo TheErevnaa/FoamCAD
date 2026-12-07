@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation. Certifies 14.4's disclosure:
+# the binding wraps a FoamCAD direct edit, it does not recover original
+# CAD intent, and the operation must say so.
+case_id: param.bind_direct_edit_wraps_not_recovers
+operation: PARAM.BIND.DIRECT_EDIT
+geometry_class: any
+source: native
+description: >
+  binding a direct-edit dimension warns it is a wrapped direct edit (14.4),
+  and still regenerates honestly: volume = base + pulled_face_area * distance
+input:
+  fixture: box_100x60x40_top_pull
+  scenario: direct_edit_wraps_not_recovers
+expect:
+  bound: true
+  warned_wrapped_not_recovered: true
+  volume_mm3: 258000.0   # 240000 + 6000 * 3, closed form
+determinism:
+  repeat: 3
+  identical: true

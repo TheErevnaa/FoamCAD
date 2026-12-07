@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.bulk_rename_keeps_exports_legal
+operation: SEM.BULK_RENAME
+geometry_class: any
+source: native
+description: "display names driven deliberately illegal for an exporter leave the export namespace unchanged, lower_snake_case, letter-initial and unique (12.3, 12.12)"
+input:
+  fixture: box_100x60x40
+  scenario: bulk_keeps_exports_legal
+expect:
+  display_names: ["9 Inlet !", "9 Outlet !"]
+  exports_after: ["inlet", "outlet"]
+  exports_unchanged: true
+  exports_valid: true
+  exports_unique: true
+determinism:
+  repeat: 3
+  identical: true

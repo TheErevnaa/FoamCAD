@@ -1,0 +1,17 @@
+[
+  {
+    "case": "alias_drives_box_length",
+    "param": "plate_len",
+    "points": 2
+  },
+  {
+    "case": "alias_drives_box_width",
+    "param": "rib_wid",
+    "points": 2
+  },
+  {
+    "case": "missing_alias_refused",
+    "param": "plate_len",
+    "points": 0
+  }
+]

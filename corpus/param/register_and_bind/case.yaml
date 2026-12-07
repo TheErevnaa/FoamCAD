@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.register_and_bind
+operation: PARAM.BIND.PROPERTY
+geometry_class: any
+source: native
+description: "a registered parameter binds to a document property"
+input:
+  fixture: box_100x60x40
+  scenario: register_bind
+expect:
+  bound: true
+determinism:
+  repeat: 3
+  identical: true

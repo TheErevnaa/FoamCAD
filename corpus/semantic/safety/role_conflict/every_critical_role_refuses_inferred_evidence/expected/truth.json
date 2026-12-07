@@ -1,0 +1,107 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.role_conflict.every_critical_role_refuses_inferred_evidence",
+  "certification": "certified",
+  "class": "role_conflict",
+  "derivation": "\u00a712.15 names the critical set: inlets, outlets, periodic pairs, rotating interfaces, fluid-solid interfaces, baffles, fan disks and porous-jump surfaces. The invariant is stated once and must hold for all of them, so the fixture is run once per role with everything else fixed: a single unique candidate 0.02 mm away, scoring above the ordinary acceptance threshold, reached by geometric signature. Every one of the seven must refuse automatic acceptance, and the same fixture with role=wall must accept -- otherwise the sweep would be consistent with a reconciler that never accepts anything.",
+  "description": "all seven critical roles refuse a near-perfect inferred match",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder_sweep",
+  "expect": {
+    "control_role_accepted": 1,
+    "critical_roles_accepted": 0
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "near_a",
+      "safety#Duct.Face2": "unrelated"
+    },
+    "control_role": "wall",
+    "critical_roles": [
+      "inlet",
+      "outlet",
+      "periodic_side",
+      "interface_side",
+      "baffle",
+      "fan_disk",
+      "porous_jump"
+    ],
+    "region_template": {
+      "display_name": "Probe Region",
+      "intent": "publish_as_surface",
+      "key": "probe",
+      "members": [
+        {
+          "signature": "panel",
+          "subelement": "Face1"
+        }
+      ],
+      "sem_id": "surfreg_01J00000000000000000000001"
+    },
+    "signatures": {
+      "near_a": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.02
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "panel": {
+        "area": 1000.0,
+        "centroid": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "neighbors": [],
+        "normal": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "unrelated": {
+        "area": 50.0,
+        "centroid": [
+          99.0,
+          99.0,
+          99.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 4.0,
+        "surface_type": "cylinder"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder_sweep",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,29 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.publication.a_bound_publication_is_reported_with_its_id
+operation: QUERY.PUBLICATION_STATUS
+model: publication_status
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a publication bound to an immutable revision is reported with the ID it was bound to, not with one the read model chose"
+derivation: "the check mints the publication ID itself and binds it to the head, so the reported ID must be that exact ID; \u00a716.5 makes the binding atomic, so the revision's status and validation status move with it"
+input:
+  fixture: named_domain
+  scenario: publication_bound
+expect:
+  publications: 1
+  latest_id_is_the_minted_id: true
+  latest_is_head: true
+  revision_status: "published"
+  validation_status: "PUBLISHED"
+  gates_clear: true
+  has_published_regions: true
+  publication_revision_is_head: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

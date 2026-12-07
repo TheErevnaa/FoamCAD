@@ -1,0 +1,26 @@
+{
+  "case_id": "query.capabilities.inherited_availability_is_never_certified",
+  "derivation": "\u00a73.10: inherited availability must not be presented as FoamCAD certification, so every row in the inherited class must report certified=false -- a single certified inherited row would break the rule",
+  "expect": {
+    "certified": 0,
+    "every_row_is_inherited": true,
+    "fewer_than_unfiltered": true,
+    "filter_release_class": "inherited",
+    "rows_present": true
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "capability_discovery",
+  "model_version": 1,
+  "operation": "QUERY.CAPABILITIES",
+  "scenario": "capabilities_inherited",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

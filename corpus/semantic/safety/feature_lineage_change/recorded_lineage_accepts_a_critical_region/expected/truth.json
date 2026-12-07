@@ -1,0 +1,110 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.feature_lineage_change.recorded_lineage_accepts_a_critical_region",
+  "certification": "certified",
+  "class": "feature_lineage_change",
+  "derivation": "The edit renumbers the inlet from Face1 to Face7 and records that it did so. \u00a712.13 puts modelling history and stack lineage at rungs 1-2, above every geometric consideration, because a lineage record is a statement about what the operation did rather than an inference from what the result looks like. \u00a712.15's critical rule asks for exact evidence, which this is. So the inlet maps to Face7 automatically, with confidence 1.0 and a complete evidence chain.",
+  "description": "an operation's own record of what it did carries a critical region",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "blocks_publication": false,
+    "regions": {
+      "inlet": {
+        "confidence": 1.0,
+        "critical": true,
+        "evidence_complete": true,
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face7"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face7"
+        ],
+        "method": "direct_edit_stack",
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face7": "inlet"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face7"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "complete_mapping_evidence"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

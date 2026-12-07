@@ -1,0 +1,24 @@
+{
+  "case_id": "semantic.naming.bulk_rename_keeps_exports_legal",
+  "expect": {
+    "display_names": [
+      "9 Inlet !",
+      "9 Outlet !"
+    ],
+    "exports_after": [
+      "inlet",
+      "outlet"
+    ],
+    "exports_unchanged": true,
+    "exports_unique": true,
+    "exports_valid": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.BULK_RENAME",
+  "scenario": "bulk_keeps_exports_legal"
+}

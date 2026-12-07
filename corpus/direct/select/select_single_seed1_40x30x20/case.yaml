@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: direct.select.select_single_seed1_40x30x20
+operation: DIRECT.SELECT
+geometry_class: analytic_solid
+source: native
+description: "single-intent select from seed 1"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 30, height: 20 }
+  seed: 1
+  intent: single
+expect:
+  selected_faces: 1
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

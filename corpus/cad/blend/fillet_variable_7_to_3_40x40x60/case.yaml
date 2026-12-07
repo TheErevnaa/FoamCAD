@@ -1,0 +1,35 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# The VOLUME of a variable blend has no closed form and is deliberately
+# NOT given a golden here (see expect.volume_certified). Topology,
+# bounding box and the volume bounds are closed-form; they are the
+# certified properties. Nothing below is read from CAD.FILLET.VARIABLE.
+case_id: cad.blend.fillet_variable_7_to_3_40x40x60
+operation: CAD.FILLET.VARIABLE
+geometry_class: analytic_solid
+source: native
+description: "variable fillet r=7 -> 3 mm on the four vertical edges"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 40, height: 60 }
+  edge_selection: vertical
+  radius_start: 7
+  radius_end: 3
+tolerance_basis:
+  derived_tol_rel: 1e-06
+  note: bounds are strict; the mirror pair is a congruence
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  faces: 10
+  edges: 24
+  vertices: 16
+  volume_certified: false
+  volume_gt: 93476.282402
+  volume_lt: 95536.460033
+  bounding_box: { min: [0, 0, 0], max: [40, 40, 60] }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.review.reject_releases_the_faces_and_blocks
+operation: SEM.REVIEW.RESOLVE
+geometry_class: any
+source: native
+description: "a refused mapping must not keep publishing its faces: the inlet's one face is released, so exactly one of six is unassigned and publication blocks twice over; the name and ID are untouched (12.15, 12.16)"
+input:
+  fixture: box_100x60x40
+  scenario: review_reject
+expect:
+  state: "invalidated"
+  member_count: 0
+  display_unchanged: true
+  role_unchanged: true
+  sem_id_unchanged: true
+  publishable: false
+  unresolved_review_findings: 1
+  unassigned_findings: 1
+  unassigned_count: 1
+determinism:
+  repeat: 3
+  identical: true

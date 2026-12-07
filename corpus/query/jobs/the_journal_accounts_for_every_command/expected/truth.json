@@ -1,0 +1,51 @@
+{
+  "case_id": "query.jobs.the_journal_accounts_for_every_command",
+  "derivation": "the check runs exactly three commands -- two surface creations and one volume creation -- all as the user and all committed, so the journal histogram is fixed by the construction and not by the journal",
+  "expect": {
+    "by_actor": {
+      "user": 3
+    },
+    "by_command": {
+      "SEM.SURFACE.CREATE": 2,
+      "SEM.VOLUME.CREATE": 1
+    },
+    "by_status": {
+      "COMMITTED": 3
+    },
+    "external_mutations": false,
+    "jobs": 0,
+    "journal_entries": 3,
+    "journal_matches_commands_run": true,
+    "provider_bound": false,
+    "recent": 3,
+    "ungoverned_mutations": false
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "job_status",
+  "model_version": 1,
+  "operation": "QUERY.JOB_STATUS",
+  "scenario": "jobs_named_domain",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "case_id": "query.jobs.an_idle_runtime_reports_nothing_rather_than_inventing",
+  "derivation": "no command has been executed and no job service is bound, so every count is zero; the model answers rather than refusing, because 'nothing has run' is a true and useful answer",
+  "expect": {
+    "by_actor": {},
+    "by_command": {},
+    "by_status": {},
+    "external_mutations": false,
+    "jobs": 0,
+    "journal_entries": 0,
+    "provider_bound": false,
+    "recent": 0,
+    "ungoverned_mutations": false
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "bare_box",
+  "model": "job_status",
+  "model_version": 1,
+  "operation": "QUERY.JOB_STATUS",
+  "scenario": "jobs_bare_box",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

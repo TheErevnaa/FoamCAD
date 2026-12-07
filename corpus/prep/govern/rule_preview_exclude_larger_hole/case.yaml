@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/govern/authoring/author_cases.py
+case_id: prep.govern.rule_preview_exclude_larger_hole
+operation: PREP.DEFEATURE.RULE
+certifies: "Master Plan §10.3"
+geometry_class: analytic_solid
+source: native
+description: "preview by rule, exclude the larger bore by predicate, fill the rest (§10.3 per-feature inclusion)"
+input:
+  units: mm
+  fixture: {"kind": "drilled_block", "length": 84.0, "width": 52.0, "height": 17.0, "holes": [{"diameter": 5.0, "x": 21.0, "y": 26.0}, {"diameter": 7.0, "x": 63.0, "y": 26.0}]}
+params: {"max_hole_diameter_mm": 10.0, "policy": "unbounded"}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: {"lifecycle": "COMMITTED", "validation": "valid"}
+determinism:
+  repeat: 3
+  identical: true

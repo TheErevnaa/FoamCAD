@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.geometry.an_unreadable_target_is_refused_not_answered
+operation: QUERY.GEOMETRY_PROPERTIES
+model: geometry_properties
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "an object that is not there, a face that is not there, and a request with no subject are three distinct refusals, never an empty success"
+derivation: "the box holds six faces and one object called Block, so 'Nonexistent' and 'Block.Face99' name nothing that exists and an empty target names nothing at all; each is a different fix, so each must be a different reason code"
+input:
+  fixture: bare_box
+  scenario: geometry_refusals
+expect:
+  unknown_object_reason: "not_found"
+  unknown_subelement_reason: "not_found"
+  empty_target_reason: "bad_request"
+  unknown_object_answered: false
+  unknown_subelement_answered: false
+  empty_target_answered: false
+  remedy_names_the_alternatives: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

@@ -1,0 +1,41 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.semantics.three_regions_partition_the_cut
+operation: QUERY.SEMANTIC_REGIONS
+model: semantic_regions
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "the \u00a712.18 split is reported with both halves separate: the stable region and the membership that implements it in this revision"
+derivation: "three commands create three regions over a 7-face solid: Inlet takes one face, Walls the other six, Air the solid -- so 7 + 1 = 8 members; an inlet is a critical role (\u00a712.15); rows sort by (kind, display name), giving Inlet, Walls, Air; the inlet's one face is the x-normal face of area w*h"
+input:
+  fixture: named_domain
+  scenario: semantics_named_domain
+expect:
+  regions: 3
+  published: 3
+  critical: 1
+  locked: 0
+  empty: 0
+  members: 8
+  table_total: 3
+  by_kind: {"surfreg": 2, "volreg": 1}
+  by_role: {"fluid_volume": 1, "inlet": 1, "wall": 1}
+  by_membership_status: {"current": 3}
+  by_review_state: {"unreviewed": 3}
+  export_names: ["air", "inlet", "walls"]
+  pending_review: []
+  order: [["surfreg", "Inlet"], ["surfreg", "Walls"], ["volreg", "Air"]]
+  inlet_member_count: 1
+  inlet_critical: true
+  inlet_total_area_mm2: 2400.0
+  walls_member_count: 6
+  air_member_count: 1
+  members_are_sorted: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

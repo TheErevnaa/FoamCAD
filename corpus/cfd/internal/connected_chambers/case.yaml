@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cfd/internal/authoring/author_cases.py
+#
+# Expectations are derived by CONSTRUCTION -- the fluid was modelled
+# first and the wall cut from it -- never recorded from an extractor.
+case_id: cfd.internal.connected_chambers.extract
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: step
+description: "one cavity through a throat"
+input:
+  file: input/connected_chambers.step
+  units: mm
+tolerance_basis:
+  # Measured, not chosen: the wall volume was exported to STEP and read
+  # back, and this is what the format cost for THIS shape. tol_rel below
+  # is one decade above it. Measured before any extractor existed, so it
+  # cannot have been fitted to one.
+  step_roundtrip_rel: 3.195e-09
+  derived_tol_rel: 1e-07
+expect:
+  status: COMMITTED
+  fluid_volume_closed: true
+  leaks: []
+  volume: { value: 69051.504839, unit: mm^3, tol_rel: 1e-07 }
+  cavities: 1
+  sealed: true
+  caps: 0
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/tutorial-campaign.schema.json",
+  "title": "FoamCAD clean-install tutorial campaign",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "tutorials", "rehearsals", "results", "failures", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.tutorial-campaign"},
+    "version": {"const": 1},
+    "tutorials": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/tutorial"}},
+    "rehearsals": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "results": {"type": "array", "items": {"type": "object"}},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "incomplete"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "campaign_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "tutorial": {
+      "type": "object",
+      "required": ["tutorial_id", "title", "audience", "prerequisites", "steps", "clean_install_required", "tutorial_sha256"],
+      "properties": {
+        "tutorial_id": {"type": "string"},
+        "title": {"type": "string", "minLength": 1},
+        "audience": {"type": "string", "minLength": 1},
+        "prerequisites": {"type": "array", "items": {"type": "string"}},
+        "steps": {"type": "array", "minItems": 1},
+        "clean_install_required": {"type": "boolean"},
+        "tutorial_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

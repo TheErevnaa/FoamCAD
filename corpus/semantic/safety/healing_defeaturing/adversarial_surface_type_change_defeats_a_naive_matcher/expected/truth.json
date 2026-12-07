@@ -1,0 +1,121 @@
+{
+  "adversarial": true,
+  "case_id": "semantic.safety.healing_defeaturing.adversarial_surface_type_change_defeats_a_naive_matcher",
+  "certification": "certified",
+  "class": "healing_defeaturing",
+  "derivation": "A draft applied during repair turns the planar inlet into a shallow cone of essentially the same area and position. \u00a712.13 rung 6 scores a different surface type at 0 outright -- correctly, because a plane is not a slightly-different cone -- so the true successor scores nothing at all. Meanwhile an unrelated flange face 40 mm away is still a plane of exactly the old 1600 mm^2, and it scores well. A matcher that maximises similarity therefore lands on the flange: not a near miss but a different feature, which would put an inlet boundary condition on a mounting face. The implementation reaches the same candidate and refuses it, because the evidence is rung-6 inference and the region is critical. Ground truth is the drafted face, by construction; the certified behaviour is that the region goes to review rather than to the flange.",
+  "description": "a repair that redrafts the inlet leaves similarity pointing elsewhere",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "naive_argmax": "safety#Duct.Face3",
+    "naive_would_mismap": true,
+    "regions": {
+      "inlet": {
+        "critical": true,
+        "exact_evidence": false,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "method": "geometric_signature",
+        "not_mapped_to": [],
+        "outcome_not": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet_drafted",
+      "safety#Duct.Face3": "flange_old_size"
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "flange_old_size": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          60.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_drafted": {
+        "area": 1602.0,
+        "centroid": [
+          0.5,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "cone"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15",
+    "20.4",
+    "20.5"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/release-approval.schema.json",
+  "title": "FoamCAD named authority approval",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "version", "approval_id", "authority", "decision", "decided_at",
+    "expires_at", "rationale", "scope", "findings", "signature", "record_sha256"
+  ],
+  "properties": {
+    "format": {"const": "foamcad.release-approval"},
+    "version": {"const": 1},
+    "approval_id": {"$ref": "#/$defs/identifier"},
+    "decision": {"enum": ["approve", "reject"]},
+    "decided_at": {"type": "string", "format": "date-time"},
+    "expires_at": {"type": "string", "format": "date-time"},
+    "rationale": {"type": "string", "minLength": 20, "maxLength": 32768},
+    "record_sha256": {"$ref": "#/$defs/sha256"},
+    "authority": {
+      "type": "object", "additionalProperties": false,
+      "required": ["role", "identity", "organization", "contact", "independence_group"],
+      "properties": {
+        "role": {"enum": ["product-lead", "architect", "qa", "release", "security", "licensing"]},
+        "identity": {"type": "string", "minLength": 1, "maxLength": 256},
+        "organization": {"type": "string", "minLength": 1, "maxLength": 256},
+        "contact": {"type": "string", "minLength": 1, "maxLength": 320},
+        "independence_group": {"$ref": "#/$defs/identifier"}
+      }
+    },
+    "scope": {
+      "type": "array", "minItems": 1, "maxItems": 1000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["identifier", "path", "sha256", "format", "status"],
+        "properties": {
+          "identifier": {"$ref": "#/$defs/identifier"},
+          "path": {"type": "string", "minLength": 1, "maxLength": 32768},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "format": {"type": "string", "minLength": 1, "maxLength": 256},
+          "status": {"type": "string", "minLength": 1, "maxLength": 64}
+        }
+      }
+    },
+    "findings": {
+      "type": "array", "maxItems": 10000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["identifier", "severity", "disposition", "rationale"],
+        "properties": {
+          "identifier": {"$ref": "#/$defs/identifier"},
+          "severity": {"enum": ["critical", "high", "medium", "low", "informational"]},
+          "disposition": {"enum": ["resolved", "accepted-by-authority", "open", "rejected"]},
+          "rationale": {"type": "string", "minLength": 1, "maxLength": 4096}
+        }
+      }
+    },
+    "signature": {
+      "type": "object", "additionalProperties": false,
+      "required": [
+        "method", "signer_fingerprint", "signature", "timestamp",
+        "timestamp_authority", "verification_command"
+      ],
+      "properties": {
+        "method": {"enum": ["authenticode-catalog", "minisign", "gpg", "organizational-attestation"]},
+        "signer_fingerprint": {"type": "string", "minLength": 16, "maxLength": 256},
+        "signature": {"type": "string", "minLength": 16, "maxLength": 65536},
+        "timestamp": {"type": "string", "format": "date-time"},
+        "timestamp_authority": {"type": "string", "minLength": 1, "maxLength": 2048},
+        "verification_command": {
+          "type": "array", "minItems": 1, "maxItems": 64,
+          "items": {"type": "string", "minLength": 1, "maxLength": 32768}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:-]{1,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

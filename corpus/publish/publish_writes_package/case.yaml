@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: publish.publish_writes_package
+operation: PUB.PUBLISH_PACKAGE
+geometry_class: any
+source: native
+description: "publishing a valid model writes a package"
+input:
+  fixture: box_100x60x40
+  scenario: publish_valid
+expect:
+  published: true
+  wrote_files: true
+determinism:
+  repeat: 3
+  identical: true

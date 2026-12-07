@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.merge_conflicting_roles_refused
+operation: SEM.SURFACE.MERGE
+geometry_class: any
+source: native
+description: "limitation on record: conflicting roles block automation (12.14, 20.4)"
+input:
+  fixture: box_100x60x40
+  scenario: merge_conflicting_roles
+expect:
+  refused: true
+  region_total: 2
+  inlet_count: 1
+  walls_count: 5
+determinism:
+  repeat: 3
+  identical: true

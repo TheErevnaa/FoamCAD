@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/section/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen
+# dimensions, NOT read from DIRECT.SECTION_EDIT.
+case_id: direct.section.section_y9_keep_below_44x26x18
+operation: DIRECT.SECTION_EDIT
+geometry_class: analytic_solid
+source: native
+description: "section a block at Y = 9 and keep the lower-Y part"
+input:
+  units: mm
+  base: { type: box, length: 44, width: 26, height: 18 }
+  axis: Y
+  offset: 9
+  keep_positive: false
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  section_permitted: true
+  solids: 1
+  faces: 6
+  valid: true
+  volume: { value: 7128.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

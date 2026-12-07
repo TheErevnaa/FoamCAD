@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.add_member_exact_count
+operation: SEM.SURFACE.ADD_MEMBER
+geometry_class: any
+source: native
+description: "1 member + 2 added == 3; re-adding one is idempotent (12.4)"
+input:
+  fixture: box_100x60x40
+  scenario: add_member_two_then_readd
+expect:
+  committed: true
+  count_after_add: 3
+  count_after_readd: 3
+  sem_id_unchanged: true
+determinism:
+  repeat: 3
+  identical: true

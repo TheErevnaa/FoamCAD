@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/notices-audit.schema.json",
+  "title": "FoamCAD notices and corresponding-source audit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "components", "files", "findings", "decision", "created_ns", "audit_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.notices-audit"},
+    "version": {"const": 1},
+    "components": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["component_id", "kind", "path", "sha256", "size"],
+        "properties": {
+          "component_id": {"type": "string"},
+          "kind": {"enum": ["license", "notice", "source", "source-offer"]},
+          "path": {"type": "string"},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "size": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "findings": {"type": "array", "items": {"type": "object"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "audit_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {"sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}

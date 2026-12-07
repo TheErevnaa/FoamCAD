@@ -1,0 +1,13 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: doc.create_named_document
+operation: DOC.CREATE
+geometry_class: any
+source: native
+description: "creating a project yields a named document"
+input:
+  scenario: create_doc
+expect:
+  created: true
+determinism:
+  repeat: 3
+  identical: true

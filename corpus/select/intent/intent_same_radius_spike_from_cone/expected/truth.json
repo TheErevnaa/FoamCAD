@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1795.218200766,
+    "matched_faces": 2,
+    "rule": "the same statement seeded from the other surface family: same-radius is symmetric, so a cone seed returns the cylinder and the total is unchanged"
+  },
+  "case_id": "select.intent.intent_same_radius_spike_from_cone",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "intent",
+  "fixture": {
+    "builder": "cyl_cone_fuse",
+    "cone_height": 15,
+    "cylinder_height": 23,
+    "id": "spike_r9_h23_c15",
+    "radius": 9
+  },
+  "intent": "same_radius",
+  "operation": "DIRECT.SELECT",
+  "seed": {
+    "radius": 9,
+    "surface_type": "Cone"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

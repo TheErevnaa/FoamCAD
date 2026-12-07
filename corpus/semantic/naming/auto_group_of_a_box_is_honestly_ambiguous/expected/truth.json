@@ -1,0 +1,39 @@
+{
+  "case_id": "semantic.naming.auto_group_of_a_box_is_honestly_ambiguous",
+  "expect": {
+    "all_demoted": true,
+    "any_normals_agree": false,
+    "categories": [
+      "low"
+    ],
+    "confidences": [
+      0.15,
+      0.15,
+      0.15
+    ],
+    "coplanar_groups": 0,
+    "count": 3,
+    "group_areas": [
+      2400.0,
+      4000.0,
+      6000.0
+    ],
+    "members_equal_area": true,
+    "signals": [
+      "surface_family"
+    ],
+    "sizes": [
+      2,
+      2,
+      2
+    ]
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.AUTO_GROUP",
+  "scenario": "auto_group_ambiguous_pairs"
+}

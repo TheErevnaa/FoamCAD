@@ -1,0 +1,74 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.role_conflict.every_critical_role_refuses_inferred_evidence
+class: role_conflict
+operation: SEM.REMAP
+engine: synthetic_ladder_sweep
+scenario: synthetic_ladder_sweep
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.15"]
+description: "all seven critical roles refuse a near-perfect inferred match"
+derivation: |
+  §12.15 names the critical set: inlets, outlets, periodic pairs,
+  rotating interfaces, fluid-solid interfaces, baffles, fan disks and
+  porous-jump surfaces. The invariant is stated once and must hold for
+  all of them, so the fixture is run once per role with everything else
+  fixed: a single unique candidate 0.02 mm away, scoring above the
+  ordinary acceptance threshold, reached by geometric signature. Every
+  one of the seven must refuse automatic acceptance, and the same
+  fixture with role=wall must accept -- otherwise the sweep would be
+  consistent with a reconciler that never accepts anything.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      panel:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.0]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      near_a:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.02]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      unrelated:
+        surface_type: "cylinder"
+        area: 50.0
+        centroid: [99.0, 99.0, 99.0]
+        normal: null
+        radius: 4.0
+        parent_body: "Duct"
+        neighbors: []
+    region_template:
+      key: "probe"
+      sem_id: "surfreg_01J00000000000000000000001"
+      display_name: "Probe Region"
+      intent: "publish_as_surface"
+      members:
+        -
+          subelement: "Face1"
+          signature: "panel"
+    after:
+      safety#Duct.Face1: "near_a"
+      safety#Duct.Face2: "unrelated"
+    critical_roles: ["inlet", "outlet", "periodic_side", "interface_side", "baffle", "fan_disk", "porous_jump"]
+    control_role: "wall"
+expect:
+  critical_roles_accepted: 0
+  control_role_accepted: 1
+determinism:
+  repeat: 3
+  identical: true

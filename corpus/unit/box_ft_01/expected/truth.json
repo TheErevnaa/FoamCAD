@@ -1,0 +1,17 @@
+{
+  "analytic": {
+    "mm_per_unit": 304.8,
+    "volume_mm3": 28316.846592
+  },
+  "case_id": "unit.box_ft_01",
+  "dims": [
+    0.1,
+    0.1,
+    0.1
+  ],
+  "operation": "CAD.PRIMITIVE.CREATE",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  },
+  "unit": "ft"
+}

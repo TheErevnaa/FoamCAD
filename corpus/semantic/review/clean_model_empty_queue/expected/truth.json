@@ -1,0 +1,14 @@
+{
+  "case_id": "semantic.review.clean_model_empty_queue",
+  "expect": {
+    "queue_count": 0
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.REVIEW.LIST",
+  "scenario": "clean_review"
+}

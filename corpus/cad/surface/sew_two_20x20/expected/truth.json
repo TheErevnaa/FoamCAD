@@ -1,0 +1,15 @@
+{
+  "analytic": {
+    "area_mm2": 800.0
+  },
+  "case_id": "cad.surface.sew_two_20x20",
+  "params": {
+    "h": 20,
+    "n": 2,
+    "w": 20
+  },
+  "recipe": "sew",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

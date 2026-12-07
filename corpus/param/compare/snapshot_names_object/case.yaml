@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.compare.snapshot_names_object
+operation: PARAM.COMPARE
+geometry_class: any
+source: native
+description: "a variant snapshot measures and names the geometry"
+input:
+  fixture: box_100x60x40
+  scenario: snapshot
+expect:
+  has_block: true
+determinism:
+  repeat: 3
+  identical: true

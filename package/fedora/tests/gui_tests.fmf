@@ -1,0 +1,74 @@
+/tests:
+    /TestAssemblyWorkbench :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestAssemblyWorkbench
+    /TestArch              :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestArch
+    /TestCAMApp            :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestCAMApp
+    /TestDraft             :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestDraft
+    /TestFemApp            :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestFemApp
+    /TestMaterialsApp      :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestMaterialsApp
+    /MeshTestsApp          :
+        test: xvfb-run  /usr/bin/FoamCAD -t  MeshTestsApp
+    /TestPartApp           :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestPartApp
+    /TestPartDesignApp     :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestPartDesignApp
+    /TestSketcherApp       :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestSketcherApp
+    /TestSpreadsheet       :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestSpreadsheet
+    /TestSurfaceApp        :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestSurfaceApp
+    /TestTechDrawApp       :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestTechDrawApp
+    /BaseTests             :
+        test: xvfb-run  /usr/bin/FoamCAD -t  BaseTests
+    /UnitTests             :
+        test: xvfb-run  /usr/bin/FoamCAD -t  UnitTests
+    /Document              :
+        test: xvfb-run  /usr/bin/FoamCAD -t  Document
+    /Metadata              :
+        test: xvfb-run  /usr/bin/FoamCAD -t  Metadata
+    /StringHasher          :
+        test: xvfb-run  /usr/bin/FoamCAD -t  StringHasher
+    /UnicodeTests          :
+        test: xvfb-run  /usr/bin/FoamCAD -t  UnicodeTests
+    /TestPythonSyntax      :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestPythonSyntax
+    /TestArchGui           :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestArchGui
+    /TestCAMGui           :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestCAMGui
+    /TestDraftGui          :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestDraftGui
+    /TestFemGui            :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestFemGui
+    /TestImportGui         :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestImportGui
+    /TestMaterialsGui      :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestMaterialsGui
+    /TestOpenSCADGui       :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestOpenSCADGui
+    /TestPartGui           :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestPartGui
+    /TestPartDesignGui     :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestPartDesignGui
+    /TestSketcherGui       :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestSketcherGui
+    /TestTechDrawGui       :
+        test: xvfb-run  /usr/bin/FoamCAD -t  TestTechDrawGui
+    /Workbench             :
+        test: xvfb-run  /usr/bin/FoamCAD -t  Workbench
+    /Menu                  :
+        test: xvfb-run  /usr/bin/FoamCAD -t  Menu
+    /Menu.MenuDeleteCases  :
+        test: xvfb-run  /usr/bin/FoamCAD -t  Menu.MenuDeleteCases
+    /Menu.MenuCreateCases  :
+        test: xvfb-run  /usr/bin/FoamCAD -t  Menu.MenuCreateCases
+    /GuiDocument           :
+        test: xvfb-run  /usr/bin/FoamCAD -t  GuiDocument
+

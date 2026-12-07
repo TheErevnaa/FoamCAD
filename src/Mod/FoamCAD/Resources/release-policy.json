@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "minimum_soak_cycles": 50,
+  "minimum_soak_seconds": 28800,
+  "minimum_corpus_repetitions": 3,
+  "required_profiles": [
+    "standard",
+    "full",
+    "worker"
+  ],
+  "required_gates": [
+    "A",
+    "B",
+    "C",
+    "D",
+    "E",
+    "F",
+    "G",
+    "H",
+    "I"
+  ],
+  "required_authorities": [
+    "architect",
+    "qa",
+    "release",
+    "security",
+    "licensing",
+    "product"
+  ],
+  "supported_windows": [
+    "windows-10",
+    "windows-11"
+  ],
+  "lifecycle_privileges": [
+    "administrator",
+    "standard-user"
+  ],
+  "fail_security_severity": "medium",
+  "reject_dirty": true,
+  "reject_test_doubles": true,
+  "reject_untracked_evidence": true
+}

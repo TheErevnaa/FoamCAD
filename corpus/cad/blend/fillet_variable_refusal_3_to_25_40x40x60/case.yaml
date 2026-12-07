@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/blend/authoring/author_cases.py
+#
+# A REFUSAL case. The threshold below is derived in closed form, so
+# 'this configuration is refused' is a golden, not an observation.
+case_id: cad.blend.fillet_variable_refusal_3_to_25_40x40x60
+operation: CAD.FILLET.VARIABLE
+geometry_class: analytic_solid
+source: native
+description: "variable fillet whose large end exceeds half the plan width"
+input:
+  units: mm
+  base: {"type": "box", "length": 40, "width": 40, "height": 60}
+  edge_selection: "vertical"
+  radius_end: 25
+  radius_start: 3
+tolerance_basis:
+  derived_tol_rel: 0.0
+  note: a refusal is exact
+expect:
+  status: REFUSED
+  succeeds: false
+  message_contains: "variable blends is uneven"
+determinism:
+  repeat: 3
+  identical: true

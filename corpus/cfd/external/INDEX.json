@@ -1,0 +1,81 @@
+[
+  {
+    "case": "enclosure_compact_body",
+    "enclosure_mm3": 58752.0,
+    "fluid_mm3": 51072.0
+  },
+  {
+    "case": "enclosure_asymmetric_body",
+    "enclosure_mm3": 1260000.0,
+    "fluid_mm3": 1254000.0
+  },
+  {
+    "case": "enclosure_slim_body",
+    "enclosure_mm3": 197568.0,
+    "fluid_mm3": 191952.0
+  },
+  {
+    "case": "enclosure_wide_body",
+    "enclosure_mm3": 645120.0,
+    "fluid_mm3": 616080.0
+  },
+  {
+    "case": "cylinder_flow_x_wake",
+    "enclosure_mm3": 317867.2296433107,
+    "fluid_mm3": 310667.2296433107
+  },
+  {
+    "case": "cylinder_flow_z_tall",
+    "enclosure_mm3": 404238.4583589046,
+    "fluid_mm3": 385518.4583589046
+  },
+  {
+    "case": "cyl_tunnel_long_wake",
+    "enclosure_mm3": 134274.28765125954,
+    "fluid_mm3": 124418.28765125954
+  },
+  {
+    "case": "cyl_tunnel_compact_body",
+    "enclosure_mm3": 71189.28598133913,
+    "fluid_mm3": 66005.28598133913
+  },
+  {
+    "case": "sphere_clearance_30",
+    "enclosure_mm3": 492806.97880291403,
+    "fluid_mm3": 485606.97880291403
+  },
+  {
+    "case": "sphere_radius_48",
+    "enclosure_mm3": 463246.6863277365,
+    "fluid_mm3": 458566.6863277365
+  },
+  {
+    "case": "sphere_clearance_body",
+    "enclosure_mm3": 135651.0382860907,
+    "fluid_mm3": 126411.03828609071
+  },
+  {
+    "case": "sphere_explicit_radius",
+    "enclosure_mm3": 268082.573106329,
+    "fluid_mm3": 259762.57310632901
+  },
+  {
+    "case": "custom_bounds_offset_walls",
+    "enclosure_mm3": 296100.0,
+    "fluid_mm3": 287700.0
+  },
+  {
+    "case": "custom_bounds_flush_ground",
+    "enclosure_mm3": 159960.0,
+    "fluid_mm3": 154344.0
+  },
+  {
+    "case": "custom_shape_cylinder_tunnel",
+    "enclosure_mm3": 101787.60197630929,
+    "fluid_mm3": 94107.60197630929
+  },
+  {
+    "case": "custom_bounds_body_protrudes",
+    "enclosure_mm3": 96250.0
+  }
+]

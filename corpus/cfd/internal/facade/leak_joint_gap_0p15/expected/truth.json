@@ -1,0 +1,48 @@
+{
+  "analytic": {
+    "between": [
+      0,
+      1
+    ],
+    "gap_mm": 0.15,
+    "leak_plane_z_mm": 18.075,
+    "rule": "gap = the translation applied to the upper half; the leak lies on z = split_z + gap/2, between solids 0 and 1",
+    "wall_volume_mm3": 90816.0
+  },
+  "case_id": "cfd.internal.facade.leak_joint_gap_0p15",
+  "expect": {
+    "cavities": 0,
+    "leaks": 1,
+    "method": "leak_detection",
+    "succeeds": false
+  },
+  "operation": "CFD.EXTRACT_INTERNAL",
+  "recipe": {
+    "cavities": [
+      {
+        "height": 12,
+        "length": 34,
+        "width": 22,
+        "x": 12,
+        "y": 10,
+        "z": 12
+      }
+    ],
+    "joint": {
+      "gap": 0.15,
+      "split_z": 18
+    },
+    "outer": {
+      "height": 36,
+      "length": 66,
+      "width": 42,
+      "x": 0,
+      "y": 0,
+      "z": 0
+    }
+  },
+  "scenario": "leaking_joint",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

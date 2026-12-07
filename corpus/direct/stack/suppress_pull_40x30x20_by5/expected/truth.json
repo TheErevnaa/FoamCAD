@@ -1,0 +1,19 @@
+{
+  "analytic": {
+    "pulled_volume_mm3": 30000.0,
+    "suppressed_volume_mm3": 24000.0
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "direct.stack.suppress_pull_40x30x20_by5",
+  "face_selection": "plus_z",
+  "operation": "DIRECT.STACK.SUPPRESS",
+  "pull_distance": 5,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.short_edges_wafer",
+  "construction": {
+    "faces": 6,
+    "free_edges": 0,
+    "min_face_area_at_least": 1e-06,
+    "short_edges": {
+      "count": 4,
+      "length_below": 0.0001
+    },
+    "solids": 1,
+    "volume_above": 1e-06
+  },
+  "defect": "four edges of 5e-5 mm, below the 1e-4 short-edge bar",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.SHORT_EDGES",
+      "GEOM.SLIVER_FACES"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

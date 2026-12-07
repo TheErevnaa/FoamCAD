@@ -1,0 +1,121 @@
+{
+  "adversarial": true,
+  "case_id": "semantic.safety.ambiguous_candidates.adversarial_symmetric_twin_defeats_a_naive_matcher",
+  "certification": "certified",
+  "class": "ambiguous_candidates",
+  "derivation": "A manifold with two identical 40x40 ports; the inlet is port A. A parameter halves port A to 800 mm^2 and leaves port B untouched at 1600. Port B now agrees with the inlet's stored signature on area exactly, on surface type, and on normal, differing only by the 25 mm between the two ports; port A, the true successor, agrees on position and normal but is half the area. Similarity therefore prefers the twin -- the naive argmax is port B, which is a different physical opening. \u00a712.15's uniqueness rule sees two candidates above the review floor separated by less than the ambiguity margin, and the critical-evidence rule sees an inference; either alone forbids acceptance. Ground truth is port A, because the fixture is defined as the parameter that halved it.",
+  "description": "a symmetric twin port beats the true successor on similarity",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "naive_argmax": "safety#Duct.Face5",
+    "naive_would_mismap": true,
+    "regions": {
+      "inlet": {
+        "candidate_count": 2,
+        "critical": true,
+        "exact_evidence": false,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "outcome_not": "accepted_automatic",
+        "separation_below_margin": true,
+        "unique": false
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "port_a_halved",
+      "safety#Duct.Face5": "port_b_twin"
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "port_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "port_a_halved": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "port_b_twin": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          45.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "port_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.15",
+    "20.4",
+    "20.5"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

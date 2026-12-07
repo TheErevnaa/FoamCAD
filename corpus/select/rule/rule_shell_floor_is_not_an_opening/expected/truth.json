@@ -1,0 +1,31 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1200.0,
+    "matched_faces": 1,
+    "rule": "the retained cap is the one face all of whose edges are still shared, so it alone is not an opening"
+  },
+  "case_id": "select.rule.rule_shell_floor_is_not_an_opening",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 20,
+      "length": 40,
+      "width": 30
+    },
+    "builder": "open_shell_box",
+    "id": "open_shell_40x30x20_no_top",
+    "open_face": "z_max"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "opening": false,
+    "predicate": "is_opening"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

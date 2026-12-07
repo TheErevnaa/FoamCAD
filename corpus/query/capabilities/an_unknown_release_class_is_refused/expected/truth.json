@@ -1,0 +1,24 @@
+{
+  "case_id": "query.capabilities.an_unknown_release_class_is_refused",
+  "derivation": "'not_a_release_class' is not one of the matrix's classes; answering it with an empty list would say 'no operations are in that class', which is a claim about a class that does not exist",
+  "expect": {
+    "answered": false,
+    "reason": "bad_request",
+    "remedy_lists_valid_classes": true
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "capability_discovery",
+  "model_version": 1,
+  "operation": "QUERY.CAPABILITIES",
+  "scenario": "capabilities_bad_filter",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

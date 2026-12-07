@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.inventory.named_geometry_carries_its_regions
+operation: QUERY.DOCUMENT_INVENTORY
+model: document_inventory
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "the geometry-to-semantics join \u00a712.18 exists to remove is performed by the read model, not by the client"
+derivation: "all seven faces and the solid are named on Domain and nothing is named on Block or Tool, so exactly one of three rows carries regions, and that row carries all three region IDs (two surface, one volume)"
+input:
+  fixture: named_domain
+  scenario: inventory_named_domain
+expect:
+  objects: 3
+  top_level: ["Domain"]
+  named: 1
+  domain_region_count: 3
+  block_regions: []
+  tool_regions: []
+  domain_regions_sorted: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

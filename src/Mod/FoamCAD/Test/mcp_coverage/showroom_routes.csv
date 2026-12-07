@@ -1,0 +1,301 @@
+parity_id,item,status,mcp_tool,arguments,note
+SC01,Scene object made on first use (SceneFolder / FoamCADScene),Same,session_execute,operation_id=CAD.SCENE.ENSURE,any scene_set call makes it as well
+SC02,Shadows (bool),Same,scene_set,shadows,
+SC03,ShadowDarkness,Same,scene_set,shadow_darkness,
+SC04,ShadowSoftness,Same,scene_set,shadow_softness,
+SC05,ShadowQuality,Same,scene_set,shadow_quality,
+SC06,ShadowCatcher (bool),Same,scene_set,shadow_catcher,
+SC07,TurntablePeriod,Same,scene_set,turntable_period,
+SC08,AmbientOcclusion (bool),Same,scene_set,ambient_occlusion,
+SC09,AOIntensity,Same,scene_set,ao_intensity,
+SC10,AORadius (0 = automatic),Same,scene_set,ao_radius,0 = automatic
+SC11,AOQuality,Same,scene_set,ao_quality,
+SC12,WhileNavigating choices and default,Same,scene_set,while_navigating,reference strings and default
+SC13,NavigationResumeDelay,Same,scene_set,navigation_resume_delay,
+SC14,"First open of Scene settings, then Cancel",Improved,not-a-control,,panel Cancel behaviour; an MCP call commits only what it sends
+SC15,Tree icon of the scene object,Same,not-a-control,,tree icon: display only
+SC16,Scene object: context menu 'Display effects...' and double-click,Same,scene_pb_gui,action=scene_panel_open,the menu row and double click open Scene Settings
+SC17,Each command is one undo step,Same,not-a-control,,behaviour: every scene tool call is one CAD.SCENE.* step
+SC18,Effects state of a new document,Same,scene_preferences,action=set values.Shadows values.AmbientOcclusion,the default scene of new documents; on by default
+SC19,Automatic scene in a new document (folder + starting rig + grid),Same,scene_populate,populate rig grid ground_plane grid_style switches,the automatic scene of a new document; AutoScene itself: scene_pb_preferences
+SC20,Shadows toggle with no caster adds a 'Sun',Same,scene_set,shadows,the same call adds the Sun at the upstream 0.4 intensity; the reply's scene lists it and its warnings name it
+SC21,Warning: shadows on but no light has CastShadows,Same,not-a-control,,a warning; scene_set returns it in warnings
+SC22,Warning: Coin build has no shadow support,Same,not-a-control,,a warning of the Coin build
+SC23,"Light budget of 8 OpenGL lights, casters first",Same,not-a-control,,renderer limit; scene_light names lights left out
+SC24,Lights beyond the budget: one warning naming them,Same,not-a-control,,a warning; scene_light returns it in warnings
+SC25,"Effect settings saved with the document, per document",Same,not-a-control,,storage: the settings are document properties
+LT01,Add Point light command,Same,scene_light,action=add kind=Point,
+LT02,Add Directional light command,Same,scene_light,action=add kind=Directional,
+LT03,Add Spot light command,Same,scene_light,action=add kind=Spot,
+LT04,A new light opens its panel; Cancel deletes it,Improved,scene_light,action=add kind,the new light shows its gizmo and light card; Std_Undo removes it
+LT05,Where a new light is placed,Same,not-a-control,,default placement; scene_light add takes location / from_view
+LT06,Light Color default,Same,scene_light,action=set light color,
+LT07,Intensity default and limits,Same,scene_light,action=set light intensity,
+LT08,ShowManipulator default,Same,scene_light,action=set light show_manipulator,the default follows scene_preferences ShowGizmos
+LT09,Scale (hidden legacy property),Improved,scene_preferences,action=set values.GizmoSize,the gizmo size preference replaces the hidden Scale
+LT10,CastShadows default per kind,Same,scene_light,action=set light cast_shadows,
+LT11,Point light Location default,Same,scene_light,action=set light location,
+LT12,Directional Direction default,Same,scene_light,action=set light direction,
+LT13,Azimuth/Elevation linked to Direction both ways,Same,scene_light,action=set light azimuth elevation direction,
+LT14,Azimuth convention,Same,scene_light,action=set light azimuth,
+LT15,Elevation clamp,Same,scene_light,action=set light elevation,
+LT16,Spot Location and Direction defaults,Same,scene_light,action=add kind=Spot,the spot defaults; set location target direction to change them
+LT17,Spot CutOffAngle,Same,scene_light,action=set light cut_off_angle,
+LT18,Spot DropOffRate,Same,scene_light,action=set light drop_off_rate,
+LT19,Spot Target / Location / Direction stay consistent,Same,scene_light,action=set light location target,
+LT20,New spot aims at the scene centre,Same,scene_light,action=add kind=Spot,
+LT21,Coin node classes,Same,not-a-control,,renderer nodes
+LT22,Light on/off,Same,scene_light,action=set light on,
+LT23,Three-point rig: Key light,Same,scene_light,action=rig rig=Three-point,
+LT24,Three-point rig: Fill light,Same,scene_light,action=rig rig=Three-point,
+LT25,Three-point rig: Rim light,Same,scene_light,action=rig rig=Three-point,
+LT26,Studio rig: Top light,Same,scene_light,action=rig rig=Studio,
+LT27,Studio rig: Left and Right lights,Same,scene_light,action=rig rig=Studio,
+LT28,Sun rig values,Same,scene_light,action=rig rig=Sun,
+LT29,Rigs are placed from the current view axes,Same,scene_light,action=rig rig,placed for the live view's axes
+LT30,Rig lights grouped in a tree folder,Same,scene_light,action=rig rig,the rig's lights go in their own tree folder
+LT31,Rig dropdown entries,Same,scene_light,action=rig rig=Sun,
+LT32,Delete a light,Same,scene_light,action=delete light lights,
+LT33,"Light rows inside the scene panel (on, intensity, cast toggle, edit)",Same,scene_light,action=set light on intensity cast_shadows,what the scene panel's light rows set
+LT34,Sun presets Morning / Noon / Evening,Same,scene_light_action,light action=morning,noon / evening as well
+LT35,Light colour presets,Same,scene_light,action=set light color,a swatch sets color
+LT36,Spot aim as azimuth and elevation in the panel,Same,scene_light_action,light aim_azimuth aim_elevation,
+LT37,Light panel action: From the view,Same,scene_light,action=set light from_view,
+LT38,Light panel action: Aim at the model (spot),Same,scene_light_action,light action=aim_at_model,
+LT39,Active sun preset highlighted (within 0.5 deg),Same,scene_light_card,action=state,the card's checked sun preset
+LT40,Per-kind hints and shadow-status chips in the light panel,Same,not-a-control,,panel text; scene_light_card state returns the hint
+GZ01,"Badge on every light, glyph per kind",Same,not-a-control,,drawing
+GZ02,Badge colours,Same,not-a-control,,drawing
+GZ03,Dark ink colour,Same,not-a-control,,drawing
+GZ04,Halo / hover / selected ring on the badge,Same,not-a-control,,drawing
+GZ05,Badge of a light that is switched off,Same,not-a-control,,drawing
+GZ06,Ghost badge at the old position while dragging,Same,not-a-control,,drawing
+GZ07,Label chip while dragging,Same,not-a-control,,drawing
+GZ08,Chip text,Same,not-a-control,,drawing
+GZ09,Move arrow length,Same,not-a-control,,drawing
+GZ10,Axis colours,Same,not-a-control,,drawing
+GZ11,Move on the XY plane square,Same,scene_light,action=set light location,the plane-square drag commits LIGHT.SET location
+GZ12,"Spot handles: axis, dashed target ring, target grip, cone grip",Same,scene_light,action=set light location target cut_off_angle,what the spot handles commit
+GZ13,Spot cone drawn as a translucent solid,Same,not-a-control,,drawing
+GZ14,Point light drop line and foot,Same,not-a-control,,drawing
+GZ15,"Sun compass: circle, N E S W ticks and letters",Same,not-a-control,,drawing
+GZ16,"Sun: azimuth grip, elevation arc and grip, ray",Same,scene_light,action=set light azimuth elevation,what the sun grips commit
+GZ17,Sun badge position,Same,not-a-control,,drawing
+GZ18,Gizmo is never shadowed,Same,not-a-control,,drawing
+GZ19,Gizmo cannot be picked,Same,not-a-control,,picking internals
+GZ20,ShowManipulator hides the gizmo,Same,scene_light,action=set light show_manipulator,
+GZ21,Cone angle cap in the gizmo,Same,not-a-control,,drag limit
+GZ22,Hit radii,Same,not-a-control,,hit-test radii
+GZ23,Drag threshold,Same,not-a-control,,drag threshold
+GZ24,One Qt event filter per view,Same,not-a-control,,event filter
+GZ25,"Ctrl, Shift, Alt clicks pass through",Same,not-a-control,,event pass-through
+GZ26,Double-click on a gizmo opens the light panel,Same,scene_light_card,action=open_panel light,the same call as the double-click
+GZ27,One undo step per drag,Same,not-a-control,,behaviour: one LIGHT.SET per drag
+GZ28,Esc during a drag,Same,not-a-control,,Esc during a drag; an MCP call sends only the end value
+GZ29,Cursors over handles,Same,not-a-control,,pointer cursor
+GZ30,Click a light's badge in the view to select it,Same,scene_gui,action=select_light light,the same call as a click on the badge
+GZ31,Target snaps to the model surface,Same,scene_preferences,action=set values.SnapTarget,the snap preference; an agent names the target point itself
+GZ32,Cone drag range,Same,not-a-control,,drag limit
+GZ33,Sun elevation drag range,Same,not-a-control,,drag limit
+GZ34,"Gizmo refresh after recompute, visibility, undo, restore",Same,not-a-control,,refresh internals
+GZ35,Arrows keep their screen size with the camera,Same,not-a-control,,drawing
+GZ36,Size S/M/L and devicePixelRatio,Same,scene_preferences,action=set values.GizmoSize,
+SH01,SoShadowGroup quality and threshold,Same,not-a-control,,renderer internals
+SH02,Shadow epsilon,Same,not-a-control,,renderer internals
+SH03,Shadow map size,Same,not-a-control,,map size follows shadow_quality (scene_set)
+SH04,Darkness and softness mapping,Same,not-a-control,,mapping of shadow_darkness / shadow_softness (scene_set) to the renderer
+SH05,Shadow map precision,Improved,not-a-control,,renderer internals
+SH06,Directional light shadow box,Same,not-a-control,,renderer internals
+SH07,What casts into the shadow map,Same,not-a-control,,renderer internals
+SH08,Grid ground plane receives shadows,Same,not-a-control,,renderer internals
+SH09,"Shadows off while a sketch is being created, selected or edited",Same,not-a-control,,renderer internals
+SH10,Shadow pass pause without rebuilding,Same,not-a-control,,renderer internals
+SH11,Effects need floating-point textures,Same,not-a-control,,renderer internals
+CA01,Catcher texture resolution,Same,not-a-control,,renderer internals
+CA02,Lowest light angle,Same,not-a-control,,renderer internals
+CA03,Footprint margin and flatten,Same,not-a-control,,renderer internals
+CA04,Default light direction when nothing casts,Same,not-a-control,,renderer internals
+CA05,Blur kernel,Same,not-a-control,,renderer internals
+CA06,Blur amount and darkness,Same,not-a-control,,renderer internals
+CA07,Catcher independent of real-time shadows,Same,not-a-control,,renderer internals
+CA08,Catcher follows the first visible casting light,Same,not-a-control,,renderer internals
+CA09,Redraw only when something changes,Same,not-a-control,,renderer internals
+AO01,"Quality table (samples, scale, turns)",Same,not-a-control,,renderer internals
+AO02,Texture size cap,Same,not-a-control,,renderer internals
+AO03,Depth pass,Same,not-a-control,,renderer internals
+AO04,Occlusion algorithm,Same,not-a-control,,renderer internals
+AO05,Composite blur,Same,not-a-control,,renderer internals
+AO06,Drawn in an SoAnnotation,Same,not-a-control,,renderer internals
+AO07,Automatic radius,Same,scene_set,ao_radius,ao_radius 0 = this automatic radius
+AO08,Transparent objects skipped,Same,not-a-control,,renderer internals
+AO09,Radius disc at most 8 % of the view,Same,not-a-control,,renderer internals
+AO10,"AO includes the grid, casters do not",Same,not-a-control,,renderer internals
+AO11,AO off while a sketch is edited,Same,not-a-control,,renderer internals
+AO12,AO needs scene textures and shaders,Same,not-a-control,,renderer internals
+TX01,TextureImage,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture,
+TX02,TextureScale default,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture_scale,
+TX03,TextureRotation and TextureSource,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture_rotation params.texture,
+TX04,Box projection,Same,not-a-control,,projection internals
+TX05,Triangle limit,Same,not-a-control,,renderer limit
+TX06,Texture material,Same,not-a-control,,renderer
+TX07,Textured copy cannot be picked,Same,not-a-control,,picking internals
+TX08,Selected and preselected face highlight,Same,not-a-control,,highlight preferences (stock)
+TX09,Display modes,Same,not-a-control,,display modes the texture shows in
+TX10,PartDesign Body through its Tip,Same,not-a-control,,renderer
+TX11,Texture survives file open without the add-on,Same,not-a-control,,installation
+TX12,"Per object, not per face",Same,session_execute,operation_id=CAD.APPEARANCE.SET params.objects,
+TX13,Gallery pictures,Changed,not-a-control,,"generated gallery pictures (PLAN-028 lane PI); picked through the appearance tools, nothing of their own to call"
+TX14,Gallery tile labels,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture,
+TX15,Picture decoded off the GUI thread,Improved,not-a-control,,threading
+TX16,Texture gallery with tiles and thumbnails,Same,scene_textures,action=list texture,"list the tiles, apply one"
+TX17,'Your image...' browse,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture,
+TX18,Image formats,Same,not-a-control,,accepted file formats
+TX19,User texture folder (UserTextureDir),Same,scene_pb_preferences,action=set values.UserTextureDir,scene_textures action=list shows its pictures
+TX20,Tile size range,Improved,session_execute,operation_id=CAD.APPEARANCE.SET params.texture_scale,
+TX21,Texture rotation range,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture_rotation,
+TX22,'Texture size from the object',Same,session_execute,operation_id=CAD.APPEARANCE.SET params.texture_fit,
+TX23,'Default look',Same,scene_textures,action=default_look objects,
+TX24,"OK keeps, Cancel restores",Improved,not-a-control,,dialog OK/Cancel; one op per call
+TX25,"Texture notes and info chips (Objects, Texture px)",Same,not-a-control,,information shown in the form
+TX26,Appearance reachable from Data tab and right-click menu,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.objects,
+AP01,Appearance: colour with presets,Same,appearance_view_style,objects shape_preset,or session_execute CAD.APPEARANCE.SET color
+AP02,Appearance: transparency,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.transparency,
+AP03,Appearance: shininess,Same,appearance_view_style,objects shininess,the material row stays (session_execute)
+AP04,Appearance: display mode,Same,appearance_view_style,objects display_mode,
+AP05,Appearance: lighting,Same,appearance_view_style,objects lighting,
+AP06,Appearance: draw style,Same,appearance_view_style,objects draw_style,
+AP07,Appearance: line colour,Same,appearance_view_style,objects line_preset edge_color,
+AP08,Appearance: point colour,Same,appearance_view_style,objects point_color point_preset,
+AP09,Appearance: line width,Same,session_execute,operation_id=CAD.APPEARANCE.SET params.line_width,
+AP10,Appearance: point size,Same,appearance_view_style,objects point_size,
+GR01,Create dynamic grid command,Same,scene_grid,size spacing,made on first use
+GR02,Placement property,Same,scene_grid,dynamic placement z_offset,placement places a grid that does not follow the model
+GR03,Color,Same,scene_grid,color,
+GR04,Size,Improved,scene_grid,size,
+GR05,Spacing,Improved,scene_grid,spacing,
+GR06,Style,Same,scene_grid,style,
+GR07,Dynamic,Same,scene_grid,dynamic,
+GR08,ZOffset,Same,scene_grid,z_offset,
+GR09,CenterOnScene,Same,scene_grid,center_on_scene,
+GR10,GroundPlane,Same,scene_grid,ground_plane,
+GR11,GroundColor,Same,scene_grid,ground_color,
+GR12,Ground polygon offset,Same,not-a-control,,drawing
+GR13,Axis lines,Same,not-a-control,,drawing
+GR14,Line limit,Same,not-a-control,,line limit and its warning
+GR15,Compass rose outline,Same,not-a-control,,drawing
+GR16,Compass rose letters N E S W,Same,scene_grid,style,the letters come with the Compass rose style
+GR17,Grid cannot be picked and stays in the bounding box,Same,not-a-control,,picking
+GR18,Grid hidden during sketch edit,Same,not-a-control,,the grid steps aside for the sketcher by itself
+GR19,Grid left out of the saved thumbnail,Same,not-a-control,,thumbnail
+GR20,Dynamic placement,Same,scene_grid,dynamic,
+GR21,Update delay,Same,not-a-control,,update delay
+GR22,"Fit to model, grid style",Same,scene_grid,fit,
+GR23,"Fit to model, rose style",Same,scene_grid,fit style,
+GR24,Grid fitted to the model when first created,Same,scene_grid,add,a new grid is fitted to the visible model
+GR25,Several grids in one document,Same,scene_grid,add grid list remove,
+GR26,Grid goes into the scene folder,Same,not-a-control,,tree structure
+GR27,Grid icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+GR28,Grid panel: Gap below the model,Improved,scene_grid,z_offset,
+GR29,Grid panel: colour presets and info chips,Same,scene_grid,color ground_color,the presets fill these; the chips read the model box
+GR30,Grid panel: live preview and Esc,Improved,not-a-control,,panel preview and Esc; an MCP call commits the values it sends
+TT01,Turntable toggle,Same,scene_gui,action=turntable_start,turntable_stop / turntable_status too
+TT02,Frame timer,Same,not-a-control,,frame timer
+TT03,Rotation axis,Same,not-a-control,,rotation axis
+TT04,Period,Same,scene_set,turntable_period,
+TT05,Tiny periods,Same,scene_set,turntable_period,
+TT06,Frame step after a stall,Same,not-a-control,,timing
+TT07,Effects stay on while it turns,Same,not-a-control,,effects hold
+TT08,Esc stops the turn,Improved,scene_gui,action=turntable_stop,as Esc
+NV01,Camera sensor,Same,not-a-control,,camera sensor
+NV02,What counts as navigation,Same,not-a-control,,navigation detection
+NV03,Pause mechanism,Same,not-a-control,,pause
+NV04,Default resume delay,Same,scene_set,navigation_resume_delay,
+NV05,hold() for turntable and capture,Same,not-a-control,,internal hold
+NV06,Pause while the plane-pick / attacher panel is open,Same,not-a-control,,automatic: no control
+NV07,Model box not re-measured while another workbench's task panel is open,Same,not-a-control,,automatic: no control
+NV08,"Camera moves from SpaceMouse, nav cube, presets all count",Same,not-a-control,,navigation detection
+CP01,Save image keeps the effects,Improved,view_capture,path,the view's own frame keeps the effects
+CP02,"Capture on white, black or transparent background",Improved,view_capture,path background,
+CP03,Turntable frame capture with effects,Improved,view_turntable,directory frames,effects held on during the frames
+PN01,Scene panel: Real-time shadows toggle,Same,scene_set,shadows,
+PN02,Scene panel: Shadow on an invisible ground,Same,scene_set,shadow_catcher,
+PN03,"Scene panel: Darkness, Softness, Quality",Same,scene_set,shadow_darkness shadow_softness shadow_quality,
+PN04,"Scene panel: AO Intensity, Radius, Quality",Same,scene_set,ao_intensity ao_radius ao_quality,ao_radius 0 = Auto
+PN05,"Scene panel: While navigating, Resume after, One turn in",Same,scene_set,while_navigating navigation_resume_delay turntable_period,
+PN06,Scene panel: hidden fields until the effect is on,Same,scene_pb_gui,action=scene_panel_state,hidden_fields lists the fields put away
+PN07,Scene panel: info chips and action buttons,Same,scene_pb_gui,action=scene_panel_state,chips in the reply; the buttons are scene_rig and scene_turntable
+PN08,Scene panel applies live; Cancel puts everything back,Same,not-a-control,,panel preview and Cancel; one CAD.SCENE.SET per call
+PN09,"Light panel: Intensity, Casts shadows",Same,scene_light,action=set light intensity cast_shadows,
+PN10,"Light panel: Cone half angle, Fade, Show gizmo",Same,scene_light,action=set light cut_off_angle drop_off_rate show_manipulator,
+PN11,Light card: size and place,Same,not-a-control,,card size and place
+PN12,Light card: edits grouped into one undo step,Same,not-a-control,,undo grouping of card edits; one CAD.SCENE.LIGHT.SET per call
+PN13,"Light card: intensity, colour, cast shadows",Same,scene_light,action=set light intensity color cast_shadows,
+PN14,Light card: sun compass dial,Same,scene_light,action=set light azimuth,
+PN15,Light card: spot soft edge,Same,scene_light,action=set light drop_off_rate,
+PN16,"Light card: actions (Aim, From the view, Above the model, At the camera)",Same,scene_light_action,light action=aim_at_model,from_view / above_model / at_camera as well
+PN17,Light card: Pin and Close,Same,scene_gui,action=card_pin light,card_unpin too; Close is scene_light_card action=close
+PN18,Light card: steps aside for task panels,Same,not-a-control,,the card's placement beside task and floating panels
+PN19,Light card: hint 'Double click for every option' and All options link,Same,scene_light_card,action=open_panel light,All options... opens the light panel; state returns the hint
+PN20,Panel controls: slider + typed value + expression (fx),Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PN21,"Panel search, error banner, hint line",Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PN22,Floating properties panel (Data / View / Task tabs),Changed,scene_pb_gui,action=floating_on,floating_off and floating_state too; stock property view
+PN23,Floating panel visibility modes and animation,Same,scene_pb_gui,action=floating_mode mode,the animation keys: scene_pb_preferences
+PN24,Section styles Flat / Inset / Outset / Outline,Left out by plan,left-out-by-plan,,stock widgets only (no QML section styles)
+PF01,Preference AutoScene,Same,scene_pb_preferences,action=set values.AutoScene,
+PF02,Preference StartRig,Same,scene_pb_preferences,action=set values.StartRig,
+PF03,Preference AutoGrid,Same,scene_pb_preferences,action=set values.AutoGrid,
+PF04,Preference AutoGroundPlane,Same,scene_pb_preferences,action=set values.AutoGroundPlane,
+PF05,Preference AutoSceneOnOpen,Same,scene_pb_preferences,action=set values.AutoSceneOnOpen,
+PF06,Preference UserTextureDir,Same,scene_pb_preferences,action=set values.UserTextureDir,
+PF07,Preference DefGridStyle,Same,scene_pb_preferences,action=set values.DefGridStyle,
+PF08,Preference FontScale,Same,scene_pb_preferences,action=set values.FontScale,
+PF09,Preference DefShadows (default for new scenes),Same,scene_preferences,action=set values.Shadows,
+PF10,Preference DefAO (default for new scenes),Same,scene_preferences,action=set values.AmbientOcclusion,
+PF11,Preference DefShadowDarkness,Same,scene_preferences,action=set values.ShadowDarkness,
+PF12,Preference DefShadowSoftness,Same,scene_preferences,action=set values.ShadowSoftness,
+PF13,Preference DefShadowQuality,Same,scene_preferences,action=set values.ShadowQuality,
+PF14,Preference DefAOIntensity,Same,scene_preferences,action=set values.AOIntensity,
+PF15,Preference DefAOQuality,Same,scene_preferences,action=set values.AOQuality,
+PF16,Preference DefWhileNavigating,Same,scene_preferences,action=set values.WhileNavigating,
+PF17,Preference DefCatcher,Same,scene_preferences,action=set values.ShadowCatcher,
+PF18,"Defaults for AO radius, resume delay, turntable period",Improved,scene_preferences,action=set values.AORadius values.NavigationResumeDelay values.TurntablePeriod,
+PF19,Preference DefTileSize,Same,scene_preferences,action=set values.TextureTileSize,name differs
+PF21,Preference LoadAtStartup,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF22,Preference StartInShowRoom,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF23,Preference UseQml,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF24,Preference WarnDisplayTools,Same,scene_pb_preferences,action=set values.WarnDisplayTools,the warning; no migration
+PF25,Preference SpaceMouseOrbitSelection,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF26,Preference SpaceMouseCenterSelection,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF27,Preference SpaceMouseLockPan,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF28,Preference SpaceMouseSketchNoRotation,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+PF29,Preference path,Improved,not-a-control,,the preference path; the reference's settings are imported once
+PF30,Floating light card on/off (InViewPanel),Same,scene_preferences,action=set values.FloatingLightCard,
+PF31,Show gizmos,Same,scene_preferences,action=set values.ShowGizmos,
+PF32,Gizmo size S/M/L,Same,scene_preferences,action=set values.GizmoSize,
+PF33,Snap target to the model,Same,scene_preferences,action=set values.SnapTarget,
+PF34,Preferences of the floating properties panel (11 keys),Same,scene_pb_preferences,action=set values.FloatingPanel values.PanelVisibility values.AutoTask values.PanelEasing values.PanelAnimMs values.KeepOpenOnTask values.ShowOnSelection values.PanelGeometry,
+PF41,"Preferences window: search, changed marker, pending count, export, reset all",Changed,scene_pb_preferences,action=factory,Reset all; Export is the page's button
+SM01,SpaceMouse command: Lock rotation,Same,scene_spacemouse,action=set values.lock_rotation,
+SM02,SpaceMouse command: Lock translation,Same,scene_spacemouse,action=set values.lock_translation,
+SM03,SpaceMouse command: Lock horizon,Same,scene_spacemouse,action=set values.lock_horizon,
+SM04,SpaceMouse command: Orbit around selection,Same,scene_spacemouse,action=set values.orbit_selection values.center_selection values.lock_pan,
+SM05,Sketch lock and orbit-around-selection services,Same,scene_spacemouse,action=set values.sketch_no_rotation,
+SM07,Effects pause on SpaceMouse navigation,Same,not-a-control,,navigation detection
+OT01,Workbench,Changed,not-a-control,,where the commands live
+OT02,Display Tools migration and warning,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+OT03,Wording of messages,Left out by plan,left-out-by-plan,,left out by the plan (SHOWROOM-PARITY.md)
+OT04,"Toolbars (lights, effects, grid, turntable, appearance, spacemouse)",Changed,not-a-control,,where the commands live
+OT05,Settings icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT06,Directional light icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT07,Spot light icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT08,Point light icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT09,Three-point rig icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT10,"Studio rig icon (the Sun rig icon, RigSun.svg, has no FoamCAD entry either: see LT31)",Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT12,Shadows toggle icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT13,Shadow catcher toggle icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT14,Ambient occlusion toggle icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT15,Turntable icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT16,Appearance icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT17,Scene folder icon,Same,not-a-control,,"an icon file (ShowRoom 1.3.0 own file, PLAN-028 lane PI); shown on its control, nothing to call"
+OT18,Appearance on the right-click menu of an object,Same,not-a-control,,a menu entry; what it opens is appearance_view_style
+OT19,"MCP tools for scene, lights, effects",Improved,scene_set,,"the MCP tools themselves (scene_light, view_style effect keys too)"

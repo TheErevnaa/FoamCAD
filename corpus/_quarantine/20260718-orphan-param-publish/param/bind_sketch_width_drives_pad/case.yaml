@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.bind_sketch_width_drives_pad
+operation: PARAM.BIND.SKETCH
+geometry_class: sketch
+source: native
+description: >
+  a parameter bound to the NAMED sketch constraint "width" of a padded
+  30x20 rectangle regenerates the pad; volume tracks width*height*length
+input:
+  fixture: rect_sketch_30x20_pad_10
+  scenario: sketch_width_drives_pad
+expect:
+  bound: true
+  volume_mm3: 9000.0   # 45 * 20 * 10, closed form
+determinism:
+  repeat: 3
+  identical: true

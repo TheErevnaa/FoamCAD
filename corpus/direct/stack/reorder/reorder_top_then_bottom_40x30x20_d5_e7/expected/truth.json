@@ -1,0 +1,39 @@
+{
+  "analytic": {
+    "base_volume_mm3": 24000.0,
+    "material_delta_mm3": 0.0,
+    "rule": "the two pulls commute, so the stacked volume is the same in both orders and reordering moves no material",
+    "stacked_volume_mm3": 38400.0,
+    "volume_mm3": 38400.0
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "direct.stack.reorder.reorder_top_then_bottom_40x30x20_d5_e7",
+  "expect": {
+    "reorder_permitted": true,
+    "solids": 1,
+    "valid": true
+  },
+  "lower": {
+    "distance": 5,
+    "face_selection": "plus_z"
+  },
+  "move": {
+    "direction": "down",
+    "target": "upper"
+  },
+  "operation": "DIRECT.STACK.REORDER",
+  "reason": "pulling the top leaves the bottom face untouched, so the two pulls are independent and may be reordered",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "reorder conserves material by definition; the golden is the stack's own closed form"
+  },
+  "upper": {
+    "distance": 7,
+    "face_selection": "minus_z"
+  }
+}

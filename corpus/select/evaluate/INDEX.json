@@ -1,0 +1,44 @@
+[
+  {
+    "case": "evaluate/eval_radius_equals_small_bore_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "operation": "SEM.RULE.EVALUATE"
+  },
+  {
+    "case": "evaluate/eval_statistics_planes_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 11643.716874982,
+    "matched_faces": 6,
+    "operation": "SEM.RULE.EVALUATE"
+  },
+  {
+    "case": "evaluate/eval_parity_with_direct_slot_tops",
+    "fixture": "slot_60x40x30",
+    "matched_area_mm2": 1760.0,
+    "matched_faces": 2,
+    "operation": "SEM.RULE.EVALUATE"
+  },
+  {
+    "case": "evaluate/eval_reinvoke_stable_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 1357.168026351,
+    "matched_faces": 3,
+    "operation": "SEM.RULE.EVALUATE"
+  },
+  {
+    "case": "evaluate/eval_reinvoke_churn_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "operation": "SEM.RULE.EVALUATE"
+  },
+  {
+    "case": "evaluate/eval_explain_terms_plate",
+    "fixture": "plate_90x50x12_bores",
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "operation": "SEM.RULE.EVALUATE"
+  }
+]

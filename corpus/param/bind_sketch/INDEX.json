@@ -1,0 +1,17 @@
+[
+  {
+    "case": "named_width_drives_pad_volume",
+    "param": "profile_width",
+    "points": 2
+  },
+  {
+    "case": "named_height_drives_pad_volume",
+    "param": "profile_height",
+    "points": 2
+  },
+  {
+    "case": "unnamed_constraint_refused",
+    "param": "profile_width",
+    "points": 0
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "case_id": "param.bind_sketch_height_drives_pad",
+  "closed_form": "volume = width * height * pad_length = 30 * 32 * 10",
+  "expect": {
+    "bound": true,
+    "volume_mm3": 9600.0
+  },
+  "fixture": {
+    "height": 20,
+    "pad_length": 10,
+    "type": "rect_sketch_pad",
+    "width": 30
+  },
+  "operation": "PARAM.BIND.SKETCH",
+  "scenario": "sketch_height_drives_pad"
+}

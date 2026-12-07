@@ -1,0 +1,40 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/overset/authoring/author_cases.py
+#
+# Goldens are closed-form: every solid is an axis-aligned box, so
+# region, overlap and outside volumes are products of the integers
+# chosen here. NOT read from CFD.OVERSET_REGION.
+#
+# The region overlaps the background by construction -- that is the
+# point of an overset region, not a defect. The background must be
+# unchanged by the operation (§3.8).
+case_id: cfd.overset.overset_contained_deep_wake
+operation: CFD.OVERSET_REGION
+scenario: contained
+geometry_class: analytic_solid
+source: native
+description: "a component region with a long downstream run, still inside the background"
+input:
+  units: mm
+  background: { type: box, length: 400, width: 300, height: 200, position: [0, 0, 0] }
+  body: { type: box, length: 50, width: 36, height: 24, position: [60, 90, 40] }
+  flow_axis: "+x"
+  up_axis: "+z"
+  margins:
+    upstream: 30
+    downstream: 90
+    side: 22
+    top: 16
+    bottom: 20
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REVIEW_OR_COMMITTED
+  region_volume: { value: 816000.0, unit: mm^3, tol_rel: 1e-09 }
+  overlap_volume: { value: 816000.0, unit: mm^3, tol_rel: 1e-09 }
+  outside_volume: { value: 0.0, unit: mm^3, tol_rel: 1e-09 }
+  contained: true
+  role: overset_volume
+determinism:
+  repeat: 3
+  identical: true

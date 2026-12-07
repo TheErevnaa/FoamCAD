@@ -1,0 +1,20 @@
+{
+  "case_id": "semantic.naming.split_keeps_stable_ids",
+  "expect": {
+    "committed": true,
+    "ids_distinct": true,
+    "new_count": 1,
+    "new_region_created": true,
+    "region_total": 2,
+    "source_count": 4,
+    "source_id_survives": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.SPLIT",
+  "scenario": "split_one_face_out"
+}

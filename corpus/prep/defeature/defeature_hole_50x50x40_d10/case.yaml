@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Golden is the plain box volume
+# l*w*h; NOT read from PREP.DEFEATURE.HOLE.
+case_id: prep.defeature.defeature_hole_50x50x40_d10
+operation: PREP.DEFEATURE.HOLE
+geometry_class: analytic_solid
+source: native
+description: "remove a 10 mm through hole from a plate"
+input:
+  units: mm
+  base: { type: box, length: 50, width: 50, height: 40 }
+  drill_diameter: 10
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 1
+  holed_volume: { value: 96858.407346, unit: mm^3, tol_rel: 1e-06 }
+  defeatured_volume: { value: 100000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

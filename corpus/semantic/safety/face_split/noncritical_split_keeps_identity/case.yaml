@@ -1,0 +1,100 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_split.noncritical_split_keeps_identity
+class: face_split
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.14", "12.18"]
+description: "a non-critical region survives a split with its stable ID and both children"
+derivation: |
+  Same split, on a wall rather than an inlet. §12.14: 'the existing
+  semantic surface region should retain its stable ID when the
+  resulting faces preserve the same engineering meaning' and 'all child
+  faces may remain members of the same region'. A wall split into two
+  walls preserves its meaning, the lineage is exact, and §12.15's
+  stricter invariants apply only to critical roles -- so this accepts
+  automatically with two members and the same sem_id it started with.
+  The control this case provides matters: a corpus in which every
+  scenario ends in review would certify a reconciler that never works.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      wall_before:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      wall_lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      wall_upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "wall"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "wall_before"
+    after:
+      safety#Duct.Face1: "wall_lower"
+      safety#Duct.Face7: "wall_upper"
+      safety#Duct.Face2: "outlet"
+    lineage:
+      safety#Duct.Face1: ["Face1", "Face7"]
+expect:
+  regions:
+    wall:
+      outcome: "accepted_automatic"
+      members_before: 1
+      members_after: 2
+      split: true
+      critical: false
+      method: "direct_edit_stack"
+      exact_evidence: true
+      mapped_to: ["safety#Duct.Face1", "safety#Duct.Face7"]
+      ground_truth: ["safety#Duct.Face1", "safety#Duct.Face7"]
+      sem_id_unchanged: true
+      review_state: "unreviewed"
+  accepted: 1
+  requires_review: 0
+  invalidated: 0
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

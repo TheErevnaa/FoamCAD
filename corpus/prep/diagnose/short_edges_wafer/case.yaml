@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.short_edges_wafer
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "the short-edge bar alone: four 5e-5 mm edges"
+input:
+  file: input/short_edges_wafer.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: ['GEOM.SHORT_EDGES']
+determinism:
+  repeat: 3
+  identical: true

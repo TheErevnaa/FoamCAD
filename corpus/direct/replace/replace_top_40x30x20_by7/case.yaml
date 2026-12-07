@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Golden is l*w*(h+d); NOT read
+# from DIRECT.REPLACE_FACE.ANALYTIC.
+case_id: direct.replace.replace_top_40x30x20_by7
+operation: DIRECT.REPLACE_FACE.ANALYTIC
+geometry_class: analytic_solid
+source: native
+description: "replace the top face, +7 mm offset"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 30, height: 20 }
+  face_selection: plus_z
+  offset: 7
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  volume: { value: 32400.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

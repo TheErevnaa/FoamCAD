@@ -1,0 +1,86 @@
+{
+  "$id": "https://foamcad.invalid/schemas/evidence-campaign-evaluation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "aggregates": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "campaign_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "catalog_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete"
+      ]
+    },
+    "evaluated_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "evaluation_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "format": {
+      "const": "foamcad.evidence-campaign-evaluation"
+    },
+    "independence": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "spec_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "task_evaluations": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "campaign_id",
+    "candidate_id",
+    "source_revision",
+    "spec_sha256",
+    "catalog_sha256",
+    "task_evaluations",
+    "aggregates",
+    "independence",
+    "evaluated_ns",
+    "decision",
+    "evaluation_sha256"
+  ],
+  "type": "object"
+}

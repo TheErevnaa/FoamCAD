@@ -1,0 +1,40 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.geometry.box_is_measured_against_closed_form
+operation: QUERY.GEOMETRY_PROPERTIES
+model: geometry_properties
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "every measured quantity is checked against arithmetic on the fixture's own dimensions, never against the read model's previous answer"
+derivation: "a box has three pairs of faces with areas w*h, l*h and l*w; the six areas sum to the closed-form surface area, and each face's area is fixed by the axis its normal points along"
+input:
+  fixture: bare_box
+  scenario: geometry_box_object
+expect:
+  face_count: 6
+  surface_types: {"Plane": 6}
+  volume_mm3: 240000.0
+  area_mm2: 24800.0
+  face_areas: [2400.0, 2400.0, 4000.0, 4000.0, 6000.0, 6000.0]
+  solid_count: 1
+  shell_count: 1
+  edge_count: 12
+  vertex_count: 8
+  shape_type: "Solid"
+  center_of_mass: [50.0, 30.0, 20.0]
+  bbox_lengths: [100.0, 60.0, 40.0]
+  every_face_area_matches_its_normal: true
+  is_closed: true
+  is_valid_shape: true
+  subelement: ""
+  no_internal_faces: true
+  placement_position: [0.0, 0.0, 0.0]
+  placement_angle_deg: 0.0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

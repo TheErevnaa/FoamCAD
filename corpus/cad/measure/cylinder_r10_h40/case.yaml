@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cad/measure/authoring/author_cases.py
+#
+# Goldens are closed-form, NOT read from CAD.MEASURE.
+case_id: cad.measure.cylinder_r10_h40
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a right circular cylinder"
+input:
+  units: mm
+  params:
+    type: cylinder
+    radius: 10
+    height: 40
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  volume: { value: 12566.370614, unit: mm^3, tol_rel: 1e-06 }
+  area: { value: 3141.592654, unit: mm^2, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

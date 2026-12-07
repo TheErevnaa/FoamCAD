@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.merge_of_matching_roles
+operation: SEM.SURFACE.MERGE
+geometry_class: any
+source: native
+description: "two wall patches merge: two regions before, one after, target ID kept"
+input:
+  fixture: box_100x60x40
+  scenario: merge_matching
+expect:
+  accepted: true
+  source_retired: true
+  target_id_survives: true
+  region_count: 1
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,56 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1357.168026351,
+    "matched_faces": 3,
+    "rule": "\u00a76.1 'reinvoke a saved selection': re-evaluated against unchanged geometry the rule must report zero churn"
+  },
+  "case_id": "select.evaluate.eval_reinvoke_stable_plate",
+  "diff": {
+    "added": 0,
+    "churn": 0,
+    "removed": 0,
+    "retained": 3,
+    "stable": true
+  },
+  "evaluated": 9,
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "evaluate",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "SEM.RULE.EVALUATE",
+  "predicate": {
+    "internal": true,
+    "predicate": "is_internal"
+  },
+  "previous": "@expected",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

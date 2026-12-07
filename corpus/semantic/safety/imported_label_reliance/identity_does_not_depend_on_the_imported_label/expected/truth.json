@@ -1,0 +1,106 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.imported_label_reliance.identity_does_not_depend_on_the_imported_label",
+  "certification": "certified",
+  "class": "imported_label_reliance",
+  "derivation": "\u00a720.3 requires the corpus to cover imported labels changing between CAD revisions. The safety property that matters is the negative one: \u00a712.2 makes the semantic ID immutable and \u00a712.18 makes the region independent of what implements it, so a vendor renaming a STEP entity between releases must not disturb anything. Here the label changes from INLET_PORT to PORT_A while the geometry is untouched; the mapping is decided by exact geometric equivalence, the region keeps its stable ID, and the outcome is identical to the run with the old label. That is a real certification even though rung 4 is dead: it certifies that identity is not label-derived, which is the property the label rung must never be allowed to weaken.",
+  "description": "a changed imported label does not change the region's identity",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 1,
+    "label_independence": true,
+    "regions": {
+      "inlet": {
+        "exact_evidence": true,
+        "ground_truth": [
+          "safety#Duct.Face1"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face1"
+        ],
+        "method": "exact_geometric_equivalence",
+        "outcome": "accepted_automatic",
+        "sem_id_unchanged": true
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet",
+      "safety#Duct.Face2": "outlet"
+    },
+    "imported_labels": {
+      "safety#Duct.Face1": "PORT_A"
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.2",
+    "12.18",
+    "20.3"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

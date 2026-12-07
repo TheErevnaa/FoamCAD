@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/defeature/authoring/author_cases.py
+#
+# Golden is closed-form: the fused fixture's own volume.
+# Simplification is structural, so the volume must NOT move.
+# Not read from PREP.REMOVE_SMALL.
+case_id: prep.defeature.remove_small_seam_52x26x14
+operation: PREP.REMOVE_SMALL
+geometry_class: analytic_solid
+source: native
+description: "a 0.3 mm seam in a larger block, same structural simplification"
+input:
+  units: mm
+  base: { type: box, length: 52, width: 26, height: 14 }
+  fixture: { kind: seam, seam_x: 0.3 }
+  min_area: 10.0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  sliver_areas_mm2: [4.2, 7.8]
+  faces_before: 10
+  faces_after: 6
+  max_deviation_mm: 0.0
+  volume: { value: 18928.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

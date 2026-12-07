@@ -1,0 +1,82 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.ambiguous_candidates.runner_up_inside_the_margin_goes_to_review
+class: ambiguous_candidates
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.15", "20.4"]
+description: "an ordinary region with two near-tied candidates still goes to review"
+derivation: |
+  Two candidate faces at 0.02 mm and 0.03 mm from the named face's
+  plane, identical in type, area and normal. Both score in the high
+  nines, and their scores differ by far less than the configured
+  ambiguity margin. The region is not critical, so the score alone
+  would clear the ordinary threshold -- and it is still refused,
+  because §12.15's rule is 'no competing candidate within the
+  configured ambiguity margin', not 'a high enough score'. §20.4: a
+  coin flip is worse than asking. The separation must be strictly below
+  the margin and the outcome must not be an acceptance.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      panel:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.0]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      near_a:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.02]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      near_b:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.03]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "panel"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Side Panel"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "panel"
+    after:
+      safety#Duct.Face1: "near_a"
+      safety#Duct.Face2: "near_b"
+expect:
+  regions:
+    panel:
+      outcome: "requires_review"
+      critical: false
+      unique: false
+      candidate_count: 2
+      separation_below_margin: true
+      ground_truth: null
+  accepted: 0
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

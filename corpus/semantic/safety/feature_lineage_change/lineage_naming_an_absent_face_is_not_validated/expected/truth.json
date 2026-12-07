@@ -1,0 +1,100 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.feature_lineage_change.lineage_naming_an_absent_face_is_not_validated",
+  "certification": "recorded_gap",
+  "class": "feature_lineage_change",
+  "derivation": "The new revision contains Face7 and Face2 only. The lineage record claims the inlet became Face999. Face999 is not in the revision, so there is no face for the region to consist of; \u00a712.14's rule for a face that is gone is that the region is unmapped and publication is blocked. The construction-derived expectation is therefore an invalidated region with no members. The check records the divergence and does not certify the target on this case.",
+  "description": "RECORDED GAP: rungs 1-2 do not check their references against the new revision",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "blocks_publication": true,
+    "regions": {
+      "inlet": {
+        "ground_truth": [],
+        "members_after": 0,
+        "outcome": "invalidated"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face7": "inlet"
+    },
+    "lineage": {
+      "safety#Duct.Face1": [
+        "Face999"
+      ]
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "Rungs 5-8 can only return references drawn from the new revision's signature map, because they iterate it. Rungs 1-2 do not: the lineage dict is trusted verbatim, so a record naming a face the new revision does not contain is accepted at confidence 1.0 for a critical region, and the membership then holds a token that resolves to nothing -- the exact failure Reconciler._reconcile_region's own comment says it exists to prevent. No producer in the product can emit such a record today (param/lineage.derive builds every target from the new shape, and it is the only caller), so this is a missing invariant rather than a live defect. It is recorded here rather than certified, because a corpus that quietly asserted the current behaviour as correct would make the gap invisible the day a second producer appears.",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15",
+    "20.5"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

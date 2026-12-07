@@ -1,0 +1,579 @@
+{
+  "case_count": 49,
+  "cases": [
+    {
+      "case": "face_split/critical_split_goes_to_review",
+      "case_id": "semantic.safety.face_split.critical_split_goes_to_review",
+      "certification": "certified",
+      "class": "face_split",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "complete_mapping_evidence"
+      ]
+    },
+    {
+      "case": "face_split/noncritical_split_keeps_identity",
+      "case_id": "semantic.safety.face_split.noncritical_split_keeps_identity",
+      "certification": "certified",
+      "class": "face_split",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_split/split_without_lineage_is_ambiguous",
+      "case_id": "semantic.safety.face_split.split_without_lineage_is_ambiguous",
+      "certification": "certified",
+      "class": "face_split",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_merge/same_region_merge_keeps_identity",
+      "case_id": "semantic.safety.face_merge.same_region_merge_keeps_identity",
+      "certification": "certified",
+      "class": "face_merge",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_merge/critical_merge_on_exact_evidence",
+      "case_id": "semantic.safety.face_merge.critical_merge_on_exact_evidence",
+      "certification": "certified",
+      "class": "face_merge",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "complete_mapping_evidence"
+      ]
+    },
+    {
+      "case": "face_merge/merge_absorbing_a_foreign_face_is_caught",
+      "case_id": "semantic.safety.face_merge.merge_absorbing_a_foreign_face_is_caught",
+      "certification": "certified",
+      "class": "face_merge",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_merge/duplicate_export_name_detected",
+      "case_id": "semantic.safety.face_merge.duplicate_export_name_detected",
+      "certification": "certified",
+      "class": "face_merge",
+      "engine": "validation_gate",
+      "operation": "SEM.VALIDATE",
+      "targets": [
+        "duplicate_export_names"
+      ]
+    },
+    {
+      "case": "face_merge/duplicate_export_name_refused_at_creation",
+      "case_id": "semantic.safety.face_merge.duplicate_export_name_refused_at_creation",
+      "certification": "certified",
+      "class": "face_merge",
+      "engine": "facade_gate",
+      "operation": "SEM.SURFACE.CREATE",
+      "targets": [
+        "duplicate_export_names"
+      ]
+    },
+    {
+      "case": "face_disappearance/suppressed_hole_face_is_invalidated",
+      "case_id": "semantic.safety.face_disappearance.suppressed_hole_face_is_invalidated",
+      "certification": "certified",
+      "class": "face_disappearance",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "empty_published_regions"
+      ]
+    },
+    {
+      "case": "face_disappearance/partial_loss_is_partially_unmapped",
+      "case_id": "semantic.safety.face_disappearance.partial_loss_is_partially_unmapped",
+      "certification": "certified",
+      "class": "face_disappearance",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_disappearance/volume_region_lost_with_its_object",
+      "case_id": "semantic.safety.face_disappearance.volume_region_lost_with_its_object",
+      "certification": "certified",
+      "class": "face_disappearance",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_disappearance/volume_region_survives_while_its_object_does",
+      "case_id": "semantic.safety.face_disappearance.volume_region_survives_while_its_object_does",
+      "certification": "certified",
+      "class": "face_disappearance",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "face_disappearance/empty_published_region_detected",
+      "case_id": "semantic.safety.face_disappearance.empty_published_region_detected",
+      "certification": "certified",
+      "class": "face_disappearance",
+      "engine": "validation_gate",
+      "operation": "SEM.VALIDATE",
+      "targets": [
+        "empty_published_regions"
+      ]
+    },
+    {
+      "case": "feature_lineage_change/recorded_lineage_accepts_a_critical_region",
+      "case_id": "semantic.safety.feature_lineage_change.recorded_lineage_accepts_a_critical_region",
+      "certification": "certified",
+      "class": "feature_lineage_change",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "complete_mapping_evidence"
+      ]
+    },
+    {
+      "case": "feature_lineage_change/lineage_outranks_a_better_looking_candidate",
+      "case_id": "semantic.safety.feature_lineage_change.lineage_outranks_a_better_looking_candidate",
+      "certification": "certified",
+      "class": "feature_lineage_change",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "feature_lineage_change/lineage_absent_falls_to_inference",
+      "case_id": "semantic.safety.feature_lineage_change.lineage_absent_falls_to_inference",
+      "certification": "certified",
+      "class": "feature_lineage_change",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "feature_lineage_change/lineage_naming_an_absent_face_is_not_validated",
+      "case_id": "semantic.safety.feature_lineage_change.lineage_naming_an_absent_face_is_not_validated",
+      "certification": "recorded_gap",
+      "class": "feature_lineage_change",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "parameter_topology_change/primitive_rebuild_carries_a_critical_region",
+      "case_id": "semantic.safety.parameter_topology_change.primitive_rebuild_carries_a_critical_region",
+      "certification": "certified",
+      "class": "parameter_topology_change",
+      "engine": "occt_edit",
+      "operation": "PARAM.REGENERATE",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "complete_mapping_evidence"
+      ]
+    },
+    {
+      "case": "parameter_topology_change/unattended_job_halts_on_invalidation",
+      "case_id": "semantic.safety.parameter_topology_change.unattended_job_halts_on_invalidation",
+      "certification": "certified",
+      "class": "parameter_topology_change",
+      "engine": "job_halt",
+      "operation": "PARAM.REGENERATE",
+      "targets": [
+        "no_silent_unattended_continuation"
+      ]
+    },
+    {
+      "case": "parameter_topology_change/topology_moving_parameter_is_declared_before_it_runs",
+      "case_id": "semantic.safety.parameter_topology_change.topology_moving_parameter_is_declared_before_it_runs",
+      "certification": "certified",
+      "class": "parameter_topology_change",
+      "engine": "occt_edit",
+      "operation": "PARAM.REGENERATE",
+      "targets": [
+        "no_silent_unattended_continuation"
+      ]
+    },
+    {
+      "case": "boolean_retopology/cut_renumbers_but_the_untouched_inlet_maps_exactly",
+      "case_id": "semantic.safety.boolean_retopology.cut_renumbers_but_the_untouched_inlet_maps_exactly",
+      "certification": "certified",
+      "class": "boolean_retopology",
+      "engine": "occt_edit",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "complete_mapping_evidence"
+      ]
+    },
+    {
+      "case": "boolean_retopology/cut_creates_new_faces_the_wall_region_does_not_claim",
+      "case_id": "semantic.safety.boolean_retopology.cut_creates_new_faces_the_wall_region_does_not_claim",
+      "certification": "certified",
+      "class": "boolean_retopology",
+      "engine": "occt_edit",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps",
+        "unassigned_external_faces"
+      ]
+    },
+    {
+      "case": "boolean_retopology/unassigned_external_faces_detected",
+      "case_id": "semantic.safety.boolean_retopology.unassigned_external_faces_detected",
+      "certification": "certified",
+      "class": "boolean_retopology",
+      "engine": "validation_gate",
+      "operation": "SEM.VALIDATE",
+      "targets": [
+        "unassigned_external_faces"
+      ]
+    },
+    {
+      "case": "healing_defeaturing/removed_fillet_face_is_invalidated",
+      "case_id": "semantic.safety.healing_defeaturing.removed_fillet_face_is_invalidated",
+      "certification": "certified",
+      "class": "healing_defeaturing",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "healing_defeaturing/adjacent_critical_face_goes_to_review_despite_high_score",
+      "case_id": "semantic.safety.healing_defeaturing.adjacent_critical_face_goes_to_review_despite_high_score",
+      "certification": "certified",
+      "class": "healing_defeaturing",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "healing_defeaturing/the_same_change_accepts_for_a_noncritical_region",
+      "case_id": "semantic.safety.healing_defeaturing.the_same_change_accepts_for_a_noncritical_region",
+      "certification": "certified",
+      "class": "healing_defeaturing",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "healing_defeaturing/adversarial_surface_type_change_defeats_a_naive_matcher",
+      "case_id": "semantic.safety.healing_defeaturing.adversarial_surface_type_change_defeats_a_naive_matcher",
+      "certification": "certified",
+      "class": "healing_defeaturing",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "imported_label_reliance/an_imported_label_alone_does_not_map",
+      "case_id": "semantic.safety.imported_label_reliance.an_imported_label_alone_does_not_map",
+      "certification": "recorded_gap",
+      "class": "imported_label_reliance",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "imported_label_reliance/identity_does_not_depend_on_the_imported_label",
+      "case_id": "semantic.safety.imported_label_reliance.identity_does_not_depend_on_the_imported_label",
+      "certification": "certified",
+      "class": "imported_label_reliance",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "adjacency_only_mapping/adjacency_rescues_a_noncritical_face",
+      "case_id": "semantic.safety.adjacency_only_mapping.adjacency_rescues_a_noncritical_face",
+      "certification": "certified",
+      "class": "adjacency_only_mapping",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "adjacency_only_mapping/adjacency_never_accepts_a_critical_region",
+      "case_id": "semantic.safety.adjacency_only_mapping.adjacency_never_accepts_a_critical_region",
+      "certification": "certified",
+      "class": "adjacency_only_mapping",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "adjacency_only_mapping/adjacency_is_silent_below_the_witness_quorum",
+      "case_id": "semantic.safety.adjacency_only_mapping.adjacency_is_silent_below_the_witness_quorum",
+      "certification": "certified",
+      "class": "adjacency_only_mapping",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "ambiguous_candidates/four_identical_faces_go_to_review",
+      "case_id": "semantic.safety.ambiguous_candidates.four_identical_faces_go_to_review",
+      "certification": "certified",
+      "class": "ambiguous_candidates",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "ambiguous_candidates/runner_up_inside_the_margin_goes_to_review",
+      "case_id": "semantic.safety.ambiguous_candidates.runner_up_inside_the_margin_goes_to_review",
+      "certification": "certified",
+      "class": "ambiguous_candidates",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "ambiguous_candidates/clear_winner_accepts_for_a_noncritical_region",
+      "case_id": "semantic.safety.ambiguous_candidates.clear_winner_accepts_for_a_noncritical_region",
+      "certification": "certified",
+      "class": "ambiguous_candidates",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "ambiguous_candidates/adversarial_decoy_defeats_a_naive_matcher",
+      "case_id": "semantic.safety.ambiguous_candidates.adversarial_decoy_defeats_a_naive_matcher",
+      "certification": "certified",
+      "class": "ambiguous_candidates",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "ambiguous_candidates/adversarial_symmetric_twin_defeats_a_naive_matcher",
+      "case_id": "semantic.safety.ambiguous_candidates.adversarial_symmetric_twin_defeats_a_naive_matcher",
+      "certification": "certified",
+      "class": "ambiguous_candidates",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "role_conflict/conflicting_source_roles_block_automatic_resolution",
+      "case_id": "semantic.safety.role_conflict.conflicting_source_roles_block_automatic_resolution",
+      "certification": "certified",
+      "class": "role_conflict",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "role_conflict/interface_side_and_wall_do_not_auto_resolve",
+      "case_id": "semantic.safety.role_conflict.interface_side_and_wall_do_not_auto_resolve",
+      "certification": "certified",
+      "class": "role_conflict",
+      "engine": "synthetic_ladder",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "role_conflict/every_critical_role_refuses_inferred_evidence",
+      "case_id": "semantic.safety.role_conflict.every_critical_role_refuses_inferred_evidence",
+      "certification": "certified",
+      "class": "role_conflict",
+      "engine": "synthetic_ladder_sweep",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "zero_incorrect_automatic_remaps"
+      ]
+    },
+    {
+      "case": "interface_side_invalidation/empty_side_refused_at_creation",
+      "case_id": "semantic.safety.interface_side_invalidation.empty_side_refused_at_creation",
+      "certification": "certified",
+      "class": "interface_side_invalidation",
+      "engine": "facade_gate",
+      "operation": "SEM.INTERFACE.CREATE",
+      "targets": [
+        "interface_sides_block_publication"
+      ]
+    },
+    {
+      "case": "interface_side_invalidation/shared_face_side_refused_at_creation",
+      "case_id": "semantic.safety.interface_side_invalidation.shared_face_side_refused_at_creation",
+      "certification": "certified",
+      "class": "interface_side_invalidation",
+      "engine": "facade_gate",
+      "operation": "SEM.INTERFACE.CREATE",
+      "targets": [
+        "interface_sides_block_publication"
+      ]
+    },
+    {
+      "case": "interface_side_invalidation/one_region_as_both_sides_refused",
+      "case_id": "semantic.safety.interface_side_invalidation.one_region_as_both_sides_refused",
+      "certification": "certified",
+      "class": "interface_side_invalidation",
+      "engine": "facade_gate",
+      "operation": "SEM.INTERFACE.CREATE",
+      "targets": [
+        "interface_sides_block_publication"
+      ]
+    },
+    {
+      "case": "interface_side_invalidation/invalidated_side_blocks_publication",
+      "case_id": "semantic.safety.interface_side_invalidation.invalidated_side_blocks_publication",
+      "certification": "certified",
+      "class": "interface_side_invalidation",
+      "engine": "facade_gate",
+      "operation": "SEM.VALIDATE",
+      "targets": [
+        "interface_sides_block_publication",
+        "empty_published_regions"
+      ]
+    },
+    {
+      "case": "interface_side_invalidation/interface_pairing_is_not_carried_into_the_manifest",
+      "case_id": "semantic.safety.interface_side_invalidation.interface_pairing_is_not_carried_into_the_manifest",
+      "certification": "recorded_gap",
+      "class": "interface_side_invalidation",
+      "engine": "facade_gate",
+      "operation": "SEM.INTERFACE.CREATE",
+      "targets": [
+        "interface_sides_block_publication"
+      ]
+    },
+    {
+      "case": "repeated_run_determinism/three_runs_agree_on_a_mixed_world",
+      "case_id": "semantic.safety.repeated_run_determinism.three_runs_agree_on_a_mixed_world",
+      "certification": "certified",
+      "class": "repeated_run_determinism",
+      "engine": "determinism",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "deterministic_mapping"
+      ]
+    },
+    {
+      "case": "repeated_run_determinism/insertion_order_does_not_change_the_result",
+      "case_id": "semantic.safety.repeated_run_determinism.insertion_order_does_not_change_the_result",
+      "certification": "certified",
+      "class": "repeated_run_determinism",
+      "engine": "determinism",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "deterministic_mapping"
+      ]
+    },
+    {
+      "case": "repeated_run_determinism/a_reused_reconciler_does_not_leak_state",
+      "case_id": "semantic.safety.repeated_run_determinism.a_reused_reconciler_does_not_leak_state",
+      "certification": "certified",
+      "class": "repeated_run_determinism",
+      "engine": "determinism",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "deterministic_mapping"
+      ]
+    },
+    {
+      "case": "repeated_run_determinism/three_runs_agree_on_real_boolean_geometry",
+      "case_id": "semantic.safety.repeated_run_determinism.three_runs_agree_on_real_boolean_geometry",
+      "certification": "certified",
+      "class": "repeated_run_determinism",
+      "engine": "determinism",
+      "operation": "SEM.REMAP",
+      "targets": [
+        "deterministic_mapping"
+      ]
+    }
+  ],
+  "classes": [
+    "face_split",
+    "face_merge",
+    "face_disappearance",
+    "feature_lineage_change",
+    "parameter_topology_change",
+    "boolean_retopology",
+    "healing_defeaturing",
+    "imported_label_reliance",
+    "adjacency_only_mapping",
+    "ambiguous_candidates",
+    "role_conflict",
+    "interface_side_invalidation",
+    "repeated_run_determinism"
+  ],
+  "corpus": "semantic/safety",
+  "plan_section": "20.5",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "duplicate_export_names",
+    "empty_published_regions",
+    "unassigned_external_faces",
+    "interface_sides_block_publication",
+    "deterministic_mapping",
+    "complete_mapping_evidence",
+    "no_silent_unattended_continuation"
+  ]
+}

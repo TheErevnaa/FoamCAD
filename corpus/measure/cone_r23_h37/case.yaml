@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/measure/authoring/author_cases.py
+#
+# Goldens are closed-form construction arithmetic, NOT values
+# read back from CAD.MEASURE.
+case_id: measure.cone_r23_h37
+operation: CAD.MEASURE
+geometry_class: analytic_solid
+source: native
+description: "a right circular cone: centroid a quarter of the way up"
+fixture: cone_r23_h37
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  coordinate_tol_abs_mm: 1e-06
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  volume: { value: 20496.797669571, unit: mm^3, tol_rel: 1e-09 }
+  area: { value: 4809.8379232, unit: mm^2, tol_rel: 1e-09 }
+  center_of_mass: { value: [0.0, 0.0, 9.25], unit: mm, tol_abs: 1e-06 }
+  bounding_box: { min: [-23.0, -23.0, 0.0], max: [23.0, 23.0, 37.0], unit: mm, tol_abs: 1e-06 }
+  counts: {"faces": 2, "solids": 1}
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

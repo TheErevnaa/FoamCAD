@@ -1,0 +1,48 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.interface_side_invalidation.interface_pairing_is_not_carried_into_the_manifest
+class: interface_side_invalidation
+operation: SEM.INTERFACE.CREATE
+engine: facade_gate
+scenario: interface_pairing_persistence
+certification: recorded_gap
+geometry_class: any
+source: native
+safety_targets: ["interface_sides_block_publication"]
+plan_refs: ["12.16", "12.17", "20.5"]
+description: "RECORDED GAP: the side-to-side relation is not stored on the region"
+derivation: |
+  An interface is created from two valid sides. The
+  construction-derived expectation, from §12.16 and §12.17, is that the
+  model can answer 'which two regions does this interface pair?'
+  afterwards -- by storing the pair on the interface region, or by
+  carrying it into the manifest. The check looks for the relation in
+  the region table and reports whether it is discoverable.
+gap_reason: |
+  SEM.INTERFACE.CREATE validates both sides and then records the
+  pairing only in the operation's `interface_pair` artifact. The
+  created region carries role INTERFACE_SIDE but no reference to the
+  two regions it paired, and PackageManifest.interfaces has no producer
+  anywhere in the tree. Two consequences follow. §12.16's 'all
+  interfaces have two valid sides' and 'interface sides belong to the
+  expected parent volumes' cannot be re-evaluated at publication time
+  for an interface created in an earlier session, because the relation
+  to evaluate is not in the model. And §12.17's published 'interface
+  relationship' field is empty in every package. What IS certified is
+  the other half, in the four cases above: creation-time refusal of
+  every invalid pairing, and publication blocking when a side's own
+  membership is lost. The residual exposure is an interface that was
+  valid when created and whose sides both remain non-empty but no
+  longer face each other -- nothing re-checks that. Recorded rather
+  than certified.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture: {}
+expect:
+  pairing_discoverable_on_the_region: true
+determinism:
+  repeat: 3
+  identical: true

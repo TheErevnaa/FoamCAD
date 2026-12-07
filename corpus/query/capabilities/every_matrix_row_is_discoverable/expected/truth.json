@@ -1,0 +1,30 @@
+{
+  "case_id": "query.capabilities.every_matrix_row_is_discoverable",
+  "derivation": "the Capability Assurance Matrix CSV is parsed independently of the read model and its row count, release-class histogram and family list are compared against the payload; a model that dropped or invented a row would disagree with the file",
+  "expect": {
+    "certified_never_exceeds_operations": true,
+    "families_match_csv": true,
+    "filter_release_class": null,
+    "matrix_total_equals_csv_rows": true,
+    "mode": "standard",
+    "operations_equal_matrix_total": true,
+    "profile": "standard",
+    "release_classes_match_csv": true,
+    "rows_sorted_by_operation_id": true
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "capability_discovery",
+  "model_version": 1,
+  "operation": "QUERY.CAPABILITIES",
+  "scenario": "capabilities_all",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/clock-evaluation.schema.json",
+  "title": "FoamCAD trusted-clock evaluation", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "policy", "observations", "failures", "decision", "created_ns", "evaluation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.clock-evaluation"}, "version": {"const": 1},
+    "policy": {"type": "object", "required": ["maximum_absolute_offset_ns", "maximum_uncertainty_ns", "minimum_independent_sources"]},
+    "observations": {"type": "array", "items": {"type": "object", "required": ["observation_id", "host_id", "source", "local_ns", "authority_ns", "round_trip_ns", "uncertainty_ns", "leap_indicator", "captured_ns", "offset_ns", "effective_uncertainty_ns", "failures"]}},
+    "failures": {"type": "array", "items": {"type": "string"}}, "decision": {"enum": ["pass", "fail"]},
+    "created_ns": {"type": "integer", "minimum": 1}, "evaluation_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

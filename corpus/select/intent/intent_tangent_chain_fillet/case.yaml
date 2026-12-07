@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/select/authoring/author_cases.py
+#
+# Goldens are construction arithmetic over the fixture's chosen
+# dimensions, NOT values read back from the operation under test.
+# Faces are named by geometric selector, never by index.
+case_id: select.intent.intent_tangent_chain_fillet
+operation: DIRECT.SELECT
+family: intent
+geometry_class: analytic_solid
+source: native
+description: "§6.1 'select the tangent face chain': a vertical-edge fillet blends smoothly into the end plane and the side plane it joins, each of those runs on into the next fillet, and the chain closes around the block: 4 quarter cylinders + 2 ends + 2 sides = 8. The two caps share an edge with every fillet but meet it at ninety degrees, so a chain that returned all ten faces would be reporting adjacency rather than tangency -- and `connected` is the intent that means adjacency"
+fixture: fillet_52x34x26_r6
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  matched_faces: 8
+  matched_area: { value: 4204.17690792, unit: mm^2, tol_rel: 1e-09 }
+  semantically_inert: true
+determinism:
+  repeat: 3
+  identical: true

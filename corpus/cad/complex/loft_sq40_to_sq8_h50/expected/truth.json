@@ -1,0 +1,15 @@
+{
+  "analytic": {
+    "volume_mm3": 33066.666667
+  },
+  "case_id": "cad.complex.loft_sq40_to_sq8_h50",
+  "params": {
+    "a": 40,
+    "b": 8,
+    "h": 50
+  },
+  "recipe": "loft",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

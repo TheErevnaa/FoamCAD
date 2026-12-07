@@ -1,0 +1,27 @@
+[
+  {
+    "case": "box_mm_40x30x20",
+    "unit": "mm",
+    "volume_mm3": 24000.0
+  },
+  {
+    "case": "box_cm_4x3x2",
+    "unit": "cm",
+    "volume_mm3": 24000.0
+  },
+  {
+    "case": "box_m_004x003x002",
+    "unit": "m",
+    "volume_mm3": 24000.0
+  },
+  {
+    "case": "cube_in_1",
+    "unit": "in",
+    "volume_mm3": 16387.064
+  },
+  {
+    "case": "box_ft_01",
+    "unit": "ft",
+    "volume_mm3": 28316.846592
+  }
+]

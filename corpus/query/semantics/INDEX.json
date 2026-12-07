@@ -1,0 +1,29 @@
+[
+  {
+    "case": "a_read_never_mints_a_membership",
+    "description": "the documented purity rule is proven positively: a region with no membership still has none after all ten models have run",
+    "fixture": "named_domain",
+    "model": "semantic_regions",
+    "model_version": 1,
+    "operation": "QUERY.SEMANTIC_REGIONS",
+    "scenario": "semantics_orphan_region"
+  },
+  {
+    "case": "an_earlier_revision_reads_as_it_was",
+    "description": "a historical revision is answered as it was, and the provenance says so rather than quietly answering about the head",
+    "fixture": "named_domain",
+    "model": "semantic_regions",
+    "model_version": 1,
+    "operation": "QUERY.SEMANTIC_REGIONS",
+    "scenario": "semantics_root_revision"
+  },
+  {
+    "case": "three_regions_partition_the_cut",
+    "description": "the \u00a712.18 split is reported with both halves separate: the stable region and the membership that implements it in this revision",
+    "fixture": "named_domain",
+    "model": "semantic_regions",
+    "model_version": 1,
+    "operation": "QUERY.SEMANTIC_REGIONS",
+    "scenario": "semantics_named_domain"
+  }
+]

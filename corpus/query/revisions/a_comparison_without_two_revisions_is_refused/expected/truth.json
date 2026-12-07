@@ -1,0 +1,27 @@
+{
+  "case_id": "query.revisions.a_comparison_without_two_revisions_is_refused",
+  "derivation": "a comparison needs two revision IDs; one is missing, a surface-region ID is not a revision at all, and a well-formed revision ID from no graph is in no graph -- three different fixes, so a missing parameter and a mistyped one are BAD_REQUEST while an unknown one is NOT_FOUND",
+  "expect": {
+    "absent_revision_answered": false,
+    "absent_revision_reason": "not_found",
+    "missing_right_answered": false,
+    "missing_right_reason": "bad_request",
+    "wrong_kind_answered": false,
+    "wrong_kind_reason": "bad_request"
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "revision_comparison",
+  "model_version": 1,
+  "operation": "QUERY.REVISION_COMPARISON",
+  "scenario": "revisions_bad_request",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

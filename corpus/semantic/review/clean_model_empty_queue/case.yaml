@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.review.clean_model_empty_queue
+operation: SEM.REVIEW.LIST
+geometry_class: any
+source: native
+description: "a fully-assigned, unedited model has an empty review queue"
+input:
+  fixture: box_100x60x40
+  scenario: clean_review
+expect:
+  queue_count: 0
+determinism:
+  repeat: 3
+  identical: true

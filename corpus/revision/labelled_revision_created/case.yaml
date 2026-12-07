@@ -1,0 +1,13 @@
+# FoamCAD-authored (artifact 5 §4).
+case_id: revision.labelled_revision_created
+operation: DOC.REVISION.CREATE
+geometry_class: any
+source: native
+description: "a labelled revision is created on the graph"
+input:
+  scenario: create_revision
+expect:
+  created: true
+determinism:
+  repeat: 3
+  identical: true

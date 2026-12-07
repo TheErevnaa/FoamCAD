@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.dependencies.a_blocking_gate_makes_evidence_stale
+operation: QUERY.DEPENDENCIES
+model: dependencies_and_stale_state
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a gate failure invalidates the validation evidence and nothing upstream of it, and the failing finding ID is returned as the evidence"
+derivation: "two published regions are driven onto one export name -- the way a reload reaches it, since the Facade refuses to create it -- so one gate blocks; the geometry never moved, so only the validation evidence goes stale"
+input:
+  fixture: named_box
+  scenario: dependencies_duplicate_export
+expect:
+  blocking_findings: ["NAME.DUPLICATE_EXPORT"]
+  validation_evidence: "STALE"
+  semantic_memberships: "CURRENT"
+  evaluated_geometry: "CURRENT"
+  authoring_document: "CURRENT"
+  publishable: false
+  touched_objects: []
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

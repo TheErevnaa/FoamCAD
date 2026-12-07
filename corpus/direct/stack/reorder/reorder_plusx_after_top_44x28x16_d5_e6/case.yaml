@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/stack/authoring/author_reorder_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen
+# dimensions, NOT read from DIRECT.STACK.REORDER.
+case_id: direct.stack.reorder.reorder_plusx_after_top_44x28x16_d5_e6
+operation: DIRECT.STACK.REORDER
+geometry_class: any
+source: native
+description: "pulling the top lengthened the +X face, so the +X pull cannot be reinterpreted against the un-pulled block (3.11)"
+input:
+  units: mm
+  base: { type: box, length: 44, width: 28, height: 16 }
+  lower: { face_selection: plus_z, distance: 5 }
+  upper: { face_selection: plus_x, distance: 6 }
+  move: { target: upper, direction: down }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  reorder_permitted: false
+  solids: 1
+  valid: true
+  volume: { value: 29400.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

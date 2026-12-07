@@ -1,0 +1,24 @@
+{
+  "analytic": {
+    "rule": "l*w*h",
+    "triangle_rule": "a simple n-gon triangulates into n-2 triangles",
+    "triangles": 12,
+    "vertices": 8,
+    "volume_mm3": 120000.0
+  },
+  "case_id": "import.obj.box",
+  "expect": {
+    "automation_safe": false,
+    "faces": 12,
+    "polygon_faces": 0,
+    "solids": 0,
+    "status": "COMMITTED",
+    "valid": true
+  },
+  "operation": "DOC.IMPORT.OBJ",
+  "reference_file": "input/box.obj",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06,
+    "note": "OBJ tessellation; a closed shell, not a solid"
+  }
+}

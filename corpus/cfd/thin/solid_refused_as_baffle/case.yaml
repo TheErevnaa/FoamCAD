@@ -1,0 +1,13 @@
+# FoamCAD-authored (artifact 5 4).
+case_id: cfd.thin.solid_refused_as_baffle
+operation: CFD.BAFFLE_DEFINE
+geometry_class: any
+source: native
+description: "a solid is refused as a baffle (it is an obstacle)"
+input:
+  scenario: solid
+expect:
+  defined: false
+determinism:
+  repeat: 3
+  identical: true

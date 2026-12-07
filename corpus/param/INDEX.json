@@ -1,0 +1,22 @@
+[
+  {
+    "case": "param.register_stores_mm",
+    "operation": "PARAM.REGISTER"
+  },
+  {
+    "case": "param.bind_then_set_regenerates",
+    "operation": "PARAM.SET"
+  },
+  {
+    "case": "param.register_and_bind",
+    "operation": "PARAM.BIND.PROPERTY"
+  },
+  {
+    "case": "param.compare.snapshot_names_object",
+    "operation": "PARAM.COMPARE"
+  },
+  {
+    "case": "param.contract.contract_lists_parameters",
+    "operation": "PARAM.STUDY_CONTRACT"
+  }
+]

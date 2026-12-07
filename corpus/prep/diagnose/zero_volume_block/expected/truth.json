@@ -1,0 +1,17 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.zero_volume_block",
+  "construction": {
+    "solids": 1,
+    "volume_below": 1e-06
+  },
+  "defect": "volume 5e-7 mm^3, below the zero-volume bar",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.ZERO_VOLUME"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

@@ -1,0 +1,19 @@
+{
+  "analytic": {
+    "rule": "l*w*h",
+    "volume_mm3": 120000.0
+  },
+  "case_id": "import.step.box",
+  "expect": {
+    "faces": 6,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "DOC.IMPORT.STEP",
+  "reference_file": "input/box.step",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "exact B-rep exchange; golden is closed-form",
+    "step_roundtrip_rel": 0.0
+  }
+}

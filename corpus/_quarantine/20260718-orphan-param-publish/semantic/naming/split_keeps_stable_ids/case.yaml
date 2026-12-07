@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.split_keeps_stable_ids
+operation: SEM.SURFACE.SPLIT
+geometry_class: any
+source: native
+description: "splitting 1 of 5 faces out keeps the source ID and mints a new one (12.14)"
+input:
+  fixture: box_100x60x40
+  scenario: split_one_face_out
+expect:
+  committed: true
+  new_region_created: true
+  ids_distinct: true
+  source_id_survives: true
+  source_count: 4
+  new_count: 1
+  region_total: 2
+determinism:
+  repeat: 3
+  identical: true

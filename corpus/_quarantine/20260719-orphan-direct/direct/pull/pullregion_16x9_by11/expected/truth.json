@@ -1,0 +1,23 @@
+{
+  "analytic": {
+    "rule": "w*h*d",
+    "volume_mm3": 1584.0
+  },
+  "case_id": "direct.pull.pullregion_16x9_by11",
+  "distance": 11,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "DIRECT.PULL.SKETCH_REGION",
+  "region": {
+    "height": 9,
+    "plane": "XY",
+    "type": "rectangle",
+    "width": 16
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "prism over a constrained rectangle; closed-form volume"
+  }
+}

@@ -1,0 +1,62 @@
+[
+  {
+    "case": "clean_solid",
+    "classification": "solid",
+    "description": "control: a healthy solid, no findings"
+  },
+  {
+    "case": "open_shell_missing_face",
+    "classification": "open_shell",
+    "description": "a box shell with one face deleted"
+  },
+  {
+    "case": "closed_shell_not_solid",
+    "classification": "surface",
+    "description": "watertight shell, never made a solid"
+  },
+  {
+    "case": "short_edges_chamfer",
+    "classification": "solid",
+    "description": "edges below the short-edge bar"
+  },
+  {
+    "case": "zero_volume_block",
+    "classification": "solid",
+    "description": "a valid solid with no usable volume"
+  },
+  {
+    "case": "multiple_solids",
+    "classification": "solid",
+    "description": "two disconnected solids in one body"
+  },
+  {
+    "case": "open_shell_two_adjacent_faces",
+    "classification": "open_shell",
+    "description": "two adjacent faces removed: 6 free edges, not 8"
+  },
+  {
+    "case": "open_shell_two_opposite_faces",
+    "classification": "open_shell",
+    "description": "two opposite faces removed: a tube with 8 free edges"
+  },
+  {
+    "case": "sliver_faces_needle",
+    "classification": "solid",
+    "description": "the sliver bar alone: two 2e-8 mm^2 end faces"
+  },
+  {
+    "case": "short_edges_wafer",
+    "classification": "solid",
+    "description": "the short-edge bar alone: four 5e-5 mm edges"
+  },
+  {
+    "case": "scale_kilometre_block",
+    "classification": "solid",
+    "description": "metres read as millimetres: valid, and 1000x wrong"
+  },
+  {
+    "case": "scale_micron_block",
+    "classification": "solid",
+    "description": "millimetres read as metres: degenerate at every bar"
+  }
+]

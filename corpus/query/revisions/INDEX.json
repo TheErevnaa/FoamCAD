@@ -1,0 +1,38 @@
+[
+  {
+    "case": "a_comparison_without_two_revisions_is_refused",
+    "description": "the three ways a comparison can be unaskable are refused distinctly",
+    "fixture": "named_box",
+    "model": "revision_comparison",
+    "model_version": 1,
+    "operation": "QUERY.REVISION_COMPARISON",
+    "scenario": "revisions_bad_request"
+  },
+  {
+    "case": "a_display_rename_moves_no_region",
+    "description": "renaming what a region is called is not adding or removing a region, and the comparison must not say it is",
+    "fixture": "named_box",
+    "model": "revision_comparison",
+    "model_version": 1,
+    "operation": "QUERY.REVISION_COMPARISON",
+    "scenario": "revisions_display_rename"
+  },
+  {
+    "case": "a_revision_compared_with_itself_has_no_delta",
+    "description": "the degenerate comparison is answered rather than special-cased, and it reports no change of any kind",
+    "fixture": "named_domain",
+    "model": "revision_comparison",
+    "model_version": 1,
+    "operation": "QUERY.REVISION_COMPARISON",
+    "scenario": "revisions_self"
+  },
+  {
+    "case": "three_new_regions_appear_in_the_delta",
+    "description": "what three real commands changed between two revisions, over a graph the commands themselves built",
+    "fixture": "named_domain",
+    "model": "revision_comparison",
+    "model_version": 1,
+    "operation": "QUERY.REVISION_COMPARISON",
+    "scenario": "revisions_root_to_head"
+  }
+]

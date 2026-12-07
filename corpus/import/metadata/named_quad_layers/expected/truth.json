@@ -1,0 +1,18 @@
+{
+  "analytic": {
+    "solids": 4,
+    "total_volume_mm3": 10750.0
+  },
+  "case_id": "import.metadata.named_quad_layers",
+  "operation": "DOC.IMPORT.STEP",
+  "reference_file": "input/metadata.step",
+  "source_labels": [
+    "L1",
+    "L2",
+    "L3",
+    "L4"
+  ],
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

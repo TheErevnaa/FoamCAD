@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/move/authoring/author_cases.py
+case_id: direct.move.move_face_top_40x30x20_by8
+operation: DIRECT.MOVE.FACE
+geometry_class: analytic_solid
+source: native
+description: "move the top face outward 8 mm"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 30, height: 20 }
+  face_selection: plus_z
+  distance: 8
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 33600.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

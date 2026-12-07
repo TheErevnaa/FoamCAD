@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "derivation": "two blends on the same 40 mm face each consume r of it, so they meet at r = 20; the requested 25 mm end overruns that by 5 mm and no blend surface exists",
+    "refusal_threshold_mm": 20.0,
+    "rule": "adjacent corner blends on a face of width L collide once r > L/2"
+  },
+  "case_id": "cad.blend.fillet_variable_refusal_3_to_25_40x40x60",
+  "expect": {
+    "message_contains": "variable blends is uneven",
+    "refused": true,
+    "succeeds": false
+  },
+  "input": {
+    "base": {
+      "height": 60,
+      "length": 40,
+      "type": "box",
+      "width": 40
+    },
+    "edge_selection": "vertical",
+    "radius_end": 25,
+    "radius_start": 3
+  },
+  "operation": "CAD.FILLET.VARIABLE",
+  "tolerance_basis": {
+    "derived_tol_rel": 0.0,
+    "note": "a refusal is exact: the operation either declines or it does not"
+  }
+}

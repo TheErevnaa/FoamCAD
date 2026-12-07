@@ -1,0 +1,2 @@
+#git archive --worktree-attributes --prefix=foamcad-0.13/ --output=foamcad.tar.gz HEAD
+imageformats    export-ignore

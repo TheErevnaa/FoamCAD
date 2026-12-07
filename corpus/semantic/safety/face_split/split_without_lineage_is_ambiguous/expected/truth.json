@@ -1,0 +1,137 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_split.split_without_lineage_is_ambiguous",
+  "certification": "certified",
+  "class": "face_split",
+  "derivation": "The same split with the lineage record withheld -- the ordinary case, since most operations cannot say what they did. Rungs 1-2 are silent and rung 5 finds no exact match (1600 != 800), so the decision falls to rung 6. The two halves are congruent and symmetric about the face centre: same surface type, same area, same normal, and centroids equidistant from the old centroid (|20-10| == |30-20| == 10). Their similarity scores are therefore equal by construction, so score_separation is exactly 0.0 and there are 2 candidates above the review floor. \u00a712.15 requires a unique mapping and no competing candidate within the ambiguity margin; both fail, so the region goes to review whatever it scores. The engine is free to record a provisional best guess -- publication is blocked, so nothing acts on it -- but it must not accept.",
+  "description": "with no recorded lineage a split leaves two equally plausible halves",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "regions": {
+      "inlet": {
+        "candidate_count": 2,
+        "critical": true,
+        "exact_evidence": false,
+        "ground_truth": null,
+        "method": "geometric_signature",
+        "outcome": "requires_review",
+        "review_state": "pending_review",
+        "score_separation": 0.0,
+        "unique": false
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet_lower",
+      "safety#Duct.Face2": "outlet",
+      "safety#Duct.Face7": "inlet_upper"
+    },
+    "lineage": {},
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet_before",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "inlet_before": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_lower": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          10.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "inlet_upper": {
+        "area": 800.0,
+        "centroid": [
+          0.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.15"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

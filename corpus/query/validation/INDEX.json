@@ -1,0 +1,47 @@
+[
+  {
+    "case": "a_complete_partition_has_no_blockers",
+    "description": "a clean model produces exactly the one warning its construction implies, and the query names the two gates it did not run",
+    "fixture": "named_domain",
+    "model": "validation",
+    "model_version": 1,
+    "operation": "QUERY.VALIDATION",
+    "scenario": "validation_named_domain"
+  },
+  {
+    "case": "a_duplicate_export_name_blocks",
+    "description": "\u00a720.5's 100%-detection target for duplicate export names, read through the query rather than through the publication gate",
+    "fixture": "named_box",
+    "model": "validation",
+    "model_version": 1,
+    "operation": "QUERY.VALIDATION",
+    "scenario": "validation_duplicate_export"
+  },
+  {
+    "case": "an_empty_published_region_blocks",
+    "description": "\u00a720.5's 100%-detection target for empty published regions, read through the query",
+    "fixture": "named_box",
+    "model": "validation",
+    "model_version": 1,
+    "operation": "QUERY.VALIDATION",
+    "scenario": "validation_empty_region"
+  },
+  {
+    "case": "an_over_assigned_face_blocks",
+    "description": "one face claimed by two published patches is the single blocker, and the finding names the face",
+    "fixture": "named_box",
+    "model": "validation",
+    "model_version": 1,
+    "operation": "QUERY.VALIDATION",
+    "scenario": "validation_overlap"
+  },
+  {
+    "case": "an_unnamed_model_still_names_the_gates_it_skipped",
+    "description": "zero findings on an entirely unnamed box is honest only because the unassigned-face and fluid-volume gates are named as not run",
+    "fixture": "bare_box",
+    "model": "validation",
+    "model_version": 1,
+    "operation": "QUERY.VALIDATION",
+    "scenario": "validation_bare_box"
+  }
+]

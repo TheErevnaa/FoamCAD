@@ -1,0 +1,27 @@
+{
+  "analytic": {
+    "rule": "count*seed_volume",
+    "seed_volume_mm3": 125.0,
+    "volume_mm3": 500.0
+  },
+  "angle": null,
+  "axis": "X",
+  "case_id": "cad.pattern.linear_cube_x4",
+  "count": 4,
+  "expect": {
+    "solids": 4,
+    "valid": true
+  },
+  "operation": "CAD.PATTERN.LINEAR",
+  "seed": {
+    "height": 5,
+    "length": 5,
+    "type": "box",
+    "width": 5
+  },
+  "spacing": 12,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "non-overlapping copies; closed-form total"
+  }
+}

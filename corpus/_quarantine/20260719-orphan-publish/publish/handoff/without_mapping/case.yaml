@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). The known limitation on record for this
+# operation: mesh entities are present only after a mapping is ingested. A
+# handoff before ingestion carries identity and suggested roles only, and
+# must say so rather than inventing mesh names.
+case_id: publish.handoff.without_mapping
+operation: PUB.GENERATE_HANDOFF
+geometry_class: any
+source: native
+description: >
+  without an ingested mapping the handoff carries no mesh entities for any
+  region and warns that PUB.INGEST_MAPPING has not run
+input:
+  fixture: box_100x60x40
+  scenario: handoff_without_mapping
+expect:
+  generated: true
+  with_mesh_mapping: false
+  mesh_entities_absent: true
+  warned_no_mapping: true
+determinism:
+  repeat: 3
+  identical: true

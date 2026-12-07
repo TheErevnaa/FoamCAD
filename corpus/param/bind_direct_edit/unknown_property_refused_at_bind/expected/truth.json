@@ -1,0 +1,29 @@
+{
+  "authored_volume_mm3": 30000.0,
+  "base_volume_mm3": 24000.0,
+  "binding": "direct_edit",
+  "case_id": "param.bind_direct_edit.unknown_property_refused_at_bind",
+  "expect": {
+    "bound": false,
+    "geometry_unchanged": true,
+    "refused_at": "bind"
+  },
+  "fixture": {
+    "authored_distance": 5,
+    "height": 20,
+    "length": 40,
+    "type": "direct_edit_pull",
+    "width": 30
+  },
+  "name": "unknown_property_refused_at_bind",
+  "operation": "PARAM.BIND.DIRECT_EDIT",
+  "param": "bogus_pull",
+  "pulled_face_area_mm2": 1200.0,
+  "register_name": "Bogus pull",
+  "sweep": [],
+  "target": "NoSuchProperty",
+  "tolerance_basis": {
+    "basis": "the closed form is a product of exactly-representable dimensions; the only divergence is IEEE-754 rounding on the kernel's volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack",
+    "derived_tol_rel": 1e-09
+  }
+}

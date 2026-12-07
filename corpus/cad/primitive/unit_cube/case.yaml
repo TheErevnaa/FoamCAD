@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cad/primitive/authoring/author_cases.py
+#
+# The golden volume is the closed-form formula, NOT read from
+# CAD.PRIMITIVE.CREATE. The STEP is a reference artefact only.
+case_id: cad.primitive.unit_cube
+operation: CAD.PRIMITIVE.CREATE
+geometry_class: analytic_solid
+source: native
+description: "control: a 10 mm cube, volume 1000 exactly"
+input:
+  reference_file: input/unit_cube.step
+  units: mm
+  params:
+    type: box
+    length: 10
+    width: 10
+    height: 10
+tolerance_basis:
+  step_roundtrip_rel: 0.0
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  faces: 6
+  valid: true
+  volume: { value: 1000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

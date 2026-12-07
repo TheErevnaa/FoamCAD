@@ -1,0 +1,50 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.repeated_run_determinism.three_runs_agree_on_real_boolean_geometry",
+  "certification": "certified",
+  "class": "repeated_run_determinism",
+  "derivation": "The synthetic determinism cases control their inputs exactly, which is what makes them decisive -- and also what a sceptic would point at. This one runs the duct-and-slot Boolean three times from scratch, extracting signatures from the kernel each time, and compares the canonical digest of the reconciliation report. If OCCT's face order or floating-point output varied between identical builds, this would catch it; if the reconciler leaked iteration order into a decision, this would catch that too.",
+  "description": "determinism holds on geometry OCCT produced, not only on fixtures",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "determinism",
+  "expect": {
+    "identical_digests": true,
+    "runs": 3
+  },
+  "fixture": {
+    "duct": [
+      100.0,
+      40.0,
+      40.0
+    ],
+    "slot": {
+      "at": [
+        40.0,
+        10.0,
+        -10.0
+      ],
+      "size": [
+        20.0,
+        20.0,
+        60.0
+      ]
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "20.3",
+    "20.5"
+  ],
+  "scenario": "repeat_occt_cut",
+  "targets": [
+    "deterministic_mapping"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/transparency-witness-evaluation.schema.json",
+  "title": "FoamCAD transparency witness evaluation", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "checkpoint", "witnesses", "failures", "decision", "created_ns", "evaluation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.transparency-witness-evaluation"}, "version": {"const": 1}, "checkpoint": {"$ref": "transparency-checkpoint.schema.json"},
+    "witnesses": {"type": "array", "items": {"type": "object", "required": ["witness_id", "organization", "checkpoint_sha256", "signature_sha256", "witnessed_ns"]}},
+    "failures": {"type": "array", "items": {"type": "string"}}, "decision": {"enum": ["pass", "fail"]}, "created_ns": {"type": "integer", "minimum": 1}, "evaluation_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

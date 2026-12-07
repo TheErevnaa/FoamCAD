@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CONICAL.
+case_id: direct.pull.pullconical_grow_52x36x14_by9_t15
+operation: DIRECT.PULL.CONICAL
+geometry_class: analytic_solid
+source: native
+description: "raise a plate's top face 9 mm with a steeper 15 deg draft"
+input:
+  units: mm
+  base: { type: box, length: 52, width: 36, height: 14 }
+  face_selection: plus_z
+  distance: 9
+  taper_deg: 15
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 41215.84461652316, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

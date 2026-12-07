@@ -1,0 +1,61 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_merge.duplicate_export_name_detected
+class: face_merge
+operation: SEM.VALIDATE
+engine: validation_gate
+scenario: validation_gate
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["duplicate_export_names"]
+plan_refs: ["12.3", "12.16", "20.3", "20.5"]
+description: "two published regions carrying one export name are detected"
+derivation: |
+  §12.3 requires export names to be unique across the model, because
+  two patches with one name is a mesh that silently merges them. Two
+  published surface regions are given the same export name
+  'inlet_main'. There are exactly two, so exactly one duplicate group
+  exists and exactly one NAME.DUPLICATE_EXPORT finding is owed; the
+  finding must be blocking, and the report must not be publishable.
+  100% detection means the count is checked, not merely its
+  non-emptiness -- a gate that reported one of two duplicates would
+  pass an existence test and still ship a broken package.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    regions:
+      -
+        key: "a"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: null
+        export_name: "inlet_main"
+      -
+        key: "b"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Secondary Port"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face2"
+            signature: null
+        export_name: "inlet_main"
+expect:
+  findings:
+    NAME.DUPLICATE_EXPORT: 1
+  blocking_ids: ["NAME.DUPLICATE_EXPORT"]
+  publishable: false
+  detection_rate: 1.0
+determinism:
+  repeat: 3
+  identical: true

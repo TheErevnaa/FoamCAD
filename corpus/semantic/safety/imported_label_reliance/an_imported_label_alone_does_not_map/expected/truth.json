@@ -1,0 +1,96 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.imported_label_reliance.an_imported_label_alone_does_not_map",
+  "certification": "recorded_gap",
+  "class": "imported_label_reliance",
+  "derivation": "The named face has moved far and changed surface type, so every geometric rung is silent: a cylinder at (500,500,500) scores 0 against a plane at (0,20,20). A persistent imported label identifies the successor unambiguously. Under \u00a712.13 rung 4 the region should map on the label. The construction-derived expectation is therefore an accepted mapping to the labelled face; the observed behaviour is invalidation. The check records the divergence and certifies nothing from this case.",
+  "description": "RECORDED GAP: rung 4 is declared but never consulted",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "regions": {
+      "inlet": {
+        "ground_truth": [
+          "safety#Duct.Face2"
+        ],
+        "mapped_to": [
+          "safety#Duct.Face2"
+        ],
+        "method": "imported_label",
+        "outcome": "accepted_automatic"
+      }
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face2": "elsewhere"
+    },
+    "imported_labels": {
+      "safety#Duct.Face1": "INLET_PORT"
+    },
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "inlet",
+        "members": [
+          {
+            "signature": "inlet",
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "elsewhere": {
+        "area": 50.0,
+        "centroid": [
+          500.0,
+          500.0,
+          500.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 3.0,
+        "surface_type": "cylinder"
+      },
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "\u00a712.13 places imported labels and persistent attributes at rung 4, above exact geometric equivalence. Reconciler.__init__ accepts an `imported_labels` mapping, stores it, and never reads it; GeometricSignature has no label field, so there is nothing on the before side to compare a new label against. ADR-RG2-001 records this under 'rung 4 is dead' and explains why it is a data-model change rather than a wiring fix. Nothing is currently misled -- no caller passes labels -- and nothing is wrongly accepted, because a rung that never fires cannot accept anything. The safety consequence is one-directional and benign: identity falls through to the geometric rungs, which are stricter. It is recorded rather than certified because \u00a720.3 requires the corpus to cover 'imported labels changing between CAD revisions', and this corpus cannot yet certify that it does anything.",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "20.3"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/extension-registry.schema.json",
+  "title": "FoamCAD extension allow registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "policy", "extensions"],
+  "properties": {
+    "format": {"const": "foamcad.extension-registry"},
+    "version": {"const": 1},
+    "policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["default", "case_sensitive_paths", "native_signature_required", "script_boundary_required", "unknown_extension_action"],
+      "properties": {
+        "default": {"const": "deny"},
+        "case_sensitive_paths": {"const": false},
+        "native_signature_required": {"const": true},
+        "script_boundary_required": {"const": true},
+        "unknown_extension_action": {"const": "block-release"}
+      }
+    },
+    "extensions": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["path", "publisher", "version", "abi", "approved", "signature_status", "sandbox"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1, "maxLength": 32768, "not": {"pattern": "(^[A-Za-z]:|^/|(^|/)\\.\\.(/|$))"}},
+          "publisher": {"type": "string", "minLength": 1, "maxLength": 255},
+          "version": {"type": "string", "minLength": 1, "maxLength": 128},
+          "abi": {"type": "string", "minLength": 1, "maxLength": 255},
+          "approved": {"const": true},
+          "signature_status": {"enum": ["verified", "not-applicable"]},
+          "sandbox": {"enum": ["core-trusted", "worker-isolated", "restricted-api", "not-applicable"]},
+          "approval_reference": {"type": "string", "minLength": 1, "maxLength": 4096},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+        }
+      }
+    },
+    "qualification_note": {"type": "string", "maxLength": 4096}
+  }
+}

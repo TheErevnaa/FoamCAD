@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "rule": "volume = l*w*h, preserved exactly: the two seam pieces tile the block, so merging the seam moves no wall",
+    "sliver_areas_mm2": [
+      4.0,
+      12.0
+    ],
+    "volume_mm3": 12000.0
+  },
+  "base": {
+    "height": 10,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "prep.defeature.remove_small_seam_40x30x10",
+  "expect": {
+    "faces_after": 6,
+    "faces_before": 10,
+    "max_deviation_mm": 0.0,
+    "succeeds": true
+  },
+  "fixture": {
+    "kind": "seam",
+    "seam_x": 0.4
+  },
+  "min_area_mm2": 15.0,
+  "operation": "PREP.REMOVE_SMALL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

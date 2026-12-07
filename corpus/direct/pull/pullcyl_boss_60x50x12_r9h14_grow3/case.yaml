@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CYLINDRICAL.
+case_id: direct.pull.pullcyl_boss_60x50x12_r9h14_grow3
+operation: DIRECT.PULL.CYLINDRICAL
+geometry_class: analytic_solid
+source: native
+description: "grow a boss from R9 to R12 without welding a sleeve below it"
+input:
+  units: mm
+  base: { type: box, length: 60, width: 50, height: 12 }
+  feature: { kind: boss, radius: 9, height: 14 }
+  face_selection: cylinder_of_radius
+  distance: 3
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 42333.45078963702, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

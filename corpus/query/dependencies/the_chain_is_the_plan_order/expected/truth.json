@@ -1,0 +1,66 @@
+{
+  "case_id": "query.dependencies.the_chain_is_the_plan_order",
+  "derivation": "the chain is transcribed from \u00a73.11, not imported from the code under test; on a recomputed, fully named, gate-clear document the first four artifacts are current and everything from publication onward is stale by \u00a73.14's conservative rule; three commands on a root revision give an ancestry of depth 3 over four revisions",
+  "expect": {
+    "ancestry_depth": 3,
+    "authoring_document": "CURRENT",
+    "blocking_findings": [],
+    "chain": [
+      "authoring_document",
+      "evaluated_geometry",
+      "semantic_memberships",
+      "validation_evidence",
+      "geometry_publication",
+      "mesh_revision",
+      "solver_case_revision",
+      "result_revision",
+      "report_revision"
+    ],
+    "evaluated_geometry": "CURRENT",
+    "external_mutations": false,
+    "geometry_publication": "STALE",
+    "invalid_objects": [],
+    "mesh_revision": "STALE",
+    "open_drafts": [],
+    "publishable": true,
+    "report_revision": "STALE",
+    "result_revision": "STALE",
+    "revision_count": 4,
+    "revision_status": "committed",
+    "semantic_memberships": "CURRENT",
+    "solver_case_revision": "STALE",
+    "stale_count": 5,
+    "touched_objects": [],
+    "ungoverned_mutations": false,
+    "unhealthy_regions": [],
+    "validation_evidence": "CURRENT"
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "dependencies_and_stale_state",
+  "model_version": 1,
+  "operation": "QUERY.DEPENDENCIES",
+  "scenario": "dependencies_named_domain",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

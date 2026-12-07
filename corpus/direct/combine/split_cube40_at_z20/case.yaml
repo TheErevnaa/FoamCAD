@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Golden is the conserved total
+# volume; NOT read from DIRECT.SPLIT.BODY.
+case_id: direct.combine.split_cube40_at_z20
+operation: DIRECT.SPLIT.BODY
+geometry_class: analytic_solid
+source: native
+description: "bisect a cube at mid-height"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 40, height: 40 }
+  cut_z: 20
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 2
+  total_volume: { value: 64000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,16 @@
+{
+ "model": "A1",
+ "spec": "Plan/artifacts/plan-026-20261123/specs/A1-SPEC.md (correction D15)",
+ "targets": [
+  {"object": "BracketA1", "what": "bracket with bore and bolt holes", "solids": 1, "valid": true, "extents": [100, 60, 88]},
+  {"object": "Dressed", "what": "housing placed", "extents": [52, 120, 120], "solids": 1, "valid": true},
+  {"object": "Dressed", "what": "flange back face on the upright face (contact)", "distance_to": {"object": "BracketA1", "distance": 0.0, "tol": 1e-06}},
+  {"object": "Dressed", "what": "no interference with the bracket", "common_with": {"object": "BracketA1", "volume": 0.0, "tol": 0.001}},
+  {"object": "Chamfered", "what": "shaft-to-housing-bore radial clearance 5", "distance_to": {"object": "Dressed", "distance": 5.0, "tol": 1e-06}},
+  {"object": "Chamfered", "what": "shaft-to-upright-bore radial clearance 5", "distance_to": {"object": "BracketA1", "distance": 5.0, "tol": 1e-06}},
+  {"object": "BoltCheck1", "what": "housing hole and upright hole 1 line up", "common_with": {"object": "Dressed", "volume": 0.0, "tol": 1e-06}},
+  {"object": "BoltCheck1", "what": "upright hole 1 is clear", "common_with": {"object": "BracketA1", "volume": 0.0, "tol": 1e-06}},
+  {"object": "BoltCheck2", "what": "housing hole and upright hole 2 line up", "common_with": {"object": "Dressed", "volume": 0.0, "tol": 1e-06}},
+  {"object": "BoltCheck2", "what": "upright hole 2 is clear", "common_with": {"object": "BracketA1", "volume": 0.0, "tol": 1e-06}}
+ ]
+}

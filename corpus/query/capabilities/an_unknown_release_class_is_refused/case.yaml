@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.capabilities.an_unknown_release_class_is_refused
+operation: QUERY.CAPABILITIES
+model: capability_discovery
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a filter naming a class that does not exist is refused BAD_REQUEST with the valid classes as the remedy"
+derivation: "'not_a_release_class' is not one of the matrix's classes; answering it with an empty list would say 'no operations are in that class', which is a claim about a class that does not exist"
+input:
+  fixture: named_box
+  scenario: capabilities_bad_filter
+expect:
+  answered: false
+  reason: "bad_request"
+  remedy_lists_valid_classes: true
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

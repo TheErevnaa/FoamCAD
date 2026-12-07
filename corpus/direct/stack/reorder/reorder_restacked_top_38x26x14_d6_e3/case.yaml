@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/stack/authoring/author_reorder_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen
+# dimensions, NOT read from DIRECT.STACK.REORDER.
+case_id: direct.stack.reorder.reorder_restacked_top_38x26x14_d6_e3
+operation: DIRECT.STACK.REORDER
+geometry_class: any
+source: native
+description: "the second pull acts on the face the first pull created; one rung lower that face does not exist at all"
+input:
+  units: mm
+  base: { type: box, length: 38, width: 26, height: 14 }
+  lower: { face_selection: plus_z, distance: 6 }
+  upper: { face_selection: new_plus_z, distance: 3 }
+  move: { target: upper, direction: down }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  reorder_permitted: false
+  solids: 1
+  valid: true
+  volume: { value: 22724.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

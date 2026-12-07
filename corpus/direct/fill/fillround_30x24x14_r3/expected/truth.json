@@ -1,0 +1,31 @@
+{
+  "analytic": {
+    "before_rule": "l*w*h - (1 - pi/4)*r^2*L",
+    "edge_length_total_mm": 56.0,
+    "rule": "l*w*h",
+    "volume_before_mm3": 9971.840674352314,
+    "volume_mm3": 10080.0
+  },
+  "base": {
+    "height": 14,
+    "length": 30,
+    "type": "box",
+    "width": 24
+  },
+  "case_id": "direct.fill.fillround_30x24x14_r3",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylinders_of_round_radius",
+  "operation": "DIRECT.FILL.ROUND",
+  "round": {
+    "edge_selection": "parallel_to_z",
+    "expect_edges": 4,
+    "radius": 3
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "rounds removed; the sharp block's closed form"
+  }
+}

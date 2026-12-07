@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/installer-reproducibility.schema.json",
+  "title": "FoamCAD NSIS installer reproducibility comparison",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "observations", "failures", "decision", "created_ns", "evaluation_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.installer-reproducibility"},
+    "version": {"const": 1},
+    "observations": {"type": "array", "minItems": 2, "items": {"$ref": "installer-compile.schema.json#/$defs/observation"}},
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "evaluation_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Goldens are construction-derived:
+# closed-form volumes, fixture arithmetic on the named partition, and
+# a tessellation tolerance derived from the tessellation parameters.
+case_id: publish.exact_step_roundtrips_box
+operation: PUB.GENERATE_EXACT
+geometry_class: analytic_solid
+source: native
+description: "the exact B-rep in the package re-imports at the box's closed-form volume"
+input:
+  units: mm
+  fixture: {"type": "box", "length": 100, "width": 60, "height": 40}
+  scenario: generate_exact
+  regions: [{"display_name": "Inlet", "export_name": "inlet", "role": "inlet", "face_indices": [1], "member_count": 1, "area_mm2": 2400.0}, {"display_name": "Outlet", "export_name": "outlet", "role": "outlet", "face_indices": [2], "member_count": 1, "area_mm2": 2400.0}, {"display_name": "Walls", "export_name": "walls", "role": "wall", "face_indices": [3, 4, 5, 6], "member_count": 4, "area_mm2": 20000.0}]
+expect:
+  wrote_exact_geometry: true
+  reimported_volume_mm3: 240000.0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  basis: "the closed form is a product (or pi r^2 h) of exactly-representable dimensions; a STEP round trip of an analytic primitive is exact up to IEEE-754 volume integration (measured <= 3e-16 relative), so 1e-9 relative is margin, not slack"
+determinism:
+  repeat: 3
+  identical: true

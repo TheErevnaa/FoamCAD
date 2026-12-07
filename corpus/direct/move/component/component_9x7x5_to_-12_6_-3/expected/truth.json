@@ -1,0 +1,44 @@
+{
+  "analytic": {
+    "area_mm2": 286.0,
+    "bbox_max_mm": [
+      -3.0,
+      13.0,
+      2.0
+    ],
+    "bbox_min_mm": [
+      -12.0,
+      6.0,
+      -3.0
+    ],
+    "centroid_mm": [
+      -7.5,
+      9.5,
+      -0.5
+    ],
+    "rule": "rigid placement: V = l*w*h and A = 2*(l*w+l*h+w*h) are invariant; the box is built at the origin and Placement.Base is absolute, so bbox min = p, bbox max = p + (l,w,h) and the centroid = p + (l/2, w/2, h/2)",
+    "volume_mm3": 315.0
+  },
+  "base": {
+    "height": 5,
+    "length": 9,
+    "type": "box",
+    "width": 7
+  },
+  "case_id": "direct.move.component.component_9x7x5_to_-12_6_-3",
+  "expect": {
+    "creates_object": false,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "DIRECT.MOVE.COMPONENT",
+  "position": [
+    -12,
+    6,
+    -3
+  ],
+  "tolerance_basis": {
+    "derived_tol_abs_mm": 1e-06,
+    "derived_tol_rel": 1e-09
+  }
+}

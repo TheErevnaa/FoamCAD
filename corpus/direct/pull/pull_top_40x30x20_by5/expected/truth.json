@@ -1,0 +1,26 @@
+{
+  "analytic": {
+    "face_area_mm2": 1200.0,
+    "rule": "l*w*(h+d)",
+    "volume_before_mm3": 24000.0,
+    "volume_mm3": 30000.0
+  },
+  "base": {
+    "height": 20,
+    "length": 40,
+    "type": "box",
+    "width": 30
+  },
+  "case_id": "direct.pull.pull_top_40x30x20_by5",
+  "distance": 5,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "plus_z",
+  "operation": "DIRECT.PULL.PLANAR",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "planar pull; closed-form volume"
+  }
+}

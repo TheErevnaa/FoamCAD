@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Golden is the closed box volume;
+# NOT read from PREP.CAP_OPENING.
+case_id: prep.internal.cap_open_box_50x50x25
+operation: PREP.CAP_OPENING
+geometry_class: any
+source: native
+description: "cap the open top of a 50x50x25 box"
+input:
+  units: mm
+  open_box: { length: 50, width: 50, height: 25, open_face: plus_z }
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 1
+  capped_volume: { value: 62500.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

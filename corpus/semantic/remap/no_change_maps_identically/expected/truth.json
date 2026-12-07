@@ -1,0 +1,9 @@
+{
+  "case_id": "semantic.remap.no_change_maps_identically",
+  "expect": {
+    "report_produced": true,
+    "some_accepted_automatic": true
+  },
+  "operation": "SEM.REMAP",
+  "scenario": "remap_no_change"
+}

@@ -1,0 +1,127 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.repeated_run_determinism.three_runs_agree_on_a_mixed_world
+class: repeated_run_determinism
+operation: SEM.REMAP
+engine: determinism
+scenario: repeat_synthetic
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["deterministic_mapping"]
+plan_refs: ["20.5"]
+description: "three reconciliations of one revision produce one canonical digest"
+derivation: |
+  §20.5 requires deterministic mapping for repeated processing of the
+  same revision, and the corpus rules require at least three
+  executions. The world mixes all three outcomes on purpose -- two
+  regions map exactly, one splits across a renumbering, and one is
+  invalidated -- because a determinism test over a world with a single
+  outcome would not exercise the orderings that can vary: candidate
+  sorting, region visiting order, and the adjacency pre-pass. The
+  digest is taken over the full serialised report, so a difference in
+  any evidence field fails, not merely a difference in the verdicts.
+  Semantic IDs are pinned by the fixture, so nothing about the clock
+  enters the comparison.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      boss:
+        surface_type: "cylinder"
+        area: 90.0
+        centroid: [50.0, 30.0, 20.0]
+        normal: null
+        radius: 3.0
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet"
+      -
+        key: "outlet"
+        sem_id: "surfreg_01J00000000000000000000002"
+        display_name: "Return Outlet"
+        role: "outlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face2"
+            signature: "outlet"
+      -
+        key: "wall"
+        sem_id: "surfreg_01J00000000000000000000003"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face3"
+            signature: "lower"
+          -
+            subelement: "Face4"
+            signature: "upper"
+      -
+        key: "boss"
+        sem_id: "surfreg_01J00000000000000000000004"
+        display_name: "Boss Face"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face9"
+            signature: "boss"
+    after:
+      safety#Duct.Face1: "inlet"
+      safety#Duct.Face2: "outlet"
+      safety#Duct.Face3: "lower"
+      safety#Duct.Face5: "upper"
+expect:
+  runs: 3
+  identical_digests: true
+determinism:
+  repeat: 3
+  identical: true

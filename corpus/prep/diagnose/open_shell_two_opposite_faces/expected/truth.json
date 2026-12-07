@@ -1,0 +1,20 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.open_shell_two_opposite_faces",
+  "construction": {
+    "faces": 4,
+    "free_edge_rule": "4 + 4: the removed faces share no edge",
+    "free_edges": 8,
+    "solids": 0
+  },
+  "defect": "two opposite faces removed, leaving a tube open at both ends",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "open_shell",
+    "finding_ids": [
+      "GEOM.FREE_EDGES",
+      "GEOM.NO_SOLID"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

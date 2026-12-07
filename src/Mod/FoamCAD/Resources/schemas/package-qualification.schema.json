@@ -1,0 +1,64 @@
+{
+  "$id": "https://foamcad.invalid/schemas/package-qualification.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.package-qualification"
+    },
+    "installer_passed": {
+      "const": true
+    },
+    "relocation_passed": {
+      "const": true
+    },
+    "signatures_passed": {
+      "const": true
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "zip_passed": {
+      "const": true
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "zip_passed",
+    "installer_passed",
+    "signatures_passed",
+    "relocation_passed",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.package-qualification evidence",
+  "type": "object"
+}

@@ -1,0 +1,30 @@
+{
+  "analytic": {
+    "derivation": "L=40, H=60 gives tan(a) < 1/3, i.e. a < 18.434949 deg; at 25 deg the section is 40 - 2*tan(25)*60 = -15.96 mm wide, so the solid inverts before z=H",
+    "refusal_threshold_deg": 18.434949,
+    "rule": "an inward draft survives to the far end only while L - 2*tan(a)*H > 0"
+  },
+  "case_id": "cad.blend.draft_refusal_40x40x60_25deg",
+  "expect": {
+    "message_contains": "taper closes the section",
+    "refused": true,
+    "succeeds": false
+  },
+  "input": {
+    "angle_deg": 25,
+    "base": {
+      "height": 60,
+      "length": 40,
+      "type": "box",
+      "width": 40
+    },
+    "face_selection": "side",
+    "neutral_face_selection": "bottom",
+    "outward": false
+  },
+  "operation": "CAD.DRAFT",
+  "tolerance_basis": {
+    "derived_tol_rel": 0.0,
+    "note": "a refusal is exact: the operation either declines or it does not"
+  }
+}

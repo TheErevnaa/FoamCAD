@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation.
+case_id: param.bind_then_set_regenerates
+operation: PARAM.SET
+geometry_class: any
+source: native
+description: "setting a bound parameter then regenerating moves the box to the new value"
+input:
+  fixture: box_100x60x40
+  scenario: bind_and_set
+expect:
+  length_after: 150.0
+determinism:
+  repeat: 3
+  identical: true

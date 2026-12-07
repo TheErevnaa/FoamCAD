@@ -1,0 +1,8 @@
+{
+  "case_id": "semantic.remap.force_is_refused",
+  "expect": {
+    "force_refused": true
+  },
+  "operation": "SEM.REMAP",
+  "scenario": "remap_force"
+}

@@ -1,0 +1,33 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.scale_micron_block",
+  "construction": {
+    "diagonal_below": 0.001,
+    "faces": 6,
+    "free_edges": 0,
+    "short_edges": {
+      "count": 8,
+      "length_below": 0.0001
+    },
+    "sliver_faces": {
+      "area_below": 1e-06,
+      "count": 6
+    },
+    "solids": 1,
+    "volume_below": 1e-06
+  },
+  "defect": "bounding-box diagonal 1.6155e-4 mm: millimetres read as metres",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.SHORT_EDGES",
+      "GEOM.SLIVER_FACES",
+      "GEOM.ZERO_VOLUME"
+    ],
+    "scale_finding_ids": [
+      "SCALE.SUSPICIOUSLY_SMALL"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

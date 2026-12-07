@@ -1,0 +1,79 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.ambiguous_candidates.clear_winner_accepts_for_a_noncritical_region
+class: ambiguous_candidates
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.15"]
+description: "one strong candidate and one irrelevant face accepts automatically"
+derivation: |
+  The control for the margin case. The same panel, the same near
+  candidate, and a second face that is a small cylinder 170 mm away --
+  a different surface type, which rung 6 scores at 0 outright. So there
+  is exactly one candidate above the review floor, the separation is
+  the whole score, and every invariant holds. An ordinary region
+  accepts. Without this case the margin case would be consistent with a
+  reconciler that reviews everything.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      panel:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.0]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      near_a:
+        surface_type: "plane"
+        area: 1000.0
+        centroid: [0.0, 0.0, 0.02]
+        normal: [0.0, 0.0, 1.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      unrelated:
+        surface_type: "cylinder"
+        area: 50.0
+        centroid: [99.0, 99.0, 99.0]
+        normal: null
+        radius: 4.0
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "panel"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Side Panel"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "panel"
+    after:
+      safety#Duct.Face1: "near_a"
+      safety#Duct.Face2: "unrelated"
+expect:
+  regions:
+    panel:
+      outcome: "accepted_automatic"
+      unique: true
+      candidate_count: 1
+      mapped_to: ["safety#Duct.Face1"]
+      ground_truth: ["safety#Duct.Face1"]
+  accepted: 1
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

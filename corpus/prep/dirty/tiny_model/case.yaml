@@ -1,0 +1,18 @@
+# FoamCAD-authored (artifact 5 §4). Gapped/invalid class (§20.1).
+# Regenerate with:
+#   python corpus/prep/dirty/authoring/author_cases.py
+case_id: prep.dirty.tiny_model
+operation: PREP.ANALYZE
+geometry_class: any
+source: native
+description: "an implausibly small solid (unit-review candidate)"
+input:
+  recipe: tiny
+expect:
+  classification: solid
+  finding_ids: ["GEOM.ZERO_VOLUME"]
+# §9.1 conditions present in this shape and NOT reported:
+#   - mixed unit or scale (the 0.0173 mm diagonal clears the 1e-3 mm bar)
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,33 @@
+{
+  "analytic": {
+    "profile_area_mm2": 600.0,
+    "rule": "l*w*h + radians(angle)*radius*(l*w)   [Pappus]",
+    "swept_volume_mm3": 17592.91886010284,
+    "volume_before_mm3": 7200.0,
+    "volume_mm3": 24792.91886010284
+  },
+  "base": {
+    "height": 12,
+    "length": 30,
+    "type": "box",
+    "width": 20
+  },
+  "case_id": "direct.pull.pullsweep_arc_30x20x12_r28_60deg",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "plus_z",
+  "frenet": true,
+  "operation": "DIRECT.PULL.SWEEP",
+  "path": {
+    "angle_deg": 60,
+    "kind": "arc",
+    "plane": "XZ",
+    "radius": 28
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "the path starts at the profile's own centroid, so the swept solid abuts the block on exactly the swept face"
+  }
+}

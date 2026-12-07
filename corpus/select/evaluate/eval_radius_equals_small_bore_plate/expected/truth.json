@@ -1,0 +1,49 @@
+{
+  "analytic": {
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "rule": "\u00a712.8 'rules must be previewable and must report how many entities they match': count is the two same-radius bores and `evaluated` is the fixture's nine faces"
+  },
+  "case_id": "select.evaluate.eval_radius_equals_small_bore_plate",
+  "evaluated": 9,
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "evaluate",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "SEM.RULE.EVALUATE",
+  "predicate": {
+    "predicate": "radius_equals",
+    "tolerance": 1e-06,
+    "value": 5.0
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

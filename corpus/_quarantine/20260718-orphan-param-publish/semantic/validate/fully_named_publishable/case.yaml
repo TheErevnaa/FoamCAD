@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.validate.fully_named_publishable
+operation: SEM.VALIDATE
+geometry_class: any
+source: native
+description: "inlet + 5 walls + fluid volume: publishable; 1 warning for the unreviewed inlet (12.15)"
+input:
+  fixture: box_100x60x40
+  scenario: validate_fully_named
+expect:
+  committed: true
+  publishable: true
+  blocking_count: 0
+  warning_count: 1
+  faces_examined: 6
+determinism:
+  repeat: 3
+  identical: true

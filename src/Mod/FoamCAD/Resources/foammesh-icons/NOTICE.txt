@@ -1,0 +1,23 @@
+FoamMesh icon (the "Publish to FoamMesh" ribbon button)
+=======================================================
+
+foammesh_icon_128.png and foammesh_icon_256.png are FoamMesh's own branding
+files, copied unchanged from the FoamMesh repository:
+
+    src/resources/branding/foammesh_icon_128.png
+        sha256 fe3623e9101218d928ae2ebc22c90b0cf3070409a949be81a0847b51c047cb59
+    src/resources/branding/foammesh_icon_256.png
+        sha256 255b3ba84d8177696d7d0c7eab9dbf5da3b968cd426b2fef39a18006e415a111
+
+foammesh_icon_32.png and foammesh_icon_64.png are resized copies of
+foammesh_icon_256.png (Pillow, Lanczos), the same method FoamMesh's own
+generator (scripts/generate_branding_assets.py) uses for its sizes. Nothing was
+drawn or altered.
+
+FoamMesh is distributed under the GNU General Public License, version 3 or
+later (GPL-3.0-or-later). See the FoamMesh repository's LICENSE and NOTICE for
+the full text and its attribution.
+
+Used by owner request (2026-12-06, FoamCAD -> FoamMesh hand-off, F8) as the one
+exception to the stock-icon rule for this button; resolved by Gui/icon_map.py
+(key "foammesh").

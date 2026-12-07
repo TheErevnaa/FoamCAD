@@ -1,0 +1,26 @@
+{
+  "analytic": {
+    "rule": "l*w*h (rigid, preserved)",
+    "volume_mm3": 1620.0
+  },
+  "base": {
+    "height": 9,
+    "length": 15,
+    "type": "box",
+    "width": 12
+  },
+  "case_id": "direct.move.move_body_15x12x9_xyz",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "DIRECT.MOVE.BODY",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  },
+  "translate": [
+    30,
+    40,
+    20
+  ]
+}

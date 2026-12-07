@@ -1,0 +1,41 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.parameter_topology_change.primitive_rebuild_carries_a_critical_region",
+  "certification": "certified",
+  "class": "parameter_topology_change",
+  "derivation": "A Part::Box named on its x-min face, with Length driven by a parameter. Changing Length moves the x-max face and stretches four others; the x-min face is unchanged in area, centroid and normal, so its identity is not in question by any reading. BRepPrimAPI_MakeBox enumerates a box's faces in a fixed order, so Face1 is the x-min face before and after -- which is why \u00a714.3's rebuild can supply rung-1/2 lineage for a primitive without inferring anything. Ground truth is computed from the rebuilt shape independently of the reconciler: the face whose outward normal is -x. The inlet must map to it, and the region count must not change.",
+  "description": "a parametric box resize keeps its inlet on the operation's own record",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "occt_edit",
+  "expect": {
+    "incorrect_automatic_remaps": 0,
+    "inlet_evidence_complete": true,
+    "inlet_mapped_to_ground_truth": true,
+    "inlet_outcome": "accepted_automatic"
+  },
+  "fixture": {
+    "height": 40.0,
+    "length_after": 140.0,
+    "length_before": 100.0,
+    "width": 60.0
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "PARAM.REGENERATE",
+  "plan_refs": [
+    "12.13",
+    "14.3",
+    "20.3"
+  ],
+  "scenario": "box_length_change",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "complete_mapping_evidence"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

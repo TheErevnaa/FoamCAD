@@ -1,0 +1,122 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_disappearance.suppressed_hole_face_is_invalidated",
+  "certification": "certified",
+  "class": "face_disappearance",
+  "derivation": "A 10 mm-radius hole through the 40 mm duct wall has a cylindrical face; suppressing the hole removes it. The surviving faces are the two planar duct ends. \u00a712.13's rung 6 scores a different surface type at 0 outright -- a plane is not a slightly-different cylinder -- so no candidate reaches the review floor and no rung below can speak (there is no lineage, no rule, and adjacency needs mapped neighbours). \u00a712.14: 'if a face disappears, FoamCAD must mark its region as partially or completely unmapped'. Completely, here: one member, none mapped. The region's membership for the new revision is therefore empty, which is what \u00a712.16's empty-region gate then blocks on.",
+  "description": "a named cylindrical hole face that is suppressed is invalidated, not rehomed",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "synthetic_ladder",
+  "expect": {
+    "accepted": 0,
+    "blocks_publication": true,
+    "invalidated": 1,
+    "regions": {
+      "hole": {
+        "ground_truth": [],
+        "mapped_to": [],
+        "members_after": 0,
+        "members_before": 1,
+        "membership_empty": true,
+        "outcome": "invalidated",
+        "status": "unmapped"
+      }
+    },
+    "validate": {
+      "findings": {
+        "NAME.EMPTY_REGION": 1
+      },
+      "publishable": false
+    }
+  },
+  "fixture": {
+    "after": {
+      "safety#Duct.Face1": "inlet",
+      "safety#Duct.Face2": "outlet"
+    },
+    "regions": [
+      {
+        "display_name": "Bore Wall",
+        "intent": "publish_as_surface",
+        "key": "hole",
+        "members": [
+          {
+            "signature": "hole",
+            "subelement": "Face9"
+          }
+        ],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      }
+    ],
+    "signatures": {
+      "hole": {
+        "area": 1256.637,
+        "centroid": [
+          50.0,
+          30.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": null,
+        "parent_body": "Duct",
+        "radius": 10.0,
+        "surface_type": "cylinder"
+      },
+      "inlet": {
+        "area": 1600.0,
+        "centroid": [
+          0.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      },
+      "outlet": {
+        "area": 1600.0,
+        "centroid": [
+          100.0,
+          20.0,
+          20.0
+        ],
+        "neighbors": [],
+        "normal": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "parent_body": "Duct",
+        "radius": null,
+        "surface_type": "plane"
+      }
+    }
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.REMAP",
+  "plan_refs": [
+    "12.13",
+    "12.14",
+    "12.16",
+    "20.3"
+  ],
+  "scenario": "synthetic_ladder",
+  "targets": [
+    "zero_incorrect_automatic_remaps",
+    "empty_published_regions"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

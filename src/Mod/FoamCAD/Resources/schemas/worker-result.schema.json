@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/worker-result.schema.json",
+  "title": "FoamCAD isolated worker result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "request_id", "decision", "exit_code", "duration_ns", "outputs", "stdout", "stderr"],
+  "properties": {
+    "format": {"const": "foamcad.worker-result"},
+    "version": {"const": 1},
+    "request_id": {"$ref": "#/$defs/id"},
+    "decision": {"enum": ["pass", "fail", "incomplete"]},
+    "exit_code": {"type": ["integer", "null"]},
+    "duration_ns": {"type": "integer", "minimum": 0},
+    "terminated_reason": {"type": ["string", "null"], "maxLength": 1024},
+    "outputs": {"type": "array", "items": {"$ref": "#/$defs/output"}},
+    "stdout": {"$ref": "#/$defs/capture"},
+    "stderr": {"$ref": "#/$defs/capture"}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size"],
+      "properties": {
+        "path": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size": {"type": "integer", "minimum": 0}
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sha256", "total_bytes", "captured_bytes", "truncated", "text"],
+      "properties": {
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "total_bytes": {"type": "integer", "minimum": 0},
+        "captured_bytes": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"},
+        "text": {"type": "string"}
+      }
+    }
+  }
+}

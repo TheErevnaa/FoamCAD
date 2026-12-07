@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Inlet and outlet are the two 60x40
+# end faces (2400 each); walls are the remaining four (24800 - 4800 = 20000).
+case_id: publish.manifest_three_regions
+operation: PUB.GENERATE_MANIFEST
+geometry_class: any
+source: native
+description: >
+  a three-surface partition (inlet/outlet/walls) is listed exactly, with
+  fixture-arithmetic member counts and areas
+input:
+  fixture: box_100x60x40
+  scenario: generate_manifest_three_regions
+expect:
+  generated: true
+  surface_export_names: [inlet, outlet, walls]
+  volume_export_names: [air]
+determinism:
+  repeat: 3
+  identical: true

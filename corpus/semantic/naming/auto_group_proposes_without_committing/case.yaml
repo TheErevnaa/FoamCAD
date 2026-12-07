@@ -1,0 +1,27 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.auto_group_proposes_without_committing
+operation: SEM.AUTO_GROUP
+geometry_class: any
+source: native
+description: "advisory grouping proposes and commits nothing: no region exists afterwards, the record says so in its own fields, every candidate is proposed unreviewed, and the result never reaches COMMITTED (12.11, 15.5, 3.10)"
+input:
+  fixture: box_100x60x40
+  scenario: auto_group_proposes_only
+expect:
+  committed: false
+  refused: false
+  requires_review: true
+  region_count: 0
+  evaluated: 6
+  considered: 6
+  advisory: true
+  applied: false
+  artifact_committed: false
+  regions_created: 0
+  every_group_unreviewed: true
+  every_group_has_a_reason: true
+  warned_nothing_created: true
+determinism:
+  repeat: 3
+  identical: true

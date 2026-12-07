@@ -1,0 +1,21 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth fixed by
+# construction, NOT read from the operation. RG1-dependent: the direct edit
+# is a Direct Edit Stack node (ADR-RG1-001) whose Distance is a real
+# App::PropertyDistance the parameter drives.
+case_id: param.bind_direct_edit_pull_regenerates
+operation: PARAM.BIND.DIRECT_EDIT
+geometry_class: any
+source: native
+description: >
+  a parameter bound to a planar pull's Distance regenerates the stack;
+  volume tracks base + pulled_face_area * distance
+input:
+  fixture: box_100x60x40_top_pull
+  scenario: direct_edit_pull_regenerates
+expect:
+  bound: true
+  warned_wrapped_not_recovered: true
+  volume_mm3: 312000.0   # 240000 + 6000 * 12, closed form
+determinism:
+  repeat: 3
+  identical: true

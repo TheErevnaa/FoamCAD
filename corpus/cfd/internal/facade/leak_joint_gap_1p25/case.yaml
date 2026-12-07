@@ -1,0 +1,32 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/internal/facade/authoring/author_cases.py
+#
+# Expectations are derived by CONSTRUCTION -- the fluid is modelled
+# first and the wall cut from it -- never recorded from the
+# extractor. Written to ADR-RG4-001's boundary: sealed cavities and
+# joint leaks are certified automatic; an uncapped duct is refused.
+case_id: cfd.internal.facade.leak_joint_gap_1p25
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: native
+description: "a 1.25 mm gap: an order of magnitude wider, still located on the same plane"
+scenario: leaking_joint
+input:
+  units: mm
+  recipe: {"cavities": [{"height": 12, "length": 34, "width": 22, "x": 12, "y": 10, "z": 12}], "joint": {"gap": 1.25, "split_z": 18}, "outer": {"height": 36, "length": 66, "width": 42, "x": 0, "y": 0, "z": 0}}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  succeeds: false
+  cavities: 0
+  leaks: 1
+  method: "leak_detection"
+analytic:
+  gap_mm: 1.25
+  wall_volume_mm3: 90816.0
+  leak_plane_z_mm: 18.625
+  between: [0, 1]
+  rule: "gap = the translation applied to the upper half; the leak lies on z = split_z + gap/2, between solids 0 and 1"
+determinism:
+  repeat: 3
+  identical: true

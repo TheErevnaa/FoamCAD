@@ -1,0 +1,18 @@
+{
+  "authored_by": "corpus/prep/diagnose/authoring/author_cases.py",
+  "case_id": "prep.diagnose.short_edges_chamfer",
+  "construction": {
+    "short_edges_present": true,
+    "solids": 1
+  },
+  "defect": "chamfer at 5e-5 mm leaves edges under 1e-4 mm",
+  "derivation": "constructed: the defect was put there, and verified from raw topology, never from the diagnostic",
+  "expect": {
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.SHORT_EDGES",
+      "GEOM.SLIVER_FACES"
+    ]
+  },
+  "operation": "PREP.ANALYZE"
+}

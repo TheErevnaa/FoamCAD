@@ -1,0 +1,28 @@
+{
+  "analytic": {
+    "frustum_volume_mm3": 10937.760723419782,
+    "inset_mm": 1.700452493360177,
+    "rule": "l*w*h - |d|*(l*w - t*(l+w) + (4/3)*t^2), t = |d|*tan(taper)",
+    "volume_before_mm3": 32912.0,
+    "volume_mm3": 21974.239276580218
+  },
+  "base": {
+    "height": 22,
+    "length": 44,
+    "type": "box",
+    "width": 34
+  },
+  "case_id": "direct.pull.pullconical_pocket_44x34x22_by8_t12",
+  "distance": -8,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "plus_z",
+  "operation": "DIRECT.PULL.CONICAL",
+  "taper_deg": 12,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "prismatoid rule, exact for a linearly tapered rectangular section"
+  }
+}

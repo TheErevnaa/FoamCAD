@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# The golden below is closed-form arithmetic on the chosen dimensions,
+# NOT read from DIRECT.PULL.CYLINDRICAL.
+case_id: direct.pull.pullcyl_bore_52x36x15_r8_shrink2p5
+operation: DIRECT.PULL.CYLINDRICAL
+geometry_class: analytic_solid
+source: native
+description: "shrink a through bore from R8 to R5.5 with no ring protruding"
+input:
+  units: mm
+  base: { type: box, length: 52, width: 36, height: 15 }
+  feature: { kind: bore, radius: 8, height: 15 }
+  face_selection: cylinder_of_radius
+  distance: -2.5
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 26654.502333433633, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

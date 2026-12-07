@@ -1,0 +1,180 @@
+{
+  "$id": "https://foamcad.invalid/schemas/evidence-acceptance-result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "artifact": {
+      "type": "string"
+    },
+    "campaign_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "catalog_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "evaluation": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_format": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "artifact_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "contract_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "created_ns": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "decision": {
+          "enum": [
+            "pass",
+            "fail"
+          ]
+        },
+        "environment_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "evaluated_ns": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "evaluation_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "findings": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              "expected": {},
+              "finding_id": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+                "type": "string"
+              },
+              "message": {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              "observed": {},
+              "path": {
+                "maxLength": 512,
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "blocker",
+                  "error",
+                  "warning"
+                ]
+              }
+            },
+            "required": [
+              "finding_id",
+              "code",
+              "severity",
+              "path",
+              "message",
+              "expected",
+              "observed"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "host_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "operator_id": {
+          "type": "string"
+        },
+        "organization_id": {
+          "type": "string"
+        },
+        "producer_id": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+          "type": "string"
+        },
+        "toolchain_sha256": {
+          "oneOf": [
+            {
+              "const": ""
+            },
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "contract_id",
+        "artifact_format",
+        "artifact_sha256",
+        "producer_id",
+        "environment_id",
+        "host_id",
+        "operator_id",
+        "organization_id",
+        "toolchain_sha256",
+        "created_ns",
+        "evaluated_ns",
+        "findings",
+        "decision",
+        "evaluation_sha256"
+      ],
+      "type": "object"
+    },
+    "format": {
+      "const": "foamcad.evidence-acceptance-result"
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "spec_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "campaign_id",
+    "candidate_id",
+    "source_revision",
+    "spec_sha256",
+    "catalog_sha256",
+    "artifact",
+    "evaluation",
+    "decision"
+  ],
+  "title": "FoamCAD evidence acceptance result",
+  "type": "object"
+}

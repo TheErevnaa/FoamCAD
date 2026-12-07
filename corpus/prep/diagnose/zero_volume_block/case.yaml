@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.zero_volume_block
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "a valid solid with no usable volume"
+input:
+  file: input/zero_volume_block.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: ['GEOM.ZERO_VOLUME']
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,35 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cfd/internal/authoring/author_cases.py
+#
+# Expectations are derived by CONSTRUCTION -- the fluid was modelled
+# first and the wall cut from it -- never recorded from an extractor.
+case_id: cfd.internal.mitre_elbow.extract
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: step
+description: "a right-angle bend"
+input:
+  file: input/mitre_elbow.step
+  units: mm
+tolerance_basis:
+  # Measured, not chosen: the wall volume was exported to STEP and read
+  # back, and this is what the format cost for THIS shape. tol_rel below
+  # is one decade above it. Measured before any extractor existed, so it
+  # cannot have been fitted to one.
+  step_roundtrip_rel: 2.808e-09
+  derived_tol_rel: 1e-07
+expect:
+  status: COMMITTED
+  fluid_volume_closed: true
+  leaks: []
+  volume: { value: 249038.32603, unit: mm^3, tol_rel: 1e-07 }
+  cavities: 1
+  sealed: false
+  caps: 2
+  # RG4 criterion 3: each becomes a named boundary with lineage.
+  cap_faces:
+    - { centre: [0.0, 0.0, 0.0], normal: [0.0, 0.0, -1.0], radius: 20.0 }
+    - { centre: [100.0, 0.0, 100.0], normal: [1.0, 0.0, 0.0], radius: 20.0 }
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,39 @@
+{
+  "case_id": "query.validation.an_unnamed_model_still_names_the_gates_it_skipped",
+  "derivation": "nothing is named, so the five gates that run over published regions have nothing to examine and report nothing; the gate that would have found six unassigned faces is one of the two that did not run, and saying so is what keeps 'no findings' from reading as 'fully checked'",
+  "expect": {
+    "blocking": 0,
+    "blocking_ids": [],
+    "findings": 0,
+    "fluid_volume_gate_not_run": true,
+    "gates": [
+      "NAME.DUPLICATE_EXPORT",
+      "NAME.INVALID_EXPORT",
+      "NAME.EMPTY_REGION",
+      "PARTITION.OVERLAP",
+      "SEMANTIC.UNRESOLVED_REVIEW"
+    ],
+    "gates_not_run": [
+      "VOLUME.NO_FLUID_VOLUME",
+      "PARTITION.UNASSIGNED_FACE"
+    ],
+    "publishable": true,
+    "unassigned_gate_not_run": true,
+    "warnings": 0
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "bare_box",
+  "model": "validation",
+  "model_version": 1,
+  "operation": "QUERY.VALIDATION",
+  "scenario": "validation_bare_box",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

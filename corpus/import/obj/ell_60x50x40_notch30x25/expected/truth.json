@@ -1,0 +1,24 @@
+{
+  "analytic": {
+    "rule": "l*w*h - notch_l*notch_w*h",
+    "triangle_rule": "a simple n-gon triangulates into n-2 triangles",
+    "triangles": 20,
+    "vertices": 12,
+    "volume_mm3": 90000.0
+  },
+  "case_id": "import.obj.ell",
+  "expect": {
+    "automation_safe": false,
+    "faces": 20,
+    "polygon_faces": 0,
+    "solids": 0,
+    "status": "COMMITTED",
+    "valid": true
+  },
+  "operation": "DOC.IMPORT.OBJ",
+  "reference_file": "input/ell.obj",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06,
+    "note": "OBJ tessellation; a closed shell, not a solid"
+  }
+}

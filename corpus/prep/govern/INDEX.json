@@ -1,0 +1,32 @@
+[
+  {
+    "case": "record_remove_small_seam",
+    "certifies": "9.3",
+    "description": "a seamed block: the record must carry all ten \u00a79.3 fields, with a deviation of exactly zero",
+    "operation": "PREP.REMOVE_SMALL"
+  },
+  {
+    "case": "record_defeature_hole_named_region",
+    "certifies": "9.3",
+    "description": "filling a bore under a named region: all ten \u00a79.3 fields, and the review gate \u00a79.3's last clause requires",
+    "operation": "PREP.DEFEATURE.HOLE"
+  },
+  {
+    "case": "rule_preview_exclude_larger_hole",
+    "certifies": "10.3",
+    "description": "preview by rule, exclude the larger bore by predicate, fill the rest (\u00a710.3 per-feature inclusion)",
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "rule_mixed_batch_unfillable_face",
+    "certifies": "10.3",
+    "description": "a mixed rule batch where one selected feature cannot be processed (\u00a710.3 individual failure reporting)",
+    "operation": "PREP.DEFEATURE.RULE"
+  },
+  {
+    "case": "defect_hole_plug_axis_sign",
+    "certifies": "10.1",
+    "description": "the same bore, made two ways: one fills, one silently does not (\u00a710.1 non-conformance, pinned)",
+    "operation": "PREP.DEFEATURE.HOLE"
+  }
+]

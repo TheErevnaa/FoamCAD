@@ -1,0 +1,28 @@
+{
+  "analytic": {
+    "derivation": "the lateral face of a cylinder is a Cylinder surface, so it has no planar trace for the drafted face to rotate about; the operation is undefined and must say so rather than guess a substitute plane -- this row's known limitation is exactly 'Neutral-plane selection sensitive'",
+    "rule": "a draft angle is measured about a face's trace on a PLANE"
+  },
+  "case_id": "cad.blend.draft_refusal_curved_neutral_cyl_r20_h40",
+  "expect": {
+    "message_contains": "is a Cylinder, not a plane",
+    "refused": true,
+    "succeeds": false
+  },
+  "input": {
+    "angle_deg": 5,
+    "base": {
+      "height": 40,
+      "radius": 20,
+      "type": "cylinder"
+    },
+    "face_selection": "planar",
+    "neutral_face_selection": "curved",
+    "outward": false
+  },
+  "operation": "CAD.DRAFT",
+  "tolerance_basis": {
+    "derived_tol_rel": 0.0,
+    "note": "a refusal is exact: the operation either declines or it does not"
+  }
+}

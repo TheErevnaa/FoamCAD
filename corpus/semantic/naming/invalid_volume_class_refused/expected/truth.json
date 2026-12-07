@@ -1,0 +1,18 @@
+{
+  "case_id": "semantic.naming.invalid_volume_class_refused",
+  "expect": {
+    "role_unchanged": "fluid_volume",
+    "surface_region_refused": true,
+    "surface_role_refused": true,
+    "surface_role_unchanged": "inlet",
+    "unknown_class_refused": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VOLUME.CLASSIFY",
+  "scenario": "classify_refused"
+}

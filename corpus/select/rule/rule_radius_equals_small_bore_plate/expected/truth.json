@@ -1,0 +1,48 @@
+{
+  "analytic": {
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "rule": "two of the three bores were drilled at the same radius"
+  },
+  "case_id": "select.rule.rule_radius_equals_small_bore_plate",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "radius_equals",
+    "tolerance": 1e-06,
+    "value": 5.0
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

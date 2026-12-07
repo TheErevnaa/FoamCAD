@@ -1,0 +1,30 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (the product of the given extents, or
+# pi*R^2*h for a supplied tube; fluid = enclosure - body). NOT read
+# from CFD.ENCLOSURE.CUSTOM / CFD.SUBTRACT_OBSTACLE.
+#
+# The walls are given here, so containment is checked rather than
+# guaranteed: the clearances below are the check, and a negative
+# one is a body outside its own far field.
+case_id: cfd.external.custom_bounds_body_protrudes
+operation: CFD.ENCLOSURE.CUSTOM
+geometry_class: analytic_solid
+source: native
+description: "walls that cut through the body: refused, not quietly accepted"
+input:
+  units: mm
+  body: { type: box, length: 30, width: 20, height: 14 }
+  bounds:
+    min: [5, -10, -5]
+    max: [60, 40, 30]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: REFUSED
+  reason: model_protrudes
+  protruding_walls: [xmin]
+determinism:
+  repeat: 3
+  identical: true

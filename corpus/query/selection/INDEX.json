@@ -1,0 +1,38 @@
+[
+  {
+    "case": "an_absent_selection_service_refuses",
+    "description": "without a GUI selection service the model refuses NO_PROVIDER rather than answering with an empty selection",
+    "fixture": "named_domain",
+    "model": "current_selection",
+    "model_version": 1,
+    "operation": "QUERY.CURRENT_SELECTION",
+    "scenario": "selection_no_provider"
+  },
+  {
+    "case": "an_attached_agent_may_read_the_selection",
+    "description": "where a live session binds the selection, an attached agent reads it like the person does; headless there is no selection to read",
+    "fixture": "named_domain",
+    "model": "current_selection",
+    "model_version": 1,
+    "operation": "QUERY.CURRENT_SELECTION",
+    "scenario": "selection_actors"
+  },
+  {
+    "case": "an_injected_selection_resolves_to_regions",
+    "description": "each selected entity is resolved to its object, its kind, and the regions that claim it -- the join a GUI panel and an agent would otherwise each write differently",
+    "fixture": "named_domain",
+    "model": "current_selection",
+    "model_version": 1,
+    "operation": "QUERY.CURRENT_SELECTION",
+    "scenario": "selection_resolved"
+  },
+  {
+    "case": "an_unknown_reference_is_not_invented",
+    "description": "a selection entry naming an absent object is reported as unresolved rather than silently dropped or silently resolved",
+    "fixture": "named_domain",
+    "model": "current_selection",
+    "model_version": 1,
+    "operation": "QUERY.CURRENT_SELECTION",
+    "scenario": "selection_unresolved"
+  }
+]

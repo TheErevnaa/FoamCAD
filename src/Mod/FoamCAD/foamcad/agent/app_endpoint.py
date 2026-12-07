@@ -1,0 +1,460 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""App-level agent endpoint (live-agent-recipes plan 2.5, 2.6).
+
+While "Allow agent sessions automatically" is on, a running FoamCAD publishes
+one endpoint for its whole lifetime. It answers exactly seven calls --
+``list``, ``create`` (optionally named), ``open``, ``activate``, ``save``
+(optionally to a new path), ``close`` (saving or discarding, said explicitly)
+and ``quit`` (close the window, discarding unsaved changes) -- and refuses
+anything else.
+It never touches a document itself: a *host* (the GUI adapter in
+``Gui/agent_session.py``) does, on the GUI thread, through the dispatcher.
+
+Transport is SessionServer's: the same local named pipe, token and discovery
+file, written to the ``app`` sub-folder so ``list_active_sessions`` (document
+sessions) never lists it.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+from .errors import CadApiError, ErrorCode
+from .session import (SessionClient, SessionServer, _get_discovery_dir, list_active_sessions,
+                      pipe_alive, write_discovery)
+
+METHODS = ("list", "create", "open", "activate", "save", "close", "quit")
+_ARGS = {"list": (), "create": (), "open": ("path",), "activate": ("document",), "save": ("document",),
+         "close": ("document",), "quit": ()}
+#: Optional arguments and their types (ISSUE-31: named create, save and close).
+_OPTIONAL = {"create": {"name": str}, "save": {"path": str}, "close": {"save": bool, "discard_unsaved": bool}}
+#: BUG-4110: how often a waiting ``open`` looks at a stepped open again (the GUI thread is free in between).
+OPEN_POLL_S = 0.05
+
+
+def app_discovery_dir() -> Path:
+    directory = _get_discovery_dir() / "app"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _same_path(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def shared_window_note(others: list[str], pid: int) -> str:
+    """BUG-3576: a document made or opened in a window that already holds other documents says so. Two clients that
+    each 'launched their own window' were in one instance (the launcher focuses a running FoamCAD), their documents
+    mixed and one was lost, with no word that the window was shared."""
+    if not others:
+        return ""
+    shown = ", ".join(others[:5]) + (" and %d more" % (len(others) - 5) if len(others) > 5 else "")
+    return ("FoamCAD window %d also holds %s; another client may be working there. Work only in your own document "
+            "(session_attach its session_id), or start a separate window with Launch-FoamCAD.bat -NewInstance."
+            % (pid, shown))
+
+
+def missing_parts(path: str) -> dict[str, Any]:
+    """BUG-4354: the open reply of an assembly whose part files did not load names them ({} when none), as the
+    window's warning does (BUG-3693); the reply said only opened=true and the components drew nothing."""
+    try:
+        from ..cad.pack_and_go import missing_references  # noqa: PLC0415
+        rows = missing_references(str(path))
+    except Exception:  # noqa: BLE001 - not a readable FoamCAD file: nothing to report
+        return {}
+    if not rows:
+        return {}
+    items = ["%s -> %s" % (row.get("owner") or row.get("name") or "?", row.get("expected_path") or row.get("file"))
+             for row in rows]
+    return {"missing_parts": [{key: row.get(key) for key in ("owner", "name", "file", "expected_path", "reason")}
+                              for row in rows],
+            "warning": "%d linked part(s) did not load: %s. Their components show nothing and joints that use them "
+                       "do not solve; File > Missing References... re-points them." % (
+                           len(rows), "; ".join(items[:6]) + (" and %d more" % (len(items) - 6) if len(items) > 6
+                                                               else ""))}
+
+
+def save_failure_text(document: str, path: str, exc: BaseException) -> str:
+    """BUG-3748: a failed save names the file; a read-only one says how to save the model anyway."""
+    text = f"Saving {document!r} to '{path}' failed: {str(exc).rstrip('. ')}."
+    if path and os.path.isfile(path) and not os.access(path, os.W_OK):
+        text += " The file is read-only: save under a new name with document_save path=<new .foamcad file>."
+    elif "read-only" in str(exc):
+        text += (" The file is writable, so another program held it open; nothing was written, and the save can be "
+                 "tried again.")
+    return text
+
+
+class AppEndpoint:
+    """The seven app calls over a host; SessionServer serves it as its "service".
+
+    A host provides ``documents()`` (dicts with ``document``, ``file_path``,
+    ``active``, ``session_id``), ``start_session(name) -> session_id``,
+    ``new_document() -> name``, ``open_document(path) -> name``,
+    ``activate(name)``, ``save_document(name, path) -> file path``,
+    ``close_document(name)`` (no prompt) and ``quit()`` (close every document
+    unsaved, then exit once this reply has gone out). ``new_document`` takes
+    an optional ``name``; an optional ``revision(name)`` gives the document's
+    agent-session revision, reported by save and close (SM-52).
+    """
+
+    owner_mode = "app"
+    document_id = ""
+    revision = ""
+
+    def __init__(self, host: Any, dispatch: Callable[[Callable[[], Any]], Any] | None = None,
+                 *, endpoint_id: str | None = None) -> None:
+        self.host = host
+        # Unique per start: a stopped listener's pipe name lingers until its accept returns.
+        self.session_id = endpoint_id or f"app-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        self._dispatch = dispatch or (lambda callback: callback())
+
+    def handle_message(self, message: dict[str, Any]) -> dict[str, Any]:
+        method = message.get("method") if message.get("type") == "app" else None
+        if method not in METHODS:
+            asked = method if message.get("type") == "app" else message.get("type", "execute")
+            return _refusal(CadApiError(
+                ErrorCode.UNSUPPORTED_OPERATION,
+                f"The FoamCAD app endpoint answers only {', '.join(METHODS)}; refused {asked!r}",
+                details={"allowed": list(METHODS)}))
+        args = message.get("args") or {}
+        expected, optional = _ARGS[method], _OPTIONAL.get(method, {})
+        if not isinstance(args, dict) or not set(expected) <= set(args) <= set(expected) | set(optional) \
+                or not all(isinstance(args[key], str) and args[key] for key in expected) \
+                or not all(type(args[key]) is kind and (kind is bool or args[key])
+                           for key, kind in optional.items() if key in args):
+            return _refusal(CadApiError(
+                ErrorCode.INVALID_INPUT, f"{method} takes exactly {list(expected) or 'no arguments'}"
+                + (f" plus optional {sorted(optional)}" if optional else "")))
+        try:
+            if method == "open" and self._can_step():
+                result = self._open_stepped(**args)
+            else:
+                result = self._dispatch(lambda: getattr(self, "_" + method)(**args))
+        except CadApiError as err:
+            return _refusal(err)
+        return {"ok": True, "result": result}
+
+    def _entry(self, name: str, path: str | None = None, **extra: Any) -> dict[str, Any]:
+        session_id = self.host.start_session(name)
+        documents = list(self.host.documents())
+        entry = next(d for d in documents if d["document"] == name)
+        note = shared_window_note([d["document"] for d in documents if d["document"] != name], os.getpid())
+        if extra.get("opened") and note:
+            extra["shared_window"] = note  # BUG-3576
+        if extra.get("opened") and path:
+            extra.update(missing_parts(path))  # BUG-4354
+        return {**entry, "session_id": session_id, **extra}
+
+    def _list(self) -> dict[str, Any]:
+        return {"documents": list(self.host.documents())}
+
+    def _create(self, name: str | None = None) -> dict[str, Any]:
+        return self._entry(self.host.new_document(name) if name else self.host.new_document(), opened=True)
+
+    def _can_step(self) -> bool:
+        """BUG-4110: an open can run in time slices when the host can step one and this call waits off the GUI
+        thread (the endpoint's pipe thread), so the dispatcher hands the GUI thread back between looks."""
+        return (callable(getattr(type(self.host), "begin_open", None))  # a class method, not a Mock attribute
+                and threading.current_thread() is not threading.main_thread())
+
+    def _open_stepped(self, path: str) -> dict[str, Any]:
+        """BUG-4110: ``open`` as File > Open runs it, in time slices: one blocking openDocument held the window
+        5 s and more on a large file (hang dumps in restoreDocFileStep / updateVisual). Waits here, not on the GUI
+        thread, and answers as the blocking open did once the document is open."""
+        value = self._dispatch(lambda: self._open(path, step=True))
+        while not isinstance(value, dict):
+            opening = value
+            time.sleep(OPEN_POLL_S)
+            value = self._dispatch(lambda: self._opened(opening, path))
+        return value
+
+    def _opened(self, opening: Any, path: str) -> Any:
+        """The entry of a finished stepped open, `opening` itself while it runs; a failed open is refused."""
+        state, name, reason = self.host.open_state(opening)
+        if state in ("running", "fallback"):
+            # BUG-4357: "fallback" (a file that links other documents) is the stepped open handing over to the
+            # blocking open, whose progress loop lets this poll in before it ends; it was refused as "could not be
+            # opened (the file links other documents)" while the assembly went on to open.
+            return opening
+        if state == "done" and name:
+            return self._entry(name, opened=True, path=path)
+        raise CadApiError(ErrorCode.INVALID_INPUT,
+                          f"{path} could not be opened as a FoamCAD document ({reason or state}); "
+                          "give a .foamcad or .FCStd file, or import other formats with their operation")
+
+    def _open(self, path: str, step: bool = False) -> Any:
+        for document in self.host.documents():
+            if document["file_path"] and _same_path(document["file_path"], path):
+                self.host.activate(document["document"])  # BUG-3755: bring the open document to the front
+                return self._entry(document["document"], opened=False)
+        if not os.path.isfile(path):
+            from ..support.interrupted_save import scan
+            found = scan(path) if path.lower().endswith((".foamcad", ".fcstd")) else None
+            if found is not None:  # BUG-240: say how to get the file back
+                raise CadApiError(ErrorCode.MISSING_REFERENCE,
+                                  f"No such document file: {path}. {found.describe()}",
+                                  details={"interrupted_save": found.to_dict()})
+            raise CadApiError(ErrorCode.MISSING_REFERENCE, f"No such document file: {path}")
+        try:
+            opening = self.host.begin_open(os.path.abspath(path)) if step else None
+            if opening is not None:
+                return opening  # BUG-4110: _open_stepped waits for it
+            name = self.host.open_document(os.path.abspath(path))
+        except CadApiError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - BUG-3003: a file the reader refuses is the caller's input
+            raise CadApiError(ErrorCode.INVALID_INPUT,
+                              f"{path} could not be opened as a FoamCAD document ({exc}); "
+                              "give a .foamcad or .FCStd file, or import other formats with their operation") from exc
+        return self._entry(name, opened=True, path=path)
+
+    def _activate(self, document: str) -> dict[str, Any]:
+        if not any(d["document"] == document for d in self.host.documents()):
+            raise CadApiError(ErrorCode.MISSING_REFERENCE, f"No open document named {document!r}")
+        self.host.activate(document)
+        return self._entry(document)
+
+    def _document(self, document: str) -> dict[str, Any]:
+        found = next((d for d in self.host.documents() if d["document"] == document), None)
+        if found is None:
+            raise CadApiError(ErrorCode.MISSING_REFERENCE, f"No open document named {document!r}")
+        return found
+
+    def _save(self, document: str, path: str | None = None) -> dict[str, Any]:
+        """Save ``document``; ``path`` (absolute .foamcad or .FCStd) saves it there and keeps that name."""
+        entry = self._document(document)
+        if path is not None:
+            if not os.path.isabs(path) or not path.lower().endswith((".foamcad", ".fcstd")):
+                raise CadApiError(ErrorCode.INVALID_INPUT, "save path must be an absolute .foamcad path")
+            if not os.path.isdir(os.path.dirname(path)):
+                raise CadApiError(ErrorCode.MISSING_REFERENCE, f"No such folder: {os.path.dirname(path)}")
+        elif not entry["file_path"]:
+            raise CadApiError(ErrorCode.INVALID_INPUT,
+                              f"{document!r} has never been saved; give an absolute .foamcad path")
+        if path is not None and entry["file_path"] and _same_path(path, entry["file_path"]):
+            path = None  # BUG-2261: saving to the current file is a plain Save, not a Save As
+        try:
+            file_path = self.host.save_document(document, path)
+        except CadApiError:
+            raise
+        except Exception as exc:  # SM-52: a failed save is a structured refusal; nothing is closed
+            raise CadApiError(ErrorCode.EXPORT_FAILURE, save_failure_text(document, path or entry["file_path"], exc),
+                              details={"document": document, "path": path or entry["file_path"]}) from exc
+        if not file_path or not os.path.isfile(file_path):
+            raise CadApiError(ErrorCode.EXPORT_FAILURE, f"Saving {document!r} left no file at {file_path!r}",
+                              details={"document": document, "path": file_path})
+        if path is not None and not _same_path(file_path, path):
+            # BUG-226: core renames a path it does not like (adds .foamcad); a
+            # caller asked for one file name and must not get another silently.
+            raise CadApiError(ErrorCode.EXPORT_FAILURE,
+                              f"Saving {document!r} wrote {file_path!r}, not the requested {path!r}",
+                              details={"document": document, "path": path, "written": file_path})
+        return {"document": document, "file_path": file_path, "saved": True, "revision": self._revision(document)}
+
+    def _revision(self, document: str) -> str:
+        revision = getattr(self.host, "revision", None)
+        return revision(document) if revision is not None else ""
+
+    def _close(self, document: str, save: bool = False, discard_unsaved: bool = False) -> dict[str, Any]:
+        """Close ``document`` with no prompt: ``save=true`` saves it first, ``discard_unsaved=true`` does not.
+
+        BUG-1926: a document that was saved and has no change since closes without either flag (nothing to lose).
+        """
+        if save and discard_unsaved:
+            raise CadApiError(ErrorCode.INVALID_INPUT,
+                              "close needs one of save=true or discard_unsaved=true, not both")
+        entry = self._document(document)
+        if not save and not discard_unsaved and not (entry["file_path"] and entry.get("modified") is False):
+            why = ("has never been saved" if not entry["file_path"] else
+                   "has unsaved changes" if entry.get("modified") else "may have unsaved changes (not known)")
+            raise CadApiError(ErrorCode.INVALID_INPUT,
+                              f"{document!r} {why}; close needs save=true to save it first or discard_unsaved=true "
+                              f"to throw them away (a saved, unchanged document closes without either)",
+                              details={"document": document, "file_path": entry["file_path"],
+                                       "modified": entry.get("modified")})
+        file_path = self._save(document)["file_path"] if save else entry["file_path"]
+        revision = self._revision(document)
+        self.host.close_document(document)
+        return {"document": document, "closed": True, "saved": save, "file_path": file_path, "revision": revision}
+
+    def _quit(self) -> dict[str, Any]:
+        # BUG-3660: a saved, unchanged document loses nothing, so it is not listed as discarded
+        discarded = [d["document"] for d in self.host.documents()
+                     if not (d.get("file_path") and d.get("modified") is False)]
+        self.host.quit()
+        return {"quitting": True, "pid": os.getpid(), "discarded": discarded}
+
+
+def _refusal(err: CadApiError) -> dict[str, Any]:
+    return {"ok": False, "error": err.to_dict()}
+
+
+class AppEndpointServer(SessionServer):
+    """SessionServer publishing an AppEndpoint under the ``app`` discovery kind."""
+
+    def __init__(self, endpoint: AppEndpoint, **kwargs: Any) -> None:
+        super().__init__(endpoint, **kwargs)
+        self.discovery_file = app_discovery_dir() / f"{endpoint.session_id}.json"
+
+    def start(self) -> None:
+        super().start()
+        meta = json.loads(self.discovery_file.read_text(encoding="utf-8"))
+        write_discovery(self.discovery_file, {**meta, "kind": "app", "pid": os.getpid()})
+
+
+class AppClient:
+    """Calls one running FoamCAD's app endpoint."""
+
+    def __init__(self, meta: dict[str, Any]) -> None:
+        self._client = SessionClient(meta["session_id"], meta["auth_token"])
+
+    def call(self, method: str, **args: Any) -> dict[str, Any]:
+        reply = self._client._request({"type": "app", "method": method, "args": args})
+        if not reply.get("ok"):
+            error = reply.get("error") or {}
+            raise CadApiError(error.get("code", ErrorCode.INTERNAL_FAILURE.value), error.get("message", ""))
+        return reply["result"]
+
+    def close(self) -> None:
+        self._client.close()
+
+
+def find_app_endpoints() -> list[dict[str, Any]]:
+    """Discovery records of every running app endpoint; stale records are removed."""
+    found = []
+    for file in sorted(app_discovery_dir().glob("*.json")):
+        try:
+            meta = json.loads(file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not pipe_alive(meta.get("pipe_name", "")):
+            file.unlink(missing_ok=True)
+        elif meta.get("kind") == "app":  # BUG-3995: a starting server's first write has no kind yet; keep it
+            found.append(meta)
+    return found
+
+
+def find_app_endpoint(pid: int | None = None) -> dict[str, Any] | None:
+    """The app endpoint of FoamCAD process ``pid`` (any one when ``pid`` is None)."""
+    return next((m for m in find_app_endpoints() if pid is None or m.get("pid") == pid), None)
+
+
+def _ambiguous(pids: list[Any]) -> dict[str, Any]:
+    listed = ", ".join(str(p) for p in sorted(set(pids), key=str))
+    return {"action": "refuse", "pids": sorted(set(pids), key=str), "message": (
+        f"Several FoamCAD windows are open (processes {listed}). Close the ones you do not "
+        "need, or name one with -ProcessId.")}
+
+
+def launcher_choice(document: str | None = None, *, running: bool = False,
+                    pid: int | None = None) -> dict[str, Any]:
+    """What ``Launch-FoamCAD-MCP.ps1 -Gui`` does: attach, start FoamCAD, or refuse.
+
+    ``running`` says a FoamCAD process exists. Without an endpoint it is either
+    not running (start one) or has the setting off: then only a session the
+    person started by hand can be used, and only when no document was named.
+    With several FoamCAD windows the launcher never guesses (BUG-072): ``pid``
+    names the window, otherwise the choice is refused.
+    """
+    endpoints = [m for m in find_app_endpoints() if pid is None or m.get("pid") == pid]
+    if len(endpoints) > 1:
+        return _ambiguous([m.get("pid") for m in endpoints])
+    meta = endpoints[0] if endpoints else None
+    if meta is not None:
+        client = AppClient(meta)
+        try:
+            if document:
+                chosen = client.call("open", path=document)
+            else:
+                active = [d for d in client.call("list")["documents"] if d["active"] and d["session_id"]]
+                chosen = active[0] if active else client.call("create")
+        finally:
+            client.close()
+        return {"action": "attach", "session_id": chosen["session_id"], "document": chosen["document"]}
+    if not running:
+        return {"action": "start"}
+    sessions = sorted((s for s in list_active_sessions() if pid is None or s.get("pid") == pid),
+                      key=lambda s: s.get("started_at", 0))
+    if len({s.get("pid") for s in sessions}) > 1:
+        return _ambiguous([s.get("pid") for s in sessions])
+    if sessions and not document:
+        return {"action": "attach", "session_id": sessions[-1]["session_id"],
+                "document": sessions[-1].get("document_id", "")}
+    which = f"FoamCAD process {pid}" if pid is not None else "The running FoamCAD process"
+    if sessions:  # ISSUE-28: a hand-started session, but a document was named
+        return {"action": "refuse", "message": (
+            f"{which} has a manually started agent session but cannot open {document!r} for an "
+            "agent: Allow agent sessions automatically is off there. Open the document in "
+            "FoamCAD and click Start Agent Session, run the launcher without a document to "
+            "attach to the open session, or turn on Edit > Preferences > FoamCAD > Allow "
+            "agent sessions automatically.")}
+    # ISSUE-28: no endpoint and no session says nothing about a window to click in.
+    return {"action": "refuse", "message": (
+        f"{which} publishes no agent endpoint. Either Allow agent sessions automatically "
+        "is off in it, or it cannot offer one: a build older than live agent sessions, or a "
+        "run with no window. If it has a FoamCAD window, click Start Agent Session there or "
+        "turn on Edit > Preferences > FoamCAD > Allow agent sessions automatically and try "
+        "again. Otherwise close that process (or name another FoamCAD window with "
+        "-ProcessId) and run the launcher again to start FoamCAD.")}
+
+
+#: A hung FoamCAD keeps its pipe name but never accepts: connecting blocks ~20 s and then fails with
+#: WinError 121, longer than an MCP client waits for the server to start (BUG-830: the foamcad MCP server "Connection
+#: closed"). The launcher gives the window this long, then refuses with a message naming it.
+DEFAULT_CHOICE_TIMEOUT_S = 8.0
+
+
+def choose_with_timeout(document: str | None, running: bool, pid: int | None,
+                        timeout: float = DEFAULT_CHOICE_TIMEOUT_S, choose=None) -> dict[str, Any]:
+    """``launcher_choice`` that never blocks longer than *timeout* and never raises."""
+    import threading
+    box: dict[str, Any] = {}
+    choose = choose or launcher_choice
+
+    def work() -> None:
+        try:
+            box["choice"] = choose(document, running=running, pid=pid)
+        except (CadApiError, OSError) as err:
+            box["choice"] = {"action": "refuse", "message": f"FoamCAD app endpoint: {err}"}
+        except Exception as err:  # noqa: BLE001 - the launcher must always get an answer
+            box["choice"] = {"action": "refuse",
+                             "message": f"FoamCAD launcher helper failed ({type(err).__name__}: {err})"}
+
+    thread = threading.Thread(target=work, daemon=True, name="FoamCAD-launcher-choice")
+    thread.start()
+    thread.join(timeout)
+    if "choice" in box:
+        return box["choice"]
+    try:
+        endpoints = find_app_endpoints()
+    except Exception:  # noqa: BLE001
+        endpoints = []
+    named = ", ".join(str(m.get("pid")) for m in endpoints if m.get("pid")) or "a FoamCAD window"
+    return {"action": "refuse", "hung": True, "message": (
+        f"FoamCAD (process {named}) has an agent endpoint but did not answer within {timeout:g} s: "
+        "it is hung or busy. Wait for it to finish, close it (File > Exit; do not kill it), or name "
+        "another window with -ProcessId, then reconnect the foamcad MCP server.")}
+
+
+def main(argv: list[str] | None = None) -> None:
+    """Print ``launcher_choice`` as one JSON line (for the PowerShell launcher)."""
+    import argparse
+    parser = argparse.ArgumentParser(description="Choose the FoamCAD session an MCP launcher attaches to")
+    parser.add_argument("--document")
+    parser.add_argument("--running", action="store_true")
+    parser.add_argument("--pid", type=int, help="the FoamCAD process to attach to")
+    parser.add_argument("--timeout", type=float, default=DEFAULT_CHOICE_TIMEOUT_S,
+                        help="seconds to wait for a FoamCAD window to answer before refusing")
+    args = parser.parse_args(argv)
+    print(json.dumps(choose_with_timeout(args.document, args.running, args.pid, args.timeout)))
+
+
+__all__ = ["METHODS", "AppClient", "AppEndpoint", "AppEndpointServer", "app_discovery_dir",
+           "choose_with_timeout", "find_app_endpoint", "find_app_endpoints", "launcher_choice", "main"]

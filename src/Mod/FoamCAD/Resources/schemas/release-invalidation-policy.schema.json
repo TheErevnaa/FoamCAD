@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/release-invalidation-policy.schema.json",
+  "title": "FoamCAD release evidence invalidation policy",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "default_action", "rules", "review"],
+  "properties": {
+    "format": {"const": "foamcad.release-invalidation-policy"},
+    "version": {"const": 1},
+    "default_action": {"const": "block-promotion"},
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binary", "installer", "source", "documentation", "policy", "fixtures", "extension-registry"],
+      "properties": {
+        "binary": {"$ref": "#/$defs/evidenceFamilies"},
+        "installer": {"$ref": "#/$defs/evidenceFamilies"},
+        "source": {"$ref": "#/$defs/evidenceFamilies"},
+        "documentation": {"$ref": "#/$defs/evidenceFamilies"},
+        "policy": {"$ref": "#/$defs/evidenceFamilies"},
+        "fixtures": {"$ref": "#/$defs/evidenceFamilies"},
+        "extension-registry": {"$ref": "#/$defs/evidenceFamilies"}
+      }
+    },
+    "review": {
+      "type": "object", "additionalProperties": false,
+      "required": ["revision_only_change", "undeclared_input_change", "policy_change", "approval_change", "archive_change"],
+      "properties": {
+        "revision_only_change": {"const": "manual-impact-review"},
+        "undeclared_input_change": {"const": "block-promotion"},
+        "policy_change": {"const": "repeat-all-mapped-evidence"},
+        "approval_change": {"const": "verify-scope-and-signature"},
+        "archive_change": {"const": "repeat-archive-verification-and-signing"}
+      }
+    }
+  },
+  "$defs": {
+    "evidenceFamilies": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": {
+        "enum": [
+          "package", "profiles", "corpus", "soak", "windows", "migration",
+          "integration", "recovery", "security", "licenses", "extensions",
+          "confidentiality", "documentation", "operations", "approvals"
+        ]
+      }
+    }
+  }
+}

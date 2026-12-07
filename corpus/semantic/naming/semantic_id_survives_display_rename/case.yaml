@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.semantic_id_survives_display_rename
+operation: SEM.RENAME.DISPLAY
+geometry_class: any
+source: native
+description: "a display rename does not change the semantic ID (3.6, 12.2)"
+input:
+  fixture: box_100x60x40
+  scenario: id_stable_rename
+expect:
+  sem_id_unchanged: true
+determinism:
+  repeat: 3
+  identical: true

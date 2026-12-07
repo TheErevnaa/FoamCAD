@@ -1,0 +1,42 @@
+[
+  {
+    "case": "sweep_len_a",
+    "param": "block_length",
+    "points": 3
+  },
+  {
+    "case": "sweep_len_b",
+    "param": "block_length",
+    "points": 3
+  },
+  {
+    "case": "sweep_wid_a",
+    "param": "block_width",
+    "points": 3
+  },
+  {
+    "case": "sweep_wid_b",
+    "param": "block_width",
+    "points": 3
+  },
+  {
+    "case": "sweep_hgt_a",
+    "param": "block_height",
+    "points": 3
+  },
+  {
+    "case": "sweep_hgt_b",
+    "param": "block_height",
+    "points": 3
+  },
+  {
+    "case": "sweep_len_wide",
+    "param": "block_length",
+    "points": 3
+  },
+  {
+    "case": "sweep_hgt_tall",
+    "param": "block_height",
+    "points": 3
+  }
+]

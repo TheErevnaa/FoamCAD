@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://foamcad.example/schemas/recall-campaign.schema.json",
+  "title": "FoamCAD published-artifact recall campaign", "type": "object", "additionalProperties": false,
+  "required": ["format", "version", "declaration", "required_endpoints", "maximum_minutes", "results", "failures", "decision", "created_ns", "campaign_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.recall-campaign"}, "version": {"const": 1}, "declaration": {"type": "object", "required": ["recall_id", "candidate_id", "artifact_name", "artifact_sha256", "severity", "reason_code", "summary", "replacement_candidate_id", "declared_by", "declared_ns"]},
+    "required_endpoints": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}, "maximum_minutes": {"type": "integer", "minimum": 1},
+    "results": {"type": "array", "items": {"type": "object", "required": ["observation", "failures", "decision"]}}, "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "fail"]}, "created_ns": {"type": "integer", "minimum": 1}, "campaign_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

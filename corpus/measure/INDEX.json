@@ -1,0 +1,119 @@
+[
+  {
+    "area_mm2": 12302.0,
+    "bounding_box_certified": true,
+    "case": "box_63x47x29",
+    "center_of_mass_mm": [
+      31.5,
+      23.5,
+      14.5
+    ],
+    "faces": 6,
+    "fixture": "box_63x47x29",
+    "volume_mm3": 85869.0
+  },
+  {
+    "area_mm2": 4410.79608564,
+    "bounding_box_certified": true,
+    "case": "cylinder_r13_h41",
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      20.5
+    ],
+    "faces": 3,
+    "fixture": "cylinder_r13_h41",
+    "volume_mm3": 21768.095496724
+  },
+  {
+    "area_mm2": 4536.459791784,
+    "bounding_box_certified": true,
+    "case": "sphere_r19",
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "faces": 1,
+    "fixture": "sphere_r19",
+    "volume_mm3": 28730.91201463
+  },
+  {
+    "area_mm2": 4809.8379232,
+    "bounding_box_certified": true,
+    "case": "cone_r23_h37",
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      9.25
+    ],
+    "faces": 2,
+    "fixture": "cone_r23_h37",
+    "volume_mm3": 20496.797669571
+  },
+  {
+    "area_mm2": 8566.816620146,
+    "bounding_box_certified": true,
+    "case": "torus_R31_r7",
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "faces": 1,
+    "fixture": "torus_R31_r7",
+    "volume_mm3": 29983.858170509
+  },
+  {
+    "area_mm2": 11280.0,
+    "bounding_box_certified": true,
+    "case": "slot_60x40x30",
+    "center_of_mass_mm": [
+      30.390243902,
+      20.0,
+      14.024390244
+    ],
+    "faces": 10,
+    "fixture": "slot_60x40x30",
+    "volume_mm3": 65600.0
+  },
+  {
+    "area_mm2": 13000.884901332,
+    "bounding_box_certified": true,
+    "case": "plate_90x50x12_bores",
+    "center_of_mass_mm": [
+      44.260464141,
+      25.0,
+      6.0
+    ],
+    "faces": 9,
+    "fixture": "plate_90x50x12_bores",
+    "volume_mm3": 49702.301249889
+  },
+  {
+    "area_mm2": 7678.371578978,
+    "bounding_box_certified": true,
+    "case": "fillet_52x34x26_r6",
+    "center_of_mass_mm": [
+      26.0,
+      17.0,
+      13.0
+    ],
+    "faces": 10,
+    "fixture": "fillet_52x34x26_r6",
+    "volume_mm3": 45164.53072376
+  },
+  {
+    "area_mm2": 2049.687205707,
+    "bounding_box_certified": true,
+    "case": "spike_r9_h23_c15",
+    "center_of_mass_mm": [
+      0.0,
+      0.0,
+      14.223214286
+    ],
+    "faces": 3,
+    "fixture": "spike_r9_h23_c15",
+    "volume_mm3": 7125.132138342
+  }
+]

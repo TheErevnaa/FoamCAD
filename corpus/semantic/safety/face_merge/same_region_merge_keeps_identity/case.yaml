@@ -1,0 +1,98 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_merge.same_region_merge_keeps_identity
+class: face_merge
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.14"]
+description: "two faces of one region merging into one keeps the region"
+derivation: |
+  The rib is removed, so the two 800 mm^2 halves become one 1600 mm^2
+  face again. Both sources belonged to the same region, which is
+  exactly §12.14's condition: 'their region identity may remain if all
+  source faces belonged to the same semantic region'. The lineage
+  records both -> Face1, so the evidence is exact. members_before == 2
+  and members_after == 1, so the outcome is a merge, and the region
+  keeps its ID.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      merged:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "wall"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Duct Wall"
+        role: "wall"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "lower"
+          -
+            subelement: "Face7"
+            signature: "upper"
+    after:
+      safety#Duct.Face1: "merged"
+      safety#Duct.Face2: "outlet"
+    lineage:
+      safety#Duct.Face1: ["Face1"]
+      safety#Duct.Face7: ["Face1"]
+expect:
+  regions:
+    wall:
+      outcome: "accepted_automatic"
+      members_before: 2
+      members_after: 1
+      merged: true
+      critical: false
+      method: "direct_edit_stack"
+      exact_evidence: true
+      mapped_to: ["safety#Duct.Face1"]
+      ground_truth: ["safety#Duct.Face1"]
+      sem_id_unchanged: true
+  accepted: 1
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

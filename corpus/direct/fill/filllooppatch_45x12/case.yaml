@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+#
+# The golden below is the plain shape's own closed form, known before
+# the feature was made -- NOT read from DIRECT.FILL.LOOP_PATCH.
+case_id: direct.fill.filllooppatch_45x12
+operation: DIRECT.FILL.LOOP_PATCH
+geometry_class: analytic_solid
+source: native
+description: "patch a slender 45 x 12 rectangular loop"
+input:
+  units: mm
+  loop: { type: rectangle, plane: XY, width: 45, height: 12 }
+  wire: 0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 0
+  valid: true
+  area: { value: 540.0, unit: mm^2, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

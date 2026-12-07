@@ -1,0 +1,25 @@
+{
+  "analytic": {
+    "rule": "l*w*h (rigid, preserved)",
+    "volume_mm3": 8000.0
+  },
+  "case_id": "cad.assembly.place_20x20x20_at_xyz",
+  "expect": {
+    "volume_mm3": 8000.0
+  },
+  "operation": "CAD.ASSEMBLY.PLACE",
+  "part": {
+    "height": 20,
+    "length": 20,
+    "type": "box",
+    "width": 20
+  },
+  "position": [
+    50,
+    60,
+    70
+  ],
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

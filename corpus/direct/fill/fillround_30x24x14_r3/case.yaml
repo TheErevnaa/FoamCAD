@@ -1,0 +1,25 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+#
+# The golden below is the plain shape's own closed form, known before
+# the feature was made -- NOT read from DIRECT.FILL.ROUND.
+case_id: direct.fill.fillround_30x24x14_r3
+operation: DIRECT.FILL.ROUND
+geometry_class: analytic_solid
+source: native
+description: "remove four R3 vertical rounds from a smaller block"
+input:
+  units: mm
+  base: { type: box, length: 30, width: 24, height: 14 }
+  round: { edge_selection: parallel_to_z, radius: 3 }
+  face_selection: cylinders_of_round_radius
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 10080.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

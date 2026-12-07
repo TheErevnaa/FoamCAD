@@ -1,0 +1,35 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/cfd/internal/authoring/author_cases.py
+#
+# Expectations are derived by CONSTRUCTION -- the fluid was modelled
+# first and the wall cut from it -- never recorded from an extractor.
+case_id: cfd.internal.leak_gap_at_joint.extract
+operation: CFD.EXTRACT_INTERNAL
+geometry_class: analytic_solid
+source: step
+description: "a 0.1 mm joint gap"
+input:
+  file: input/leak_gap_at_joint.step
+  units: mm
+tolerance_basis:
+  # Measured, not chosen: the wall volume was exported to STEP and read
+  # back, and this is what the format cost for THIS shape. tol_rel below
+  # is one decade above it. Measured before any extractor existed, so it
+  # cannot have been fitted to one.
+  step_roundtrip_rel: 0.000e+00
+  derived_tol_rel: 1e-09
+expect:
+  # RG4 criterion 1: located, not merely reported.
+  status: REQUIRES_REVIEW
+  fluid_volume_closed: false
+  leaks:
+    - kind: joint_gap
+      location: { value: [50.0, 50.0, 50.05], unit: mm, tol_abs: 1.0 }
+      gap: { value: 0.1, unit: mm, tol_rel: 1.0e-4 }
+  cavities: 1
+  sealed: false
+  caps: 0
+  # two valid solids; the assembly is not closed
+determinism:
+  repeat: 3
+  identical: true

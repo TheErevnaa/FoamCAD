@@ -1,0 +1,17 @@
+{
+  "case_id": "semantic.naming.classify_invalid_refused",
+  "expect": {
+    "role_unchanged": "fluid_volume",
+    "surface_region_refused": true,
+    "surface_role_refused": true,
+    "unknown_role_refused": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.VOLUME.CLASSIFY",
+  "scenario": "classify_invalid"
+}

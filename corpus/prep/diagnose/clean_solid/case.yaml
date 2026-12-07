@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   foamcadcmd corpus/prep/diagnose/authoring/author_cases.py
+case_id: prep.diagnose.clean_solid
+operation: PREP.ANALYZE
+geometry_class: any
+source: step
+description: "control: a healthy solid, no findings"
+input:
+  file: input/clean_solid.step
+  units: mm
+expect:
+  classification: solid
+  finding_ids: []
+determinism:
+  repeat: 3
+  identical: true

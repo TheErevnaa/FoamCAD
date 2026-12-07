@@ -1,0 +1,31 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.interface_side_invalidation.shared_face_side_refused_at_creation
+class: interface_side_invalidation
+operation: SEM.INTERFACE.CREATE
+engine: facade_gate
+scenario: interface_shared_face
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["interface_sides_block_publication"]
+plan_refs: ["12.16", "20.5"]
+description: "two sides that share a face are refused"
+derivation: |
+  A face that is its own interface partner is not a pair; it is a
+  mistake that meshes. The two sides are given overlapping membership,
+  so at least one face would appear on both sides of the coupling.
+  §12.16's 'two valid sides' is a statement about validity, not just
+  arity, so the command must refuse and create nothing.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture: {}
+expect:
+  refused: true
+  interface_regions: 0
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,55 @@
+[
+  {
+    "case": "open_box_missing_top",
+    "classification": "open_shell",
+    "finding_ids": [
+      "GEOM.FREE_EDGES",
+      "GEOM.NO_SOLID"
+    ],
+    "recipe": "open_shell"
+  },
+  {
+    "case": "two_solid_compound",
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.MULTIPLE_SOLIDS"
+    ],
+    "recipe": "multiple_solids"
+  },
+  {
+    "case": "sliver_plate",
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.SHORT_EDGES",
+      "GEOM.SLIVER_FACES"
+    ],
+    "recipe": "sliver"
+  },
+  {
+    "case": "tiny_model",
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.ZERO_VOLUME"
+    ],
+    "recipe": "tiny"
+  },
+  {
+    "case": "invalid_solid_open_boundary",
+    "classification": "invalid",
+    "finding_ids": [
+      "GEOM.FREE_EDGES",
+      "GEOM.INVALID_SHAPE",
+      "GEOM.OPEN_SHELL"
+    ],
+    "recipe": "invalid_solid"
+  },
+  {
+    "case": "coincident_boxes_overlap",
+    "classification": "solid",
+    "finding_ids": [
+      "GEOM.MULTIPLE_SOLIDS",
+      "GEOM.OVERLAP"
+    ],
+    "recipe": "coincident_boxes"
+  }
+]

@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/retention-inventory.schema.json",
+  "title": "FoamCAD evidence retention inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "evaluated_ns", "objects", "decision", "inventory_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.retention-inventory"},
+    "version": {"const": 1},
+    "evaluated_ns": {"type": "integer", "minimum": 1},
+    "objects": {"type": "array", "items": {"$ref": "#/$defs/result"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "inventory_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object_id", "retention_class", "failures", "deletion_eligible", "decision"],
+      "properties": {
+        "object_id": {"type": "string", "minLength": 1},
+        "retention_class": {"type": "string", "minLength": 1},
+        "failures": {"type": "array", "items": {"type": "string"}},
+        "deletion_eligible": {"type": "boolean"},
+        "decision": {"enum": ["pass", "fail"]}
+      }
+    }
+  }
+}

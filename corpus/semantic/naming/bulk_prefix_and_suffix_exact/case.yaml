@@ -1,0 +1,17 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.bulk_prefix_and_suffix_exact
+operation: SEM.BULK_RENAME
+geometry_class: any
+source: native
+description: "prefix and suffix produce both names to the character (12.12)"
+input:
+  fixture: box_100x60x40
+  scenario: bulk_affix
+expect:
+  names: ["Case Inlet v2", "Case Outlet v2"]
+  renamed: 2
+  unchanged: 0
+determinism:
+  repeat: 3
+  identical: true

@@ -1,0 +1,8 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+id: direct-fill-fillset_pocket_46x36x24_12x10x6
+class: hole_fillet_chamfer_thin_feature
+operation: DIRECT.FILL.FACE_SET
+fixture: top_pocket
+truth: expected/truth.json
+license: CC0-1.0

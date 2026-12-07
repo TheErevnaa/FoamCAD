@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/native-closure.schema.json",
+  "title": "FoamCAD native dependency closure",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "binaries", "edges", "findings", "decision", "created_ns", "closure_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.native-closure"},
+    "version": {"const": 1},
+    "binaries": {"type": "array", "items": {"$ref": "#/$defs/binary"}},
+    "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "closure_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "binary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "machine", "imports", "delay_imports"],
+      "properties": {
+        "path": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "machine": {"enum": ["x64", "arm64"]},
+        "imports": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.+-]+\\.dll$"}},
+        "delay_imports": {"type": "array", "uniqueItems": true, "items": {"type": "string", "pattern": "^[A-Za-z0-9_.+-]+\\.dll$"}}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binary", "dependency", "resolution", "delay_loaded"],
+      "properties": {
+        "binary": {"type": "string"},
+        "dependency": {"type": "string"},
+        "resolution": {"enum": ["staged", "windows-system", "approved-external", "missing"]},
+        "delay_loaded": {"type": "boolean"}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["code", "severity", "subject", "detail"],
+      "properties": {
+        "code": {"type": "string"},
+        "severity": {"enum": ["high", "critical"]},
+        "subject": {"type": "string"},
+        "detail": {"type": "string"}
+      }
+    }
+  }
+}

@@ -1,0 +1,390 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Build a relocatable FoamCAD Windows bundle and optional NSIS installer.
+
+This is the WP-A5 prototype.  It does not copy the pixi environment wholesale:
+the build payload is staged first, PE imports are resolved transitively from
+the runtime dependency roots, Qt's dynamically loaded plugins are added
+explicitly, and only the Python runtime packages FoamCAD loads are
+included.  A manifest records every copied file and its SHA-256.
+
+The resulting directory is already a portable distribution.  ``--zip`` emits
+the useful no-installer fallback; ``--nsis`` compiles the sibling NSIS script
+when makensis is installed.  Packaging tooling being absent no longer blocks
+producing or verifying the relocatable payload.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PAYLOAD_DIRS = ("bin", "Mod", "lib", "data", "Ext")
+PYTHON_PACKAGES = (
+    "PySide6",
+    "shiboken6",
+    "numpy",
+    "pivy",
+    "yaml",
+)
+# Packages whose extension modules join the PE closure (numpy's core imports libcblas.dll from Library/bin, which
+# nothing else pulls in). PySide6 is left out: its module per Qt library would pull in Qt DLLs FoamCAD never loads.
+CLOSURE_PACKAGES = ("shiboken6", "numpy", "pivy", "yaml")
+# DLLs loaded with LoadLibrary, which no import table names: the BLAS/LAPACK shims numpy links (libcblas.dll...) load
+# mkl_rt.3.dll, which loads its threading layer and the kernel for the CPU it runs on (q22: "_multiarray_umath: The
+# specified module could not be found" with libcblas staged).
+RUNTIME_LOADED_DLLS = ("mkl_rt.3.dll", "mkl_core.3.dll", "mkl_intel_thread.3.dll", "mkl_sequential.3.dll",
+                       "libiomp5md.dll", "mkl_def.3.dll", "mkl_mc3.3.dll", "mkl_avx*.3.dll", "mkl_vml_*.3.dll")
+QT_PLUGIN_GROUPS = ("platforms", "imageformats", "iconengines", "styles")
+SYSTEM_DLLS = {
+    "advapi32.dll", "bcrypt.dll", "comdlg32.dll", "crypt32.dll",
+    "dwmapi.dll", "gdi32.dll", "imm32.dll", "kernel32.dll",
+    "msvcrt.dll", "netapi32.dll", "ntdll.dll", "ole32.dll",
+    "oleaut32.dll", "rpcrt4.dll", "secur32.dll", "shell32.dll",
+    "shlwapi.dll", "user32.dll", "userenv.dll", "version.dll",
+    "winmm.dll", "winspool.drv", "ws2_32.dll",
+    # Imported by the Qt 6 / pixi runtime; part of Windows, not redistributable (BUG-196).
+    "authz.dll", "d3d11.dll", "d3d12.dll", "dbghelp.dll", "dnsapi.dll",
+    "dwrite.dll", "dxgi.dll", "hid.dll", "iphlpapi.dll", "mpr.dll",
+    "opengl32.dll", "psapi.dll", "uxtheme.dll", "winhttp.dll", "wsock32.dll",
+    "cabinet.dll", "comctl32.dll", "msi.dll",
+    # Python 3.14 _wmi.pyd imports the Windows shell property system.
+    "propsys.dll",
+    # The Explorer thumbnail provider (bin/FoamCADThumbnail.dll) draws through the Windows Imaging Component.
+    "windowscodecs.dll",
+}
+_DLL = re.compile(r"^\s*([A-Za-z0-9_.+-]+\.dll)\s*$", re.IGNORECASE)
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _copy_tree(source: Path, target: Path, *, ignore=None) -> None:
+    if source.exists():
+        shutil.copytree(source, target, dirs_exist_ok=True, ignore=ignore)
+
+
+def _copy_file(source: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, target)
+
+
+def _repository_root() -> Path | None:
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "LICENSES" / "LGPL-2.1.txt").is_file() and (parent / "src").is_dir():
+            return parent
+    return None
+
+
+def _payload_ignore(_directory, names):
+    # locked_build.py --move-locked renames DLLs held by a running process to
+    # <name>.stale-zombie[-N]; they are dead copies, never part of a bundle.
+    return {name for name in names if ".stale-zombie" in name}
+
+
+def _python_ignore(_directory, names):
+    return {
+        name for name in names
+        if name in {"site-packages", "test", "tests", "__pycache__"}
+    }
+
+
+def pe_dependencies(binary: Path, inspector: str) -> set[str]:
+    """Read direct PE imports using dumpbin or llvm-objdump."""
+    tool = Path(inspector).name.lower()
+    command = [inspector, "/dependents", str(binary)] if "dumpbin" in tool else [
+        inspector, "-p", str(binary)
+    ]
+    completed = subprocess.run(
+        command, capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
+    if completed.returncode:
+        raise RuntimeError(f"dependency inspection failed for {binary}: {completed.stderr}")
+    found = set()
+    for line in completed.stdout.splitlines():
+        match = _DLL.match(line)
+        if match:
+            found.add(match.group(1))
+            continue
+        if "DLL Name:" in line:  # llvm-objdump format
+            found.add(line.split("DLL Name:", 1)[1].strip())
+    return found
+
+
+def _index_dlls(roots: list[Path]) -> dict[str, Path]:
+    index: dict[str, Path] = {}
+    for root in roots:
+        if not root.exists():
+            continue
+        for path in root.rglob("*.dll"):
+            index.setdefault(path.name.lower(), path)
+    return index
+
+
+def copy_dependency_closure(stage_bin: Path, search_roots: list[Path], inspector: str,
+                            modules: list[Path] = ()) -> list[str]:
+    """Copy the non-system transitive DLL closure beside the executables.
+
+    ``modules`` are staged binaries outside ``stage_bin`` (the workbench
+    ``Mod/*/*.pyd``); their imports are copied too, and imports of one
+    another resolve to the staged file (BUG-197).
+    """
+    index = _index_dlls([stage_bin] + search_roots)
+    staged = {module.name.lower(): module for module in modules}
+    queue = list(stage_bin.glob("*.exe")) + list(stage_bin.glob("*.dll")) + list(stage_bin.glob("*.pyd"))
+    queue += list(modules)
+    inspected: set[str] = set()
+    missing: set[str] = set()
+    while queue:
+        binary = queue.pop()
+        key = str(binary.resolve()).lower()
+        if key in inspected:
+            continue
+        inspected.add(key)
+        for name in pe_dependencies(binary, inspector):
+            lower = name.lower()
+            if lower in SYSTEM_DLLS or lower.startswith("api-ms-win-") or lower.startswith("ext-ms-"):
+                continue
+            destination = stage_bin / name
+            if destination.exists():
+                queue.append(destination)
+                continue
+            if lower in staged:
+                queue.append(staged[lower])
+                continue
+            source = index.get(lower)
+            if source is None:
+                missing.add(name)
+                continue
+            _copy_file(source, destination)
+            queue.append(destination)
+    if missing:
+        raise RuntimeError("unresolved runtime DLLs: " + ", ".join(sorted(missing)))
+    return sorted(Path(item).name for item in inspected)
+
+
+def stage_bundle(
+    build_dir: Path,
+    dependency_root: Path,
+    output: Path,
+    inspector: str | None,
+    *,
+    require_provenance: bool = False,
+    provenance_file: Path | None = None,
+) -> dict:
+    if not (build_dir / "bin" / "FoamCADCmd.exe").exists():
+        raise FileNotFoundError(f"not a FoamCAD build tree: {build_dir}")
+    output.mkdir(parents=True, exist_ok=True)
+    for directory in PAYLOAD_DIRS:
+        _copy_tree(build_dir / directory, output / directory, ignore=_payload_ignore)
+
+    # verify_build.py and `provenance.py capture` stamp build/<type>/build-provenance.json; older trees had bin/.
+    provenance_path = Path(provenance_file) if provenance_file else next(
+        (p for p in (build_dir / "build-provenance.json", build_dir / "bin" / "build-provenance.json") if p.is_file()),
+        build_dir / "build-provenance.json")
+    provenance = None
+    if provenance_path.is_file():
+        try:
+            provenance = json.loads(provenance_path.read_text("utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            raise RuntimeError(f"invalid build provenance {provenance_path}: {exc}") from exc
+        if provenance.get("format") != "foamcad.build-provenance":
+            raise RuntimeError("build provenance has an unsupported format")
+        if require_provenance and (not provenance.get("production") or provenance.get("dirty")):
+            raise RuntimeError(
+                "release packaging requires clean production provenance; "
+                "rebuild with FOAMCAD_DEVELOPER_BUILD=OFF"
+            )
+        _copy_file(provenance_path, output / "build-provenance.json")
+    elif require_provenance:
+        raise RuntimeError(
+            f"release packaging requires {provenance_path}; build through the FoamCAD profile target"
+        )
+
+    notice = Path(__file__).with_name("NOTICE.txt")
+    if notice.is_file():
+        _copy_file(notice, output / "NOTICE.txt")
+    repository = _repository_root()
+    if repository is not None:
+        for licence in ("LGPL-2.1.txt", "MIT-DisplayTools.txt"):  # PLAN-028: Display Tools MIT notice
+            _copy_file(repository / "LICENSES" / licence, output / "LICENSES" / licence)
+
+    env_root = dependency_root
+    library = env_root / "Library"
+    # Interpreter DLL name carries the version (python314.dll) -- glob it rather
+    # than hard-coding one; python3.dll is the stable-ABI forwarder.
+    python_dlls = sorted(env_root.glob("python3*.dll"))
+    for candidate in (*python_dlls, env_root / "python.exe"):
+        if candidate.exists():
+            _copy_file(candidate, output / "bin" / candidate.name)
+    _copy_tree(env_root / "Lib", output / "Lib", ignore=_python_ignore)
+    # Standard-library extension modules (unicodedata, _ssl, ...); bin is on
+    # the bundled sys.path and the closure below resolves their DLLs (BUG-197).
+    for module in (env_root / "DLLs").glob("*.pyd"):
+        if not module.name.startswith(("_test", "_ctypes_test", "xxlimited")):
+            _copy_file(module, output / "bin" / module.name)
+
+    site = env_root / "Lib" / "site-packages"
+    for package in PYTHON_PACKAGES:
+        _copy_tree(site / package, output / "Lib" / "site-packages" / package)
+        for dist_info in site.glob(package.replace("_", "-") + "-*.dist-info"):
+            _copy_tree(dist_info, output / "Lib" / "site-packages" / dist_info.name)
+
+    plugin_root = library / "plugins"
+    for group in QT_PLUGIN_GROUPS:
+        _copy_tree(plugin_root / group, output / "bin" / "plugins" / group)
+    for filename in ("qt.conf",):
+        candidate = library / "bin" / filename
+        if candidate.exists():
+            _copy_file(candidate, output / "bin" / filename)
+
+    for pattern in RUNTIME_LOADED_DLLS:
+        for candidate in (library / "bin").glob(pattern):
+            _copy_file(candidate, output / "bin" / candidate.name)
+
+    inspected = []
+    if inspector:
+        inspected = copy_dependency_closure(
+            output / "bin",
+            [library / "bin", env_root / "DLLs", env_root],
+            inspector,
+            [p for p in (output / "Mod").rglob("*") if p.suffix.lower() in (".pyd", ".dll")]
+            + [p for package in CLOSURE_PACKAGES   # q22: numpy failed to import in the staged package
+               for p in (output / "Lib" / "site-packages" / package).rglob("*") if p.suffix.lower() in (".pyd", ".dll")],
+        )
+
+    files = []
+    for path in sorted(p for p in output.rglob("*") if p.is_file()):
+        files.append({
+            "path": path.relative_to(output).as_posix(),
+            "size": path.stat().st_size,
+            "sha256": sha256(path),
+        })
+    manifest = {
+        "product": "FoamCAD",
+        "version": "1.0.0",
+        "source_build": str(build_dir.resolve()),
+        "files": files,
+        "pe_files_inspected": inspected,
+        "build_provenance": {
+            "record_digest": provenance.get("record_digest", ""),
+            "source_revision": provenance.get("source_revision", ""),
+            "profile": provenance.get("profile", ""),
+            "production": provenance.get("production", False),
+            "dirty": provenance.get("dirty", True),
+        } if provenance else None,
+    }
+    (output / "bundle-manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    return manifest
+
+
+def _clean_environment() -> dict[str, str]:
+    """The probe's environment without the build's runtime: only Windows on PATH."""
+    environment = {key: value for key, value in os.environ.items()
+                   if key.upper() not in {"PATH", "PYTHONHOME", "PYTHONPATH",
+                                          "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"}}
+    root = os.environ.get("SYSTEMROOT", r"C:\Windows")
+    environment["PATH"] = os.pathsep.join([os.path.join(root, "System32"), root])
+    return environment
+
+
+def verify_relocated(stage: Path) -> None:
+    """Copy the bundle to a different path and prove the runtime starts there."""
+    manifest = json.loads((stage / "bundle-manifest.json").read_text("utf-8"))
+    expected = {item["path"]: item for item in manifest.get("files", [])}
+    for relative, record in expected.items():
+        path = stage / Path(relative)
+        if not path.is_file():
+            raise RuntimeError(f"bundle manifest file is missing before relocation: {relative}")
+        if path.stat().st_size != record["size"] or sha256(path) != record["sha256"]:
+            raise RuntimeError(f"bundle manifest integrity mismatch before relocation: {relative}")
+    with tempfile.TemporaryDirectory(prefix="foamcad_relocate_") as temporary:
+        moved = Path(temporary) / "FoamCAD"
+        shutil.copytree(stage, moved)
+        probe = moved / "relocation_probe.py"
+        probe.write_text(
+            "import FoamApp, Part, unicodedata, foamcad.facade\n"
+            "d=FoamApp.newDocument('relocation')\n"
+            "o=d.addObject('Part::Box','Box'); d.recompute()\n"
+            "print('FOAMCAD_RELOCATED', FoamApp.ConfigGet('ExeName'), o.Shape.isValid())\n",
+            encoding="utf-8",
+        )
+        completed = subprocess.run(
+            [str(moved / "bin" / "FoamCADCmd.exe"), str(probe)],
+            cwd=moved,
+            env=_clean_environment(),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        output = completed.stdout + completed.stderr
+        if completed.returncode or "FOAMCAD_RELOCATED FoamCAD True" not in output:
+            raise RuntimeError("relocated runtime failed:\n" + output[-4000:])
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--dependency-root", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--inspector", help="dumpbin.exe or llvm-objdump.exe")
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--zip", action="store_true", dest="make_zip")
+    parser.add_argument("--nsis", action="store_true")
+    parser.add_argument("--makensis", default="", help="makensis.exe when it is not on PATH")
+    parser.add_argument(
+        "--developer",
+        action="store_true",
+        help="allow missing/dirty developer provenance (artifact cannot be released)",
+    )
+    parser.add_argument("--provenance", type=Path, default=None,
+                        help="build-provenance.json to record (default: the build tree's own)")
+    args = parser.parse_args(argv)
+
+    if args.output.exists():
+        raise FileExistsError(f"refusing to overwrite existing output: {args.output}")
+    manifest = stage_bundle(
+        args.build_dir,
+        args.dependency_root,
+        args.output,
+        args.inspector,
+        require_provenance=not args.developer,
+        provenance_file=args.provenance,
+    )
+    print(f"staged {len(manifest['files'])} files in {args.output}")
+    if args.verify:
+        verify_relocated(args.output)
+        print("relocation smoke check passed")
+    if args.make_zip:
+        archive = shutil.make_archive(str(args.output), "zip", args.output.parent, args.output.name)
+        print(f"wrote {archive}")
+    if args.nsis:
+        compiler = args.makensis or shutil.which("makensis")
+        if not compiler:
+            raise RuntimeError("--nsis requested but makensis is not installed")
+        script = Path(__file__).with_name("FoamCAD-installer.nsi")
+        subprocess.run(
+            [compiler, f"/DSTAGE_DIR={args.output.resolve()}",
+             f"/DOUTPUT_DIR={args.output.resolve().parent}", str(script)], check=True
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

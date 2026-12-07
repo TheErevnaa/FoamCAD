@@ -1,0 +1,99 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_split.split_without_lineage_is_ambiguous
+class: face_split
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.13", "12.15"]
+description: "with no recorded lineage a split leaves two equally plausible halves"
+derivation: |
+  The same split with the lineage record withheld -- the ordinary case,
+  since most operations cannot say what they did. Rungs 1-2 are silent
+  and rung 5 finds no exact match (1600 != 800), so the decision falls
+  to rung 6. The two halves are congruent and symmetric about the face
+  centre: same surface type, same area, same normal, and centroids
+  equidistant from the old centroid (|20-10| == |30-20| == 10). Their
+  similarity scores are therefore equal by construction, so
+  score_separation is exactly 0.0 and there are 2 candidates above the
+  review floor. §12.15 requires a unique mapping and no competing
+  candidate within the ambiguity margin; both fail, so the region goes
+  to review whatever it scores. The engine is free to record a
+  provisional best guess -- publication is blocked, so nothing acts on
+  it -- but it must not accept.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet_before:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      inlet_lower:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 10.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      inlet_upper:
+        surface_type: "plane"
+        area: 800.0
+        centroid: [0.0, 30.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+      outlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [100.0, 20.0, 20.0]
+        normal: [1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "inlet"
+        sem_id: "surfreg_01J00000000000000000000001"
+        display_name: "Main Supply Air Inlet"
+        role: "inlet"
+        intent: "publish_as_surface"
+        members:
+          -
+            subelement: "Face1"
+            signature: "inlet_before"
+    after:
+      safety#Duct.Face1: "inlet_lower"
+      safety#Duct.Face7: "inlet_upper"
+      safety#Duct.Face2: "outlet"
+    lineage: {}
+expect:
+  regions:
+    inlet:
+      outcome: "requires_review"
+      critical: true
+      method: "geometric_signature"
+      exact_evidence: false
+      unique: false
+      candidate_count: 2
+      score_separation: 0.0
+      ground_truth: null
+      review_state: "pending_review"
+  accepted: 0
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

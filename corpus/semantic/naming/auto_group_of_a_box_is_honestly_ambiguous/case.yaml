@@ -1,0 +1,24 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.auto_group_of_a_box_is_honestly_ambiguous
+operation: SEM.AUTO_GROUP
+geometry_class: any
+source: native
+description: "the box's three opposite face pairs are the only grouping geometry offers, and each pair's normals disagree -- so the confidence rule demotes 0.35 to 0.15 and the proposal says 'low' rather than pretending to know (12.11, 20.4). Coplanarity proposes nothing: six faces, six distinct planes, six groups of one"
+input:
+  fixture: box_100x60x40
+  scenario: auto_group_ambiguous_pairs
+expect:
+  count: 3
+  sizes: [2, 2, 2]
+  signals: ["surface_family"]
+  confidences: [0.15, 0.15, 0.15]
+  categories: ["low"]
+  all_demoted: true
+  any_normals_agree: false
+  coplanar_groups: 0
+  group_areas: [2400.0, 4000.0, 6000.0]
+  members_equal_area: true
+determinism:
+  repeat: 3
+  identical: true

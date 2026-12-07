@@ -1,0 +1,15 @@
+{
+  "analytic": {
+    "area_mm2": 450.0
+  },
+  "case_id": "cad.surface.sew_three_15x10",
+  "params": {
+    "h": 10,
+    "n": 3,
+    "w": 15
+  },
+  "recipe": "sew",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

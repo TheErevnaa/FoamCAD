@@ -1,0 +1,23 @@
+# FoamCAD-authored (artifact 5 §4). Golden is l*w*h minus the open
+# cavity (l-2t)(w-2t)(h-t); NOT read from CAD.SHELL.
+case_id: cad.thickness.shell_box_40x40x40_t5
+operation: CAD.SHELL
+geometry_class: analytic_solid
+source: native
+description: "hollow a cube to 5 mm walls, open top"
+input:
+  units: mm
+  base: { type: box, length: 40, width: 40, height: 40 }
+  thickness: 5
+  open_face: plus_z
+  inward: true
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 32500.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

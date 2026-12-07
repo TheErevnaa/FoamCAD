@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 §4). The dirty input is a case from
+# corpus/prep/diagnose; the healed-shape expectation is behavioural.
+case_id: prep.heal.sew_closed_shell
+operation: PREP.SEW
+geometry_class: any
+source: step
+description: "sewing a closed shell that is not a solid removes its free edges"
+input:
+  diagnose_case: closed_shell_not_solid
+expect:
+  valid: true
+  free_edges: 0
+determinism:
+  repeat: 3
+  identical: true

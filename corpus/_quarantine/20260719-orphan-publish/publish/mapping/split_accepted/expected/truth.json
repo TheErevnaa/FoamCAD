@@ -1,0 +1,18 @@
+{
+  "case_id": "publish.mapping.split_accepted",
+  "closed_form": "walls has 5 member faces -> 5 split patches; inlet and air stay exact",
+  "expect": {
+    "accepted": true,
+    "mapping_written": true,
+    "statuses": {"exact": 2, "split": 1},
+    "wall_patch_count": 5
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "PUB.INGEST_MAPPING",
+  "scenario": "mapping_split_accepted"
+}

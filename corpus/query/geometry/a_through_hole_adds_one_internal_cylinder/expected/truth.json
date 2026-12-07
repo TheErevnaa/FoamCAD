@@ -1,0 +1,68 @@
+{
+  "case_id": "query.geometry.a_through_hole_adds_one_internal_cylinder",
+  "derivation": "the hole removes pi*r^2*h of material, replaces a pi*r^2 disc on each of the two pierced faces with a 2*pi*r*h wall, and adds exactly one analytic cylindrical face whose radius is the tool's radius; the cut is a closed solid so it has one solid, and the hole's wall is internal",
+  "expect": {
+    "area_mm2": 26408.495438638,
+    "bbox_lengths": [
+      100.0,
+      60.0,
+      40.0
+    ],
+    "cylinder_area_mm2": 2010.619298297,
+    "cylinder_centroid": [
+      50.0,
+      30.0,
+      20.0
+    ],
+    "cylinder_is_internal": true,
+    "cylinder_radius": 8.0,
+    "edge_count": 15,
+    "face_count": 7,
+    "internal_face_count": 1,
+    "pierced_face_area_mm2": 5798.93807017,
+    "pierced_face_count": 2,
+    "plane_face_areas": [
+      2400.0,
+      2400.0,
+      4000.0,
+      4000.0,
+      5798.93807017,
+      5798.93807017
+    ],
+    "solid_count": 1,
+    "surface_types": {
+      "Cylinder": 1,
+      "Plane": 6
+    },
+    "vertex_count": 10,
+    "volume_mm3": 231957.52280681
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "cut_domain",
+  "model": "geometry_properties",
+  "model_version": 1,
+  "operation": "QUERY.GEOMETRY_PROPERTIES",
+  "scenario": "geometry_cut_object",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

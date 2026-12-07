@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Golden is closed-form; NOT read
+# from the operation. Complex Part Design reference class (§20.1).
+case_id: cad.complex.loft_sq20_to_sq10_h30
+operation: CAD.LOFT
+geometry_class: analytic_solid
+source: native
+description: "ruled loft between a 20 and a 10 mm square, 30 mm apart"
+input:
+  units: mm
+  recipe: loft
+  params:
+    a: 20
+    b: 10
+    h: 30
+tolerance_basis:
+  derived_tol_rel: 1e-06
+expect:
+  status: COMMITTED
+  volume: { value: 7000.0, unit: mm^3, tol_rel: 1e-06 }
+determinism:
+  repeat: 3
+  identical: true

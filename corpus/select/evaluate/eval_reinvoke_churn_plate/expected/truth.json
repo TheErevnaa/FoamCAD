@@ -1,0 +1,57 @@
+{
+  "analytic": {
+    "matched_area_mm2": 753.982236862,
+    "matched_faces": 2,
+    "rule": "given a previous match holding only the first of the two same-radius bores, the diff is exactly one addition, one retention and no removals"
+  },
+  "case_id": "select.evaluate.eval_reinvoke_churn_plate",
+  "diff": {
+    "added": 1,
+    "churn": 1,
+    "removed": 0,
+    "retained": 1,
+    "stable": false
+  },
+  "evaluated": 9,
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "evaluate",
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "SEM.RULE.EVALUATE",
+  "predicate": {
+    "predicate": "radius_equals",
+    "tolerance": 1e-06,
+    "value": 5.0
+  },
+  "previous": "@first_only",
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

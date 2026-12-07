@@ -1,0 +1,14 @@
+[
+  {
+    "case": "datum_plane_xy",
+    "plane": "XY"
+  },
+  {
+    "case": "datum_plane_xz",
+    "plane": "XZ"
+  },
+  {
+    "case": "datum_plane_yz",
+    "plane": "YZ"
+  }
+]

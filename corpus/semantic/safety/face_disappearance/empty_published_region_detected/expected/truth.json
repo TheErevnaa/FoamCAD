@@ -1,0 +1,71 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.face_disappearance.empty_published_region_detected",
+  "certification": "certified",
+  "class": "face_disappearance",
+  "derivation": "Three published regions, of which two hold no member entity in this revision and one holds a face. \u00a712.16 forbids empty regions and \u00a720.5 requires 100% detection, so exactly two NAME.EMPTY_REGION findings are owed -- not one, and not a boolean 'something was wrong'. The count is the test: an exhaustive gate and a sampled one differ only when there is more than one fault, which is precisely when it matters.",
+  "description": "every published region with no members is detected",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "validation_gate",
+  "expect": {
+    "blocking_ids": [
+      "NAME.EMPTY_REGION"
+    ],
+    "detection_rate": 1.0,
+    "findings": {
+      "NAME.EMPTY_REGION": 2
+    },
+    "publishable": false
+  },
+  "fixture": {
+    "regions": [
+      {
+        "display_name": "Main Supply Air Inlet",
+        "intent": "publish_as_surface",
+        "key": "full",
+        "members": [
+          {
+            "signature": null,
+            "subelement": "Face1"
+          }
+        ],
+        "role": "inlet",
+        "sem_id": "surfreg_01J00000000000000000000001"
+      },
+      {
+        "display_name": "Return Outlet",
+        "intent": "publish_as_surface",
+        "key": "empty_a",
+        "members": [],
+        "role": "outlet",
+        "sem_id": "surfreg_01J00000000000000000000002"
+      },
+      {
+        "display_name": "Duct Wall",
+        "intent": "publish_as_surface",
+        "key": "empty_b",
+        "members": [],
+        "role": "wall",
+        "sem_id": "surfreg_01J00000000000000000000003"
+      }
+    ]
+  },
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.VALIDATE",
+  "plan_refs": [
+    "12.16",
+    "20.3",
+    "20.5"
+  ],
+  "scenario": "validation_gate",
+  "targets": [
+    "empty_published_regions"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

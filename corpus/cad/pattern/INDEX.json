@@ -1,0 +1,52 @@
+[
+  {
+    "case": "linear_cube_x4",
+    "operation": "CAD.PATTERN.LINEAR",
+    "volume_mm3": 500.0
+  },
+  {
+    "case": "circular_cube_x6",
+    "operation": "CAD.PATTERN.CIRCULAR",
+    "volume_mm3": 384.0
+  },
+  {
+    "case": "linear_cube_x3_z",
+    "operation": "CAD.PATTERN.LINEAR",
+    "volume_mm3": 648.0
+  },
+  {
+    "case": "circular_cube_x8",
+    "operation": "CAD.PATTERN.CIRCULAR",
+    "volume_mm3": 216.0
+  },
+  {
+    "case": "mirror_yz_11x7x5",
+    "operation": "CAD.MIRROR",
+    "volume_mm3": 385.0
+  },
+  {
+    "case": "mirror_xz_9x13x4",
+    "operation": "CAD.MIRROR",
+    "volume_mm3": 468.0
+  },
+  {
+    "case": "mirror_xy_6x10x15",
+    "operation": "CAD.MIRROR",
+    "volume_mm3": 900.0
+  },
+  {
+    "case": "mirror_yz_8x14x3_pivot20",
+    "operation": "CAD.MIRROR",
+    "volume_mm3": 336.0
+  },
+  {
+    "case": "mirror_box_yz_7x5x3",
+    "operation": "CAD.MIRROR",
+    "volume_mm3": 105.0
+  },
+  {
+    "case": "mirror_fuse_xz_9x6x4",
+    "operation": "CAD.MIRROR",
+    "volume_mm3": 216.0
+  }
+]

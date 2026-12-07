@@ -1,0 +1,16 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/pull/authoring/author_cases.py
+#
+# Golden volume is l*w*h - pi*(r+d)^2*h in closed form, NOT read from
+# DIRECT.PULL.CYLINDRICAL.
+case_id: direct.pull.pullcyl_bore_44x34x22_r6_by2
+operation: DIRECT.PULL.CYLINDRICAL
+geometry_class: analytic_solid
+source: native
+description: "grow a centred through-bore's radius 6 -> 8 mm"
+fixture: through_bore
+distance: 2
+face_selection: cylindrical
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect: { solids: 1, valid: true, volume_mm3: 28488.63754374557 }

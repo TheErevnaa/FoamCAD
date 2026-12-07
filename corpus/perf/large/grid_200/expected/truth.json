@@ -1,0 +1,13 @@
+{
+  "analytic": {
+    "solids": 200,
+    "total_volume_mm3": 43200.0
+  },
+  "case_id": "perf.large.grid_200",
+  "operation": "DOC.IMPORT.STEP",
+  "parts": 200,
+  "reference_file": "input/assembly.step",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06
+  }
+}

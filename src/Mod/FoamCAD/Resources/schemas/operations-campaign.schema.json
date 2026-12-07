@@ -1,0 +1,59 @@
+{
+  "$id": "https://foamcad.invalid/schemas/operations-campaign.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.operations-campaign"
+    },
+    "passed_rehearsals": {
+      "minimum": 10,
+      "type": "integer"
+    },
+    "rehearsals": {
+      "minItems": 10,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "rehearsals",
+    "passed_rehearsals",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.operations-campaign evidence",
+  "type": "object"
+}

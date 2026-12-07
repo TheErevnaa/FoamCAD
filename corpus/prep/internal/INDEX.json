@@ -1,0 +1,10 @@
+[
+  {
+    "capped_volume_mm3": 24000.0,
+    "case": "cap_open_box_40x30x20"
+  },
+  {
+    "capped_volume_mm3": 62500.0,
+    "case": "cap_open_box_50x50x25"
+  }
+]

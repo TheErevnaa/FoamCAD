@@ -1,0 +1,61 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_disappearance.volume_region_survives_while_its_object_does
+class: face_disappearance
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.18", "16.3"]
+description: "a volume region survives an edit that renumbers its faces"
+derivation: |
+  The control for the case above. The object survives and its faces are
+  renumbered; the volume region names the object, not the faces, so
+  nothing about it changed. The evidence is modelling history -- the
+  object exists -- rather than a similarity score, because 'the solid
+  is still there' is a fact and not a resemblance. Without this case
+  the corpus would not distinguish a reconciler that handles volumes
+  from one that invalidates them all.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      inlet:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Duct"
+        neighbors: []
+    regions:
+      -
+        key: "air"
+        sem_id: "volreg_01J00000000000000000000001"
+        display_name: "Air"
+        role: "fluid_volume"
+        intent: "fluid_volume"
+        members:
+          -
+            subelement: ""
+            signature: null
+    after:
+      safety#Duct.Face4: "inlet"
+expect:
+  regions:
+    air:
+      outcome: "accepted_automatic"
+      members_after: 1
+      method: "modelling_history"
+      exact_evidence: true
+  accepted: 1
+  blocks_publication: false
+determinism:
+  repeat: 3
+  identical: true

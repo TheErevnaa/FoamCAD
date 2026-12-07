@@ -1,0 +1,29 @@
+{
+  "case_id": "query.validation.an_empty_published_region_blocks",
+  "derivation": "the inlet's membership is emptied while the region stays published, so exactly one published region owns nothing",
+  "expect": {
+    "blocking": 1,
+    "blocking_ids": [
+      "NAME.EMPTY_REGION"
+    ],
+    "empty_region_count": 1,
+    "findings": 2,
+    "publishable": false,
+    "region_count": 2
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "named_box",
+  "model": "validation",
+  "model_version": 1,
+  "operation": "QUERY.VALIDATION",
+  "scenario": "validation_empty_region",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

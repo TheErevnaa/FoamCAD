@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/cfd/external/authoring/author_cases.py
+#
+# Goldens are closed-form (bbox + margins; fluid = enclosure - body),
+# NOT read from CFD.ENCLOSURE.BOX / CFD.SUBTRACT_OBSTACLE.
+case_id: cfd.external.enclosure_slim_body
+operation: CFD.ENCLOSURE.BOX
+geometry_class: analytic_solid
+source: native
+description: "a slim body in a modest tunnel"
+input:
+  units: mm
+  body: { type: box, length: 18, width: 26, height: 12 }
+  margins:
+    upstream: 20
+    downstream: 60
+    side: 15
+    top: 10
+    bottom: 14
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  enclosure_volume: { value: 197568.0, unit: mm^3, tol_rel: 1e-09 }
+  fluid_volume: { value: 191952.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

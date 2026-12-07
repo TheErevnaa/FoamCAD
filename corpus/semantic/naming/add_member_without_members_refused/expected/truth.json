@@ -1,0 +1,15 @@
+{
+  "case_id": "semantic.naming.add_member_without_members_refused",
+  "expect": {
+    "member_count": 2,
+    "refused": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.ADD_MEMBER",
+  "scenario": "add_no_members"
+}

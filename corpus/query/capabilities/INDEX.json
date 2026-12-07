@@ -1,0 +1,38 @@
+[
+  {
+    "case": "an_unknown_release_class_is_refused",
+    "description": "a filter naming a class that does not exist is refused BAD_REQUEST with the valid classes as the remedy",
+    "fixture": "named_box",
+    "model": "capability_discovery",
+    "model_version": 1,
+    "operation": "QUERY.CAPABILITIES",
+    "scenario": "capabilities_bad_filter"
+  },
+  {
+    "case": "every_matrix_row_is_discoverable",
+    "description": "the whole matrix is discoverable through the query, checked against the CSV rather than against the query's own previous answer",
+    "fixture": "named_box",
+    "model": "capability_discovery",
+    "model_version": 1,
+    "operation": "QUERY.CAPABILITIES",
+    "scenario": "capabilities_all"
+  },
+  {
+    "case": "inherited_availability_is_never_certified",
+    "description": "filtering to the inherited release class returns rows, and not one of them claims certification",
+    "fixture": "named_box",
+    "model": "capability_discovery",
+    "model_version": 1,
+    "operation": "QUERY.CAPABILITIES",
+    "scenario": "capabilities_inherited"
+  },
+  {
+    "case": "the_runtime_names_what_it_actually_bound",
+    "description": "\u00a73.10's distinction between what the matrix says exists and what this runtime can actually run, checked against the registrations themselves",
+    "fixture": "named_box",
+    "model": "capability_discovery",
+    "model_version": 1,
+    "operation": "QUERY.CAPABILITIES",
+    "scenario": "capabilities_bound"
+  }
+]

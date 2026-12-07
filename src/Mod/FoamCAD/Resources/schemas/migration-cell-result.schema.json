@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/migration-cell-result.schema.json",
+  "title": "FoamCAD migration cell result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format", "version", "cell_id", "matrix_sha256",
+    "source_artifact_sha256", "migrated_artifact_sha256",
+    "reopened_artifact_sha256", "source_preserved",
+    "user_data_preserved", "automatic_critical_remaps", "test_double",
+    "assertions", "attachments"
+  ],
+  "properties": {
+    "format": {"const": "foamcad.migration-cell-result"},
+    "version": {"const": 1},
+    "cell_id": {"$ref": "#/$defs/identifier"},
+    "matrix_sha256": {"$ref": "#/$defs/sha256"},
+    "source_artifact_sha256": {"$ref": "#/$defs/sha256"},
+    "migrated_artifact_sha256": {"$ref": "#/$defs/sha256"},
+    "reopened_artifact_sha256": {"$ref": "#/$defs/sha256"},
+    "source_preserved": {"const": true},
+    "user_data_preserved": {"const": true},
+    "automatic_critical_remaps": {"const": 0},
+    "test_double": {"const": false},
+    "runner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hostname", "os", "architecture", "started_ns", "finished_ns"],
+      "properties": {
+        "hostname": {"type": "string", "minLength": 1, "maxLength": 255},
+        "os": {"type": "string", "minLength": 1, "maxLength": 255},
+        "architecture": {"enum": ["x86_64", "arm64"]},
+        "started_ns": {"type": "integer", "minimum": 1},
+        "finished_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "assertions": {
+      "type": "array", "minItems": 10, "maxItems": 1000,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["identifier", "passed", "observed"],
+        "properties": {
+          "identifier": {"$ref": "#/$defs/identifier"},
+          "passed": {"type": "boolean"},
+          "observed": {"type": "string", "minLength": 1, "maxLength": 4096}
+        }
+      }
+    },
+    "attachments": {
+      "type": "array", "minItems": 2, "maxItems": 1000,
+      "items": {"$ref": "#/$defs/attachment"}
+    }
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "attachment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 32768, "not": {"pattern": "(^[A-Za-z]:|^/|(^|/)\\.\\.(/|$))"}},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "media_type": {"type": "string", "minLength": 1, "maxLength": 255}
+      }
+    }
+  }
+}

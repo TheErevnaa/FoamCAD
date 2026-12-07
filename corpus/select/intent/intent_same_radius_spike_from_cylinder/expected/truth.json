@@ -1,0 +1,29 @@
+{
+  "analytic": {
+    "matched_area_mm2": 1795.218200766,
+    "matched_faces": 2,
+    "rule": "\u00a76.1 'select cylindrical OR conical faces of the same radius': the shaft and the tip fused to it share base radius r, so a cylinder seed must return both. The planar base disc has no radius and cannot join them. An intent that required the two faces to be of one surface family would return the shaft alone"
+  },
+  "case_id": "select.intent.intent_same_radius_spike_from_cylinder",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "intent",
+  "fixture": {
+    "builder": "cyl_cone_fuse",
+    "cone_height": 15,
+    "cylinder_height": 23,
+    "id": "spike_r9_h23_c15",
+    "radius": 9
+  },
+  "intent": "same_radius",
+  "operation": "DIRECT.SELECT",
+  "seed": {
+    "radius": 9,
+    "surface_type": "Cylinder"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

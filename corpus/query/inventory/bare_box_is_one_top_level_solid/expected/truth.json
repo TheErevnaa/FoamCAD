@@ -1,0 +1,55 @@
+{
+  "case_id": "query.inventory.bare_box_is_one_top_level_solid",
+  "derivation": "one Part::Box, so one object and one top-level object; a box has 6 faces, 12 edges and 8 vertices; volume = l*w*h; area = 2*(lw+lh+wh); the centroid of a box at the origin is half its diagonal",
+  "expect": {
+    "area_mm2": 24800.0,
+    "bbox_lengths": [
+      100.0,
+      60.0,
+      40.0
+    ],
+    "by_type": {
+      "Part::Box": 1
+    },
+    "center_of_mass": [
+      50.0,
+      30.0,
+      20.0
+    ],
+    "document_transient": true,
+    "edge_count": 12,
+    "faces": 6,
+    "invalid": 0,
+    "is_valid": true,
+    "named": 0,
+    "names": [
+      "Block"
+    ],
+    "objects": 1,
+    "shape_type": "Solid",
+    "solids": 1,
+    "top_level": [
+      "Block"
+    ],
+    "top_level_count": 1,
+    "touched": 0,
+    "vertex_count": 8,
+    "volume_mm3": 240000.0,
+    "with_shape": 1
+  },
+  "fixture": {
+    "height": 40.0,
+    "length": 100.0,
+    "type": "box",
+    "width": 60.0
+  },
+  "fixture_id": "bare_box",
+  "model": "document_inventory",
+  "model_version": 1,
+  "operation": "QUERY.DOCUMENT_INVENTORY",
+  "scenario": "inventory_bare_box",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "analytic": {
+    "formula": "l*w*h",
+    "volume_mm3": 50000.0
+  },
+  "case_id": "cad.primitive.slab_box_100x100x5",
+  "expect": {
+    "bbox_mm": {
+      "xlen": 100.0,
+      "ylen": 100.0,
+      "zlen": 5.0
+    },
+    "faces": 6,
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.PRIMITIVE.CREATE",
+  "params": {
+    "height": 5,
+    "length": 100,
+    "type": "box",
+    "width": 100
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "floor": 1e-09,
+    "note": "golden volume is closed-form; never read from the operation under test",
+    "step_roundtrip_rel": 0.0
+  }
+}

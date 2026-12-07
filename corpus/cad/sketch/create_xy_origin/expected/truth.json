@@ -1,0 +1,45 @@
+{
+  "analytic": {
+    "normal": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "placement_base_mm": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "rotation_axis": [
+      0.0,
+      0.0,
+      1.0
+    ],
+    "rotation_degrees": 0.0,
+    "rule": "plane rotation (Rodrigues) applied to the canonical axes; base is the requested position",
+    "x_direction": [
+      1.0,
+      0.0,
+      0.0
+    ],
+    "y_direction": [
+      0.0,
+      1.0,
+      0.0
+    ]
+  },
+  "case_id": "cad.sketch.create_xy_origin",
+  "expect": {
+    "created_objects": 1,
+    "edges": 0,
+    "geometry_count": 0,
+    "valid": true
+  },
+  "operation": "CAD.SKETCH.CREATE",
+  "plane": "XY",
+  "position": null,
+  "tolerance_basis": {
+    "derived_tol_abs": 1e-09,
+    "note": "exact structural goldens; componentwise comparison"
+  }
+}

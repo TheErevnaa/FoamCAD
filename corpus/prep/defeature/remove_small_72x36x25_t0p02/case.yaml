@@ -1,0 +1,28 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/prep/defeature/authoring/author_cases.py
+#
+# Golden is closed-form: the fused fixture's own volume.
+# Simplification is structural, so the volume must NOT move.
+# Not read from PREP.REMOVE_SMALL.
+case_id: prep.defeature.remove_small_72x36x25_t0p02
+operation: PREP.REMOVE_SMALL
+geometry_class: analytic_solid
+source: native
+description: "a 0.02 mm wafer on a larger block, same structural simplification"
+input:
+  units: mm
+  base: { type: box, length: 72, width: 36, height: 25 }
+  fixture: { kind: slab, thickness: 0.02 }
+  min_area: 2.0
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  sliver_areas_mm2: [0.72, 1.44]
+  faces_before: 10
+  faces_after: 6
+  max_deviation_mm: 0.0
+  volume: { value: 64851.84, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

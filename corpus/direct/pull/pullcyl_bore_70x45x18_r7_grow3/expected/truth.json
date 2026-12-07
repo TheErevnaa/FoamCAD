@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "block_volume_mm3": 56700.0,
+    "feature_volume_mm3": 5654.8667764616275,
+    "rule": "l*w*h - pi*(r+d)^2*h",
+    "volume_before_mm3": 53929.115279533806,
+    "volume_mm3": 51045.133223538374
+  },
+  "base": {
+    "height": 18,
+    "length": 70,
+    "type": "box",
+    "width": 45
+  },
+  "case_id": "direct.pull.pullcyl_bore_70x45x18_r7_grow3",
+  "distance": 3,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "cylinder_of_radius",
+  "feature": {
+    "height": 18,
+    "kind": "bore",
+    "radius": 7
+  },
+  "operation": "DIRECT.PULL.CYLINDRICAL",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "radius change; closed-form volume"
+  }
+}

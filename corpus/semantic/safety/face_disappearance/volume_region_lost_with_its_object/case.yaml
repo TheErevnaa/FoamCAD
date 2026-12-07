@@ -1,0 +1,63 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.face_disappearance.volume_region_lost_with_its_object
+class: face_disappearance
+operation: SEM.REMAP
+engine: synthetic_ladder
+scenario: synthetic_ladder
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["zero_incorrect_automatic_remaps"]
+plan_refs: ["12.18", "16.3"]
+description: "a volume region is invalidated when its object leaves the document"
+derivation: |
+  A volume region names a solid, so its member carries no subelement.
+  §16.3 makes the object's internal Name the stable handle, so the
+  honest rule is that the reference survives if the object does -- a
+  statement about what exists, not an inference from what it looks
+  like. Here the whole object is gone: every surviving reference
+  belongs to 'Other'. There is nothing for the volume to be, so the
+  region is invalidated with no evidence, and it must not attach itself
+  to whatever solid happens to remain.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture:
+    signatures:
+      other:
+        surface_type: "plane"
+        area: 1600.0
+        centroid: [0.0, 20.0, 20.0]
+        normal: [-1.0, 0.0, 0.0]
+        radius: null
+        parent_body: "Other"
+        neighbors: []
+    regions:
+      -
+        key: "air"
+        sem_id: "volreg_01J00000000000000000000001"
+        display_name: "Air"
+        role: "fluid_volume"
+        intent: "fluid_volume"
+        members:
+          -
+            subelement: ""
+            signature: null
+    after:
+      safety#Other.Face1: "other"
+expect:
+  regions:
+    air:
+      outcome: "invalidated"
+      members_after: 0
+      method: "no_evidence"
+      mapped_to: []
+      ground_truth: []
+  invalidated: 1
+  blocks_publication: true
+determinism:
+  repeat: 3
+  identical: true

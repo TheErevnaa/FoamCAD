@@ -1,0 +1,39 @@
+{
+  "analytic": {
+    "base_volume_mm3": 13832.0,
+    "material_delta_mm3": 0.0,
+    "rule": "refused: the body must be exactly the stacked volume afterwards, because nothing was reordered",
+    "stacked_volume_mm3": 22724.0,
+    "volume_mm3": 22724.0
+  },
+  "base": {
+    "height": 14,
+    "length": 38,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "direct.stack.reorder.reorder_restacked_top_38x26x14_d6_e3",
+  "expect": {
+    "reorder_permitted": false,
+    "solids": 1,
+    "valid": true
+  },
+  "lower": {
+    "distance": 6,
+    "face_selection": "plus_z"
+  },
+  "move": {
+    "direction": "down",
+    "target": "upper"
+  },
+  "operation": "DIRECT.STACK.REORDER",
+  "reason": "the second pull acts on the face the first pull created; one rung lower that face does not exist at all",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "reorder conserves material by definition; the golden is the stack's own closed form"
+  },
+  "upper": {
+    "distance": 3,
+    "face_selection": "new_plus_z"
+  }
+}

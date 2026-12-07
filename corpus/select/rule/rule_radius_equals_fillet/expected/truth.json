@@ -1,0 +1,32 @@
+{
+  "analytic": {
+    "matched_area_mm2": 980.17690792,
+    "matched_faces": 4,
+    "rule": "four vertical edges filleted at one radius"
+  },
+  "case_id": "select.rule.rule_radius_equals_fillet",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "rule",
+  "fixture": {
+    "base": {
+      "height": 26,
+      "length": 52,
+      "width": 34
+    },
+    "builder": "box_fillet_vertical",
+    "id": "fillet_52x34x26_r6",
+    "radius": 6
+  },
+  "operation": "DIRECT.SELECT.RULE",
+  "predicate": {
+    "predicate": "radius_equals",
+    "tolerance": 1e-06,
+    "value": 6.0
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

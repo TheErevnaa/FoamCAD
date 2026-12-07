@@ -1,0 +1,71 @@
+{
+  "$id": "https://foamcad.invalid/schemas/performance-campaign.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "assembly_classes": {
+      "minItems": 4,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "candidate_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$",
+      "type": "string"
+    },
+    "created_ns": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "decision": {
+      "enum": [
+        "pass",
+        "fail",
+        "incomplete",
+        "blocked"
+      ]
+    },
+    "deferred_dimensions": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "failures": {
+      "maxItems": 0,
+      "type": "array"
+    },
+    "format": {
+      "const": "foamcad.performance-campaign"
+    },
+    "interactive_part_limit": {
+      "const": 1000
+    },
+    "large_viewport_measured": {
+      "const": true
+    },
+    "source_revision": {
+      "pattern": "^(unknown|[0-9a-f]{40,64})$",
+      "type": "string"
+    },
+    "thresholds_frozen": {
+      "const": true
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "format",
+    "version",
+    "candidate_id",
+    "source_revision",
+    "created_ns",
+    "decision",
+    "thresholds_frozen",
+    "interactive_part_limit",
+    "assembly_classes",
+    "large_viewport_measured",
+    "deferred_dimensions",
+    "failures"
+  ],
+  "title": "FoamCAD foamcad.performance-campaign evidence",
+  "type": "object"
+}

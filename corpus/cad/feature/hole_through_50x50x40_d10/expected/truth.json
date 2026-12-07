@@ -1,0 +1,27 @@
+{
+  "analytic": {
+    "removed_mm3": 3141.592654,
+    "rule": "l*w*h - pi*(d/2)^2*h",
+    "volume_box_mm3": 100000.0,
+    "volume_mm3": 96858.407346
+  },
+  "axis": "Z",
+  "base": {
+    "height": 40,
+    "length": 50,
+    "type": "box",
+    "width": 50
+  },
+  "case_id": "cad.feature.hole_through_50x50x40_d10",
+  "diameter": 10,
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "operation": "CAD.HOLE",
+  "through": true,
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-06,
+    "note": "through cylinder removal; closed-form volume"
+  }
+}

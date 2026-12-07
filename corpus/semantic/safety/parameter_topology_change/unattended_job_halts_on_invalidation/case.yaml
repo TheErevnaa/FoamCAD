@@ -1,0 +1,40 @@
+# FoamCAD-authored (artifact 5 §4; Master Plan §20.5).
+# Behavioural truth is fixed by construction and stated in
+# `derivation` below. It is NEVER read back from the operation
+# under test: where the two disagree, this file is right.
+case_id: semantic.safety.parameter_topology_change.unattended_job_halts_on_invalidation
+class: parameter_topology_change
+operation: PARAM.REGENERATE
+engine: job_halt
+scenario: design_point_invalidates_a_critical_region
+certification: certified
+geometry_class: any
+source: native
+safety_targets: ["no_silent_unattended_continuation"]
+plan_refs: ["3.12", "15.7", "20.4", "20.5"]
+description: "an unattended job stops at the step that invalidated a critical region"
+derivation: |
+  §20.5's last target: no unattended design point may continue silently
+  after semantic invalidation. A job of three steps is submitted by an
+  agent actor. Step 2 changes a parameter in a way that leaves a
+  critical published region without valid members; §12.16's gates then
+  produce a blocking finding, so the Facade lands the revision as
+  REQUIRES_REVIEW rather than COMMITTED. §15.7's job loop stops at the
+  first step that does not commit, so step 3 must never run. Two
+  assertions follow by construction: the job is not ok, and the number
+  of steps recorded is strictly less than the number submitted.
+  'Silently' is also tested: the step must carry a warning that names
+  the reason, because a job that stops without saying why is a job
+  somebody restarts.
+input:
+  from_revision: rev_01J00000000000000000000001
+  to_revision: rev_01J00000000000000000000002
+  fixture: {}
+expect:
+  job_ok: false
+  final_step_skipped: true
+  halting_status_not_committed: true
+  warning_mentions_review_or_publication: true
+determinism:
+  repeat: 3
+  identical: true

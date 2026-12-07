@@ -1,0 +1,46 @@
+{
+  "analytic": {
+    "matched_area_mm2": 3120.0,
+    "matched_faces": 2,
+    "rule": "exactly one face has normal -Z (the bottom, L*W); the expansion always retains the seed"
+  },
+  "case_id": "select.intent.intent_opposite_normal_slot_top",
+  "expect": {
+    "semantically_inert": true
+  },
+  "family": "intent",
+  "fixture": {
+    "base": {
+      "height": 30,
+      "length": 60,
+      "width": 40
+    },
+    "builder": "box_cut",
+    "id": "slot_60x40x30",
+    "tool": {
+      "height": 20,
+      "length": 16,
+      "position": [
+        18,
+        -10,
+        20
+      ],
+      "width": 60
+    }
+  },
+  "intent": "opposite_normal",
+  "operation": "DIRECT.SELECT",
+  "seed": {
+    "area": 720,
+    "normal": [
+      0,
+      0,
+      1
+    ],
+    "surface_type": "Plane"
+  },
+  "tolerance_basis": {
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "adversarial": false,
+  "case_id": "semantic.safety.interface_side_invalidation.empty_side_refused_at_creation",
+  "certification": "certified",
+  "class": "interface_side_invalidation",
+  "derivation": "\u00a712.16 requires every interface to have two valid sides. A region with no faces in this revision is not a side -- it pairs nothing -- so the pairing command must refuse rather than create an interface that would have to be caught later. The command must not commit, and no interface region may appear in the table: a half-created interface is worse than a refused one, because it looks finished.",
+  "description": "an interface whose side holds no face is refused",
+  "determinism": {
+    "identical": true,
+    "repeat": 3
+  },
+  "document": "safety",
+  "engine": "facade_gate",
+  "expect": {
+    "interface_regions": 0,
+    "refused": true
+  },
+  "fixture": {},
+  "from_revision": "rev_01J00000000000000000000001",
+  "gap_reason": "",
+  "object": "Duct",
+  "operation": "SEM.INTERFACE.CREATE",
+  "plan_refs": [
+    "12.16",
+    "20.5"
+  ],
+  "scenario": "interface_empty_side",
+  "targets": [
+    "interface_sides_block_publication"
+  ],
+  "to_revision": "rev_01J00000000000000000000002"
+}

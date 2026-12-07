@@ -1,0 +1,73 @@
+{
+  "analytic": {
+    "area_mm2": 13000.884901332,
+    "bounding_box_certified": true,
+    "bounding_box_mm": {
+      "max": [
+        90.0,
+        50.0,
+        12.0
+      ],
+      "min": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "center_of_mass_mm": [
+      44.260464141,
+      25.0,
+      6.0
+    ],
+    "counts": {
+      "faces": 9,
+      "solids": 1
+    },
+    "formulas": {
+      "area": "2*(L*W - sum(pi*ri^2)) + 2*W*H + 2*L*H + sum(2*pi*ri*H)",
+      "bbox": "through bores remove material inside the plate's extent",
+      "com": "first moments of the plate minus each drilled cylinder",
+      "counts": "six planar faces plus one cylindrical face per bore",
+      "volume": "L*W*H - sum(pi*ri^2*H)"
+    },
+    "is_closed": true,
+    "is_valid": true,
+    "volume_mm3": 49702.301249889
+  },
+  "case_id": "measure.plate_90x50x12_bores",
+  "expect": {
+    "semantically_inert": true
+  },
+  "fixture": {
+    "base": {
+      "height": 12,
+      "length": 90,
+      "width": 50
+    },
+    "bores": [
+      {
+        "radius": 5,
+        "x": 20,
+        "y": 25
+      },
+      {
+        "radius": 5,
+        "x": 45,
+        "y": 25
+      },
+      {
+        "radius": 8,
+        "x": 70,
+        "y": 25
+      }
+    ],
+    "builder": "plate_bores",
+    "id": "plate_90x50x12_bores"
+  },
+  "operation": "CAD.MEASURE",
+  "tolerance_basis": {
+    "coordinate_tol_abs_mm": 1e-06,
+    "counts_are_exact": true,
+    "derived_tol_rel": 1e-09
+  }
+}

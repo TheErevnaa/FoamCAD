@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.invalid/schemas/closure-store-audit.schema.json",
+  "title": "FoamCAD closure store audit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "campaign_id", "spec_sha256", "snapshot_sha256", "generation", "journal_entries", "attachments", "failures", "decision", "created_ns", "audit_sha256"],
+  "properties": {
+    "format": {"const": "foamcad.closure-store-audit"},
+    "version": {"const": 1},
+    "campaign_id": {"$ref": "#/$defs/identifier"},
+    "spec_sha256": {"$ref": "#/$defs/sha256"},
+    "snapshot_sha256": {"$ref": "#/$defs/sha256"},
+    "generation": {"type": "integer", "minimum": 1},
+    "journal_entries": {"type": "integer", "minimum": 1},
+    "attachments": {
+      "type": "object",
+      "required": ["format", "version", "root", "files", "failures", "decision", "created_ns"],
+      "properties": {
+        "format": {"const": "foamcad.closure-attachment-audit"},
+        "version": {"const": 1},
+        "root": {"type": "string", "minLength": 1},
+        "files": {"type": "array", "items": {"$ref": "#/$defs/file"}},
+        "failures": {"type": "array", "items": {"type": "string"}},
+        "decision": {"enum": ["pass", "fail"]},
+        "created_ns": {"type": "integer", "minimum": 1}
+      }
+    },
+    "failures": {"type": "array", "items": {"type": "string"}},
+    "decision": {"enum": ["pass", "fail"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "audit_sha256": {"$ref": "#/$defs/sha256"}
+  },
+  "$defs": {
+    "identifier": {"type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_.:/-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "size"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "size": {"type": "integer", "minimum": 0}
+      }
+    }
+  }
+}

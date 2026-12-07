@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/approval-ledger.schema.json",
+  "title": "FoamCAD independent approval ledger",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "subject_sha256", "policies", "results", "failures", "decision", "created_ns"],
+  "properties": {
+    "format": {"const": "foamcad.approval-ledger"},
+    "version": {"const": 1},
+    "subject_sha256": {"$ref": "#/$defs/sha256"},
+    "decision": {"enum": ["pass", "incomplete"]},
+    "created_ns": {"type": "integer", "minimum": 1},
+    "failures": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "policies": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/policy"}},
+    "results": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/result"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority", "minimum_approvers", "allowed_identities", "forbidden_roles", "expires_after_seconds"],
+      "properties": {
+        "authority": {"$ref": "#/$defs/id"},
+        "minimum_approvers": {"type": "integer", "minimum": 1},
+        "allowed_identities": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string"}},
+        "forbidden_roles": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "expires_after_seconds": {"type": "integer", "minimum": 60}
+      }
+    },
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["authority", "required", "valid_approvers", "met"],
+      "properties": {
+        "authority": {"$ref": "#/$defs/id"},
+        "required": {"type": "integer", "minimum": 1},
+        "valid_approvers": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+        "met": {"type": "boolean"}
+      }
+    }
+  }
+}

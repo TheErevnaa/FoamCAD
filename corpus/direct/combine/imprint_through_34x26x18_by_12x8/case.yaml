@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/combine/authoring/author_split_face_imprint.py
+#
+# Goldens are inclusion-exclusion arithmetic on the construction
+# dimensions, NOT read from DIRECT.IMPRINT.
+case_id: direct.combine.imprint_through_34x26x18_by_12x8
+operation: DIRECT.IMPRINT
+geometry_class: analytic_solid
+source: native
+description: "imprint a tool that passes clean through the block"
+input:
+  units: mm
+  base: { type: box, length: 34, width: 26, height: 18 }
+  tool: { type: box, length: 12, width: 8, height: 50, position: [6, 7, -16] }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  counts_are_exact: true
+expect:
+  status: COMMITTED
+  solids: 4
+  fragment_volumes: [1536.0, 1536.0, 1728.0, 14184.0]
+  total_volume: { value: 18984.0, unit: mm^3, tol_rel: 1e-09 }
+  edges_increase: true
+determinism:
+  repeat: 3
+  identical: true

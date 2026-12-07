@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://foamcad.example/schemas/zip-bundle.schema.json",
+  "title": "FoamCAD deterministic ZIP bundle",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format", "version", "path", "sha256", "size", "members", "source_manifest_sha256", "created_ns"],
+  "properties": {
+    "format": {"const": "foamcad.zip-bundle"},
+    "version": {"const": 1},
+    "path": {"type": "string", "pattern": "^[^/\\\\]+\\.zip$"},
+    "sha256": {"$ref": "#/$defs/sha256"},
+    "size": {"type": "integer", "minimum": 1},
+    "members": {"type": "integer", "minimum": 1, "maximum": 100000},
+    "source_manifest_sha256": {"$ref": "#/$defs/sha256"},
+    "created_ns": {"type": "integer", "minimum": 1}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

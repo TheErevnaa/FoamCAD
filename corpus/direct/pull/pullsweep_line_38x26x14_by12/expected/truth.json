@@ -1,0 +1,35 @@
+{
+  "analytic": {
+    "profile_area_mm2": 988.0,
+    "rule": "l*w*h + (l*w)*|v.n|   [prism on the perpendicular height]",
+    "swept_volume_mm3": 11856.0,
+    "volume_before_mm3": 13832.0,
+    "volume_mm3": 25688.0
+  },
+  "base": {
+    "height": 14,
+    "length": 38,
+    "type": "box",
+    "width": 26
+  },
+  "case_id": "direct.pull.pullsweep_line_38x26x14_by12",
+  "expect": {
+    "solids": 1,
+    "valid": true
+  },
+  "face_selection": "plus_z",
+  "frenet": false,
+  "operation": "DIRECT.PULL.SWEEP",
+  "path": {
+    "kind": "line",
+    "vector": [
+      0,
+      0,
+      12
+    ]
+  },
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "the path starts at the profile's own centroid, so the swept solid abuts the block on exactly the swept face"
+  }
+}

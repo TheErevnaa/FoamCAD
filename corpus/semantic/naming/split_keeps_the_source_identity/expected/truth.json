@@ -1,0 +1,18 @@
+{
+  "case_id": "semantic.naming.split_keeps_the_source_identity",
+  "expect": {
+    "new_member_count": 2,
+    "new_region_created": true,
+    "new_role": "wall",
+    "region_count": 2,
+    "source_id_survives": true
+  },
+  "fixture": {
+    "height": 40,
+    "length": 100,
+    "type": "box",
+    "width": 60
+  },
+  "operation": "SEM.SURFACE.SPLIT",
+  "scenario": "split_component"
+}

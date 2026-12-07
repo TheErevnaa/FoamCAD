@@ -1,0 +1,19 @@
+# FoamCAD-authored (artifact 5 §4). Golden volume is preserved by
+# a rigid placement; NOT read from CAD.ASSEMBLY.PLACE.
+case_id: cad.assembly.place_20x20x20_at_xyz
+operation: CAD.ASSEMBLY.PLACE
+geometry_class: assembly
+source: native
+description: "place a 20x20x20 part at [50, 60, 70]"
+input:
+  units: mm
+  part: { type: box, length: 20, width: 20, height: 20 }
+  position: [50, 60, 70]
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  volume: { value: 8000.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

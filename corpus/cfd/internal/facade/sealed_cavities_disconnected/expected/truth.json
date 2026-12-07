@@ -1,0 +1,51 @@
+{
+  "analytic": {
+    "cavity_volumes_mm3": [
+      5616.0,
+      2240.0
+    ],
+    "rule": "each cavity is l*w*h; wall = outer - sum(cavities)",
+    "total_cavity_volume_mm3": 7856.0,
+    "wall_volume_mm3": 158128.0
+  },
+  "case_id": "cfd.internal.facade.sealed_cavities_disconnected",
+  "expect": {
+    "cavities": 2,
+    "leaks": 0,
+    "method": "enclosed_shell",
+    "succeeds": true
+  },
+  "operation": "CFD.EXTRACT_INTERNAL",
+  "recipe": {
+    "cavities": [
+      {
+        "height": 12,
+        "length": 26,
+        "width": 18,
+        "x": 8,
+        "y": 9,
+        "z": 11
+      },
+      {
+        "height": 16,
+        "length": 14,
+        "width": 10,
+        "x": 55,
+        "y": 20,
+        "z": 14
+      }
+    ],
+    "outer": {
+      "height": 38,
+      "length": 84,
+      "width": 52,
+      "x": 0,
+      "y": 0,
+      "z": 0
+    }
+  },
+  "scenario": "sealed",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

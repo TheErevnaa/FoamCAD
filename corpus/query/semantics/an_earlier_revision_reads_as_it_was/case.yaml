@@ -1,0 +1,29 @@
+# FoamCAD-authored (artifact 5 §4). Read-model truth is fixed by
+# construction, NOT read from the read model under test.
+#   Regenerate: python corpus/query/authoring/author_cases.py
+case_id: query.semantics.an_earlier_revision_reads_as_it_was
+operation: QUERY.SEMANTIC_REGIONS
+model: semantic_regions
+model_version: 1
+geometry_class: analytic_solid
+source: native
+description: "a historical revision is answered as it was, and the provenance says so rather than quietly answering about the head"
+derivation: "the root revision predates all three naming commands, so no region has a membership in it; the table still holds three regions, which is what distinguishes 'not yet named here' from 'no regions exist'"
+input:
+  fixture: named_domain
+  scenario: semantics_root_revision
+expect:
+  regions: 0
+  members: 0
+  table_total: 3
+  is_head: false
+  revision_is_the_root: true
+  head_is_reported_too: true
+  parent_revision: null
+  by_kind: {}
+tolerance_basis:
+  derived_tol_rel: 1e-09
+  note: "numeric goldens are closed-form; never read from the query"
+determinism:
+  repeat: 2
+  identical: true

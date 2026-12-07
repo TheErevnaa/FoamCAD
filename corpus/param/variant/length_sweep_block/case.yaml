@@ -1,0 +1,22 @@
+# FoamCAD-authored (artifact 5 §4). Golden volumes are closed-form
+# (dimension * the other two), NOT read from PARAM.REGENERATE.
+case_id: param.variant.length_sweep_block
+operation: PARAM.REGENERATE
+geometry_class: analytic_solid
+source: native
+description: "sweep the length of a box and track its volume"
+input:
+  units: mm
+  base: { type: box, length: 100, width: 60, height: 40 }
+  register_name: Block length
+  param: block_length
+  property: Length
+  sweep:
+    - { length: 120, volume: 288000.0 }
+    - { length: 160, volume: 384000.0 }
+    - { length: 200, volume: 480000.0 }
+tolerance_basis:
+  derived_tol_rel: 1e-09
+determinism:
+  repeat: 3
+  identical: true

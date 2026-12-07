@@ -1,0 +1,26 @@
+# FoamCAD-authored (artifact 5 §4). Regenerate with:
+#   python corpus/direct/fill/authoring/author_cases.py
+#
+# The golden below is the plain shape's own closed form, known before
+# the feature was made -- NOT read from DIRECT.FILL.HOLE.
+case_id: direct.fill.fillhole_through_55x38x22_d12
+operation: DIRECT.FILL.HOLE
+geometry_class: analytic_solid
+source: native
+description: "fill a through bore, whose removal opens a loop in both end faces"
+input:
+  units: mm
+  base: { type: box, length: 55, width: 38, height: 22 }
+  feature: { kind: bore, diameter: 12, through: true, depth: null, extent: 22, position: [27.5, 19, 0] }
+  face_selection: internal_cylinders
+  expect_faces: 1
+tolerance_basis:
+  derived_tol_rel: 1e-09
+expect:
+  status: COMMITTED
+  solids: 1
+  valid: true
+  volume: { value: 45980.0, unit: mm^3, tol_rel: 1e-09 }
+determinism:
+  repeat: 3
+  identical: true

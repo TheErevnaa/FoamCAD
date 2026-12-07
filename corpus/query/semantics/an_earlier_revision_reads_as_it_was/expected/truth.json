@@ -1,0 +1,42 @@
+{
+  "case_id": "query.semantics.an_earlier_revision_reads_as_it_was",
+  "derivation": "the root revision predates all three naming commands, so no region has a membership in it; the table still holds three regions, which is what distinguishes 'not yet named here' from 'no regions exist'",
+  "expect": {
+    "by_kind": {},
+    "head_is_reported_too": true,
+    "is_head": false,
+    "members": 0,
+    "parent_revision": null,
+    "regions": 0,
+    "revision_is_the_root": true,
+    "table_total": 3
+  },
+  "fixture": {
+    "base": {
+      "height": 40.0,
+      "length": 100.0,
+      "type": "box",
+      "width": 60.0
+    },
+    "tool": {
+      "height": 60.0,
+      "position": [
+        50.0,
+        30.0,
+        -10.0
+      ],
+      "radius": 8.0,
+      "type": "cylinder"
+    },
+    "type": "cut"
+  },
+  "fixture_id": "named_domain",
+  "model": "semantic_regions",
+  "model_version": 1,
+  "operation": "QUERY.SEMANTIC_REGIONS",
+  "scenario": "semantics_root_revision",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09,
+    "note": "numeric goldens are closed-form; never read from the query"
+  }
+}

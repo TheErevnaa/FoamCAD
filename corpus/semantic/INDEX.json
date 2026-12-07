@@ -1,0 +1,172 @@
+[
+  {
+    "case": "naming/surface_region_created",
+    "operation": "SEM.SURFACE.CREATE",
+    "scenario": "create_inlet"
+  },
+  {
+    "case": "naming/semantic_id_survives_display_rename",
+    "operation": "SEM.RENAME.DISPLAY",
+    "scenario": "id_stable_rename"
+  },
+  {
+    "case": "naming/duplicate_display_name_refused",
+    "operation": "SEM.SURFACE.CREATE",
+    "scenario": "duplicate_name"
+  },
+  {
+    "case": "naming/invalid_export_name_refused",
+    "operation": "SEM.RENAME.EXPORT",
+    "scenario": "invalid_export"
+  },
+  {
+    "case": "naming/volume_region_created",
+    "operation": "SEM.VOLUME.CREATE",
+    "scenario": "create_volume"
+  },
+  {
+    "case": "naming/add_member_extends_one_region",
+    "operation": "SEM.SURFACE.ADD_MEMBER",
+    "scenario": "add_member"
+  },
+  {
+    "case": "naming/add_member_without_members_refused",
+    "operation": "SEM.SURFACE.ADD_MEMBER",
+    "scenario": "add_no_members"
+  },
+  {
+    "case": "naming/split_keeps_the_source_identity",
+    "operation": "SEM.SURFACE.SPLIT",
+    "scenario": "split_component"
+  },
+  {
+    "case": "naming/split_that_is_a_rename_refused",
+    "operation": "SEM.SURFACE.SPLIT",
+    "scenario": "split_refused"
+  },
+  {
+    "case": "naming/merge_of_matching_roles",
+    "operation": "SEM.SURFACE.MERGE",
+    "scenario": "merge_matching"
+  },
+  {
+    "case": "naming/merge_of_conflicting_roles_refused",
+    "operation": "SEM.SURFACE.MERGE",
+    "scenario": "merge_conflicting"
+  },
+  {
+    "case": "naming/volume_classified_every_class",
+    "operation": "SEM.VOLUME.CLASSIFY",
+    "scenario": "classify_cycle"
+  },
+  {
+    "case": "naming/invalid_volume_class_refused",
+    "operation": "SEM.VOLUME.CLASSIFY",
+    "scenario": "classify_refused"
+  },
+  {
+    "case": "naming/reclassification_drops_a_stale_review",
+    "operation": "SEM.VOLUME.CLASSIFY",
+    "scenario": "classify_drops_review"
+  },
+  {
+    "case": "naming/bulk_prefix_and_suffix_exact",
+    "operation": "SEM.BULK_RENAME",
+    "scenario": "bulk_affix"
+  },
+  {
+    "case": "naming/bulk_find_and_replace_exact",
+    "operation": "SEM.BULK_RENAME",
+    "scenario": "bulk_find_replace"
+  },
+  {
+    "case": "naming/bulk_rename_keeps_exports_legal",
+    "operation": "SEM.BULK_RENAME",
+    "scenario": "bulk_keeps_exports_legal"
+  },
+  {
+    "case": "naming/bulk_rename_refuses_a_locked_region",
+    "operation": "SEM.BULK_RENAME",
+    "scenario": "bulk_locked"
+  },
+  {
+    "case": "naming/auto_group_proposes_without_committing",
+    "operation": "SEM.AUTO_GROUP",
+    "scenario": "auto_group_proposes_only"
+  },
+  {
+    "case": "naming/auto_group_of_a_box_is_honestly_ambiguous",
+    "operation": "SEM.AUTO_GROUP",
+    "scenario": "auto_group_ambiguous_pairs"
+  },
+  {
+    "case": "naming/auto_group_leaves_named_faces_alone",
+    "operation": "SEM.AUTO_GROUP",
+    "scenario": "auto_group_skips_named"
+  },
+  {
+    "case": "naming/auto_group_refused_for_an_agent",
+    "operation": "SEM.AUTO_GROUP",
+    "scenario": "auto_group_agent_refused"
+  },
+  {
+    "case": "validate/unassigned_five_of_six",
+    "operation": "SEM.FIND_UNASSIGNED",
+    "scenario": "one_named_face"
+  },
+  {
+    "case": "validate/overlap_detected_once",
+    "operation": "SEM.DETECT_OVERLAP",
+    "scenario": "shared_face"
+  },
+  {
+    "case": "validate/complete_partition_publishes",
+    "operation": "SEM.VALIDATE",
+    "scenario": "validate_complete"
+  },
+  {
+    "case": "validate/undernamed_box_blocks",
+    "operation": "SEM.VALIDATE",
+    "scenario": "validate_undernamed"
+  },
+  {
+    "case": "validate/overlapping_partition_blocks",
+    "operation": "SEM.VALIDATE",
+    "scenario": "validate_overlap"
+  },
+  {
+    "case": "validate/empty_published_region_blocks",
+    "operation": "SEM.VALIDATE",
+    "scenario": "validate_empty_region"
+  },
+  {
+    "case": "validate/duplicate_export_name_blocks",
+    "operation": "SEM.VALIDATE",
+    "scenario": "validate_duplicate_export"
+  },
+  {
+    "case": "review/clean_model_empty_queue",
+    "operation": "SEM.REVIEW.LIST",
+    "scenario": "clean_review"
+  },
+  {
+    "case": "review/accept_clears_the_queue_and_nothing_else",
+    "operation": "SEM.REVIEW.RESOLVE",
+    "scenario": "review_accept"
+  },
+  {
+    "case": "review/reject_releases_the_faces_and_blocks",
+    "operation": "SEM.REVIEW.RESOLVE",
+    "scenario": "review_reject"
+  },
+  {
+    "case": "review/counterfeit_review_refused",
+    "operation": "SEM.REVIEW.RESOLVE",
+    "scenario": "review_counterfeit"
+  },
+  {
+    "case": "interface/pair_two_surfaces",
+    "operation": "SEM.INTERFACE.CREATE",
+    "scenario": "pair_surfaces"
+  }
+]

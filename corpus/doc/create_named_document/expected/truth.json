@@ -1,0 +1,8 @@
+{
+  "case_id": "doc.create_named_document",
+  "expect": {
+    "created": true
+  },
+  "operation": "DOC.CREATE",
+  "scenario": "create_doc"
+}

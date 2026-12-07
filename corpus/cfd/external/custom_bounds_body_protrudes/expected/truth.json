@@ -1,0 +1,60 @@
+{
+  "analytic": {
+    "body_volume_mm3": 8400.0,
+    "clearances_mm": {
+      "xmax": 30.0,
+      "xmin": -5.0,
+      "ymax": 20.0,
+      "ymin": 10.0,
+      "zmax": 16.0,
+      "zmin": 5.0
+    },
+    "enclosure_max_mm": [
+      60.0,
+      40.0,
+      30.0
+    ],
+    "enclosure_min_mm": [
+      5.0,
+      -10.0,
+      -5.0
+    ],
+    "enclosure_volume_mm3": 96250.0,
+    "flush_walls": [],
+    "protruding_walls": [
+      "xmin"
+    ],
+    "rule": "V = (xmax-xmin)*(ymax-ymin)*(zmax-zmin); clearances from the body bbox to each given wall"
+  },
+  "body": {
+    "height": 14,
+    "length": 30,
+    "type": "box",
+    "width": 20
+  },
+  "case_id": "cfd.external.custom_bounds_body_protrudes",
+  "custom": {
+    "kind": "bounds",
+    "max": [
+      60,
+      40,
+      30
+    ],
+    "min": [
+      5,
+      -10,
+      -5
+    ],
+    "refused": true
+  },
+  "expect": {
+    "protruding_walls": [
+      "xmin"
+    ],
+    "refused": true
+  },
+  "operation": "CFD.ENCLOSURE.CUSTOM",
+  "tolerance_basis": {
+    "derived_tol_rel": 1e-09
+  }
+}

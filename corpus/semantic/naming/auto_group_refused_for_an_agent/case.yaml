@@ -1,0 +1,20 @@
+# FoamCAD-authored (artifact 5 §4). Behavioural truth is fixed by
+# construction, NOT read from the operation under test.
+case_id: semantic.naming.auto_group_refused_for_an_agent
+operation: SEM.AUTO_GROUP
+geometry_class: any
+source: native
+description: "RECORDED LIMITATION, certified: an agent cannot reach advisory auto-grouping at all. The matrix row is human_review_required, so the command fails before it ever reaches RUNNING -- no candidates are computed, there is no artifact, and nothing is left behind (12.11, 15.5)"
+input:
+  fixture: box_100x60x40
+  scenario: auto_group_agent_refused
+expect:
+  refused: true
+  failed_before_running: true
+  message_names_the_human: true
+  no_artifact: true
+  region_count: 0
+  matrix_blocks_agent: true
+determinism:
+  repeat: 3
+  identical: true

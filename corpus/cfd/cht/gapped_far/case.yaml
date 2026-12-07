@@ -1,0 +1,15 @@
+# FoamCAD-authored (artifact 5 4).
+case_id: cfd.cht.gapped_far
+operation: CFD.CHT_SPLIT
+geometry_class: any
+source: native
+description: "a body 500 mm away does not pair"
+input:
+  coolant: { length: 100, width: 100, height: 50 }
+  solid: { length: 10, width: 10, height: 10 }
+  position: [500, 0, 0]
+expect:
+  paired: false
+determinism:
+  repeat: 3
+  identical: true
