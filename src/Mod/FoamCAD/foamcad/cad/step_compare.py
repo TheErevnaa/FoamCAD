@@ -290,6 +290,11 @@ def step_length_unit(path) -> str | None:
 
 # ---------------------------------------------------------------- comparison
 
+def _same_unit(a, b) -> bool:
+    """BUG-4609: one length unit under two spellings ("ft" / "foot") is the same unit."""
+    return a == b or (_UNIT_MM.get(a or "") is not None and _UNIT_MM.get(a or "") == _UNIT_MM.get(b or ""))
+
+
 def _close(a: float, b: float, rel: float) -> bool:
     return abs(a - b) <= max(rel * max(abs(a), abs(b)), 1e-9)
 
@@ -345,7 +350,7 @@ def compare_snapshots(source: dict, reread: dict) -> dict:
     def miss(attribute, where, was, now):
         mismatches.append({"attribute": attribute, "occurrence": where, "source": was, "reread": now})
 
-    if source.get("units") != reread.get("units"):
+    if not _same_unit(source.get("units"), reread.get("units")):
         miss("units", "", source.get("units"), reread.get("units"))
     s_occ, r_occ = source["occurrences"], reread["occurrences"]
     pairs, extra = _match(s_occ, r_occ)
@@ -405,7 +410,7 @@ def compare_independent(source: dict, indep: dict) -> dict:
     def miss(attribute, where, was, now):
         mismatches.append({"attribute": attribute, "occurrence": where, "source": was, "reread": now})
 
-    if source.get("units") != indep.get("units"):
+    if not _same_unit(source.get("units"), indep.get("units")):
         miss("units", "", source.get("units"), indep.get("units"))
     wanted = [(s, occ["path"]) for occ in source["occurrences"] for s in _solid_list(occ)]
     found = list(indep["solids"])
@@ -665,12 +670,14 @@ def read_independent(path: str) -> dict:
 
 
 def compare_roundtrip(objects, path: str, *, write: bool = True, schema: str = "AP242",
-                      face_names=None, colours=None, user_properties=None) -> dict:
+                      face_names=None, colours=None, user_properties=None, units: str = "mm") -> dict:
     """Export *objects* to *path* (unless write=False) and compare both re-reads.
 
     With write=False, *path* is a file already written from *objects* (DOC.EXPORT.STEP
     verifies its own staged file this way); pass the same *face_names* and *colours* the
-    writer was given.
+    writer was given, and the length unit the file was written in (*units*, "mm", "m",
+    "inch", ...; BUG-4609). Both readers return millimetres, so only the header unit
+    depends on it.
     """
     if write:
         from foamcad.publish.handlers import write_xcaf  # noqa: PLC0415
@@ -680,8 +687,9 @@ def compare_roundtrip(objects, path: str, *, write: bool = True, schema: str = "
             from foamcad.publish import step_properties  # noqa: PLC0415
 
             user_properties = step_properties.embed(path, step_properties.collect(objects))
-    source = source_snapshot(objects, face_names=face_names, colours=colours, user_properties=user_properties)
-    xde = compare_snapshots(source, read_xde(path))
+    source = {**source_snapshot(objects, face_names=face_names, colours=colours, user_properties=user_properties),
+              "units": units}
+    xde =compare_snapshots(source, read_xde(path))
     independent = compare_independent(source, read_independent(path))
     return {"ok": xde["ok"] and independent["ok"],
             "lossless": xde["lossless"] and independent["lossless"],

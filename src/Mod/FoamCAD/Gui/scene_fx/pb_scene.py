@@ -243,10 +243,91 @@ class SceneViewProvider:  # pragma: no cover - GUI
     dumps, loads = __getstate__, __setstate__
 
 
-def attach_view_providers(doc) -> None:  # pragma: no cover - GUI
-    """Give `doc`'s Scene object the SceneViewProvider (kept off the modified flag)."""
+#: BUG-4581: the objectName of the light row's own "Edit light…" entry (the light menu keeps it)
+LIGHT_EDIT_ACTION = "FoamCADLightEdit"
+
+
+class SceneItemViewProvider:
+    """BUG-4580: a light's or dynamic grid's tree entry. It draws nothing of its own (``rig`` and ``grid_view`` do),
+    so the stock provider had no display mode and the tree's eye read its empty mode switch: always crossed out and
+    greyed, whatever the light or grid did. The eye now shows the object's own Visibility (light on, grid shown)."""
+
+    def __init__(self, view_object=None):
+        if view_object is not None:
+            self.Object = view_object.Object
+            view_object.Proxy = self
+
+    def attach(self, view_object):
+        self.ViewObject = view_object
+        self.Object = view_object.Object
+
+    def isShow(self):  # noqa: N802 - FoamCAD API
+        return bool(getattr(self.Object, "Visibility", True))
+
+    def setupContextMenu(self, view_object, menu):  # noqa: N802  # pragma: no cover - GUI
+        if m.scene_type(view_object.Object) != m.TYPE_LIGHT:
+            return
+        from PySide import QtGui
+
+        from ..i18n import tr
+        from ..icon_map import icon_path
+
+        light = view_object.Object
+        action = menu.addAction(QtGui.QIcon(icon_path("scenelight")), tr("Edit light…"))
+        action.setObjectName(LIGHT_EDIT_ACTION)
+
+        def edit():
+            from .panels import open_light_panel
+
+            open_light_panel(light.Document, light)
+
+        action.triggered.connect(edit)
+
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        return None
+
+    dumps, loads = __getstate__, __setstate__
+
+
+def may_be_scene_item(type_id: str, name: str) -> bool:
+    """A newly created object that may be a light or a dynamic grid (their type mark comes after addObject)."""
+    return type_id == "App::FeaturePython" and str(name).startswith((m.LIGHT_OBJECT, m.GRID_OBJECT))
+
+
+def attach_item_view_providers(doc) -> int:
+    """Give `doc`'s lights and dynamic grids the SceneItemViewProvider (BUG-4580; kept off the modified flag).
+    Returns how many were attached."""
     from foamcad.scene import objects as so
 
+    views = [view for view in (getattr(obj, "ViewObject", None) for obj in (*so.lights_of(doc), *so.grids_of(doc)))
+             if view is not None and not isinstance(getattr(view, "Proxy", None), SceneItemViewProvider)]
+    if not views:
+        return 0
+    gui = _gui_document(doc)
+    was = bool(getattr(gui, "Modified", False)) if gui is not None else None
+    attached = 0
+    for view in views:
+        try:
+            SceneItemViewProvider(view)
+            attached += 1
+            view.signalChangeIcon()  # the tree re-reads the row's eye (testStatus)
+        except Exception as exc:  # noqa: BLE001 - the tree entry is a convenience
+            import FoamApp
+
+            FoamApp.Console.PrintLog(f"[FoamCAD] scene item view provider: {exc}\n")
+    if gui is not None and was is not None and bool(gui.Modified) != was:
+        gui.Modified = was
+    return attached
+
+
+def attach_view_providers(doc) -> None:  # pragma: no cover - GUI
+    """Give `doc`'s Scene object the SceneViewProvider, its lights and grids theirs (kept off the modified flag)."""
+    from foamcad.scene import objects as so
+
+    attach_item_view_providers(doc)  # BUG-4580
     scene = so.scene_of(doc)
     view = getattr(scene, "ViewObject", None) if scene is not None else None
     if view is None or isinstance(getattr(view, "Proxy", None), SceneViewProvider):
@@ -364,7 +445,8 @@ class _Observer:  # pragma: no cover - GUI
         QtCore.QTimer.singleShot(0, lambda: _new_document(name))
 
     def slotCreatedObject(self, obj):  # noqa: N802
-        if may_be_scene(getattr(obj, "TypeId", ""), getattr(obj, "Name", "")):
+        type_id, name = getattr(obj, "TypeId", ""), getattr(obj, "Name", "")
+        if may_be_scene(type_id, name) or may_be_scene_item(type_id, name):  # BUG-4580: lights and grids too
             from PySide import QtCore
 
             name = obj.Document.Name  # BUG-4229: by the timer the document may be closed (a preview copy)

@@ -517,7 +517,9 @@ _ACTION_TOOLS = frozenset({"session_execute", "workflow_run", "workflow_preview"
 PATH_ARGUMENTS = {"document_open": ("path",), "document_save": ("path",), "view_capture": ("path",),
                   "workflow_export": ("directory",), "workflow_open_bundle": ("directory",),
                   "geometry_export_step": ("directory",), "geometry_render_outline": ("directory",),
-                  "ui_state": ("screenshot",), "model_rebuild": ("export.path",), "param_slider": ("directory",)}
+                  "ui_state": ("screenshot",), "model_rebuild": ("export.path",), "param_slider": ("directory",),
+                  # BUG-4590: list's folder; texture is a gallery name, a folder label or a path, so not checked.
+                  "scene_textures": ("folder",)}
 
 
 def refuse_relative_paths(name, args):
@@ -617,6 +619,21 @@ def operation_resource(facade, operation_id, queries=None):
             "parameters_source": "declared by foamcad.facade.params.DECLARED; required keys read from the handler",
             "examples": examples, "example_workflow": _example_workflow(operation_id, recipes)}
 
+
+
+def _product_version() -> str:
+    """BUG-4624: the product version (branding ExeVersion), not the foamcad package's ``__version__`` (0.0.1)."""
+    try:
+        import FoamApp  # noqa: PLC0415
+
+        version = str(FoamApp.ConfigGet("ExeVersion") or "").strip()
+    except Exception:  # noqa: BLE001 - no application config (plain CPython): fall back to the package
+        version = ""
+    if version:
+        return version
+    from .. import __version__  # noqa: PLC0415
+
+    return __version__
 
 class Server:
     def __init__(self, service):
@@ -1011,9 +1028,8 @@ class Server:
             return None
         if method == "initialize":
             self.initialized = True
-            from .. import __version__
             result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}, "resources": {}},
-                      "serverInfo": {"name": "FoamCAD", "version": __version__}}
+                      "serverInfo": {"name": "FoamCAD", "version": _product_version()}}
         elif method == "ping":
             result = {}
         elif not self.initialized:

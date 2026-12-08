@@ -17,7 +17,8 @@ Coin lights from the document after each one.
 * ``CAD.SCENE.LIGHT.ADD``     a Point / Directional / Spot light
 * ``CAD.SCENE.LIGHT.SET``     a light's fields (linked: Azimuth/Elevation <-> Direction, Location/Target)
 * ``CAD.SCENE.LIGHT.DELETE``  one or more lights
-* ``CAD.SCENE.RIG``           Sun / Three-point / Studio, placed from the view direction given
+* ``CAD.SCENE.RIG``           Sun / Three-point / Studio, placed from the view direction given; it replaces
+                              every light already in the scene (BUG-4638)
 * ``CAD.SCENE.GRID.SET``      the dynamic grid's fields (made on first use; ``remove: true`` deletes it)
 """
 
@@ -545,6 +546,18 @@ def scene_rig(ctx: HandlerContext) -> None:
     except m.SceneError as exc:
         raise _refuse(ctx.command.command_id, str(exc)) from None
     scene = _ensure_scene(doc, ctx)
+    # BUG-4638 (owner 2026-12-08): a rig replaces the scene's lighting. Every light there (an earlier rig's or one
+    # added by hand) is deleted, and the folders left empty; more lights are then added on purpose (Add light).
+    removed = []
+    for light in so.lights_of(doc):
+        removed.append(light.Name)
+        doc.removeObject(light.Name)
+        ctx.deleted.append(EntityRef("object", removed[-1]))
+    for folder in so.objects_of(doc, m.TYPE_FOLDER):
+        if not list(getattr(folder, "Group", None) or ()):
+            name = folder.Name
+            doc.removeObject(name)
+            ctx.deleted.append(EntityRef("object", name))
     made = []
     parent = scene
     if choice in RIG_FOLDERS:  # one folder per rig: switch or delete the whole rig in the tree at once
@@ -554,7 +567,7 @@ def scene_rig(ctx: HandlerContext) -> None:
         light = so.make_light(doc, parent, m.KIND_DIRECTIONAL, _linked(ctx, m.KIND_DIRECTIONAL, {}, values), label)
         ctx.created.append(EntityRef("object", light.Name))
         made.append(light.Name)
-    _report(ctx, doc, rig=choice, added=made, folder=parent.Name if parent is not scene else None)
+    _report(ctx, doc, rig=choice, added=made, folder=parent.Name if parent is not scene else None, removed=removed)
 
 
 def _grid_box(ctx, doc, box):

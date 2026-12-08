@@ -7,7 +7,9 @@ Run with ``Distribution/gui_evidence.py --script Test/q15_pack_and_go_gui_check.
 2. The dialog opens on the saved document and lists what will be copied before anything is written; flatten
    and a prefix change the list live; a target that would overwrite a source is refused in the panel with
    Pack disabled; Esc closes it and writes nothing.
-3. Pack writes the folder and the manifest in one facade call, the originals are byte-identical.
+3. Pack writes the folder and the manifest in one facade call. With an unsaved occurrence rename pending, the
+   dialog offers "Save this document first", ticked (BUG-4606): cleared, the originals stay byte-identical and
+   neither copy has the rename; left ticked, the top document is saved first and both it and its copy have it.
 4. Missing References lists the unresolved links of a copy whose part file was lost (object, last-known name,
    expected path); Locate... re-points the selected link to a chosen file in ONE undo step, Locate Folder...
    finds the other by name; the panel then says everything resolves; Esc closes it.
@@ -20,6 +22,7 @@ import shutil
 import sys
 import tempfile
 import traceback
+import zipfile
 from pathlib import Path
 
 
@@ -63,6 +66,10 @@ def main():
     def sha(path):
         return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
+    def holds(path, text):
+        with zipfile.ZipFile(str(path)) as archive:
+            return text in archive.read("Document.xml").decode("utf-8", "replace")
+
     root = Path(tempfile.mkdtemp(prefix="foamcad_q15_gui_"))
     (root / "src" / "parts").mkdir(parents=True)
     for label, obj, dims in (("PartA", "BoxA", (10, 10, 10)), ("PartB", "BoxB", (4, 4, 40))):
@@ -75,9 +82,11 @@ def main():
     top.saveAs(str(root / "src" / "GuiTop.FCStd"))
     FoamApp.setActiveDocument(top.Name)
     asm = run("CAD.ASSEMBLY.CREATE", name="Assembly").created[0].identifier
+    occurrences = {}
     for name, source, document in (("A_1", "BoxA", "PartA"), ("A_2", "BoxA", "PartA"),
                                    ("B_1", "BoxB", "PartB"), ("B_2", "BoxB", "PartB")):
-        run("CAD.ASSEMBLY.INSERT", assembly=asm, source=source, source_document=document, name=name)
+        occurrences[name] = run("CAD.ASSEMBLY.INSERT", assembly=asm, source=source, source_document=document,
+                                name=name).created[0].identifier
     top.save()
     for name in ("PartA", "PartB"):
         FoamApp.closeDocument(name)
@@ -128,10 +137,19 @@ def main():
     check(not dialog.isVisible() and not target.exists() and
           {str(p): sha(p) for p in (root / "src").rglob("*.FCStd")} == before, "Esc closes the dialog and writes nothing")
 
-    # 3. pack
+    # 3. pack. BUG-4606: an unsaved occurrence rename makes the dialog offer "Save this document first", ticked;
+    # the fixture chooses each option explicitly and checks what each one does.
+    pending = "A_1_pending"
+    run("CAD.ASSEMBLY.RENAME", assembly=asm, target=occurrences["A_1"], label=pending)
     undo_before = top.UndoCount
     dialog = dialogs.open_pack_dialog(str(target))
     scope["w"] = dialog
+    settle()
+    save_first = child(QtWidgets.QCheckBox, "FoamCADPackSaveFirst")
+    check(save_first is not None and not save_first.isHidden() and save_first.isChecked(),
+          "an unsaved edit offers 'Save this document first', ticked (%s)"
+          % (((not save_first.isHidden(), save_first.isChecked()) if save_first else None),))
+    save_first.setChecked(False)
     settle()
     child(QtWidgets.QPushButton, "FoamCADPackGo").click()
     _idle()
@@ -141,7 +159,30 @@ def main():
           "Pack writes the 3 documents and the manifest")
     check("Packed 3 files" in child(QtWidgets.QLabel, "FoamCADPackSummary").text(),
           "the dialog reports the result (%r)" % child(QtWidgets.QLabel, "FoamCADPackSummary").text()[:100])
-    check({str(p): sha(p) for p in (root / "src").rglob("*.FCStd")} == before, "the originals are byte-identical")
+    check({str(p): sha(p) for p in (root / "src").rglob("*.FCStd")} == before,
+          "save first cleared: the originals are byte-identical")
+    check(not holds(root / "src" / "GuiTop.FCStd", pending) and not holds(target / "GuiTop.FCStd", pending),
+          "save first cleared: neither the original nor the copy has the unsaved rename")
+    dialog.close()
+
+    saved_target = root / "packed_saved"
+    dialog = dialogs.open_pack_dialog(str(saved_target))
+    scope["w"] = dialog
+    settle()
+    save_first = child(QtWidgets.QCheckBox, "FoamCADPackSaveFirst")
+    check(save_first is not None and not save_first.isHidden() and save_first.isChecked(),
+          "the rename is still unsaved: 'Save this document first' is offered, ticked")
+    child(QtWidgets.QPushButton, "FoamCADPackGo").click()
+    _idle()
+    settle()
+    top_source = str(root / "src" / "GuiTop.FCStd")
+    after = {str(p): sha(p) for p in (root / "src").rglob("*.FCStd")}
+    check((saved_target / "GuiTop.FCStd").exists() and "Packed 3 files" in child(QtWidgets.QLabel,
+          "FoamCADPackSummary").text(), "save first ticked: Pack writes the 3 documents")
+    check(after[top_source] != before[top_source] and all(after[k] == v for k, v in before.items() if k != top_source),
+          "save first ticked: the top document is saved first; the part files are untouched")
+    check(holds(top_source, pending) and holds(saved_target / "GuiTop.FCStd", pending),
+          "save first ticked: both the original and the copy have the rename")
     dialog.close()
 
     # 4. missing references
@@ -169,10 +210,17 @@ def main():
     table.topLevelItem(0).setSelected(True)
     settle()
     check(locate.isEnabled(), "Locate... is enabled with a row selected")
+    from Gui import options_host  # noqa: PLC0415
+
     real_open = QtWidgets.QFileDialog.getOpenFileName
     real_dir = QtWidgets.QFileDialog.getExistingDirectory
-    QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(replacement / "PartB.FCStd"), ""))
-    QtWidgets.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: str(root / "found"))
+    real_qt_dialog = options_host._qt_file_dialog
+    picks = {"open": str(replacement / "PartB.FCStd"), "folder": str(root / "found")}
+    QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (picks["open"], ""))
+    QtWidgets.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: picks["folder"])
+    # BUG-4606: with FOAMCAD_MCP_INPUT=1 (or Dialog/DontUseNativeDialog) options_host.file_dialog opens Qt's own
+    # QFileDialog through _qt_file_dialog, not the static calls above; that dialog waited for a person
+    options_host._qt_file_dialog = lambda _qt, mode, *_a, **_k: (picks[mode], "")
     try:
         undo_before = lost.UndoCount
         locate.click()
@@ -187,6 +235,7 @@ def main():
     finally:
         QtWidgets.QFileDialog.getOpenFileName = real_open
         QtWidgets.QFileDialog.getExistingDirectory = real_dir
+        options_host._qt_file_dialog = real_qt_dialog
     check(table.topLevelItemCount() == 0 and "resolve" in child(QtWidgets.QLabel, "FoamCADMissingRefsInfo").text(),
           "Locate Folder finds the other; the panel says everything resolves (%r)"
           % child(QtWidgets.QLabel, "FoamCADMissingRefsInfo").text())

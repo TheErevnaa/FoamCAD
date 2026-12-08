@@ -3969,7 +3969,8 @@ StdCmdDockOverlayToggleLeft::StdCmdDockOverlayToggleLeft()
     sToolTipText = QT_TR_NOOP("Toggles the visibility of the left overlay panel");
     sWhatsThis = "Std_DockOverlayToggleLeft";
     sStatusTip = sToolTipText;
-    sAccel = "Ctrl+Left";
+    // FoamCAD BUG-4636: no shortcut; Ctrl+arrow put panels over the 3D view by accident
+    sAccel = "";
     sPixmap = "Std_DockOverlayToggleLeft";
     eType = 0;
 }
@@ -3994,7 +3995,8 @@ StdCmdDockOverlayToggleRight::StdCmdDockOverlayToggleRight()
     sToolTipText = QT_TR_NOOP("Toggles the visibility of the right overlay panel");
     sWhatsThis = "Std_DockOverlayToggleRight";
     sStatusTip = sToolTipText;
-    sAccel = "Ctrl+Right";
+    // FoamCAD BUG-4636: no shortcut; Ctrl+arrow put panels over the 3D view by accident
+    sAccel = "";
     sPixmap = "Std_DockOverlayToggleRight";
     eType = 0;
 }
@@ -4019,7 +4021,8 @@ StdCmdDockOverlayToggleTop::StdCmdDockOverlayToggleTop()
     sToolTipText = QT_TR_NOOP("Toggles the visibility of the top overlay panel");
     sWhatsThis = "Std_DockOverlayToggleTop";
     sStatusTip = sToolTipText;
-    sAccel = "Ctrl+Up";
+    // FoamCAD BUG-4636: no shortcut; Ctrl+arrow put panels over the 3D view by accident
+    sAccel = "";
     sPixmap = "Std_DockOverlayToggleTop";
     eType = 0;
 }
@@ -4044,7 +4047,8 @@ StdCmdDockOverlayToggleBottom::StdCmdDockOverlayToggleBottom()
     sToolTipText = QT_TR_NOOP("Toggles the visibility of the bottom overlay panel");
     sWhatsThis = "Std_DockOverlayToggleBottom";
     sStatusTip = sToolTipText;
-    sAccel = "Ctrl+Down";
+    // FoamCAD BUG-4636: no shortcut; Ctrl+arrow put panels over the 3D view by accident
+    sAccel = "";
     sPixmap = "Std_DockOverlayToggleBottom";
     eType = 0;
 }

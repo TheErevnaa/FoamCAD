@@ -42,6 +42,8 @@ AUTO_TEXT = "Auto"
 SCENE_HINT = "Done keeps the changes, Cancel puts everything back as it was."
 SCENE_ACTIONS = (("rig:three", "Three-point lights"), ("rig:studio", "Studio lights"), ("rig:sun", "Sun"),
                  ("turntable", "Turntable"))
+#: BUG-4637: the scene action buttons per row (two rows of two fit the panel's normal width).
+ACTION_COLUMNS = 2
 
 
 def hidden_keys(values: dict) -> list:
@@ -383,21 +385,22 @@ def _scene_header(doc, body):  # pragma: no cover - GUI
     holder.setObjectName("FoamCADSceneHeader")
     column = QtWidgets.QVBoxLayout(holder)
     column.setContentsMargins(0, 0, 0, 0)
-    chips = QtWidgets.QHBoxLayout()
+    # BUG-4637: the chips one above the other and wrapping, the buttons ACTION_COLUMNS to a row, so the header
+    # fits the panel's normal width (one row of four widened the whole panel and scrolled it sideways)
     labels = []
     for index in range(2):
         label = QtWidgets.QLabel(holder)
         label.setObjectName("FoamCADSceneChip%d" % index)
         label.setFrameShape(QtWidgets.QFrame.StyledPanel)
-        chips.addWidget(label)
+        label.setWordWrap(True)
+        column.addWidget(label)
         labels.append(label)
-    column.addLayout(chips)
-    buttons = QtWidgets.QHBoxLayout()
-    for name, text in SCENE_ACTIONS:
+    buttons = QtWidgets.QGridLayout()
+    for index, (name, text) in enumerate(SCENE_ACTIONS):
         button = QtWidgets.QPushButton(tr(text), holder)
         button.setObjectName("FoamCADSceneAction_" + name.replace(":", "_"))
         button.clicked.connect(lambda _c=False, n=name: _scene_action(n))
-        buttons.addWidget(button)
+        buttons.addWidget(button, *divmod(index, ACTION_COLUMNS))
     column.addLayout(buttons)
 
     def refresh():

@@ -622,6 +622,11 @@ void DrawViewSection::onSectionCutFinished()
 {
     if (DU::isGuiUp()) {
         QObject::disconnect(connectCutWatcher);
+        // FoamCAD (BUG-4612): Undo took this section out of the document while its cut ran; it has no
+        // name now (std::string(nullptr) read 0x0 here), so the late result is dropped.
+        if (!isAttachedToDocument()) {
+            return;
+        }
         showProgressMessage(getNameInDocument(), "has finished making section cut");
     }
 

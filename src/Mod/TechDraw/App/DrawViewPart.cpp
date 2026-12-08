@@ -453,6 +453,9 @@ void DrawViewPart::onHlrFinished()
 
     waitingForHlr(false);
     QObject::disconnect(connectHlrWatcher);
+    if (!isAttachedToDocument()) {
+        return;  // FoamCAD (BUG-4612): undone while its hidden lines were found; it has no name now
+    }
     showProgressMessage(getNameInDocument(), "has finished finding hidden lines");
 
     postHlrTasks();//application level tasks that depend on HLR/GO being complete
@@ -759,6 +762,9 @@ void DrawViewPart::onFacesFinished()
     //    Base::Console().message("DVP::onFacesFinished() - %s\n", getNameInDocument());
     waitingForFaces(false);
     QObject::disconnect(connectFaceWatcher);
+    if (!isAttachedToDocument()) {
+        return;  // FoamCAD (BUG-4612): undone while its faces were found; it has no name now
+    }
     showProgressMessage(getNameInDocument(), "has finished extracting faces");
 
     // Now we can recompute Dimensions and do other tasks possibly depending on Face extraction

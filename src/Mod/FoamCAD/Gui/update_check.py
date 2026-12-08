@@ -22,6 +22,20 @@ def _version(text) -> tuple[int, ...]:
     return tuple(int(part) for part in re.findall(r"\d+", str(text))[:4])
 
 
+def installed_version(config_get) -> str:
+    """BUG-4599: the product version is branding.xml's ExeVersion (FoamApp.ConfigGet), not the foamcad package's
+    ``__version__`` (0.0.1), which made a 1.1.0 feed read as newer than the installed 1.1.0."""
+    try:
+        version = str(config_get("ExeVersion") or "").strip()
+    except Exception:  # noqa: BLE001 - no application config: fall back to the package
+        version = ""
+    if version:
+        return version
+    from foamcad import __version__  # noqa: PLC0415
+
+    return __version__
+
+
 def installer_opt_in(read=None) -> bool:
     """True when the installer's "Allow Help > Check for Updates" component was ticked (Windows registry)."""
     if read is None:  # pragma: no cover - Windows registry

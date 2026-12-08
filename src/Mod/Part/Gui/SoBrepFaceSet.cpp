@@ -2007,12 +2007,13 @@ void SoBrepFaceSet::renderHighlight(SoGLRenderAction* action, SelContextPtr ctx)
     SoState* state = action->getState();
     state->push();
 
+    // FoamCAD BUG-4642: a selected or pre-selected face is drawn in its exact colour whatever the lights
+    // are (owner): unlit, so a studio rig, the sun or a coloured light never changes it. Upstream set
+    // the colour as emissive over the body's lit diffuse colour, which the lights brightened or tinted.
     SoLazyElement::setEmissive(state, &ctx->highlightColor);
-    // if shading is disabled then set also the diffuse color
-    if (SoLazyElement::getLightModel(state) == SoLazyElement::BASE_COLOR) {
-        packedColor = ctx->highlightColor.getPackedValue(0.0);
-        SoLazyElement::setPacked(state, this, 1, &packedColor, false);
-    }
+    SoLazyElement::setLightModel(state, SoLazyElement::BASE_COLOR);
+    packedColor = ctx->highlightColor.getPackedValue(0.0);
+    SoLazyElement::setPacked(state, this, 1, &packedColor, false);
     SoTextureEnabledElement::set(state, this, false);
 
     Binding mbind = this->findMaterialBinding(state);
@@ -2130,12 +2131,13 @@ void SoBrepFaceSet::renderSelection(SoGLRenderAction* action, SelContextPtr ctx,
     if (push) {
         state->push();
 
+        // FoamCAD BUG-4642: a selected or pre-selected face is drawn in its exact colour whatever the lights
+        // are (owner): unlit, so a studio rig, the sun or a coloured light never changes it. Upstream set
+        // the colour as emissive over the body's lit diffuse colour, which the lights brightened or tinted.
         SoLazyElement::setEmissive(state, &ctx->selectionColor);
-        // if shading is disabled then set also the diffuse color
-        if (SoLazyElement::getLightModel(state) == SoLazyElement::BASE_COLOR) {
-            packedColor = ctx->selectionColor.getPackedValue(0.0);
-            SoLazyElement::setPacked(state, this, 1, &packedColor, false);
-        }
+        SoLazyElement::setLightModel(state, SoLazyElement::BASE_COLOR);
+        packedColor = ctx->selectionColor.getPackedValue(0.0);
+        SoLazyElement::setPacked(state, this, 1, &packedColor, false);
         SoTextureEnabledElement::set(state, this, false);
     }
 

@@ -130,6 +130,15 @@ def element_of(subname: str) -> str:
     return subname[subname.rfind(".") + 1:] if subname else ""
 
 
+def old_style(subname: str) -> str:
+    """BUG-4583: a sub-name with its mapped element names left out: ``";#7:1;FIL.Face26"`` -> ``"Face26"``.
+
+    The live selection keeps the new-style name of a face of a filleted or fused body; a 3D view pick names it
+    the old way.
+    """
+    return path_of(subname) + element_of(subname)
+
+
 def kind_of_item(pick: Pick) -> str:
     """Face / Edge / Vertex / Component / Folder / Body, the pick vocabulary of `toolmode`."""
     element = element_of(pick.subname)
@@ -196,10 +205,10 @@ def contained(hit: Pick, selected: Pick) -> bool:
     """
     if hit.document != selected.document or hit.object != selected.object:
         return False
-    if hit.subname == selected.subname:
+    sub, prefix = old_style(hit.subname), old_style(selected.subname)  # BUG-4583
+    if sub == prefix:
         return True
-    prefix = selected.subname
-    return prefix == "" or (prefix.endswith(".") and hit.subname.startswith(prefix))
+    return prefix == "" or (prefix.endswith(".") and sub.startswith(prefix))
 
 
 def _filter_hit(hit: Pick, modes) -> tuple:
@@ -220,7 +229,7 @@ def _filter_hit(hit: Pick, modes) -> tuple:
 
 
 def _same(a: Pick, b: Pick) -> bool:
-    return (a.document, a.object, a.subname) == (b.document, b.object, b.subname)
+    return (a.document, a.object, old_style(a.subname)) == (b.document, b.object, old_style(b.subname))
 
 
 def in_reach(hit: Pick, candidates) -> list:
@@ -405,11 +414,12 @@ def _focus_rows(items, state) -> list:
 def hide_targets(items) -> list:
     """``targets`` of CAD.VISIBILITY.FACES hiding the picked faces: one ``{object, faces}`` per body.
 
-    Faces inside a link path are skipped (the facade hides faces of bodies, not of occurrences).
+    Faces inside a link path, or of a link occurrence itself (BUG-4617/4618), are skipped (the facade hides faces
+    of bodies, not of occurrences).
     """
     by_object: dict = {}
     for item in items:
-        if kind_of_item(item) != "Face" or path_of(item.subname):
+        if kind_of_item(item) != "Face" or path_of(item.subname) or item.linked or item.typeid in _LINK_TYPES:
             continue
         faces = by_object.setdefault(item.object, [])
         number = int(element_of(item.subname)[4:])

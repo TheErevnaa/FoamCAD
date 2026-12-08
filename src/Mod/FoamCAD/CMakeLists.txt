@@ -747,6 +747,7 @@ set(FoamCAD_Gui_SRCS
     Gui/model_state.py
     Gui/options_host.py
     Gui/manipulator.py
+    Gui/canvas_theme.py
     Gui/doc_scoped.py
     Gui/dimension_edit.py
     Gui/dock_style.py
@@ -1423,6 +1424,34 @@ set(FoamCAD_Test_SRCS
     Test/test_locked_build.py
     Test/test_build_integrity.py
     Test/test_build_identity.py
+    Test/test_bug4594_step_void_face_names.py
+    Test/test_bug4603_measure_volume_freeform.py
+    Test/test_bug4610_3mf_unit.py
+    Test/test_bug4611_3mf_namespace.py
+    Test/test_bug4609_step_roundtrip_unit.py
+    Test/test_bug4628_unit_area_tolerance.py
+    Test/test_bug4631_arrow_readable.py
+    Test/test_bug4632_primitive_handles.py
+    Test/test_bug4634_light_badges_selected_only.py
+    Test/test_bug4633_canvas_boxes_follow_theme.py
+    Test/test_bug4633_palette_follows_theme.py
+    Test/test_bug4636_tasks_dock.py
+    Test/test_bug4637_scene_header_fits.py
+    Test/test_bug4639_options_fit_width.py
+    Test/test_bug4641_canvas_border_follows_theme.py
+    Test/test_bug4642_selection_colour_unlit.py
+    Test/test_bug4643_workflow_session_readable.py
+    Test/test_bug4644_show_all_shows_faces.py
+    Test/test_bug4638_preset_replaces_lights.py
+    Test/test_bug4640_lines_follow_background.py
+    Test/test_bug4590_scene_textures_relative_folder.py
+    Test/test_bug4599_update_installed_version.py
+    Test/test_bug4616_nested_build_manifest.py
+    Test/test_bug4598_tls_plugins_staged.py
+    Test/test_bug4600_qt_plugin_closure.py
+    Test/test_bug4593_ifc_shapely_staged.py
+    Test/test_bug4592_libomp_staged.py
+    Test/test_bug4595_init_prefers_own_runtime.py
     Test/test_mcp_launcher.py
     Test/test_p27_par_concurrent_sessions.py
     Test/test_mcp_supervisor.py
@@ -1530,6 +1559,8 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4083_inventory_validity.py
     Test/test_bug4084_icon_candidates.py
     Test/test_bug4099_4100_window_sheet.py
+    Test/test_bug4627_reset_layout.py
+    Test/bug4627_reset_layout_gui_check.py
     Test/test_start_theme_thumbnails_lazy.py
     Test/p27_ac_startup_heartbeat_gui_check.py
     Test/bug4035_pad_overlap_check.py
@@ -2538,6 +2569,7 @@ set(FoamCAD_Test_SRCS
     Test/fuse_name_determinism_check.py
     Test/gil_free_shared_shape_check.py
     Test/gui_block_by_tool_check.py
+    Test/bug4639_options_width_gui_check.py
     Test/hidden_bbox_deferred_check.py
     Test/idle_pool_cpu_check.py
     Test/invoke_result_use.py
@@ -3220,6 +3252,31 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4547_close_lane_off_gui.py
     Test/test_bug4548_replica_reads_a_copy.py
     Test/bug4529_print_view_close_gui_check.py
+    Test/test_bug4601_offscreen_view_press.py
+    Test/test_bug4605_combine_rearms.py
+    Test/test_bug4607_layout_result_kept.py
+    Test/test_bug4608_fillet_mode_handle.py
+    Test/test_bug4613_turntable_name_reuse.py
+    Test/test_bug4614_appearance_doc_closed.py
+    Test/test_bug4619_file_settings_group.py
+    Test/test_bug4621_set_alias_reason.py
+    Test/test_bug4624_mcp_server_version.py
+    Test/test_bug4620_template_before_display.py
+    Test/test_bug4612_section_undo_detached.py
+    Test/test_bug4586_4582_visibility.py
+    Test/test_bug4587_reused_cutter_hint.py
+    Test/test_bug4580_4581_4588_scene_rows.py
+    Test/test_bug4583_mapped_selection.py
+    Test/test_bug4585_stray_tasks.py
+    Test/test_bug4596_select_instances_mark.py
+    Test/test_bug4597_header_follows_document.py
+    Test/test_bug4617_4618_linked_face_hide.py
+    Test/test_bug4586_folder_show.py
+    Test/test_bug4626_member_show.py
+    Test/test_bug4625_render_from_view.py
+    Test/test_bug4623_link_focus.py
+    Test/test_bug4630_minibar_clear.py
+    Test/test_bug4629_fillet_chip_label.py
 )
 
 # --------------------------------------------------------------------------

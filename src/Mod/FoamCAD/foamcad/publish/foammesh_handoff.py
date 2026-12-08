@@ -36,6 +36,7 @@ import re
 import shutil
 import tempfile
 import weakref
+from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 
@@ -440,7 +441,8 @@ class Model:
 
 def geometry_key(model: Model, deviation_mm: float) -> str:
     """Changes when the written geometry would change: a shape, a placement, a face name or the deviation."""
-    digest = hashlib.sha256()
+    # Older cache entries accepted a partial STEP readback when distinct surface names matched.
+    digest = hashlib.sha256(b"step-face-counts-v1")
     digest.update(repr(round(deviation_mm, 12)).encode())
     for name in model.object_names:
         obj = model.doc.getObject(name)
@@ -486,6 +488,15 @@ def _occt_version() -> str | None:
         return str(FoamApp.ConfigDump().get("OCC_VERSION", "") or "") or None
     except Exception:  # noqa: BLE001
         return None
+
+
+def _step_face_counts(face_names: dict, occurrences: list) -> tuple[Counter, list[str]]:
+    """Count named faces across the imported occurrences and compare with the model's assigned faces."""
+    found = Counter(name for occurrence in occurrences for name in occurrence.get("face_names") or [] if name)
+    expected = Counter(name for faces in face_names.values() for name in faces.values())
+    differences = [f"{name}: expected {expected[name]}, read {found[name]}"
+                   for name in sorted(found.keys() | expected.keys()) if found[name] != expected[name]]
+    return found, differences
 
 
 def write_geometry(model: Model, out: str, deviation_mm: float) -> tuple[dict, list[dict], dict]:
@@ -574,22 +585,14 @@ def write_geometry(model: Model, out: str, deviation_mm: float) -> tuple[dict, l
     from ..cad import step_compare  # noqa: PLC0415
 
     reread = step_compare.read_xde(step_path)
-    found = {n for occ in reread["occurrences"] for n in occ.get("face_names") or [] if n}
-    wanted = {name for faces in face_names.values() for name in faces.values()}
+    face_counts, differences = _step_face_counts(face_names, reread["occurrences"])
     declared = step_compare.step_length_unit(step_path)
-    flags["stepNamesReadBack"] = found == wanted
-    if found != wanted:
-        missing, extra = sorted(wanted - found), sorted(found - wanted)
+    flags["stepNamesReadBack"] = not differences
+    if differences:
         findings.append(finding("STEP_NAMES", "blocking",
-                                "the STEP reads back with other face names: missing "
-                                f"{', '.join(missing) or 'none'}; unexpected {', '.join(extra) or 'none'}"))
+                                "the STEP named-face counts differ: " + "; ".join(differences)))
     if str(declared or "").lower() not in ("m", "metre", "meter"):
         findings.append(finding("STEP_UNIT", "blocking", f"the STEP declares {declared!r}, not metres"))
-    face_counts: dict[str, int] = {}
-    for occ in reread["occurrences"]:
-        for n in occ.get("face_names") or []:
-            if n:
-                face_counts[n] = face_counts.get(n, 0) + 1
     for sid, name in names.items():
         if face_counts.get(name):
             per_surface[sid]["step"] = {"faceName": name, "faces": face_counts[name]}
@@ -810,7 +813,9 @@ def _producer() -> dict:
 
 
 def document_label(doc) -> str | None:
-    path = str(getattr(doc, "FileName", "") or "")
+    from ..replica.header import document_file  # noqa: PLC0415
+
+    path = document_file(doc)
     return os.path.basename(path) if path else None
 
 

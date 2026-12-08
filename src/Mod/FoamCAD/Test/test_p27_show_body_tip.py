@@ -38,10 +38,16 @@ class ShowBodyTip(unittest.TestCase):
         self.assertFalse(self.pad.Visibility)
 
     def test_a_base_body_outside_is_still_hidden(self):
+        # BUG-4586: Show leaves an operand the user showed on its own; a folder show turns the base on with the
+        # Body, and the base, an operand outside the Body, goes back to hidden.
         base = self.doc.addObject("Part::Box", "Base")
-        base.Shape, base.OutList, base.Visibility = object(), [], True
+        base.Shape, base.OutList, base.Visibility = object(), [], False
         self.body.OutList.append(base)
-        set_visibility(context(self.doc, "CAD.VISIBILITY.SET", objects=["Body"], visible=True))
+        folder = self.doc.addObject("App::DocumentObjectGroup", "Folder")
+        folder.OutList, folder.Visibility = [], False
+        folder.addObject(self.body)
+        folder.addObject(base)
+        set_visibility(context(self.doc, "CAD.VISIBILITY.SET", objects=["Folder"], visible=True))
         self.assertFalse(base.Visibility)
         self.assertTrue(self.pocket.Visibility)
 

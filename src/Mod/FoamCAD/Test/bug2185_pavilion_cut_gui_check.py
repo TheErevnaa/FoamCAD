@@ -105,7 +105,7 @@ def main():
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from Gui import job_host, stall_monitor  # noqa: PLC0415
-    from Gui.commands import invoke, session  # noqa: PLC0415
+    from Gui.commands import invoke, session, when_done  # noqa: PLC0415
     from Gui.history_observer import install as install_history  # noqa: PLC0415
 
     app = QtWidgets.QApplication.instance()
@@ -198,6 +198,8 @@ def main():
         try:
             marks.append(("cut", time.perf_counter()))
             value = invoke("CAD.BOOLEAN.CUT", base="Base", tool="Tool", refine=True)
+            outcome = {}
+            when_done(value, lambda result: outcome.setdefault("result", result))  # a Receipt settles later
             row["invoke_return_ms"] = round((time.perf_counter() - marks[-1][1]) * 1000.0, 1)
             row["routed"] = bool(receipts)
             seen = {}
@@ -214,7 +216,7 @@ def main():
             row["cut_s"] = round(time.perf_counter() - marks[-1][1], 2)
             row["undo_delta"] = doc.UndoCount - undo0
             receipt = receipts[-1][1] if receipts else None
-            result = getattr(receipt, "result", None) if receipt is not None else value
+            result = getattr(receipt, "result", None) if receipt is not None else outcome.get("result")
             row["status"] = str(getattr(getattr(result, "status", None), "value", None))
             row["message"] = (getattr(result, "message", "") or "")[:300]
             row["warnings"] = [w[:200] for w in (getattr(result, "warnings", None) or [])]

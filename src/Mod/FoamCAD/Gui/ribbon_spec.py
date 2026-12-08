@@ -107,8 +107,9 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
         G("Revision",
           B("Mark Revision", "FoamCAD_RevisionCreate", "markrev", facade="DOC.REVISION.CREATE"),
           B("Compare Revisions", "FoamCAD_RevisionCompare", "comparerev", facade="DOC.REVISION.COMPARE")),
-        # The package publish lives on the Publish tab (one button, not two).
-        G("Publish",
+        # The package publish lives on the Publish tab (one button, not two). BUG-4619: this group holds only the
+        # general Preferences, so it is labelled for what it opens.
+        G("Settings",
           B("FoamCAD Options", "ui:preferences", "options", status="native")),
         # D-03/D-04/D-07: discovery beyond the ribbon, one split button wide.
         G("Help",
@@ -564,7 +565,9 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Options", "ui:options", "customize"),
           B("Properties", "ui:properties", "propspanel"),
           B("Report View", "ui:report-view", "reportview"),
-          B("Selection View", "ui:selection-view", "selectionview")),
+          B("Selection View", "ui:selection-view", "selectionview"),
+          # BUG-4627: back to the default window layout (ribbon on top, Structure/Options on the left)
+          B("Reset Layout", "ui:reset-layout", "refresh")),
     )),
     RibbonTab("Assembly", "AssemblyWorkbench", (
         G("Component",

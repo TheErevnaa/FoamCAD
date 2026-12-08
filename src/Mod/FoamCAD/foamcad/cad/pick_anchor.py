@@ -80,6 +80,80 @@ def _face_point(face, tol):
     return face.distToShape(Part.Vertex(com))[1][0][0]
 
 
+def _edge_middle(edge):
+    """The point halfway along the edge's length (a B-spline's parametric middle can sit far off it)."""
+    try:
+        return edge.valueAt(edge.getParameterByLength(edge.Length / 2))
+    except Exception:  # noqa: BLE001 - OCCT raises several types; the parametric middle then
+        return edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2)
+
+
+def edge_normal_at(shape, edge, point):
+    """BUG-4629: the direction out of the corner at ``point`` on ``edge``, or None when no face of ``shape`` has it.
+
+    Two faces: the bisector of their outward normals, the way a round or chamfer grows. One face (an open
+    sheet): the in-face direction across the edge, pointing off the face.
+    """
+    faces = [face for face in shape.Faces if any(e.isSame(edge) for e in face.Edges)]
+    if not faces:
+        return None
+    normals = [face_normal_at(face, point) for face in faces]
+    total = normals[0]
+    for normal in normals[1:]:
+        total = total + normal
+    if len(faces) > 1 and total.Length > 1e-9:
+        total.normalize()
+        return total
+    across = edge.tangentAt(edge.Curve.parameter(point)).cross(normals[0])
+    if across.Length < 1e-12:
+        return normals[0]
+    across.normalize()
+    return across if across.dot(point - faces[0].CenterOfMass) >= 0 else across * -1
+
+
+def silhouette_point(face, point, view_direction, limit=0.7):
+    """BUG-4631: ``(point, normal)`` where a round face's normal is square to the view, at the pick, or None.
+
+    A radius picked on the front of a cylinder points at the camera and is drawn as a stub; on the silhouette the
+    same radial drag reads at full length. None when the normal at ``point`` is already within ``limit`` (|cos|) of
+    square to the view, the surface is not a cylinder or sphere, or the silhouette is off the face.
+    """
+    normal = face_normal_at(face, point)
+    view = type(point)(view_direction)
+    if view.Length < 1e-12:
+        return None
+    view.normalize()
+    if abs(normal.dot(view)) <= limit:
+        return None
+    surface = face.Surface
+    kind = getattr(surface, "TypeId", "")
+    if kind == "Part::GeomCylinder":
+        axis = type(point)(surface.Axis)
+        axis.normalize()
+        side = axis.cross(view)
+        foot = surface.Center + axis * (point - surface.Center).dot(axis)
+    elif kind == "Part::GeomSphere":
+        side = normal - view * normal.dot(view)
+        if side.Length < 1e-6:  # dead on: any direction across the view
+            side = view.cross(type(point)(0, 0, 1))
+            if side.Length < 1e-6:
+                side = view.cross(type(point)(0, 1, 0))
+        foot = surface.Center
+    else:
+        return None
+    if side.Length < 1e-9:
+        return None
+    side.normalize()
+    if side.dot(point - foot) < 0:
+        side = side * -1
+    tol = max(1e-4, 1e-6 * face.BoundBox.DiagonalLength)
+    for sign in (1, -1):
+        spot = foot + side * (sign * surface.Radius)
+        if face.isInside(spot, tol, True):
+            return spot, face_normal_at(face, spot)
+    return None
+
+
 def face_normal_at(face, point):
     """The face's outward normal at a point on it."""
     u, v = face.Surface.parameter(point)
@@ -166,13 +240,47 @@ def pick_anchor(shape, subname="", picked=None, tol=1e-4, near="", walk=True):
     if kind == "Vertex":
         return element.Point, element
     if kind == "Edge":
-        return element.valueAt((element.FirstParameter + element.LastParameter) / 2), element
+        # BUG-4629: at the click on the edge (a rim picked on its near side), else halfway along its length.
+        click = type(element.CenterOfMass)(picked) if picked is not None else None
+        if click is not None and click.Length > 0:  # a tree or scripted selection stores exactly (0, 0, 0)
+            snapped = _snap_to_face(element, click, max(tol, 0.1 * element.BoundBox.DiagonalLength))
+            if snapped is not None:
+                return snapped, element
+        return _edge_middle(element), element
     if picked is not None:
         pick_tol = max(tol, 0.01 * element.BoundBox.DiagonalLength)
         snapped = _snap_to_face(element, type(element.CenterOfMass)(picked), pick_tol)
         if snapped is not None:
             return snapped, element
     return _face_point(element, tol), element
+
+
+def primitive_handle(kind, name, sizes):
+    """BUG-4632: ``(start, direction)`` of a new primitive's size handle in the primitive's own frame, or None.
+
+    The handle sits at ``start + direction * size``: on the face, rim or cap that size moves. The frames are
+    Part's: a box from its corner, a cylinder and cone up +Z from the base centre, a sphere and torus about their
+    centre. ``sizes`` are the form's lengths in mm.
+    """
+    def size(key):
+        return float(sizes.get(key) or 0.0)
+    x, z = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+    if kind == "box":
+        length, width, height = size("length"), size("width"), size("height")
+        table = {"length": ((0.0, width / 2, height / 2), x), "width": ((length / 2, 0.0, height / 2), (0.0, 1.0, 0.0)),
+                 "height": ((length / 2, width / 2, 0.0), z)}
+    elif kind == "cylinder":
+        table = {"radius": ((0.0, 0.0, size("height") / 2), x), "height": ((0.0, 0.0, 0.0), z)}
+    elif kind == "cone":
+        table = {"radius1": ((0.0, 0.0, 0.0), x), "radius2": ((0.0, 0.0, size("height")), x),
+                 "height": ((0.0, 0.0, 0.0), z)}
+    elif kind == "sphere":
+        table = {"radius": ((0.0, 0.0, 0.0), x)}
+    elif kind == "torus":
+        table = {"radius1": ((0.0, 0.0, 0.0), x), "radius2": ((size("radius1"), 0.0, 0.0), z)}
+    else:
+        return None
+    return table.get(name)
 
 
 _ENCLOSURE_SIDES = {"upstream", "downstream", "side", "top", "bottom", "clearance"}

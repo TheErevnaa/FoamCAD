@@ -1306,7 +1306,17 @@ def _pointer(document: Any, args: dict[str, Any]) -> Sequence:
         else:
             raised = not _in_front(_view_widgets(document, front=False)[1])  # BUG-4128: said in the result
             view, base = _view_widgets(document)
-            points = [base.mapToGlobal(QtCore.QPointF(*_view_pixel(view, base, p))) for p in frame]
+            pixels = [_view_pixel(view, base, p) for p in frame]
+            x, y = pixels[0]
+            if action in ("click", "double_click", "press", "drag") and not (
+                    0 <= x < base.width() and 0 <= y < base.height()):
+                # BUG-4601: a person cannot press where the view does not show; a drag begun inside may still leave
+                raise _error("INVALID_INPUT", f"The point is outside the visible 3D view (pixel [{x:.0f}, {y:.0f}] "
+                                              f"in a {base.width()}x{base.height()} view): frame it first "
+                                              "(view_focus or view_set) and press where input_probe says inside",
+                             reason="outside_view", view_pixel=[round(x, 1), round(y, 1)],
+                             view_size=[base.width(), base.height()])
+            points = [base.mapToGlobal(QtCore.QPointF(*p)) for p in pixels]
     is_view = view is not None
 
     pressed_origin = [None]

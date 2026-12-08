@@ -224,14 +224,14 @@ class VolumePanel:
         layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(2)
 
-        row = QtWidgets.QHBoxLayout()
+        row = QtWidgets.QGridLayout()  # BUG-4639: three in one row were wider than the Options panel
         self.detect_button = QtWidgets.QPushButton(tr("Detect openings"), box)
         self.detect_button.setObjectName("FoamCADVolumeDetect")
         self.detect_button.setToolTip(
             tr("Find every opening of the selected walls and propose a cap for each. "
             "Nothing is capped until you tick it; roles (inlet/outlet) are not inferred."))
         self.detect_button.clicked.connect(self.detect)
-        row.addWidget(self.detect_button)
+        row.addWidget(self.detect_button, 0, 0)
         self.close_gaps_button = QtWidgets.QPushButton(tr("Close gaps"), box)
         self.close_gaps_button.setObjectName("FoamCADVolumeCloseGaps")
         self.close_gaps_button.setEnabled(False)
@@ -239,12 +239,12 @@ class VolumePanel:
             tr("An opening whose loop is not closed has a hairline gap. This sets the Sew tolerance to the "
             "smallest value that joins every such gap, then detects again."))
         self.close_gaps_button.clicked.connect(self.close_gaps)
-        row.addWidget(self.close_gaps_button)
+        row.addWidget(self.close_gaps_button, 0, 1)
         self.leak_button = QtWidgets.QPushButton(tr("Check for leaks"), box)
         self.leak_button.setObjectName("FoamCADVolumeCheckLeaks")
         self.leak_button.setToolTip(tr("Dry run: extract with the ticked caps and list any leaks."))
         self.leak_button.clicked.connect(self.check_leaks)
-        row.addWidget(self.leak_button)
+        row.addWidget(self.leak_button, 1, 0)
         layout.addLayout(row)
 
         self.openings = QtWidgets.QListWidget(box)

@@ -3,9 +3,10 @@
 # Gizmos/interaction.py), modified for FoamCAD (PLAN-028 SR-1, PA)
 """The light gizmos in the 3D views, and dragging them.
 
-Every light shows a badge (an SoImage painted by ``gizmo_images``: a glyph per kind, a constant size on screen,
-over the model): idle, hover (halo and thin ring), selected (halo and ring), greyed when the light is off. A
-selected light also shows its handles:
+A selected light shows a badge (an SoImage painted by ``gizmo_images``: a glyph per kind, a constant size on
+screen, over the model): hover (halo and thin ring), selected (halo and ring), greyed when the light is off. A light
+that is not selected shows nothing (BUG-4634: the badges of every light were a distraction, and stayed on lights
+hidden in the tree); pick it in the Structure tree's Scene folder. A selected light also shows its handles:
 
 * spot: move arrows along X, Y, Z and a square to move it on the ground plane, the axis to its target, the ring
   where the cone meets the target, a target grip (with a dot) and a cone-angle grip on the ring, and the beam
@@ -283,7 +284,7 @@ class LightGizmo:  # pragma: no cover - Coin
         from pivy import coin
 
         self.values, self.selected = dict(values), bool(selected)
-        show = bool(values.get("ShowManipulator", True))
+        show = bool(values.get("ShowManipulator", True)) and self.selected  # BUG-4634: only a selected light
         self.root.whichChild = coin.SO_SWITCH_ALL if show else coin.SO_SWITCH_NONE
         sel = coin.SO_SWITCH_ALL if self.selected else coin.SO_SWITCH_NONE
         self.sel_sw.whichChild = sel
@@ -461,9 +462,9 @@ class GizmoLayer:  # pragma: no cover - Coin / GUI
         a 3D point. An unselected light offers only its badge."""
         items = []
         for name, gizmo in self.gizmos.items():
-            if not gizmo.values.get("ShowManipulator", True) or "badge" not in gizmo.grips:
-                continue
             selected = name in self.selected
+            if not selected or not gizmo.values.get("ShowManipulator", True) or "badge" not in gizmo.grips:
+                continue  # BUG-4634: an unselected light is not drawn, so it takes no press
             grips = gizmo.grips if selected else {"badge": gizmo.grips["badge"]}
             items.append((name, gizmo.kind, selected, {key: screen_of(p) for key, p in grips.items()}))
         items.sort(key=lambda item: not item[2])  # the selected lights' handles first

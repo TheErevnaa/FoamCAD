@@ -41,6 +41,8 @@ ANGLE_UNITS = ("deg", "rad")  # i18n-ok: unit symbols
 # in a short dock, while retaining a small visual separation between rows.
 _OPTIONS_MARGIN = 4
 _OPTIONS_SPACING = 2
+#: BUG-4639: widest a value box beside its unit box grows (px); the rest of the row stays empty
+_VALUE_WIDTH = 150
 _ACTIVE_TOOL = [""]
 #: The FoamCAD command whose Activated() is opening a form right now. Set by
 #: ``commands.register`` for commands that are safe to re-run on a new pick.
@@ -207,7 +209,10 @@ _DONE_ONLY_TITLES = frozenset({"Shell Faces"})  # BUG-3192: Replace Face applies
 #: large") was added to the commit's success report; they go back to targeting for the next edge instead.
 #: BUG-4290: Ruled Surface makes a new surface from its two curves, which stay; re-opened on them, the next Enter
 #: made a duplicate "Surface Ruled" step.
-REARM_AFTER_COMMIT_TOOLS = frozenset({"Pattern", "Mirror", "SurfaceThicken", "Fillet", "Chamfer", "SurfaceRuled"})
+#: BUG-4605: Combine consumes its base and tool bodies into one result; re-run on that one body it refused ("select
+#: the base body, then the tool body"), and that refusal replaced the commit's warning (the BUG-219 Refine fallback).
+REARM_AFTER_COMMIT_TOOLS = frozenset({"Pattern", "Mirror", "SurfaceThicken", "Fillet", "Chamfer", "SurfaceRuled",
+                                      "Combine"})
 
 
 def stays_on_result(tool_id) -> bool:
@@ -2721,6 +2726,24 @@ _COMPOSITE = [None]
 _CHECK = [None]
 
 
+def _fit_width(body):  # pragma: no cover - GUI
+    """BUG-4639: nothing in an options body is wider than the panel, so it never scrolls sideways.
+
+    A label that does not wrap and a list whose longest item sets its width (the Dynamic Grid's hint line, the
+    Drag list) made the body wider than the dock; text wraps and lists keep a short minimum (their popups still
+    show the whole item). A unit list (fixed, short items) keeps its width.
+    """
+    _, _, QtWidgets = _qt()
+    for label in body.findChildren(QtWidgets.QLabel):
+        if label.text() and not label.wordWrap():
+            label.setWordWrap(True)
+    for combo in body.findChildren(QtWidgets.QComboBox):
+        if combo.sizeAdjustPolicy() == QtWidgets.QComboBox.AdjustToContents:
+            continue
+        combo.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(min(combo.minimumContentsLength() or 8, 8))
+
+
 def _check_class():  # pragma: no cover - GUI
     """BUG-3779: a check box that takes a click anywhere on its row, not only on the indicator at the left edge."""
     if _CHECK[0] is None:
@@ -3927,7 +3950,14 @@ def show_options(
             widget.setToolTip(helptext)
             if units is not None:
                 units.setToolTip(helptext)
-        if row is None:
+        if row is None and field.kind == "bool":
+            # BUG-4639: the check box carries its label on its own line; a label line over a bare box doubled
+            # the panel's height. The box is its own label (text(), setText() and visibility as a label's).
+            widget.setText(label)
+            target_form.addRow(widget)
+            rows[field.name] = (widget, widget)
+            row_forms[field.name] = target_form
+        elif row is None:
             target_form.addRow(label, widget)
             rows[field.name] = (target_form.labelForField(widget), widget)
             row_forms[field.name] = target_form
@@ -3937,6 +3967,12 @@ def show_options(
             row_layout.addWidget(widget)
             if units is not None:
                 row_layout.addWidget(units)
+            if field.kind in ("length", "angle") and isinstance(units, QtWidgets.QComboBox):
+                # BUG-4639: a value and its unit read as one short entry, not two boxes across the whole panel
+                widget.setMaximumWidth(_VALUE_WIDTH)
+                units.setSizeAdjustPolicy(QtWidgets.QComboBox.AdjustToContents)
+                units.setSizePolicy(QtWidgets.QSizePolicy.Fixed, QtWidgets.QSizePolicy.Fixed)
+                row_layout.addStretch(1)
             row.setMinimumHeight(max(widget.sizeHint().height(),
                                      units.sizeHint().height() if units is not None else 0))
             target_form.addRow(label, row)
@@ -4861,6 +4897,7 @@ def show_options(
     except Exception:  # noqa: BLE001 - no 3D view: Enter and Done still commit
         pass
 
+    _fit_width(body)
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
     scroll.setFocusPolicy(QtCore.Qt.NoFocus)  # an empty scroll area is a dead Tab stop; its fields take focus

@@ -34,6 +34,8 @@ _SYNC_QUEUED = [False]
 _RETRIES = 6
 #: Documents FoamCAD makes without a view (``isolated_facade``, the scoped copy of a background preview).
 _HIDDEN_DOCUMENTS = ("FoamCADPreview",)
+#: BUG-4618: objects that draw another object's scene nodes (face_focus.is_link, BUG-2602)
+_LINK_TYPES = ("App::Link", "App::LinkElement")
 
 
 #: PLAN-019 P4: the Part view provider builds its mesh off the GUI thread and swaps it in one turn. It then raises the
@@ -215,6 +217,8 @@ class FaceHideView:
 
     def apply(self, obj) -> bool:
         """Mirror *obj*'s stored hidden faces into its view provider. False means try again later."""
+        if getattr(obj, "TypeId", "") in _LINK_TYPES:
+            return True  # BUG-4618: a link draws its source's nodes, shared with every occurrence: never edit them
         vobj = getattr(obj, "ViewObject", None)
         if vobj is None or getattr(vobj, "RootNode", None) is None:
             return False

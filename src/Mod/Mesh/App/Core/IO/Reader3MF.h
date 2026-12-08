@@ -123,6 +123,8 @@ private:
     std::unordered_map<int, MeshKernelAndTransform> meshes;
     std::unique_ptr<zipios::FileCollection> file;
     std::unique_ptr<std::istream> zip;
+    /// millimetres per unit of the model being read (BUG-4610)
+    double unitScale = 1.0;
 };
 
 }  // namespace MeshCore

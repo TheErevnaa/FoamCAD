@@ -1987,6 +1987,48 @@ def _is_part_design_body(obj) -> bool:
     return getattr(obj, "TypeId", "") == "PartDesign::Body"
 
 
+def _owning_body(obj):
+    """The PartDesign Body a solid feature (Pad, Revolution, Boolean...) builds, else None.
+
+    BUG-4582: the Body draws its Tip, so Hide/Show on a feature row changed a flag nothing draws. Sketches and
+    datums inside a Body are not solid features; they are shown and hidden on their own.
+    """
+    if not getattr(obj, "isDerivedFrom", lambda *_: False)("PartDesign::Feature") or _is_part_design_body(obj):
+        return None
+    owner = getattr(obj, "getParentGeoFeatureGroup", lambda: None)()
+    return owner if _is_part_design_body(owner) else None
+
+
+def _visible_consumers(obj) -> list:
+    """The visible objects built from `obj`: what consumes it, recursively up (BUG-4586/4582)."""
+    from ..facade.dispatch import _consumes  # noqa: PLC0415
+
+    body = _owning_body(obj)  # a feature's own Body and its later features draw it, they are not built over it
+    found, seen, stack = [], set(), [obj]
+    while stack:
+        child = stack.pop()
+        for parent in getattr(child, "InList", ()) or ():
+            if id(parent) in seen or _is_container(parent) or getattr(parent, "Shape", None) is None \
+                    or (body is not None and (parent is body or _owning_body(parent) is body)) \
+                    or not _consumes(parent, child):
+                continue
+            seen.add(id(parent))
+            if getattr(parent, "Visibility", False):
+                found.append(parent)
+            stack.append(parent)
+    return found
+
+
+def occlusion_note(obj, exclude=()) -> str:
+    """BUG-4586: what to say when `obj` is shown under a visible object built from it; "" when nothing covers it."""
+    over = [o for o in _visible_consumers(obj) if o not in exclude]
+    if not over:
+        return ""
+    labels = ", ".join(o.Label for o in over)
+    return (f"{obj.Label} is shown, but {labels} (built from it) is drawn over it: hide {labels} or make it "
+            f"see-through (Display > Translucent) to see {obj.Label}")
+
+
 def _is_layer(obj) -> bool:
     """A drafting layer: its members follow its visibility, as the layer's view provider does live (BUG-2964)."""
     return getattr(getattr(obj, "Proxy", None), "Type", "") == "Layer"
@@ -2049,9 +2091,20 @@ def set_visibility(ctx: HandlerContext) -> None:
         raise GeometryError("CAD.VISIBILITY.SET: visible and isolate must be true or false")
     if isolate and not visible:
         raise GeometryError("CAD.VISIBILITY.SET: isolate shows the objects; it cannot hide them")
-    targets = _names(ctx, _require(ctx, "objects"), "objects")
+    named = _names(ctx, _require(ctx, "objects"), "objects")
+    targets, features = [], []
+    for obj in named:  # BUG-4582: a solid feature row acts on the Body that draws it
+        body = _owning_body(obj)
+        if body is not None:
+            features.append((obj, body))
+        target = body or obj
+        if target not in targets:
+            targets.append(target)
     tree = [item for obj in targets for item in _shown_tree(obj)]
     changed = []
+    # BUG-4586: what showed before this command. A folder's stock view provider shows its hidden members itself when
+    # the folder is shown (ViewProviderGroupExtension::extensionShow), so those never pass through `put` below.
+    shown_before = {id(o) for obj in tree for o in (obj, *_consumed_operands(obj)) if getattr(o, "Visibility", False)}
 
     def put(obj, value):
         if getattr(obj, "Visibility", value) != value:
@@ -2061,18 +2114,32 @@ def set_visibility(ctx: HandlerContext) -> None:
     for obj in tree:
         put(obj, visible)
     if visible:
-        for obj in tree:  # a shown container's ancestors must render it
+        chain, pending = {id(obj) for obj in tree}, list(tree)
+        while pending:  # a shown object's folders, up to the root, must render it
+            obj = pending.pop()
             for parent in getattr(obj, "InList", ()) or ():
-                if _is_container(parent) and obj in (getattr(parent, "Group", ()) or ()):
-                    put(parent, True)
+                members = getattr(parent, "Group", ()) or ()
+                if not _is_container(parent) or obj not in members or id(parent) in chain:
+                    continue
+                chain.add(id(parent))
+                pending.append(parent)
+                hidden = [m for m in members if not getattr(m, "Visibility", True)]
+                put(parent, True)
+                for member in hidden:  # BUG-4626: the folder's stock view provider shows every hidden member with it
+                    if id(member) not in chain and getattr(member, "Visibility", False):
+                        _set_recorded_visibility(member, False)
         for obj in tree:  # BUG-3647: a shown Body draws its Tip's shape
             tip = getattr(obj, "Tip", None) if _is_part_design_body(obj) else None
             if tip is not None:
                 put(tip, True)
         for obj in tree:
             for operand in _consumed_operands(obj):
-                if operand not in targets:  # BUG-045: a named body is shown even if another consumes it
-                    put(operand, False)
+                # BUG-045: a named body is shown even if another consumes it. BUG-4586: only an operand this Show
+                # turned on (a folder's member, an ancestor's) goes back; one the user showed on its own stays.
+                if operand not in targets and id(operand) not in shown_before and operand.Visibility:
+                    _set_recorded_visibility(operand, False)
+                    if operand in changed:
+                        changed.remove(operand)
     if isolate:
         from ..facade.dispatch import top_level_objects  # noqa: PLC0415
 
@@ -2083,6 +2150,22 @@ def set_visibility(ctx: HandlerContext) -> None:
         for obj in _doc(ctx).Objects:  # BUG-034: joint markers drew over the isolated bodies
             if getattr(obj, "TypeId", "") == "Assembly::JointGroup" and obj not in keep:
                 put(obj, False)
+    for feature, body in features:
+        ctx.warnings.append(f"{feature.Label} is a feature of {body.Label}: "
+                            f"{'showed' if visible else 'hid'} {body.Label}, which draws it")
+    # BUG-4586: a body shown inside an opaque domain built from it looked as if Show did nothing. BUG-4582: hiding a
+    # feature's Body left another object built from the feature drawing the same geometry.
+    checked = [*targets, *(f for f, _b in features)] if visible else [o for pair in features for o in pair]
+    for obj in checked:
+        if visible:
+            note = occlusion_note(obj, targets)
+            if note:
+                ctx.warnings.append(note)
+            continue
+        over = [o for o in _visible_consumers(obj) if o not in targets]
+        if over:
+            labels = ", ".join(o.Label for o in over)
+            ctx.warnings.append(f"{obj.Label} is hidden, but {labels} (built from it) still draws it")
     for obj in changed:
         _record_display(ctx, obj)
     _emit(ctx, "visibility", visible=visible, isolate=isolate,
@@ -2627,9 +2710,19 @@ def set_face_visibility(ctx: HandlerContext) -> None:
     if visible is False and any(faces is None for faces_list in merged.values() for faces in faces_list):
         raise GeometryError("CAD.VISIBILITY.FACES: hiding needs the face numbers of each body; "
                             "hide a whole body with CAD.VISIBILITY.SET")
+    from .instances import is_link, source_of  # noqa: PLC0415
+
     changed, report = [], {}
     for name, faces_list in merged.items():
         obj = _object(ctx, name)
+        if visible is False and is_link(obj):
+            # BUG-4617/4618: an occurrence draws its source's faces (one shared display node), so they cannot be
+            # hidden on it alone
+            source = source_of(obj)
+            raise GeometryError(
+                f"CAD.VISIBILITY.FACES: {name} is an occurrence of {source.Name}: its faces are drawn by "
+                f"{source.Name}, so they cannot be hidden on {name} alone; hide them on {source.Name} (every "
+                f"occurrence shows that) or make {name} an independent copy first")
         count = len(obj.Shape.Faces)
         hidden.reconcile(obj)  # faces hidden on an older topology are gone, not kept
         before = hidden.hidden_faces(obj)
@@ -2639,7 +2732,7 @@ def set_face_visibility(ctx: HandlerContext) -> None:
         if visible is False and len(current) >= count:
             raise GeometryError(f"CAD.VISIBILITY.FACES: {name}: hiding every face leaves nothing to see; "
                                 "hide the body with CAD.VISIBILITY.SET")
-        if not hasattr(obj, hidden.HIDDEN_FACES_PROPERTY):
+        if not hidden.own(obj, hidden.HIDDEN_FACES_PROPERTY):  # BUG-4617: never the source's, through a link
             obj.addProperty("App::PropertyIntegerList", hidden.HIDDEN_FACES_PROPERTY, "FoamCAD",
                             "Face numbers hidden by CAD.VISIBILITY.FACES (1 is Face1)", _OUTPUT_NO_RECOMPUTE)
             obj.addProperty("App::PropertyString", hidden.TOPOLOGY_PROPERTY, "FoamCAD",

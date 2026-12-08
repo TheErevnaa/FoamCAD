@@ -561,10 +561,10 @@ class Chip:  # pragma: no cover - GUI
     """A small control strip in the canvas beside a 3D point; drag its title to move it aside."""
 
     STYLE = """
-        QFrame#FoamCADChip { background-color: rgba(24, 28, 36, 225);
-            border: 1px solid rgba(0, 180, 240, 200); border-radius: 5px; }
-        QLabel { color: #d8dee9; font-size: 11px; background: transparent; }
-        QLabel#FoamCADChipGrip { color: #88c0d0; font-weight: bold; }
+        QFrame#FoamCADChip { background-color: rgba(%(panel)s, 225);
+            border: 1px solid rgba(%(border)s, 200); border-radius: 5px; }
+        QLabel { color: %(soft)s; font-size: 11px; background: transparent; }
+        QLabel#FoamCADChipGrip { color: %(accent)s; font-weight: bold; }
     """
 
     def __init__(self, viewport, name, title, point):
@@ -574,7 +574,8 @@ class Chip:  # pragma: no cover - GUI
         self.frame = QtWidgets.QFrame(viewport)
         self.frame.setObjectName("FoamCADChip")
         self.frame.setProperty("chip", name)
-        self.frame.setStyleSheet(self.STYLE)
+        from .canvas_theme import themed  # BUG-4633: light in the Light theme
+        self.frame.setStyleSheet(themed(self.STYLE))
         self.frame.setAttribute(QtCore.Qt.WA_ShowWithoutActivating, True)
         self.layout = QtWidgets.QHBoxLayout(self.frame)
         self.layout.setContentsMargins(5, 2, 5, 2)

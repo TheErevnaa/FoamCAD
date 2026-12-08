@@ -25,6 +25,33 @@ class TaskVisibility:
         return hide
 
 
+def stray_tasks(editing, dialog, visible, pinned=False):
+    """BUG-4585/4636: whether the Tasks dock is showing with nothing in it (over the 3D view after New, or an
+    empty strip beside Structure): out of edit, no task dialog, not pinned by the user. Docked, floating or
+    overlaid, it is hidden; a task dialog shows it again (Control.showDialog)."""
+    return visible and not (editing or dialog or pinned)
+
+
+#: BUG-4636: the version of the Tasks placement; below it, Tasks moves to a tab beside Structure once.
+TASKS_PLACEMENT_VERSION = 1
+
+
+def place_tasks_beside_structure(window, dock):  # pragma: no cover - Qt integration
+    """BUG-4636: Tasks as a tab of the Structure dock on the left, as SolidWorks' PropertyManager and
+    SpaceClaim's Options; Structure stays the front tab while no task is open."""
+    from PySide import QtCore, QtWidgets
+    structure = window.findChild(QtWidgets.QDockWidget, 'FoamCADStructure')
+    hidden = dock.isHidden()
+    if dock.isFloating():
+        dock.setFloating(False)
+    if structure is None:
+        window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
+    else:
+        window.tabifyDockWidget(structure, dock)
+        structure.raise_()
+    dock.setHidden(hidden)
+
+
 def install(window):  # pragma: no cover - Qt integration
     from PySide import QtCore, QtGui, QtWidgets
     import FoamApp
@@ -72,7 +99,14 @@ def install(window):  # pragma: no cover - Qt integration
             pin.toggled.connect(set_pinned)
             dock.addAction(pin)
             dock.setContextMenuPolicy(QtCore.Qt.ActionsContextMenu)
-        if state.update(editing, dock.isVisible(), bool(dock.property('foamcadPinned'))):
+            if preferences.GetInt('TasksPlacement', 0) < TASKS_PLACEMENT_VERSION:
+                place_tasks_beside_structure(window, dock)
+                preferences.SetInt('TasksPlacement', TASKS_PLACEMENT_VERSION)
+        # the idle suggestions (task watchers) live in Tasks: with them on, an idle Tasks is not empty
+        pinned = bool(dock.property('foamcadPinned')) or preferences.GetBool('IdleSuggestions', False)
+        if state.update(editing, dock.isVisible(), pinned):
+            dock.hide()
+        elif stray_tasks(editing, bool(FoamGui.Control.activeDialog()), dock.isVisible(), pinned):
             dock.hide()
 
     last = [None]

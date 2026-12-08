@@ -34,8 +34,17 @@ def topology_signature(shape) -> str:
     return f"F{len(faces)}E{len(shape.Edges)}V{len(shape.Vertexes)}:" + ",".join(kinds)
 
 
+def own(obj, name) -> bool:
+    """BUG-4617: whether *obj* holds the property *name* itself. An App::Link answers a read (and takes a write) of
+    a property it lacks with its source's, so a link would report, and change, the source's hidden faces."""
+    names = getattr(obj, "PropertiesList", None)
+    return names is None or name in names
+
+
 def hidden_faces(obj) -> list:
-    """The hidden face numbers stored on *obj* (sorted, 1-based); empty if none."""
+    """The hidden face numbers stored on *obj* itself (sorted, 1-based); empty if none."""
+    if not own(obj, HIDDEN_FACES_PROPERTY):
+        return []
     return sorted(int(n) for n in (getattr(obj, HIDDEN_FACES_PROPERTY, None) or ()))
 
 

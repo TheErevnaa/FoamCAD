@@ -23,6 +23,7 @@
  ***************************************************************************/
 
 #include <boost/tokenizer.hpp>
+#include <map>
 #include <memory>
 #include <ostream>
 #include <sstream>
@@ -42,6 +43,42 @@
 
 using namespace MeshCore;
 using namespace XERCES_CPP_NAMESPACE;
+
+namespace
+{
+// BUG-4611: Core elements are matched by namespace URI and local name, so a prefixed serialisation
+// (<ns0:mesh> with xmlns:ns0 bound to the Core namespace) reads like the default-namespace one. A file
+// that declares no namespace is read by element name, as before.
+template<typename Node>
+DOMNodeList* coreElements(Node* node, const char* localName)
+{
+    XStr name(localName);
+    DOMNodeList* list = node->getElementsByTagNameNS(
+        XStrLiteral("http://schemas.microsoft.com/3dmanufacturing/core/2015/02").unicodeForm(),
+        name.unicodeForm()
+    );
+    if (list && list->getLength() > 0) {
+        return list;
+    }
+    return node->getElementsByTagName(name.unicodeForm());
+}
+
+// BUG-4610: millimetres per unit of the model's "unit" attribute (3MF Core: millimeter is the default).
+double unitToMillimetre(const DOMElement* model)
+{
+    static const std::map<std::string, double> scale = {
+        {"micron", 0.001},
+        {"millimeter", 1.0},
+        {"centimeter", 10.0},
+        {"inch", 25.4},
+        {"foot", 304.8},
+        {"meter", 1000.0},
+    };
+    std::string unit = StrX(model->getAttribute(XStrLiteral("unit").unicodeForm())).c_str();
+    auto it = scale.find(unit);
+    return it != scale.end() ? it->second : 1.0;
+}
+}  // namespace
 
 Reader3MF::Reader3MF(std::istream& str)
 {
@@ -116,7 +153,7 @@ std::unique_ptr<XercesDOMParser> Reader3MF::makeDomParser()
 {
     std::unique_ptr<XercesDOMParser> parser(new XercesDOMParser);
     parser->setValidationScheme(XercesDOMParser::Val_Auto);
-    parser->setDoNamespaces(false);
+    parser->setDoNamespaces(true);  // BUG-4611
     parser->setDoSchema(false);
     parser->setValidationSchemaFullChecking(false);
     parser->setCreateEntityReferenceNodes(false);
@@ -138,11 +175,13 @@ bool Reader3MF::TryLoadModel(std::istream& str, const Component& comp)
 
 bool Reader3MF::LoadModel(DOMDocument& xmlDocument, const Component& comp)
 {
-    DOMNodeList* nodes = xmlDocument.getElementsByTagName(XStrLiteral("model").unicodeForm());
+    DOMNodeList* nodes = coreElements(&xmlDocument, "model");
     for (XMLSize_t i = 0; i < nodes->getLength(); i++) {
         DOMNode* node = nodes->item(i);
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
-            return LoadResourcesAndBuild(static_cast<DOMElement*>(node), comp);
+            auto model = static_cast<DOMElement*>(node);
+            unitScale = unitToMillimetre(model);
+            return LoadResourcesAndBuild(model, comp);
         }
     }
 
@@ -151,9 +190,8 @@ bool Reader3MF::LoadModel(DOMDocument& xmlDocument, const Component& comp)
 
 bool Reader3MF::LoadResourcesAndBuild(DOMElement* node, const Component& comp)
 {
-    bool resource
-        = LoadResources(node->getElementsByTagName(XStrLiteral("resources").unicodeForm()), comp);
-    bool build = LoadBuild(node->getElementsByTagName(XStrLiteral("build").unicodeForm()));
+    bool resource = LoadResources(coreElements(node, "resources"), comp);
+    bool build = LoadBuild(coreElements(node, "build"));
     return (resource && build);
 }
 
@@ -167,7 +205,7 @@ bool Reader3MF::LoadResources(DOMNodeList* nodes, const Component& comp)
         DOMNode* node = nodes->item(i);
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
             auto elem = static_cast<DOMElement*>(node);
-            DOMNodeList* objectList = elem->getElementsByTagName(XStrLiteral("object").unicodeForm());
+            DOMNodeList* objectList = coreElements(elem, "object");
             return LoadObject(objectList, comp);
         }
     }
@@ -185,7 +223,7 @@ bool Reader3MF::LoadBuild(DOMNodeList* nodes)
         DOMNode* node = nodes->item(i);
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
             auto elem = static_cast<DOMElement*>(node);
-            DOMNodeList* objectList = elem->getElementsByTagName(XStrLiteral("item").unicodeForm());
+            DOMNodeList* objectList = coreElements(elem, "item");
             return LoadItems(objectList);
         }
     }
@@ -264,6 +302,10 @@ std::optional<Base::Matrix4D> Reader3MF::ReadTransform(DOMNode* transformAttr)
                 auto [r, c] = it;
                 mat[r][c] = std::stod(token_results[index++]);
             }
+            // BUG-4610: the translation is a length in the model's unit; the rotation part is unitless.
+            for (int r = 0; r < 3; r++) {
+                mat[r][3] *= unitScale;
+            }
             // NOLINTEND
             return mat;
         }
@@ -286,14 +328,12 @@ bool Reader3MF::LoadObject(DOMNodeList* nodes, const Component& comp)
             auto elem = static_cast<DOMElement*>(objectNode);
             if (idAttr) {
                 int id = std::stoi(StrX(idAttr->getNodeValue()).c_str());
-                DOMNodeList* meshNode = elem->getElementsByTagName(XStrLiteral("mesh").unicodeForm());
+                DOMNodeList* meshNode = coreElements(elem, "mesh");
                 if (meshNode->getLength() > 0) {
                     LoadMesh(meshNode, id, comp);
                 }
                 else {
-                    DOMNodeList* compNode = elem->getElementsByTagName(
-                        XStrLiteral("components").unicodeForm()
-                    );
+                    DOMNodeList* compNode = coreElements(elem, "components");
                     LoadComponents(compNode, id);
                 }
             }
@@ -324,7 +364,7 @@ void Reader3MF::LoadComponents(DOMNodeList* nodes, int id)
         DOMNode* objectNode = nodes->item(i);
         if (objectNode->getNodeType() == DOMNode::ELEMENT_NODE) {
             auto elem = static_cast<DOMElement*>(objectNode);
-            DOMNodeList* compNode = elem->getElementsByTagName(XStrLiteral("component").unicodeForm());
+            DOMNodeList* compNode = coreElements(elem, "component");
             if (compNode->getLength() > 0) {
                 LoadComponent(compNode, id);
             }
@@ -385,8 +425,8 @@ void Reader3MF::LoadMesh(DOMNodeList* nodes, int id, const Component& comp)
             auto elem = static_cast<DOMElement*>(node);
             MeshPointArray points;
             MeshFacetArray facets;
-            LoadVertices(elem->getElementsByTagName(XStrLiteral("vertices").unicodeForm()), points);
-            LoadTriangles(elem->getElementsByTagName(XStrLiteral("triangles").unicodeForm()), facets);
+            LoadVertices(coreElements(elem, "vertices"), points);
+            LoadTriangles(coreElements(elem, "triangles"), facets);
 
             MeshCleanup meshCleanup(points, facets);
             meshCleanup.RemoveInvalids();
@@ -411,7 +451,7 @@ void Reader3MF::LoadVertices(DOMNodeList* nodes, MeshPointArray& points)
         DOMNode* node = nodes->item(i);
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
             auto elem = static_cast<DOMElement*>(node);
-            DOMNodeList* vertexList = elem->getElementsByTagName(XStrLiteral("vertex").unicodeForm());
+            DOMNodeList* vertexList = coreElements(elem, "vertex");
             if (vertexList) {
                 ReadVertices(vertexList, points);
             }
@@ -432,10 +472,11 @@ void Reader3MF::ReadVertices(DOMNodeList* vertexList, MeshPointArray& points)
             DOMNode* zAttr = attr->getNamedItem(XStrLiteral("z").unicodeForm());
             if (xAttr && yAttr && zAttr) {
                 // NOLINTBEGIN
-                float x = std::stof(StrX(xAttr->getNodeValue()).c_str());
-                float y = std::stof(StrX(yAttr->getNodeValue()).c_str());
-                float z = std::stof(StrX(zAttr->getNodeValue()).c_str());
-                points.emplace_back(x, y, z);
+                // BUG-4610: coordinates in the model's unit, kept in millimetres.
+                double x = std::stod(StrX(xAttr->getNodeValue()).c_str()) * unitScale;
+                double y = std::stod(StrX(yAttr->getNodeValue()).c_str()) * unitScale;
+                double z = std::stod(StrX(zAttr->getNodeValue()).c_str()) * unitScale;
+                points.emplace_back(float(x), float(y), float(z));
                 // NOLINTEND
             }
         }
@@ -452,9 +493,7 @@ void Reader3MF::LoadTriangles(DOMNodeList* nodes, MeshFacetArray& facets)
         DOMNode* node = nodes->item(i);
         if (node->getNodeType() == DOMNode::ELEMENT_NODE) {
             auto elem = static_cast<DOMElement*>(node);
-            DOMNodeList* triangleList = elem->getElementsByTagName(
-                XStrLiteral("triangle").unicodeForm()
-            );
+            DOMNodeList* triangleList = coreElements(elem, "triangle");
             if (triangleList) {
                 ReadTriangles(triangleList, facets);
             }

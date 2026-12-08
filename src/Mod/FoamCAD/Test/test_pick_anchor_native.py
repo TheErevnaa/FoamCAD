@@ -97,6 +97,63 @@ class PickAnchorTests(unittest.TestCase):
         self.assertIsNone(element)
         self.assertLess((point - self.body.BoundBox.Center).Length, 1e-9)
 
+    def test_edge_anchor_follows_the_click(self):
+        """BUG-4629: a rim picked on its near side anchors there, not at the parametric middle across the circle."""
+        V = FoamApp.Vector
+        cyl = self.Part.makeCylinder(10, 20)
+        name = next('Edge%d' % i for i, e in enumerate(cyl.Edges, 1)
+                    if e.Curve.TypeId == 'Part::GeomCircle' and abs(e.CenterOfMass.z - 20) < 1e-9)
+        near = V(0, -10.05, 20)  # a pick on the tessellated rim, slightly off the true circle
+        point, _ = self.anchor(cyl, name, near)
+        self.assertLess((point - V(0, -10, 20)).Length, 1e-3)
+        point, _ = self.anchor(cyl, name, V(0, 0, 0))  # a tree selection's (0, 0, 0): no click
+        self.assertAlmostEqual(point.z, 20, places=6)
+
+    def test_edge_normal_bisects_the_corner(self):
+        """BUG-4629: a cylinder's top rim drags out of the corner (radially out and up), not down the wall."""
+        from foamcad.cad.pick_anchor import edge_normal_at
+        V = FoamApp.Vector
+        cyl = self.Part.makeCylinder(10, 20)
+        rim = next(e for e in cyl.Edges
+                   if e.Curve.TypeId == 'Part::GeomCircle' and abs(e.CenterOfMass.z - 20) < 1e-9)
+        at = V(10, 0, 20)
+        n = edge_normal_at(cyl, rim, at)
+        self.assertAlmostEqual(n.Length, 1.0, places=6)
+        self.assertAlmostEqual(n.x, 2 ** -0.5, places=4)
+        self.assertAlmostEqual(n.z, 2 ** -0.5, places=4)
+        box = self.Part.makeBox(10, 10, 10)
+        top_front = next(e for e in box.Edges
+                         if abs(e.CenterOfMass.z - 10) < 1e-9 and abs(e.CenterOfMass.y) < 1e-9)
+        n = edge_normal_at(box, top_front, top_front.CenterOfMass)
+        self.assertAlmostEqual(n.y, -(2 ** -0.5), places=6)
+        self.assertAlmostEqual(n.z, 2 ** -0.5, places=6)
+        sheet = self.Part.Face(self.Part.makePolygon([V(0, 0, 0), V(10, 0, 0), V(10, 10, 0), V(0, 10, 0), V(0, 0, 0)]))
+        edge = next(e for e in sheet.Edges if abs(e.CenterOfMass.x - 10) < 1e-9)
+        n = edge_normal_at(sheet, edge, edge.CenterOfMass)
+        self.assertAlmostEqual(n.x, 1.0, places=6)  # off the open sheet, across its edge
+        self.assertIsNone(edge_normal_at(box, sheet.Edges[0], V(0, 0, 0)))
+
+    def test_a_round_face_seen_head_on_slides_to_its_silhouette(self):
+        """BUG-4631: a cylinder wall picked at its front, seen from the front, anchors where the radius reads."""
+        from foamcad.cad.pick_anchor import silhouette_point
+        V = FoamApp.Vector
+        cyl = self.Part.makeCylinder(10, 20)
+        wall = next(f for f in cyl.Faces if f.Surface.TypeId == 'Part::GeomCylinder')
+        front = V(0, -10, 7)  # the camera looks along +Y at it
+        point, normal = silhouette_point(wall, front, V(0, 1, 0))
+        self.assertAlmostEqual(point.z, 7, places=6)
+        self.assertAlmostEqual(abs(point.x), 10, places=6)
+        self.assertAlmostEqual(abs(normal.x), 1, places=6)
+        self.assertIsNone(silhouette_point(wall, V(10, 0, 7), V(0, 1, 0)))  # already square to the view
+        top = next(f for f in cyl.Faces if f.Surface.TypeId == 'Part::GeomPlane')
+        self.assertIsNone(silhouette_point(top, top.CenterOfMass, V(0, 0, -1)))  # a plane cannot slide
+        half = self.Part.makeCylinder(10, 20, V(0, 0, 0), V(0, 0, 1), 180)  # y >= 0 only
+        wall = next(f for f in half.Faces if f.Surface.TypeId == 'Part::GeomCylinder')
+        point, _ = silhouette_point(wall, V(0, 10, 7), V(0, -1, 0))
+        self.assertAlmostEqual(abs(point.x), 10, places=6)
+        sphere = self.Part.makeSphere(5)
+        point, normal = silhouette_point(sphere.Faces[0], V(0, 0, 5), V(0, 0, -1))
+        self.assertAlmostEqual(normal.z, 0, places=6)
 
 
 @unittest.skipIf(FoamApp is None, native_reason())

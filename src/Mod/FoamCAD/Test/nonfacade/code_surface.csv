@@ -119,6 +119,7 @@ observer,Gui/scene_fx/texture_view.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/sketch_tool_settings.py,addDocumentObserver,1,NF-071,mutates=yes;guard=Test/test_bug3637_sketch_close_guard.py
 observer,Gui/statusbar.py,addDocumentObserver,2,NF-036,mutates=no
 observer,Gui/structure.py,addDocumentObserver,1,NF-036,mutates=no
+observer,Gui/theme_lines.py,addDocumentObserver,1,NF-072,mutates=no
 observer,Gui/toolmode.py,addDocumentObserver,1,NF-036,mutates=no
 observer,foamcad/agent/workflow.py,addDocumentObserver,2,NF-036,mutates=no
 observer,foamcad/cad/assembly_configs.py,addDocumentObserver,1,NF-033,mutates=yes;guard=Test/test_replica_sync.py

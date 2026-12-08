@@ -98,7 +98,7 @@ def add_rig(rig: str) -> None:
     if view is not None:
         read = panels.view_read(view)
         params.update(view_direction=read["view_direction"], view_up=read["view_up"])
-    invoke(m.OP_RIG, then=lambda result: _report(result, f"{rig} rig added."), **params)
+    invoke(m.OP_RIG, then=lambda result: _report(result, f"{rig} lights replace the scene's lights."), **params)
 
 
 class _SceneCommand(_FoamCADCommand):

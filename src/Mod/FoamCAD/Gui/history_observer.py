@@ -1148,27 +1148,65 @@ class FolderShowGuard:
     The re-hide is deferred until FoamCAD has finished showing the members.
     Governed commands are left alone: CAD.VISIBILITY.SET hides operands
     itself and may show one on purpose (BUG-045).
+    BUG-4586: only an operand this show turned on is hidden again; one the user
+    had shown on its own stays shown. Every object shown in the same event-loop
+    turn is noted, and one deferred flush per turn re-hides and forgets them.
+    A body the stock tree eye or Space shows under a visible object built from
+    it is named on the status line, as CAD.VISIBILITY.SET does.
     """
 
     def __init__(self, busy, defer):
         self.busy = busy
         self.defer = defer
+        self.folders = []        # (document, folder) shown in this turn
+        self.turned_on = {}   # (document, object) name -> object shown in this turn
+        self.queued = False
 
     def slotChangedObject(self, obj, prop='', *_args):
         from foamcad.cad.assembly_operations import _is_container
-        if prop != 'Visibility' or not _is_container(obj):
+        if prop != 'Visibility':
             return
         try:
             document = obj.Document
             if not obj.Visibility or getattr(document, 'Restoring', False)                     or getattr(document, 'Transacting', False) or getattr(document, 'ApplyingChangeSet', False) or self.busy(document):
                 return
             names = document.Name, obj.Name
+            container = _is_container(obj)
         except (ReferenceError, RuntimeError, AttributeError):
             return
-        self.defer(0, lambda: self._rehide(*names))
+        if container:
+            self.folders.append(names)
+        else:
+            self.turned_on[names] = obj
+        if not self.queued:
+            self.queued = True
+            self.defer(0, self._flush)
+
+    def _flush(self):
+        folders, turned_on = self.folders, self.turned_on
+        self.folders, self.turned_on, self.queued = [], {}, False
+        for document_name, folder_name in folders:
+            self._rehide(document_name, folder_name, turned_on)
+        notes = self._occlusion_notes(turned_on)
+        if notes:
+            from .statusbar import user_warnings  # noqa: PLC0415
+            user_warnings(notes)
 
     @staticmethod
-    def _rehide(document_name, folder_name):
+    def _occlusion_notes(turned_on):
+        from foamcad.cad.assembly_operations import occlusion_note
+        notes = []
+        for names in sorted(turned_on):
+            try:
+                note = occlusion_note(turned_on[names]) if turned_on[names].Visibility else ""
+            except (ReferenceError, RuntimeError, AttributeError):  # deleted since it was shown
+                continue
+            if note:
+                notes.append(note)
+        return notes
+
+    @staticmethod
+    def _rehide(document_name, folder_name, turned_on=None):
         import FoamApp
         from foamcad.cad.assembly_operations import _consumed_operands, _shown_tree
         document = FoamApp.listDocuments().get(document_name)
@@ -1178,7 +1216,7 @@ class FolderShowGuard:
         for member in _shown_tree(folder):
             if getattr(member, 'Visibility', False):
                 for operand in _consumed_operands(member):
-                    if operand.Visibility:
+                    if operand.Visibility and (turned_on is None or (document_name, operand.Name) in turned_on):
                         operand.Visibility = False
 
 

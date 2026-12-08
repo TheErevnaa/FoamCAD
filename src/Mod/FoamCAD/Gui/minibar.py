@@ -336,6 +336,24 @@ def actions_for_entries(entries, workflow="model") -> tuple:
 # ---------------------------------------------------------------- runtime
 
 
+def hides_for_tool(armed, active_tool, summary=False) -> bool:
+    """BUG-4630: the minibar stays away while a tool owns the canvas. A tool is armed only when its command
+    started on an empty selection; one started on a pick (Pull on the face the minibar was shown for) opens
+    its options form unarmed, so the open form counts too. The idle context summary (*summary*) is no tool."""
+    return bool(armed) or (bool(active_tool) and not summary)
+
+
+def _tool_open():  # pragma: no cover - GUI
+    try:
+        from .options_host import _find, active_tool
+        from .toolmode import armed
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from options_host import _find, active_tool  # type: ignore[no-redef]
+        from toolmode import armed  # type: ignore[no-redef]
+    summary = getattr(_find(), '_foamcad_context_summary', False)
+    return hides_for_tool(armed() is not None, active_tool(), summary)
+
+
 def _run_command(name):
     """Start a toolbar command through the native-command broker (PLAN-019 P7-NAT, NF-052)."""
     try:
@@ -421,13 +439,9 @@ def install_minibar():  # pragma: no cover - GUI
 
     def show_at_cursor():
         from .input_context import is_model_viewport, native_edit_active, pointer_at
-        try:
-            from .toolmode import armed
-        except ImportError:  # pragma: no cover - FoamCAD's flat module path
-            from toolmode import armed
 
         at, canvas = pointer_at()  # BUG-3415: the input tools' pointer too, not only the real cursor
-        if not is_model_viewport(canvas) or native_edit_active() or armed() is not None:
+        if not is_model_viewport(canvas) or native_edit_active() or _tool_open():
             toolbar.hide()
             return
         entries = FoamGui.Selection.getSelectionEx()
@@ -505,16 +519,12 @@ def install_minibar():  # pragma: no cover - GUI
     if not hasattr(toolbar, '_foamcad_context_timer'):
         def hide_outside_context():
             from .input_context import is_model_viewport, native_edit_active, pointer_at
-            try:
-                from .toolmode import armed
-            except ImportError:  # pragma: no cover - FoamCAD's flat module path
-                from toolmode import armed
             if not toolbar.isVisible():  # D-08: no polling while hidden
                 toolbar._foamcad_context_timer.stop()
                 return
             hovered = pointer_at()[1]
             on_toolbar = hovered is toolbar or (hovered is not None and toolbar.isAncestorOf(hovered))
-            if toolbar.isVisible() and (native_edit_active() or armed() is not None or
+            if toolbar.isVisible() and (native_edit_active() or _tool_open() or
                                       (not on_toolbar and not is_model_viewport(hovered))):
                 toolbar.hide()
         timer = QtCore.QTimer(toolbar)
@@ -527,6 +537,6 @@ def install_minibar():  # pragma: no cover - GUI
 
 __all__ = [
     "BASE_KIND", "DATUM_TYPE_PREFIXES", "MULTI_BODY_EDGE_ACTIONS", "MULTI_BODY_FACE_ACTIONS", "is_datum_type",
-    "refine_kind", "SHARED_DEFINITION", "link_path", "linked_on_path", "shared_definition", "ACTIONS", "MULTI_EDGE_ACTIONS", "MULTI_FACE_ACTIONS", "CFD_ACTIONS", "CFD_ONLY", "DEFAULT_KIND", "workflow_for_tab", "TOOLBAR_NAME", "actions_for", "actions_for_entries", "install_minibar",
+    "refine_kind", "SHARED_DEFINITION", "link_path", "linked_on_path", "shared_definition", "ACTIONS", "MULTI_EDGE_ACTIONS", "MULTI_FACE_ACTIONS", "CFD_ACTIONS", "CFD_ONLY", "DEFAULT_KIND", "workflow_for_tab", "TOOLBAR_NAME", "actions_for", "actions_for_entries", "hides_for_tool", "install_minibar",
     "selection_kinds",
 ]

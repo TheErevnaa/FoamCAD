@@ -214,6 +214,9 @@ class FolderShowGuardTests(unittest.TestCase):
         self.guard.slotChangedObject(self.obj(visible=False), 'Visibility')
         self.guard.slotChangedObject(self.obj(), 'Label')
         self.guard.slotChangedObject(self.obj('Part::Feature'), 'Visibility')
+        for flush in self.queued:  # BUG-4586: a body show is only noted; with no folder shown nothing is re-hidden
+            flush()
+        self.queued.clear()
         self.doc.Restoring = True
         self.guard.slotChangedObject(self.obj(), 'Visibility')
         self.doc.Restoring, self.is_busy = False, True

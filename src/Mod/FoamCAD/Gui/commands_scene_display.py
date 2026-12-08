@@ -291,7 +291,7 @@ def grid_panel(command, doc, target=None):  # pragma: no cover - GUI (Test/p28_p
             column.addWidget(pick)
         row = QtWidgets.QWidget(holder)
         row.setObjectName("FoamCADGridButtons")
-        layout = QtWidgets.QHBoxLayout(row)
+        layout = QtWidgets.QGridLayout(row)  # BUG-4639: three in one row were wider than the Options panel
         layout.setContentsMargins(0, 0, 0, 0)
         fit = QtWidgets.QPushButton(tr("Fit to model"), row)
         fit.setObjectName("FoamCADGridFit")
@@ -328,8 +328,8 @@ def grid_panel(command, doc, target=None):  # pragma: no cover - GUI (Test/p28_p
         fit.clicked.connect(fit_now)
         add.clicked.connect(lambda: reopen(""))
         remove.clicked.connect(remove_now)
-        for button in (fit, add, remove):
-            layout.addWidget(button)
+        for index, button in enumerate((fit, add, remove)):
+            layout.addWidget(button, *divmod(index, 2))
         column.addWidget(row)
         # GR29: colour presets (upstream GRID_COLORS / GROUND_COLORS) and the model chips
         for name, presets, label in (("color", m.GRID_COLOR_PRESETS, tr("Lines")),  # i18n-ok: preset values

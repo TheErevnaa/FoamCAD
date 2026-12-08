@@ -41,20 +41,27 @@ PYTHON_PACKAGES = (
     "typing_extensions",
     "ifcopenshell",
     "scipy",
+    # BUG-4593: ifcopenshell.util.element (IFC import's properties, material, storey) imports shapely.
+    "shapely",
 )
 # Packages whose extension modules join the PE closure (numpy's core imports libcblas.dll from Library/bin, which
 # nothing else pulls in). PySide6 is left out: its module per Qt library would pull in Qt DLLs FoamCAD never loads.
-CLOSURE_PACKAGES = ("shiboken6", "numpy", "pivy", "yaml", "ifcopenshell", "scipy")
+CLOSURE_PACKAGES = ("shiboken6", "numpy", "pivy", "yaml", "ifcopenshell", "scipy", "shapely")
 # BUG-4578: the PySide6 modules FoamCAD imports join the closure, so the Qt DLL each one loads is staged. QtTest
 # (Gui/input_tools.py: MCP input and window capture) failed with "DLL load failed" in the 1.1.0 zip: no Qt6Test.dll.
 PYSIDE_CLOSURE_MODULES = ("QtCore", "QtGui", "QtWidgets", "QtTest", "QtPrintSupport", "QtSvg", "QtSvgWidgets",
                           "QtOpenGLWidgets", "QtUiTools", "QtNetwork")
 # DLLs loaded with LoadLibrary, which no import table names: the BLAS/LAPACK shims numpy links (libcblas.dll...) load
 # mkl_rt.3.dll, which loads its threading layer and the kernel for the CPU it runs on (q22: "_multiarray_umath: The
-# specified module could not be found" with libcblas staged).
+# specified module could not be found" with libcblas staged). BUG-4592: conda-forge's libiomp5md.dll is a shim whose
+# every export is forwarded to libomp.dll; forwarders are in no import table, so the 1.1.0 bundle lacked libomp.dll
+# and the first threaded MKL call (numpy.linalg.inv, assembly solve, camera render) died with 0xC06D007F.
 RUNTIME_LOADED_DLLS = ("mkl_rt.3.dll", "mkl_core.3.dll", "mkl_intel_thread.3.dll", "mkl_sequential.3.dll",
-                       "libiomp5md.dll", "mkl_def.3.dll", "mkl_mc3.3.dll", "mkl_avx*.3.dll", "mkl_vml_*.3.dll")
-QT_PLUGIN_GROUPS = ("platforms", "imageformats", "iconengines", "styles")
+                       "libiomp5md.dll", "libomp.dll", "mkl_def.3.dll", "mkl_mc3.3.dll", "mkl_avx*.3.dll",
+                       "mkl_vml_*.3.dll")
+# BUG-4598: tls holds Qt's TLS backends (qschannelbackend.dll); without it QSslSocket has no backend and the Help
+# update check over https:// failed with "TLS initialization failed".
+QT_PLUGIN_GROUPS = ("platforms", "imageformats", "iconengines", "styles", "tls")
 SYSTEM_DLLS = {
     "advapi32.dll", "bcrypt.dll", "comdlg32.dll", "crypt32.dll",
     "dwmapi.dll", "gdi32.dll", "imm32.dll", "kernel32.dll",
@@ -73,6 +80,10 @@ SYSTEM_DLLS = {
     "propsys.dll",
     # The Explorer thumbnail provider (bin/FoamCADThumbnail.dll) draws through the Windows Imaging Component.
     "windowscodecs.dll",
+    # BUG-4600: imported by the Qt plugins (qwindows.dll, qdirect2d.dll), which now join the closure.
+    "d2d1.dll", "d3d9.dll", "setupapi.dll", "uiautomationcore.dll", "wtsapi32.dll",
+    # BUG-4598: the Schannel TLS backend (bin/plugins/tls/qschannelbackend.dll) imports Windows CNG.
+    "ncrypt.dll",
 }
 _DLL = re.compile(r"^\s*([A-Za-z0-9_.+-]+\.dll)\s*$", re.IGNORECASE)
 
@@ -304,9 +315,13 @@ def stage_bundle(
             + [p for package in CLOSURE_PACKAGES   # q22: numpy failed to import in the staged package
                for p in (output / "Lib" / "site-packages" / package).rglob("*") if p.suffix.lower() in (".pyd", ".dll")]
             + [p for module in PYSIDE_CLOSURE_MODULES
-               for p in (output / "Lib" / "site-packages" / "PySide6").glob(module + ".*.pyd")],
+               for p in (output / "Lib" / "site-packages" / "PySide6").glob(module + ".*.pyd")]
+            # BUG-4600: Qt loads its plugins at run time; qwebp.dll's libwebpdemux.dll was never staged, so a WebP
+            # texture read as None.
+            + sorted((output / "bin" / "plugins").rglob("*.dll")),
         )
 
+    refresh_build_manifest(output)
     files = []
     for path in sorted(p for p in output.rglob("*") if p.is_file()):
         files.append({
@@ -334,6 +349,35 @@ def stage_bundle(
     return manifest
 
 
+BUILD_MANIFEST = Path("Mod") / "FoamCAD" / ".build_manifest.json"
+
+
+def refresh_build_manifest(stage: Path, *, check_only: bool = False) -> list[str]:
+    """BUG-4616: make Mod/FoamCAD/.build_manifest.json describe the staged bytes; return the paths that differed.
+
+    build_integrity.py hashed the build tree's copies; a file that differs in the bundle (the 1.1.0 zip carried one
+    replaced with its committed content) left a nested digest that matched neither. ``check_only`` reports and
+    leaves the file alone. The tree digest is build_integrity.tree_digest over the refreshed hashes.
+    """
+    target = stage / BUILD_MANIFEST
+    if not target.is_file():
+        return []
+    record = json.loads(target.read_text("utf-8"))
+    hashes = record.get("files", {})
+    stale = sorted(rel for rel in hashes
+                   if (stage / BUILD_MANIFEST.parent / rel).is_file()
+                   and sha256(stage / BUILD_MANIFEST.parent / rel) != hashes[rel])
+    if stale and not check_only:
+        for rel in stale:
+            hashes[rel] = sha256(stage / BUILD_MANIFEST.parent / rel)
+        digest = hashlib.sha256()
+        for rel in sorted(hashes):
+            digest.update(("%s=%s\n" % (rel, hashes[rel])).encode())
+        record["tree_digest"] = digest.hexdigest()
+        target.write_text(json.dumps(record, indent=0, sort_keys=True), encoding="utf-8")
+    return stale
+
+
 def _clean_environment() -> dict[str, str]:
     """The probe's environment without the build's runtime: only Windows on PATH."""
     environment = {key: value for key, value in os.environ.items()
@@ -354,6 +398,9 @@ def verify_relocated(stage: Path) -> None:
             raise RuntimeError(f"bundle manifest file is missing before relocation: {relative}")
         if path.stat().st_size != record["size"] or sha256(path) != record["sha256"]:
             raise RuntimeError(f"bundle manifest integrity mismatch before relocation: {relative}")
+    stale = refresh_build_manifest(stage, check_only=True)
+    if stale:
+        raise RuntimeError(f"{BUILD_MANIFEST.as_posix()} does not match the staged files: {', '.join(stale)}")
     with tempfile.TemporaryDirectory(prefix="foamcad_relocate_") as temporary:
         moved = Path(temporary) / "FoamCAD"
         shutil.copytree(stage, moved)
@@ -362,6 +409,8 @@ def verify_relocated(stage: Path) -> None:
             "import FoamApp, Part, unicodedata, foamcad.facade\n"
             # BUG-4578/4579: what shipped modules import at run time, so a gap fails here and not for a user.
             "import packaging.version, typing_extensions, ifcopenshell, scipy.sparse.linalg, PySide6.QtTest\n"
+            "import numpy; numpy.linalg.inv(numpy.eye(4))\n"  # BUG-4592: threaded MKL loads libomp.dll
+            "import ifcopenshell.util.element\n"  # BUG-4593: needs shapely (and its geos_c.dll)
             "d=FoamApp.newDocument('relocation')\n"
             "o=d.addObject('Part::Box','Box'); d.recompute()\n"
             "print('FOAMCAD_RELOCATED', FoamApp.ConfigGet('ExeName'), o.Shape.isValid())\n",

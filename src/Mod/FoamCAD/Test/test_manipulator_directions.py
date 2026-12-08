@@ -218,15 +218,15 @@ class TestHandleStaysReachable(unittest.TestCase):
         self.assertEqual(reach_shift([(400, 700), (400, -500)], (800, 600), 20), (0.0, -400.0))
 
     def test_off_screen_handle_pans_back_into_view(self):
-        from Gui.manipulator import ParameterHandle
+        from Gui.manipulator import ARROW_GAP, ParameterHandle
         view = _OrthoView()
         handle = types.SimpleNamespace(
-            view=view, direction=_Vec(0, 1, 0), scale=2.0, name="distance",
+            view=view, direction=_Vec(0, 1, 0), scale=2.0, name="distance", arrow_gap=ARROW_GAP,
             fields={"distance": types.SimpleNamespace(kind="length")})
         point = _Vec(40, 70, 0)  # 400 px above the centre: off a 600 px view
         ParameterHandle._keep_reachable(handle, point)
         margin = 600 * .06
-        for k in (-1.3, 0.0, 1.3, 2.2):
+        for k in (0.0, ARROW_GAP - 1.3, ARROW_GAP + 2.2):  # BUG-4631: the anchor and the arrow that starts at it
             _x, y = view.getPointOnScreen(40, 70 + 2.0 * k, 0)
             self.assertGreaterEqual(y, margin - 1e-6)
             self.assertLessEqual(y, 600 - margin + 1e-6)

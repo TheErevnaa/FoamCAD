@@ -39,7 +39,8 @@ STEP_KEYS = {"id", "operation", "params"}
 #: of them (PLAN-016 Invert visibility: hide one group, show the other) is one undo step. Kept out of
 #: `admitted()`, which also decides what "Insert Feature Here" may offer.
 #: BUG-3537: colouring a model is in-document too (a CAD rollback restores it), so a recipe may colour what it builds.
-BATCH_DISPLAY = frozenset({"CAD.VISIBILITY.SET", "CAD.APPEARANCE.SET"})
+#: BUG-4644: hidden faces are a property of the body too, so Show all shows objects and faces as one undo step.
+BATCH_DISPLAY = frozenset({"CAD.VISIBILITY.SET", "CAD.APPEARANCE.SET", "CAD.VISIBILITY.FACES"})
 
 #: Deletion a batch may carry so a re-edit (A2-07: delete the old result, run the operation again)
 #: is one undo step; the batch rollback restores what it deleted. Also kept out of `admitted()`. BUG-4215: a

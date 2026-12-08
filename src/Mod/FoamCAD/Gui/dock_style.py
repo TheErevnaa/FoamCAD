@@ -130,5 +130,87 @@ def apply_default_layout(window=None):  # pragma: no cover - GUI
     return done
 
 
-__all__ = ["FOAMCAD_DOCKS", "LAYOUT_PREFS", "UNCHECKED_BORDER", "apply_default_layout", "checkbox_qss",
-           "contrast_ratio", "install_checkbox_contrast", "merged_qss", "tree_font_reset"]
+#: BUG-4627: the dock area Display > Panels > Reset Layout puts each dock it knows in, by objectName or title. A dock
+#: not listed keeps its area and is only docked again if it floats.
+DEFAULT_DOCK_AREAS = {
+    "FoamCADRibbon": "top",
+    "FoamCADStructure": "left", "FoamCADOptions": "left", "Tasks": "left",  # BUG-4636: Tasks tabbed with Structure
+    "FoamCADNamedRegions": "bottom", "FoamCADPairs": "bottom", "FoamCADRuler": "bottom",
+    "Report view": "bottom", "Python console": "bottom",
+}
+#: The width (px) of the left and right dock areas after a reset; the Structure dock's own minimum is 275.
+RESET_DOCK_WIDTH = 300
+#: The stock group that keeps the saved window state (``MainWindowState``).
+MAIN_WINDOW_PREFS = "User parameter:BaseApp/Preferences/MainWindow"
+
+
+def default_dock_area(name, title=""):
+    """The area ('top', 'left', 'bottom') a reset puts the dock *name* (or *title*) in; None to leave it."""
+    return DEFAULT_DOCK_AREAS.get(str(name or "")) or DEFAULT_DOCK_AREAS.get(str(title or ""))
+
+
+def reset_layout(window=None):  # pragma: no cover - GUI
+    """BUG-4627: the default window layout, live, and no saved state to bring the old one back at the next start.
+
+    Floating docks are docked again, the docks FoamCAD places go back to their areas (the ribbon on top, Structure
+    with Options below it on the left), the Report is hidden as on the first start, and the left and right areas
+    get their normal width so the 3D view has the rest. Not a model change: no undo step."""
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+    from PySide import QtCore, QtWidgets  # noqa: PLC0415
+
+    from .ribbon import DOCK_CONTROLS, find_dock  # noqa: PLC0415
+    from .statusbar import user_message  # noqa: PLC0415
+
+    window = window or FoamGui.getMainWindow()
+    areas = {"top": QtCore.Qt.TopDockWidgetArea, "left": QtCore.Qt.LeftDockWidgetArea,
+             "bottom": QtCore.Qt.BottomDockWidgetArea}
+    docks = [dock for dock in window.findChildren(QtWidgets.QDockWidget) if dock.parentWidget() == window]
+    for dock in docks:
+        hidden = dock.isHidden()
+        if dock.isFloating():
+            dock.setFloating(False)
+        wanted = default_dock_area(dock.objectName(), dock.windowTitle())
+        if wanted and window.dockWidgetArea(dock) != areas[wanted]:
+            window.addDockWidget(areas[wanted], dock)
+        dock.setHidden(hidden)
+    structure = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
+    options = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
+    if structure is not None:
+        structure.show()
+        structure.raise_()
+        if options is not None:
+            hidden = options.isHidden()
+            window.splitDockWidget(structure, options, QtCore.Qt.Vertical)
+            options.setHidden(hidden)
+        tasks = window.findChild(QtWidgets.QDockWidget, "Tasks")
+        if tasks is not None:  # BUG-4636
+            from .layout_context import place_tasks_beside_structure  # noqa: PLC0415
+            place_tasks_beside_structure(window, tasks)
+    report = find_dock(*DOCK_CONTROLS["report-view"])
+    if report is not None:
+        report.hide()
+    sized = {}
+
+    def widths():
+        # the left area takes Structure's width; the right one the first shown dock's
+        for area, side in ((QtCore.Qt.LeftDockWidgetArea, "left"), (QtCore.Qt.RightDockWidgetArea, "right")):
+            shown = [dock for dock in docks if dock.isVisible() and not dock.isFloating()
+                     and window.dockWidgetArea(dock) == area]
+            if structure is not None and structure in shown:
+                shown.remove(structure)
+                shown.insert(0, structure)
+            if shown:
+                window.resizeDocks(shown[:1], [RESET_DOCK_WIDTH], QtCore.Qt.Horizontal)
+                sized[side] = shown[0].objectName()
+
+    widths()
+    QtCore.QTimer.singleShot(0, widths)  # again once the moves above are laid out
+    FoamApp.ParamGet(MAIN_WINDOW_PREFS).RemString("MainWindowState")
+    user_message(tr("Window layout reset to the default\n"))
+    return {"docks": len(docks), "sized": sized}
+
+
+__all__ = ["DEFAULT_DOCK_AREAS", "FOAMCAD_DOCKS", "LAYOUT_PREFS", "MAIN_WINDOW_PREFS", "RESET_DOCK_WIDTH",
+           "UNCHECKED_BORDER", "apply_default_layout", "checkbox_qss", "contrast_ratio", "default_dock_area",
+           "install_checkbox_contrast", "merged_qss", "reset_layout", "tree_font_reset"]

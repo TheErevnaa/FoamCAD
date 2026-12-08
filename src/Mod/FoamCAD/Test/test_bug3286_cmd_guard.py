@@ -43,7 +43,9 @@ def _fires(node: ast.If, path: Path, name: str, spec, argv) -> bool:
 
 
 def _checks():
-    return [p for p in sorted(TEST.glob("*_check.py")) if p.name not in NOT_FOR_FOAMCADCMD]
+    # a test_*.py file is a unit test (unittest discover), even one named after the check it tests
+    return [p for p in sorted(TEST.glob("*_check.py"))
+            if p.name not in NOT_FOR_FOAMCADCMD and not p.name.startswith("test_")]
 
 
 class CmdGuardTest(unittest.TestCase):

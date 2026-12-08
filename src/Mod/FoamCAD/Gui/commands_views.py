@@ -1049,7 +1049,7 @@ class CheckForUpdates(_FoamCADCommand):
 
         group = FoamApp.ParamGet(PREF_PATH)
         try:
-            from foamcad import __version__ as current
+            current = update_check.installed_version(FoamApp.ConfigGet)
         except ImportError:  # pragma: no cover
             current = "0"
         if getattr(type(self), "_checking", False):

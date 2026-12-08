@@ -504,6 +504,11 @@ class VisibilityAndComponentTests(unittest.TestCase):
         return ctx
 
     def test_showing_a_folder_keeps_consumed_operands_hidden(self):
+        # BUG-002: the Cut is filed with its Base and Tool, which the folder show turns on with the rest. BUG-4586:
+        # an operand outside the shown tree that the user showed on its own is left shown.
+        for operand in (self.outer, self.inner):
+            operand.Visibility = False
+            self.folder.addObject(operand)
         self.run_op(set_visibility, "CAD.VISIBILITY.SET", objects=["Walls"], visible=True)
         self.assertEqual([o.Visibility for o in (self.folder, self.wall, self.outer, self.inner)],
                          [True, True, False, False])
@@ -511,7 +516,7 @@ class VisibilityAndComponentTests(unittest.TestCase):
     def test_a_named_operand_stays_shown_beside_its_result(self):
         # BUG-045: showing [Fuselage, Window_Patches] hid the Fuselage again as
         # an operand below the window cut, so the airliner lost its fuselage.
-        self.inner.Visibility = False
+        self.inner.Visibility = self.outer.Visibility = False  # the Cut hid its operands
         self.run_op(set_visibility, "CAD.VISIBILITY.SET", objects=["Inner", "Wall"], visible=True)
         self.assertEqual([o.Visibility for o in (self.wall, self.inner, self.outer)], [True, True, False])
 

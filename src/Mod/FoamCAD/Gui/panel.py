@@ -894,7 +894,11 @@ def _refresh(dock):  # pragma: no cover - requires a GUI session
 def _refresh_now(dock):  # pragma: no cover - requires a GUI session
     QtCore, QtGui = _qt()
     dock._foamcad_document = FoamApp.ActiveDocument
-    facade = _facade()
+    from .commands import session_if_ready  # noqa: PLC0415
+
+    # A stepped open exposes the document before its saved region table has loaded (BUG-4615).
+    document = dock._foamcad_document
+    facade = session_if_ready(document, then=lambda: _refresh(dock)) if document is not None else None
     rows = facade.named_regions() if facade is not None else []
     selection_rows = facade.selection_sets() if facade is not None else []
     unassigned = facade.unassigned_faces() if facade is not None else []

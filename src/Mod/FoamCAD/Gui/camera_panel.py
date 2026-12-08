@@ -114,11 +114,18 @@ def source_values(stored: dict) -> dict:
     return out
 
 
-def render_params(values: dict, mm=lambda v: float(v)) -> dict:
+def render_choices(names) -> list:
+    """BUG-4625: the Render panel's cameras: the stored ones (Save View keeps its named views there too), then the
+    3D view's own camera, so a picture can be drawn with no stored camera at all."""
+    return [*names, THIS_VIEW]
+
+
+def render_params(values: dict, mm=lambda v: float(v), this_view=None) -> dict:
     """CAD.CAMERA.RENDER params from the Render Camera Image panel `values` (BUG-2751: every key).
 
     0 for width, height, scale or tolerance keeps the camera's own (or the automatic) value; empty objects draws
-    every visible object. Raises ValueError naming what is wrong.
+    every visible object. Camera `THIS_VIEW` sends `this_view()`, the 3D view's camera as an inline camera
+    (BUG-4625). Raises ValueError naming what is wrong.
     """
     path = str(values.get("path") or "").strip()
     if not path:
@@ -128,6 +135,10 @@ def render_params(values: dict, mm=lambda v: float(v)) -> dict:
     if not os.path.isabs(path):
         raise ValueError(tr("The PNG file needs a full path, e.g. C:\\Pictures\\view.png"))
     params = {"camera": str(values["camera"]), "path": path}
+    if params["camera"] == THIS_VIEW:
+        if this_view is None:
+            raise ValueError(tr("Open a 3D view to draw from it, or choose a stored camera"))
+        params["camera"] = this_view()
     for key in ("width", "height"):
         if int(values[key]) > 0:
             params[key] = int(values[key])
@@ -331,13 +342,29 @@ def render_panel(command, document, names):  # pragma: no cover - GUI
     from .commands import invoke
     from .options_host import OptionField, dialog_folder, remember_folder, show_options
 
-    names = list(names)
+    import FoamGui
+
+    from foamcad.cad import camera_ops
+
+    names = render_choices(names)
     folder = dialog_folder("image", os.path.expanduser("~"))
     keep = {"remember": False}
+
+    def this_view():
+        view = FoamGui.ActiveDocument.ActiveView if FoamGui.ActiveDocument is not None else None
+        if view is None or not hasattr(view, "getCameraNode"):
+            raise ValueError(tr("Open a 3D view to draw from it, or choose a stored camera"))
+        try:
+            width, height = view.getSize()
+        except Exception:  # noqa: BLE001
+            width, height = 1280, 960
+        return camera_ops.stored_form(camera_view.read_exact(view, max(int(width), 1), max(int(height), 1)))
+
+    first = "view" if names[0] == THIS_VIEW else names[0]
     fields = (
         OptionField("camera", "Camera", "choice", names[0], tuple(names), **keep,
-                    help="The stored camera to draw from"),
-        OptionField("path", "PNG file", "path", os.path.join(folder, names[0] + ".png"), path_mode="save",
+                    help="A stored camera or saved view to draw from, or (this view): the 3D view's camera now"),
+        OptionField("path", "PNG file", "path", os.path.join(folder, first + ".png"), path_mode="save",
                     filters="PNG image (*.png)", folder_key="image", required=True, **keep,
                     help="The picture to write"),
         OptionField("width", "Image width (px, 0 = camera)", "int", 0, minimum=0, maximum=16384,
@@ -359,7 +386,7 @@ def render_panel(command, document, names):  # pragma: no cover - GUI
 
     def preview(values):
         try:
-            params = render_params(values, to_mm)
+            params = render_params(values, to_mm, this_view)
         except ValueError as exc:
             return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc),
                                    artifacts=())
@@ -367,16 +394,17 @@ def render_panel(command, document, names):  # pragma: no cover - GUI
                                # The file name only: a whole path does not wrap and widened the panel past the
                                # dock, scrolling the labels out of sight.
                                message=tr("Done writes %s from camera %s.") % (os.path.basename(params["path"]),
-                                                                              params["camera"]))
+                                                                              values["camera"]))
 
     def apply(values):
-        params = render_params(values, to_mm)
+        params = render_params(values, to_mm, this_view)
         remember_folder("image", params["path"])
         return invoke(command.operation_id, **params)
 
     return show_options(command.__class__.__name__, "Render Camera Image", fields, apply, preview=preview,
-                        instructions="Choose a stored camera and the PNG to write; 0 keeps the camera's own size "
-                                     "and scale. Done writes the picture (the model is not changed).")
+                        instructions="Choose a stored camera, a saved view or (this view), and the PNG to write; 0 "
+                                     "keeps the camera's own size and scale. Done writes the picture (the model is "
+                                     "not changed).")
 
 
 # -- Match Photo Camera -----------------------------------------------------------------------------------------

@@ -1017,7 +1017,8 @@ public:
         else if (auto dockWidget = qobject_cast<QDockWidget*>(parent)) {
             const QDockWidget::DockWidgetFeatures features = dockWidget->features();
 
-            actions.append(&_actOverlay);
+            // FoamCAD BUG-4636: a docked panel offers only Float and Close; the overlay toggle (and with it the
+            // transparent and auto hide/show modes) rearranged the docks over the 3D view by accident.
             if (features.testFlag(QDockWidget::DockWidgetFloatable)) {
                 actions.append(&_actFloat);
             }

@@ -113,6 +113,11 @@ def _document(name):
     return FoamApp.listDocuments().get(name)
 
 
+def _uid(doc) -> str:
+    """BUG-4613: what tells the document the turn started on from a new one given the same name."""
+    return str(getattr(doc, "Uid", "") or "") if doc is not None else ""
+
+
 def start(view, doc) -> None:
     """Turn ``view``'s camera about the world Z axis through the middle of the scene."""
     if running():
@@ -120,7 +125,7 @@ def start(view, doc) -> None:
     QtCore = _qt()
     view.getCameraNode()  # fails now, not on the first frame, when the view has no camera
     _state.update(view=view, start=(center_of(_box(doc)), time.perf_counter()), period=period_of(doc), frames=0,
-                  doc=doc.Name if doc is not None else "")
+                  doc=doc.Name if doc is not None else "", uid=_uid(doc))
     timer = QtCore.QTimer()
     timer.setInterval(FRAME_MS)
     timer.timeout.connect(_tick)
@@ -137,7 +142,8 @@ def _tick() -> None:
         now = time.perf_counter()
         _state["start"] = (center, now)
         doc = _document(_state["doc"]) if _state["doc"] else None
-        if _state["doc"] and doc is None:
+        if _state["doc"] and (doc is None or _uid(doc) != _state.get("uid", "")):
+            # BUG-4613: closed, or closed and a new document made under its name: the view is gone, never read it
             raise RuntimeError("document closed")
         _state["period"] = period = period_of(doc) if doc is not None else _state["period"]
         angle = step_angle(now - last, period)

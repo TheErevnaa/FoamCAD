@@ -150,6 +150,12 @@ def outcome_text(result) -> str:
     return head + ("  |  " + "  |  ".join(warnings) if warnings else "")
 
 
+def status_text(counts: str, result: str = "") -> str:
+    """BUG-4607: the dock's status line: the last action's result (a refusal's cycle chain, Break's independence
+    note) stays above the link counts when the tables are read again, until the next panel action."""
+    return "%s\n%s" % (result, counts) if result else counts
+
+
 # ------------------------------------------------------------------ Qt plumbing
 
 
@@ -172,6 +178,7 @@ def _payload(result, kind):
 def _status(text):  # pragma: no cover - requires a GUI session
     dock = _find_dock(_DOCK_NAME)
     if dock is not None:
+        dock._foamcad_result = text  # BUG-4607: a later refresh keeps it above the counts
         dock._foamcad_status.setText(text)
     FoamApp.Console.PrintMessage("[FoamCAD] %s\n" % (text,))
 
@@ -252,8 +259,14 @@ def _open_form(dialog, apply, status=None):  # pragma: no cover - requires a GUI
 
 
 def _report(result, what):  # pragma: no cover - requires a GUI session
-    refresh()
-    _status("%s: %s" % (what, outcome_text(result)))
+    text = "%s: %s" % (what, outcome_text(result))
+    dock = _find_dock(_DOCK_NAME)
+    if dock is not None:  # BUG-4607: kept by every later refresh (the document follower's too)
+        dock._foamcad_result = text
+    if refresh() is None:
+        _status(text)
+    else:
+        FoamApp.Console.PrintMessage("[FoamCAD] %s\n" % (text,))
     return result
 
 
@@ -387,8 +400,9 @@ def show_layout_panel():  # pragma: no cover - requires a GUI session
         buttons["break"].clicked.connect(lambda *_: repair(action="break"))
         buttons["publish"].clicked.connect(lambda *_: publish())
         buttons["unpublish"].clicked.connect(lambda *_: unpublish())
-        buttons["refresh"].clicked.connect(lambda *_: refresh())
+        buttons["refresh"].clicked.connect(lambda *_: show_layout_panel())
         _follow_document(dock, QtCore)
+    dock._foamcad_result = ""  # BUG-4607: a new panel action; the last one's result goes
     refresh()
     return dock
 
@@ -498,9 +512,9 @@ def refresh(report=None):  # pragma: no cover - requires a GUI session
             published.setCurrentCell(i, 0)
     n_bad = sum(1 for r in report["consumes"] if r["state"] in ("missing", "cycle"))
     n_old = sum(1 for r in report["consumes"] if r["state"] == "stale")
-    dock._foamcad_status.setText(
-        tr("%d link(s): %d need repair, %d stale. %d published.") % (len(report["consumes"]), n_bad, n_old,
-                                                                 len(report["publishes"])))
+    counts = tr("%d link(s): %d need repair, %d stale. %d published.") % (len(report["consumes"]), n_bad, n_old,
+                                                                      len(report["publishes"]))
+    dock._foamcad_status.setText(status_text(counts, getattr(dock, "_foamcad_result", "")))
     return report
 
 

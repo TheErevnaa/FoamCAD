@@ -337,9 +337,9 @@ IMPORT_UNITS = {
         "correction is needed. Check the measured size below."
     ),
     "DOC.IMPORT.MESH": (
-        "PLY carries NO units, and the 3MF unit attribute is not read: the numbers in the file "
-        "were read as millimetres (3MF's default unit). If the exporter wrote metres or inches, "
-        "pick a units correction. Check the measured size below."
+        "PLY carries NO units: its numbers were read as millimetres. A 3MF file is scaled from "
+        "its declared unit (millimetres by default) to millimetres. If a PLY exporter wrote "
+        "metres or inches, pick a units correction. Check the measured size below."
     ),
 }
 

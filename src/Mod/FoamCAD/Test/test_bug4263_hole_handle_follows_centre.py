@@ -38,8 +38,9 @@ class HoleHandleTests(base.HandleTests):
         for spin, value in zip(self.dock._foamcad_fields["position"][0]._foamcad_parts, (x, y, z)):
             spin.setValue(value)
 
-    def at(self, handle):
-        return tuple(round(v, 6) for v in handle.axis_transform.translation.getValue())
+    def at(self, handle):  # the drawn arrow's anchor: BUG-4631 lifts the arrow off it by arrow_gap
+        lift = handle.direction * (handle.arrow_gap * handle.scale)
+        return tuple(round(v - d, 4) for v, d in zip(handle.axis_transform.translation.getValue(), (lift.x, lift.y, lift.z)))
 
     def test_typed_centre_moves_the_handle(self):
         handle = self.hole_form()

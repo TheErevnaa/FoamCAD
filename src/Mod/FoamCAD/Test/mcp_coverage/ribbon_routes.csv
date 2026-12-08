@@ -24,7 +24,7 @@ File,Import,Export,FoamCAD_Export,wired,,FoamCAD GUI cmd (no op),equivalent_op,D
 File,Import,Export with Options…,FoamCAD_ExportWithOptions,wired,,FoamCAD GUI cmd (no op),equivalent_op,DOC.EXPORT.* (the Export dialog's formats)
 File,Revision,Mark Revision,FoamCAD_RevisionCreate,wired,DOC.REVISION.CREATE,facade op,typed_op,
 File,Revision,Compare Revisions,FoamCAD_RevisionCompare,wired,DOC.REVISION.COMPARE,facade op,typed_op,
-File,Publish,FoamCAD Options,ui:preferences,native,,layout/workbench,layout,
+File,Settings,FoamCAD Options,ui:preferences,native,,layout/workbench,layout,
 File,Help,Quick Start,FoamCAD_QuickStart,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
 File,Help,Find Command,FoamCAD_CommandSearch,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
 File,Help,Keyboard Shortcuts,FoamCAD_KeyboardShortcuts,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
@@ -356,6 +356,7 @@ Display,Panels,Options,ui:options,wired,,layout/workbench,layout,
 Display,Panels,Properties,ui:properties,wired,,layout/workbench,layout,
 Display,Panels,Report View,ui:report-view,wired,,layout/workbench,layout,
 Display,Panels,Selection View,ui:selection-view,wired,,layout/workbench,layout,
+Display,Panels,Reset Layout,ui:reset-layout,wired,,layout/workbench,layout,
 Assembly,Component,Make Component,FoamCAD_MakeComponent,wired,CAD.COMPONENT.CREATE,facade op,typed_op,
 Assembly,Component,Move,FoamCAD_DirectMoveComponent,wired,DIRECT.MOVE.COMPONENT,facade op,typed_op,
 Assembly,Component,Place Component,FoamCAD_AssemblyPlace,wired,CAD.ASSEMBLY.PLACE,facade op,typed_op,

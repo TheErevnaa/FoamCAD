@@ -116,7 +116,8 @@ class WrapPanel:  # pragma: no cover - requires a GUI session
         self.passages.setMaximumHeight(90)
         layout.addWidget(self.passages)
 
-        row = QtWidgets.QHBoxLayout()
+        # BUG-4639: the name and X, Y, Z side by side were 467 px, wider than the Options panel; one per line
+        row = QtWidgets.QVBoxLayout()
         self.name = QtWidgets.QLineEdit(self.widget)
         self.name.setObjectName("FoamCADWrapPassageName")
         self.name.setPlaceholderText(tr("name"))
@@ -131,13 +132,14 @@ class WrapPanel:  # pragma: no cover - requires a GUI session
             row.addWidget(box)
             self.coords.append(box)
         layout.addLayout(row)
+        # BUG-4639: "(0 = point)" as a suffix made the half-size box and its unit 345 px wide; it is a label now
+        layout.addWidget(QtWidgets.QLabel(tr("Half-size (0 = point):"), self.widget))
         row2 = QtWidgets.QHBoxLayout()
         self.half = QtWidgets.QDoubleSpinBox(self.widget)
         self.half.setObjectName("FoamCADWrapPassageHalf")
         self.half.setRange(0.0, 1.0e6)
         self.half.setDecimals(4)
         self.half.setPrefix("+/- ")
-        self.half.setSuffix(" (0 = point)")
         self.half.setToolTip(tr("Half-size of a box around the point that must stay open; 0 tests the point."))
         row2.addWidget(self.half)
         # One unit for the point and the half-size; the stored entries stay in mm (PLAN-015 N9-11a).
@@ -149,14 +151,14 @@ class WrapPanel:  # pragma: no cover - requires a GUI session
         self.units.currentTextChanged.connect(self._show_in)
         row2.addWidget(self.units)
         layout.addLayout(row2)
-        row3 = QtWidgets.QHBoxLayout()
-        for label, slot, oname in (("Add passage", self.add, "FoamCADWrapAdd"),
-                                   ("Use picked point", self.use_pick, "FoamCADWrapPick"),
-                                   ("Remove", self.remove, "FoamCADWrapRemove")):
+        row3 = QtWidgets.QGridLayout()  # BUG-4639: two to a row, so the three fit a narrow panel
+        for index, (label, slot, oname) in enumerate((("Add passage", self.add, "FoamCADWrapAdd"),
+                                                      ("Use picked point", self.use_pick, "FoamCADWrapPick"),
+                                                      ("Remove", self.remove, "FoamCADWrapRemove"))):
             button = QtWidgets.QPushButton(tr(label), self.widget)
             button.setObjectName(oname)
             button.clicked.connect(slot)
-            row3.addWidget(button)
+            row3.addWidget(button, *divmod(index, 2))
         layout.addLayout(row3)
 
         self.report_list = QtWidgets.QListWidget(self.widget)

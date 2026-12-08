@@ -54,6 +54,13 @@ import sysconfig
 # over the staged Qt/PySide 6.8 pair and made the GUI unloadable.  Locate the
 # packaged environment first; retain sysconfig as the source-tree fallback.
 _site_candidates = []
+# BUG-4595: an unpacked bundle carries its runtime in <home>/Lib/site-packages and has no Library/bin, so the
+# PATH scan below found only an unrelated conda install (Anaconda's Python 3.11 packages ahead of the bundle's
+# 3.14 ones: NumPy and QtCore failed to import). The installation's own runtime is tried first.
+try:
+    _site_candidates.append(os.path.join(FoamApp.getHomePath(), "Lib", "site-packages"))
+except Exception:
+    pass
 _runtime_paths = list(sys.path) + os.environ.get("PATH", "").split(os.pathsep)
 for _entry in _runtime_paths:
     _path = os.path.normpath(_entry)

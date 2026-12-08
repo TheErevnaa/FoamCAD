@@ -169,6 +169,12 @@ void ViewProviderPage::updateData(const App::Property* prop)
     else if (prop == &(page->Template)) {
         if (!page->isUnsetting()) {
             //check if a template has been added to scene first?
+            // FoamCAD (BUG-4620): a new sheet that was never shown has no template item yet, so an
+            // SVG/PDF export before first display left out the frame and title block. Attach it now.
+            auto* pageTemplate = dynamic_cast<TechDraw::DrawTemplate*>(page->Template.getValue());
+            if (pageTemplate && !m_graphicsScene->getTemplate()) {
+                m_graphicsScene->attachTemplate(pageTemplate);
+            }
             m_graphicsScene->matchSceneRectToTemplate();
             m_graphicsScene->updateTemplate();
         }

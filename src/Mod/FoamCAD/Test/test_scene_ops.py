@@ -241,12 +241,15 @@ class RigBudgetGridTests(unittest.TestCase):
         for rig, count in ((m.RIG_SUN, 1), (m.RIG_THREE_POINT, 3), (m.RIG_STUDIO, 3)):
             out = payload(run(self.doc, m.OP_RIG, rig=rig, view_direction=[0, 1, 0]))
             self.assertEqual(len(out["added"]), count)
-        casters = [o for o in so.lights_of(self.doc) if o.CastShadows]
-        self.assertEqual(len(casters), 3)   # the sun, the key light and the top light
-        for light in so.lights_of(self.doc):
-            self.assertAlmostEqual(math.sqrt(sum(c * c for c in light.Direction)), 1.0)
-        key = so.find_light(self.doc, "Key light")
-        self.assertLess(key.Direction[2], 0)   # key light comes from above
+            lights = so.lights_of(self.doc)
+            self.assertEqual(len(lights), count)   # BUG-4638: a preset replaces the scene's lights
+            casters = [o for o in lights if o.CastShadows]
+            self.assertEqual(len(casters), 1)   # the sun, the key light or the top light
+            for light in lights:
+                self.assertAlmostEqual(math.sqrt(sum(c * c for c in light.Direction)), 1.0)
+            if rig == m.RIG_THREE_POINT:
+                key = so.find_light(self.doc, "Key light")
+                self.assertLess(key.Direction[2], 0)   # key light comes from above
         with self.assertRaisesRegex(Exception, "rig must be one of"):
             run(self.doc, m.OP_RIG, rig="Disco")
 

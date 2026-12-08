@@ -189,6 +189,30 @@ def _delete_native(native):
         _native_delete(native)
 
 
+def scene_delete_steps(objects):
+    """``([(operation, params), ...], rest)``: the scene lights and dynamic grids of *objects* as their CAD.SCENE.*
+    deletes, and what is left. BUG-4581/4588: they have no shape, so Delete, Shift+Delete and Ctrl+X handed them to
+    Std_Delete (App removeObject) instead of CAD.SCENE.LIGHT.DELETE / CAD.SCENE.GRID.SET ``remove``."""
+    from foamcad.scene import model as m
+
+    lights = [obj.Name for obj in objects if m.scene_type(obj) == m.TYPE_LIGHT]
+    grids = [obj.Name for obj in objects if m.scene_type(obj) == m.TYPE_GRID]
+    steps = [(m.OP_LIGHT_DELETE, {"lights": lights})] if lights else []
+    steps += [(m.OP_GRID_SET, {m.GRID_REF_KEY: name, m.GRID_REMOVE_KEY: True}) for name in grids]
+    rest = [obj for obj in objects if m.scene_type(obj) not in (m.TYPE_LIGHT, m.TYPE_GRID)]
+    return steps, rest
+
+
+def _invoke_chain(steps, done):
+    """Run *steps* one after another (each its own undo step); `done()` once every one has committed."""
+    if not steps:
+        done()
+        return
+    (operation, params), later = steps[0], steps[1:]
+    _invoke_then(operation, lambda result: (result is not None and result.succeeded
+                                            and _invoke_chain(later, done)), **params)
+
+
 class Delete(_DisplayCommand):
     menu_text = "Delete"
     tool_tip = ("Delete the selected bodies and show again the operands nothing else uses; "
@@ -219,6 +243,12 @@ class Delete(_DisplayCommand):
         self._delete(objects)
 
     def _delete(self, objects):
+        steps, objects = scene_delete_steps(objects)
+        if steps:  # BUG-4581/4588: lights and grids through CAD.SCENE.*, then the rest as below
+            rest = objects
+            _invoke_chain(steps, lambda: rest and self._delete(
+                [o for o in rest if FoamApp.ActiveDocument.getObject(o.Name) is o]))
+            return
         governed = [obj for obj in objects if facade_deletable(obj)]
         native = [obj for obj in objects if obj not in governed]
         if governed:
@@ -716,10 +746,13 @@ class SelectAllInstances(_DisplayCommand):
         doc, picked = FoamApp.ActiveDocument, selected_objects()
         if doc is None or not picked:
             return
+        from .options_host import command_selection
+
         found = instances(doc, picked[0])
-        FoamGui.Selection.clearSelection()
-        for row in found:
-            FoamGui.Selection.addSelection(doc.Name, row["top"], row["subname"])
+        with command_selection():  # BUG-4596: an open tool keeps this selection (BUG-2596)
+            FoamGui.Selection.clearSelection()
+            for row in found:
+                FoamGui.Selection.addSelection(doc.Name, row["top"], row["subname"])
         user_message(tr("[FoamCAD] Selected {count} instance(s) of {name}\n").format(
             count=len(found), name=picked[0].Label))
 
@@ -1784,6 +1817,11 @@ def _ask_appearance(color, transparency, preview=None, then=None):  # pragma: no
     return None
 
 
+def _open_document(name):
+    """The open App document called *name*, or None (BUG-4614)."""
+    return FoamApp.listDocuments().get(name)
+
+
 def _preview_views(objects) -> list:
     """View providers that show a colour for `objects`, through folders and components."""
     views, seen, todo = [], set(), list(objects)
@@ -1840,8 +1878,17 @@ class Appearance(_DisplayCommand):
         # ShapeAppearance too: a ShapeColor write flattens per-face colours.
         before = [(view, view.ShapeColor, view.Transparency, getattr(view, "ShapeAppearance", None))
                   for view in views]
+        document = getattr(objects[0], "Document", None)
+        document_name = getattr(document, "Name", None)
+
+        def gone():
+            """BUG-4614: the form is modeless; its document may close (and a new one take its name) while it is
+            open. Its view providers are then deleted and are never written again."""
+            return document is not None and _open_document(document_name) is not document
 
         def preview(name, transparency):
+            if gone():
+                return
             rgb = tuple(int(name[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
             if _PICKED_FACES and _FACES_ONLY[0] and len(views) == 1:  # BUG-3648: only the picked faces change
                 for view, _color, _transparency, appearance in before:
@@ -1869,6 +1916,8 @@ class Appearance(_DisplayCommand):
         def restore():  # the preview is display only: CAD.APPEARANCE.SET makes the change
             _restore_view_style()
             _TEXTURE_PREVIEW[0] = None
+            if gone():  # BUG-4614: nothing to put back; the views went with the document
+                return
             if _TEXTURE_BODIES:
                 from .scene_fx import texture_view
 
@@ -1879,8 +1928,12 @@ class Appearance(_DisplayCommand):
                     view.ShapeAppearance = appearance
 
         def finish(answer):  # A4-15: the form is modeless; its answer arrives here when it closes
+            closed = gone()
             restore()
-            if answer is not None:
+            if answer is not None and closed:
+                user_warning(tr("[FoamCAD] Appearance: the document was closed while the form was open; nothing "
+                                "was applied\n"))
+            elif answer is not None:
                 self._apply(objects, vobj, color, answer)
 
         try:
@@ -2130,9 +2183,25 @@ class ToggleSelectability(_DisplayCommand):
             _invoke_each(steps)
 
 
+def show_all_steps(names, with_hidden_faces):
+    """CAD.BATCH steps of Show all: show *names*, and every face hidden on the bodies *with_hidden_faces*.
+
+    BUG-4644: Show all made objects visible but left faces hidden one by one (CAD.VISIBILITY.FACES) hidden.
+    """
+    steps = []
+    if names:
+        steps.append({"id": "show", "operation": "CAD.VISIBILITY.SET",
+                      "params": {"objects": list(names), "visible": True}})
+    if with_hidden_faces:
+        steps.append({"id": "faces", "operation": "CAD.VISIBILITY.FACES",
+                      "params": {"targets": [{"object": name} for name in with_hidden_faces], "visible": True}})
+    return steps
+
+
 class ShowAll(_DisplayCommand):
     menu_text = "Show all"
-    tool_tip = "Show every object in the document; a boolean's consumed operands stay hidden"
+    tool_tip = ("Show every object in the document and every hidden face; a boolean's consumed operands stay "
+                "hidden")
     icon_key = "showeverything"
     operation_id = "CAD.VISIBILITY.SET"
 
@@ -2145,9 +2214,14 @@ class ShowAll(_DisplayCommand):
         # tree and keeps what a boolean consumed hidden.
         from foamcad.facade.dispatch import top_level_objects
 
+        from foamcad.cad import face_visibility
+
         doc = FoamApp.ActiveDocument
         names = [obj.Name for obj in top_level_objects(doc) if hasattr(obj, "Visibility")]
-        if names:
+        faces = [obj.Name for obj in doc.Objects if face_visibility.hidden_faces(obj)]  # BUG-4644
+        if faces:
+            _invoke("CAD.BATCH", steps=show_all_steps(names, faces))  # one undo step
+        elif names:
             _invoke("CAD.VISIBILITY.SET", objects=names, visible=True)
 
 
@@ -2247,6 +2321,25 @@ def drop_stock_appearance(menu) -> bool:
     return bool(stock)
 
 
+#: BUG-4581: the rows a light's tree menu keeps: on/off and Show/Hide through the facade, Delete
+#: (CAD.SCENE.LIGHT.DELETE), Rename and the light's own "Edit light…" (scene_fx.pb_scene.LIGHT_EDIT_ACTION). The
+#: generic body rows (Combine, Subtract, Suppress, Roll back...) apply to no light; Delete was the 32nd of 39 rows.
+LIGHT_MENU_ROWS = frozenset({"FoamCADLightEdit", "FoamCAD_ToggleVisibility", "FoamCAD_ShowSelection",
+                             "FoamCAD_HideSelection", "FoamCAD_Delete", "Rename"})  # the tree's own Rename has no name
+
+
+def lights_only(objects) -> bool:
+    from foamcad.scene import model as m
+
+    objects = list(objects or ())
+    return bool(objects) and all(m.scene_type(obj) == m.TYPE_LIGHT for obj in objects)
+
+
+def light_menu_drops(names) -> list:
+    """The indices of a light's tree-menu rows (by action objectName, else text) that are not LIGHT_MENU_ROWS."""
+    return [index for index, name in enumerate(names) if name not in LIGHT_MENU_ROWS]
+
+
 def tidy_tree_menu(menu) -> int:
     """BUG-2878: the model tree's popup without duplicates, variants and developer rows.
 
@@ -2264,6 +2357,8 @@ def tidy_tree_menu(menu) -> int:
     actions = [a for a in menu.actions() if not a.isSeparator()]
     texts = [a.menu().title() if a.menu() is not None else a.text() for a in actions]
     drops = tree_menu_drops(texts, developer)
+    if lights_only(FoamGui.Selection.getSelection()):  # BUG-4581
+        drops = sorted(set(drops) | set(light_menu_drops([a.objectName() or a.text() for a in actions])))
     for index in drops:
         actions[index].setVisible(False)
     return len(drops)

@@ -78,7 +78,7 @@ ALLOW = {
     ("Gui/commands.py", "processEvents"): (1, "A", "BUG-4523 _Restore.finish: a caller that needs a just-opened document's session now runs the rest of the sliced restore with the events other than user input processed between slices, which it restored in one 4-6 s turn before"),
     ("Gui/commands.py", "eventloop"): (1, "A", "the same _Restore.finish call (its ExcludeUserInputEvents flag)"),
     ("Gui/commands_selecttools.py", "join"): (1, "A", "BUG-4476 MeasureCache.gather: a slice waits at most its budget for the Area/Length thread; Done waits for the rest, which it measured on the GUI thread before"),
-    ("Gui/measure_zone.py", "join"): (1, "A", "BUG-4518 areas_pending: the status chip waits 30 ms for the thread integrating the areas of picked faces with large boundaries, which it integrated on the GUI thread before (1.1-1.7 s for five pavilion faces)"),
+    ("Gui/measure_zone.py", "join"): (1, "A", "BUG-4518 areas_pending: the status chip waits 30 ms for the thread integrating the areas of picked faces with large boundaries, which it integrated on the GUI thread before (1.1-1.7 s for five pavilion faces); the same _wait_for serves BUG-4603 volume_pending, a freeform body's adaptive volume"),
     ("Gui/update_check.py", "net"): (1, "B", "fetch_url() runs on the FoamCAD-update-check worker thread (check_async, BUG-2191)"),
     ("foamcad/offload/service.py", "join"): (1, "A", "shutdown(): worker joins, up to 30 s at aboutToQuit (offload_host.py:134); quit-only"),
     ("foamcad/offload/service.py", "sleep"): (1, "S", "flush_discards(): 10 ms polls until the discard thread has removed finished jobs' directories (BUG-4560), bounded by shutdown()'s timeout; quit-only"),

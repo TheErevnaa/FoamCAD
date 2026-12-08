@@ -873,6 +873,78 @@ def primitive_orientation_fields():
     )
 
 
+def primitive_frame(dock, kind):  # pragma: no cover - GUI
+    """BUG-4632: a new primitive's handles ride its preview, not an unrelated selection or the origin.
+
+    Each size drags from the face, rim or cap it moves (`pick_anchor.primitive_handle`); X/Y/Z and the rotation
+    ring sit on the base point; all follow the Coordinates reference, the rotation and its axis.
+    """
+    if dock is None:
+        return
+    import math
+    from foamcad.cad.pick_anchor import primitive_handle
+    from .manipulator import SCALES
+    fields = dock._foamcad_fields
+    angles = ("rotation", "angle")
+
+    def number(key):
+        widget, units = fields.get(key) or (None, None)
+        if widget is None:
+            return 0.0
+        unit = units.currentText() if units else ""
+        value = float(widget.value())
+        if key in angles:
+            return math.degrees(value) if unit == "rad" else value
+        return value * SCALES.get(unit or "mm", 1.0)
+
+    def choice(key):
+        widget = (fields.get(key) or (None,))[0]
+        return widget.currentText() if hasattr(widget, "currentText") else ""
+
+    def frame(_handle, name):
+        reference = FoamApp.Placement()
+        base = choice("reference")
+        doc = FoamApp.ActiveDocument
+        if base and base != "World" and doc is not None and doc.getObject(base) is not None:
+            reference = doc.getObject(base).Placement
+        axis = FoamApp.Vector(*{"X": (1, 0, 0), "Y": (0, 1, 0)}.get(choice("axis"), (0, 0, 1)))
+        position = FoamApp.Vector(number("x"), number("y"), number("z"))
+        placement = reference.multiply(FoamApp.Placement(position, FoamApp.Rotation(axis, number("rotation"))))
+        if name in ("x", "y", "z"):
+            along = FoamApp.Vector(*(1.0 if key == name else 0.0 for key in "xyz"))
+            start = reference.multVec(position - along * number(name))
+            direction = reference.Rotation.multVec(along)
+        elif name == "rotation":
+            start, direction = reference.multVec(position), reference.Rotation.multVec(axis)
+        elif name == "angle":
+            start, direction = placement.Base, placement.Rotation.multVec(FoamApp.Vector(0, 0, 1))
+        else:
+            local = primitive_handle(kind, name, {key: number(key) for key in ("length", "width", "height", "radius", "radius1", "radius2")})
+            if local is None:
+                return None
+            start = placement.multVec(FoamApp.Vector(*local[0]))
+            direction = placement.Rotation.multVec(FoamApp.Vector(*local[1]))
+        return (start.x, start.y, start.z), (direction.x, direction.y, direction.z)
+
+    def turned(*_):
+        handle = getattr(dock, "_foamcad_handle", None)
+        if handle is None:
+            return
+        if handle.moving:
+            handle._rebuild_after_drag = True  # never mid-drag: the dragger is the drag's
+        else:
+            handle.rebuild()
+
+    for key in ("rotation", "reference"):
+        widget = (fields.get(key) or (None,))[0]
+        for signal in ("valueChanged", "currentIndexChanged"):
+            if hasattr(widget, signal):
+                getattr(widget, signal).connect(turned)
+                break
+    dock._foamcad_frame = frame
+    turned()
+
+
 class CreateBox(_FoamCADCommand):
     operation_id = "CAD.PRIMITIVE.CREATE"
     menu_text = "Box"
@@ -892,11 +964,11 @@ class CreateBox(_FoamCADCommand):
             ("y", "Y", 0.0),
             ("z", "Z", 0.0),
         )) + primitive_orientation_fields()
-        show_options(
+        primitive_frame(show_options(
             "Box", "Create Box", fields,
             lambda values: invoke(self.operation_id, kind="box", **primitive_placement(values)),
             preview=lambda values: preview(self.operation_id, kind="box", **primitive_placement(values)),
-        )
+        ), "box")
 
 
 class CreateCylinder(_FoamCADCommand):
@@ -914,11 +986,11 @@ class CreateCylinder(_FoamCADCommand):
             OptionField("y", "Y", group="Placement"),
             OptionField("z", "Z", group="Placement"),
         ) + primitive_orientation_fields()
-        show_options(
+        primitive_frame(show_options(
             "Cylinder", "Create Cylinder", fields,
             lambda values: invoke(self.operation_id, kind="cylinder", **primitive_placement(values)),
             preview=lambda values: preview(self.operation_id, kind="cylinder", **primitive_placement(values)),
-        )
+        ), "cylinder")
 
 
 #: A2-22: the size fields of the primitives beyond Box and Cylinder (CAD.PRIMITIVE.CREATE), as
@@ -955,11 +1027,11 @@ class _PrimitiveCommand(_FoamCADCommand):
     def Activated(self):  # pragma: no cover
         from .options_host import show_options
 
-        show_options(
+        primitive_frame(show_options(
             self.menu_text, tr("Create %s") % tr(self.menu_text), primitive_fields(self.kind),
             lambda values: invoke(self.operation_id, kind=self.kind, **primitive_placement(values)),
             preview=lambda values: preview(self.operation_id, kind=self.kind, **primitive_placement(values)),
-        )
+        ), self.kind)
 
 
 class CreateSphere(_PrimitiveCommand):
@@ -1660,16 +1732,16 @@ class CameraPanel(_FoamCADCommand):
         camera_panel(self, FoamApp.ActiveDocument)
 
 
-def _stored_cameras(then):
+def _stored_cameras(then, allow_none=False):
     """`then(names)` with the cameras stored on the active document, read with CAD.CAMERA.GET (2D.2: in a worker);
-    `then` is not called, and a message says so, when there is none."""
+    `then` is not called, and a message says so, when there is none (unless `allow_none`)."""
     def done(result):
         names = []
         if result is not None and result.succeeded:
             for artifact in result.artifacts:
                 if artifact.kind == "cameras":
                     names = list(artifact.payload.get("names", ()))
-        if not names:
+        if not names and not allow_none:
             user_message(tr("[FoamCAD] This document has no stored camera. Use Camera to store one.\n"))
             return
         then(names)
@@ -1714,7 +1786,8 @@ class RenderCamera(_FoamCADCommand):
         from .camera_panel import render_panel  # noqa: PLC0415
 
         # BUG-2751: a panel with every CAD.CAMERA.RENDER key, not a camera list and a save dialog
-        _stored_cameras(lambda names: render_panel(self, FoamApp.ActiveDocument, names))
+        # BUG-4625: saved views are stored cameras too, and with none stored the panel still draws (this view)
+        _stored_cameras(lambda names: render_panel(self, FoamApp.ActiveDocument, names), allow_none=True)
 
 
 class MatchPhotoCamera(_FoamCADCommand):

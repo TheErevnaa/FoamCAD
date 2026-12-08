@@ -807,8 +807,10 @@ void OverlayTabWidget::restore(ParameterGrp::handle handle)
         handle->SetASCII("Widgets", handle->GetASCII("Widgets", ""));
     }
 
-    std::string widgets
-        = handle->GetASCII("Widgets", getDockArea() == Qt::RightDockWidgetArea ? "Tasks," : "");
+    // FoamCAD BUG-4636: no panel starts in an overlay (FoamCAD offers no overlay toggle). A layout saved with
+    // docks in one, e.g. the ribbon and Tasks over the 3D view, opens with them docked; nor is Tasks put in
+    // the right overlay of a new profile.
+    const std::string widgets;
 
     for (auto& name : QString::fromUtf8(widgets.c_str()).split(QLatin1Char(','))) {
         if (name.isEmpty()) {

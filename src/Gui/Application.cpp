@@ -44,6 +44,7 @@
 #include <QTimer>
 #include <QWindow>
 #include <QStyleFactory>
+#include <QStyleHints>
 
 #include <QLoggingCategory>
 #include <fmt/format.h>
@@ -2729,6 +2730,17 @@ void Application::setStyleSheet(const QString& qssFile, bool tiledBackground)
             QTextStream str(&f);
 
             QString styleSheetContent = replaceVariablesInQss(str.readAll());
+
+            // FoamCAD BUG-4633: Qt takes the palette from the Windows app mode, so a light theme on a dark
+            // Windows left what its sheet does not paint (panel and scroll-area backgrounds) black under dark
+            // text. The palette follows the theme's background instead.
+            auto background = styleParameterManager()->resolve("GeneralBackgroundColor");
+            if (background && std::holds_alternative<Base::Color>(*background)) {
+                const auto colour = std::get<Base::Color>(*background).asValue<QColor>();
+                QGuiApplication::styleHints()->setColorScheme(
+                    colour.lightnessF() > 0.5 ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark
+                );
+            }
 
             qApp->setStyleSheet(defaultStyleSheet + QStringLiteral("\n") + styleSheetContent);
 

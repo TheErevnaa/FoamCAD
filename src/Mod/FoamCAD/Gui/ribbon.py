@@ -208,6 +208,10 @@ def _custom(action: str):  # pragma: no cover - GUI
         return toggle_structure()
     if key == "properties":
         return _toggle_property_view()
+    if key == "reset-layout":
+        from .dock_style import reset_layout
+
+        return reset_layout(window)
     if key == "preferences":
         return FoamGui.showPreferences("FoamCAD", 0)  # D-13: our page
     if key == "mode-switch":
@@ -498,6 +502,8 @@ UI_TOOLTIPS = {
     "ui:options": "Shows or hides the Options panel, where the active tool's values are typed",
     "ui:properties": "Shows or hides the Properties panel of the selected object",
     "ui:selection-view": "Shows or hides the Selection view, which lists every selected object and sub-element",
+    "ui:reset-layout": "Puts the panels back where FoamCAD starts them: the ribbon on top, Structure and Options on "
+                       "the left at their normal width, the Report hidden. The next start opens the same way",
     # PLAN-021 A5-12: what Activate adds; FoamCAD's own assembly tools do not need it
     "Assembly_ActivateAssembly": ("Puts the assembly in edit mode for the stock Assembly tools (mouse drag of parts "
                                   "with the native solver, stock joints). FoamCAD's own Assembly tools work without it; "
@@ -566,6 +572,12 @@ _REASON_BY_PREFIX = (
 )
 #: Spreadsheet commands that only need a document stay on the generic reason.
 _SPREADSHEET_NEEDS_DOCUMENT_ONLY = ("Spreadsheet_CreateSheet", "Spreadsheet_Import")
+#: BUG-4621: with a sheet view active a spreadsheet command is off for its cell selection, not for a missing sheet.
+_SHEET_SELECTION_REASON = {
+    "Spreadsheet_SetAlias": "select exactly one cell first",
+    "Spreadsheet_MergeCells": "select two or more cells first",
+    "Spreadsheet_SplitCell": "select one merged cell first",
+}
 
 
 def _has_active_document():
@@ -586,10 +598,21 @@ def _sketch_in_edit():
         return False
 
 
+def _sheet_view_active():
+    """Whether the active view is a spreadsheet's sheet view (False when that cannot be read)."""
+    try:
+        return hasattr(FoamGui.activeView(), "getSheet")
+    except Exception:  # noqa: BLE001 - no view gates nothing
+        return False
+
+
 def _table_reason(name):
     """The prefix table's reason for `name`, or None when it has no entry."""
     if name.startswith("Spreadsheet_") and name not in _SPREADSHEET_NEEDS_DOCUMENT_ONLY:
-        reason = tr("open a spreadsheet first (double-click one in the tree)")
+        if _sheet_view_active():
+            reason = tr(_SHEET_SELECTION_REASON.get(name, "select the cells it acts on first"))
+        else:
+            reason = tr("open a spreadsheet first (double-click one in the tree)")
     else:
         prefix_why = next(((prefix, why) for prefix, why in _REASON_BY_PREFIX if name.startswith(prefix)), None)
         reason = prefix_why[1] if prefix_why else None
@@ -2054,6 +2077,32 @@ def _fit_page(scroll, measure=False):  # pragma: no cover - GUI
             _set_group_compact(box, compact)
 
 
+def _keep_on_top(window, dock):  # pragma: no cover - GUI
+    """BUG-4627: the ribbon stays in the top dock area.
+
+    The stock window-state restore runs after the ribbon is added (at start-up, and whenever the saved state is
+    set again) and puts every dock where the saved state says, whatever its allowed areas: a state saved with the
+    ribbon on the left brought it back on the left at every start. So the dock is moved back after any move."""
+    QtCore, _, _ = _qt()
+
+    def restore(*_args):
+        if dock.isFloating():
+            dock.setFloating(False)
+        if window.dockWidgetArea(dock) != QtCore.Qt.TopDockWidgetArea:
+            hidden = dock.isHidden()
+            window.addDockWidget(QtCore.Qt.TopDockWidgetArea, dock)
+            dock.setHidden(hidden)
+
+    dock.setAllowedAreas(QtCore.Qt.TopDockWidgetArea)
+    dock.dockLocationChanged.connect(lambda _area: QtCore.QTimer.singleShot(0, restore))
+    dock.topLevelChanged.connect(lambda _floating: QtCore.QTimer.singleShot(0, restore))
+    from .agent_session import _after_delayed_startup
+
+    _after_delayed_startup(restore)  # after the start-up restore, should it not report a move
+    dock._foamcad_keep_on_top = restore
+    return restore
+
+
 def _pin_ribbon_height(dock, tabs):  # pragma: no cover - GUI
     """Size the ribbon dock to its content and hold it there.
 
@@ -2959,6 +3008,7 @@ def install_ribbon():  # pragma: no cover - requires a GUI session
     tabs.currentChanged.connect(lambda index: _on_tab_changed(tabs, index))
     dock.setWidget(tabs)
     window.addDockWidget(QtCore.Qt.TopDockWidgetArea, dock)
+    _keep_on_top(window, dock)
     _pin_ribbon_height(dock, tabs)
     tabs._foamcad_qat = _install_qat(window, tabs)
     try:

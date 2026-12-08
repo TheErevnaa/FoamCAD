@@ -50,6 +50,15 @@ def shown_tables(mode: str) -> tuple:
     return MODE_TABLES[mode]
 
 
+#: BUG-4629: the canvas chips of a mode's own values, ``(name, title, label, field, at)``. The title is the
+#: chip's move grip and the label its value's scrub handle, side by side: the two never read the same (the
+#: Constant chip read "Radius Radius").
+MODE_CHIPS = {"Constant": (("radius", "Fillet", "Radius", "radius", 0.5),),
+              "Chordal width": (("width", "Fillet", "Width", "width", 0.5),),
+              "Variable": (("start", "Start", "Radius", "radius_start", 0.0),
+                           ("end", "End", "Radius", "radius_end", 1.0))}
+
+
 # ------------------------------------------------------------------ the two tables as text
 
 

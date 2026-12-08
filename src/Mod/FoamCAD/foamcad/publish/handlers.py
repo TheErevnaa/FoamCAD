@@ -1200,6 +1200,12 @@ def _placement_record(placement) -> dict:
             "rotation_quaternion": [round(v, 12) for v in placement.Rotation.Q]}
 
 
+def unit_area_mismatch(source: float, back: float) -> bool:
+    """True when the read-back area is off by more than 1 %. BUG-4628: B-spline surfaces written in metres
+    read back up to ~0.01 % off, which the old 1e-4 bound refused; the smallest unit slip (mm vs cm) is 100x."""
+    return source > 0.0 and abs(back - source) > source * 1e-2
+
+
 def _check_unit(command_id: str, pending: str, objects, unit: str) -> dict:
     """Read a STEP/IGES file written in ``unit`` back (the reader converts to mm) and compare its
     surface area with the model's: a relabelled, unconverted file is off by the unit factor squared."""
@@ -1207,7 +1213,7 @@ def _check_unit(command_id: str, pending: str, objects, unit: str) -> dict:
         shape = _part().read(pending)
     source = sum(_part().getShape(o).Area for o in objects)
     back = shape.Area
-    if source > 0.0 and abs(back - source) > source * 1e-4:
+    if unit_area_mismatch(source, back):
         raise PublishError(
             f"{command_id}: the file written in {unit} reads back with {back:.6g} mm² of surface, "
             f"the model has {source:.6g} mm²; the unit was not converted, so it was not written.")
@@ -1294,8 +1300,10 @@ def _verify_step(ctx: HandlerContext, objects, path: str, faces, colours, record
 
     if not ctx.command.params.get("verify_roundtrip"):
         return {}
+    # BUG-4609: a file written in `unit` declares that unit; the readers give millimetres either way.
     result = step_compare.compare_roundtrip(objects, path, write=False, face_names=faces, colours=colours,
-                                            user_properties=records)
+                                            user_properties=records,
+                                            units=str(ctx.command.params.get("unit", "MM")).strip().lower())
     xde, independent = result["xde"], result["independent"]
     mismatches = [{"reader": rep["reader"], **m} for rep in (xde, independent) for m in rep["mismatches"]]
     losses = sorted({loss["attribute"] for rep in (xde, independent) for loss in rep["losses"]})

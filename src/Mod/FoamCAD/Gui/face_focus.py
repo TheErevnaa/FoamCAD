@@ -23,22 +23,28 @@ try:  # BUG-2459: display text follows the interface language
     from .i18n import tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr, trn  # type: ignore[no-redef]
-try:
-    from . import doc_scoped as _ds
-except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    import doc_scoped as _ds  # type: ignore[no-redef]
-
-
-def _let_go(_key, known):
-    """A Link's unshared nodes whose document closed (BUG-2576): nothing to put back, only references to drop."""
-    for original, _clone, parent in known:
-        _ds.release(original, parent)
 
 MODES = ("hidden", "wireframe", "transparent")   # "transparent" needs the SoBrepFaceSet two-pass fix (BUG-1291)
 GHOST_TRANSPARENCY = 0.85
 DEFAULT_MODE = "hidden"
 SCOPE_ALL = "all"                     # F2: every visible part
 SCOPE_PART = "part"                   # F4: only the parts that hold a focused face
+
+
+def occurrence_refusal(name, type_id, source="") -> str:
+    """Why the faces of *name* cannot be focused, or "" when they can (BUG-4623).
+
+    An App::Link occurrence draws its source's scene nodes, which the source and every other occurrence share (one
+    LinkInfo snapshot per source); the face set sits in the source's own flat group, reached there from two display
+    modes. Swapping it for a private copy (BUG-1300) replaced the same child twice in that group, and Coin's release
+    build wrote outside the child list: heap corruption, FoamCAD crashed later. Occurrences are never touched.
+    """
+    if type_id not in ("App::Link", "App::LinkElement"):
+        return ""
+    of = tr(" of {source}").format(source=source) if source else ""
+    return tr("{name} is an occurrence{of}: its faces are drawn by the source, shared with every occurrence, so they "
+              "cannot be focused on it. Focus on the source, or make {name} an independent copy first").format(
+                  name=name, of=of)
 
 
 def face_number(sub) -> int:
@@ -112,6 +118,10 @@ class FocusState:
                 wanted.setdefault(obj, set()).add(int(number))
         if not wanted:
             return False, "Pick one or more faces first"
+        for obj in wanted:
+            reason = self._refusal(doc, obj)
+            if reason:
+                return False, reason
         if self.active():
             self.exit_focus(quiet=True)
         self.doc, self.mode, self.scope = doc, mode, scope
@@ -133,6 +143,10 @@ class FocusState:
     def add(self, doc, obj, sub) -> bool:
         number = face_number(sub)
         if not self.active() or not number or doc != self.doc:
+            return False
+        reason = self._refusal(doc, obj)
+        if reason:
+            self._notify("[FoamCAD] Focus: " + reason)
             return False
         if obj not in self._snaps:
             self._snaps[obj] = (self._backend.snapshot(doc, obj), self._backend.signature(doc, obj))
@@ -223,6 +237,10 @@ class FocusState:
                 self._apply(obj)
 
     # ------------------------------------------------------------ internals
+    def _refusal(self, doc, obj) -> str:
+        refusal = getattr(self._backend, "refusal", None)
+        return refusal(doc, obj) if refusal is not None else ""
+
     def _apply(self, obj):
         self._backend.apply(self.doc, obj, self.mode, set(self.faces.get(obj, ())), self._snaps[obj][0])
 
@@ -272,61 +290,25 @@ class ViewBackend:  # pragma: no cover - needs a live GUI document
         # took every link for a plain part and ghosted the shared nodes of the source (and of every occurrence)
         return getattr(obj, "TypeId", "") in ("App::Link", "App::LinkElement")
 
-    def _nodes(self, doc, name, type_name):
-        """The scene nodes of *type_name* that draw *name*.
+    def refusal(self, doc, name) -> str:
+        obj = self._object(doc, name)
+        if obj is None or not self.is_link(obj):
+            return ""
+        try:
+            source = obj.getLinkedObject(True)
+        except Exception:  # noqa: BLE001 - a broken link
+            source = None
+        label = getattr(source, "Label", "") if source is not None and source is not obj else ""
+        return occurrence_refusal(getattr(obj, "Label", name), obj.TypeId, label)
 
-        A link draws the linked object's nodes, which other links (and the source) may share; editing them would
-        ghost every occurrence (BUG-1300). So a link's nodes are swapped for private copies while it is focused
-        and `_unshare_restore` puts the originals back.
-        """
+    def _nodes(self, doc, name, type_name):
+        """The scene nodes of *type_name* that draw *name*; none for a link (BUG-4623: its nodes are shared)."""
         from . import face_hide  # noqa: PLC0415
 
         obj = self._object(doc, name)
-        vobj = obj.ViewObject
-        if not self.is_link(obj):
-            return face_hide._nodes(vobj, type_name)
-        from pivy import coin  # noqa: PLC0415
-
-        action = coin.SoSearchAction()
-        action.setType(coin.SoType.fromName(type_name))
-        action.setInterest(coin.SoSearchAction.ALL)
-        action.setSearchingAll(True)
-        action.apply(vobj.RootNode)
-        paths = action.getPaths()
-        copies = getattr(self, "_copies", None)
-        if copies is None:  # BUG-2576: keyed by document; the entries go when it closes
-            copies = self._copies = _ds.KeyedStore(_let_go)
-        key = (str(doc), name, type_name)
-        known = copies.get(key)
-        if known is None:
-            known = []
-            copies[key] = known
-        out = []
-        for i in range(paths.getLength()):
-            path = paths[i]
-            tail = path.getTail()
-            if any(tail == c for _o, c, _p in known):
-                out.append(tail)
-                continue
-            if path.getLength() < 2:
-                out.append(tail)
-                continue
-            parent = path.getNodeFromTail(1)
-            clone = tail.copy(False)
-            parent.replaceChild(tail, clone)
-            known.append((_ds.hold(tail), clone, _ds.hold(parent)))  # path nodes: no reference of their own
-            out.append(clone)
-        return out
-
-    def _unshare_restore(self, doc, name):
-        copies = getattr(self, "_copies", None)
-        for key in [k for k in (copies.keys() if copies is not None else ()) if k[:2] == (str(doc), name)]:
-            for original, clone, parent in copies.pop(key, ()):
-                try:
-                    parent.replaceChild(clone, original)
-                except Exception:  # noqa: BLE001 - the link rebuilt its nodes meanwhile
-                    pass
-                _ds.release(original, parent)
+        if self.is_link(obj):
+            return []
+        return face_hide._nodes(obj.ViewObject, type_name)
 
     def visible_parts(self, doc):
         import FoamApp  # noqa: PLC0415
@@ -336,8 +318,8 @@ class ViewBackend:  # pragma: no cover - needs a live GUI document
         for obj in d.Objects:
             view = getattr(obj, "ViewObject", None)
             shape = self.shape_of(obj)
-            if view is None or shape is None or shape.isNull() or not shape.countElement("Face"):
-                continue
+            if view is None or shape is None or shape.isNull() or not shape.countElement("Face") or self.is_link(obj):
+                continue  # BUG-4623: an occurrence is left as drawn
             if getattr(view, "Visibility", False) and getattr(view, "RootNode", None) is not None:
                 out.append(obj.Name)
         return out
@@ -450,7 +432,6 @@ class ViewBackend:  # pragma: no cover - needs a live GUI document
         ViewBackend._set_look(obj, looks)
 
     def restore(self, doc, name, snap, topology_changed=False):
-        self._unshare_restore(doc, name)
         if topology_changed:
             return  # the view provider rebuilt its nodes; the saved indices are stale
         from . import face_hide  # noqa: PLC0415
@@ -462,7 +443,7 @@ class ViewBackend:  # pragma: no cover - needs a live GUI document
         if snap.get("appearance"):
             self._set_look(obj, snap["appearance"])
         if self.is_link(obj):
-            return  # a link's own nodes were never edited: the originals are back
+            return  # BUG-4623: a link's nodes are never edited
         for node, (coord, part) in zip(self._nodes(doc, name, "SoBrepFaceSet"), snap["faces"]):
             face_hide._put(node, "coordIndex", coord)
             face_hide._put(node, "partIndex", part)

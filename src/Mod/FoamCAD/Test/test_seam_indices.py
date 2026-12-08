@@ -31,6 +31,12 @@ class FakeEdge:
     def isSeam(self, face):
         return face.name in self._seam_of
 
+    def hashCode(self):  # BUG-4560: edges are placed by hashCode bucket and isSame, not findSubShape
+        return hash(self.name)
+
+    def isSame(self, other):
+        return self is other
+
 
 class FakeFace:
     def __init__(self, name, edges):

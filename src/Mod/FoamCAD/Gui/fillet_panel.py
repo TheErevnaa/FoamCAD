@@ -231,19 +231,15 @@ class FilletTables:  # pragma: no cover - GUI
         fields = self.dock._foamcad_fields
         specs = []
 
-        def one(name, label, field, at):
+        def one(name, title, label, field, at):
             def build(chip):
                 spin = fields[field][0]
                 chip.scrub(field, label, spin)
-            specs.append((name, label, edge_point(edge, at), build))
+            specs.append((name, title, edge_point(edge, at), build))
 
-        if mode == "Constant":
-            one("radius", "Radius", "radius", 0.5)
-        elif mode == "Chordal width":
-            one("width", "Width", "width", 0.5)
-        elif mode == "Variable":
-            one("start", "Start", "radius_start", 0.0)
-            one("end", "End", "radius_end", 1.0)
+        for chip in fs.MODE_CHIPS.get(mode, ()):
+            one(*chip)
+        if mode == "Variable":
             for n in range(self.stations_table.rowCount()):
                 at_spin, r_spin = (self.stations_table.cellWidget(n, 0), self.stations_table.cellWidget(n, 1))
 

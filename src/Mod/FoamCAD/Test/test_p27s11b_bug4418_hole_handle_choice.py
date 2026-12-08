@@ -116,8 +116,9 @@ class HoleHandleChoiceTests(base.HandleTests):
                                  preview=lambda values: self.previews.append(values))
         return self.dock._foamcad_handle
 
-    def at(self, handle):
-        return tuple(round(v, 6) for v in handle.axis_transform.translation.getValue())
+    def at(self, handle):  # the drawn arrow's anchor: BUG-4631 lifts the arrow off it by arrow_gap
+        lift = handle.direction * (handle.arrow_gap * handle.scale)
+        return tuple(round(v - d, 4) for v, d in zip(handle.axis_transform.translation.getValue(), (lift.x, lift.y, lift.z)))
 
     def choose(self, text):
         combo = self.dock._foamcad_fields["centre"][0]

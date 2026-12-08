@@ -693,6 +693,21 @@ def handle_world_scale(camera, radius_fraction=_HANDLE_VIEW_FRACTION):
 
 #: A1-08: a parameter handle's radius as a fraction of the visible world height (its long-standing size).
 _PARAMETER_HANDLE_FRACTION = .045
+#: BUG-4631: an arrow keeps at least this share of its length on screen, growing up to READABLE_CAP times.
+READABLE_SHARE, READABLE_CAP = .6, 2.0
+
+
+def readable_scale(base, direction, view_direction, share=READABLE_SHARE, cap=READABLE_CAP) -> float:
+    """BUG-4631: a linear handle's size *base*, grown when *direction* points into the screen so its drawn length
+    keeps ``share`` of the full one (up to ``cap`` times). End-on arrows stay capped: the oblique-view button and
+    the round-face silhouette cover those."""
+    d, v = _xyz(direction), _xyz(view_direction)
+    dl, vl = sum(c * c for c in d) ** .5, sum(c * c for c in v) ** .5
+    if dl < 1e-12 or vl < 1e-12:
+        return base
+    cos = sum(a * b for a, b in zip(d, v)) / (dl * vl)
+    sin = max(0.0, 1.0 - cos * cos) ** .5
+    return base if sin >= share else base * min(cap, share / max(sin, 1e-6))
 
 
 def needs_rescale(old, new, tolerance=.1) -> bool:
@@ -1366,23 +1381,24 @@ class FloatingDimensionPill:
                     QtCore.Qt.FramelessWindowHint | QtCore.Qt.ToolTip
                 )
             self.widget.setAttribute(QtCore.Qt.WA_ShowWithoutActivating, True)
-            self.widget.setStyleSheet("""
+            from .canvas_theme import themed  # BUG-4633: light in the Light theme
+            self.widget.setStyleSheet(themed("""
                 QWidget#FoamCADFloatingPill {
-                    background-color: rgba(24, 28, 36, 230);
-                    border: 1.5px solid rgba(0, 180, 240, 210);
+                    background-color: rgba(%(panel)s, 230);
+                    border: 1.5px solid rgba(%(border)s, 210);
                     border-radius: 6px;
                 }
                 QLabel {
-                    color: #88c0d0;
+                    color: %(accent)s;
                     font-family: 'Segoe UI', sans-serif;
                     font-size: 11px;
                     font-weight: bold;
                     background: transparent;
                 }
                 QLineEdit {
-                    background-color: rgba(0, 0, 0, 140);
-                    color: #ffffff;
-                    border: 1px solid rgba(0, 180, 240, 120);
+                    background-color: rgba(%(field)s, 140);
+                    color: %(value)s;
+                    border: 1px solid rgba(%(border)s, 120);
                     border-radius: 3px;
                     padding: 1px 4px;
                     font-family: 'Segoe UI', monospace;
@@ -1391,16 +1407,16 @@ class FloatingDimensionPill:
                     min-width: 65px;
                 }
                 QLineEdit:focus {
-                    border: 1.5px solid #00b4f0;
-                    background-color: rgba(0, 0, 0, 200);
+                    border: 1.5px solid %(focus)s;
+                    background-color: rgba(%(field)s, 200);
                 }
                 QLabel#FoamCADPillUnits {
-                    color: #d8dee9;
+                    color: %(soft)s;
                     font-family: 'Segoe UI', sans-serif;
                     font-size: 11px;
                     background: transparent;
                 }
-            """)
+            """))
             layout = QtWidgets.QVBoxLayout(self.widget)
             layout.setSizeConstraint(QtWidgets.QLayout.SetFixedSize)
             layout.setContentsMargins(6, 3, 6, 3)
@@ -2112,12 +2128,12 @@ def note_typed(dock, name):
 
 
 _CANVAS_STYLE = """
-QFrame#%(name)s { background-color: rgba(24, 28, 36, 215); border: 1px solid rgba(0, 180, 240, 170);
+QFrame#%(name)s { background-color: rgba(%(panel)s, 215); border: 1px solid rgba(%(border)s, 170);
                   border-radius: 4px; }
-QLabel { color: #e5e9f0; background: transparent; }
-QLineEdit { background-color: rgba(0, 0, 0, 130); color: #ffffff; border: 1px solid rgba(0, 180, 240, 110);
+QLabel { color: %(text)s; background: transparent; }
+QLineEdit { background-color: rgba(%(field)s, 130); color: %(value)s; border: 1px solid rgba(%(border)s, 110);
             border-radius: 2px; padding: 0px 2px; }
-QLineEdit:focus { border: 1px solid #00b4f0; }
+QLineEdit:focus { border: 1px solid %(focus)s; }
 """
 
 _OVERLAY = None
@@ -2166,7 +2182,8 @@ class _CanvasLabel:
         self.frame = QtWidgets.QFrame(parent)
         self.frame.setObjectName('FoamCADCanvasLabel_' + key)
         self.frame.setFont(QtWidgets.QApplication.font())
-        self.frame.setStyleSheet(_CANVAS_STYLE % {'name': self.frame.objectName()})
+        from .canvas_theme import themed  # BUG-4633
+        self.frame.setStyleSheet(themed(_CANVAS_STYLE, name=self.frame.objectName()))
         self.frame.setAttribute(QtCore.Qt.WA_NoMousePropagation, True)
         self.frame.setAttribute(QtCore.Qt.WA_ShowWithoutActivating, True)
         self.frame.setCursor(QtCore.Qt.SizeAllCursor)
@@ -2500,7 +2517,9 @@ class CanvasLabels:
         painter = QtGui.QPainter(widget)
         try:
             painter.setRenderHint(QtGui.QPainter.Antialiasing, True)
-            painter.setPen(QtGui.QPen(QtGui.QColor(0, 180, 240, 210), 1.2))
+            from .canvas_theme import colours, light_theme  # BUG-4641: black leaders in the Light theme
+            leader = [int(c) for c in colours(light_theme())["border"].split(",")]
+            painter.setPen(QtGui.QPen(QtGui.QColor(*leader, 210), 1.2))
             for (ax, ay), (bx, by) in self.leaders:
                 painter.drawLine(QtCore.QPointF(ax, ay), QtCore.QPointF(bx, by))
             font = QtGui.QFont(QtWidgets.QApplication.font())
@@ -2628,15 +2647,13 @@ class ParameterHandle:
                     self.support_axes = face_attachment_axes(sub)
                     self.normal = face_normal_at(sub, self.position)
                 elif sub.ShapeType == 'Edge':
-                    # Perpendicular to the edge in a local adjacent-face frame.
-                    for face in shape.Faces:
-                        if any(edge.isSame(sub) for edge in face.Edges):
-                            n = face_normal_at(face, self.position)
-                            tangent = sub.tangentAt((sub.FirstParameter+sub.LastParameter)/2)
-                            self.normal = tangent.cross(n)
-                            break
+                    # BUG-4629: out of the corner along the faces' bisector, the way a round or chamfer grows.
+                    from foamcad.cad.pick_anchor import edge_normal_at
+                    self.normal = edge_normal_at(shape, sub, self.position) or self.normal
             self.position = parent.multVec(self.position)
             self._shape_parent = parent  # BUG-4263: a typed Hole centre is in this Shape frame
+            if sub is not None and sub.ShapeType == 'Face':
+                self._picked_face = sub  # BUG-4631: a round face's radius may slide to its silhouette
             self.normal = parent.Rotation.multVec(self.normal)
             if self.support_axes is not None:
                 self.support_axes = tuple(
@@ -2778,12 +2795,34 @@ class ParameterHandle:
         model = self.chooser.model()
         revealed = next((i for i in range(self.chooser.count())
                          if model.item(i).isEnabled() and self.chooser.itemData(i) not in before), None)
-        if revealed is not None and revealed != self.chooser.currentIndex() and not self.moving:
+        if (revealed is not None and revealed != self.chooser.currentIndex() and not self.moving
+                and not self._first_revealed_holds(revealed)):
             blocked = self.chooser.blockSignals(True)
             self.chooser.setCurrentIndex(revealed)
             self.chooser.blockSignals(blocked)
+        if revealed is not None:
+            self._note_revealed(self.chooser.itemData(revealed))
         if self.parked or self.chooser.currentData() != name:
             self.rebuild()
+
+    #: BUG-4608: the dimensions shown by the change being handled now (one event-loop turn)
+    _revealed_now = frozenset()
+
+    def _first_revealed_holds(self, index):
+        """BUG-4608: one change that shows several dimensions field by field (Fillet Constant -> Variable shows
+        Start radius, then End radius; back to Constant, Radius, then Vertex setback) gives the handle to the
+        first of them in the form, the primary one, not to the last shown."""
+        current = self.chooser.currentIndex()
+        return self.chooser.currentData() in self._revealed_now and 0 <= current < index
+
+    def _note_revealed(self, name):
+        if not self._revealed_now:
+            from .options_host import _qt
+            _qt()[0].QTimer.singleShot(0, self._forget_revealed)
+        self._revealed_now = self._revealed_now | {name}
+
+    def _forget_revealed(self):
+        self._revealed_now = frozenset()
 
     def _is_datum_tool(self):
         return getattr(self.dock, '_foamcad_tool_id', '') in _DATUM_TOOLS
@@ -3032,6 +3071,10 @@ class ParameterHandle:
         self.side, self.share = self._side()
         if self.side < 0:  # the other side's handle (BUG-2812, BUG-2882)
             direction = -direction
+        if field.kind != 'angle':
+            if cfd is None:
+                direction = self._silhouette(direction)
+            self.scale = self._readable_scale(direction)
 
         self.direction = direction
         self._mark_anchor(field)
@@ -3184,11 +3227,8 @@ class ParameterHandle:
         letters = handle_letters([(h.fields[h.name].label, bool(getattr(h, 'mirror', False))) for h in ranked])
         for handle, letter in zip(ranked, letters):
             handle.letter = letter
-        for handle in handles:
-            d = handle.direction
-            handle.arrow_gap = ARROW_GAP if any(
-                other is not handle and d.dot(other.direction) < -.99 * d.Length * other.direction.Length
-                for other in handles) else 0.0
+        for handle in handles:  # BUG-4631: every linear arrow starts at its anchor on the surface, pointing out
+            handle.arrow_gap = 0.0 if handle.fields[handle.name].kind == 'angle' else ARROW_GAP
 
     def _reversed_changed(self, *_):
         if self.moving or any(getattr(c, 'moving', False) for c in self.companions):
@@ -3197,6 +3237,41 @@ class ParameterHandle:
             self.rebuild()
 
     _shape_parent = None
+    _picked_face = None
+
+    def _view_direction(self):
+        import FoamApp
+        try:
+            return FoamApp.Vector(*tuple(self.view.getViewDirection())[:3])
+        except Exception:  # noqa: BLE001 - a stub or closing view: no view direction
+            return None
+
+    def _readable_scale(self, direction):
+        """BUG-4631: the view-height size, longer when the arrow points into the screen, so it never reads as a stub."""
+        base = handle_world_scale(self.view.getCameraNode(), _PARAMETER_HANDLE_FRACTION)
+        view = self._view_direction()
+        return base if view is None else readable_scale(base, direction, view)
+
+    def _silhouette(self, direction):
+        """BUG-4631: a radius dragged on a round face's front points at the camera; it moves to the face's
+        silhouette at the pick's height, where the same radial drag reads at full length. Returns the direction."""
+        face, parent, view = self._picked_face, self._shape_parent, self._view_direction()
+        if face is None or parent is None or view is None or isinstance(self, _CompanionHandle):
+            return direction
+        normal = type(direction)(self.normal)
+        if direction.Length < 1e-12 or abs(direction.dot(normal)) < .999 * direction.Length * normal.Length:
+            return direction  # the drag is not along the face normal (an axis, a datum, an extrusion)
+        from foamcad.cad.pick_anchor import silhouette_point
+        inverse = parent.inverse()
+        try:
+            slid = silhouette_point(face, inverse.multVec(self.position), inverse.Rotation.multVec(view))
+        except Exception:  # noqa: BLE001 - OCCT refuses the point: the handle stays on the pick
+            slid = None
+        if slid is None:
+            return direction
+        sign = 1 if direction.dot(normal) > 0 else -1
+        self.position, self.normal = parent.multVec(slid[0]), parent.Rotation.multVec(slid[1])
+        return self.normal * sign
 
     def _centre_changed(self, *_):
         """BUG-4263: the Hole centre typed (or picked again) in X/Y/Z moves the handle there; before, it stayed
@@ -3384,6 +3459,8 @@ class ParameterHandle:
         if cfd is not None:
             import FoamApp
             start, direction = cfd
+            if self.fields[self.name].kind == 'angle':  # BUG-4632: a ring turns about its frame's point
+                return FoamApp.Vector(*start)
             widget, units = self.dock._foamcad_fields[self.name]
             offset = float(widget.value()) * SCALES.get(units.currentText() if units else 'mm', 1.0)
             return FoamApp.Vector(*start) + FoamApp.Vector(*direction) * offset
@@ -3458,7 +3535,7 @@ class ParameterHandle:
             def screen(p):
                 x, y = view.getPointOnScreen(float(p.x), float(p.y), float(p.z))
                 return float(x), float(y)
-            reach = (-1.3, 0.0, 1.3, 2.2)
+            reach = tuple(k + getattr(self, 'arrow_gap', 0.0) for k in (-1.3, 0.0, 1.3, 2.2))
             if direction is None or self.fields[self.name].kind == 'angle':
                 reach = (0.0,)
             anchor = screen(point)
@@ -3489,7 +3566,9 @@ class ParameterHandle:
             if layer is not None:
                 layer.refresh()
             return
-        self._keep_reachable(self.handle_point())  # BUG-109 pans to the true point first
+        shown, self._shown_value = getattr(self, '_shown_value', None), widget.value()
+        if shown is not None and shown != self._shown_value:  # BUG-4632: opening a tool never moves the camera
+            self._keep_reachable(self.handle_point())  # BUG-109 pans to the true point first
         point = self._place()  # BUG-2809: shown at the edge only if a camera move took it out of view
         if hasattr(self, 'pill') and self.pill is not None:
             self.pill.set_units(units.currentText() if units
@@ -3614,6 +3693,8 @@ class ParameterHandle:
         if self.closed or self.moving or getattr(self, 'axis_transform', None) is None:
             return False
         new = handle_world_scale(self.view.getCameraNode(), _PARAMETER_HANDLE_FRACTION)
+        if self.fields[self.name].kind != 'angle' and getattr(self, 'direction', None) is not None:
+            new = self._readable_scale(self.direction)
         if not needs_rescale(self.scale, new):
             return False
         old, self.scale = self.scale, new

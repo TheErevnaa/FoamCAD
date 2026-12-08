@@ -607,6 +607,13 @@ def all_in_bodies(objects) -> bool:
     return bool(objects) and all(in_body(obj) for obj in objects)
 
 
+#: BUG-4587 (PLAN-030 2): a body a Subtract consumed is hidden under its result, out of reach of a view pick; the
+#: Structure tree still picks it, and a second cut by it keeps both results parametric on that one body.
+REUSED_CUTTER_HINT = ("A body already used as a cutter is hidden under its result: expand the result in the "
+                      "Structure tree and click the body there to use it again; every result made with it "
+                      "follows its edits")
+
+
 def combine_fields(preset, refine_default, in_body, tool_names=(), base=None, tool=None):
     """Combine's panel: Operation (opened on *preset*), then the old Fuse options.
 
@@ -625,7 +632,8 @@ def combine_fields(preset, refine_default, in_body, tool_names=(), base=None, to
             # A2-02: the tool bodies are a whole-body pick box; click a listed body to leave it out.
             OptionField("tools", "Tool bodies", "pick", tuple(tool_names), kinds=("Body",),
                         help="The bodies merged into, or subtracted from, the base body, in order. "
-                             "Click a listed body to leave it out, or pick another to add it"),
+                             "Click a listed body to leave it out, or pick another to add it. "
+                             + REUSED_CUTTER_HINT),
             OptionField("refine", "Refine result", "bool", bool(refine_default),
                         help="Merge coplanar faces left by the boolean"),
             OptionField("merge_gap", "Merge gap", "length", 0.0, minimum=0.0,
@@ -643,7 +651,7 @@ def combine_fields(preset, refine_default, in_body, tool_names=(), base=None, to
                     help="The body kept: Subtract removes the tool body from it. Pick another body to replace it"),
         OptionField("tool", "Tool body", "pick", tool, kinds=("Body",), limit=1,
                     help="The body merged into, subtracted from, or intersected with the base body. "
-                         "Pick another body to replace it"),
+                         "Pick another body to replace it. " + REUSED_CUTTER_HINT),
     )
     return (
         OptionField("operation", "Operation", "choice", preset, tuple(_COMBINE_OPERATIONS)),

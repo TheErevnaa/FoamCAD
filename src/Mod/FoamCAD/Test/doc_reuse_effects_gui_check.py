@@ -284,22 +284,20 @@ def link_focus():
         settle()
         return doc, ok, text
 
-    backend = face_focus.state()._backend
-
-    def unshared(backend):  # BUG-2602: made on the first link focus, so absent when none ever started
-        copies = getattr(backend, '_copies', None)
-        return copies.keys() if copies is not None else []
-
+    # BUG-4623: an occurrence draws its source's shared nodes; swapping them corrupted the heap, so it is refused
     doc, ok, text = build()
-    check(ok and any(k[0] == NAME for k in unshared(backend)),
-          'Link focus: focus starts on a link face and unshares its nodes (%s)' % text)
-    close_doc(doc)
-    check(not face_focus.active() and not any(k[0] == NAME for k in unshared(backend)),
-          'Link focus: closing the document drops the focus and the unshared nodes')
-    doc, ok, text = build()
-    check(ok and face_focus.active(), 'Link focus: focus starts again on the new document (%s)' % text)
-    check(face_focus.state().exit_focus() and not any(k[0] == NAME for k in unshared(backend)),
-          'Link focus: exit puts the new document\'s nodes back')
+    check(not ok and 'occurrence' in text and not face_focus.active(),
+          'Link focus: focus on a link face is refused with a message, nothing changes (%s)' % text)
+    src = doc.getObject('Src')
+    src.ViewObject.Visibility = True
+    settle()
+    Gui.Selection.addSelection(doc.Name, 'Src', 'Face1')
+    settle()
+    ok, text = commands_focus.start_focus()
+    Gui.Selection.clearSelection()
+    settle()
+    check(ok and face_focus.active(), 'Link focus: Ghost others on the source in a links document works (%s)' % text)
+    check(face_focus.state().exit_focus() and not face_focus.active(), 'Link focus: Esc restores')
     close_doc(doc)
 
 

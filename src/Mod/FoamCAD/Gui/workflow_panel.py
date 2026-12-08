@@ -42,7 +42,8 @@ def show(facade):
     layout = QtWidgets.QVBoxLayout(dialog)
     session_bar = QtWidgets.QLabel(tr("Active Session: {session_id} | Document Revision: {head}").format(
                                        session_id=getattr(facade, 'session_id', 'Live GUI'), head=str(facade.head)))
-    session_bar.setStyleSheet("font-size: 11px; color: #444; padding: 2px;")
+    # BUG-4643: the theme's own text colour (a fixed #444 vanished on the Dark theme's background)
+    session_bar.setStyleSheet("font-size: 11px; padding: 2px;")
     layout.addWidget(session_bar)
     tree = QtWidgets.QTreeWidget()
     tree.setHeaderLabels([tr("Saved workflow"), tr("Operation")])

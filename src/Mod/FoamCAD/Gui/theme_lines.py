@@ -7,8 +7,11 @@ sketches outside edit, projections) are almost invisible. FoamCAD sets the
 default line colour to white on a dark background and black on a light one,
 at start-up and whenever the background preference changes. A line colour
 the user chose themselves is left alone: only the stock near-black and the
-two values set here are replaced. Objects already in a document keep their
-own colour; new ones take the default.
+two values set here are replaced. Objects whose line or point colour is
+still one of those automatic values follow too (BUG-4640: a document made on
+the dark background kept white edges on the light one, so Wireframe drew white
+on white), in the open documents and in a document opened later; a colour the
+user gave an object, or per-edge colours from a file, stay.
 
 The colour choice is pure (no FoamCAD or Qt import) and unit-tested.
 """
@@ -58,6 +61,70 @@ def updated_line_colour(current, background):
     return None if wanted == current else wanted
 
 
+#: line and point colours of a view object that follow the background (BUG-4640)
+FOLLOWING = ("LineColor", "PointColor")
+
+
+def packed(colour) -> int:
+    """A view property's colour (r, g, b[, a]) in 0..1 as a packed 0xRRGGBBAA, alpha ignored (FF)."""
+    r, g, b = (max(0, min(255, int(round(float(c) * 255)))) for c in tuple(colour)[:3])
+    return (r << 24) | (g << 16) | (b << 8) | 0xFF
+
+
+def follows_background(colour, wanted) -> bool:
+    """*colour* (a view property's tuple) is an automatic line colour that is not *wanted* (packed)."""
+    current = packed(colour)
+    return current in (STOCK_LINE, WHITE, BLACK) and current != wanted
+
+
+def as_tuple(colour) -> tuple:
+    return tuple(((int(colour) >> shift) & 0xFF) / 255.0 for shift in (24, 16, 8)) + (0.0,)
+
+
+def recolour_document(gui_doc, wanted) -> int:  # pragma: no cover - FoamCAD
+    """Give *gui_doc*'s objects whose line/point colour follows the background the colour *wanted* (packed).
+
+    A display change only: the document's modified flag is left as it was. Returns the count of objects changed.
+    """
+    changed = 0
+    try:
+        modified = gui_doc.Modified
+        objects = list(gui_doc.Document.Objects)
+    except Exception:  # noqa: BLE001 - document closing
+        return 0
+    for obj in objects:
+        view = getattr(obj, "ViewObject", None)
+        if view is None:
+            continue
+        array = getattr(view, "LineColorArray", None) or ()
+        if len({tuple(c) for c in array}) > 1:
+            continue  # per-edge colours from the file (ISSUE-22)
+        touched = False
+        for name in FOLLOWING:
+            colour = getattr(view, name, None)
+            if colour is not None and follows_background(colour, wanted):
+                setattr(view, name, as_tuple(wanted))
+                touched = True
+        changed += int(touched)
+    try:
+        gui_doc.Modified = modified
+    except Exception:  # noqa: BLE001
+        pass
+    return changed
+
+
+def recolour_open_documents(wanted) -> int:  # pragma: no cover - FoamCAD
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+
+    count = 0
+    for name in list(FoamApp.listDocuments()):
+        gui_doc = FoamGui.getDocument(name)
+        if gui_doc is not None:
+            count += recolour_document(gui_doc, wanted)
+    return count
+
+
 def apply_line_colour(group):  # pragma: no cover - FoamCAD
     simple = group.GetBool("Simple", True) or not (group.GetBool("Gradient", False)
                                                    or group.GetBool("RadialGradient", False))
@@ -66,6 +133,39 @@ def apply_line_colour(group):  # pragma: no cover - FoamCAD
     new = updated_line_colour(group.GetUnsigned(LINE_KEY, STOCK_LINE), background)
     if new is not None:
         group.SetUnsigned(LINE_KEY, new)
+    if group.GetUnsigned(LINE_KEY, STOCK_LINE) in (WHITE, BLACK):
+        recolour_open_documents(line_colour_for(background))  # BUG-4640
+
+
+def _current_wanted():  # pragma: no cover - FoamCAD
+    """The automatic line colour now (packed), or None when the user chose their own default."""
+    import FoamApp  # noqa: PLC0415
+
+    group = FoamApp.ParamGet(VIEW)
+    current = group.GetUnsigned(LINE_KEY, STOCK_LINE)
+    return current if current in (WHITE, BLACK) else None
+
+
+class _OpenObserver:  # pragma: no cover - FoamCAD
+    """BUG-4640: a document opened later gets the same treatment once its view objects exist."""
+
+    def slotFinishRestoreDocument(self, doc):  # noqa: N802 - FoamCAD API
+        from PySide import QtCore  # noqa: PLC0415
+
+        name = doc.Name
+        QtCore.QTimer.singleShot(0, lambda: self._recolour(name))
+
+    @staticmethod
+    def _recolour(name):
+        import FoamApp  # noqa: PLC0415
+        import FoamGui  # noqa: PLC0415
+
+        wanted = _current_wanted()
+        if wanted is None or name not in FoamApp.listDocuments():
+            return
+        gui_doc = FoamGui.getDocument(name)
+        if gui_doc is not None:
+            recolour_document(gui_doc, wanted)
 
 
 class _BackgroundObserver:  # pragma: no cover - FoamCAD
@@ -75,13 +175,14 @@ class _BackgroundObserver:  # pragma: no cover - FoamCAD
 
 
 _observer = None
+_open_observer = None
 #: The group the observer is attached through: FoamCAD detaches an observer
 #: when that Python wrapper is collected, so it must outlive this module call.
 _group = None
 
 
 def install_theme_lines():  # pragma: no cover - FoamCAD
-    global _observer, _group
+    global _observer, _group, _open_observer
     import FoamApp  # noqa: PLC0415
 
     group = FoamApp.ParamGet(VIEW)
@@ -90,7 +191,10 @@ def install_theme_lines():  # pragma: no cover - FoamCAD
         _observer = _BackgroundObserver()
         _group = group
         group.Attach(_observer)
+    if _open_observer is None:
+        _open_observer = _OpenObserver()
+        FoamApp.addDocumentObserver(_open_observer)
 
 
-__all__ = ["BLACK", "STOCK_LINE", "WHITE", "background_colours", "install_theme_lines",
-           "line_colour_for", "updated_line_colour"]
+__all__ = ["BLACK", "STOCK_LINE", "WHITE", "as_tuple", "background_colours", "follows_background",
+           "install_theme_lines", "line_colour_for", "packed", "updated_line_colour"]

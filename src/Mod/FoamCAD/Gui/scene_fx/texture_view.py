@@ -215,6 +215,9 @@ def _build():
     # Selected and preselected faces over the picture, in the selection colours: runs of the same triangles.
     for suffix in ("Selected", "Preselected"):  # the hovered face is drawn last
         highlight = c.SoSeparator()
+        unlit = c.SoLightModel()  # BUG-4642: the selection colour exactly, whatever the lights are (owner)
+        unlit.model = c.SoLightModel.BASE_COLOR
+        highlight.addChild(unlit)
         highlight.addChild(_named(c.SoMaterial(), suffix + "Color"))
         highlight.addChild(_named(c.SoGroup(), suffix))
         body.addChild(highlight)

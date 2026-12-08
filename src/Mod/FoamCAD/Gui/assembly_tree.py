@@ -451,6 +451,23 @@ def _install_drop_adapter(page, tree, context, QtCore):  # pragma: no cover - GU
     page._foamcad_assembly_drop_adapter = adapter
 
 
+def follow_active_document(window, timer, QtWidgets) -> bool:
+    """BUG-4597: start *timer* (the selection header refresh) whenever another view becomes active, so the header
+    names the active document's selection; switching documents changes no tree row selection."""
+    mdi = window.findChild(QtWidgets.QMdiArea) if window is not None else None
+    if mdi is None:
+        return False
+
+    def restart(*_args):
+        try:
+            timer.start()
+        except RuntimeError:  # the tree page is gone
+            pass
+
+    mdi.subWindowActivated.connect(restart)
+    return True
+
+
 def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     """A keyboard accessible fallback for assembly work, above the native tree."""
     toolbar = QtWidgets.QWidget(page)
@@ -520,6 +537,7 @@ def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     pending.setSingleShot(True)
     pending.timeout.connect(refresh_context)
     tree.itemSelectionChanged.connect(pending.start)
+    follow_active_document(FoamGui.getMainWindow(), pending, QtWidgets)
     _install_drop_adapter(page, tree, context, QtCore)
     refresh_context()
     page._foamcad_assembly_search = search

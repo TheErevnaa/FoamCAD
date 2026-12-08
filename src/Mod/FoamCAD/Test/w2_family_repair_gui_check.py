@@ -9,7 +9,8 @@ Budget (BUG-3041): measured 256 s alone on 2026-11-22 (Pavilion tolerance fixtur
 Tools: Fill All Holes, Fix Topology, Fix All, Check (findings dock), Volume Extract, File > Export (STEP),
 Export DXF.  For each: entry preselect-then-command and command-then-select, invalid selection explained
 beside the tool, live preview, Esc cancels without a trace, Enter commits exactly one undo step, undo/redo,
-repeat (Keep tool open) and reopen.
+repeat (Keep tool open) and reopen. BUG-4604 (D5): on untouched defaults the first Enter only asks ("nothing
+typed yet ... press Enter again") and commits nothing; the second Enter applies the values shown.
 
 Input route (stated in every record): REAL input.  Ribbon tabs and buttons are clicked with QTest on the
 QTabBar / QToolButton, fields get QTest key clicks, Enter / Escape are key events sent to the focused field,
@@ -354,6 +355,27 @@ def main():
             FoamGui.Selection.addSelection(doc.Name, o.Name)
         settle(0.2)
 
+    def enter_twice(field, label, prompt=True):
+        """BUG-4604 (D5): Enter in `field()`; on untouched defaults that only asks ("nothing typed yet ... press Enter
+        again") and commits nothing, so a second Enter applies the values shown. prompt=True checks that the first
+        Enter asked; prompt=None (a control was changed first) takes either. Returns the field last focused."""
+        b = doc.UndoCount
+        ed = focus_field(field())
+        key_click(ed, Q.Key_Return)
+        settle(0.6)
+        d = dock()
+        target = d.findChild(QtWidgets.QLabel, "FoamCADOptionsTarget") if d is not None else None
+        text = target.text() if target is not None else ""
+        asked = d is not None and doc.UndoCount == b and "Enter again" in text
+        if prompt:
+            check("%s: the first Enter on untouched defaults asks and commits nothing (%r)" % (label, text[:140]), asked)
+        else:
+            note("%s: the first Enter %s (%r)" % (label, "asked" if asked else "did not ask", text[:140]))
+        if asked:
+            ed = focus_field(field())
+            key_click(ed, Q.Key_Return)
+        return ed
+
     def undo_steps_after(action):
         before = doc.UndoCount
         action()
@@ -375,6 +397,7 @@ def main():
 
         def section(title, fn):
             print("--- " + title, flush=True)
+            started = time.time()
             try:
                 fn()
             except Exception:
@@ -383,6 +406,7 @@ def main():
             finally:
                 close_dock()
                 FoamGui.Selection.clearSelection()
+                note("%s took %.0f s" % (title, time.time() - started))
 
         # ------------------------------------------------------------------ Fill All Holes
         def fill_holes():
@@ -438,10 +462,8 @@ def main():
             if d is None:
                 return
             settle(1.0)
-            name, field = first_field(d)
-            ed = focus_field(field)
             before = doc.UndoCount
-            key_click(ed, Q.Key_Return)
+            enter_twice(lambda: first_field(dock())[1], "Fill Holes")
             wait_until(lambda: doc.UndoCount > before)
             settle(1.0)
             steps = doc.UndoCount - before
@@ -498,10 +520,8 @@ def main():
             check("Fill Holes: 'Keep tool open' is ticked by default (D9)", keep.isChecked())
             check("Fill Holes: 'Keep tool open' can be unticked and ticked with the mouse",
                   toggle_box(keep, False) == "click on indicator" and toggle_box(keep, True) == "click on indicator")
-            name, field = first_field(d)
-            ed = focus_field(field)
             b0 = doc.UndoCount
-            key_click(ed, Q.Key_Return)
+            enter_twice(lambda: first_field(dock())[1], "Fill Holes repeat")
             wait_until(lambda: doc.UndoCount > b0, 20.0)
             settle(1.0)
             check("Fill Holes repeat: first Enter is one undo step (%d)" % (doc.UndoCount - b0), doc.UndoCount - b0 == 1)
@@ -514,10 +534,8 @@ def main():
             check("Fill Holes repeat: a new pick retargets the open form (target %r)" % tgt, d is not None and "RepB" in tgt)
             if d is None:
                 return
-            name, field = first_field(d)
-            ed = focus_field(field)
             b1 = doc.UndoCount
-            key_click(ed, Q.Key_Return)
+            enter_twice(lambda: first_field(dock())[1], "Fill Holes repeat, retargeted", prompt=None)
             wait_until(lambda: doc.UndoCount > b1, 20.0)
             settle(1.0)
             check("Fill Holes repeat: second Enter is one more undo step (%d)" % (doc.UndoCount - b1),
@@ -585,10 +603,11 @@ def main():
                 return
             d._foamcad_fields["mode"][0].setCurrentText("gap")
             settle(1.0)
-            ed = focus_field(d._foamcad_fields["close_gaps"][0])
             steps_before = doc.UndoCount
-            key_click(ed, Q.Key_Return)
-            settle(2.5)
+            # mode set to gap first; by hand (ERE-3, VERIFY-N1) the first Enter still asked
+            enter_twice(lambda: dock()._foamcad_fields["close_gaps"][0], "Fix Topology", prompt=None)
+            wait_until(lambda: doc.UndoCount > steps_before, 20.0)
+            settle(1.0)
             check("Fix Topology: Enter commits exactly one undo step (%d)" % (doc.UndoCount - steps_before),
                   doc.UndoCount - steps_before == 1)
 
@@ -669,11 +688,14 @@ def main():
             check("Inexact Edges: the options form opens on the Pavilion", d is not None)
             if d is None:
                 return
-            ed = focus_field(first_field(d)[1])
             b0 = doc.UndoCount
             n = len(notices)
             st = d.findChild(QtWidgets.QLabel, "FoamCADOptionsStatus")
-            key_click(ed, Q.Key_Return)
+            keep = next((c for c in d.findChildren(QtWidgets.QCheckBox) if c.text() == "Keep tool open"), None)
+            if keep is not None and keep.isChecked():  # D9 is Fill Holes' row: no re-preview of the whole repair
+                toggle_box(keep, False)
+                settle(0.3)
+            enter_twice(lambda: first_field(dock())[1], "Inexact Edges")
             # The commit alone takes about 124 s on this 2000-face body (three full BRepCheck passes, the
             # review's diagnose and the volume reports; proposed row P24-W3R2-001), so 120 s timed out with
             # no status (BUG-3179).
@@ -687,7 +709,7 @@ def main():
                 except RuntimeError:  # the form was deleted
                     shown = ""
                 text = " | ".join(t for t in (shown, say(n)) if t)
-                if "largest tolerance" in text or "FAILED" in text or "nothing to change" in text:
+                if "largest tolerance" in text or "FAILED" in text or "nothing to change" in text.lower():
                     break
             note("Inexact Edges status %r" % text)
             found = re.search(r"largest tolerance (\S+) mm -> (\S+) mm; (\d+) edge\(s\)", text)
@@ -708,17 +730,17 @@ def main():
             if d is None:
                 check("Inexact Edges: reopens for a second run", False)
                 return
-            ed = focus_field(first_field(d)[1])
             b1 = doc.UndoCount
-            key_click(ed, Q.Key_Return)
+            enter_twice(lambda: first_field(dock())[1], "Inexact Edges, second run")
             end = time.time() + 240.0
             while time.time() < end:
                 settle(0.5)
                 st = window.findChild(QtWidgets.QLabel, "FoamCADOptionsStatus")
-                if st is not None and ("nothing to change" in st.text() or "largest tolerance" in st.text()):
+                if st is not None and ("nothing to change" in st.text().lower() or "largest tolerance" in st.text()):
                     break
             text = st.text() if st is not None else ""
-            check("Inexact Edges, second run: says nothing to change (%r)" % text[:160], "nothing to change" in text)
+            # BUG-4604: the run on the repaired body is refused, "Not applied: Nothing to change -- ..." (correct)
+            check("Inexact Edges, second run: says nothing to change (%r)" % text[:160], "nothing to change" in text.lower())
             check("Inexact Edges, second run: no undo step (%d)" % (doc.UndoCount - b1), doc.UndoCount == b1)
             close_dock()
 
@@ -842,10 +864,8 @@ def main():
             if d is None:
                 check("Fix All reopens", False)
                 return
-            name, field = first_field(d)
-            ed = focus_field(field)
             b0 = doc.UndoCount
-            key_click(ed, Q.Key_Return)
+            enter_twice(lambda: first_field(dock())[1], "Fix All")
             wait_until(lambda: doc.UndoCount > b0, 20.0)
             settle(1.0)
             st = dock().findChild(QtWidgets.QLabel, "FoamCADOptionsStatus") if dock() else None
@@ -860,11 +880,9 @@ def main():
             if d is None:
                 check("Fix All on an open shell: the form opens", False)
                 return
-            name, field = first_field(d)
-            ed = focus_field(field)
             b1 = doc.UndoCount
             n = len(notices)
-            key_click(ed, Q.Key_Return)
+            enter_twice(lambda: first_field(dock())[1], "Fix All, nothing fixable")
             settle(2.5)
             st = dock().findChild(QtWidgets.QLabel, "FoamCADOptionsStatus") if dock() else None
             check("Fix All, nothing fixable: no undo step (%d)" % (doc.UndoCount - b1), doc.UndoCount == b1)
@@ -955,11 +973,13 @@ def main():
             names_box = d._foamcad_fields["name_caps"][0]
             check("Volume Extract, corrected (box unticked): Done is allowed again",
                   not names_box.isChecked() and dock()._foamcad_can_commit())
-            name, field = first_field(d)
-            ed = focus_field(field)
             b0 = doc.UndoCount
-            key_click(ed, Q.Key_Return)
-            settle(4.0)
+            # boxes ticked and unticked and openings detected first: the first Enter may ask or apply
+            # BUG-4604: Enter in a value field; focus_field's click on the first field, the "Cap every open loop
+            # first" check box, ticked it and the commit was refused ("Manifold has no open boundary to cap")
+            enter_twice(lambda: dock()._foamcad_fields["seed_x"][0], "Volume Extract", prompt=None)
+            wait_until(lambda: doc.UndoCount > b0, 20.0)
+            settle(1.0)
             check("Volume Extract: Enter commits exactly one undo step (%d)" % (doc.UndoCount - b0),
                   doc.UndoCount - b0 == 1)
             check("Volume Extract: a fluid body was created", len(doc.Objects) > len(objs))
@@ -977,6 +997,12 @@ def main():
 
             def run_export(path):
                 QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (str(path), ""))
+                # BUG-4604: with the input tools on (or Dialog/DontUseNativeDialog) Export opens the Qt file dialog
+                # with exec(), not getSaveFileName, and the check waited in that modal dialog until the watchdog;
+                # inject_path (BUG-1843) is the hook that hands the command the file name instead
+                for mod in ("Gui.commands_export", "commands_export"):
+                    if mod in sys.modules:
+                        sys.modules[mod].inject_path(str(path))
                 # A6-23: Export writes on Save with the last options; Export with Options… opens the form first
                 n0 = len(notices)
                 clicked = ribbon_menu_click("File", "FoamCAD_Export", "FoamCAD_ExportWithOptions")
@@ -997,9 +1023,17 @@ def main():
             b0 = doc.UndoCount
             ed = focus_field(d._foamcad_fields["schema"][0])
             key_click(ed, Q.Key_Return)
+            settle(1.0)
+            # BUG-4604 (D5): the first Enter on untouched defaults only asks; the second applies them
+            target = d.findChild(QtWidgets.QLabel, "FoamCADOptionsTarget") if dock() else None
+            target_text = target.text() if target is not None else ""
+            check("Export, untouched defaults: the first Enter asks and writes nothing (%r)" % target_text,
+                  dock() is not None and not step.exists() and "Enter again" in target_text)
+            ed = focus_field(d._foamcad_fields["schema"][0])
+            key_click(ed, Q.Key_Return)
             wait_until(lambda: step.is_file() and Path(str(step) + ".json").is_file())
             settle(0.5)
-            check("Export: Enter writes the file once", step.is_file())
+            check("Export: the second Enter writes the file once", step.is_file())
             note("undo names after export: %r" % (doc.UndoNames[:3],))
             check("Export: writing does not add an undo step to the model (%d)" % (doc.UndoCount - b0),
                   doc.UndoCount == b0)

@@ -310,6 +310,7 @@ class HandleTests(unittest.TestCase):
         handle = self.pad()
         self.assertEqual((handle.direction.x, handle.direction.y, handle.direction.z), (0, 0, 1))  # BUG-2812
         self.assertEqual(handle.companions, ())
+        self.assertEqual(handle.arrow_gap, M.ARROW_GAP)  # BUG-4631: a lone arrow starts at its anchor too
 
     def test_handle_leaves_its_face_only_when_its_point_left_the_view(self):
         handle = self.pad()  # BUG-2809; a visible point near the edge stays (w2_handles S5 grabs it there)

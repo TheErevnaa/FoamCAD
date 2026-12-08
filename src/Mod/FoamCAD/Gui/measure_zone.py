@@ -401,7 +401,7 @@ def describe_shape(shape) -> str:
         return describe_large_body(shape)
     if _unbounded(shape):  # BUG-3335: a datum's construction shape gave "Δ volume 1.33e95 m³"
         return ""
-    volume = getattr(shape, "Volume", 0.0)
+    volume = body_volume(shape)
     try:
         if float(volume) > 0.0 and getattr(shape, "Solids", True):  # only a solid encloses a volume
             return tr("%s volume %s") % (PREFIX, quantity(volume, "volume"))
@@ -414,6 +414,76 @@ def describe_shape(shape) -> str:
     except (TypeError, ValueError):
         pass
     return ""
+
+
+#: BUG-4603: the last whole body whose volume was read on a thread: (shape, thread, [volume once it landed]).
+_LATE_VOLUME = [None]
+
+
+def _freeform(shape) -> bool:
+    """Whether *shape* has a face that is not analytic, so `Shape.Volume` (a fixed-point integration) can be several
+    percent off and the adaptive `cad.volume.reported_volume` is the reading (BUG-2270)."""
+    if not callable(getattr(shape, "preciseVolume", None)) or not getattr(shape, "Solids", True):
+        return False  # no adaptive integral, or no solid to enclose a volume (a shell reads its area)
+    from foamcad.cad.volume import _all_analytic  # noqa: PLC0415
+
+    try:
+        return not _all_analytic(shape)
+    except Exception:  # noqa: BLE001 - faces that cannot be read keep the plain read
+        return False
+
+
+def _read_volume(shape, landed):
+    from foamcad.cad.volume import reported_volume  # noqa: PLC0415
+
+    try:
+        landed.append(reported_volume(shape))
+    except Exception:  # noqa: BLE001 - an unreadable volume keeps the plain read
+        landed.append(getattr(shape, "Volume", 0.0))
+
+
+def body_volume(shape):
+    """BUG-4603: a whole body's volume, by the policy `document_inspect` reads (`cad.volume.reported_volume`):
+    adaptive on freeform faces, `Shape.Volume` on analytic ones. The chip read `Shape.Volume`, 13.84 % low on the
+    airliner's three-face wing (35.39 for 41.07 m³). What `volume_pending` read on its thread is used as it is."""
+    late = _LATE_VOLUME[0]
+    if late is not None and late[2] and _same_faces([late[0]], [shape]):
+        return late[2][0]
+    if not _freeform(shape):
+        return getattr(shape, "Volume", 0.0)
+    landed = []
+    _read_volume(shape, landed)
+    return landed[0]
+
+
+def volume_pending(shape, wait=None) -> bool:
+    """BUG-4603: whether a freeform body's adaptive volume is still being read. It is read on a thread (Part's
+    integrals release the GIL, BUG-4131), waited for `AREA_WAIT_S`, so a pick stays responsive; `body_volume` then
+    reads the result."""
+    late = _LATE_VOLUME[0]
+    if late is not None and _same_faces([late[0]], [shape]):
+        return late[1].is_alive()
+    if not _freeform(shape):
+        return False
+    landed = []
+    thread = _wait_for(_read_volume, (shape, landed), "FoamCAD-chip-volume", wait)
+    _LATE_VOLUME[0] = (shape, thread, landed)
+    return thread.is_alive()
+
+
+def describe_volume_pending() -> str:
+    """BUG-4603: what the chip says while `volume_pending`; the volume replaces it when the thread lands."""
+    return tr("%s volume: reading…") % PREFIX
+
+
+def _wait_for(target, args, name, wait):
+    """A daemon thread running *target(*args)*, waited for `AREA_WAIT_S` (or *wait*)."""
+    import threading  # noqa: PLC0415
+
+    thread = threading.Thread(target=target, args=args, name=name, daemon=True)
+    thread.start()
+    thread.join(AREA_WAIT_S if wait is None else wait)
+    return thread
 
 
 #: BUG-4518: the boundary edges (an OCCT count), between the faces whose areas are not known yet, over which their
@@ -457,12 +527,8 @@ def areas_pending(faces, wait=None) -> bool:
     unknown = [face for face in faces if not area_known(face)]
     if sum(_edge_count(face) for face in unknown) <= SLOW_EDGES:
         return False
-    import threading  # noqa: PLC0415
-
-    thread = threading.Thread(target=_read_areas, args=(unknown,), name="FoamCAD-chip-area", daemon=True)
+    thread = _wait_for(_read_areas, (unknown,), "FoamCAD-chip-area", wait)
     _LATE_AREAS[0] = (faces, thread)
-    thread.start()
-    thread.join(AREA_WAIT_S if wait is None else wait)
     return thread.is_alive()
 
 
@@ -624,6 +690,9 @@ def _read_selection(selected):  # pragma: no cover - requires a GUI session
     if _many_faces(subobjects) and areas_pending(subobjects):  # BUG-4518: large boundaries integrate on a thread
         _PENDING[0] = True
         return describe_area_pending(len(subobjects))
+    if not subobjects and len(shapes) == 1 and volume_pending(shapes[0]):  # BUG-4603: adaptive, on a thread
+        _PENDING[0] = True
+        return describe_volume_pending()
     return describe(subobjects, shapes)
 
 
@@ -647,6 +716,7 @@ __all__ = [
     "DECIMALS", "EMPTY", "JOIN", "PREFIX", "UNIT", "describe", "describe_distance",
     "describe_many", "describe_pair", "describe_shape", "describe_subobject", "BODY_INLINE_FACES",
     "describe_large_body", "is_large_body", "areas_pending", "describe_area_pending",
+    "body_volume", "volume_pending", "describe_volume_pending",
     "measurement_pending", "measurement_text", "measurement_tooltip", "number", "pair_tooltip", "PENDING", "quantity",
     "reading_rows",
     "radius_of", "with_radius", "as_picked",

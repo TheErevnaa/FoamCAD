@@ -84,6 +84,25 @@ class TokenGate(unittest.TestCase):
 
 
 class Validation(unittest.TestCase):
+    def test_step_readback_counts_inner_and_outer_faces_with_the_same_name(self):
+        faces = {"Fluid": {f"Face{i}": "wall" for i in range(1, 13)}}
+        occurrences = [{"face_names": ["wall"] * 6}]
+        found, differences = fh._step_face_counts(faces, occurrences)
+        self.assertEqual(found, {"wall": 6})
+        self.assertEqual(differences, ["wall: expected 12, read 6"])
+        occurrences.append({"face_names": ["wall"] * 6})
+        self.assertEqual(fh._step_face_counts(faces, occurrences), ({"wall": 12}, []))
+
+    def test_worker_document_name_uses_the_saved_master_file(self):
+        from foamcad.replica.header import standing_in
+
+        doc = SimpleNamespace(Name="worker", FileName="base-1234.foamcad")
+        with standing_in(doc, name="master", file="C:/models/FluidDomain.foamcad"):
+            self.assertEqual(fh.document_label(doc), "FluidDomain.foamcad")
+        with standing_in(doc, name="unsaved"):
+            self.assertIsNone(fh.document_label(doc))
+        self.assertEqual(fh.document_label(doc), "base-1234.foamcad")
+
     def test_status(self):
         self.assertEqual(fh.validation_block([], {})["status"], "passed")
         self.assertEqual(fh.validation_block([fh.finding("W", "warning", "w")], {})["status"], "warnings")
