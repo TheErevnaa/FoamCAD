@@ -93,10 +93,18 @@ def _native_deferred_count():
 
 
 def _review_requested():  # pragma: no cover - real GUI integration
-    """The status button: deferred native entries first (modal Document Recovery), then FoamCAD's checkpoints."""
+    """The status button and File > Settings > Document Recovery: deferred native entries first (modal Document
+    Recovery), then FoamCAD's checkpoints."""
     if _native_deferred_count():
         FoamGui.runCommand("Std_DocumentRecovery")
     discover_pending_recovery(automatic=False)
+
+
+def _tell_nothing_waiting():  # pragma: no cover - real GUI integration
+    from PySide import QtWidgets
+    QtWidgets.QMessageBox.information(FoamGui.getMainWindow(), tr("Document Recovery"),
+                                      tr("No checkpoints or documents from an earlier session are waiting "
+                                         "for recovery."))
 
 
 
@@ -379,6 +387,13 @@ def show_pending_recovery(catalog=None, *, automatic=True):  # pragma: no cover 
             _offer_recovery_button(native)
         elif _PROMPT[0] is not None:
             _PROMPT[0].hide()
+        if not automatic and not native:
+            _tell_nothing_waiting()
+        return None
+    if automatic:
+        # BUG-4653 (owner 2026-12-09): start-up opens on the start screen, never on this dialog. The checkpoints
+        # stay on offer: the status button and File > Settings > Document Recovery open it.
+        _offer_recovery_button(len(catalog.records) + native)
         return None
     RecoveryDialog = _dialog_class()
     dialog = RecoveryDialog(store, catalog, FoamGui.getMainWindow())
@@ -393,13 +408,8 @@ def show_pending_recovery(catalog=None, *, automatic=True):  # pragma: no cover 
     dialog.finished.connect(finished)
     dialog.setModal(False)
     _DIALOG[0] = dialog
-    dialog._foamcad_recovery_requested = not automatic
     _offer_recovery_button(len(catalog.records) + native)
-    if not automatic:
-        _reveal_requested(dialog)
-    elif _automatic_offer_allowed():
-        dialog.show()
-        dialog.raise_()
+    _reveal_requested(dialog)
 
     # FoamCAD can open its own recovery/upgrade modal after FoamCAD startup
     # callbacks have already run. Keep our dialog alive but hidden while any

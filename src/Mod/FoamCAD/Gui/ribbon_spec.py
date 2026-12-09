@@ -107,10 +107,11 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
         G("Revision",
           B("Mark Revision", "FoamCAD_RevisionCreate", "markrev", facade="DOC.REVISION.CREATE"),
           B("Compare Revisions", "FoamCAD_RevisionCompare", "comparerev", facade="DOC.REVISION.COMPARE")),
-        # The package publish lives on the Publish tab (one button, not two). BUG-4619: this group holds only the
-        # general Preferences, so it is labelled for what it opens.
+        # The package publish lives on the Publish tab (one button, not two). BUG-4619: the general Preferences,
+        # labelled for what it opens. BUG-4653: and the checkpoints start-up keeps instead of asking.
         G("Settings",
-          B("FoamCAD Options", "ui:preferences", "options", status="native")),
+          B("FoamCAD Options", "ui:preferences", "options", status="native"),
+          B("Document Recovery", "FoamCAD_DocumentRecovery", "docrecovery")),
         # D-03/D-04/D-07: discovery beyond the ribbon, one split button wide.
         G("Help",
           B("Quick Start", "FoamCAD_QuickStart", "whatsthis", menu=(

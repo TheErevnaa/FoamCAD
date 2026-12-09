@@ -215,6 +215,8 @@ class TestRegistryCorresponds(unittest.TestCase):
             "FoamCAD_SelectAllInstances",
             # Zips logs and version details for support; edits no model (BUG register, wave E).
             "FoamCAD_SupportBundle",
+            # BUG-4653: opens the recovery review; restoring makes a new document, the command edits none.
+            "FoamCAD_DocumentRecovery",
             # Face focus (PLAN-016 §4.6): a session display state over the view provider, no model edit.
             "FoamCAD_FocusFaces", "FoamCAD_FocusFacesWireframe", "FoamCAD_FocusFacesTransparent",
             "FoamCAD_FocusOtherFaces", "FoamCAD_ExitFocus",

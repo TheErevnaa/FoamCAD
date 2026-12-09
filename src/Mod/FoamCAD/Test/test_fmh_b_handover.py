@@ -131,5 +131,50 @@ class HandoverRunsInTheGuiProcess(unittest.TestCase):
         self.assertEqual(Scheduler.classify(SimpleNamespace(facade=None), command), "pinned")
 
 
+class AgreedNames(unittest.TestCase):
+    """The names FoamMesh's installer writes (Plan/artifacts/foammesh-handoff-20261206/CONTRACT.md, "Finding
+    FoamMesh"). Change them there and in FoamMesh.iss together, never here alone."""
+
+    def test_keys_and_values(self):
+        self.assertEqual(ho.EXE, "FoamMesh.exe")
+        self.assertIn(r"Software\FoamMesh", ho.REGISTRY_KEYS)
+        self.assertEqual(ho.APP_PATHS_KEY, r"Software\Microsoft\Windows\CurrentVersion\App Paths\FoamMesh.exe")
+
+    def test_known_folders(self):
+        env = {"LOCALAPPDATA": r"C:\L", "ProgramFiles": r"C:\P", "ProgramW6432": r"C:\W",
+               "ProgramFiles(x86)": r"C:\X"}
+        dirs = ho.known_dirs(env)
+        for base in (os.path.join(r"C:\L", "Programs", "FoamMesh"), os.path.join(r"C:\P", "FoamMesh"),
+                     os.path.join(r"C:\W", "FoamMesh"), os.path.join(r"C:\X", "FoamMesh")):
+            self.assertIn(base, dirs)
+            self.assertIn(os.path.join(base, "bin"), dirs)
+
+    @unittest.skipUnless(sys.platform == "win32", "reads the Windows registry")
+    def test_install_dir_value_is_read(self):
+        values = {"InstallDir": r"C:\Program Files\FoamMesh"}
+
+        class Key:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def open_key(hive, key):
+            if key == r"Software\FoamMesh" and hive == winreg.HKEY_LOCAL_MACHINE:
+                return Key()
+            raise OSError(2, "absent")
+
+        def query(handle, value):
+            if value in values:
+                return values[value], 1
+            raise OSError(2, "absent")
+
+        import winreg
+        with mock.patch.object(winreg, "OpenKey", open_key), mock.patch.object(winreg, "QueryValueEx", query):
+            found = ho._registry_candidates()
+        self.assertEqual(found[0], os.path.join(r"C:\Program Files\FoamMesh", "FoamMesh.exe"))
+
+
 if __name__ == "__main__":
     unittest.main()

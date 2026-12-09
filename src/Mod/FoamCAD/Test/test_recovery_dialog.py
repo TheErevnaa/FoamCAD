@@ -214,5 +214,42 @@ class TestDeferredNativeEntries(_Base):
         self.assertIn("button.clicked.connect(_review_requested)", source)
 
 
+
+class TestStartupOffersOnlyTheButton(_Base):
+    """BUG-4653 (owner 2026-12-09): FoamCAD opens on its start screen; checkpoints wait behind the status button and
+    File > Settings > Document Recovery."""
+
+    def _show(self, records, automatic, native=0):
+        d = self.dialog
+        catalog = types.SimpleNamespace(records=tuple(records), errors=())
+        with patch.object(d, "_ensure_activity_tracker"), patch.object(d, "_store"),                 patch.object(d, "_native_deferred_count", return_value=native),                 patch.object(d, "_offer_recovery_button") as offer,                 patch.object(d, "_tell_nothing_waiting") as told,                 patch.object(d, "_dialog_class") as dialog_class:
+            result = d.show_pending_recovery(catalog, automatic=automatic)
+        return result, offer, told, dialog_class
+
+    def test_startup_with_checkpoints_builds_no_dialog(self):
+        result, offer, told, dialog_class = self._show(["a", "b"], automatic=True, native=1)
+        self.assertIsNone(result)
+        offer.assert_called_once_with(3)
+        dialog_class.assert_not_called()
+        told.assert_not_called()
+
+    def test_startup_with_nothing_is_silent(self):
+        _result, offer, told, dialog_class = self._show([], automatic=True)
+        offer.assert_not_called()
+        told.assert_not_called()
+        dialog_class.assert_not_called()
+
+    def test_a_request_with_nothing_waiting_says_so(self):
+        _result, offer, told, dialog_class = self._show([], automatic=False)
+        told.assert_called_once_with()
+        dialog_class.assert_not_called()
+
+    def test_the_ribbon_has_the_review(self):
+        from Gui.ribbon_spec import TAB_BY_LABEL
+        settings = next(g for g in TAB_BY_LABEL["File"].groups if g.label == "Settings")
+        self.assertIn(("Document Recovery", "FoamCAD_DocumentRecovery"),
+                      [(b.label, b.action) for b in settings.buttons])
+
+
 if __name__ == "__main__":
     unittest.main()

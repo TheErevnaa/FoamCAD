@@ -907,11 +907,18 @@ bool DocumentRecoveryFinder::showRecoveryDialogIfNeeded(bool requested)
     bool foundRecoveryFiles = false;
     if (!restoreDocFiles.isEmpty()) {
         Gui::Dialog::DocumentRecovery dlg(restoreDocFiles, Gui::getMainWindow());
-        // BUG-3611: at start-up only an entry not yet deferred ("Later") opens the dialog; it then
-        // lists every entry. A request from the status button shows the deferred ones as well.
-        if (dlg.foundDocuments() && (requested || dlg.foundNewDocuments())) {
+        // BUG-3611: a request (the status button, File > Settings > Document Recovery) shows every
+        // entry. BUG-4653 (owner 2026-12-09): start-up never stops on this dialog; a new entry is
+        // kept as "Later" would keep it, and FoamCAD's "Recovery available" status button offers it.
+        if (dlg.foundDocuments() && requested) {
             foundRecoveryFiles = true;
             dlg.exec();
+        }
+        else if (dlg.foundDocuments()) {
+            foundRecoveryFiles = true;  // the cache-size check after this must not clear them
+            if (dlg.foundNewDocuments()) {
+                dlg.reject();
+            }
         }
     }
 

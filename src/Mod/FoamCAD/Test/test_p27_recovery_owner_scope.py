@@ -192,9 +192,14 @@ class NativeLater(unittest.TestCase):
         read = _body(self.text, "DocumentRecoveryPrivate::readXmlFile(const QString& fn) const")
         self.assertIn('filter << QStringLiteral("Deferred");', read)
 
-    def test_startup_shows_only_for_a_new_entry(self):
+    def test_startup_never_opens_the_dialog(self):
+        """BUG-4653 (owner 2026-12-09): only a request runs the dialog; at start-up a new entry is kept as "Later"
+        keeps it (deferred), so the status button offers it."""
         show = _body(self.text, "bool DocumentRecoveryFinder::showRecoveryDialogIfNeeded(bool requested)")
-        self.assertIn("dlg.foundDocuments() && (requested || dlg.foundNewDocuments())", show)
+        self.assertIn("if (dlg.foundDocuments() && requested) {", show)
+        self.assertEqual(show.count("dlg.exec();"), 1)
+        self.assertLess(show.index("dlg.exec();"), show.index("else if (dlg.foundDocuments()) {"))
+        self.assertLess(show.index("if (dlg.foundNewDocuments()) {"), show.index("dlg.reject();"))
         new = _body(self.text, "bool DocumentRecovery::foundNewDocuments() const")
         self.assertIn("if (!info.deferred)", new)
         header = (Path(__file__).resolve().parents[3] / "Gui" / "DocumentRecovery.h").read_text(encoding="utf-8")

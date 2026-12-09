@@ -188,4 +188,20 @@ class SupportBundle(_FoamCADCommand):
         return manifest
 
 
-COMMANDS = {"FoamCAD_SupportBundle": SupportBundle}
+class DocumentRecovery(_FoamCADCommand):
+    """BUG-4653: start-up no longer opens Document Recovery; the checkpoints it keeps are reviewed from here."""
+    menu_text = "Document Recovery"
+    tool_tip = ("Review checkpoints and documents kept from an earlier session that ended unexpectedly. "
+                "Restoring makes a new file; originals and checkpoints are kept.")
+    icon_key = "docrecovery"
+    operation_id = ""
+
+    def IsActive(self):  # noqa: N802 - FoamCAD API
+        return True
+
+    def Activated(self):  # noqa: N802 - FoamCAD API
+        from .recovery_dialog import _review_requested
+        _review_requested()
+
+
+COMMANDS = {"FoamCAD_SupportBundle": SupportBundle, "FoamCAD_DocumentRecovery": DocumentRecovery}

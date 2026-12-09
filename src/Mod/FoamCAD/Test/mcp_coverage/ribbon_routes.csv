@@ -25,6 +25,7 @@ File,Import,Export with Options…,FoamCAD_ExportWithOptions,wired,,FoamCAD GUI 
 File,Revision,Mark Revision,FoamCAD_RevisionCreate,wired,DOC.REVISION.CREATE,facade op,typed_op,
 File,Revision,Compare Revisions,FoamCAD_RevisionCompare,wired,DOC.REVISION.COMPARE,facade op,typed_op,
 File,Settings,FoamCAD Options,ui:preferences,native,,layout/workbench,layout,
+File,Settings,Document Recovery,FoamCAD_DocumentRecovery,wired,,FoamCAD GUI cmd (no op),excluded,"D8: reviews recovery checkpoints; restoring makes a new file, application chrome"
 File,Help,Quick Start,FoamCAD_QuickStart,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
 File,Help,Find Command,FoamCAD_CommandSearch,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
 File,Help,Keyboard Shortcuts,FoamCAD_KeyboardShortcuts,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only

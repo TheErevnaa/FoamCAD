@@ -78,6 +78,8 @@ EXCLUDED = {
                     "D8: records and replays Facade calls; an agent already issues them itself"),
     **dict.fromkeys(("FoamCAD_SupportBundle",),
                     "D8: writes a local diagnostics zip for the user; application chrome"),
+    **dict.fromkeys(("FoamCAD_DocumentRecovery",),
+                    "D8: reviews recovery checkpoints; restoring makes a new file, application chrome"),
     **dict.fromkeys(("FoamCAD_RepairAdvanced",),
                     "PLAN-024 BUG-2851: opens the Advanced menu only; each entry carries its own op"),
 }
