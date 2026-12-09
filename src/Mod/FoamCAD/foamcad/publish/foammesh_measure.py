@@ -240,10 +240,11 @@ def blade_count(features: Sequence[tuple[Vec, float]], origin: Vec, axis: Vec, *
 
     *features* are ``(centroid, area)`` of the rotor's wall faces. A face on the axis maps onto itself. Faces are
     grouped by radius, height and area (within *tolerance* and 1 %); every group's angles must repeat every
-    360/n degrees. Returns 1 when no n >= 2 works.
+    360/n degrees. Returns 1 when no n >= 2 works, and 0 when every face lies on the axis (a plain cylinder or
+    disc: no blades, FC-4).
     """
     if not features:
-        return 1
+        return 0
     polar = []
     for centroid, area in features:
         r, theta, z = cylindrical(centroid, origin, axis)
@@ -260,7 +261,7 @@ def blade_count(features: Sequence[tuple[Vec, float]], origin: Vec, axis: Vec, *
             groups.append([item])
     sizes = [len(g) for g in groups if g[0][0] > tolerance]
     if not sizes:
-        return 1
+        return 0
     limit = min(max_count, min(sizes))
     for n in range(limit, 1, -1):
         if all(len(g) % n == 0 or g[0][0] <= tolerance for g in groups) and _invariant(groups, n, tolerance):

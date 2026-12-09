@@ -1442,6 +1442,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4642_selection_colour_unlit.py
     Test/test_bug4643_workflow_session_readable.py
     Test/test_bug4644_show_all_shows_faces.py
+    Test/test_fc_handoff_items.py
     Test/test_bug4638_preset_replaces_lights.py
     Test/test_bug4640_lines_follow_background.py
     Test/test_bug4590_scene_textures_relative_folder.py

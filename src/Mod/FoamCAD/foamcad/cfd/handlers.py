@@ -831,6 +831,12 @@ def refinement_volume(ctx: HandlerContext) -> None:
     obj.Length, obj.Width, obj.Height = enclosure.lengths
     _place(obj, enclosure.minimum)
     _refinement_parameters(obj, bounds, margins, flow, upstream, downstream)
+    if level is not None:
+        # FC-2: the level is kept on the box, where the FoamMesh section's measurer reads it and a saved
+        # document keeps it; the artifact alone was lost to both.
+        obj.addProperty("App::PropertyInteger", "RefinementLevel", "Refinement",
+                        "Refinement level the mesher is asked for inside this box")
+        obj.RefinementLevel = level
 
     _recompute(ctx, obj)
     _record(ctx, obj)

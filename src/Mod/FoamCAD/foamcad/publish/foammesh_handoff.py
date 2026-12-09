@@ -677,8 +677,12 @@ def _pair_records(model: Model) -> tuple[list[dict], list[dict], dict[str, str]]
         record: dict[str, Any] = {"id": pid, "name": region.export_name, "kind": kind,
                                   "relationKind": relation_kind(kind) if kind else None,
                                   "sideA": side_a, "sideB": side_b,
-                                  "regionA": str(pair.parent_a) if getattr(pair, "parent_a", None) else None,
-                                  "regionB": str(pair.parent_b) if getattr(pair, "parent_b", None) else None}
+                                  # FC-7: the parent recorded at pairing, else the volume region the side bounds
+                                  # (its `body`); a pair whose volumes are whole objects records no parent
+                                  "regionA": (str(pair.parent_a) if getattr(pair, "parent_a", None)
+                                              else model.body_of(side_a)),
+                                  "regionB": (str(pair.parent_b) if getattr(pair, "parent_b", None)
+                                              else model.body_of(side_b))}
         zone = getattr(pair, "zone", None)
         if zone:
             record["zone"] = str(zone)

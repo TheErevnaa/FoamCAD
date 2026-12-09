@@ -12,8 +12,8 @@ stub FoamMesh.exe (Test/foammesh_stub.py) first on PATH and checks the stub star
 An operation lanes A/B have not registered yet must leave its control disabled with a tooltip naming it; such a
 step is checked for exactly that and its behaviour is reported as SKIP (counted, never as a pass).
 
-  * F8   Publish to FoamMesh: the button carries FoamMesh's icon; the document is saved first; a blocking finding
-         shows the findings and hands nothing over; a clean model goes on to the hand-over with the saved path.
+  * F8   Publish to FoamMesh: the button carries FoamMesh's icon; a blocking finding shows the findings, hands
+         nothing over and does not save (FC-5); a clean model is saved, then handed over with the saved path.
   * F14  Pairs panel: one row per pair with seven columns; selecting a row draws the two sides and the transform;
          Re-check / Swap act on the row; Find Pairs opens a list with unticked boxes and Accept disabled.
   * F12  Interface Report: Create Pair / Create All Pairs gate on SEM.INTERFACE.FROM_REPORT and the row kind.
@@ -172,8 +172,11 @@ def main():
             control.click()
             check("F8: an outcome is reported", wait_for(lambda: foammesh_handover.LAST[0] is not None, 60))
             gui_doc = FoamGui.getDocument(doc.Name)
-            check("F8: the document was saved first (not modified)", not getattr(gui_doc, "Modified", True))
             state, text = foammesh_handover.LAST[0] or ("", "")
+            if state == "blocked":  # FC-5: a blocked Publish leaves the file on disk as it was
+                check("F8: a blocked Publish does not save (modified)", getattr(gui_doc, "Modified", False))
+            else:
+                check("F8: the document was saved first (not modified)", not getattr(gui_doc, "Modified", True))
             check("F8: the outcome is blocked, sent or saved (%s: %s)" % (state, text),
                   state in ("blocked", "sent", "saved"))
             check("F8: one message was shown (%s)" % shown, len(shown) == 1)
@@ -183,7 +186,7 @@ def main():
                 check("F8: the hand-over got the saved path (%s)" % handed,
                       handed == [str(doc.FileName)] or os.environ.get("FOAMCAD_CHECK_LAUNCH_FOAMMESH") == "1")
 
-            # A blocking finding (forced) stops before the hand-over, the file stays saved.
+            # A blocking finding (forced) stops before the hand-over and before any save.
             real_decision = model.publish_decision
             model.publish_decision = lambda _v: ("block", ["PAIR_STALE: forced by the check (ifc)"])
             try:

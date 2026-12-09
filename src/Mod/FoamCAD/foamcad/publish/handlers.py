@@ -865,12 +865,14 @@ def write_xcaf(objects, path: str, *, face_names=None, colours=None, schema: str
     # a link's colour override cannot be written on the occurrence (OCCT's writer drops it), so the tree is
     # rebuilt with that instance as its own product carrying the colour on its faces (BUG-441)
     tinted = _has_instance_colours(objects)
-    scratch_copies = frame is not None or in_unit or tinted or _placed_alone(objects)
+    lone = _lone_named_faces(faces)    # FC-1: a named stand-alone sheet is written as a one-face shell
+    located = _located_named_faces(faces)    # BUG-4652: a named face that is another face moved
+    scratch_copies = frame is not None or in_unit or tinted or _placed_alone(objects) or bool(lone) or bool(located)
     if scratch_copies:
         if _has_structure(objects) and (frame is not None or in_unit or tinted):
             copies = _scaled_tree(objects, faces, styles, scale, frame, omitted)
         else:
-            copies = _framed_copies(objects, faces, styles, frame, scale)
+            copies = _framed_copies(objects, faces, styles, frame, scale, lone, located)
     else:
         copies = contextlib.nullcontext((list(objects), faces, styles))
     preference = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/Part/STEP")
@@ -925,6 +927,32 @@ def _global_placement(obj):
         placement = parent.Placement.multiply(placement)
         parent = parent.getParentGeoFeatureGroup()
     return placement
+
+
+def _lone_named_faces(faces) -> set:
+    """Names of bodies whose whole shape is one face that carries a name (a fan disc, a porous screen).
+
+    OCCT's XCAF writer names a face by adding it as a sub-shape of its product, and a shape is not a sub-shape of
+    itself ("Failed to add subshape Face1"), so such a sheet reached the STEP without its name (FC-1). Their copies
+    are written as a shell holding that one face."""
+    return {obj.Name for obj, _colours, names in faces
+            if any(names) and obj.isDerivedFrom("Part::Feature") and obj.Shape.ShapeType == "Face"}
+
+
+def _located_named_faces(faces) -> set:
+    """Names of bodies with face names whose faces carry their own moves (a location below the body's).
+
+    An extruded or parametric body keeps a cap as the other cap moved: a Part::Cylinder sector's top is its bottom
+    moved up. OCCT's STEP writer drops the name of such a face, and names are matched by the underlying face, so a
+    shared one lent its name to the wrong cap (BUG-4652: rim expected 3, read 2). Their copies are written with the
+    moves baked into the geometry (`removeLocations`: same faces, same order)."""
+    out = set()
+    for obj, _colours, names in faces:
+        if any(names) and obj.isDerivedFrom("Part::Feature"):
+            own = obj.Shape.Placement
+            if any(not face.Placement.isSame(own, 1e-12) for face in obj.Shape.Faces):
+                out.add(obj.Name)
+    return out
 
 
 def _placed_alone(objects) -> bool:
@@ -1124,13 +1152,15 @@ def _scaled_tree(objects, faces, styles, scale: float, frame, omitted: list):
 
 
 @contextlib.contextmanager
-def _framed_copies(objects, faces, styles, frame, scale: float):
+def _framed_copies(objects, faces, styles, frame, scale: float, lone=frozenset(), located=frozenset()):
     """Yield ``(objects, faces, styles)`` re-expressed as plain copies in a hidden temporary document.
 
     Every placed body (a link instance counts once per instance) becomes one Part::Feature with its
     instance's Label and its global shape, moved into ``frame`` (a Placement; None = the document
     origin) and scaled by ``scale`` about that origin (uniform: analytic surfaces stay analytic).
-    The per-face colours/names and styles computed for the originals follow each copy.
+    The per-face colours/names and styles computed for the originals follow each copy. A body named in
+    ``lone`` (a single named face, `_lone_named_faces`) is written as a shell of that face; one named in
+    ``located`` (`_located_named_faces`) has its faces' own moves baked into their geometry.
     """
     FoamApp = _foamcad()
     Part = _part()
@@ -1163,6 +1193,10 @@ def _framed_copies(objects, faces, styles, frame, scale: float):
         for label, feature, shape in placed:
             if scale != 1.0:
                 shape.scale(scale)
+            if feature.Name in lone and shape.ShapeType == "Face":
+                shape = Part.Shell([shape])
+            if feature.Name in located:
+                shape = shape.removeLocations(False)
             copy = doc.addObject("Part::Feature", feature.Name)
             copy.Shape = shape
             copy.Label = label

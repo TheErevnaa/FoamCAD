@@ -10,7 +10,7 @@ SetCompressor /SOLID lzma
   !define OUTPUT_DIR "."
 !endif
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "1.1.1"
+  !define PRODUCT_VERSION "1.1.2"
 !endif
 
 !define PRODUCT "FoamCAD"

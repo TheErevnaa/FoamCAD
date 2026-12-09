@@ -393,6 +393,33 @@ def load_from_document(doc: Any) -> RegionTable:
     return from_json(payload)
 
 
+def carry_to_head(table: RegionTable, head) -> int:
+    """Give *head* the memberships of the newest revision stored in *table*; returns how many regions it carried.
+
+    FC-5: a table saved without its workflow history (this module's `save_to_document` alone) reopens onto a fresh
+    `RevisionGraph` whose head no stored membership names, so every name looked empty: CFD Data showed nothing and
+    Publish blocked. Revision ids are ULIDs and sort by creation time, so the newest stored revision is the head the
+    table was saved at; its rows are copied as `_carry_membership` copies a parent's. A table that already has rows
+    at *head* is left alone.
+    """
+    if any(revision == head for _sem_id, revision in table.memberships):
+        return 0
+    stored = [revision for sem_id, revision in table.memberships if sem_id in table.regions]
+    if not stored:
+        return 0
+    newest = max(stored, key=lambda revision: revision.ulid)
+    carried = 0
+    for (sem_id, revision), membership in list(table.memberships.items()):
+        if revision != newest or sem_id not in table.regions:
+            continue
+        target = table.membership(sem_id, head)
+        target.status = membership.status
+        for ref in membership.members:
+            target.add(ref, membership.signatures.get(str(ref)))
+        carried += 1
+    return carried
+
+
 def has_metadata(doc: Any) -> bool:
     return bool(getattr(doc, DOCUMENT_PROPERTY, None))
 

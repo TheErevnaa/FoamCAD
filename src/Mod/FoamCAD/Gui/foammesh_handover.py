@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """F8 "Publish to FoamMesh": save, read the hand-off validation, hand the file over (spec sections 3 F8 and 6).
 
-1. Save the document by the normal path (Std_Save; Std_SaveAs when it was never saved). Every save writes the
-   ``FoamMesh/`` section (F10); a check never blocks the save.
-2. Ask ``PUB.FOAMMESH_SECTION`` (``dry_run``) for ``{handoff, validation}`` of the model as saved.
-3. A blocking finding: show it and stop. The file stays saved; nothing is sent.
-4. Otherwise ``PUB.FOAMMESH_HANDOVER`` (``{path}``) runs ``FoamMesh.exe --import <path>`` and its message is shown
+1. Ask ``PUB.FOAMMESH_SECTION`` (``dry_run``) for ``{handoff, validation}`` of the model as it would be saved.
+2. A blocking finding: show it and stop, without saving. A save writes the ``FoamMesh/`` section (F10), so saving
+   here would replace a section FoamMesh opens with a failed one (FC-5); the file on disk is left as it was.
+3. Otherwise save by the normal path (Std_Save; Std_SaveAs when it was never saved). Ctrl+S itself is never blocked
+   by a check.
+4. Then ``PUB.FOAMMESH_HANDOVER`` (``{path}``) runs ``FoamMesh.exe --import <path>`` and its message is shown
    (way A; when FoamMesh is not found the message says to open the file with File > Import, way B).
 
 No decision is made here: the operations decide, this sequences them and words the outcome.
@@ -106,7 +107,7 @@ def publish_to_foammesh():  # pragma: no cover - requires a GUI session
     if reason:
         _finish("refused", "error", reason)
         return
-    _save_then(doc, lambda: _validate(doc))
+    _validate(doc)
 
 
 def _save_then(doc, then):  # pragma: no cover - requires a GUI session
@@ -148,8 +149,6 @@ def _save_then(doc, then):  # pragma: no cover - requires a GUI session
 def _validate(doc):  # pragma: no cover - requires a GUI session
     from foamcad.facade import ExecutionMode  # noqa: PLC0415
 
-    path = str(doc.FileName)
-
     def done(result):
         payload = model.find_payload(result, "validation", "handoff")
         if payload is None:
@@ -159,11 +158,12 @@ def _validate(doc):  # pragma: no cover - requires a GUI session
         decision, lines = model.publish_decision(model.validation_of(payload))
         if decision == "block":
             _finish("blocked", "warning",
-                    tr("Saved, but not sent to FoamMesh: {n} finding(s) block the hand-over. Fix them (the "
-                       "Pairs panel lists failed or stale pairs) and publish again.").format(n=len(lines)),
+                    tr("Not sent to FoamMesh, and not saved: {n} finding(s) block the hand-over. The file on disk "
+                       "is unchanged. Fix them (the Pairs panel lists failed or stale pairs) and publish "
+                       "again.").format(n=len(lines)),
                     "\n".join(lines))
             return
-        _handover(path, lines)
+        _save_then(doc, lambda: _handover(str(doc.FileName), lines))
 
     call(_commands().invoke, model.SECTION, done, mode=ExecutionMode.DRY_RUN, dry_run=True)
 

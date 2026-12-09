@@ -112,7 +112,7 @@ def _watch_property_writes():
 def _build_steps(doc, restored_graph, restored_journal):
     """The Facade governing `doc` on its restored history, with every handler family registered: a generator that
     yields between the registrations (BUG-4523)."""
-    from foamcad.revision.persistence import load_from_document as load_regions
+    from foamcad.revision.persistence import carry_to_head, load_from_document as load_regions
     from foamcad.cad import register_all as register_cad
     from foamcad.cfd import register_all as register_cfd
     from foamcad.direct import register_all as register_direct
@@ -121,16 +121,20 @@ def _build_steps(doc, restored_graph, restored_journal):
     from foamcad.prep import register_all as register_prep
     from foamcad.publish import register_all as register_publish
 
-    facade = Facade(
-        graph=restored_graph or RevisionGraph(
-            root_actor="user",
-            software=SoftwareStamp(
-                foamcad=FoamApp.ConfigGet("ExeVersion") or "0.0.0",
-                core=".".join(FoamApp.Version()[0:3]),
-                occt="bundled",
-            ),
+    graph = restored_graph or RevisionGraph(
+        root_actor="user",
+        software=SoftwareStamp(
+            foamcad=FoamApp.ConfigGet("ExeVersion") or "0.0.0",
+            core=".".join(FoamApp.Version()[0:3]),
+            occt="bundled",
         ),
-        regions=load_regions(doc),
+    )
+    regions = load_regions(doc)
+    if restored_graph is None:
+        carry_to_head(regions, graph.head)  # FC-5: names stored without their history keep their faces
+    facade = Facade(
+        graph=graph,
+        regions=regions,
         capabilities=CapabilityRegistry.from_csv(),
         journal=restored_journal if restored_journal is not None else OperationJournal(),
         document=doc,
