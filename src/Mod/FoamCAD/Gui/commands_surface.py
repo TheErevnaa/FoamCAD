@@ -320,8 +320,9 @@ class CurveSpline(_SurfaceTool):
     icon_key = "curvespline"
     kind = "spline"
     needs_picks = False
-    instructions = ("Through the picked vertices in pick order; with fewer than two picked, "
-                    "through the typed points. Pick one edge instead to fit a pole spline to it.")
+    instructions = ("Click points in the view, one after the other; Enter finishes, Esc cancels. Points snap to the "
+                    "model; a click on the first point closes the curve. Points can be typed too, or pick two or "
+                    "more vertices, or one edge to fit, before starting the tool.")
 
     def fields(self, picks):
         out = (OptionField("closed", "Closed", "bool", False, help="Join the last point back to the first"),
@@ -356,6 +357,38 @@ class CurveSpline(_SurfaceTool):
     def payload(self, picks, values):
         return sp.spline(self.kind, picks, values)
 
+    def opened(self, dock, picks):  # pragma: no cover - GUI
+        """BUG-4658: each click in the view adds a point, unless the curve already follows picked geometry."""
+        from .sketch3d_session import start_clicks  # noqa: PLC0415
+
+        if len(sp.refs(picks, ("Vertex",), objects=False)) >= 2 or (
+                self.kind == "spline" and sp.refs(picks, ("Edge",), objects=False)):
+            return
+        line, closed = dock._foamcad_fields["points"][0], dock._foamcad_fields["closed"][0]
+
+        def show(*_args):
+            try:
+                placed = [[float(c.value) for c in point] for point in sp.triples(line.text(), tr("Points"))]
+            except ValueError:
+                return  # half typed: the preview says what is wrong
+            session.set_points(placed)
+
+        def place(at):
+            old = line.text().strip().rstrip(";")
+            line.setText((old + "; " if old else "") + ", ".join("%.6g" % (round(c, 6) + 0.0) for c in at))
+            dock._foamcad_note_edit("points")
+            show()
+            dock._foamcad_request_preview()
+
+        def close():
+            closed.setChecked(True)
+            dock._foamcad_request_preview()
+
+        session = start_clicks(dock, self.menu_text, place, close)
+        if session is not None:
+            line.textChanged.connect(show)
+            show()
+
 
 class CurvePolyline(CurveSpline):
     menu_text = "Polyline"
@@ -370,6 +403,7 @@ class CurveHelix(_SurfaceTool):
     tool_tip = "A helix by radius, pitch and height on an axis; a picked point sets its base"
     icon_key = "curvehelix"
     needs_picks = False
+    instructions = "Click in the view to set the base; it snaps to the model. Enter finishes, Esc cancels."
 
     def fields(self, picks):
         base = next((p[2] for p in picks if p[2] is not None), (0.0, 0.0, 0.0))
@@ -390,6 +424,30 @@ class CurveHelix(_SurfaceTool):
 
     def payload(self, picks, values):
         return sp.helix(values)
+
+    def opened(self, dock, picks):  # pragma: no cover - GUI
+        """BUG-4658: a click in the view sets the base; the size handles stand on it, not on the origin."""
+        from . import unit_override  # noqa: PLC0415
+        from .commands import primitive_frame  # noqa: PLC0415
+        from .sketch3d_session import start_clicks  # noqa: PLC0415
+
+        def place(at):
+            for name, value in zip(("x", "y", "z"), at):
+                widget, units = dock._foamcad_fields[name]
+                shown = units.currentText() if units is not None else unit_override.BASE["length"]
+                widget.setValue(unit_override.convert(value, "length", unit_override.BASE["length"], shown))
+                dock._foamcad_note_edit(name)
+            dock._foamcad_request_preview()
+
+        def turn():
+            axis = self.payload(picks, dock._foamcad_values())["axis"]
+            if isinstance(axis, str):
+                sign = -1.0 if axis.startswith("-") else 1.0
+                axis = [sign * (name == axis[-1:].upper()) for name in "XYZ"]
+            return FoamApp.Rotation(FoamApp.Vector(0, 0, 1), FoamApp.Vector(*axis))
+
+        primitive_frame(dock, "cylinder", turn)
+        start_clicks(dock, self.menu_text, place)
 
 
 class CurveIso(_SurfaceTool):

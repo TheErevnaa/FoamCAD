@@ -101,6 +101,8 @@ MCP_ROUTES = {
     **_routes("equivalent_op", "DOC.HISTORY.REDO", "P3, ADR-MCP-002: facade-journaled steps only", "Std_Redo"),
     **_routes("mcp_tool", "document_open", "P3: DOC.OPEN stays on the app endpoint", "Std_Open",
               "FoamCAD_OpenPart"),
+    **_routes("mcp_tool", "document_list", "PLAN-032 F2: scope all / project / samples, then document_open",
+              "FoamCAD_RecentFiles", "FoamCAD_ProjectFiles", "FoamCAD_Samples"),
     **_routes("equivalent_op", "DOC.EXPORT.*", "the Export dialog's formats", "FoamCAD_Export",
               "FoamCAD_ExportWithOptions"),
     **_routes("equivalent_op", "CAD.ASSEMBLY.DUPLICATE", "P3: copy + paste linked is one op", "FoamCAD_AssemblyCopy",

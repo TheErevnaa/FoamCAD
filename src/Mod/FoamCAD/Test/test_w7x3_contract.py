@@ -178,7 +178,7 @@ class EmptyClickCommits(unittest.TestCase):
     def test_own_docks_watch_the_canvas(self):
         for name in ("sketch_fillet.py", "sketch_chamfer.py"):
             src = _source(name)
-            self.assertIn("watch_empty_clicks(dock, empty_click)", src, name)
+            self.assertIn("watch_empty_clicks(dock, empty_click, picks)", src, name)
             self.assertIn("restore_selection(stamp)", src, name)
 
 

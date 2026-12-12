@@ -204,6 +204,32 @@ def write_fixtures(total: int, directory: Path | None = None, *, unique_fraction
         FoamApp.closeDocument(doc.Name)
 
 
+#: Set in the child FoamCADCmd that writes the fixture (see `write_in_child`): the folder to write it into.
+WRITE_ENV = "W4H9_WRITE_FIXTURE_DIR"
+
+
+def write_in_child(total: int, path: Path) -> str:
+    """Write the missing fixture in a child FoamCADCmd; "" when it now exists, else why not."""
+    import os
+    import subprocess
+
+    import FoamApp
+
+    cmd = os.path.join(FoamApp.getHomePath(), "bin", "FoamCADCmd.exe")
+    env = {**os.environ, WRITE_ENV: str(path.parent), "W3S_SOLVE_SIZE": str(total)}
+    print("[INFO] fixture %s missing: writing it (%d occurrences) in a child FoamCADCmd" % (path, total), flush=True)
+    try:
+        done = subprocess.run([cmd, str(Path(__file__).with_name("w4_h9_memory_check.py"))], env=env, capture_output=True, text=True,
+                              timeout=int(os.environ.get("W4H9_WRITE_TIMEOUT", "900")))
+    except subprocess.TimeoutExpired as exc:
+        return "the child writing it ran past %s s" % exc.timeout
+    for line in done.stdout.splitlines():
+        if line.startswith("W4H9 FIXTURE "):
+            print("[INFO] " + line, flush=True)
+    return "" if path.is_file() else "the child wrote no file (exit %s): %s" % (done.returncode,
+                                                                              (done.stderr or done.stdout)[-400:])
+
+
 # ------------------------------------------------------------------ measuring
 
 def process_memory_mb() -> dict:

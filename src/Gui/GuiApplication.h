@@ -58,6 +58,12 @@ public:
      */
     static bool isPainting();
 
+    /// FoamCAD BUG-4687: how many event deliveries are on this thread's stack.
+    static int deliveryDepth();
+    /// FoamCAD BUG-4695: the innermost delivery on this thread is a timer or a queued call, where a waiting
+    /// script runs; never a widget being taken apart.
+    static bool inTimerDelivery();
+
     /**
      * FoamCAD BUG-4489: pumps events for a progress indicator (processEvents). Inside a document
      * restore (App::Application::isRestoring) user input and socket notifiers wait for the restore

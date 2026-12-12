@@ -71,7 +71,11 @@ def main():
         widget = fields["leak_max_gap"][0]
         widget.setFocus()
         settle(0.2)
+        before = doc.UndoCount
         QtTest.QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        settle(1.5)
+        if doc.UndoCount == before:  # PLAN-027 D5: with nothing typed the first Enter asks for a value, the second applies
+            QtTest.QTest.keyClick(widget, QtCore.Qt.Key_Return)
         settle(3.0)
         # W7-X35: D9 C14 re-opens the tool on its result after the commit; a second run of the command would
         # toggle that armed tool off instead of extracting again, so close it as a user finishing would.
@@ -142,7 +146,12 @@ def main():
               button is not None and button.isEnabled())
         u1 = doc.UndoCount
         # A6-09: Classify drops a role menu (no prompt); the surface roles are offered, a click on one classifies.
-        QtTest.QTest.mouseClick(button, QtCore.Qt.LeftButton)
+        # A menu closes when another window of the shared desktop takes the activation: the user clicks again.
+        for clicks in (1, 2, 3):
+            QtTest.QTest.mouseClick(button, QtCore.Qt.LeftButton)
+            if window.findChild(QtWidgets.QMenu, "FoamCADRegionsRoleMenu") is not None:
+                break
+            settle(0.5)
         # W7-X35: read the menu as it drops, the way the user's next click does. The popup opens at the real pointer
         # (wherever it is on the shared desktop) and deletes itself when closed; after a 0.4 s pause it was already
         # gone in 2 of 4 runs with no error, which a popup does when the desktop closes it, not the panel.
@@ -150,7 +159,7 @@ def main():
         offered = [action.text() for action in menu.actions()] if menu is not None else []
         check("G2 [GUI real click] Classify offers the SURFACE roles in a menu",
               "inlet" in offered and "wall" in offered,
-              (offered, "window active %s" % (QtWidgets.QApplication.activeWindow() is not None)))
+              ("clicks %d" % clicks, offered, "window active %s" % (QtWidgets.QApplication.activeWindow() is not None)))
         if menu is not None and "inlet" in offered:
             menu.actions()[offered.index("inlet")].trigger()
             menu.close()
@@ -168,6 +177,42 @@ def main():
         FoamGui.runCommand("Std_Redo", 0)
         settle(1.2)
         check("G2 Std_Redo sets inlet again", regions(doc)["Cavity wall"].role.value == "inlet")
+
+        # ---- G2b BUG-4664: the patch type, from the row's own menu
+        def patch_menu():
+            panel._refresh(d)
+            settle(0.3)
+            at = next(i for i in range(surfaces.rowCount()) if surfaces.item(i, 1).text() == "Cavity wall")
+            surfaces.customContextMenuRequested.emit(surfaces.visualItemRect(surfaces.item(at, 1)).center())
+            menus = window.findChildren(QtWidgets.QMenu, "FoamCADRegionsPatchTypeMenu")
+            return (menus[-1].parentWidget(), {x.text(): x for x in menus[-1].actions()}) if menus else (None, {})
+
+        def ticked(entries):
+            return [text for text, action in entries.items() if action.isChecked()]
+
+        row_menu, entries = patch_menu()
+        check("G2b the row menu has Patch type with wall, wedge and empty; the role's default is ticked",
+              {"wall", "wedge", "empty"} <= set(entries) and len(ticked(entries)) == 1
+              and ticked(entries)[0] not in ("wall", "wedge", "empty"), (list(entries), ticked(entries)))
+        u1b = doc.UndoCount
+        if "wedge" in entries:
+            entries["wedge"].trigger()
+            row_menu.close()
+        settle(1.0)
+        check("G2b a click on wedge sets it, in one undo step",
+              regions(doc)["Cavity wall"].mesh_patch_type == "wedge" and doc.UndoCount == u1b + 1,
+              regions(doc)["Cavity wall"].mesh_patch_type)
+        row_menu, entries = patch_menu()
+        check("G2b the menu now ticks wedge and the Role cell shows it",
+              ticked(entries) == ["wedge"] and "wedge" in next(
+                  surfaces.item(i, 3).text() for i in range(surfaces.rowCount())
+                  if surfaces.item(i, 1).text() == "Cavity wall"), ticked(entries))
+        if row_menu is not None:
+            row_menu.close()
+        FoamGui.runCommand("Std_Undo", 0)
+        settle(1.2)
+        check("G2b Std_Undo takes the patch type back",
+              not regions(doc)["Cavity wall"].mesh_patch_type, regions(doc)["Cavity wall"].mesh_patch_type)
 
         # ---- G3 stale fluid replaced by running the command again
         wall.Shape = cavity_wall(12.0)

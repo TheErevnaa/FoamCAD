@@ -75,6 +75,13 @@ def _qt():
     return QtCore, QtGui, QtWidgets
 
 
+#: BUG-4693: names the whole-window QAction sweep did not find. A button whose command never gets an action made every
+#: enable-state refresh walk every QAction in the window again; that walk met a dead object and crashed (0xC0000005 at
+#: `findChildren`). A name is swept for once; the command's own action is still asked for on every refresh. Cleared when
+#: a found action dies with its workbench (`_iter_refresh_button_actions`).
+_SWEPT_MISSING: set = set()
+
+
 def _command_action(name, fallback_actions=None):  # pragma: no cover - GUI
     try:
         command = FoamGui.Command.get(name)
@@ -83,6 +90,8 @@ def _command_action(name, fallback_actions=None):  # pragma: no cover - GUI
             return actions[0]
     except Exception:  # noqa: BLE001 - fallback to QObject lookup
         pass
+    if name in _SWEPT_MISSING:
+        return None
     QtCore, QtGui, _ = _qt()
     window = FoamGui.getMainWindow()
     if window is None:
@@ -98,7 +107,10 @@ def _command_action(name, fallback_actions=None):  # pragma: no cover - GUI
         for action in window.findChildren(QtGui.QAction, named):
             index.setdefault(action.objectName(), action)
         fallback_actions['index'] = index
-    return fallback_actions['index'].get(name)
+    found = fallback_actions['index'].get(name)
+    if found is None:
+        _SWEPT_MISSING.add(name)
+    return found
 
 
 def _icon(key):  # pragma: no cover - GUI
@@ -1090,6 +1102,7 @@ def _iter_refresh_button_actions(root=None):  # pragma: no cover - GUI
             enabled = None if action is None else action.isEnabled()
         except RuntimeError:  # the action died with its workbench
             action, enabled = None, None
+            _SWEPT_MISSING.clear()  # BUG-4693: the new workbench may hold the names the last sweep missed
         if action is None:
             action = _command_action(name, fallback_actions)
             button._foamcad_action = action
@@ -1714,6 +1727,10 @@ def _button(spec, parent):  # pragma: no cover - GUI
         )
     else:
         button.clicked.connect(lambda _checked=False, name=spec.action: _run(name))
+    if spec.action in ("FoamCAD_RecentFiles", "FoamCAD_ProjectFiles"):  # PLAN-032 F1
+        from .file_tab import attach
+
+        attach(button, spec.action)
     if spec.menu:
         _attach_menu(button, spec)
         # BUG-3071: the button follows its variants too, at once rather than at the next refresh tick.
@@ -2998,11 +3015,9 @@ def install_ribbon():  # pragma: no cover - requires a GUI session
             page = _page(tab, tabs, lazy=True)
             page._foamcad_tab_widget = tabs
             tabs.tabBar().setTabData(tabs.addTab(page, i18n.tr(tab.label)), tab.label)
-    # Design is the primary landing tab.  File remains first in the frozen tab
-    # order, but must not become the selected tab simply because QTabWidget
-    # defaults to index zero before workbench synchronization begins.
+    # PLAN-032 D9: FoamCAD opens with no model, so File is in front; `file_tab` moves to Design with the first one.
     for index in range(tabs.count()):
-        if i18n.tab_key(tabs, index) == "Design":
+        if i18n.tab_key(tabs, index) == "File":
             tabs.setCurrentIndex(index)
             break
     tabs.currentChanged.connect(lambda index: _on_tab_changed(tabs, index))
@@ -3105,6 +3120,8 @@ def install_ribbon():  # pragma: no cover - requires a GUI session
     _SHELL[0] = dock
     _sync_active_tab(tabs)
     _build_pages_later(tabs)
+    from .file_tab import install as install_file_tab
+    install_file_tab(tabs)
     return dock
 
 

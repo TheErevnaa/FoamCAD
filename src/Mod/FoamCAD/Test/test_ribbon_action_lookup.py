@@ -34,6 +34,21 @@ class RibbonLookupTests(unittest.TestCase):
             self.assertIs(ribbon._command_action('DrawStyle', {}), replacement)
             self.assertEqual(len(scans), 2)
 
+    def test_a_name_the_sweep_missed_is_not_swept_for_again(self):
+        # BUG-4693: every refresh re-walked every QAction for a button without an action; the walk crashed
+        scans = []
+        window = types.SimpleNamespace(findChildren=lambda *_: scans.append(1) or [])
+        command = types.SimpleNamespace(get=lambda name: None)
+        qt = (types.SimpleNamespace(QRegularExpression=str), types.SimpleNamespace(QAction=object), None)
+        ribbon._SWEPT_MISSING.discard('NeverThere')
+        with patch.object(ribbon.FoamGui, 'Command', command, create=True), \
+             patch.object(ribbon.FoamGui, 'getMainWindow', return_value=window, create=True), \
+             patch.object(ribbon, '_qt', return_value=qt):
+            for _refresh in range(5):
+                self.assertIsNone(ribbon._command_action('NeverThere', {}))
+        self.assertEqual(len(scans), 1)
+        ribbon._SWEPT_MISSING.clear()
+
     def test_registered_action_wins_without_qobject_sweep(self):
         action = object()
         command = types.SimpleNamespace(get=lambda _: types.SimpleNamespace(getAction=lambda: [action]))

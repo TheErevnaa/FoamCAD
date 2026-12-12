@@ -162,6 +162,16 @@ def _busy_refusal(exc: Exception) -> bool:
     return "the document is busy" in str(exc)
 
 
+
+def _log_line(text: str) -> None:
+    """A line in the session log (FoamCAD's Console log); nothing without the CAD runtime."""
+    try:
+        import FreeCAD  # noqa: PLC0415
+
+        FreeCAD.Console.PrintLog(text)
+    except Exception:  # noqa: BLE001 - headless tests run without it
+        pass
+
 class Scheduler:
     #: A preview cancelled after running this long is killed with its worker (the replica is re-snapshotted): waiting
     #: for a heavy one to finish would hold the preview worker for tens of seconds for an answer nobody will see.
@@ -572,6 +582,10 @@ class Scheduler:
                 self._adopt(task, report)
             elif report.kind == "resync":
                 task.extra["resyncs"] = task.extra.get("resyncs", 0) + 1
+                if report.detail.startswith("replica lacks"):  # BUG-4691: kept for the record, then re-snapshotted
+                    self.events.append({"event": "resync", "task": task.task_id, "why": report.detail[:200]})
+                    _log_line("[FoamCAD] %s: worker %s %s; it is copied again\n"
+                              % (task.command.command_id, report.worker, report.detail[:200]))
                 if task.extra["resyncs"] > 3:
                     self._finish(task, T.FAILED, None, "the worker replica could not be brought in step")
                 else:

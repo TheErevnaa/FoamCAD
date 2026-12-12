@@ -114,6 +114,14 @@ class TestSketchValues(unittest.TestCase):
         self.assertIn("Qt.Key_Return", values)  # a typed value is locked in its OVP as Enter there does
         self.assertNotIn("deleteLater", values)  # the group is the Sketcher widget's child
 
+    def test_a_new_value_box_always_gets_a_fresh_creation_number(self):
+        # BUG-4692: the view frees its value boxes (deleteLater) and a new one can take a freed one's address, the
+        # key of `order`; keeping the old number put a line's Angle box first and a typed length set the angle
+        values = (_MODULE / "Gui" / "sketch_values.py").read_text(encoding="utf-8")
+        self.assertNotIn("self.order.setdefault(", values)
+        self.assertIn("self.order[_key(event.child())] = self.made", values)
+        self.assertIn("self.made += 1", values)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,10 @@ def enter(doc):  # the sketch open for drawing, seen from the top (as bug3172_sk
         gdoc.resetEdit()
     gdoc.setEdit("SK")
     view = gdoc.ActiveView
+    animated = view.isAnimationEnabled()
+    view.setAnimationEnabled(False)  # a turn still running moves the camera set below
     view.viewTop()
+    view.setAnimationEnabled(animated)
     view.setCameraType("Orthographic")
     view.getCameraNode().height.setValue(80)
     view.getCameraNode().position.setValue(0, 0, 100)

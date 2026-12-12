@@ -109,6 +109,14 @@ TOOLS = [
     ("document_open", "Open a saved .foamcad (or .FCStd) in a FoamCAD window (`pid`, default the attached session's window), or "
      "find it already open. Returns its live session_id to session_attach",
      {"path": {"type": "string"}, "pid": {"type": "integer"}}, ("path",)),
+    ("document_list", "List the FoamCAD files that can be opened with document_open, newest first, as the File tab "
+     "does: `scope` \"project\" (the models in the project's design folder), \"all\" (the files used last, from any "
+     "folder, also other projects) or \"samples\". Without `scope`: the project's files when a project is known, else "
+     "all. Each has path, name, changed, size, exists and open (now). Needs no attached document",
+     {"scope": {"type": "string", "enum": ["project", "all", "samples"]}, "pid": {"type": "integer"}}, ()),
+    ("project_folder", "Tell which project a FoamCAD window uses and the folder its models are in; with `path` (a "
+     "project's folder) the window's file dialogs and project list move to that project. Needs no attached document",
+     {"path": {"type": "string"}, "pid": {"type": "integer"}}, ()),
     ("document_save", "Save an open document (default the attached one, else the window's active one); `path` (absolute .foamcad) saves it there",
      {"document": {"type": "string"}, "path": {"type": "string"}, "pid": {"type": "integer"}}, ()),
     ("document_close", "Close an open document (default the attached one, else the window's active one) with no "
@@ -260,7 +268,10 @@ TOOLS = [
 #: one) they still run, so session_list shows the choices and app_quit/document_*/session_attach act on a
 #: window the caller names (`pid` or `session_id`). Everything else keeps saying why there is no session.
 _SESSIONLESS = frozenset({"session_list", "session_attach", "app_quit", "document_create", "document_open",
-                          "document_save", "document_close"})
+                          "document_save", "document_close", "document_list", "project_folder"})
+
+#: PLAN-032: in a window with no model open, the tools that run without making a document.
+_NO_DOCUMENT = _SESSIONLESS | {"session_detach", "capabilities"}
 
 #: BUG-3999: the FoamCAD window (process id) this server serves. A replay packet's bridge sets it to the window it
 #: launched and the gui_evidence driver to its own session, so with several FoamCAD windows open a server never
@@ -514,7 +525,7 @@ _ACTION_TOOLS = frozenset({"session_execute", "workflow_run", "workflow_preview"
 
 
 #: BUG-2910: the path arguments of each tool ("export.path" is a key inside an object argument).
-PATH_ARGUMENTS = {"document_open": ("path",), "document_save": ("path",), "view_capture": ("path",),
+PATH_ARGUMENTS = {"document_open": ("path",), "project_folder": ("path",), "document_save": ("path",), "view_capture": ("path",),
                   "workflow_export": ("directory",), "workflow_open_bundle": ("directory",),
                   "geometry_export_step": ("directory",), "geometry_render_outline": ("directory",),
                   "ui_state": ("screenshot",), "model_rebuild": ("export.path",), "param_slider": ("directory",),
@@ -644,6 +655,7 @@ class Server:
         self.pending_process = None  # BUG-2347: a handle on that pid, held from launch (a pid is reused)
         self.unavailable = None  # launcher found no usable FoamCAD: every tool call says why
         self.launch = None  # BUG-2727: (thread, box) of the launcher still choosing or starting a FoamCAD window
+        self.empty_window = None  # PLAN-032: the launcher's window (pid) while no model is open in it
         self.launch_wait = 60.0  # seconds one tool call waits for it before it answers "call again"
         self.inflight = None  # plan 4.1: (JSON-RPC id, request_id) of the running session_execute
         self.bound_pid = bound_pid()  # BUG-3999: the only FoamCAD window this server acts on (None: any named one)
@@ -716,8 +728,27 @@ class Server:
             pid = int(found["--session-pid"]) if found.get("--session-pid") else None
             self.pending = (found["--session"], time.monotonic() + float(found["--session-wait"]), pid)
             self.pending_process = _hold_process(pid)
+        elif found.get("--window-pid"):
+            # document_* calls go to that window (closed_in); a tool that needs a model: attach_window
+            self.empty_window = self.closed_in = self.window_pid(int(found["--window-pid"]))
         else:
             self.attach(found["--session"], self.bound_pid)
+
+    def attach_window(self):
+        """PLAN-032: a tool needs a document in the window that had none: the one in front by now, else a new one."""
+        from .app_endpoint import AppClient, active_session, find_app_endpoint
+        from .errors import CadApiError, ErrorCode
+        pid, self.empty_window = self.empty_window, None
+        endpoint = find_app_endpoint(pid)
+        if endpoint is None:
+            raise CadApiError(ErrorCode.MISSING_REFERENCE, f"The FoamCAD window (process {pid}) is gone; call "
+                              "session_list, then session_attach")
+        client = AppClient(endpoint)
+        try:
+            chosen = active_session(client) or client.call("create")
+        finally:
+            client.close()
+        self.attach(chosen["session_id"], pid)
 
     def attach_pending(self):
         """BUG-125: attach to the launcher's FoamCAD once it publishes its session.
@@ -815,7 +846,21 @@ class Server:
         self.detach()
         self.live = SessionClient(session_id)
         self.live_pid = owner  # BUG-3999: every later call checks the session still belongs to this window
+        self.tell_window_project(owner)
         return {**self.live.status(), "attached": True}
+
+    @staticmethod
+    def tell_window_project(pid):
+        """PLAN-032 E: the attached window follows the project this server was started from."""
+        from .app_endpoint import AppClient, find_app_endpoint, tell_project
+        from ..support.project_files import models_folder
+        endpoint = find_app_endpoint(pid) if pid is not None and models_folder() else None
+        if endpoint is not None:
+            client = AppClient(endpoint)
+            try:
+                tell_project(client)
+            finally:
+                client.close()
 
     @staticmethod
     def _session_owner(session_id):
@@ -846,6 +891,7 @@ class Server:
                           "session_attach your own window's session again (with pid)")
 
     def detach(self):
+        self.empty_window = None
         self.pending = None  # BUG-2347: detach (or attach elsewhere) also ends the wait for a launch
         self.live_pid = None  # BUG-3999: the attached window
         self.closed_in = None  # BUG-4414: set again by document_close right after it detaches
@@ -930,6 +976,36 @@ class Server:
             self.detach()  # BUG-148: only once it closed; a refused close keeps the session
             self.closed_in = pid  # BUG-4414: later unattached document calls stay in this window
         return result
+
+    def files_call(self, name, args):
+        """PLAN-032 F2: document_list / project_folder, answered by the window named, bound or attached to, else by
+        the only FoamCAD window; with no window, here."""
+        from .app_endpoint import AppClient, file_list, find_app_endpoint, find_app_endpoints, project_folder
+        from .errors import CadApiError, ErrorCode
+        args = dict(args)
+        pid = self.window_pid(args.pop("pid", None))
+        if pid is None and self.live is not None:
+            pid = self._session_owner(self.live.session_id)
+        if pid is None and self.live is None:
+            pid = getattr(self, "closed_in", None)  # the window connected to, or last closed in
+        if pid is None:
+            windows = find_app_endpoints()
+            endpoint = windows[0] if len(windows) == 1 else None
+        else:
+            endpoint = find_app_endpoint(pid)
+            if endpoint is None:
+                raise CadApiError(ErrorCode.MISSING_REFERENCE, f"No FoamCAD app endpoint for process {pid}; turn on "
+                                  "Edit > Preferences > FoamCAD > Allow agent sessions automatically")
+        if endpoint is None:
+            if name == "project_folder":
+                return project_folder(args.get("path"))
+            import FoamApp  # noqa: PLC0415
+            return file_list(FoamApp, args.get("scope"))
+        client = AppClient(endpoint)
+        try:
+            return client.call("files" if name == "document_list" else "project", **args)
+        finally:
+            client.close()
 
     @staticmethod
     def _active_document(client, pid):
@@ -1078,6 +1154,8 @@ class Server:
                 if self.pending is not None and name not in ("session_list", "session_attach", "session_detach"):
                     self.attach_pending()
                     self.check_live_owner()
+                if getattr(self, "empty_window", None) and self.live is None and name not in _NO_DOCUMENT:
+                    self.attach_window()
                 if self.live is not None and name in _LIVE_WORKFLOW:
                     # Attached: recipes live in the GUI document, on its owner thread.
                     value = self.live.workflow(_LIVE_WORKFLOW[name],
@@ -1110,6 +1188,8 @@ class Server:
                     value = self.quit_app(args)
                 elif name in ('document_create', 'document_open', 'document_save', 'document_close'):
                     value = self.document_call(name.removeprefix('document_'), args)
+                elif name in ('document_list', 'project_folder'):
+                    value = self.files_call(name, args)
                 elif name == 'session_execute':
                     from .errors import CadApiError, ErrorCode
                     from .protocol import ApiRequest
@@ -1502,6 +1582,8 @@ def main(launcher=None):
     # OCCT/FoamCAD may print through the C runtime, bypassing Python's redirect.
     # Keep a private protocol descriptor and redirect process stdout to stderr.
     import os
+    from ..support import project_files
+    project_files.start()  # PLAN-032 E: FOAMCAD_PROJECT_DIR, set by the program this server was started from
     protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", buffering=1)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     from .execution import HostLocked

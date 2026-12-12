@@ -85,6 +85,10 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           # IO-5: copy the document and its linked files into one movable folder; the menu repairs links.
           B("Pack and Go", "FoamCAD_PackAndGo", "packandgo", facade="DOC.PACK_AND_GO", menu=(
               B("Missing References...", "FoamCAD_MissingReferences", "missingrefs", facade="DOC.REFERENCES.QUERY"),))),
+        # PLAN-032 F1: both open their list with one click; the second shows only while a project is known.
+        G("Recent",
+          B("Recent Files", "FoamCAD_RecentFiles", "recentfiles"),
+          B("Recent in This Project", "FoamCAD_ProjectFiles", "projectfiles")),
         G("Import",
           B("STEP", "FoamCAD_ImportStep", "import", facade="DOC.IMPORT.STEP", menu=(
               B("Update from File...", "FoamCAD_UpdateFromFile", "drawrefresh", facade="DOC.REIMPORT.STEP"),)),
@@ -117,6 +121,8 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Quick Start", "FoamCAD_QuickStart", "whatsthis", menu=(
               B("Find Command", "FoamCAD_CommandSearch", "inspectdock"),
               B("Keyboard Shortcuts", "FoamCAD_KeyboardShortcuts", "customize"),
+              B("What's New", "FoamCAD_WhatsNew", "whatsnew"),  # PLAN-032 D: were on the start screen
+              B("Samples", "FoamCAD_Samples", "samples"),
               B("Check for Updates", "FoamCAD_CheckForUpdates", "refresh"),
               B("Support Bundle", "FoamCAD_SupportBundle", "supportbundle")))),
     )),
@@ -1005,6 +1011,7 @@ WORKBENCH_TO_TAB = {
 #: The tool a search word means first, even when another button's label contains the word
 #: ("extrude" is Pull; the Sketch tab's "Extrude Region" must not outrank it). `command_search` only.
 SEARCH_PRIMARY: dict[str, str] = {
+    "filet": "FoamCAD_Fillet",  # one letter off "files" too (PLAN-032: Recent Files)
     "extrude": "FoamCAD_Pull",
     # PLAN-027 B (CS): the part-level tool first; the assembly one needs an assembly (BUG-3627, BUG-3635)
     "interference": "FoamCAD_Interference",
@@ -1196,6 +1203,10 @@ SEARCH_KEYWORDS: dict[str, str] = {
     "FoamCAD_SpaceMouseOrbitSelection": "spacemouse 3d mouse 3dconnexion rotate orbit around selection pivot",
     "Std_Print": "print printer paper pdf",
     "FoamCAD_CheckForUpdates": "update upgrade version newer release",
+    "FoamCAD_RecentFiles": "recent open last files history",
+    "FoamCAD_ProjectFiles": "recent open project files design folder erevnaa",
+    "FoamCAD_Samples": "samples examples demo models",
+    "FoamCAD_WhatsNew": "whats new changes release",
     "FoamCAD_QuickStart": "tutorial tour help getting started learn",
     "FoamCAD_CommandSearch": "search find",
 }
@@ -1219,6 +1230,19 @@ def compact_design_spec():
                      for group in design.groups for button in group.buttons
                      if button.action not in exposed)
     return compact, overflow
+
+
+#: PLAN-032 B1 (BUG-4657): the Design and Surface groups whose tools work on the model, not in an open sketch.
+_MODEL_TOOL_GROUPS = {"Design": ("Edit", "Intersect & Adjust", "Create", "Dress-Up", "Features"),
+                      "Surface": ("Curves", "Surfaces", "Edit")}
+
+
+def model_tool_commands():
+    """The commands of those groups: chosen while a sketch is open they finish the sketch first (D2). The Select
+    tools stay out, a sketch is selected in too."""
+    return frozenset(button.action for tab, group, button in iter_buttons()
+                     if group.label in _MODEL_TOOL_GROUPS.get(tab.label, ())
+                     and button.action.startswith("FoamCAD_") and "Select" not in button.action)
 
 
 def iter_buttons():

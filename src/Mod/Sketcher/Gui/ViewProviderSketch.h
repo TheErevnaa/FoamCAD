@@ -647,6 +647,9 @@ public:
     /// FoamCAD (BUG-3590): sketch units per screen pixel at the view centre and the pixel size of
     /// the dimension label font, as SoDatumLabel draws them; both 0 without a 3D view.
     void getLabelMetrics(double& unitsPerPixel, double& fontPixels) const;
+    /// FoamCAD (BUG-4655): the global screen position of dimension constrId's label text; false
+    /// when the label is not drawn in a 3D view.
+    bool getDatumLabelScreenPos(int constrId, QPoint& global) const;
     /// returns view orientation factor
     int getViewOrientationFactor() const;
     //@}

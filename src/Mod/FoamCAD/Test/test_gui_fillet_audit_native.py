@@ -6,6 +6,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from _layout import plan_path  # noqa: E402
 from _native import native_foamcad, native_reason
 
 FoamApp = native_foamcad()
@@ -14,8 +15,8 @@ FoamApp = native_foamcad()
 @unittest.skipIf(FoamApp is None, native_reason())
 class NativeGuiFilletAuditTests(unittest.TestCase):
     def test_saved_fillet_audit_is_valid_and_keeps_upstream_properties(self):
-        path = Path(r"N:\FoamCAD\Plan\artifacts\implementation-20260920\gui\fillet-audit.FCStd")
-        self.assertTrue(path.is_file(), path)
+        path = plan_path("Plan/artifacts/implementation-20260920/gui/fillet-audit.FCStd")
+        self.assertIsNotNone(path, "fillet-audit.FCStd is not in the Plan tree")
         doc = FoamApp.openDocument(str(path))
         name = doc.Name
         try:

@@ -37,15 +37,27 @@ def rows():
     if viewport_keys_enabled():
         result += [("3D view (single key)", key, _menu_text(name), name)
                    for key, name in sorted(key_table(include_select=True).items())]
+    claimed = _claimed_keys(FoamGui.getMainWindow())
     for name in sorted(FoamGui.Command.listAll()):
         try:
-            shortcut = str(FoamGui.Command.get(name).getInfo().get("shortcut", "") or "")
+            shortcut = str(FoamGui.Command.get(name).getInfo().get("shortcut", "") or "") or claimed.get(name, "")
         except Exception:  # noqa: BLE001
             continue
         if shortcut:
             section = "FoamCAD" if name.startswith("FoamCAD_") else name.split("_", 1)[0]
             result.append((section, shortcut, _menu_text(name), name))
     return result
+
+
+def _claimed_keys(window) -> dict:
+    """BUG-4697: {stock command: key} for the keys a window action holds for it (Ctrl+C, Ctrl+X, Ctrl+V run
+    FoamCAD's Copy, Cut and Paste); the stock command itself has no shortcut then."""
+    found = {}
+    for action in (window.actions() if window is not None else ()):
+        name = action.property("foamcadShortcutFor")  # commands_display.CLAIMED_FOR
+        if name and not action.shortcut().isEmpty():
+            found[str(name)] = action.shortcut().toString()
+    return found
 
 
 _MODIFIERS = ("Ctrl", "Alt", "Shift", "Meta")
@@ -62,6 +74,11 @@ def _chords(text: str) -> list[str]:
         else:
             current += char
     return chords + ([current] if current else [])
+
+
+def spoken(keys: str) -> str:
+    """BUG-4659: how a shortcut is shown: keys pressed in turn read "V then O" ("V, O" was not understood)."""
+    return tr(" then ").join(chord.strip() for chord in _chords(str(keys or "")))
 
 
 def normalize(keys: str) -> str:
@@ -297,9 +314,11 @@ def show_dialog(window=None):  # pragma: no cover - GUI
         tree.clear()
         needle = query.text().casefold()
         for section, keys, label, name in rows():
-            if needle and needle not in f"{keys} {label} {name} {section}".casefold():
+            if needle and needle not in f"{keys} {spoken(keys)} {label} {name} {section}".casefold():
                 continue
-            item = QtWidgets.QTreeWidgetItem(tree, (keys, label, section))
+            item = QtWidgets.QTreeWidgetItem(tree, (spoken(keys), label, section))
+            if spoken(keys) != keys:
+                item.setToolTip(0, tr("Press one key after the other"))
             item.setToolTip(1, name)
             item.setData(0, QtCore.Qt.UserRole, name)
         clashes = find_conflicts(rows())

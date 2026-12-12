@@ -49,6 +49,17 @@ class KeptOpenStatusTests(unittest.TestCase):
         self.assertIn("status.setText(commit_status(", body)
         self.assertIn("stays_open_after_commit(after, loop[0], repeat.isChecked())", body)
 
+    def test_a_tool_closed_by_the_user_starts_clean(self):
+        """PLAN-032 (surface_tab_gui_check): Polyline closed and opened again within the carry time showed
+        "Polyline applied (one undo step)" over its own preview. Cancel, Close and Esc drop the report."""
+        source = _HOST.read_text(encoding="utf-8").replace("\r\n", "\n")
+        start = source.index("    def closed_by_user(")
+        self.assertIn("_COMMIT_CARRY[0] = None\n        close_options()", source[start:start + 500])
+        self.assertIn("close_button.clicked.connect(closed_by_user)", source)
+        self.assertIn("dock._foamcad_close = closed_by_user", source)
+        escape = source[source.index("    def escape():"):]
+        self.assertIn("closed_by_user()", escape[:escape.index('return "tool"')])
+
 
 if __name__ == "__main__":
     unittest.main()

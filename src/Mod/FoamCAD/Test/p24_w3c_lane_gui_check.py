@@ -172,6 +172,15 @@ class Run(W1C.Run):
             return w.text() if w is not None and w.isVisible() else ""
         return on_gui(read)
 
+    @staticmethod
+    def live_dock_value(name):
+        """The number in the open Options card's field *name*, None without one (call on the GUI thread)."""
+        from PySide6 import QtWidgets
+        import FoamGui
+        dock = FoamGui.getMainWindow().findChild(QtWidgets.QDockWidget, "FoamCADOptions")
+        entry = (getattr(dock, "_foamcad_fields", None) or {}).get(name)
+        return float(entry[0].value()) if entry else None
+
     def esc_one(self, label):
         """D9: one Esc closes the panel with no undo step."""
         undo0 = self.state()["undo"]
@@ -460,11 +469,16 @@ def fillet_case(run, lane):  # BUG-2943
     added = run.report_text()[len(before):]
     lane.note("Fillet: Report view text while previewing radius 100: %r" % added[-400:])
     lane.check("too high" not in added and "Error" not in added,
-               "Fillet: no console error while the default radius does not fit", added[-300:])
+               "Fillet: no console error while the card opens on two short lines", added[-300:])
     panel = live.panel()
     unnamed = [f.get("field") or f.get("label") for f in panel.get("fields") or []
                if (f.get("field") in ("radius", "chamfer", "delete")) and not f.get("objectName")]
     lane.check(not unnamed, "Fillet: every field has an objectName", str(unnamed))
+    # BUG-3355: the card fits its own radius to the picked lines; only a typed one can be too large
+    fitted = on_gui(lambda: run.live_dock_value("radius"))
+    lane.check(fitted is not None and 0 < fitted < 50, "Fillet: the radius fits the two 50 mm lines", str(fitted))
+    live.set_field("radius", "100", then="Tab")
+    time.sleep(1.5)
     reason = run.field_error("radius")
     lane.check(bool(reason), "Fillet: the refusal is shown beside the Radius field", reason)
     live.set_field("radius", "5", then="Tab")

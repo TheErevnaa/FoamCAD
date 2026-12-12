@@ -101,17 +101,57 @@ class TestSketchSurfaceAutoProcess(unittest.TestCase):
         self.doc.recompute()
         self.assertIsNone(self.auto_process(self.doc, "OpenSk"))
 
-    def test_mixed_open_and_closed_sketch_returns_none(self):
-        sk = self.doc.addObject("Sketcher::SketchObject", "MixedSk")
-        sk.addGeometry(Part.LineSegment(FoamApp.Vector(0, 0, 0), FoamApp.Vector(10, 0, 0)), False)
-        sk.addGeometry(Part.LineSegment(FoamApp.Vector(10, 0, 0), FoamApp.Vector(10, 10, 0)), False)
-        sk.addGeometry(Part.LineSegment(FoamApp.Vector(10, 10, 0), FoamApp.Vector(0, 10, 0)), False)
-        sk.addGeometry(Part.LineSegment(FoamApp.Vector(0, 10, 0), FoamApp.Vector(0, 0, 0)), False)
-        # A stub hanging off the loop is an unfinished profile.  (A line clear
-        # of the loop is a revolve axis; see the axis-line tests below.)
-        sk.addGeometry(Part.LineSegment(FoamApp.Vector(10, 10, 0), FoamApp.Vector(20, 15, 0)), False)
+    def _regions(self, name, extra):
+        """(areas largest first, lines left out) of a 10 mm square with `extra` lines."""
+        left_out = []
+        result = self.auto_process(self.doc, self._square_with(name, extra).Name, left_out)
+        self.assertIsNotNone(result)
+        self.assertTrue(result["object"].Shape.isValid())
+        return [round(face.Area, 3) for face in result["object"].Shape.Faces], left_out
+
+    def test_loose_lines_do_not_stop_the_closed_area(self):
+        """PLAN-032 D3 (BUG-4663): the areas are made and the lines that bound none are named."""
+        line = lambda a, b: Part.LineSegment(FoamApp.Vector(*a, 0), FoamApp.Vector(*b, 0))  # noqa: E731
+        self.assertEqual(self._regions("StubSk", [line((10, 10), (20, 15))]), ([100.0], ["Edge5"]))
+        self.assertEqual(self._regions("InsideSk", [line((10, 5), (6, 5))]), ([100.0], ["Edge5"]))
+        arc = Part.ArcOfCircle(Part.Circle(FoamApp.Vector(30, 5, 0), FoamApp.Vector(0, 0, 1), 3), 0.0, 3.0)
+        self.assertEqual(self._regions("ArcSk", [arc]), ([100.0], ["Edge5"]))
+        self.assertEqual(self._regions("PolySk", [line((20, 0), (25, 0)), line((25, 0), (25, 5))]),
+                         ([100.0], ["Edge5", "Edge6"]))
+
+    def test_a_line_clear_of_the_loop_is_named_too(self):
+        """A revolve axis beside the profile, or a line inside it that touches nothing, bounds no area."""
+        line = lambda a, b: Part.LineSegment(FoamApp.Vector(*a, 0), FoamApp.Vector(*b, 0))  # noqa: E731
+        self.assertEqual(self._regions("BesideSk", [line((20, 0), (20, 10))]), ([100.0], ["Edge5"]))
+        self.assertEqual(self._regions("WithinSk", [line((3, 3), (6, 6))]), ([100.0], ["Edge5"]))
+
+    def test_a_rectangle_drawn_on_a_corner_gives_both_areas(self):
+        """BUG-4694: a small rectangle on a corner of the square puts lines over each other; the sketch's wire ran
+        along both and crossed itself, and no surface was made."""
+        line = lambda a, b: Part.LineSegment(FoamApp.Vector(*a, 0), FoamApp.Vector(*b, 0))  # noqa: E731
+        corner = [line((0, 0), (2, 0)), line((2, 0), (2, 2)), line((2, 2), (0, 2)), line((0, 2), (0, 0))]
+        self.assertEqual(self._regions("CornerBoxSk", corner), ([96.0, 4.0], []))
+
+    def test_a_line_right_across_splits_the_area(self):
+        line = lambda a, b: Part.LineSegment(FoamApp.Vector(*a, 0), FoamApp.Vector(*b, 0))  # noqa: E731
+        self.assertEqual(self._regions("AcrossSk", [line((4, -5), (4, 15))]), ([60.0, 40.0], []))
+        self.assertEqual(self._regions("CornerSk", [line((0, 0), (10, 10))]), ([50.0, 50.0], []))
+
+    def test_crossing_line_splits_a_circle_in_a_ring(self):
+        sketch = self.doc.addObject("Sketcher::SketchObject", "RingSk")
+        for radius in (10, 4):
+            sketch.addGeometry(Part.Circle(FoamApp.Vector(0, 0, 0), FoamApp.Vector(0, 0, 1), radius), False)
+        sketch.addGeometry(Part.LineSegment(FoamApp.Vector(-2, 0, 0), FoamApp.Vector(2, 0, 0)), False)
+        sketch.addGeometry(Part.LineSegment(FoamApp.Vector(4, 0, 0), FoamApp.Vector(10, 0, 0)), False)
+        sketch.Placement = FoamApp.Placement(FoamApp.Vector(5, 6, 7), FoamApp.Rotation(FoamApp.Vector(1, 1, 0), 50))
         self.doc.recompute()
-        self.assertIsNone(self.auto_process(self.doc, "MixedSk"))
+        left_out = []
+        result = self.auto_process(self.doc, "RingSk", left_out)
+        faces = result["object"].Shape.Faces
+        self.assertEqual([round(f.Area, 2) for f in faces], [263.89, 50.27])
+        self.assertEqual(left_out, ["Edge3", "Edge4"])  # a line inside the disc, and one that only joins the circles
+        normal = sketch.Placement.Rotation.multVec(FoamApp.Vector(0, 0, 1))
+        self.assertTrue(all(f.normalAt(0, 0).dot(normal) > 0.99 for f in faces))
 
     def _square_with(self, name, extra, construction=False, x0=0.0):
         sk = self.doc.addObject("Sketcher::SketchObject", name)
@@ -136,13 +176,23 @@ class TestSketchSurfaceAutoProcess(unittest.TestCase):
                 self.assertEqual(len(result["object"].Shape.Faces), 1)
                 self.assertAlmostEqual(result["object"].Shape.Faces[0].Area, 100.0, places=3)
 
-    def test_open_arc_or_touching_polyline_still_refuses(self):
-        arc = Part.ArcOfCircle(Part.Circle(FoamApp.Vector(30, 5, 0), FoamApp.Vector(0, 0, 1), 3),
-                               0.0, 3.0)
-        self.assertIsNone(self.auto_process(self.doc, self._square_with("ArcSk", [arc]).Name))
-        polyline = [Part.LineSegment(FoamApp.Vector(20, 0, 0), FoamApp.Vector(25, 0, 0)),
-                    Part.LineSegment(FoamApp.Vector(25, 0, 0), FoamApp.Vector(25, 5, 0))]
-        self.assertIsNone(self.auto_process(self.doc, self._square_with("PolySk", polyline).Name))
+    def test_the_outermost_new_area_is_selected_on_a_body(self):
+        """BUG-4662: with two concentric circles on a face the ring is selected, not the whole body."""
+        box = self.doc.addObject("Part::Box", "PickBox")
+        box.Length, box.Width, box.Height = 50.0, 40.0, 25.0
+        self.doc.recompute()
+        top = next(i for i, f in enumerate(box.Shape.Faces, 1) if abs(f.CenterOfMass.z - 25.0) < 1e-4)
+        sketch = self.doc.addObject("Sketcher::SketchObject", "PickSk")
+        sketch.AttachmentSupport = [(box, (f"Face{top}",))]
+        sketch.MapMode = "FlatFace"
+        for radius in (10, 4):
+            sketch.addGeometry(Part.Circle(FoamApp.Vector(25, 20, 0), FoamApp.Vector(0, 0, 1), radius), False)
+        self.doc.recompute()
+        result = self.auto_process(self.doc, "PickSk")
+        self.assertEqual(len(result["object"].Shape.Faces), 8)
+        face = result["object"].Shape.getElement(result["subelement"])
+        self.assertAlmostEqual(face.Area, 263.894, places=2)
+        self.assertAlmostEqual(face.CenterOfMass.z, 25.0, places=4)
 
     def test_axis_line_beside_an_imprint_profile_is_not_imprinted(self):
         box = self.doc.addObject("Part::Box", "Box")

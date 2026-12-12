@@ -236,7 +236,8 @@ def part_tree():
 def ezdxf_python():
     """An interpreter with ezdxf: FOAMCAD_EZDXF_PYTHON, else the user's Anaconda, else PATH; None when there is none."""
     for cand in (os.environ.get("FOAMCAD_EZDXF_PYTHON"), str(Path.home() / "anaconda3" / "python.exe"), shutil.which("python")):
-        if cand and Path(cand).exists():
+        if cand and Path(cand).exists() and subprocess.run([cand, "-I", "-c", "import ezdxf"], capture_output=True,
+                                                           env=clean_env(), creationflags=0x08000000).returncode == 0:
             return cand
     return None
 

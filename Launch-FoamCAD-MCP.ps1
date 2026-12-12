@@ -133,6 +133,10 @@ try {
             $foamArguments += @('--unavailable', $foamUnavailable)
         } elseif ($foamChoice.action -eq 'attach') {
             $foamSession = $foamChoice.session_id
+        } elseif ($foamChoice.action -eq 'window') {
+            # PLAN-032: no model is open in that window; the server opens none until a tool needs one
+            [Console]::Error.WriteLine("[FoamCAD MCP] connected to FoamCAD window $($foamChoice.pid); no model is open in it")
+            $foamArguments += @('--window-pid', $foamChoice.pid)
         } else {
             $foamSession = [guid]::NewGuid().ToString()
             $foamPid = Start-FoamCADWindow $foamSession $foamDocumentPath
@@ -141,7 +145,7 @@ try {
             # call waits for the session instead.
             $foamArguments += @('--session-wait', '600', '--session-pid', $foamPid)
         }
-        if (-not $foamUnavailable) {
+        if ($foamSession) {
             [Console]::Error.WriteLine("[FoamCAD MCP] attaching to live session $foamSession")
             $foamArguments += @('--session', $foamSession)
         }

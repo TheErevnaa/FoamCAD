@@ -667,7 +667,7 @@ def main():
                 facts['thicken_offsets'] = (field(d, 'offset1').value() if hasattr(field(d, 'offset1'), 'value') else field(d, 'offset1').text(),
                                             field(d, 'offset2').value() if hasattr(field(d, 'offset2'), 'value') else field(d, 'offset2').text())
                 new = press_done(d)
-                facts['thicken_status'] = d._foamcad_status.text() if dock() else ''
+                facts['thicken_status'] = dock()._foamcad_status.text() if dock() else ''  # Done reopens the tool in a new panel
                 check(len(new) >= 1 and doc.UndoCount == undo0 + 1, 'S9: Thicken Done commits (new %s, undo %d -> %d, %r)' % (new, undo0, doc.UndoCount, facts['thicken_status']))
                 for n in new:
                     if doc.getObject(n).Shape.Solids:

@@ -62,8 +62,10 @@ class EscStopsARunningCommit3769(unittest.TestCase):
         body = text[text.index("    def escape("):]
         body = body[:body.index("\n    def ", 10)]
         wiring = re.search(r"waiting = deferred_receipt\[0\]\n\s+if escape_cancels_commit\(waiting is not None and "
-                           r"not waiting\.done\):\n\s+detached\[0\] = False.*\n\s+close_options\(\)", body)
+                           r"not waiting\.done\):\n\s+detached\[0\] = False.*\n\s+closed_by_user\(\)", body)
         self.assertIsNotNone(wiring, body)
+        by_user = text[text.index("    def closed_by_user("):]
+        self.assertIn("close_options()", by_user[:by_user.index("\n    def ", 10)].split('"""')[2])
         close = text[text.index("    def close_options("):]
         self.assertRegex(close[:close.index("\n    def ", 10)], r"not detached\[0\][\s\S]*waiting\.cancel\(\)")
 
@@ -164,6 +166,29 @@ class InventoryVolumeOffTheOwnerThread4126(unittest.TestCase):
         threads = {name for shape, name in self.log if shape is fuselage}
         self.assertTrue(threads, self.log)
         self.assertFalse([n for n in threads if n.startswith("owner-gui")], self.log)
+
+    def test_a_turn_never_lands_inside_an_executor_submit(self):
+        # The unit suite hung here: the session thread, paced, took its owner turn inside `pool.map`'s `submit`
+        # (which holds concurrent.futures' process-wide lock) and the turn's own `submit` waited for that lock.
+        turns = []
+        owner = ThreadPoolExecutor(max_workers=1, thread_name_prefix="owner-paced")  # shut down only if it finished
+
+        def dispatch(callback):
+            turns.append(1)
+            return owner.submit(callback).result()
+
+        service = SessionService(self.facade, owner_mode="live_gui")
+        service.set_owner_dispatcher(dispatch)
+        answers = []
+        with mock.patch.object(read_models, "PACE_S", -1.0), \
+                mock.patch.object(read_models, "_measure_workers", lambda: 2):
+            runner = threading.Thread(target=lambda: answers.append(self._rows(service)), daemon=True)
+            runner.start()
+            runner.join(30)
+        self.assertFalse(runner.is_alive(), "the paced inventory read hung")
+        owner.shutdown()
+        self.assertEqual(answers[0]["Fuselage"]["volume_mm3"], 1000.0)
+        self.assertGreater(len(turns), 1, "the owner thread still gets its turns")
 
     def test_headless_answers_measure_in_place(self):
         rows = self._rows(SessionService(self.facade))

@@ -3228,6 +3228,29 @@ float ViewProviderSketch::getScaleFactor() const
     }
 }
 
+bool ViewProviderSketch::getDatumLabelScreenPos(int constrId, QPoint& global) const
+{
+    SbVec3f local;
+    if (!isInEditMode() || !editCoinManager->getDatumLabelCenter(constrId, local)) {
+        return false;
+    }
+    Gui::MDIView* mdi =
+        Gui::Application::Instance->editViewOfNode(editCoinManager->getRootEditNode());
+    if (!mdi || !mdi->isDerivedFrom<Gui::View3DInventor>()) {
+        return false;
+    }
+    Base::Vector3d point;
+    getEditingPlacement().multVec(Base::Vector3d(local[0], local[1], local[2]), point);
+    Gui::View3DInventorViewer* viewer = static_cast<Gui::View3DInventor*>(mdi)->getViewer();
+    const QPoint at = viewer->toQPoint(viewer->getPointOnViewport(
+        SbVec3f(static_cast<float>(point.x), static_cast<float>(point.y), static_cast<float>(point.z))));
+    if (!viewer->rect().contains(at)) {
+        return false;  // scrolled out of the view: the box stays where the pointer is
+    }
+    global = viewer->mapToGlobal(at);
+    return true;
+}
+
 void ViewProviderSketch::getLabelMetrics(double& unitsPerPixel, double& fontPixels) const
 {
     unitsPerPixel = 0.;

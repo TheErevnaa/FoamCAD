@@ -31,7 +31,10 @@ def camera(cx, cy, height):
     def go(_doc):
         import FoamGui
         view = FoamGui.ActiveDocument.ActiveView
+        animated = view.isAnimationEnabled()
+        view.setAnimationEnabled(False)  # a turn still running moves the camera set below
         view.viewTop()
+        view.setAnimationEnabled(animated)
         view.setCameraType("Orthographic")
         view.getCameraNode().height.setValue(height)
         view.getCameraNode().position.setValue(cx, cy, 10000)

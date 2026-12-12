@@ -45,6 +45,7 @@
 #include <QOpenGLTexture>
 #include <QOpenGLWidget>
 #include <QPainterPath>
+#include <QPointer>
 
 #include <Base/Color.h>
 #include <Base/Tools.h>
@@ -772,6 +773,39 @@ void NaviCubeImplementation::drawNaviCube()
     drawNaviCube(false, m_Hovering ? 1.f : m_InactiveOpacity);
 }
 
+/// FoamCAD BUG-4659: adds the command; Qt writes a two-key shortcut as "V, O", which users do not read as
+/// "press V, then O", so such an entry stands in for the command's action and spells it out.
+static void addCommandToMenu(Command* cmd, QMenu* menu)
+{
+    const auto before = menu->actions().size();
+    cmd->addTo(menu);
+    if (menu->actions().size() != before + 1 || menu->actions().last()->shortcut().count() < 2) {
+        return;
+    }
+    QPointer<QAction> shared = menu->actions().last();
+    menu->removeAction(shared);
+    auto entry = new QAction(menu);
+    menu->addAction(entry);
+    QObject::connect(entry, &QAction::triggered, menu, [shared]() {
+        if (shared) {
+            shared->trigger();
+        }
+    });
+    QObject::connect(menu, &QMenu::aboutToShow, entry, [shared, entry]() {
+        if (!shared) {
+            return;
+        }
+        const QString keys = Gui::Action::shortcutText(shared->shortcut());
+        entry->setText(shared->text() + QLatin1Char('\t') + keys);
+        entry->setIcon(shared->icon());
+        entry->setCheckable(shared->isCheckable());
+        entry->setChecked(shared->isChecked());
+        entry->setEnabled(shared->isEnabled());
+        entry->setToolTip(QObject::tr("Shortcut: %1. Press one key after the other.").arg(keys));
+    });
+    menu->setToolTipsVisible(true);
+}
+
 void NaviCubeImplementation::createContextMenu(const std::vector<std::string>& cmd)
 {
     CommandManager& rcCmdMgr = Application::Instance->commandManager();
@@ -780,7 +814,7 @@ void NaviCubeImplementation::createContextMenu(const std::vector<std::string>& c
     for (const auto& i : cmd) {
         Command* cmd = rcCmdMgr.getCommandByName(i.c_str());
         if (cmd) {
-            cmd->addTo(m_Menu);
+            addCommandToMenu(cmd, m_Menu);
         }
     }
 }
@@ -1403,7 +1437,7 @@ QMenu* NaviCubeImplementation::createNaviCubeMenu()
         else {
             Command* cmd = rcCmdMgr.getCommandByName(command.c_str());
             if (cmd) {
-                cmd->addTo(menu);
+                addCommandToMenu(cmd, menu);
             }
         }
     }

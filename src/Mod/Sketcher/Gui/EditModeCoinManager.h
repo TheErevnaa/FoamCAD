@@ -233,6 +233,9 @@ public:
 
     void updateVirtualSpace();
 
+    /// FoamCAD BUG-4655: see EditModeConstraintCoinManager::getDatumLabelCenter
+    bool getDatumLabelCenter(int i, SbVec3f& center) const;
+
     /// Draw all constraint icons
     /*! Except maybe the radius and lock ones? */
     void drawConstraintIcons();

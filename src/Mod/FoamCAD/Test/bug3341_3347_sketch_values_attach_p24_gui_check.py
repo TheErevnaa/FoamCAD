@@ -39,7 +39,10 @@ def arm(name):
             g.resetEdit()
         g.setEdit(name)
         v = g.ActiveView
+        animated = v.isAnimationEnabled()
+        v.setAnimationEnabled(False)  # a turn still running moves the camera set below
         v.viewTop()
+        v.setAnimationEnabled(animated)
         v.setCameraType("Orthographic")
         v.getCameraNode().height.setValue(60)
         v.getCameraNode().position.setValue(0, 0, 100)

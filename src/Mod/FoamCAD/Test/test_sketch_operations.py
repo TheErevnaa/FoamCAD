@@ -9,8 +9,10 @@ from types import ModuleType, SimpleNamespace
 import math
 import sys
 import unittest
+from unittest import mock
 
 from foamcad.facade.envelope import Quantity
+from foamcad.cad import sketch_operations
 from foamcad.cad.units import UnitError
 from foamcad.cad.sketch_operations import (
     add_sketch_constraint,
@@ -187,12 +189,13 @@ class TestSketchOperations(unittest.TestCase):
         self.sketch.addGeometry("line", False)
         calls = []
 
-        def fillet(*args):
+        def round_corner(sketch, *args):   # the trimming itself: sketch_corner_native_check
             calls.append(args)
-            self.sketch.addGeometry("arc", False)
+            return sketch.addGeometry("arc", False), None
 
-        self.sketch.fillet = fillet
-        with self._modules():
+        self.sketch.Geometry = ()
+        with self._modules(), mock.patch.object(sketch_operations, "round_corner", round_corner), \
+                mock.patch.object(sketch_operations, "corner_curves", lambda _s, g, p: (g, 1, "a", "b")):
             ctx = _ctx(self.doc, sketch="Sketch", radius=Quantity(3, "mm"), corners=[[0, 2]])
             sketch_fillet(ctx)
             with self.assertRaises(GeometryError):
@@ -203,7 +206,7 @@ class TestSketchOperations(unittest.TestCase):
                 sketch_fillet(_ctx(self.doc, sketch="Sketch", radius=Quantity(3, "mm")))
             with self.assertRaises(UnitError):
                 sketch_fillet(_ctx(self.doc, sketch="Sketch", radius=3.0, corners=[[0, 2]]))
-        self.assertEqual(calls, [(0, 2, 3.0, True, False)])
+        self.assertEqual(calls, [(0, 1, "a", "b", 3.0)])
         self.assertEqual(self.sketch.constraints, [("Radius", 2, 3.0)])
         self.assertEqual(ctx.artifacts[0].payload["arcs"], [2])
 

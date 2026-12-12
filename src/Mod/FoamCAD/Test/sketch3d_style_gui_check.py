@@ -22,10 +22,37 @@ import FoamApp as App
 import FoamGui as Gui
 import Part
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
+from job_wait import wait_idle  # noqa: E402
 
 V = App.Vector
 failed = []
 
+
+
+def print_route(doc):
+    """BUG-4691 evidence: where the scheduler ran the last commands of `doc`, and its workers' sync record."""
+    try:
+        from Gui import job_host  # noqa: PLC0415
+
+        entry = job_host._HOST[0].entries.get(doc.Name) if job_host._HOST[0] is not None else None
+        if entry is None:
+            print('  [INFO] route: no scheduler for %s' % doc.Name, flush=True)
+            return
+        sched = entry.scheduler
+        for receipt in sched.history[-6:]:
+            print('  [INFO] route: %s %s %s worker %s timings %s' % (
+                receipt.command_id, receipt.state, (receipt.detail or '')[:160], getattr(receipt, 'worker', None),
+                {k: round(v, 3) for k, v in (getattr(receipt, 'timings', None) or {}).items()
+                 if isinstance(v, (int, float))}), flush=True)
+        executor = sched.executor
+        master = getattr(executor, 'master', None)
+        print('  [INFO] route: events %s' % sched.events[-8:], flush=True)
+        print('  [INFO] route: sync log %s' % list(getattr(executor, 'sync_log', ()))[-10:], flush=True)
+        if master is not None:
+            print('  [INFO] route: master seq %s; replicas %s; master events %s' % (
+                master.seq(), {n: r.acked_seq for n, r in master.replicas.items()}, master.events[-8:]), flush=True)
+    except Exception as exc:  # noqa: BLE001 - evidence only
+        print('  [INFO] route: not read (%s: %s)' % (type(exc).__name__, exc), flush=True)
 
 def check(ok, label):
     print(('[PASS] ' if ok else '[FAIL] ') + label, flush=True)
@@ -155,7 +182,7 @@ def run():
             return False
 
     def close(dock):
-        if is_open(dock):
+        if dock is not None and is_open(dock):
             dock._foamcad_close()
             settle(150)
 
@@ -200,9 +227,11 @@ def run():
                   'a click in empty space lands on the working plane (%s)' % third)
             check(session.points and len(session.points) == 3, 'the placed points are drawn (%d)' % len(session.points))
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(400)
             made = [o for o in doc.Objects if o.Name not in names]
-            if check(len(made) == 1 and doc.UndoCount == undo + 1 and not is_open(dock),
+            close(window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions'))  # Keep tool open: Done leaves the tool armed
+            if check(len(made) == 1 and doc.UndoCount == undo + 1,
                      'Done makes one 3D sketch in one undo step (%s)' % [o.Name for o in made]):
                 sketch = made[0]
                 sketch_name = sketch.Name
@@ -220,10 +249,12 @@ def run():
                     set_field(dock, 'point', 3)
                     set_field(dock, 'to', '100, 20, 15')
                     dock._foamcad_apply_button.click()
+                    wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
                     settle(400)
                     end = sketch.Shape.Vertexes[-1].Point
-                    check(doc.UndoCount == undo + 1 and (end - V(100, 20, 15)).Length < 1e-7,
-                          'Move point sends point 3 to the typed position in one undo step (%s)' % (tuple(end),))
+                    if not check(doc.UndoCount == undo + 1 and (end - V(100, 20, 15)).Length < 1e-7,
+                                 'Move point sends point 3 to the typed position in one undo step (%s)' % (tuple(end),)):
+                        print_route(doc)
                     doc.undo()
                     settle(200)
                     restored = sketch.Shape.Vertexes[-1].Point
@@ -250,6 +281,7 @@ def run():
         set_field(dock, 'degree', 3)
         set_field(dock, 'points', '60,90,0; 70,90,0; 80,98,0; 90,98,0; 100,90,0; 110,90,0')
         dock._foamcad_apply_button.click()
+        wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
         settle(400)
         made = [o.Name for o in doc.Objects if o.Name not in names]
         if not check(len(made) == 1, 'a pole spline for Style Spline (%s)' % made):
@@ -297,12 +329,14 @@ def run():
                   'a Tangent drag of pole 4 (not a handle) moves nothing')
             expected = {k: V(*v) for k, v in session.effective().items()}
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(400)
             after = poles()
-            ok = not is_open(dock) and doc.UndoCount == undo + 1
+            ok = doc.UndoCount == undo + 1
             for key, delta in expected.items():
                 ok = ok and (after[key[0] - 1] - base[key[0] - 1] - delta).Length < 1e-6
             check(ok, 'Done applies both handle moves in one undo step (%d undo)' % (doc.UndoCount - undo))
+            close(window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions'))  # Keep tool open: the polygon is drawn on
             check(overlay_count(view, 'FoamCADPoleEditor') == 0, 'closing the panel removes the polygon and comb')
 
         # end tangent: handle length
@@ -313,6 +347,7 @@ def run():
             set_field(dock, 'end', 'start')
             set_field(dock, 'tangent_length', 12.0)
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(400)
             p = poles()
             check(doc.UndoCount == undo + 1 and abs((p[1] - p[0]).Length - 12.0) < 1e-6,
@@ -324,6 +359,7 @@ def run():
         if check(dock is not None, 'Style Spline reopens for the refusal test'):
             set_field(dock, 'action', 'Match to edge')
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(300)
             check(is_open(dock) and doc.UndoCount == undo and 'edge' in dock._foamcad_status.text().lower(),
                   'a match with no edge named is refused, locating the fix (%s)' % dock._foamcad_status.text())
@@ -331,6 +367,7 @@ def run():
             set_field(dock, 'edge', 'Arc.Edge1')
             set_field(dock, 'continuity', 'G1')
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(400)
             p = poles()
             curve_edge = curve.Shape.Edges[0]

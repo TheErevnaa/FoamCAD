@@ -1131,9 +1131,12 @@ def open_fillet():  # pragma: no cover - GUI
         from draftutils import params as draft_params  # noqa: PLC0415
 
         radius, chamfer = float(draft_params.get_param("FilletRadius")), bool(draft_params.get_param("FilletChamferMode"))
-        delete = bool(draft_params.get_param("FilletDeleteMode"))
     except Exception:  # noqa: BLE001 - Draft's preferences are missing: its own defaults
-        radius, chamfer, delete = 100.0, False, False
+        radius, chamfer = 100.0, False
+    # BUG-4682: the two lines are trimmed to the fillet unless it is switched off. Draft's own FilletDeleteMode starts
+    # off, which left the untrimmed lines lying under the new curve.
+    preferences = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD")
+    delete = preferences.GetBool("DraftFilletReplaces", True)
     selection = FoamGui.Selection.getSelectionEx("", 0)
     picked = tuple(fillet_picks([(sel.ObjectName, tuple(sel.SubElementNames),
                                   bool(getattr(getattr(sel.Object, "Shape", None), "Edges", None)))
@@ -1149,7 +1152,7 @@ def open_fillet():  # pragma: no cover - GUI
         OptionField("radius", "Radius", default=radius, minimum=0.0001, help="Fillet radius (chamfer length), mm."),
         OptionField("chamfer", "Chamfer", "bool", chamfer, help="A straight cut instead of an arc."),
         OptionField("delete", "Delete original objects", "bool", delete,
-                    help="Remove the two picked objects; the fillet keeps their trimmed edges."),
+                    help="Replace the two picked objects with their trimmed edges and the fillet. Off: they stay as they are, under it."),
     )
 
     def refused(text):
@@ -1162,6 +1165,8 @@ def open_fillet():  # pragma: no cover - GUI
         objects = [doc.getObject(name) for name in params["objects"]] if doc is not None else [None]
         if None in objects:
             raise ValueError(tr("a picked object is no longer in the document"))
+        if any(len(o.Shape.Edges) > 1 for o in objects):
+            params["delete"] = False   # BUG-4682: replacing a wire would take its other edges with it
         return params, objects
 
     holder = []
@@ -1198,7 +1203,8 @@ def open_fillet():  # pragma: no cover - GUI
         from foamcad.facade.envelope import LifecycleState  # noqa: PLC0415
 
         return SimpleNamespace(status=LifecycleState.PLANNED, succeeded=False, needs_review=False, artifacts=(), warnings=(),
-                               message=tr("ready: Done applies the fillet (one undo step)"))
+                               message=tr("ready: Done applies the fillet (one undo step)") if params["delete"] else
+                               tr("ready: Done adds the fillet; the picked objects stay as they are"))
 
     def apply(values):
         clear_ghost()
@@ -1209,9 +1215,9 @@ def open_fillet():  # pragma: no cover - GUI
         try:
             draft_params.set_param("FilletRadius", params["radius"])
             draft_params.set_param("FilletChamferMode", params["chamfer"])
-            draft_params.set_param("FilletDeleteMode", params["delete"])
         except Exception:  # noqa: BLE001 - preferences are a convenience
             pass
+        preferences.SetBool("DraftFilletReplaces", bool(values.get("delete", False)))
         return invoke("DRAFT.MODIFY", action="fillet", objects=[o.Name for o in objects],  # BUG-2604: names
                       radius=Quantity(params["radius"], "mm"), chamfer=params["chamfer"], delete=params["delete"])
 

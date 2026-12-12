@@ -60,45 +60,28 @@ class RecoveryAuthoringFocus(unittest.TestCase):
         self.m._dialog_class=lambda:Dialog
         self.m._tool_open=lambda:self.tool
         self.m._offer_recovery_button=lambda count:self.offers.append(count)
-    def show(self):return self.m.show_pending_recovery(self.catalog)
+    def show(self):return self.m.show_pending_recovery(self.catalog,automatic=False)
     def tick(self):self.m._WATCHER[0].timeout.callbacks[0]()
-    def test_idle_startup_still_offers_recovery(self):
-        dialog=self.show();self.assertTrue(dialog.isVisible());self.assertEqual(dialog.raised,1)
-    def test_late_scan_after_committed_modified_document_does_not_show_or_raise(self):
-        self.documents={'Model':SimpleNamespace(Modified=True)}
-        dialog=self.show();self.assertFalse(dialog.isVisible());self.assertEqual(dialog.raised,0)
-        self.assertEqual(self.offers,[1]);self.assertEqual(len(self.catalog.records),1)
-    def test_late_scan_after_clean_open_also_does_not_interrupt(self):
-        self.documents={'Model':SimpleNamespace(Modified=False)}
-        self.assertFalse(self.show().isVisible())
-    def test_tool_ends_without_automatic_dialog_reappearing(self):
-        self.tool=True;dialog=self.show();self.assertFalse(dialog.isVisible())
-        self.tool=False;self.tick();self.assertFalse(dialog.isVisible());self.assertEqual(dialog.raised,0)
-    def test_prior_user_input_blocks_even_when_document_is_closed(self):
-        self.m._STARTUP_USED[0]=True
-        self.assertFalse(self.show().isVisible())
-    def test_authoring_started_after_idle_offer_hides_it_and_keeps_catalog(self):
-        dialog=self.show();self.documents={'New':object()};self.tick()
-        self.assertFalse(dialog.isVisible());self.assertEqual(len(self.catalog.records),1)
-    def test_manual_request_reveals_same_deferred_catalog_without_retirement(self):
-        self.documents={'Model':object()};dialog=self.show()
-        requested=self.m.show_pending_recovery(self.catalog,automatic=False)
-        self.assertIs(requested,dialog);self.assertTrue(dialog.isVisible())
-        self.assertEqual(dialog.activated,1);self.assertEqual(self.pending_calls,[])
-    def test_native_modal_cannot_trigger_an_automatic_offer_after_work(self):
-        dialog=self.show();self.modal=Dialog();self.modal.show();self.tick();self.assertFalse(dialog.isVisible())
-        self.modal=None;self.documents={'Model':object()};self.tick()
-        self.assertFalse(dialog.isVisible());self.assertEqual(dialog.raised,1)
-
-    def test_restoring_document_is_not_inspected_for_deferred_offer(self):
+    def test_start_up_only_offers_the_button(self):
+        """BUG-4653: start-up never opens the dialog, idle or not, and reads no document for it."""
         class Restoring:
             Restoring=True
             @property
             def Objects(self): raise AssertionError('unsafe native document access')
             @property
             def ViewObject(self): raise AssertionError('unsafe view access')
-        self.documents={'Restoring':Restoring()}
-        self.assertFalse(self.show().isVisible())
+        for documents in ({},{'Model':SimpleNamespace(Modified=True)},{'Restoring':Restoring()}):
+            self.documents,self.offers[:]=documents,[]
+            self.assertIsNone(self.m.show_pending_recovery(self.catalog));self.assertIsNone(self.m._DIALOG[0])
+            self.assertEqual(self.offers,[1]);self.assertEqual(len(self.catalog.records),1)
+    def test_manual_request_opens_the_offered_catalog(self):
+        self.documents={'Model':object()};self.m.show_pending_recovery(self.catalog)
+        dialog=self.show();self.assertTrue(dialog.isVisible())
+        self.assertEqual(dialog.activated,1);self.assertEqual(self.pending_calls,[])
+        self.assertIs(self.show(),dialog)
+    def test_a_requested_review_steps_aside_for_a_native_dialog_only(self):
+        dialog=self.show();self.modal=Dialog();self.modal.show();self.tick();self.assertFalse(dialog.isVisible())
+        self.modal=None;self.documents={'Model':object()};self.tick();self.assertTrue(dialog.isVisible())
     def test_startup_input_filter_never_consumes_authoring_input(self):
         self.m.install_recovery_discovery()
         event=SimpleNamespace(type=lambda:1)

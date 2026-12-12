@@ -2417,6 +2417,10 @@ def _cut_from_shortcut():
         run_command("Std_Cut")
 
 
+#: BUG-4697: the window action holding a stock command's key names that command here (read by shortcuts.rows)
+CLAIMED_FOR = "foamcadShortcutFor"
+
+
 def _claim_shortcut(stock_name, key, label, object_name, slot):
     """Move `key` from the stock command to a window action that runs `slot`. A command with no menu or
     toolbar has no QAction to carry an accelerator, so the key lives on a window action."""
@@ -2436,6 +2440,7 @@ def _claim_shortcut(stock_name, key, label, object_name, slot):
         action = QtGui.QAction(tr(label), window)
         action.setObjectName(object_name)
         action.setShortcut(QtGui.QKeySequence(key))
+        action.setProperty(CLAIMED_FOR, stock_name)  # BUG-4697: the shortcut list still names the command's key
         action.triggered.connect(slot)
         window.addAction(action)
     except Exception as exc:  # noqa: BLE001 - the menu entry still works without the key

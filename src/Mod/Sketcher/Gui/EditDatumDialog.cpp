@@ -301,7 +301,17 @@ void EditDatumDialog::startInPlace(QWidget* host, bool placed)
     inPlace->setValue(init_val);
     inPlace->bind(sketch->Constraints.createPath(ConstrNbr));
     inPlace->adjustSize();
-    QPoint at = host->mapFromGlobal(QCursor::pos()) + QPoint(12, 12);
+    inPlace->resize(
+        std::max(inPlace->width(), inPlace->fontMetrics().horizontalAdvance(inPlace->text()) + 24),
+        inPlace->height());
+    // FoamCAD BUG-4655: the box takes the place of the dimension's own label, so it never hides half of
+    // it. The pointer stands on the label when it is not drawn yet (a dimension placed by a click).
+    QPoint label = QCursor::pos();
+    if (auto vp = dynamic_cast<ViewProviderSketch*>(
+            Gui::Application::Instance->getViewProvider(sketch))) {
+        vp->getDatumLabelScreenPos(ConstrNbr, label);
+    }
+    QPoint at = host->mapFromGlobal(label) - QPoint(inPlace->width() / 2, inPlace->height() / 2);
     at.setX(std::clamp(at.x(), 0, std::max(0, host->width() - inPlace->width())));
     at.setY(std::clamp(at.y(), 0, std::max(0, host->height() - inPlace->height())));
     inPlace->move(at);

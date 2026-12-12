@@ -121,6 +121,7 @@ private:
 
     std::vector<PickedInfo> getPickedList(SoHandleEventAction* action, bool singlePick) const;
     bool getPickedListFast(SoHandleEventAction* action, std::vector<PickedInfo>& out) const;
+    void preferSketchOnFace(SoHandleEventAction* action, std::vector<PickedInfo>& infos) const;
 
     Gui::Document* pcDocument {nullptr};
 

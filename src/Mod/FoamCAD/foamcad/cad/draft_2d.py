@@ -447,7 +447,13 @@ def modify(ctx: HandlerContext) -> None:
             raise GeometryError(f"DRAFT.MODIFY: a {'chamfer' if chamfer else 'fillet'} of {radius:g} mm does not fit "
                                 f"between {objects[0].Name} and {objects[1].Name}: the lines must meet at a corner "
                                 f"and each be long enough for it; use a smaller radius")
-        out = _flat(Draft.make_fillet(objects, radius, chamfer, bool(params.get("delete", False))))
+        delete = bool(params.get("delete", False))
+        more = [obj.Label for obj in objects if len(obj.Shape.Edges) > 1]
+        if delete and more:  # BUG-4682: only the first edge goes into the fillet; the rest would be lost with it
+            raise GeometryError(f"DRAFT.MODIFY: {more[0]} has more edges than the one being rounded, and replacing it "
+                                "would remove them; explode it into lines first, or keep the originals "
+                                "(Delete original objects off)")
+        out = _flat(Draft.make_fillet(objects, radius, chamfer, delete))
         if not out:
             raise GeometryError("DRAFT.MODIFY: the fillet could not be built; nothing was changed")
     elif action == "join":

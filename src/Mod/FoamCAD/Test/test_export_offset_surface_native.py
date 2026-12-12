@@ -18,7 +18,10 @@ from _native import native_foamcad, native_reason  # noqa: E402
 FoamApp = native_foamcad()
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-FIXTURE = Path(r"N:\FoamCAD\Plan\artifacts\porsche911-benchmark-20260930\output\P911_normalized.FCStd")
+_RELATIVE = Path("Plan/artifacts/porsche911-benchmark-20260930/output/P911_normalized.FCStd")
+# The programme tree above this checkout, wherever it is (N:\FoamCAD here, C:\N\FoamCAD on ERE-3)
+FIXTURE = next((folder / _RELATIVE for folder in Path(__file__).resolve().parents if (folder / _RELATIVE).is_file()),
+               _RELATIVE)
 
 
 @unittest.skipIf(FoamApp is None, native_reason())

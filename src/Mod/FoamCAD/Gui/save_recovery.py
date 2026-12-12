@@ -14,6 +14,7 @@ import os
 import FoamApp
 import FoamGui
 
+from foamcad.support import project_files
 from foamcad.support.interrupted_save import InterruptedSave, recover, scan, scan_many
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -26,9 +27,7 @@ _BOXES: list = []  # keep non-modal boxes alive
 
 
 def recent_files() -> list[str]:
-    group = FoamApp.ParamGet("User parameter:BaseApp/Preferences/RecentFiles")
-    count = group.GetInt("RecentFiles", 10)  # BUG-3860: the core default (Gui/Action.cpp)
-    return [path for path in (group.GetString(f"MRU{i}", "") for i in range(max(count, 0))) if path]
+    return project_files.recent_files(FoamApp)
 
 
 def offer(found: InterruptedSave, open_after: bool = True):

@@ -245,6 +245,10 @@ CHECK_TIMEOUT = {
     # beside a CAD.SHELL run (cut 382, fuse 139, common 105, common_plain 180, fillet 128, fillet_box 7, pull 250,
     # second 147, placed 118 s); 2400 s is 1.65x that, as for the shell benchmarks.
     "offload_heal_pavilion_check.py": 2400,
+    # PLAN-032: passing runs so near the 600 s default that a slower hour makes them a TIMEOUT. ERE-3: pavilion_tolerance
+    # 421-605 s, prop_root_boolean_fillet_native 442-575 s; twice the longest.
+    "pavilion_tolerance_check.py": 1200,
+    "prop_root_boolean_fillet_native_check.py": 1200,
 }
 
 

@@ -548,10 +548,13 @@ def _key(path: str) -> str:
 
 
 def _autocreated_empty(app) -> str:
-    """The name of an untouched start-up document (as ``Gui::Application::open``), or ``""``."""
+    """The name of an untouched start-up document (as ``Gui::Application::open``), or ``""``.
+
+    Owner 2026-12-12: untouched is unchanged and never saved, not "no objects": FoamCAD's Design_00 has its scene
+    objects (and their undo steps) from the start, so the stock test never let it go and every open left it behind."""
     try:
         act = app.ActiveDocument
-        if act is None or not act.isAutoCreated() or len(act.Objects) != 0:
+        if act is None or not act.isAutoCreated() or (act.FileName and os.path.isfile(act.FileName)):
             return ""
         import FoamGui
 

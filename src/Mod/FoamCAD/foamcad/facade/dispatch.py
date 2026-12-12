@@ -1158,12 +1158,18 @@ class Facade:
         renders this instead of reaching into the region table, so the GUI
         never holds a second opinion about what a region is (3.5).
         """
+        from ..semantic import foammesh_defaults  # noqa: PLC0415
+
         head = self._graph.head
         rows = []
         for region in self._regions.regions.values():
             membership = self._regions.memberships.get((region.sem_id, head))
             members = sorted(str(member) for member in membership.members) if membership else []
             sides = {}
+            if region.sem_id.kind.value == "surfreg":
+                # the person's patch type (None: the role's default) and the one FoamMesh gets (None: from its pair)
+                sides = {"patch_type": region.mesh_patch_type,
+                         "effective_patch_type": foammesh_defaults.patch_type_for(region, self._regions)}
             if region.pair is not None:
                 # An interface holds no faces of its own: its members are its
                 # two sides' faces. Reporting none left Interface X-Ray and

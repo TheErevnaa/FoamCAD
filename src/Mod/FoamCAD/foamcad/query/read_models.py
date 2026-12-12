@@ -1855,6 +1855,11 @@ PACE_S = 0.01
 #: calls that wait with the GIL released (a lock, a sleep): the window ran meanwhile, so they need no turn
 _WAITS = frozenset({"acquire", "sleep", "wait", "join"})
 
+#: modules that run holding a lock another thread (the owner among them) may take: an executor's submit holds the
+#: process-wide `_global_shutdown_lock`, an import holds the module's import lock. A turn taken inside them waited
+#: on its own thread (the unit suite hung in `pool.map` -> `_tick` -> the owner dispatcher's `submit`)
+_HOLDS_LOCKS = ("threading", "queue", "concurrent.", "importlib", "_frozen_importlib", "logging")
+
 
 class _paced:
     """BUG-4131: on this thread, call *pace* (a no-op run on the owner thread, which waits for it) after every
@@ -1872,6 +1877,7 @@ class _paced:
 
         if self.pace is not None:
             self.last, self.spent = time.perf_counter(), 0.0
+            self.entry = sys._getframe(1)  # the `with` block: frames above it are the paced code
             self.before = sys.getprofile()
             sys.setprofile(self._tick)
         return self
@@ -1881,7 +1887,7 @@ class _paced:
         if not (event in ("c_return", "c_exception") and getattr(arg, "__name__", None) in _WAITS):
             self.spent += now - self.last
         self.last = now
-        if self.spent > PACE_S:
+        if self.spent > PACE_S and not self._holding(_frame):
             import sys  # noqa: PLC0415
 
             sys.setprofile(None)  # the turn itself is not paced
@@ -1890,6 +1896,15 @@ class _paced:
             finally:
                 self.last, self.spent = time.perf_counter(), 0.0
                 sys.setprofile(self._tick)
+
+    def _holding(self, frame):
+        """Whether *frame*, or a caller up to the paced block, runs in a module that may hold a lock
+        (`_HOLDS_LOCKS`): the turn waits for the next tick outside them."""
+        while frame is not None and frame is not self.entry:
+            if str(frame.f_globals.get("__name__", "")).startswith(_HOLDS_LOCKS):
+                return True
+            frame = frame.f_back
+        return False
 
     def __exit__(self, *_exc):
         import sys  # noqa: PLC0415

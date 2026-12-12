@@ -99,6 +99,7 @@ class _Sketch3DTool(_SurfaceTool):
         session = s3.Sketch3DSession(view, clicked, status=say)
         self._session = pe.attach(dock, session)
         session.dock = dock
+        dock._foamcad_places_clicks = lambda: session.filter is not None and session.enabled
 
         def show(*_args):
             session.set_points(self.positions(fields[self.click_field][0].text()))

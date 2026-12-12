@@ -190,5 +190,56 @@ class UiStateUnattachedTests(_Setup):
         self.assertIn("session_attach", json.dumps(refused))
 
 
+class EmptyWindowTests(_Setup):
+    """PLAN-032: connecting to a window with no model open makes no document; the first tool that needs one does."""
+
+    def setUp(self):
+        super().setUp()
+        self.window.docs, self.window.active = {}, None
+        self.calls = calls = []
+        folder, window, plain = Path(self.tmp.name), self.window, FakeAppClient.call
+
+        def answer(client, method, **args):
+            calls.append(method)
+            if method in ("files", "project"):
+                return {"files": []}
+            if method == "create":
+                window.docs["Design_00"], window.active = "s-Design_00", "Design_00"
+                (folder / "s-Design_00.json").write_text(json.dumps(
+                    {"session_id": "s-Design_00", "pid": WINDOW, "owner_mode": "live_gui",
+                     "document_id": "Design_00", "pipe_name": "p-s-Design_00"}), encoding="utf-8")
+                return window.rows()[0]
+            return plain(client, method, **args)
+
+        patch = mock.patch.object(FakeAppClient, "call", answer)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def connected(self):
+        server = self.server(None)
+        server.launch_wait = 5
+        server.start_launch(lambda: {"--window-pid": str(WINDOW)})
+        return server
+
+    def test_listing_the_files_opens_nothing(self):
+        server = self.connected()
+        self.ok(self.call(server, "document_list"))
+        self.ok(self.call(server, "project_folder"))
+        self.assertEqual((self.window.docs, server.live), ({}, None))
+
+    def test_a_tool_that_needs_a_model_gets_one_new_document(self):
+        server = self.connected()
+        self.ok(self.call(server, "ui_state"))
+        self.assertEqual((list(self.window.docs), server.live.session_id), (["Design_00"], "s-Design_00"))
+        self.ok(self.call(server, "ui_state"))
+        self.assertEqual(self.calls.count("create"), 1)
+
+    def test_a_document_made_by_name_is_the_one_worked_in(self):
+        server = self.connected()
+        self.ok(self.call(server, "document_create"))
+        self.ok(self.call(server, "ui_state"))
+        self.assertEqual((self.calls.count("create"), server.live.session_id), (1, "s-Design_00"))
+
+
 if __name__ == "__main__":
     unittest.main()

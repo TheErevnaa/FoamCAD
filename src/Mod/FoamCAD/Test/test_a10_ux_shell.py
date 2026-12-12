@@ -334,10 +334,32 @@ class ShortcutConflictTests(unittest.TestCase):
     def test_find_conflicts_normalises_and_lists_every_clash(self):
         from Gui import shortcuts
 
+        self.assertEqual([shortcuts.spoken(k) for k in ("V, O", "Ctrl+,", "F3", "")],
+                         ["V then O", "Ctrl+,", "F3", ""])  # BUG-4659
         clashes = shortcuts.find_conflicts(self.ROWS + [("Std", "shift+ctrl+p", "Palette", "Std_Palette")])
         self.assertEqual(sorted(clashes), ["Ctrl+Shift+P", "Ctrl+X", "P"])
         self.assertEqual([name for _label, name in clashes["Ctrl+X"]],
                          ["FoamCAD_CutToClipboard", "Std_Cut"])
+
+    def test_a_key_a_window_action_holds_for_a_command_is_listed_for_it(self):
+        # BUG-4697: Ctrl+C lives on FoamCAD's window action (BUG-3708); Std_Copy itself has no shortcut, and
+        # assigning Ctrl+C to Save was called "Free."
+        from Gui import shortcuts
+
+        class Action:
+            def __init__(self, name, keys):
+                self.name, self.keys = name, keys
+
+            def property(self, key):
+                return self.name if key == "foamcadShortcutFor" else None
+
+            def shortcut(self):
+                return mock.Mock(isEmpty=lambda: not self.keys, toString=lambda: self.keys)
+
+        window = mock.Mock(actions=lambda: [Action("Std_Copy", "Ctrl+C"), Action(None, "Ctrl+Q"),
+                                            Action("Std_Cut", "")])
+        self.assertEqual(shortcuts._claimed_keys(window), {"Std_Copy": "Ctrl+C"})
+        self.assertEqual(shortcuts._claimed_keys(None), {})
 
     def test_check_assignment_excludes_the_command_itself(self):
         from Gui import shortcuts

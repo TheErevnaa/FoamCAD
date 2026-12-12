@@ -9,6 +9,8 @@ File,Project,Print to PDF,Std_PrintPdf,native,,native FoamCAD cmd,excluded,"A10:
 File,Project,Print Preview,Std_PrintPreview,native,,native FoamCAD cmd,excluded,"A10: GUI view state, printing or application chrome with no model effect"
 File,Project,Pack and Go,FoamCAD_PackAndGo,wired,DOC.PACK_AND_GO,facade op,typed_op,
 File,Project,Missing References...,FoamCAD_MissingReferences,wired,DOC.REFERENCES.QUERY,facade op,typed_op,
+File,Recent,Recent Files,FoamCAD_RecentFiles,wired,,FoamCAD GUI cmd (no op),mcp_tool,"document_list (PLAN-032 F2: scope all / project / samples, then document_open)"
+File,Recent,Recent in This Project,FoamCAD_ProjectFiles,wired,,FoamCAD GUI cmd (no op),mcp_tool,"document_list (PLAN-032 F2: scope all / project / samples, then document_open)"
 File,Import,STEP,FoamCAD_ImportStep,wired,DOC.IMPORT.STEP,facade op,typed_op,
 File,Import,Update from File...,FoamCAD_UpdateFromFile,wired,DOC.REIMPORT.STEP,facade op,typed_op,
 File,Import,DXF,FoamCAD_ImportDxf,wired,SKETCH.IMPORT.DXF,facade op,typed_op,
@@ -29,6 +31,8 @@ File,Settings,Document Recovery,FoamCAD_DocumentRecovery,wired,,FoamCAD GUI cmd 
 File,Help,Quick Start,FoamCAD_QuickStart,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
 File,Help,Find Command,FoamCAD_CommandSearch,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
 File,Help,Keyboard Shortcuts,FoamCAD_KeyboardShortcuts,wired,,FoamCAD GUI cmd (no op),excluded,P6: panels and help stay GUI-only
+File,Help,What's New,FoamCAD_WhatsNew,wired,,FoamCAD GUI cmd (no op),gap,
+File,Help,Samples,FoamCAD_Samples,wired,,FoamCAD GUI cmd (no op),mcp_tool,"document_list (PLAN-032 F2: scope all / project / samples, then document_open)"
 File,Help,Check for Updates,FoamCAD_CheckForUpdates,wired,,FoamCAD GUI cmd (no op),excluded,"A10: GUI view state, printing or application chrome with no model effect"
 File,Help,Support Bundle,FoamCAD_SupportBundle,wired,,FoamCAD GUI cmd (no op),excluded,D8: writes a local diagnostics zip for the user; application chrome
 Design,Editing,Paste,FoamCAD_Paste,native,,native FoamCAD cmd,equivalent_op,CAD.OBJECT.COPY (PLAN-024 4-D: copy + paste is one op)

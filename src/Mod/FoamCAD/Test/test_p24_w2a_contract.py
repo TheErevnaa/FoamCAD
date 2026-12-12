@@ -90,7 +90,7 @@ class EscapeTests(unittest.TestCase):
 
     def test_the_form_escape_closes_the_tool_in_one_press(self):
         escape = _body(_source('options_host.py'), '    def escape():', '    def rerun(')
-        self.assertIn('close_options()', escape)
+        self.assertIn('closed_by_user()', escape)  # drops the last commit's report, then close_options()
         self.assertIn('lifecycle.disarm("Esc")', escape)
         for layer in ('return "field"', 'return "pending"'):
             self.assertNotIn(layer, escape)  # no layer before the tool but a running drag (BUG-4419)

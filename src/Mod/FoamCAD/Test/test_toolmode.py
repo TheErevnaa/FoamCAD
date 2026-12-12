@@ -217,6 +217,8 @@ class TestRegistryCorresponds(unittest.TestCase):
             "FoamCAD_SupportBundle",
             # BUG-4653: opens the recovery review; restoring makes a new document, the command edits none.
             "FoamCAD_DocumentRecovery",
+            # PLAN-032 D, F: lists in the File tab; they open a file, a page or a menu and edit no model.
+            "FoamCAD_RecentFiles", "FoamCAD_ProjectFiles", "FoamCAD_Samples", "FoamCAD_WhatsNew",
             # Face focus (PLAN-016 §4.6): a session display state over the view provider, no model edit.
             "FoamCAD_FocusFaces", "FoamCAD_FocusFacesWireframe", "FoamCAD_FocusFacesTransparent",
             "FoamCAD_FocusOtherFaces", "FoamCAD_ExitFocus",

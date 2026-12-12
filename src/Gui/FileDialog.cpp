@@ -490,6 +490,14 @@ QStringList FileDialog::getOpenFileNames(
 
 QString FileDialog::workingDirectory;
 
+/// FoamCAD PLAN-032 E: the models folder of the project FoamCAD was started from (Erevnaa.AI), or empty.
+static QString projectDirectory()
+{
+    const QString folder = qEnvironmentVariable("FOAMCAD_PROJECT_DIR");
+    return !folder.isEmpty() && QFileInfo(folder).isDir() ? QDir::cleanPath(QDir::fromNativeSeparators(folder))
+                                                          : QString();
+}
+
 /**
  * Returns the working directory for the file dialog. This path can be used in
  * combination with getSaveFileName(), getOpenFileName(), getOpenFileNames() or
@@ -497,6 +505,15 @@ QString FileDialog::workingDirectory;
  */
 QString FileDialog::getWorkingDirectory()
 {
+    // FoamCAD PLAN-032 E: a project's dialogs start in its folder; a project set later moves them there.
+    static QString seen;
+    const QString project = projectDirectory();
+    if (project != seen) {
+        seen = project;
+        if (!project.isEmpty()) {
+            workingDirectory = project;
+        }
+    }
     return workingDirectory;
 }
 
@@ -516,6 +533,14 @@ void FileDialog::setWorkingDirectory(const QString& dir)
         else {
             dirName = info.absoluteFilePath();
         }
+    }
+
+    // FoamCAD PLAN-032 E: in a project only a folder inside it is remembered, so opening a sample or a file from
+    // elsewhere does not move the next dialog out of the project.
+    const QString project = projectDirectory();
+    if (!project.isEmpty()
+        && !(QDir::cleanPath(dirName) + QLatin1Char('/')).startsWith(project + QLatin1Char('/'), Qt::CaseInsensitive)) {
+        return;
     }
 
     workingDirectory = dirName;

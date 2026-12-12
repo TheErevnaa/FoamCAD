@@ -528,6 +528,7 @@ set(FoamCAD_Core_SRCS
     foamcad/support/runtime.py
     foamcad/support/interrupted_save.py
     foamcad/support/recovery_oracle.py
+    foamcad/support/project_files.py
     foamcad/scene/__init__.py
     foamcad/scene/model.py
     foamcad/scene/objects.py
@@ -645,6 +646,7 @@ set(FoamCAD_Gui_SRCS
     Gui/history_observer.py
     Gui/layout_context.py
     Gui/startpage.py
+    Gui/file_tab.py
     Gui/command_search.py
     Gui/coin_names.py
     Gui/commands_ux.py
@@ -1059,6 +1061,9 @@ set(FoamCAD_Test_SRCS
     Test/test_command_search.py
     Test/test_ribbon_extensions.py
     Test/test_feature_browser_edit.py
+    Test/test_project_files.py
+    Test/p32_default_document_name_check.py
+    Test/p32_start_design_gui_check.py
     Test/test_project_name.py
     Test/test_geometry_preview.py
     Test/test_preview_selection.py
@@ -1593,6 +1598,9 @@ set(FoamCAD_Test_SRCS
     Test/p27_ay_rows_gui_check.py
     Test/bug2308_2309_step_inspect_check.py
     Test/test_sketch_edit.py
+    Test/sketch_corner_gui_check.py
+    Test/sketch_line_on_face_gui_check.py
+    Test/sketch_corner_native_check.py
     Test/sketch_edit_native_check.py
     Test/sketch_dxf_a1_gui_check.py
     Test/sketch_dxf_a1_native_check.py
@@ -3193,6 +3201,7 @@ set(FoamCAD_Test_SRCS
     Test/p27s11b_r18_export_pair_check.py
     Test/test_p27s11b_r18_export_pair.py
     Test/test_bug4447_jobstore_sharing.py
+    Test/test_bug4691_replica_names.py
     Test/p27s11b_r19_hlr_guard.py
     Test/p27s11b_r19_hlr_pad_check.py
     Test/test_p27s11b_r19_hlr_pad.py
@@ -3278,6 +3287,8 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4623_link_focus.py
     Test/test_bug4630_minibar_clear.py
     Test/test_bug4629_fillet_chip_label.py
+    Test/test_bug4696_see_through_group_number.py
+    Test/test_start_design_untouched.py
 )
 
 # --------------------------------------------------------------------------

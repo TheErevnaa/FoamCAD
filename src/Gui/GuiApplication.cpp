@@ -62,19 +62,28 @@ namespace
 {
 // FoamCAD BUG-4438: paint and update-request deliveries on this thread's stack (see isPainting()).
 thread_local int paintDepth = 0;
+// FoamCAD BUG-4687/4695: event deliveries on this thread's stack, and the type of the innermost one.
+thread_local int deliveryDepth = 0;
+thread_local QEvent::Type innermostDelivery = QEvent::None;
 
 struct PaintScope
 {
     bool counted;
+    QEvent::Type outer;
     explicit PaintScope(QEvent::Type type)
         : counted(type == QEvent::Paint || type == QEvent::UpdateRequest)
+        , outer(innermostDelivery)
     {
+        ++deliveryDepth;
+        innermostDelivery = type;
         if (counted) {
             ++paintDepth;
         }
     }
     ~PaintScope()
     {
+        --deliveryDepth;
+        innermostDelivery = outer;
         if (counted) {
             --paintDepth;
         }
@@ -87,6 +96,16 @@ struct PaintScope
 bool GUIApplication::isPainting()
 {
     return paintDepth > 0;
+}
+
+int GUIApplication::deliveryDepth()
+{
+    return ::deliveryDepth;
+}
+
+bool GUIApplication::inTimerDelivery()
+{
+    return innermostDelivery == QEvent::Timer || innermostDelivery == QEvent::MetaCall;
 }
 
 namespace

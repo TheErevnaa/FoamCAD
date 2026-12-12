@@ -93,7 +93,8 @@ def declared_operations() -> dict[str, dict]:
 #: Call names that reach a facade command from the GUI. `invoke` is the
 #: mutation path and `ask` the read path; both are real user-reachable surfaces.
 #: `_run` / `_run_async` / `_execute` are the assembly commands' own wrappers over the facade.
-_DISPATCHERS = {"invoke", "call", "ask", "preview", "_invoke_and_refresh", "_run", "_run_async", "_execute"}
+_DISPATCHERS = {"invoke", "call", "ask", "preview", "_invoke_and_refresh", "_run", "_run_async", "_execute",
+                "_op", "_row_op"}  # panel_pairs' wrappers: every pair button goes through them to `invoke`
 
 #: FAMILY.OPERATION[.QUALIFIER] in the matrix's own spelling.
 _OPERATION_ID = re.compile(r"[A-Z][A-Z0-9]*(?:\.[A-Z0-9_]+)+")
@@ -132,6 +133,13 @@ def gui_operation_ids() -> dict[str, list[str]]:
                     and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
                     and _OPERATION_ID.fullmatch(node.value.value)):
                 constants[node.targets[0].id] = node.value.value
+    # ...and `NAME = "FAMILY.OP"` of a module used as `alias.NAME` (`from . import foammesh_model as model`): the name
+    # is looked up in that module only, because a plain name such as DELETE can mean something else elsewhere.
+    by_module = {path.stem: {node.targets[0].id: node.value.value for node in tree.body
+                             if isinstance(node, ast.Assign) and len(node.targets) == 1
+                             and isinstance(node.targets[0], ast.Name) and isinstance(node.value, ast.Constant)
+                             and isinstance(node.value.value, str) and _OPERATION_ID.fullmatch(node.value.value)}
+                 for path, tree in trees}
     for path, tree in trees:
         for node in ast.walk(tree):
             targets = []
@@ -153,6 +161,8 @@ def gui_operation_ids() -> dict[str, list[str]]:
         for value, _call in _local_dispatches(tree):
             found.setdefault(value, []).append(path.name)
 
+        aliases = {name.asname or name.name: name.name for node in ast.walk(tree)
+                   if isinstance(node, ast.ImportFrom) and node.level and not node.module for name in node.names}
         # ...and the operations panels dispatch directly.
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call) or not node.args:
@@ -171,6 +181,10 @@ def gui_operation_ids() -> dict[str, list[str]]:
                     found.setdefault(constants[arg.id], []).append(path.name)
                 elif isinstance(arg, ast.Attribute) and arg.attr in constants:
                     found.setdefault(constants[arg.attr], []).append(path.name)
+                elif isinstance(arg, ast.Attribute) and isinstance(arg.value, ast.Name):
+                    operation = by_module.get(aliases.get(arg.value.id), {}).get(arg.attr)
+                    if operation:
+                        found.setdefault(operation, []).append(path.name)
                 if not isinstance(arg, ast.Constant) or not isinstance(arg.value, str):
                     continue
                 if _OPERATION_ID.fullmatch(arg.value):

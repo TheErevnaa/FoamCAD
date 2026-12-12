@@ -44,7 +44,10 @@ def arm(name, height):
         if gdoc.getInEdit() is None:
             gdoc.setEdit(name)
         view = gdoc.ActiveView
+        animated = view.isAnimationEnabled()
+        view.setAnimationEnabled(False)  # a turn still running moves the camera set below
         view.viewTop()
+        view.setAnimationEnabled(animated)
         view.setCameraType("Orthographic")
         view.getCameraNode().height.setValue(height)
         view.getCameraNode().position.setValue(0, 0, 100)

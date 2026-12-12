@@ -1716,6 +1716,26 @@ Base::Vector3d EditModeConstraintCoinManager::seekConstraintPosition(
     return norm * 0.5f * step;
 }
 
+bool EditModeConstraintCoinManager::getDatumLabelCenter(int i, SbVec3f& center) const
+{
+    const auto* group = editModeScenegraphNodes.constrGroup;
+    if (!group || i < 0 || i >= group->getNumChildren()) {
+        return false;
+    }
+    auto* sep = static_cast<SoSeparator*>(group->getChild(i));
+    const int index = static_cast<int>(ConstraintNodePosition::DatumLabelIndex);
+    if (!sep || sep->getNumChildren() <= index
+        || !sep->getChild(index)->isOfType(SoDatumLabel::getClassTypeId())) {
+        return false;
+    }
+    auto* label = static_cast<SoDatumLabel*>(sep->getChild(index));
+    if (label->pnts.getNum() < 2) {
+        return false;  // not drawn yet
+    }
+    center = label->getLabelTextCenter();
+    return true;
+}
+
 void EditModeConstraintCoinManager::updateConstraintColor(
     const std::vector<Sketcher::Constraint*>& constraints
 )

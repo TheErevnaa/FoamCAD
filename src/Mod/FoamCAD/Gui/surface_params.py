@@ -155,6 +155,10 @@ def point_of(value, what):
     return [mm(v) for v in values]
 
 
+class NotReady(ValueError):
+    """BUG-4658: the tool still waits for its first input; the panel shows this as the next step, not as an error."""
+
+
 def triples(text, what):
     """'0,0,0; 10,0,5' -> [[0,0,0], [10,0,5]] in mm Quantities."""
     out = []
@@ -248,8 +252,11 @@ def spline(kind, picks, values):
             payload.update(_spline_advanced(values, len(payload["poles"])))
         else:
             payload["points"] = triples(values["points"], tr("Points"))
+            if len(payload["points"]) < 2:
+                raise NotReady(tr("click the next point"))
     else:
-        raise ValueError(tr("pick two or more vertices, or type points as x, y, z; x, y, z{value}").format(
+        raise NotReady(tr("click points in the view, pick two or more vertices, or type points as "
+                          "x, y, z; x, y, z{value}").format(
                              value=tr("; or pick one edge to fit") if kind == "spline" else ""))
     if kind == "spline":
         payload.update(_spline_tangents(values))
@@ -294,7 +301,7 @@ def helix(values):
 def iso(picks, values):
     faces = refs(picks, ("Face",), objects=False)
     if len(faces) != 1:
-        raise ValueError(tr("pick one face to take the iso curve on"))
+        raise NotReady(tr("pick one face to take the iso curve on"))
     return {"kind": "iso", "face": faces[0], "direction": values["direction"].lower(),
             "parameter": float(values["parameter"])}
 

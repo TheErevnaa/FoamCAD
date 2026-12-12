@@ -123,9 +123,12 @@ class JobStoreSharing(unittest.TestCase):
         thread = threading.Thread(target=writer)
         thread.start()
         reads = 0
-        deadline = time.monotonic() + 1.5
+        # both sides must race long enough; a slow disk takes longer, not fewer (the 1.5 s window failed with 43 writes)
+        enough = time.monotonic() + 1.5
+        deadline = time.monotonic() + 20.0
         try:
-            while time.monotonic() < deadline and not errors:
+            while time.monotonic() < deadline and not errors and (
+                    time.monotonic() < enough or reads <= 50 or writes[0] <= 50):
                 try:
                     self.store.read("job-1")
                     reads += 1

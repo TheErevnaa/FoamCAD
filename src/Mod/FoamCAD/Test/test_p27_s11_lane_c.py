@@ -454,7 +454,8 @@ class RefusalWordingFamily(unittest.TestCase):
                          "Pull applied (one undo step)")
         text = (ROOT / "Gui" / "options_host.py").read_text(encoding="utf-8")
         self.assertIn("_COMMIT_CARRY[0] = None  # BUG-4190", text)
-        self.assertEqual(text.count("stamp=model_stamp(document))"), 3)  # BUG-4330: a refused first preview too
+        self.assertEqual(text.count("stamp=model_stamp(document))"), 4)  # BUG-4330: a refused first preview too;
+        # BUG-4658: and the next-point text of a curve drawn by clicking
 
     def test_targeting_panel_and_scale_wording(self):
         """BUG-4191: the targeting panel (Combine after a commit) names no value; Scale says when faces become

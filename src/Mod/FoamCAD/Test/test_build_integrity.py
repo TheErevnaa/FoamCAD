@@ -132,6 +132,7 @@ class SourceRevision(unittest.TestCase):
         self.assertEqual(bi.source_revision("x", run=run), ("", False))
         self.assertEqual(bi.source_revision(tempfile.gettempdir()), ("", False))  # not a checkout
 
+    @unittest.skipUnless((Path(__file__).resolve().parents[4] / ".git").exists(), "a copy of the source, no checkout")
     def test_this_checkout_has_a_head(self):
         head, _dirty = bi.source_revision(Path(__file__).resolve().parents[1])
         self.assertRegex(head, r"^[0-9a-f]{40}$")

@@ -11,7 +11,6 @@ code,Gui/autosave_verify.py,openDocument,1,NF-003,
 code,Gui/autosave_verify.py,saveCopy,1,NF-003,
 code,Gui/camera_view.py,save,1,NF-060,
 code,Gui/commands_display.py,restore,2,NF-023,
-code,Gui/commands_document.py,=Label,1,NF-005,
 code,Gui/commands_document.py,=Placement,1,NF-009,
 code,Gui/commands_document.py,closeDocument,1,NF-005,
 code,Gui/commands_document.py,newDocument,3,NF-005,
@@ -91,6 +90,7 @@ observer,Gui/commands_rebuild.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_surface.py,addDocumentObserver,1,NF-035,mutates=no
 observer,Gui/doc_scoped.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/face_hide.py,addDocumentObserver,3,NF-036,mutates=no
+observer,Gui/file_tab.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/gestures.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/history_observer.py,addDocumentObserver,4,NF-036,mutates=yes;guard=Test/test_replica_sync.py
 observer,Gui/idle_gate.py,addDocumentObserver,1,NF-036,mutates=no

@@ -114,6 +114,26 @@ class PatchType(_Case):
         volume = self.h.create("SEM.VOLUME.CREATE", "Air", members=["Box"])
         self.refused("SEM.SURFACE.SET_PATCH_TYPE", "not a surface", region=str(volume.sem_id), patch_type="wall")
 
+    def test_the_regions_list_offers_it(self):
+        """BUG-4664: a person can set it: the Named Regions menu offers the types, ticks the one in use, and offers
+        none for a surface typed by its pair or for a volume."""
+        from Gui.foammesh_model import patch_type_choices
+
+        s = self.surface("Front", ["Box.Face5"], role="symmetry")
+
+        def choices(region):
+            row = next(r for r in self.h.facade.named_regions() if r["sem_id"] == str(region.sem_id))
+            return dict(patch_type_choices(row))
+
+        self.assertEqual([k for k, on in choices(s).items() if on], [None])
+        self.h.ok("SEM.SURFACE.SET_PATCH_TYPE", region=str(s.sem_id), patch_type="wedge")
+        self.assertEqual([k for k, on in choices(s).items() if on], ["wedge"])
+        self.assertIn("wall", choices(s))
+        a, b = self.surface("Left", ["Box.Face1"]), self.surface("Right", ["Box.Face2"])
+        self.pair(a, b, kind="cyclic")
+        self.assertEqual(choices(a), {})
+        self.assertEqual(choices(self.h.create("SEM.VOLUME.CREATE", "Air", members=["Box"])), {})
+
 
 class PairEdits(_Case):
     def setUp(self):

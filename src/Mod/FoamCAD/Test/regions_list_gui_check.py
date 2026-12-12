@@ -35,6 +35,7 @@ if str(_HERE) not in sys.path:
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import FoamApp  # noqa: E402
+import _qt_live  # noqa: E402  BUG-4533: top-level widgets through the helper
 import FoamGui  # noqa: E402
 import Part  # noqa: E402
 from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
@@ -248,6 +249,19 @@ def main():
         print("  [INFO] R6 before: button enabled %s visible %s, region tab %s, current row %s, Inlet row %s" % (
             button.isEnabled(), button.isVisible(), current in dock._foamcad_tables.values(),
             getattr(current, "currentRow", lambda: None)(), row_of(table, "Inlet")), flush=True)
+        cell = current.item(current.currentRow(), 1) if current in dock._foamcad_tables.values() else None
+        print("  [INFO] R6 the row's region id %r, its text %r; document %s, the dock's %s" % (
+            cell.data(Q.UserRole) if cell is not None else None, cell.text() if cell is not None else None,
+            getattr(FoamApp.ActiveDocument, "Name", None), getattr(getattr(dock, "_foamcad_document", None), "Name",
+                                                                   None)), flush=True)
+        wait_idle(60.0)
+        # A notification toast (the R5 merge's) over the button takes the press to close itself, as it does for a user
+        # who clicks on it (NotificationLabel::eventFilter): close it first, as a user would.
+        for toast in [w for w in _qt_live.top_level_widgets()
+                      if w.isVisible() and "NotificationLabel" in w.metaObject().className()]:
+            print("  [INFO] R6 closed a notification over the dock at %s" % toast.geometry(), flush=True)
+            toast.close()
+            settle(0.3)
         QtTest.QTest.mouseClick(button, Q.LeftButton)
         roles = FoamGui.getMainWindow().findChild(QtWidgets.QMenu, "FoamCADRegionsRoleMenu")  # as the click returns
         at_click = ([action.text() for action in roles.actions()] if roles is not None else [],

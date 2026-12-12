@@ -236,12 +236,89 @@ def _only_regions_use(sketch):
     return True
 
 
+#: (document, sketch) whose region sync has not settled, and the tool waiting for a sketch to be finished.
+_SYNCING: set = set()
+_WAITING = [None]
+_NOTE = [""]
+
+
+def finish_then(title, start):  # pragma: no cover - GUI
+    """PLAN-032 D2 (BUG-4657): finish the open sketch as Leave Sketch does, then ``start()`` the tool chosen, once
+    the sketch's surfaces are made and selected. A tool opened over an open sketch closed itself at once and left
+    the sketch's Line tool drawing under the next clicks."""
+    from PySide import QtCore
+
+    from . import native_tasks
+    from .sketch_fillet import sketch_in_edit
+    from .statusbar import user_warning
+
+    sketch = sketch_in_edit()
+    document, label = sketch.Document, sketch.Label
+    key = (document.Name, sketch.Name)
+    token = _WAITING[0] = object()
+    _NOTE[0] = ""
+    timer = QtCore.QTimer(FoamGui.getMainWindow())
+    idle, ticks = [0], [0]
+
+    def settled():
+        ticks[0] += 1
+        try:
+            same = _WAITING[0] is token and FoamApp.ActiveDocument is document
+            # the broker's own closing recompute of Leave Sketch comes before the tool
+            open_still = same and (sketch_in_edit() is not None or document.Name in native_tasks._pending)
+        except ReferenceError:
+            same = open_still = False
+        idle[0] = 0 if open_still or key in _DRAWING or key in _SYNCING else idle[0] + 1
+        if same and idle[0] < 2 and ticks[0] < 400:  # 20 s: a sketch that cannot be left keeps its edit
+            return
+        timer.stop()
+        timer.deleteLater()
+        if _WAITING[0] is token:
+            _WAITING[0] = None
+        if not same or open_still:
+            return
+        start()
+        said = tr("Finished {sketch} to start {tool}.").format(sketch=label, tool=title)
+        # a warning: the prompt makes room for the whole sentence and the tool's own hint does not cover it
+        user_warning("[FoamCAD] %s\n" % " ".join(filter(None, (said, _NOTE[0]))))
+
+    timer.timeout.connect(settled)
+
+    def leave():
+        native_tasks.run_command("Sketcher_LeaveSketch")
+        timer.start(50)
+
+    QtCore.QTimer.singleShot(0, leave)  # outside the chosen command's own transaction guard (BUG-2770)
+
+
+def region_note(payload):
+    """D3 (BUG-4663): what a region sync has to tell about the sketch's lines, or "" (pure)."""
+    lines = list(payload.get("left_out") or ())
+    if not lines:
+        return ""
+    shown = ", ".join(lines[:5]) + (", ..." if len(lines) > 5 else "")
+    if payload.get("result"):
+        return tr("{count} line(s) bound no closed area and were left out of the surface: {lines}").format(
+            count=len(lines), lines=shown)
+    return tr("No surface made: the sketch has no closed area yet (open: {lines})").format(lines=shown)
+
+
 def _sync_regions(document, name):
     """Run CAD.SKETCH.REGION.SYNC on sketch ``name`` and select its region (or the sketch) when it settles."""
+    from PySide import QtCore
+
+    from .statusbar import user_warning
+
     def select(result):
         # BUG-2421: runs when REGION.SYNC settles (now, or when a routed worker ends).
         outcome = None
         if result is not None and result.succeeded:
+            note = next((region_note(artifact.payload) for artifact in result.artifacts
+                         if artifact.kind == "sketch_region_sync"), "")
+            _NOTE[0] = note
+            if note:
+                # after the command's own closing status line, which would replace it
+                QtCore.QTimer.singleShot(0, lambda: user_warning("[FoamCAD] %s\n" % note))
             payload = next(
                 (
                     artifact.payload for artifact in result.artifacts
@@ -265,7 +342,10 @@ def _sync_regions(document, name):
                 FoamGui.Selection.addSelection(document.Name, target_obj.Name)
         else:
             FoamGui.Selection.addSelection(document.Name, name)
+        _SYNCING.discard(key)
 
+    key = (document.Name, name)
+    _SYNCING.add(key)
     try:
         # Geometry derived from a finished sketch must use the
         # same transaction/history path as a toolbar action or an
@@ -392,7 +472,7 @@ def begin(document, name, *, created=False, revision=None):
                 _discard(document, name, revision)
             elif obj is not None:
                 _sync_regions(document, name)
-            if obj is not None and not discard:
+            if obj is not None and not discard and _WAITING[0] is None:  # a chosen Surface tool keeps its tab
                 _return_to_design()
             timer.deleteLater()
         except ReferenceError:

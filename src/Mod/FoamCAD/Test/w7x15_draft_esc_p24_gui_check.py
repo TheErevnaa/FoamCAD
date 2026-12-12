@@ -59,7 +59,10 @@ def _setup(doc):
     params.set_param("RelativeMode", False)
     import FoamGui
     v = FoamGui.ActiveDocument.ActiveView
+    animated = v.isAnimationEnabled()
+    v.setAnimationEnabled(False)  # a turn still running moves the camera set below
     v.viewTop()
+    v.setAnimationEnabled(animated)
     v.setCameraType("Orthographic")
     v.getCameraNode().height.setValue(100)
     v.getCameraNode().position.setValue(0, 0, 100)

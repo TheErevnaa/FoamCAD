@@ -228,6 +228,7 @@ def run():
         status = dock._foamcad_status.text()
         check('refused' not in status and 'FAILED' not in status, 'preview of the session (%r)' % status)
         dock._foamcad_apply_button.click()
+        wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
         settle(300)
         new = [o.Name for o in doc.Objects if o.Name not in names]
         # W7-X35: D9 C14 keeps the tool armed after Done (Keep tool open is ticked by default); the polygon
@@ -269,14 +270,26 @@ def run():
             set_field(dock, 'lock_u0', 'G1')
             settle(500)  # the preview the lock change queued
             check(len(session.locked) == 10, 'a u start G1 lock fixes two rows (%d poles)' % len(session.locked))
-            Gui.Selection.clearSelection()  # an empty selection keeps the target; a click that
-            settle(300)                     # reached FoamCAD would select the face under the pole
+            # The form puts its own target back after an empty click (BUG-3720), named without a point; a click that
+            # reached FoamCAD would pick the face under the pole at a point.
+            picked = []
+
+            class Watch:
+                def addSelection(self, _doc, obj, sub, point):  # noqa: N802 - FoamCAD API
+                    if any(point):
+                        picked.append((obj, sub, tuple(point)))
+
+            watch = Watch()
+            Gui.Selection.addObserver(watch)
+            Gui.Selection.clearSelection()
+            settle(300)
             click(vp, pole_at(session, (2, 3)))
+            settle(300)
+            Gui.Selection.removeObserver(watch)
             check(session.selected == [] and 'locked' in dock._foamcad_status.text(),
                   'a click on a locked pole is refused (%r)' % dock._foamcad_status.text())
-            selection = [(s.ObjectName, tuple(s.SubElementNames)) for s in Gui.Selection.getSelectionEx()]
-            check(selection == [],
-                  'a pole click never reaches FoamCAD selection, which acts on release (%s)' % selection)
+            check(not picked,
+                  'a pole click never reaches FoamCAD selection, which acts on release (%s)' % picked)
             close(dock)
 
         # ------------------------------------- symmetry + Keep tool open + zebra
@@ -305,6 +318,7 @@ def run():
             overlay = preview._OVERLAY[0]
             check(overlay is not None and has_zebra(overlay[1]), 'zebra stripes follow the preview')
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(300)
             after = edit_poles('SurfaceEdit')
             check((after[(2, 2)] - before[(2, 2)] - V(0, 0, 3)).Length < 1e-9
@@ -319,6 +333,7 @@ def run():
             session = getattr(dock, '_foamcad_pole_session', None) or session
             drag(vp, pole_at(session, (4, 3)), (0, -30))
             dock._foamcad_apply_button.click()
+            wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
             settle(300)
             check(len(doc.getObject('SurfaceEdit').Steps) == steps + 2 and doc.UndoCount == undo + 2,
                   'Keep tool open: a second drag appends a second step to the same edit (steps %d -> %d, undo %d -> %d)'
@@ -337,6 +352,7 @@ def run():
         dock = window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions')
         set_field(dock, 'points', '0,40,0; 15,50,0; 30,40,0; 45,50,0')
         dock._foamcad_apply_button.click()
+        wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
         settle(300)
         made = [o.Name for o in doc.Objects if o.Name not in names]
         if check(len(made) == 1, 'a typed spline for Edit Curve (%s)' % made):
@@ -353,6 +369,7 @@ def run():
                 expected = session.effective()[(2,)]
                 poles = [V(p) for p in doc.getObject(made[0]).Shape.Edges[0].Curve.getPoles()]
                 dock._foamcad_apply_button.click()
+                wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
                 settle(300)
                 moved = doc.getObject(made[0]).Shape.Edges[0].Curve.getPoles()
                 close(dock)  # W7-X35: D9 C14, the tool stays armed after Done

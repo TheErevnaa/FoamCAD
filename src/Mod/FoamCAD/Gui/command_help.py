@@ -166,7 +166,8 @@ def show_help(action: str, parent=None):  # pragma: no cover - GUI host
     try:
         info = FoamGui.Command.get(action).getInfo()
         tip = str(info.get("toolTip", "") or "")
-        shortcut = str(info.get("shortcut", "") or "")
+        from .shortcuts import spoken
+        shortcut = spoken(info.get("shortcut", ""))
     except Exception:  # noqa: BLE001 - ui:/wb: actions are not commands
         pass
     entry = help_for(action, tip, shortcut)

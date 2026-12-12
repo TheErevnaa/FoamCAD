@@ -23,6 +23,13 @@ class RebindDocument(unittest.TestCase):
         self.assertEqual(got["members"], ["snap_w0_0#Box.Face1", ("snap_w0_0#Box.Face2",)])
         self.assertEqual(got["support"], "Pad")
 
+    def test_an_object_named_like_the_document_is_left_alone(self):  # BUG-4654
+        params = {"sketch": "Sketch", "targets": ["Sketch", "Sketch.Edge1"], "name": "Sketch",
+                  "source": {"object": "Sketch", "document": "Sketch"}, "source_document": "Sketch"}
+        self.assertEqual(rebind_document(params, "Sketch", "base_1"),
+                         {"sketch": "Sketch", "targets": ["Sketch", "Sketch.Edge1"], "name": "Sketch",
+                          "source": {"object": "Sketch", "document": "base_1"}, "source_document": "base_1"})
+
     def test_names_that_only_contain_the_document_name_are_left_alone(self):
         got = rebind_document({"name": "BracketSketch", "label": "my Bracket", "n": 3}, "Bracket", "r")
         self.assertEqual(got, {"name": "BracketSketch", "label": "my Bracket", "n": 3})

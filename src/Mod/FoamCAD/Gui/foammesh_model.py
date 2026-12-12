@@ -636,3 +636,14 @@ def cad_pick_params(zone, rotor_bodies=None, axis_source=None) -> dict:
     if axis_source is not None:
         params["axis_source"] = str(axis_source)
     return params
+
+
+def patch_type_choices(record) -> list:
+    """BUG-4664: ``(patch type or None, checked)`` for the Patch Type menu of a surface row, the role's default
+    first; empty for a row without one of its own (a volume, or a surface typed by its pair)."""
+    if record.get("effective_patch_type") is None:
+        return []
+    from foamcad.semantic.foammesh_defaults import PATCH_TYPES  # noqa: PLC0415
+
+    current = record.get("patch_type")
+    return [(value, value == current) for value in (None, *PATCH_TYPES)]

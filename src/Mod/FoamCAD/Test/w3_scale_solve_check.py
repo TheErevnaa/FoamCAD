@@ -5,7 +5,8 @@ q20_scale_check's 10,000-occurrence exact worker saw SOLVE end ROLLED_BACK while
 same assembly solved (COMMITTED). This opens the saved fixture of ``W3S_SOLVE_SIZE`` (default 10000) in
 ``W3S_SOLVE_MODE`` (default exact), solves twice and prints the facade status and message of each, so a
 failure carries its reason. W3S_SOLVE_TOUCH=1 touches and recomputes every link first, as the worker does; W3S_OUT is a folder for
-w3_scale_solve_probe.log (the full messages). Needs the fixture from Test/q20_scale_check.py (FOAMCAD_Q20_DIR).
+w3_scale_solve_probe.log (the full messages). The fixture comes from FOAMCAD_Q20_DIR (Test/q20_scale_check.py); a
+missing one is written first by a child FoamCADCmd, so a clean machine runs the solve too.
 """
 
 from __future__ import annotations
@@ -38,7 +39,8 @@ def main() -> int:
     total = int(os.environ.get("W3S_SOLVE_SIZE", "10000"))
     mode = os.environ.get("W3S_SOLVE_MODE", "exact")
     path = fixture.fixture_path(total, mode)
-    check("fixture %s exists" % path.name, path.is_file())
+    why = "" if path.is_file() else fixture.write_in_child(total, path)
+    check("fixture %s exists %s" % (path.name, why), path.is_file())
     if not path.is_file():
         print("W3 SCALE SOLVE: %d pass, %d fail" % (passed, failed))
         return 1

@@ -2,7 +2,7 @@
 """Run in Distribution/gui_evidence.py: the sketch tools of D7, driven through the ribbon commands on real picks.
 
   * R1-m8  Corner Trim (two picked lines meet at their corner, one undo step, parallel refused)
-  * R1-m9  Offset Entities (open chain, both sides, round caps; the Distance handle's release applies (PLAN-021 2B.5); Esc commits nothing;
+  * R1-m9  Offset Entities (open chain, both sides, round caps; the Distance handle's release fills the box and Enter applies it (D9, BUG-3017); Esc commits nothing;
            Enter commits one undo step)
   * R1-m10 Convert Entities (project a picked face, intersect a picked body, link as external geometry)
   * R1-B39 / R5-m8 Edit Dimension (a picked dimension: typed value and the drag handle; radius and length)
@@ -257,10 +257,14 @@ def main():
                   {"distance", "both", "cap"} <= set(names))
             dock._foamcad_fields["distance"][0].setValue(1.0)
             value = drag(dock, "distance", 1.5, "Offset Entities")
-            # BUG-2602: Offset is an auto_apply tool (PLAN-021 D2), so releasing the dragged handle applies the
-            # dragged distance as one undo step (2B.5); undo it so the Preview / Esc steps start from the chain.
+            # D9 (BUG-3017): releasing the handle only fills the value box; Enter applies the dragged distance as one
+            # undo step. Undo it so the Preview / Esc steps start from the chain.
+            check("R1-m9: releasing the dragged handle applies nothing yet",
+                  so.GeometryCount == 2 and doc.UndoCount == undo)
+            resolve(dock._foamcad_apply())
+            settle(0.8)
             made = list(range(2, so.GeometryCount))
-            check("R1-m9: releasing the dragged handle applies one offset at %s mm: %.4f (undo %d -> %d)" % (
+            check("R1-m9: Enter applies the dragged offset at %s mm: %.4f (undo %d -> %d)" % (
                 value, length_of(so, made), undo, doc.UndoCount),
                   value is not None and doc.UndoCount == undo + 1
                   and abs(length_of(so, made) - 2 * (10.0 - value)) < 1e-6)
@@ -430,8 +434,12 @@ def main():
                   abs(dock._foamcad_fields["value"][0].value() - 10.0) < 1e-9)
             value = drag(dock, "value", 4.0, "Edit Dimension")
             check("R5-m8: the dragged handle value reached the field (%s)" % value, value is not None and abs(value - 10) > 1e-6)
-            # BUG-2602: Edit Dimension is an auto_apply tool (PLAN-021 D2): the drag release applied it (2B.5)
-            check("R1-B39: releasing the dragged handle applies it: line %.4f (undo %d -> %d)" % (
+            # D9 (BUG-3017): the release only fills the box; Enter applies it
+            check("R1-B39: releasing the dragged handle applies nothing yet",
+                  abs(sd.Geometry[0].length() - 10.0) < 1e-6 and doc.UndoCount == undo)
+            resolve(dock._foamcad_apply())
+            settle(0.8)
+            check("R1-B39: Enter applies the dragged value: line %.4f (undo %d -> %d)" % (
                 sd.Geometry[0].length(), undo, doc.UndoCount),
                   value is not None and abs(sd.Geometry[0].length() - value) < 1e-6 and doc.UndoCount == undo + 1)
             check("R1-B39: Esc closes the tool", esc_closes(dock))

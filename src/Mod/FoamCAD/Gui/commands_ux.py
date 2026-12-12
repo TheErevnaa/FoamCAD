@@ -114,6 +114,51 @@ class QuickStart(_UxCommand):
         onboarding.show_tour()
 
 
+class WhatsNew(_UxCommand):
+    menu_text = "What's New"
+    tool_tip = "What changed in this version of FoamCAD"
+    icon_key = "whatsthis"
+
+    def Activated(self):  # noqa: N802 - FoamCAD API
+        from . import onboarding
+        onboarding.show_whats_new()
+
+
+class _FileList(_UxCommand):
+    """PLAN-032 F1: the list at the pointer; the ribbon's own buttons open it in place."""
+
+    command = ""
+
+    def Activated(self):  # noqa: N802 - FoamCAD API
+        from . import file_tab
+        file_tab.popup(self.command)
+
+
+class RecentFiles(_FileList):
+    command = "FoamCAD_RecentFiles"
+    menu_text = "Recent Files"
+    tool_tip = "Open one of the files used last, from any folder"
+    icon_key = "recentfiles"
+
+
+class ProjectFiles(_FileList):
+    command = "FoamCAD_ProjectFiles"
+    menu_text = "Recent in This Project"
+    tool_tip = "Open one of the models in this project's design folder, last changed first"
+    icon_key = "projectfiles"
+
+    def IsActive(self):  # noqa: N802 - FoamCAD API
+        from foamcad.support.project_files import models_folder
+        return bool(models_folder())
+
+
+class Samples(_FileList):
+    command = "FoamCAD_Samples"
+    menu_text = "Samples"
+    tool_tip = "Open one of FoamCAD's example models"
+    icon_key = "open"
+
+
 def _visibility(**params):
     try:
         from .commands import invoke
@@ -168,6 +213,10 @@ COMMANDS = {
     "FoamCAD_CommandSearch": CommandSearch,
     "FoamCAD_KeyboardShortcuts": KeyboardShortcuts,
     "FoamCAD_QuickStart": QuickStart,
+    "FoamCAD_WhatsNew": WhatsNew,
+    "FoamCAD_RecentFiles": RecentFiles,
+    "FoamCAD_ProjectFiles": ProjectFiles,
+    "FoamCAD_Samples": Samples,
     "FoamCAD_IsolateSelection": IsolateSelection,
     "FoamCAD_ExitIsolation": ExitIsolation,
 }

@@ -435,12 +435,31 @@ void Application::renameDocument(const char *OldName, const char *NewName)
     throw Base::RuntimeError("Renaming document internal name is no longer allowed!");
 }
 
+/// FoamCAD PLAN-032 (owner 2026-12-11): a document made without a name is Design_00, Design_01, ...: the first one no
+/// open document has and no model in the project's folder (FOAMCAD_PROJECT_DIR), so a first save replaces no file.
+static std::string defaultDocumentName(const std::map<std::string, Document*>& open)
+{
+    const QString project = qEnvironmentVariable("FOAMCAD_PROJECT_DIR");
+    for (int number = 0;; ++number) {
+        std::string name = fmt::format("Design_{:02d}", number);
+        const bool used = std::any_of(open.begin(), open.end(), [&name](const auto& entry) {
+            return entry.first == name || entry.second->Label.getStrValue() == name;
+        });
+        const bool saved = !project.isEmpty()
+            && QFileInfo::exists(QDir(project).filePath(QString::fromStdString(name + ".foamcad")));
+        if (!used && !saved) {
+            return name;
+        }
+    }
+}
+
 Document* Application::newDocument(const char * proposedName, const char * proposedLabel, DocumentInitFlags CreateFlags)
 {
-    bool isUsingDefaultName = Base::Tools::isNullOrEmpty(proposedName);
     // get a valid name anyway!
-    if (isUsingDefaultName) {
-        proposedName = "Unnamed";
+    std::string defaultName;
+    if (Base::Tools::isNullOrEmpty(proposedName)) {
+        defaultName = defaultDocumentName(DocMap);
+        proposedName = defaultName.c_str();
     }
     std::string name(getUniqueDocumentName(proposedName, CreateFlags.temporary));
 
@@ -459,7 +478,7 @@ Document* Application::newDocument(const char * proposedName, const char * propo
         label = proposedLabel;
     }
     else {
-        label = isUsingDefaultName ? QObject::tr("Unnamed").toStdString() : proposedName;
+        label = proposedName;
 
         if (!DocMap.empty()) {
             // The assumption here is that there are not many documents and

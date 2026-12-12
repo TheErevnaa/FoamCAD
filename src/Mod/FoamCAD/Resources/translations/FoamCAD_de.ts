@@ -4,6 +4,21 @@
 <context>
     <name>FoamCAD</name>
     <message>
+        <location filename="../Gui/panel.py"/>
+        <source>Patch type</source>
+        <translation>Patch-Typ</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel.py"/>
+        <source>Patch type (set by its pair)</source>
+        <translation>Patch-Typ (durch das Paar festgelegt)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel.py"/>
+        <source>Default for its role</source>
+        <translation>Standard für die Rolle</translation>
+    </message>
+    <message>
         <location filename="../Gui/ribbon_spec.py"/>
         <location filename="../Gui/drawing_panels.py"/>
         <location filename="../Gui/commands_views.py"/>
@@ -35794,8 +35809,8 @@ Nichts wird gelöscht.</translation>
     </message>
     <message>
         <location filename="../Gui/sketch_chamfer.py"/>
-        <source>Type the distance, pick a corner or two lines, then press Enter. The tool stays: each further pick is chamfered at once. Done closes, Esc cancels.</source>
-        <translation>Den Abstand eingeben, eine Ecke oder zwei Linien wählen, dann Enter drücken. Das Werkzeug bleibt: Jede weitere Auswahl wird sofort gefast. Fertig schließt, Esc bricht ab.</translation>
+        <source>Type the distance, then pick a corner or two lines: each pick is chamfered at once. Enter takes what was picked before. Done closes, Esc cancels.</source>
+        <translation>Den Abstand eingeben, dann eine Ecke oder zwei Linien wählen: Jede Auswahl wird sofort gefast. Enter nimmt, was vorher gewählt war. Fertig schließt, Esc bricht ab.</translation>
     </message>
     <message>
         <location filename="../Gui/sketch_chamfer.py"/>
@@ -35886,8 +35901,8 @@ Nichts wird gelöscht.</translation>
     </message>
     <message>
         <location filename="../Gui/sketch_fillet.py"/>
-        <source>Type the radius, pick corners or two lines, then press Enter. The tool stays: each further pick is filleted at once. Done closes, Esc cancels.</source>
-        <translation>Den Radius eingeben, Ecken oder zwei Linien wählen, dann Enter drücken. Das Werkzeug bleibt: Jede weitere Auswahl wird sofort verrundet. Fertig schließt, Esc bricht ab.</translation>
+        <source>Type the radius, then pick corners or two lines: each pick is filleted at once. Enter takes what was picked before. Done closes, Esc cancels.</source>
+        <translation>Den Radius eingeben, dann Ecken oder zwei Linien wählen: Jede Auswahl wird sofort verrundet. Enter nimmt, was vorher gewählt war. Fertig schließt, Esc bricht ab.</translation>
     </message>
     <message>
         <location filename="../Gui/sketch_fillet.py"/>
@@ -38588,6 +38603,111 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     <message>
         <source>Propose face groups with reasons and confidence. Advisory only: no region is created and no proposal is accepted automatically.</source>
         <translation type="vanished">Flächengruppen mit Begründungen und Konfidenz vorschlagen. Nur beratend: es wird kein Bereich erstellt und kein Vorschlag automatisch übernommen.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <source>Recent</source>
+        <translation>Zuletzt verwendet</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>Recent Files</source>
+        <translation>Zuletzt verwendete Dateien</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>Recent in This Project</source>
+        <translation>Zuletzt in diesem Projekt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>What's New</source>
+        <translation>Neuerungen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_support.py"/>
+        <location filename="../Gui/recovery_dialog.py"/>
+        <source>Document Recovery</source>
+        <translation>Dokumentwiederherstellung</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <source>Settings</source>
+        <translation>Einstellungen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>What changed in this version of FoamCAD</source>
+        <translation>Was sich in dieser Version von FoamCAD geändert hat</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>Open one of the files used last, from any folder</source>
+        <translation>Eine der zuletzt verwendeten Dateien aus einem beliebigen Ordner öffnen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>Open one of the models in this project's design folder, last changed first</source>
+        <translation>Eines der Modelle im Ordner design dieses Projekts öffnen, zuletzt geänderte zuerst</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_ux.py"/>
+        <source>Open one of FoamCAD's example models</source>
+        <translation>Eines der Beispielmodelle von FoamCAD öffnen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/file_tab.py"/>
+        <source>No recent files</source>
+        <translation>Keine zuletzt verwendeten Dateien</translation>
+    </message>
+    <message>
+        <location filename="../Gui/file_tab.py"/>
+        <source>No models in this project yet</source>
+        <translation>Noch keine Modelle in diesem Projekt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/file_tab.py"/>
+        <source>No samples installed</source>
+        <translation>Keine Beispiele installiert</translation>
+    </message>
+    <message>
+        <location filename="../Gui/draw_session.py"/>
+        <source>No surface made: the sketch has no closed area yet (open: {lines})</source>
+        <translation>Keine Fläche erstellt: Die Skizze hat noch keinen geschlossenen Bereich (offen: {lines})</translation>
+    </message>
+    <message>
+        <location filename="../Gui/draw_session.py"/>
+        <source>Finished {sketch} to start {tool}.</source>
+        <translation>{sketch} wurde beendet, um {tool} zu starten.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/draw_session.py"/>
+        <source>{count} line(s) bound no closed area and were left out of the surface: {lines}</source>
+        <translation>{count} Linie(n) begrenzen keinen geschlossenen Bereich und gehören nicht zur Fläche: {lines}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/shortcuts.py"/>
+        <source> then </source>
+        <translation> dann </translation>
+    </message>
+    <message>
+        <location filename="../Gui/shortcuts.py"/>
+        <source>Press one key after the other</source>
+        <translation>Die Tasten nacheinander drücken</translation>
+    </message>
+    <message>
+        <location filename="../Gui/surface_params.py"/>
+        <source>click the next point</source>
+        <translation>den nächsten Punkt anklicken</translation>
+    </message>
+    <message>
+        <location filename="../Gui/surface_params.py"/>
+        <source>click points in the view, pick two or more vertices, or type points as x, y, z; x, y, z{value}</source>
+        <translation>Punkte in der Ansicht anklicken, zwei oder mehr Eckpunkte wählen oder Punkte als x, y, z; x, y, z eingeben{value}</translation>
     </message>
 </context>
 </TS>

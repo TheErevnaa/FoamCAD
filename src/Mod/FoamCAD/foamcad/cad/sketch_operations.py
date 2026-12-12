@@ -761,6 +761,106 @@ def remove_sketch_constraint(ctx: HandlerContext) -> None:
     )
 
 
+def _is_line(geometry) -> bool:
+    return type(geometry).__name__ == "LineSegment"
+
+
+#: Two ends this close (mm) meet: the corner is one corner even when no constraint joins them (BUG-4678).
+_MEET = 1e-4
+
+
+def corner_curves(sketch, geometry: int, position: int):
+    """``(first, second, ref1, ref2)`` for the corner at end ``position`` (1 start, 2 end) of curve ``geometry``:
+    the two curves whose ends meet there and a reference point on each, or None unless exactly two meet.
+
+    BUG-4678: the Sketcher's own corner fillet takes only two lines joined by a constraint. Ends are matched by
+    place here, so lines drawn end to end and a line meeting an arc are corners too. The Fillet dock's ghost and
+    CAD.SKETCH.FILLET both read this.
+    """
+    at = sketch.getPoint(geometry, position)
+    meeting = [index for index, curve in enumerate(sketch.Geometry)
+               if hasattr(curve, "StartPoint") and min((curve.StartPoint - at).Length,
+                                                       (curve.EndPoint - at).Length) < _MEET]
+    if len(meeting) > 2:
+        meeting = [index for index in meeting if not sketch.getConstruction(index)]
+    if len(meeting) != 2:
+        return None
+    refs = []
+    for index in meeting:
+        curve = sketch.Geometry[index]
+        if _is_line(curve):
+            refs.append((curve.StartPoint + curve.EndPoint) * 0.5)
+        else:   # a tenth of the way from the corner: the side of the arc the corner is on
+            first, last = curve.FirstParameter, curve.LastParameter
+            near_start = (curve.value(first) - at).Length < (curve.value(last) - at).Length
+            refs.append(curve.value(first + (last - first) * (0.1 if near_start else 0.9)))
+    return meeting[0], meeting[1], refs[0], refs[1]
+
+
+def _joined(sketch, start, goal) -> bool:
+    """Whether Coincident constraints already join two ends ((curve, end)), directly or through other points."""
+    reached, pending = {start}, [start]
+    while pending:
+        here = pending.pop()
+        for c in sketch.Constraints:
+            pair = {(c.First, int(c.FirstPos)), (c.Second, int(c.SecondPos))}
+            if c.Type == "Coincident" and here in pair:
+                pending += pair - reached
+                reached |= pair
+    return goal in reached
+
+
+def _corner_in_use(sketch, sides) -> bool:
+    """Whether a constraint besides the joint itself holds the corner ``sides`` ([(line, end), (line, end)]), or the
+    length of either line: a size, the origin, another curve, an equality."""
+    lines = {line for line, _end in sides}
+    for c in sketch.Constraints:
+        at = {(c.First, int(c.FirstPos)), (c.Second, int(c.SecondPos)), (c.Third, int(c.ThirdPos))}
+        if c.Type == "Coincident" and at >= set(sides):
+            continue
+        if at & set(sides):
+            return True
+        if c.Type in ("Distance", "DistanceX", "DistanceY", "Equal") and at & {(line, 0) for line in lines}:
+            return True
+    return False
+
+
+def round_corner(sketch, first: int, second: int, ref1, ref2, radius: float):
+    """Trim curves ``first`` and ``second`` to an arc of ``radius`` between them: ``(arc, corner)``, the arc's index
+    and that of the construction point kept at the old corner (None when nothing was measured to it).
+
+    BUG-4679: the sizes measured to the corner, and the lines' lengths, were deleted with it. They are carried to a
+    construction point on both lines' extensions instead, so a 50 x 30 outline stays 50 x 30. BUG-4680: a locked
+    (Block) curve was left untrimmed with a loose arc beside it; that is refused here. Raises ValueError where the
+    Sketcher makes no arc.
+    """
+    Sketcher = __import__("Sketcher")
+    keep = False
+    curves = [sketch.Geometry[first], sketch.Geometry[second]]
+    if all(_is_line(c) for c in curves):
+        keep = True   # lines that cross or stop short: their lengths go, there is no old corner to keep
+        ends = [(a, b) for a in (1, 2) for b in (1, 2)
+                if (sketch.getPoint(first, a) - sketch.getPoint(second, b)).Length < _MEET]
+        if ends:
+            (end_a, end_b), = ends[:1]
+            if not _joined(sketch, (first, end_a), (second, end_b)):
+                sketch.addConstraint(Sketcher.Constraint("Coincident", first, end_a, second, end_b))
+            keep = _corner_in_use(sketch, ((first, end_a), (second, end_b)))
+    arc = int(sketch.GeometryCount)
+    try:
+        sketch.fillet(first, second, ref1, ref2, radius, True, keep)
+    except Exception as exc:  # noqa: BLE001 - whatever the Sketcher raised, its text names curves by id
+        raise ValueError("the Sketcher made no arc") from exc
+    if int(sketch.GeometryCount) <= arc:
+        raise GeometryError(f"fillet of curves {first + 1} and {second + 1} added no arc")  # BUG-4193: 1-based
+    for index in (first, second):
+        if min((sketch.getPoint(index, end) - sketch.getPoint(arc, side)).Length
+               for end in (1, 2) for side in (1, 2)) > _MEET:
+            raise GeometryError(f"curve {index + 1} is held by its constraints and cannot be trimmed; "
+                                "remove its Block constraint first")
+    return arc, (arc + 1 if int(sketch.GeometryCount) > arc + 1 else None)
+
+
 def sketch_fillet(ctx: HandlerContext) -> None:
     """CAD.SKETCH.FILLET: round sketch corners with an exact, driving radius.
 
@@ -769,6 +869,7 @@ def sketch_fillet(ctx: HandlerContext) -> None:
     given as ``[geometry, point]``) or the pair of ``edges`` picked near
     ``points``, and adds a Radius constraint to every new arc so the value is
     a real dimension.  All corners belong to the one command: one undo step.
+    Both curves are trimmed (or carried on) to the arc; see `round_corner`.
     """
     FoamApp = _foamcad()
     Sketcher = __import__("Sketcher")
@@ -808,13 +909,20 @@ def sketch_fillet(ctx: HandlerContext) -> None:
                 for index, geometry in enumerate(getattr(sketch, "Geometry", ()) or ())
                 if type(geometry).__name__ == "LineSegment"}
 
+    def arc_lengths():
+        return {index: geometry.length() for index, geometry in enumerate(sketch.Geometry)
+                if type(geometry).__name__ == "ArcOfCircle"}
+
     arcs = []
     for job in jobs:
-        before = int(sketch.GeometryCount)
-        directions = lines()
+        directions, lengths = lines(), arc_lengths()
+        pair = corner_curves(sketch, *job) if corners else job
+        if pair is None:
+            raise GeometryError(f"cannot fillet the corner at line {job[0] + 1}: exactly two curves must end there; "
+                                f"to round two lines that cross, pick the lines")
         try:
-            sketch.fillet(*job, radius, True, False)
-        except Exception as exc:  # noqa: BLE001 - the solver's reason is the message
+            arc, _corner = round_corner(sketch, *pair, radius)
+        except ValueError as exc:
             if corners:
                 raise GeometryError(f"cannot fillet the corner at line {job[0] + 1} with radius {radius:g} mm: exactly two "
                                     f"curves must meet there at a shared point, and the radius must fit "
@@ -822,8 +930,6 @@ def sketch_fillet(ctx: HandlerContext) -> None:
             raise GeometryError(f"cannot fillet curves {job[0] + 1} and {job[1] + 1} with radius {radius:g} mm: the two lines "
                                 f"must share a point (add a Coincident constraint between their ends) or cross, and "
                                 f"the radius must fit both") from exc  # BUG-3604: the solver's own text was shown; BUG-4193: 1-based
-        if int(sketch.GeometryCount) <= before:
-            raise GeometryError(f"fillet of curves {job[0] + 1} and {job[1] + 1} added no arc")  # BUG-4193: 1-based
         # Sketcher trims to the tangent points even when they fall beyond a
         # line's far end, which flips that line.  Such a radius does not fit.
         after = lines()
@@ -831,9 +937,13 @@ def sketch_fillet(ctx: HandlerContext) -> None:
             trimmed = after.get(index)
             if trimmed is None or trimmed.Length < 1e-7 or trimmed.dot(direction) <= 0:
                 raise GeometryError(
-                    f"radius {radius:g} mm does not fit at curves {job[0] + 1} and {job[1] + 1}: it would consume line "
+                    f"radius {radius:g} mm does not fit at curves {pair[0] + 1} and {pair[1] + 1}: it would consume line "
                     f"{index + 1}")
-        arc = int(sketch.GeometryCount) - 1
+        now = arc_lengths()
+        for index in pair[:2]:  # BUG-4681: the same for an arc, which went past its far end and came out reversed
+            if index in lengths and not 1e-4 < now.get(index, 0.0) < lengths[index] + math.pi * sketch.Geometry[index].Radius:
+                raise GeometryError(f"radius {radius:g} mm does not fit at curves {pair[0] + 1} and {pair[1] + 1}: it "
+                                    f"would consume arc {index + 1}")
         sketch.addConstraint(Sketcher.Constraint("Radius", arc, radius))
         arcs.append(arc)
 

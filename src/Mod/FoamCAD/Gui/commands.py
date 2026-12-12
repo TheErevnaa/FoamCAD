@@ -877,11 +877,12 @@ def primitive_orientation_fields():
     )
 
 
-def primitive_frame(dock, kind):  # pragma: no cover - GUI
+def primitive_frame(dock, kind, turn=None):  # pragma: no cover - GUI
     """BUG-4632: a new primitive's handles ride its preview, not an unrelated selection or the origin.
 
     Each size drags from the face, rim or cap it moves (`pick_anchor.primitive_handle`); X/Y/Z and the rotation
-    ring sit on the base point; all follow the Coordinates reference, the rotation and its axis.
+    ring sit on the base point; all follow the Coordinates reference, the rotation and its axis. ``turn`` gives the
+    rotation of a form that states a direction in their place (Helix).
     """
     if dock is None:
         return
@@ -913,7 +914,8 @@ def primitive_frame(dock, kind):  # pragma: no cover - GUI
             reference = doc.getObject(base).Placement
         axis = FoamApp.Vector(*{"X": (1, 0, 0), "Y": (0, 1, 0)}.get(choice("axis"), (0, 0, 1)))
         position = FoamApp.Vector(number("x"), number("y"), number("z"))
-        placement = reference.multiply(FoamApp.Placement(position, FoamApp.Rotation(axis, number("rotation"))))
+        placement = reference.multiply(FoamApp.Placement(
+            position, turn() if turn is not None else FoamApp.Rotation(axis, number("rotation"))))
         if name in ("x", "y", "z"):
             along = FoamApp.Vector(*(1.0 if key == name else 0.0 for key in "xyz"))
             start = reference.multVec(position - along * number(name))
@@ -9019,6 +9021,33 @@ def _records_opening(name, activated, command=None):
     return run
 
 
+def _finishes_sketch(name, activated, title):
+    """PLAN-032 D2 (BUG-4657): a Design or Surface tool chosen while a sketch is open finishes the sketch first."""
+
+    def run(*args, **kwargs):
+        from .sketch_fillet import sketch_in_edit
+
+        if sketch_in_edit() is None:
+            return activated(*args, **kwargs)
+        from .draw_session import finish_then
+        from .i18n import tr
+        from .native_tasks import run_command
+
+        return finish_then(tr(title), lambda: run_command(name))
+
+    return run
+
+
+def _live_in_edit(resources):
+    """D2: without ForEdit the core greys a command that has a toolbar action (Pad, Revolve, Hole, Fillet, ...) while
+    a sketch is open, so it could not be chosen; the tools without one (Box, Pull, Spline) stayed on."""
+
+    def run():
+        return {**resources(), "CmdType": "AlterDoc|Alter3DView|AlterSelection|ForEdit"}  # i18n-ok: command flags
+
+    return run
+
+
 def register() -> list[str]:
     """Register every FoamCAD GUI command with FoamCAD."""
     from .history_observer import install
@@ -9032,6 +9061,8 @@ def register() -> list[str]:
     from foamcad.publish import foammesh_handover
     from .foammesh_handover import start_detached
     foammesh_handover.LAUNCHER = start_detached   # PUB.FOAMMESH_HANDOVER starts FoamMesh through Qt
+    from .ribbon_spec import model_tool_commands
+    model_tools = model_tool_commands()
     everything = dict(COMMANDS)
     everything.update(discover_family_commands())
     for name, cls in everything.items():
@@ -9040,6 +9071,9 @@ def register() -> list[str]:
             instance._foamcad_command = name  # PLAN-021 2C.2: `_arm_tool` arms this command's own mode
             if name in RETARGET_COMMANDS or name in FORM_OPENING_COMMANDS:
                 instance.Activated = _records_opening(name, instance.Activated, instance)
+            if name in model_tools:
+                instance.Activated = _finishes_sketch(name, instance.Activated, instance.menu_text)
+                instance.GetResources = _live_in_edit(instance.GetResources)
             FoamGui.addCommand(name, instance)
             _REGISTERED_COMMANDS[name] = instance
     return sorted(everything)

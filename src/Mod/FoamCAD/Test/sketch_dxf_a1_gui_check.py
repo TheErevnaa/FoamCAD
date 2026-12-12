@@ -111,7 +111,27 @@ def leave_tools():
     settle(200)
 
 
+def _trace_scene_errors():
+    """Evidence: the scene effects' view update logs only the exception text; print where it was raised."""
+    try:
+        import traceback  # noqa: PLC0415
+
+        from Gui.scene_fx import rig  # noqa: PLC0415
+
+        stock = rig._console
+
+        def console(kind, text):
+            if 'view update failed' in text:
+                print('  [INFO] scene error trace:' + traceback.format_exc().replace('\n', ' | '), flush=True)
+            return stock(kind, text)
+
+        rig._console = console
+    except Exception as exc:  # noqa: BLE001 - evidence only
+        print('  [INFO] scene error trace not installed (%s)' % exc, flush=True)
+
+
 def run():
+    _trace_scene_errors()
     global MM
     from Gui import draw_session, options_host
     from Gui.commands import invoke
@@ -333,12 +353,17 @@ def run():
     for a, b in (((0, 0), (40, 0)), ((40, 0), (40, 20)), ((40, 20), (0, 20)), ((0, 20), (0, 0))):
         line('EX', a, b)
     invoke('CAD.SKETCH.GEOMETRY.CREATE', sketch='EX', geometry='circle', center=[MM(20), MM(10)], radius=MM(5))
+    wait_idle(60.0)  # the routed lines and circle are in before the selection
     ex = doc.getObject('EX')
     Gui.Selection.clearSelection()
     Gui.Selection.addSelection(doc.Name, 'EX')
-    settle(400)  # FoamCAD refreshes command enable states on a delayed timer after a selection change
     export_action = menu_actions('FoamCAD_ExportDxf')[0]
-    check(export_action.isEnabled(), 'Export DXF is enabled with a sketch selected')
+    deadline = time.monotonic() + 5.0  # enable states follow a selection on the command timer, not at once
+    while not export_action.isEnabled() and time.monotonic() < deadline:
+        settle(100)
+    check(export_action.isEnabled(), 'Export DXF is enabled with a sketch selected',
+          '%d actions, enabled %s' % (len(menu_actions('FoamCAD_ExportDxf')),
+                                      [a.isEnabled() for a in menu_actions('FoamCAD_ExportDxf')]))
     export_action.trigger()
     settle(500)
     dialog = window().findChild(QtWidgets.QDialog, 'FoamCADExportDxfDialog')

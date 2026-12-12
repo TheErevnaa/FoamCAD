@@ -151,12 +151,12 @@ class McpResidueTests(unittest.TestCase):
         guide = (MODULE / "Host" / "MCP-WORKFLOW.md").read_text(encoding="utf-8")
         missing = [t[0] for t in mcp.TOOLS if f"| `{t[0]}` |" not in guide]
         self.assertEqual(missing, [])
-        # PLAN-028 SR-1: + scene_set, scene_light = 53 built in; the rest come from `tool_hooks.MODULES` (a parity
+        # PLAN-028 SR-1: + scene_set, scene_light = 53 built in, PLAN-032: + document_list, project_folder = 55; the rest come from `tool_hooks.MODULES` (a parity
         # lane's module adds its tools without a hand edit here). Each built-in and each contributed tool once.
         from foamcad.agent import tool_hooks
 
         contributed = tool_hooks.names()
-        self.assertEqual(len(mcp.TOOLS), 53 + len(contributed))
+        self.assertEqual(len(mcp.TOOLS), 55 + len(contributed))
         self.assertEqual(len({t[0] for t in mcp.TOOLS}), len(mcp.TOOLS))
         self.assertEqual([t[0] for t in mcp.TOOLS[-len(contributed):]], list(contributed))
         self.assertTrue({"param_slider", "scene_grid", "scene_preferences", "scene_gui"} <= set(contributed))

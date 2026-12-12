@@ -642,7 +642,11 @@ def certify_every_button_has_a_backend() -> None:
                            # ribbon_routes.csv records each mcp_tool route.
                            "FoamCAD_SpaceMouseLockRotation", "FoamCAD_SpaceMouseLockTranslation",
                            "FoamCAD_SpaceMouseLockHorizon", "FoamCAD_SpaceMouseOrbitSelection",
-                           "FoamCAD_TurntableLive"}
+                           "FoamCAD_TurntableLive",
+                           # PLAN-032: File-tab entries that open a file, a folder or a page; they edit no model
+                           # (MCP: document_list, document_open; ribbon_routes.csv records each route).
+                           "FoamCAD_RecentFiles", "FoamCAD_ProjectFiles", "FoamCAD_DocumentRecovery",
+                           "FoamCAD_WhatsNew", "FoamCAD_Samples"}
     local_ui = _local_assembly_ui_routes()
     local_seen = set()
     audited = 0

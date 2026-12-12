@@ -18,7 +18,6 @@ from __future__ import annotations
 import gc
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -32,37 +31,16 @@ import FoamApp  # noqa: E402
 import q20_scale_fixture as fixture  # noqa: E402
 
 
-#: Set in the child FoamCADCmd that writes the fixture (see `write_fixture`): the folder to write it into.
-_WRITE_ENV = "W4H9_WRITE_FIXTURE_DIR"
-
-
-def write_fixture(total: int, path: Path) -> str:
-    """Write the missing fixture in a child FoamCADCmd; "" when it now exists, else why not."""
-    cmd = os.path.join(FoamApp.getHomePath(), "bin", "FoamCADCmd.exe")
-    env = {**os.environ, _WRITE_ENV: str(path.parent), "W3S_SOLVE_SIZE": str(total)}
-    print("[INFO] fixture %s missing: writing it (%d occurrences) in a child FoamCADCmd" % (path, total), flush=True)
-    try:
-        done = subprocess.run([cmd, str(Path(__file__).resolve())], env=env, capture_output=True, text=True,
-                              timeout=int(os.environ.get("W4H9_WRITE_TIMEOUT", "900")))
-    except subprocess.TimeoutExpired as exc:
-        return "the child writing it ran past %s s" % exc.timeout
-    for line in done.stdout.splitlines():
-        if line.startswith("W4H9 FIXTURE "):
-            print("[INFO] " + line, flush=True)
-    return "" if path.is_file() else "the child wrote no file (exit %s): %s" % (done.returncode,
-                                                                              (done.stderr or done.stdout)[-400:])
-
-
 def main() -> int:
     total = int(os.environ.get("W3S_SOLVE_SIZE", "10000"))
-    if os.environ.get(_WRITE_ENV):  # the child of `write_fixture`
-        info = fixture.write_fixtures(total, Path(os.environ[_WRITE_ENV]))
+    if os.environ.get(fixture.WRITE_ENV):  # the child of `write_in_child`
+        info = fixture.write_fixtures(total, Path(os.environ[fixture.WRITE_ENV]))
         print("W4H9 FIXTURE %s" % json.dumps({k: info[k] for k in ("exact_file", "exact_bytes", "save_exact_s")
                                                 if k in info}), flush=True)
         return 0
     path = fixture.fixture_path(total, "exact")
     if not path.is_file():
-        why = write_fixture(total, path)
+        why = fixture.write_in_child(total, path)
         if why:
             print("[FAIL] fixture %s missing and could not be written: %s" % (path, why))
             return 1

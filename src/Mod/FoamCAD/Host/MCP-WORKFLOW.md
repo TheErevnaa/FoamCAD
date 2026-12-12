@@ -156,6 +156,8 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `app_quit` | Close a FoamCAD window and every document in it WITHOUT saving (unsaved changes are discarded; no Save prompt) | `discard_unsaved`, `pid`? |
 | `document_create` | Create a new document in a FoamCAD window (`pid`, default the attached session's window) | `name`?, `pid`? |
 | `document_open` | Open a saved .foamcad (or .FCStd) in a FoamCAD window (`pid`, default the attached session's window), or find it already open (an open document is brought to the front). When the window already holds other documents, `document_create` and `document_open` return a `shared_window` note | `path`, `pid`? |
+| `document_list` | List the files `document_open` can open, newest first, as the File tab does. `scope`: `project` (models in the project's `design` folder), `all` (files used last, any folder), `samples`. Without it: the project's files when a project is known, else all. Each entry: path, name, changed, size, exists, open. Needs no attached document | `scope`?, `pid`? |
+| `project_folder` | Tell which project a FoamCAD window uses and the folder its models are in; `path` moves the window's file dialogs and project list to another project (its `design` folder is made when missing). Needs no attached document | `path`?, `pid`? |
 | `document_save` | Save an open document (default the attached one) | `document`?, `path`?, `pid`? |
 | `document_close` | Close an open document (default the attached one) with no prompt | `document`?, `save`?, `discard_unsaved`?, `pid`? |
 | `session_execute` | Run one governed operation in the attached live GUI document | `operation_id`, `params`?, `expected_revision`, `request_id`?, `mode`?, `note`?, `group`?, `wait`? |

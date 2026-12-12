@@ -224,9 +224,18 @@ void Action::setToolTip(const QString& text, const QString& title)
         text,
         title.isEmpty() ? _action->text() : title,
         _action->font(),
-        _action->shortcut().toString(QKeySequence::NativeText),
+        shortcutText(_action->shortcut()),
         command()
     ));
+}
+
+QString Action::shortcutText(const QKeySequence& keys)
+{
+    QStringList parts;
+    for (int i = 0; i < keys.count(); ++i) {
+        parts << QKeySequence(keys[i]).toString(QKeySequence::NativeText);
+    }
+    return parts.join(QLatin1Char(' ') + QObject::tr("then") + QLatin1Char(' '));
 }
 
 QString Action::cleanTitle(const QString& title)

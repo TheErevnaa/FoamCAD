@@ -343,8 +343,9 @@ def _see_through(obj, depth: int = 0) -> bool:
             return True
     except Exception:  # noqa: BLE001
         return False
-    if depth < 8:
-        return any(_see_through(child, depth + 1) for child in (getattr(obj, "Group", None) or []))
+    group = getattr(obj, "Group", None)
+    if depth < 8 and isinstance(group, (list, tuple)):  # BUG-4696: an imported DXF object's Group is a number
+        return any(_see_through(child, depth + 1) for child in group)
     return False
 
 

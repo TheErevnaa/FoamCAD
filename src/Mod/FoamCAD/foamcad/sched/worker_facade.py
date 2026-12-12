@@ -26,16 +26,29 @@ from ..replica.worker import ReplicaWorker
 from . import adopt, state_mirror
 
 
+#: The keys whose value is a document's name, in command params and in the references inside them.
+_DOCUMENT_KEYS = frozenset(("document", "source_document"))
+
+
+def _missing_names(doc, names) -> list:
+    """BUG-4691: the master's object `names` the replica `doc` does not hold (objects only the replica has are
+    left alone, as before)."""
+    if not names:
+        return []
+    held = {o.Name for o in getattr(doc, "Objects", ())}
+    return [name for name in names if name not in held]
+
+
 def rebind_document(value, old: str, new: str):
     """BUG-2234: `value` (command params) with references to the master document `old` pointed at the replica
-    `new`: a string that is exactly `old` or starts with ``old#`` ("Doc#Body.Face3"), through dicts, lists and
-    tuples. Other strings are left alone, so an object or label that merely contains the name is not changed."""
+    `new`: the value of a document key, or a string that starts with ``old#`` ("Doc#Body.Face3"), through dicts,
+    lists and tuples. Other strings are left alone: an object, label or file may have the document's own name
+    (BUG-4654: a sketch "Sketch" in a document "Sketch")."""
     if isinstance(value, str):
-        if value == old:
-            return new
         return new + value[len(old):] if value.startswith(old + "#") else value
     if isinstance(value, Mapping):
-        return {k: rebind_document(v, old, new) for k, v in value.items()}
+        return {k: new if k in _DOCUMENT_KEYS and v == old else rebind_document(v, old, new)
+                for k, v in value.items()}
     if isinstance(value, list):
         return [rebind_document(v, old, new) for v in value]
     if isinstance(value, tuple):
@@ -120,6 +133,11 @@ class TaskWorker:
                 or replica.seq() != req.base_seq):
             return TaskReport.make(req.task_id, "resync", base_seq=replica.seq() if doc is not None else -1,
                                    report={"dirty": self.dirty})
+        missing = _missing_names(doc, req.body.get("names"))
+        if missing:                              # BUG-4691: out of step under a matching seq: re-snapshot it
+            self.dirty = True
+            return TaskReport.make(req.task_id, "resync", base_seq=replica.seq(),
+                                   report={"dirty": True, "missing": missing[:20]})
         if req.body.get("task") == "preview":    # PLAN-019 P5: read-only; the replica and its seq stay as they were
             from ..replica import task_preview  # noqa: PLC0415
 

@@ -166,7 +166,7 @@ StartView::StartView(QWidget* parent)
     connect(_openFirstStart, &QPushButton::clicked, this, &StartView::openFirstStartClicked);
 
     _showOnStartupCheckBox = gsl::owner<QCheckBox*>(new QCheckBox());
-    bool showOnStartup = hGrp->GetBool("ShowOnStartup", true);
+    bool showOnStartup = hGrp->GetBool("ShowOnStartup", false);
     _showOnStartupCheckBox->setCheckState(
         showOnStartup ? Qt::CheckState::Unchecked : Qt::CheckState::Checked
     );

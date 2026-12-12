@@ -81,7 +81,8 @@ class CheckWaitsForTheJobTests(unittest.TestCase):
         for click in ('live.ptr(action="click", point=[25, -18, 0], wait_ms=1500)',
                       'item="OK", wait_ms=2000)', 'live.commit("Done", wait_ms=3000)'):
             at = self.SOURCE.index(click)
-            self.assertTrue(self.SOURCE[at:].split("\n")[1].strip().startswith("settle(live, "), click)
+            after = self.SOURCE[at + len(click):]
+            self.assertIn("settle(live, ", after[:after.index("live.undo()")], click)
 
     def test_settle_waits_on_the_job_end(self):
         self.assertIn("from job_wait import jobs_idle", self.SOURCE)

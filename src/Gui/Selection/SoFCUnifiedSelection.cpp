@@ -751,6 +751,96 @@ bool SoFCUnifiedSelection::getPickedListFast(
     return true;
 }
 
+// FoamCAD core patch (BUG-4686): a sketch line drawn on a face of another object is visible there, but the
+// promotion of getPickedList() stays inside the front view provider, so a click on the line took the face
+// whenever Coin listed the face first (the face's object was made before the sketch). Since a finished
+// closed sketch becomes a surface, sketches on an earlier surface are everyday. When the front hit is a face,
+// a line or point of a visible 2D object within the pick radius that lies in the face's plane wins.
+// Documents without a visible sketch pay nothing; edges of other solids keep the stock order.
+void SoFCUnifiedSelection::preferSketchOnFace(
+    SoHandleEventAction* action,
+    std::vector<PickedInfo>& infos
+) const
+{
+    if (infos.empty() || !infos[0].vpd || !this->pcDocument || getPriority(infos[0].pp) != 1) {
+        return;
+    }
+    const Base::Type flat = Base::Type::fromName("Part::Part2DObject");
+    if (flat.isBad()) {
+        return;
+    }
+    const auto sketches = this->pcDocument->getDocument()->getObjectsOfType(flat);
+    if (std::none_of(sketches.begin(), sketches.end(), [](const App::DocumentObject* obj) {
+            return obj->Visibility.getValue();
+        })) {
+        return;
+    }
+
+    const SbVec3f front = infos[0].pp->getPoint();
+    const SbVec3f normal = infos[0].pp->getNormal();
+    const float tol = 1e-4F * std::max(1.0F, front.length());
+    SoFCConfirmPickAction rp(action->getViewportRegion(), front);
+    rp.setPickAll(true);
+    rp.setRadius(action->getPickRadius());
+    rp.setPoint(action->getEvent()->getPosition());
+    rp.apply(action->getPickRoot());
+
+    PickedInfo best;
+    const SoPickedPointList& hits = rp.getPickedPointList();
+    for (int i = 0; i < hits.getLength(); ++i) {
+        PickedInfo info;
+        info.pp = hits[i];
+        const int prio = getPriority(info.pp);
+        const SbVec3f& pt = info.pp->getPoint();
+        if (prio < 2 || std::fabs((pt - front).dot(normal)) > tol) {
+            continue;
+        }
+        auto path = static_cast<SoFullPath*>(info.pp->getPath());
+        if (!path || !path->containsPath(action->getCurPath())) {
+            continue;
+        }
+        ViewProvider* vp = this->pcDocument->getViewProviderByPathFromHead(path);
+        if (!vp || vp == infos[0].vpd
+            || !vp->isDerivedFrom(ViewProviderDocumentObject::getClassTypeId())) {
+            continue;
+        }
+        info.vpd = static_cast<ViewProviderDocumentObject*>(vp);
+        if (!(useNewSelection.getValue() || info.vpd->useNewSelectionModel())
+            || !info.vpd->isSelectable() || !info.vpd->getElementPicked(info.pp, info.element)) {
+            continue;
+        }
+        const App::DocumentObject* obj = info.vpd->getObject()->getSubObject(info.element.c_str());
+        if (!obj || !obj->isDerivedFrom(flat)) {
+            continue;
+        }
+        if (best.pp) {
+            // a point beats a line only close to the click, as in the rule above; then the nearer hit wins
+            const int bestPrio = getPriority(best.pp);
+            if (prio != bestPrio) {
+                const PickedInfo& point = prio > bestPrio ? info : best;
+                const bool pointWins = front.equals(point.pp->getPoint(), 0.2F);
+                if (pointWins != (prio > bestPrio)) {
+                    continue;
+                }
+            }
+            else if ((pt - front).sqrLength() >= (best.pp->getPoint() - front).sqrLength()) {
+                continue;
+            }
+        }
+        best = info;
+    }
+    if (!best.pp) {
+        return;
+    }
+    // the hit belongs to the local action: keep a copy as long as the shared picks live
+    PicksInUse.push_back(std::make_shared<SoPickedPoint>(*best.pp));
+    if (PicksInUse.size() > 16) {
+        PicksInUse.pop_front();
+    }
+    best.pp = PicksInUse.back().get();
+    infos.assign(1, best);
+}
+
 void SoFCUnifiedSelection::doAction(SoAction* action)
 {
     if (action->getTypeId() == SoFCEnablePreselectionAction::getClassTypeId()) {
@@ -1357,6 +1447,7 @@ void SoFCUnifiedSelection::handleEvent(SoHandleEventAction* action)
             if (!this->getPickedListFast(action, infos)) {
                 infos = this->getPickedList(action, true);
             }
+            this->preferSketchOnFace(action, infos);
             if (!infos.empty()) {
                 setPreselect(infos[0]);
             }
@@ -1381,6 +1472,9 @@ void SoFCUnifiedSelection::handleEvent(SoHandleEventAction* action)
             bool needList = Selection().needPickedList();
             if (needList || !this->getPickedListFast(action, infos)) {
                 infos = this->getPickedList(action, !needList);
+            }
+            if (!needList) {
+                this->preferSketchOnFace(action, infos);
             }
             bool greedySel = Gui::Selection().getSelectionStyle()
                 == Gui::SelectionSingleton::SelectionStyle::GreedySelection;

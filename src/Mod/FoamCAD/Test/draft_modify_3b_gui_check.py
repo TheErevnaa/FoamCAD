@@ -18,6 +18,7 @@ import sys as _sys_bug4533
 _sys_bug4533.path.insert(0, _os_bug4533.path.dirname(_os_bug4533.path.abspath(__file__)))
 import _qt_live  # noqa: E402
 import importlib.util
+import time
 from pathlib import Path
 
 import FoamApp
@@ -70,6 +71,15 @@ def click(live, view, vp, world):
 def active_name():
     command = getattr(FoamApp, "activeDraftCommand", None)
     return getattr(command, "featureName", None) if command is not None else None
+
+
+def armed_within(name, ms=5000):
+    """The re-arm after a quick trim is posted once the job's result is in (`_rearm_trim`, a 0 ms timer): wait for it,
+    events running, instead of reading the moment the scheduler is idle. The active tool's name at the end."""
+    deadline = time.monotonic() + ms / 1000.0
+    while active_name() != name and time.monotonic() < deadline:
+        wait(50)
+    return active_name()
 
 
 def end_x(obj):
@@ -128,7 +138,8 @@ def main():
         record["trim"] = {"end_x": end_x(line_a), "undo": list(doc.UndoNames[:3]), "active": active_name()}
         check(abs(end_x(line_a) - 6.0) < 1e-3, "one click trimmed A to the crossing at x=6 (end x %s)" % end_x(line_a))
         check(len(doc.UndoNames) - undo0 == 1, "the trim is one undo step (%s)" % doc.UndoNames[:3])
-        check(active_name() == "Trimex", "Trim/Extend is armed again (%s)" % active_name())
+        armed = armed_within("Trimex")
+        check(armed == "Trimex", "Trim/Extend is armed again (%s)" % armed)
         click(live, view, vp, (5.0, 0.0, 0.0))
         settled()
         record["extend"] = {"end_x": end_x(line_a), "undo": list(doc.UndoNames[:3])}
@@ -140,7 +151,7 @@ def main():
 
         # A3-24 the Fillet card
         params.set_param("FilletRadius", 2.0)
-        params.set_param("FilletDeleteMode", False)
+        FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD").SetBool("DraftFilletReplaces", False)
         FoamGui.Selection.clearSelection()
         undo1 = len(doc.UndoNames)
         before = {o.Name for o in doc.Objects}

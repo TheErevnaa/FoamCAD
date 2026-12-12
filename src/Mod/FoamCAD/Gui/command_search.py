@@ -154,7 +154,8 @@ def command_info(action: str) -> tuple[str, str]:  # pragma: no cover - GUI
             command = FoamGui.Command.get(action)
             info = command.getInfo() if command is not None else {}
             tip = str(info.get("toolTip", "") or "")
-            shortcut = str(info.get("shortcut", "") or "")
+            from .shortcuts import spoken  # noqa: PLC0415
+            shortcut = spoken(info.get("shortcut", ""))
         except Exception:  # noqa: BLE001 - an unloaded workbench command
             pass
     if key and viewport_keys_enabled():

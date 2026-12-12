@@ -211,18 +211,13 @@ class DocCreate(_MatrixDisclosingCommand):
         return row is not None and row.is_available_in_gui
 
     def Activated(self):  # pragma: no cover - requires a GUI session
-        _, QtGui = _qt()
-        name, accepted = QtGui.QInputDialog.getText(
-            FoamGui.getMainWindow(), tr("New FoamCAD project"), tr("Project name:")
-        )
-        if not accepted:
-            return
-        label = str(name).strip()
-        document = FoamApp.newDocument(label or "FoamCAD")
-        # FoamCAD sanitizes/uniquifies its internal identifier. The human's
-        # project name belongs to Label and must survive spaces and Unicode.
-        document.Label = label or "FoamCAD"
+        document = FoamApp.newDocument()  # PLAN-032 D6: no question; the name comes from the first save
         FoamApp.setActiveDocument(document.Name)
+        try:
+            from . import file_tab
+        except ImportError:  # pragma: no cover - flat import path
+            import file_tab  # type: ignore[no-redef]
+        file_tab.place_in_project(document)  # owner 2026-12-12: in a project it saves into the design folder
         def created(result):
             if result is not None and result.succeeded:
                 FoamApp.Console.PrintMessage(
@@ -230,7 +225,7 @@ class DocCreate(_MatrixDisclosingCommand):
                     % (document.Name, result.new_revision)
                 )
 
-        invoke_then(self.operation_id, created, name=label or document.Name)
+        invoke_then(self.operation_id, created, name=document.Label)
 
 
 class RevisionCreate(_MatrixDisclosingCommand):

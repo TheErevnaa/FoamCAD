@@ -13,7 +13,7 @@ from __future__ import annotations
 import FoamApp
 import FoamGui
 
-from .sketch_fillet import picked_targets, sketch_in_edit
+from .sketch_fillet import picked_targets, refused_text, sketch_in_edit
 from .sketch_tools import clear_ghost, show_ghost
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -55,7 +55,7 @@ def _line_at(sketch, geometry, position, skip):
         if index in (geometry, skip) or type(other).__name__ != "LineSegment":
             continue
         for end in (1, 2):
-            if (sketch.getPoint(index, end) - point).Length < 1e-6:
+            if (sketch.getPoint(index, end) - point).Length < 1e-4:
                 return index
     return None
 
@@ -74,7 +74,7 @@ def chamfer_lines(sketch):
         if other is None:
             return None, tr("no second line meets this corner")
         return [geometry, other], tr("corner of lines {geometry} and {other} picked").format(
-            geometry=geometry, other=other)
+            geometry=geometry + 1, other=other + 1)  # BUG-4193: 1-based, as elsewhere
     if corners:
         return None, tr("{count} corners picked — pick one corner, or two lines").format(count=len(corners))
     if len(edges) == 2:
@@ -84,30 +84,14 @@ def chamfer_lines(sketch):
     return None, tr("Pick a corner (sketch vertex) or two lines")
 
 
-def corner_angle_deg(sketch, lines) -> float:
-    """PLAN-021 A3-07: the angle (degrees) between two sketch lines at the end point they share."""
-    import math
-
-    for end_a in (1, 2):
-        for end_b in (1, 2):
-            corner = sketch.getPoint(lines[0], end_a)
-            if (sketch.getPoint(lines[1], end_b) - corner).Length < 1e-6:
-                a = sketch.getPoint(lines[0], 3 - end_a) - corner
-                b = sketch.getPoint(lines[1], 3 - end_b) - corner
-                cosine = (a.x * b.x + a.y * b.y + a.z * b.z) / (a.Length * b.Length)
-                return math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
-    raise ValueError(tr("the two lines do not meet at a corner"))
+def _vectors(points):
+    return [FoamApp.Vector(x, y, 0.0) for x, y in points] if points else None
 
 
-def distance2_for_angle(distance: float, angle_deg: float, corner_deg: float) -> float:
-    """PLAN-021 A3-07: the second distance of a chamfer given as a distance on the first line and the angle
-    the cut makes with that line, at a corner of ``corner_deg`` (law of sines on the cut-off triangle)."""
-    import math
-
-    if not 0.0 < angle_deg < 180.0 - corner_deg:
-        raise ValueError(tr("the angle must be between 0 and %g deg at this %g deg corner")
-                         % (180.0 - corner_deg, corner_deg))
-    return distance * math.sin(math.radians(angle_deg)) / math.sin(math.radians(corner_deg + angle_deg))
+def chamfer_points(sketch):
+    """BUG-4676: where the two lines were picked, which says the part of crossing lines to keep; None for a corner."""
+    corners, edges, points = picked_targets(sketch)
+    return points if not corners and len(edges) == 2 else None
 
 
 def apply(sketch, distance_mm: float, distance2_mm: float | None, then, angle_deg: float | None = None):
@@ -123,6 +107,9 @@ def apply(sketch, distance_mm: float, distance2_mm: float | None, then, angle_de
         then(None, text)
         return None
     params = {"sketch": sketch.Name, "edges": lines, "distance": Quantity(distance_mm, "mm")}
+    points = chamfer_points(sketch)
+    if points:
+        params["points"] = [[Quantity(x, "mm"), Quantity(y, "mm")] for x, y in points]
     if angle_deg is not None:
         params["angle"] = Quantity(angle_deg, "deg")
         both = f"{distance_mm:g} mm at {angle_deg:g} deg"
@@ -132,7 +119,7 @@ def apply(sketch, distance_mm: float, distance2_mm: float | None, then, angle_de
         both = f"{distance_mm:g} x {distance2_mm:g} mm" if "distance2" in params else f"{distance_mm:g} mm"
 
     def done(result):
-        then(result, f"chamfered {both}" if result.succeeded else f"refused: {result.message}")
+        then(result, f"chamfered {both}" if result.succeeded else refused_text(result.message))
 
     result = invoke("CAD.SKETCH.CHAMFER", then=done, **params)
     if result is None:
@@ -154,13 +141,21 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     dock = QtWidgets.QDockWidget(tr("Sketch Chamfer"), window)
     dock.setObjectName(DOCK_NAME)
-    body = QtWidgets.QWidget(dock)
+    frame = QtWidgets.QWidget(dock)
+    frame_layout = QtWidgets.QVBoxLayout(frame)
+    # BUG-4683: as the Fillet dock (BUG-4660), a dock squeezed by the ones above it scrolls instead of cutting texts
+    scroll = QtWidgets.QScrollArea(frame)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    body = QtWidgets.QWidget(scroll)
     layout = QtWidgets.QVBoxLayout(body)
+    layout.setContentsMargins(0, 0, 0, 0)
     layout.setAlignment(QtCore.Qt.AlignTop)
     layout.addWidget(QtWidgets.QLabel(tr("<b>Sketch Chamfer</b>"), body))
     note = QtWidgets.QLabel(
-        tr("Type the distance, pick a corner or two lines, then press Enter. "
-        "The tool stays: each further pick is chamfered at once. Done closes, Esc cancels."), body)
+        tr("Type the distance, then pick a corner or two lines: each pick is chamfered at once. "
+        "Enter takes what was picked before. Done closes, Esc cancels."), body)
     note.setWordWrap(True)
     layout.addWidget(note)
     form = QtWidgets.QFormLayout()
@@ -204,12 +199,14 @@ def show(sketch):  # pragma: no cover - requires a GUI session
     status.setWordWrap(True)
     layout.addWidget(status)
     buttons = QtWidgets.QHBoxLayout()
-    done = QtWidgets.QPushButton(tr("Done"), body)
-    cancel = QtWidgets.QPushButton(tr("Cancel"), body)
+    done = QtWidgets.QPushButton(tr("Done"), frame)
+    cancel = QtWidgets.QPushButton(tr("Cancel"), frame)
     buttons.addWidget(done)
     buttons.addWidget(cancel)
-    layout.addLayout(buttons)
-    dock.setWidget(body)
+    scroll.setWidget(body)
+    frame_layout.addWidget(scroll)
+    frame_layout.addLayout(buttons)
+    dock.setWidget(frame)
 
     closed = [False]
     typed_invalid = [False]
@@ -246,7 +243,10 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             lines, text = chamfer_lines(sketch)
             if lines is None:
                 raise ValueError(text)
-            second = distance2_for_angle(first, float(angle.value()), corner_angle_deg(sketch, lines))
+            from foamcad.cad.sketch_edit import chamfer_distance2_for_angle  # noqa: PLC0415
+
+            second = chamfer_distance2_for_angle(sketch, lines[0], lines[1], first, float(angle.value()),
+                                                 _vectors(chamfer_points(sketch)))
         return first, second
 
     def ghost(*_args):
@@ -259,7 +259,8 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             lines, _text = chamfer_lines(sketch)
             if lines is None:
                 raise ValueError(_text)
-            show_ghost(sketch, chamfer_preview_geometry(sketch, lines[0], lines[1], *distances()))
+            show_ghost(sketch, chamfer_preview_geometry(sketch, lines[0], lines[1], *distances(),
+                                                       _vectors(chamfer_points(sketch))))
         except Exception:  # noqa: BLE001 - ValueError / GeometryError: nothing to draw; Enter reports why
             clear_ghost()
 
@@ -277,11 +278,19 @@ def show(sketch):  # pragma: no cover - requires a GUI session
         else:
             ghost()
 
+    picks = [0]   # picks and un-picks so far, for watch_empty_clicks
+
     class Observer:
         def addSelection(self, *_):
+            picks[0] += 1
             QtCore.QTimer.singleShot(0, refresh)
 
-        removeSelection = setSelection = clearSelection = addSelection
+        removeSelection = addSelection
+
+        def clearSelection(self, *_):
+            QtCore.QTimer.singleShot(0, refresh)
+
+        setSelection = clearSelection
 
     observer = Observer()
 
@@ -353,7 +362,7 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             angle.interpretText()
         try:
             first, second = distances()
-        except ValueError as exc:
+        except (ValueError, RuntimeError) as exc:   # a GeometryError is a RuntimeError
             status.setText(str(exc))
             return None
         clear_ghost()
@@ -365,7 +374,8 @@ def show(sketch):  # pragma: no cover - requires a GUI session
                 FoamApp.ParamGet(_PARAMS).SetFloat("SketchChamferDistance", first)
             if closed[0]:
                 return
-            status.setText(text)
+            if result is not None or not armed[0]:  # BUG-4683: Enter with no new pick keeps "chamfered ..."
+                status.setText(text)
             if result is not None and result.succeeded:
                 armed[0] = True   # PLAN-021 A3-07: stay for the next corner
                 FoamGui.Selection.clearSelection()
@@ -409,7 +419,7 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     from .options_host import _selection_stamp, restore_selection, watch_empty_clicks  # noqa: PLC0415
 
-    watch_empty_clicks(dock, empty_click)
+    watch_empty_clicks(dock, empty_click, picks)
 
     dock._foamcad_distance = distance
     dock._foamcad_distance2 = distance2
@@ -421,6 +431,10 @@ def show(sketch):  # pragma: no cover - requires a GUI session
     dock._foamcad_apply = commit
     dock._foamcad_close = finish
     _ACTIVE[0] = dock
+    from .options_host import _structure_slot, options_min_height  # noqa: PLC0415
+
+    structure = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
+    dock.setMinimumHeight(options_min_height(*_structure_slot(window, structure), wanted=300))
     window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
     dock.show()
     dock.raise_()
@@ -430,5 +444,4 @@ def show(sketch):  # pragma: no cover - requires a GUI session
     return dock
 
 
-__all__ = ["DOCK_NAME", "apply", "chamfer_lines", "close", "corner_angle_deg", "default_distance",
-           "distance2_for_angle", "show"]
+__all__ = ["DOCK_NAME", "apply", "chamfer_lines", "close", "chamfer_points", "default_distance", "show"]

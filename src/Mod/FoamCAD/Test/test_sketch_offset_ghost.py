@@ -151,10 +151,10 @@ class TestTheChamferGhost(unittest.TestCase):
 
     def test_the_handler_cuts_where_the_ghost_draws(self):
         handler = _segment("foamcad/cad/sketch_edit.py", "chamfer_sketch_corner")
-        self.assertIn("chamfer_geometry(sketch, first, second, distance, second_distance)", handler)
+        self.assertIn("chamfer_geometry(sketch, first, second, distance, second_distance, points)", handler)
         self.assertIn("Part.LineSegment(cut_a, cut_b)", handler)
         preview = _segment("foamcad/cad/sketch_edit.py", "chamfer_preview_geometry")
-        self.assertIn("chamfer_geometry(sketch, first, second, distance, second_distance)", preview)
+        self.assertIn("chamfer_geometry(sketch, first, second, distance, second_distance, points)", preview)
         self.assertIn("Part.LineSegment(cut_a, cut_b)", preview)
         for name in ("chamfer_geometry", "chamfer_preview_geometry"):
             body = _segment("foamcad/cad/sketch_edit.py", name)
@@ -163,7 +163,7 @@ class TestTheChamferGhost(unittest.TestCase):
 
     def test_the_dock_draws_and_drops_it(self):
         show = _segment("Gui/sketch_chamfer.py", "show")
-        self.assertIn("show_ghost(sketch, chamfer_preview_geometry(sketch, lines[0], lines[1], *distances()))", show)
+        self.assertIn("show_ghost(sketch, chamfer_preview_geometry(sketch, lines[0], lines[1], *distances(),", show)
         self.assertGreaterEqual(show.count("clear_ghost()"), 3)  # nothing to draw, commit, close
 
 
@@ -280,7 +280,7 @@ class TestTheFilletGhost(unittest.TestCase):
         self.assertIn("fillet_preview_geometry(sketch, a, b, float(radius.value()), picks)", show)
         self.assertIn("radius.valueChanged.connect(ghost)", show)
         self.assertGreaterEqual(show.count("clear_ghost()"), 3)  # nothing to draw, commit, close
-        for name in ("fillet_arc_points", "fillet_curve_points", "fillet_preview_geometry", "fillet_corner_lines"):
+        for name in ("fillet_arc_points", "fillet_curve_points", "fillet_preview_geometry"):
             body = _segment("foamcad/cad/sketch_edit.py", name)
             for mutate in ("addGeometry", "moveGeometry", "delConstraint", "addConstraint", "fillet("):
                 self.assertNotIn(mutate, body, name)

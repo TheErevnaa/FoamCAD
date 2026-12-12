@@ -22,7 +22,7 @@ from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.history import outside_undo
 from ..facade.params import input_error
 from .handlers import GeometryError, _check_recomputed, _foamcad, _object, _recompute, invalid_names
-from .sketch_operations import _endpoint, _index, _point, _require, _sketch
+from .sketch_operations import _endpoint, _index, _point, _require, _sketch, corner_curves, round_corner
 from .units import to_deg, to_mm
 
 #: ``CAD.SKETCH.MIRROR`` axes that are not geometry: the sketch's own X and Y axes.
@@ -426,73 +426,72 @@ def _corner_point(sketch, geometry: int, other: int):
     return p + r * t
 
 
-def chamfer_geometry(sketch, first: int, second: int, distance: float, second_distance: float):
+def _corner_sides(sketch, first: int, second: int, points=None):
+    """``(corner, sides)`` of the corner two lines make: where they, or their extensions, cross, and for each line
+    ``(end, direction, reach)``, the end to cut, the unit direction from the corner along the part that is kept and
+    how far that part reaches. ``points`` (one pick per line) says which part is kept of a line that runs past the
+    corner; without a pick it is the longer part."""
+    for index in (first, second):
+        if not _is_line(sketch.Geometry[index]):
+            raise GeometryError(f"curve {index + 1} is not a line; chamfer joins two lines "
+                                "(use Sketch Fillet for arcs)")
+    corner = _corner_point(sketch, first, second)
+    if corner is None:
+        raise GeometryError("the two lines are parallel and have no corner to chamfer")
+    sides = []
+    for number, index in enumerate((first, second)):
+        line = sketch.Geometry[index]
+        pts = {1: line.StartPoint, 2: line.EndPoint}
+        keep = max(pts, key=lambda e: (pts[e] - corner).Length)
+        pick = points[number] if points else None
+        if pick is not None and (pick - corner).dot(pts[keep] - corner) < 0.0 < (
+                (pick - corner).dot(pts[3 - keep] - corner)):
+            keep = 3 - keep
+        away = pts[keep] - corner
+        reach = away.Length
+        sides.append((3 - keep, away * (1.0 / reach), reach))
+    return corner, sides
+
+
+def chamfer_geometry(sketch, first: int, second: int, distance: float, second_distance: float, points=None):
     """The cut of CAD.SKETCH.CHAMFER without changing the sketch: ``(end_a, end_b, cut_a, cut_b)``, the corner
-    end of each line and the two sketch-local points the chamfer line joins.
+    end of each line and the two sketch-local points the chamfer line joins. BUG-4676: the lines may stop short of
+    the corner or run past it, as Sketch Fillet takes them; they are carried on or cut back to the chamfer.
 
     PLAN-021 A3-07: the Sketch Chamfer dock draws ``cut_a``-``cut_b`` as its preview ghost; the handler cuts
     there. Raises GeometryError for what the operation refuses.
     """
-    for index in (first, second):
-        if not _is_line(sketch.Geometry[index]):
-            raise GeometryError(f"geometry {index} is not a line; chamfer joins two lines "
-                                "(use Sketch Fillet for arcs)")
-    corner = _corner_point(sketch, first, second)
-    if corner is None:
-        raise GeometryError("the two lines are parallel and have no corner to chamfer")
-
-    def corner_end(index):
-        line = sketch.Geometry[index]
-        pts = {1: line.StartPoint, 2: line.EndPoint}
-        end = min(pts, key=lambda e: (pts[e] - corner).Length)
-        if (pts[end] - corner).Length > max(1e-4, 1e-6 * line.length()):
-            raise GeometryError(f"line {index} does not reach the corner of the two lines; "
-                                "extend or trim it so they meet before chamfering")
-        return end, pts[end], pts[3 - end]
-
-    end_a, _, far_a = corner_end(first)
-    end_b, _, far_b = corner_end(second)
-    for index, far, back in ((first, far_a, distance), (second, far_b, second_distance)):
-        if (far - corner).Length <= back + _TOL:
-            raise GeometryError(f"chamfer distance {back:g} mm does not fit: line {index} is only "
-                                f"{(far - corner).Length:g} mm from the corner")
-    dir_a = (far_a - corner)
-    dir_a.normalize()
-    dir_b = (far_b - corner)
-    dir_b.normalize()
-    cut_a, cut_b = corner + dir_a * distance, corner + dir_b * second_distance
-    return end_a, end_b, cut_a, cut_b
+    corner, ((end_a, dir_a, reach_a), (end_b, dir_b, reach_b)) = _corner_sides(sketch, first, second, points)
+    for index, reach, back in ((first, reach_a, distance), (second, reach_b, second_distance)):
+        if reach <= back + _TOL:
+            raise GeometryError(f"chamfer distance {back:g} mm does not fit: line {index + 1} reaches only "
+                                f"{reach:g} mm from the corner")
+    return end_a, end_b, corner + dir_a * distance, corner + dir_b * second_distance
 
 
-def chamfer_distance2_for_angle(sketch, first: int, second: int, distance: float, angle_deg: float) -> float:
+def chamfer_distance2_for_angle(sketch, first: int, second: int, distance: float, angle_deg: float,
+                                points=None) -> float:
     """PLAN-024 4-C (BUG-2844): the second distance of a chamfer given as ``distance`` along line ``first`` and
     the angle the cut makes with that line, by the law of sines on the cut-off triangle at the lines' corner
     (the Sketch Chamfer dock's "distance and angle"). Refuses an angle the corner cannot take."""
-    for index in (first, second):
-        if not _is_line(sketch.Geometry[index]):
-            raise GeometryError(f"geometry {index} is not a line; chamfer joins two lines "
-                                "(use Sketch Fillet for arcs)")
-    corner = _corner_point(sketch, first, second)
-    if corner is None:
-        raise GeometryError("the two lines are parallel and have no corner to chamfer")
-    dirs = []
-    for index in (first, second):
-        line = sketch.Geometry[index]
-        far = max((line.StartPoint, line.EndPoint), key=lambda p: (p - corner).Length)
-        dirs.append(far - corner)
-    a, b = dirs
-    cosine = (a.x * b.x + a.y * b.y) / (a.Length * b.Length)
-    corner_deg = math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
+    corner_deg = _corner_degrees(_corner_sides(sketch, first, second, points)[1])
     if not 0.0 < angle_deg < 180.0 - corner_deg:
         raise GeometryError(f"chamfer angle must be between 0 and {180.0 - corner_deg:g} deg at this "
                             f"{corner_deg:g} deg corner")
     return distance * math.sin(math.radians(angle_deg)) / math.sin(math.radians(corner_deg + angle_deg))
 
 
-def chamfer_preview_geometry(sketch, first: int, second: int, distance: float, second_distance: float) -> list:
+def _corner_degrees(sides) -> float:
+    """The angle between the two kept parts of `_corner_sides`."""
+    a, b = sides[0][1], sides[1][1]
+    return math.degrees(math.acos(max(-1.0, min(1.0, a.x * b.x + a.y * b.y))))
+
+
+def chamfer_preview_geometry(sketch, first: int, second: int, distance: float, second_distance: float,
+                             points=None) -> list:
     """The chamfer line CAD.SKETCH.CHAMFER would add, as sketch-local Part geometry (A3-07 preview ghost)."""
     Part = __import__("Part")
-    _end_a, _end_b, cut_a, cut_b = chamfer_geometry(sketch, first, second, distance, second_distance)
+    _end_a, _end_b, cut_a, cut_b = chamfer_geometry(sketch, first, second, distance, second_distance, points)
     return [Part.LineSegment(cut_a, cut_b)]
 
 
@@ -685,28 +684,20 @@ def fillet_preview_geometry(sketch, first: int, second: int, radius: float, poin
     return [Part.Arc(*(Vector(x, y, 0.0) for x, y in arc))]
 
 
-def fillet_corner_lines(sketch, geometry: int, position: int):
-    """The two lines meeting at the vertex ``position`` (1 start, 2 end) of line ``geometry``, or None."""
-    if not _is_line(sketch.Geometry[geometry]):
-        return None
-    line = sketch.Geometry[geometry]
-    at = line.StartPoint if int(position) == 1 else line.EndPoint
-    for index, other in enumerate(sketch.Geometry):
-        if index != geometry and _is_line(other) and min(
-                (other.StartPoint - at).Length, (other.EndPoint - at).Length) < max(1e-4, _TOL):
-            return geometry, index
-    return None
-
-
 def chamfer_sketch_corner(ctx: HandlerContext) -> None:
     """CAD.SKETCH.CHAMFER: cut the corner of two lines with a straight line.
 
     ``edges`` names the two lines, ``distance`` is how far back along the first
     line from their common corner the cut starts (``distance2`` for the second
     line, equal by default; or ``angle``, the angle the cut makes with the first
-    line, which sets the second distance). The lines are shortened, the new
-    line is joined to both ends with coincident constraints, and its length is
-    a driving dimension. Fails atomically when the distance exceeds a line.
+    line, which sets the second distance). The lines are cut back (or carried
+    on) to the new line, which is joined to both ends with coincident
+    constraints. ``points`` (one per line) picks the corner of lines that cross.
+    The new line's length is a driving dimension (with its angle to the first
+    line, when the sketch was fully sized); where sizes were measured to
+    the corner, the corner is kept as a construction point carrying them, and
+    the two distances from it are the driving dimensions instead (BUG-4677).
+    Fails atomically when the distance exceeds a line.
     """
     FoamApp = _foamcad()
     Sketcher = __import__("Sketcher")
@@ -722,35 +713,59 @@ def chamfer_sketch_corner(ctx: HandlerContext) -> None:
     distance = to_mm(_require(ctx, "distance"))
     if distance <= 0:
         raise GeometryError("chamfer distance must be greater than zero")
+    points = ctx.command.params.get("points")
+    if points is not None:
+        if not isinstance(points, (list, tuple)) or len(points) != 2:
+            raise GeometryError("points must hold one pick point per line")
+        points = [_point(p, f"points[{n}]", FoamApp) for n, p in enumerate(points)]
     second_distance = distance
     angle = ctx.command.params.get("angle")
     if angle is not None:  # PLAN-024 4-C (BUG-2844): distance and angle
         if ctx.command.params.get("distance2") is not None:
             raise input_error(GeometryError("give distance2 or angle, not both"))
-        second_distance = chamfer_distance2_for_angle(sketch, first, second, distance, to_deg(angle))
+        second_distance = chamfer_distance2_for_angle(sketch, first, second, distance, to_deg(angle), points)
     elif ctx.command.params.get("distance2") is not None:
         second_distance = to_mm(ctx.command.params["distance2"])
         if second_distance <= 0:
             raise GeometryError("chamfer distance2 must be greater than zero")
-    end_a, end_b, cut_a, cut_b = chamfer_geometry(sketch, first, second, distance, second_distance)
+    end_a, end_b, cut_a, cut_b = chamfer_geometry(sketch, first, second, distance, second_distance, points)
 
-    # Drop the corner joint, move both ends back, then join the chamfer to them.
-    for number in reversed(range(int(sketch.ConstraintCount))):
-        c = sketch.Constraints[number]
-        if c.Type == "Coincident" and {(c.First, c.FirstPos), (c.Second, c.SecondPos)} == {
-                (first, end_a), (second, end_b)}:
-            sketch.delConstraint(number)
+    # BUG-4676/4677: the corner is first rounded with the arc whose tangent points are the shorter distance back:
+    # that trims or extends both lines and carries their sizes to the old corner exactly as Sketch Fillet does.
+    # The arc then gives way to the straight cut.
+    sized = sketch.solve() == 0 and sketch.DoF == 0
+    corner, sides = _corner_sides(sketch, first, second, points)
+    back = min(distance, second_distance)
+    radius = back * math.tan(math.radians(_corner_degrees(sides)) / 2.0)
+    try:
+        arc, kept = round_corner(sketch, first, second, corner + sides[0][1] * back, corner + sides[1][1] * back, radius)
+    except ValueError as exc:
+        raise GeometryError(f"cannot chamfer lines {first + 1} and {second + 1} by {distance:g} mm") from exc
+    sketch.delGeometry(arc)
+    sketch.solve()   # else the moves below write back the solver's copy, the deleted arc with it
+    if kept is not None:
+        kept -= 1
     for index, end, target in ((first, end_a, cut_a), (second, end_b, cut_b)):
-        sketch.moveGeometry(index, end, target, False)
+        if (sketch.getPoint(index, end) - target).Length > 1e-7:
+            sketch.moveGeometry(index, end, target, False)
         got = (sketch.getPoint(index, end) - target).Length
         if got > 1e-6:
-            raise GeometryError(f"line {index} is held by its constraints and cannot be shortened "
+            raise GeometryError(f"line {index + 1} is held by its constraints and cannot be shortened "
                                 f"(end is {got:g} mm from where the chamfer needs it)")
     new = sketch.addGeometry(Part.LineSegment(cut_a, cut_b), False)
     sketch.addConstraint(Sketcher.Constraint("Coincident", new, 1, first, end_a))
     sketch.addConstraint(Sketcher.Constraint("Coincident", new, 2, second, end_b))
     length = (cut_a - cut_b).Length
-    sketch.addConstraint(Sketcher.Constraint("Distance", new, length))
+    if kept is None:
+        sketch.addConstraint(Sketcher.Constraint("Distance", new, length))
+        if sized:   # its length alone leaves the cut free to turn: a fully sized sketch stays so
+            along, across = sides[0][1], cut_b - cut_a
+            turn = math.atan2(along.x * across.y - along.y * across.x, along.x * across.x + along.y * across.y)
+            lines = (first, end_a, new, 1) if turn > 0 else (new, 1, first, end_a)
+            sketch.addConstraint(Sketcher.Constraint("Angle", *lines, abs(turn)))
+    else:
+        sketch.addConstraint(Sketcher.Constraint("Distance", first, end_a, kept, 1, distance))
+        sketch.addConstraint(Sketcher.Constraint("Distance", second, end_b, kept, 1, second_distance))
     _finish(ctx, sketch, "sketch_chamfer", chamfer=new, distance_mm=distance, distance2_mm=second_distance,
             angle_deg=to_deg(angle) if angle is not None else None, length_mm=length)
 

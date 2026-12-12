@@ -35,6 +35,24 @@ class Decision(unittest.TestCase):
         self.assertFalse(draw_session.native_edit_sync(False, False, False))
 
 
+class ModelToolsFinishTheSketch(unittest.TestCase):
+    """PLAN-032 D2 (BUG-4657)."""
+
+    def test_which_tools(self):
+        from Gui.ribbon_spec import model_tool_commands
+        tools = model_tool_commands()
+        for name in ("CurveSpline", "CurvePolyline", "CurveHelix", "CurveIso", "Pull", "Fillet", "Pad", "CreateBox"):
+            self.assertIn("FoamCAD_" + name, tools)
+        for name in ("Select", "SelectHoles", "SketchFillet", "CreateSketch", "SketchExtrudeRegion", "Delete"):
+            self.assertNotIn("FoamCAD_" + name, tools)
+
+    def test_region_note(self):
+        note = draw_session.region_note
+        self.assertEqual(note({"result": "S", "left_out": []}), "")
+        self.assertIn("2 line(s)", note({"result": "S", "left_out": ["Edge3", "Edge4"]}))
+        self.assertIn("Edge1", note({"status": "no_closed_profile", "left_out": ["Edge1"]}))
+
+
 class OnlyRegionsUse(unittest.TestCase):
     def _sketch(self, *users):
         return types.SimpleNamespace(Name="Sketch", InList=list(users))

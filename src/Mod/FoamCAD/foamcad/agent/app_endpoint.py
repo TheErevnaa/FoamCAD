@@ -2,11 +2,12 @@
 """App-level agent endpoint (live-agent-recipes plan 2.5, 2.6).
 
 While "Allow agent sessions automatically" is on, a running FoamCAD publishes
-one endpoint for its whole lifetime. It answers exactly seven calls --
+one endpoint for its whole lifetime. It answers exactly nine calls --
 ``list``, ``create`` (optionally named), ``open``, ``activate``, ``save``
-(optionally to a new path), ``close`` (saving or discarding, said explicitly)
-and ``quit`` (close the window, discarding unsaved changes) -- and refuses
-anything else.
+(optionally to a new path), ``close`` (saving or discarding, said explicitly),
+``quit`` (close the window, discarding unsaved changes), ``files`` (the recent,
+project or sample files) and ``project`` (the project folder, or another one)
+-- and refuses anything else.
 It never touches a document itself: a *host* (the GUI adapter in
 ``Gui/agent_session.py``) does, on the GUI thread, through the dispatcher.
 
@@ -29,11 +30,12 @@ from .errors import CadApiError, ErrorCode
 from .session import (SessionClient, SessionServer, _get_discovery_dir, list_active_sessions,
                       pipe_alive, write_discovery)
 
-METHODS = ("list", "create", "open", "activate", "save", "close", "quit")
+METHODS = ("list", "create", "open", "activate", "save", "close", "quit", "files", "project")
 _ARGS = {"list": (), "create": (), "open": ("path",), "activate": ("document",), "save": ("document",),
-         "close": ("document",), "quit": ()}
+         "close": ("document",), "quit": (), "files": (), "project": ()}
 #: Optional arguments and their types (ISSUE-31: named create, save and close).
-_OPTIONAL = {"create": {"name": str}, "save": {"path": str}, "close": {"save": bool, "discard_unsaved": bool}}
+_OPTIONAL = {"create": {"name": str}, "save": {"path": str}, "close": {"save": bool, "discard_unsaved": bool},
+             "files": {"scope": str}, "project": {"path": str}}
 #: BUG-4110: how often a waiting ``open`` looks at a stepped open again (the GUI thread is free in between).
 OPEN_POLL_S = 0.05
 
@@ -92,7 +94,7 @@ def save_failure_text(document: str, path: str, exc: BaseException) -> str:
 
 
 class AppEndpoint:
-    """The seven app calls over a host; SessionServer serves it as its "service".
+    """The nine app calls over a host; SessionServer serves it as its "service".
 
     A host provides ``documents()`` (dicts with ``document``, ``file_path``,
     ``active``, ``session_id``), ``start_session(name) -> session_id``,
@@ -135,6 +137,9 @@ class AppEndpoint:
         try:
             if method == "open" and self._can_step():
                 result = self._open_stepped(**args)
+            elif method == "files":  # PLAN-032 F2: the folder is read off the GUI thread
+                opened = [d["file_path"] for d in self._dispatch(self.host.documents)]
+                result = file_list(getattr(self.host, "app", None), args.get("scope"), opened)
             else:
                 result = self._dispatch(lambda: getattr(self, "_" + method)(**args))
         except CadApiError as err:
@@ -284,12 +289,54 @@ class AppEndpoint:
         self.host.close_document(document)
         return {"document": document, "closed": True, "saved": save, "file_path": file_path, "revision": revision}
 
+    def _project(self, path: str | None = None) -> dict[str, Any]:
+        """PLAN-032 F2: the window's project; with *path*, its file dialogs and lists move to that project."""
+        result = project_folder(path)
+        changed = getattr(self.host, "project_changed", None)
+        if path and changed is not None:
+            changed()
+        return result
+
     def _quit(self) -> dict[str, Any]:
         # BUG-3660: a saved, unchanged document loses nothing, so it is not listed as discarded
         discarded = [d["document"] for d in self.host.documents()
                      if not (d.get("file_path") and d.get("modified") is False)]
         self.host.quit()
         return {"quitting": True, "pid": os.getpid(), "discarded": discarded}
+
+
+def file_list(app: Any, scope: str | None = None, opened: Any = ()) -> dict[str, Any]:
+    """``document_list``, here or in a window (*app*: its FoamApp): the files of *scope*, as the File tab has them."""
+    from ..support import project_files
+    if scope is not None and scope not in project_files.SCOPES:
+        raise CadApiError(ErrorCode.INVALID_INPUT,
+                          f"scope must be one of {', '.join(project_files.SCOPES)}; got {scope!r}")
+    if scope == "project" and not project_files.models_folder():
+        raise CadApiError(ErrorCode.MISSING_REFERENCE,
+                          "No project folder is known here; give one with project_folder path=<project folder>, or ask "
+                          "for scope \"all\" (the files used last)")
+    return project_files.listing(app, scope, opened)
+
+
+def project_folder(path: str | None = None) -> dict[str, Any]:
+    from ..support import project_files
+    if path:
+        try:
+            project_files.set_project(path)
+        except FileNotFoundError as exc:
+            raise CadApiError(ErrorCode.MISSING_REFERENCE, str(exc)) from exc
+    return project_files.where()
+
+
+def tell_project(client: Any) -> None:
+    """PLAN-032 E: the window an agent connects to follows the project the agent was started from."""
+    from ..support import project_files
+    folder = project_files.models_folder()
+    if folder:
+        try:
+            client.call("project", path=folder)
+        except (CadApiError, OSError):  # an older FoamCAD has no project call; it works as before
+            pass
 
 
 def _refusal(err: CadApiError) -> dict[str, Any]:
@@ -353,9 +400,17 @@ def _ambiguous(pids: list[Any]) -> dict[str, Any]:
         "need, or name one with -ProcessId.")}
 
 
+def active_session(client: Any) -> dict[str, Any] | None:
+    """The document in front in *client*'s window, when it has an agent session."""
+    return next((d for d in client.call("list")["documents"] if d["active"] and d["session_id"]), None)
+
+
 def launcher_choice(document: str | None = None, *, running: bool = False,
                     pid: int | None = None) -> dict[str, Any]:
     """What ``Launch-FoamCAD-MCP.ps1 -Gui`` does: attach, start FoamCAD, or refuse.
+
+    PLAN-032: in a window with no model open it names the window (``action`` "window"); connecting an agent opens
+    nothing. The server makes a document when a tool first needs one.
 
     ``running`` says a FoamCAD process exists. Without an endpoint it is either
     not running (start one) or has the setting off: then only a session the
@@ -370,11 +425,13 @@ def launcher_choice(document: str | None = None, *, running: bool = False,
     if meta is not None:
         client = AppClient(meta)
         try:
+            tell_project(client)
             if document:
                 chosen = client.call("open", path=document)
             else:
-                active = [d for d in client.call("list")["documents"] if d["active"] and d["session_id"]]
-                chosen = active[0] if active else client.call("create")
+                chosen = active_session(client)
+                if chosen is None:
+                    return {"action": "window", "pid": meta["pid"]}
         finally:
             client.close()
         return {"action": "attach", "session_id": chosen["session_id"], "document": chosen["document"]}
@@ -456,5 +513,5 @@ def main(argv: list[str] | None = None) -> None:
     print(json.dumps(choose_with_timeout(args.document, args.running, args.pid, args.timeout)))
 
 
-__all__ = ["METHODS", "AppClient", "AppEndpoint", "AppEndpointServer", "app_discovery_dir",
+__all__ = ["METHODS", "AppClient", "AppEndpoint", "AppEndpointServer", "active_session", "app_discovery_dir",
            "choose_with_timeout", "find_app_endpoint", "find_app_endpoints", "launcher_choice", "main"]

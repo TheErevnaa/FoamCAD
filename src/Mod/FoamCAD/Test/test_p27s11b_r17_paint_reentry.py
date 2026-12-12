@@ -53,6 +53,25 @@ class PaintDepthBug4438(unittest.TestCase):
         # the clock is not reset while skipped: the first traced event after the paint pumps
         self.assertLess(guard, body.index("lastCalledTime = currTime;\n        QGuiApplication::processEvents()"))
 
+    def test_trace_callback_pumps_only_for_the_command_or_inside_a_timer(self):
+        # BUG-4687/4695: leaving a sketch from the console deletes its task panel; a Python filter on the events that
+        # sends pumped (with only child-removed and deferred-delete held, any other event of the teardown still did),
+        # timers ran, and their widget walks met the half-deleted panel. The command's own Python pumps, and so does
+        # Python a timer or a queued call runs: live checks wait inside menus and dialogs there.
+        # Live: sketch_line_on_face_gui_check, and regions_list / pole_editor / sketch3d_style must not hang
+        text = _read("PythonTracing.cpp")
+        body = _function(text, "int PythonTracing::tracer_callback(")
+        rule = ("(GUIApplication::deliveryDepth() <= Private::deliveryDepth\n"
+                "            || GUIApplication::inTimerDelivery())")
+        self.assertLess(body.index(rule), body.index("QGuiApplication::processEvents()"))
+        self.assertIn("Private::deliveryDepth = GUIApplication::deliveryDepth();",
+                      _function(text, "void PythonTracing::setPythonTraceEnabled("))
+        scope = _read("GuiApplication.cpp")
+        self.assertIn("innermostDelivery == QEvent::Timer || innermostDelivery == QEvent::MetaCall", scope)
+        self.assertIn("innermostDelivery = type;", scope)
+        self.assertIn("innermostDelivery = outer;", scope)
+        self.assertNotIn("isTearingDown", scope)
+
     def test_sequencer_bar_does_not_pump_or_repaint_inside_a_paint(self):
         text = _read("ProgressBar.cpp")
         set_value = _function(text, "void SequencerBar::setValue(int step)")

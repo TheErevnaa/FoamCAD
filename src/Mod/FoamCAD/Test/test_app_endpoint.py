@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""The app-level agent endpoint: seven calls, everything else refused (plan 2.5, ISSUE-31)."""
+"""The app-level agent endpoint: nine calls, everything else refused (plan 2.5, ISSUE-31)."""
 
 import os
 import sys
@@ -231,6 +231,25 @@ class AppEndpointCalls(unittest.TestCase):
         modified["A"] = None
         self.assertEqual(self.call("quit")["result"]["discarded"], ["A", "Unnamed1"])
 
+    def test_files_and_project(self):
+        """PLAN-032 F2: the lists of the File tab, and the project folder, through the endpoint."""
+        from foamcad.support import project_files
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ):
+            os.environ.pop(project_files.PROJECT_ENV, None)
+            self.assertEqual(self.call("files", scope="project")["error"]["code"], ErrorCode.MISSING_REFERENCE.value)
+            self.assertEqual(self.call("files", scope="x")["error"]["code"], ErrorCode.INVALID_INPUT.value)
+            self.assertEqual(self.call("project")["result"], {"project": None, "folder": None})
+            missing = self.call("project", path=os.path.join(root, "none"))
+            self.assertEqual(missing["error"]["code"], ErrorCode.MISSING_REFERENCE.value)
+            design = os.path.join(root, "design")
+            self.assertEqual(self.call("project", path=root)["result"], {"project": root, "folder": design})
+            model = os.path.join(design, "m.foamcad")
+            Path(model).write_bytes(b"x")
+            self.host.docs["M"] = model
+            listed = self.call("files")["result"]
+            self.assertEqual((listed["scope"], [f["path"] for f in listed["files"]]), ("project", [model]))
+            self.assertTrue(listed["files"][0]["open"])
+
     def test_anything_else_is_refused_without_touching_the_host(self):
         for message in ({"type": "app", "method": "delete", "args": {}},
                         {"type": "app"},
@@ -311,14 +330,16 @@ class AppEndpointOverPipe(unittest.TestCase):
         self.assertIsNone(find_app_endpoint())
         self.assertTrue(self.server.discovery_file.exists())
 
-    def test_launcher_choice_prefers_open_then_active_then_create(self):
+    def test_launcher_choice_prefers_open_then_active_then_the_empty_window(self):
         path = os.path.join(self.tmp.name, "b.FCStd")
         Path(path).write_bytes(b"")
         self.assertEqual(launcher_choice(path)["session_id"], "sid-b")
         self.assertEqual(launcher_choice()["session_id"], "sid-b")  # b is now active
+        # PLAN-032: with no model in front, connecting names the window and makes no document
         self.host.active = ""
-        self.assertEqual(launcher_choice(), {"action": "attach", "session_id": "sid-Unnamed2",
-                                             "document": "Unnamed2"})
+        before = list(self.host.docs)
+        self.assertEqual(launcher_choice(), {"action": "window", "pid": os.getpid()})
+        self.assertEqual(list(self.host.docs), before)
 
     def test_two_windows_are_never_guessed(self):
         # BUG-072: with several FoamCAD windows the launcher attached to whichever

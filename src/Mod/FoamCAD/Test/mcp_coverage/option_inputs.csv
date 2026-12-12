@@ -512,6 +512,7 @@ commands_gp7.py,CellZoneIntent,SEM.CELL_ZONE_INTENT.CREATE,op_input,,,lock_after
 commands_gp7.py,CellZoneIntent,SEM.CELL_ZONE_INTENT.CREATE,op_input,,,members,not_set_in_gui_code
 commands_gp7.py,CellZoneIntent,SEM.CELL_ZONE_INTENT.CREATE,op_input,,,name,not_set_in_gui_code
 commands_gp7.py,CellZoneIntent,SEM.CELL_ZONE_INTENT.CREATE,op_input,,,role,not_set_in_gui_code
+commands_foammesh.py,CfdDataPanel,PUB.FOAMMESH_MEASURE,op_input,,,remeasure,not_set_in_gui_code
 commands.py,Chamfer,CAD.CHAMFER,gui_option,angle,angle,angle,same_name
 commands.py,Chamfer,CAD.CHAMFER,gui_option,distance,length,distance,same_name
 commands.py,Chamfer,CAD.CHAMFER,gui_option,distance2,length,distance2,same_name

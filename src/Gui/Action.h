@@ -103,6 +103,8 @@ public:
 
     /// Clean the title by stripping the mnemonic symbol '&' and ending punctuation
     static QString cleanTitle(const QString& title);
+    /// FoamCAD BUG-4659: a shortcut as shown to the user; keys pressed in turn read "V then O", not "V, O"
+    static QString shortcutText(const QKeySequence& keys);
 
     Command* command() const
     {

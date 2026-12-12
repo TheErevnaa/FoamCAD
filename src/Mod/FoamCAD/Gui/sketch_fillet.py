@@ -158,13 +158,21 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     dock = QtWidgets.QDockWidget(tr("Sketch Fillet"), window)
     dock.setObjectName(DOCK_NAME)
-    body = QtWidgets.QWidget(dock)
+    frame = QtWidgets.QWidget(dock)
+    frame_layout = QtWidgets.QVBoxLayout(frame)
+    # BUG-4660: a dock squeezed by the ones above it cut the wrapped texts in half; they scroll instead
+    scroll = QtWidgets.QScrollArea(frame)
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    body = QtWidgets.QWidget(scroll)
     layout = QtWidgets.QVBoxLayout(body)
+    layout.setContentsMargins(0, 0, 0, 0)
     layout.setAlignment(QtCore.Qt.AlignTop)
     layout.addWidget(QtWidgets.QLabel(tr("<b>Sketch Fillet</b>"), body))
     note = QtWidgets.QLabel(
-        tr("Type the radius, pick corners or two lines, then press Enter. "
-        "The tool stays: each further pick is filleted at once. Done closes, Esc cancels."), body)
+        tr("Type the radius, then pick corners or two lines: each pick is filleted at once. "
+        "Enter takes what was picked before. Done closes, Esc cancels."), body)
     note.setWordWrap(True)
     layout.addWidget(note)
     form = QtWidgets.QFormLayout()
@@ -186,12 +194,14 @@ def show(sketch):  # pragma: no cover - requires a GUI session
     status.setWordWrap(True)
     layout.addWidget(status)
     buttons = QtWidgets.QHBoxLayout()
-    done = QtWidgets.QPushButton(tr("Done"), body)
-    cancel = QtWidgets.QPushButton(tr("Cancel"), body)
+    done = QtWidgets.QPushButton(tr("Done"), frame)
+    cancel = QtWidgets.QPushButton(tr("Cancel"), frame)
     buttons.addWidget(done)
     buttons.addWidget(cancel)
-    layout.addLayout(buttons)
-    dock.setWidget(body)
+    scroll.setWidget(body)
+    frame_layout.addWidget(scroll)
+    frame_layout.addLayout(buttons)
+    dock.setWidget(frame)
 
     closed = [False]
     armed = [False]   # PLAN-021 A3-07: after the first fillet, a complete pick is filleted at once
@@ -200,15 +210,15 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     def ghost(*_args):
         """PLAN-021 A3-07: the arc each picked line corner would get at the typed radius (nothing committed)."""
-        from foamcad.cad.sketch_edit import fillet_corner_lines, fillet_preview_geometry  # noqa: PLC0415
+        from foamcad.cad.sketch_edit import corner_curves, fillet_preview_geometry  # noqa: PLC0415
 
         curves = []
         if not closed[0] and not busy[0]:
             try:
                 corners, edges, points = picked_targets(sketch)
                 pairs = ([(edges[0], edges[1], points)] if len(edges) == 2 and not corners else
-                         [(pair[0], pair[1], None) for pair in
-                          (fillet_corner_lines(sketch, g, p) for g, p in corners) if pair])
+                         [(pair[0], pair[1], [(ref.x, ref.y) for ref in pair[2:]]) for pair in
+                          (corner_curves(sketch, g, p) for g, p in corners) if pair])
                 curves = [c for a, b, picks in pairs
                           for c in fillet_preview_geometry(sketch, a, b, float(radius.value()), picks)]
             except Exception:  # noqa: BLE001 - selection mid-change or an unfit corner: no ghost
@@ -231,11 +241,19 @@ def show(sketch):  # pragma: no cover - requires a GUI session
         if armed[0] and not busy[0] and (corners or len(edges) == 2):
             commit()
 
+    picks = [0]   # picks and un-picks so far, for watch_empty_clicks
+
     class Observer:
         def addSelection(self, *_):
+            picks[0] += 1
             QtCore.QTimer.singleShot(0, refresh)
 
-        removeSelection = setSelection = clearSelection = addSelection
+        removeSelection = addSelection
+
+        def clearSelection(self, *_):
+            QtCore.QTimer.singleShot(0, refresh)
+
+        setSelection = clearSelection
 
     observer = Observer()
 
@@ -319,7 +337,8 @@ def show(sketch):  # pragma: no cover - requires a GUI session
                 FoamApp.ParamGet(_PARAMS).SetFloat("SketchFilletRadius", value)
             if closed[0]:
                 return
-            status.setText(text)
+            if result is not None or not armed[0]:  # BUG-4660: Enter with no new pick keeps "filleted with ..."
+                status.setText(text)
             if result is not None and result.succeeded:
                 armed[0] = True   # PLAN-021 A3-07: stay for the next corner
                 FoamGui.Selection.clearSelection()
@@ -362,7 +381,7 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     from .options_host import _selection_stamp, restore_selection, watch_empty_clicks  # noqa: PLC0415
 
-    watch_empty_clicks(dock, empty_click)
+    watch_empty_clicks(dock, empty_click, picks)
 
     dock._foamcad_radius = radius
     dock._foamcad_status = status
@@ -370,6 +389,10 @@ def show(sketch):  # pragma: no cover - requires a GUI session
     dock._foamcad_apply = commit
     dock._foamcad_close = finish
     _ACTIVE[0] = dock
+    from .options_host import _structure_slot, options_min_height  # noqa: PLC0415
+
+    structure = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
+    dock.setMinimumHeight(options_min_height(*_structure_slot(window, structure), wanted=230))
     window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
     dock.show()
     dock.raise_()

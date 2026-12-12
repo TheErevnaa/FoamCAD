@@ -985,6 +985,16 @@ QAbstractSpinBox:up-button {
   margin-bottom:-1px;
 }
 
+/* BUG-4655: a box without buttons (the sketch dimension boxes) keeps no room for them; Qt otherwise
+   left its text field 1 px wide and the box looked empty. */
+QAbstractSpinBox[buttonSymbols="2"]::up-button, QAbstractSpinBox[buttonSymbols="2"]::down-button,
+QAbstractSpinBox[buttonSymbols="NoButtons"]::up-button, QAbstractSpinBox[buttonSymbols="NoButtons"]::down-button {
+  subcontrol-position: none;
+  width: 0px;
+  border: none;
+  margin: 0px;
+}
+
 QAbstractSpinBox:up-button:hover{
   background-color: @GeneralBackgroundHoverColor;
 }

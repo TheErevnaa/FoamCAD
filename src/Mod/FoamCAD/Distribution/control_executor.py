@@ -146,7 +146,8 @@ def execute_step(
     for thread in threads:
         thread.start()
     timed_out = cancelled = False
-    deadline = time.monotonic() + step.timeout_seconds
+    begun = time.monotonic()
+    deadline = begun + step.timeout_seconds
     while process.poll() is None:
         if cancel_event is not None and cancel_event.is_set():
             cancelled = True
@@ -157,7 +158,11 @@ def execute_step(
         time.sleep(0.05)
     if process.poll() is None:
         try:
-            if os.name == "nt":
+            if os.name == "nt" and time.monotonic() - begun < 2.0:
+                # BUG-4689: a break that reaches a process still loading its DLLs makes Windows show "The application
+                # was unable to start correctly (0xc0000142)" and wait for a click; ending it shows nothing
+                process.kill()
+            elif os.name == "nt":
                 process.send_signal(signal.CTRL_BREAK_EVENT)
             else:
                 os.killpg(process.pid, signal.SIGTERM)

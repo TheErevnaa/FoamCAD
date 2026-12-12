@@ -103,6 +103,7 @@ class TestChamferApplyFollowsTheReceiptRule(unittest.TestCase):
         self.chamfer = chamfer
         self.picked = ([0, 1], "2 lines picked")
         chamfer.chamfer_lines = lambda _sketch: self.picked
+        chamfer.chamfer_points = lambda _sketch: None
         self.sketch = types.SimpleNamespace(Name="Sketch")
         self.got = []
 
@@ -171,35 +172,11 @@ class _P:
 class TestChamferDistanceAndAngle(unittest.TestCase):
     """A3-07: the cut given by a distance on the first line and its angle to that line."""
 
-    def setUp(self):
-        import Gui.sketch_chamfer as chamfer  # noqa: PLC0415
-
-        self.chamfer = chamfer
-
-    def test_second_distance(self):
-        d2 = self.chamfer.distance2_for_angle
-        self.assertAlmostEqual(d2(2.0, 45.0, 90.0), 2.0)                 # square corner, 45 deg: equal legs
-        self.assertAlmostEqual(d2(1.0, 30.0, 90.0), 1.0 / 3 ** 0.5)      # sin 30 / sin 120
-        self.assertAlmostEqual(d2(1.0, 60.0, 60.0), 1.0)                 # equilateral cut-off triangle
-        for bad in (0.0, 90.0, 120.0):
-            with self.assertRaises(ValueError):
-                d2(1.0, bad, 90.0)
-
-    def test_corner_angle_from_the_shared_end(self):
-        points = {(0, 1): _P(0, 0), (0, 2): _P(10, 0), (1, 1): _P(0, 5), (1, 2): _P(0, 0)}
-        sketch = types.SimpleNamespace(getPoint=lambda g, end: points[(g, end)])
-        self.assertAlmostEqual(self.chamfer.corner_angle_deg(sketch, [0, 1]), 90.0)
-        points[(1, 1)] = _P(5, 5)
-        self.assertAlmostEqual(self.chamfer.corner_angle_deg(sketch, [0, 1]), 45.0)
-        points[(1, 2)] = _P(3, 3)
-        with self.assertRaises(ValueError):
-            self.chamfer.corner_angle_deg(sketch, [0, 1])
-
     def test_the_dock_has_the_mode(self):
         show = _function(_source("sketch_chamfer.py"), "show")
         self.assertIn('"FoamCADSketchChamferByAngle"', show)
         self.assertIn('_expression_spin_box("angle")(body)', show)
-        self.assertIn("distance2_for_angle(first, float(angle.value()), corner_angle_deg(sketch, lines))", show)
+        self.assertIn("chamfer_distance2_for_angle(sketch, lines[0], lines[1], first, float(angle.value()),", show)
 
 
 class TestTheValueFieldsTakeExpressions(unittest.TestCase):

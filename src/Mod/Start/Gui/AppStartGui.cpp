@@ -80,7 +80,13 @@ public:
         auto hGrp = App::GetApplication().GetParameterGroupByPath(
             "User parameter:BaseApp/Preferences/Mod/Start"
         );
-        bool showOnStartup = hGrp->GetBool("ShowOnStartup", true);
+        // FoamCAD PLAN-032 D: no start screen; files are opened from the File tab. An existing profile is changed
+        // once, so switching it on again in the preferences holds.
+        if (!hGrp->GetBool("FoamCADStartScreenRetired", false)) {
+            hGrp->SetBool("FoamCADStartScreenRetired", true);
+            hGrp->SetBool("ShowOnStartup", false);
+        }
+        bool showOnStartup = hGrp->GetBool("ShowOnStartup", false);
         if (showOnStartup) {
             Gui::Application::Instance->commandManager().runCommandByName("Start_Start");
             QTimer::singleShot(100, [this] { EnsureLaunched(); });

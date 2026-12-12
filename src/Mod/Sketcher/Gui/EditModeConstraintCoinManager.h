@@ -137,6 +137,9 @@ public:
 
     SoSeparator* getConstraintIdSeparator(int i);
 
+    /// FoamCAD BUG-4655: where dimension i's label text stands, in sketch coordinates; false without a label
+    bool getDatumLabelCenter(int i, SbVec3f& center) const;
+
     void createEditModeInventorNodes();
 
 private:

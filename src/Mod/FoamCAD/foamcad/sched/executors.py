@@ -55,6 +55,10 @@ class ExecutorBase:
                 "doc_label": getattr(doc, "Label", ""), "doc_file": getattr(doc, "FileName", "")}
         if preview:
             body["task"] = "preview"
+        else:
+            # BUG-4691: the master's object names; a replica lacking one is out of step whatever its seq says (Edit
+            # 3D Sketch was refused "No object named 'Sketch3D'" on a replica at the master's seq)
+            body["names"] = sorted(o.Name for o in getattr(doc, "Objects", ()))
         task.base_seq = plan.to_seq
         return TaskRequest(task.task_id, self.api.doc_uuid(doc), plan.to_seq, body, int(threads), id_base,
                            float(getattr(task.command, "timeout_s", 0.0) or 0.0),
@@ -68,7 +72,9 @@ class ExecutorBase:
             return ExecutorReport("done", reply.report["result"], reply.report["outcome"], reply.committed, merged,
                                   dict(reply.report.get("timings", {})), worker=worker)
         if reply.status == "resync":
-            return ExecutorReport("resync", detail="replica not at base_seq", worker=worker)
+            missing = (reply.report or {}).get("missing")
+            detail = "replica lacks %s" % ", ".join(missing) if missing else "replica not at base_seq"
+            return ExecutorReport("resync", detail=detail, worker=worker)
         return ExecutorReport("error", detail=reply.report.get("error", "worker error"), worker=worker)
 
     # -- adopt hooks ---------------------------------------------------------------------------------------

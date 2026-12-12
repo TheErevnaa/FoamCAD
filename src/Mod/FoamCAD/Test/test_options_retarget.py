@@ -46,6 +46,12 @@ class SelectionResponseTests(unittest.TestCase):
         self.assertEqual(options_host.selection_response(_CAPTURED, (), _CAPTURED,
                                                          can_retarget=True), 'keep')
 
+    def test_a_placed_point_is_not_an_empty_click(self):
+        # BUG-4658: a Spline's first point cleared the picked face; the form applied one point and showed
+        # "click the next point" as an error
+        self.assertEqual(options_host.selection_response(_CAPTURED, (), _CAPTURED, can_retarget=True,
+                                                         places_clicks=True), 'same')
+
     def test_new_pick_retargets_a_form_only_command(self):
         self.assertEqual(options_host.selection_response(_CAPTURED, _OTHER, _CAPTURED,
                                                          can_retarget=True), 'retarget')

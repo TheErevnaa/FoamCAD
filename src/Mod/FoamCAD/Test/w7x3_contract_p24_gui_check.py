@@ -31,7 +31,10 @@ def _arm(name):
             g.resetEdit()
         g.setEdit(name)
         v = g.ActiveView
+        animated = v.isAnimationEnabled()
+        v.setAnimationEnabled(False)  # a turn still running moves the camera again after the position set below
         v.viewTop()
+        v.setAnimationEnabled(animated)
         v.setCameraType("Orthographic")
         v.getCameraNode().height.setValue(60)
         v.getCameraNode().position.setValue(0, 0, 100)
@@ -138,7 +141,10 @@ def scenario(live, lane):
 
     def empty_click(undo0):
         live.ptr(action="move", point=[25, -18, 0], wait_ms=150)
-        live.ptr(action="click", point=[25, -18, 0], wait_ms=1500)
+        reply, refused = live.ptr(action="click", point=[25, -18, 0], wait_ms=1500)
+        if refused:  # a click that never reached the view is the check's fault, not the tool's
+            lane.check(False, "the empty click reaches the view", reply)
+            return
         settle(live, undo0)
 
     # ---- BUG-3343 / BUG-3344: Sketch card tools ------------------------------------------------------------

@@ -124,7 +124,7 @@ def retarget_note(refusal, title) -> str:
 
 
 def selection_response(captured, current, last_seen, *, follows_selection=False,
-                       can_retarget=False) -> str:
+                       can_retarget=False, places_clicks=False) -> str:
     """How an open tool reacts to a selection change (P1 #10).
 
     ``same``: nothing new to react to. ``keep``: an empty click; the tool stays
@@ -134,8 +134,10 @@ def selection_response(captured, current, last_seen, *, follows_selection=False,
     more (Ctrl+click); the tool re-opens on the larger target without applying
     the form first (owner decision 2026-11-22). Only an explicit close, Esc,
     another tool or a document change retires a tool.
+    ``places_clicks``: the tool's own clicks place points (Spline, Polyline), so one that cleared the selection
+    is a point, not an empty click that applies the form (BUG-4658).
     """
-    if follows_selection or current == captured or current == last_seen:
+    if follows_selection or current == captured or current == last_seen or (places_clicks and not current):
         return "same"
     if not current:
         return "keep"
@@ -841,9 +843,19 @@ def save_options(tool_id, memory):  # pragma: no cover - preference store
     _stored(_OPTIONS_GROUP, tool_id, memory)
 
 
+#: PLAN-032 E: where each file dialog was left inside the project, for this session only
+_PROJECT_FOLDERS: dict = {}
+
+
 def dialog_folder(key, fallback="") -> str:  # pragma: no cover - preference store
-    """The folder the *key* file dialog was last left in (2C.5), else *fallback*."""
+    """The folder the *key* file dialog was last left in (2C.5), else *fallback*. PLAN-032 E: in a project, its
+    ``design`` folder, or the folder inside it the dialog was left in since."""
     import os
+    from foamcad.support import project_files
+    project = project_files.models_folder()
+    if project:
+        left = _PROJECT_FOLDERS.get(key, "")
+        return left if project_files.inside_project(left) and os.path.isdir(left) else project
     folder = _stored(_FOLDERS_GROUP, key)
     return folder if folder and os.path.isdir(folder) else str(fallback or "")
 
@@ -867,9 +879,14 @@ def default_dialog_folder() -> str:  # pragma: no cover - preference store
 
 def remember_folder(key, path):  # pragma: no cover - preference store
     import os
+    from foamcad.support import project_files
     if path:
         path = str(path)
-        _stored(_FOLDERS_GROUP, key, path if os.path.isdir(path) else os.path.dirname(path))
+        folder = path if os.path.isdir(path) else os.path.dirname(path)
+        if project_files.models_folder():
+            _PROJECT_FOLDERS[key] = folder
+        else:
+            _stored(_FOLDERS_GROUP, key, folder)
 
 
 def filter_patterns(filters) -> tuple:
@@ -1926,11 +1943,13 @@ def restore_selection(stamp):  # pragma: no cover - requires a GUI session
                 FoamGui.Selection.addSelection(document_name, object_name, sub)
 
 
-def watch_empty_clicks(dock, on_click):  # pragma: no cover - requires a GUI session
+def watch_empty_clicks(dock, on_click, picks):  # pragma: no cover - requires a GUI session
     """BUG-3343 (W7-X3): call *on_click*(stamp) after a plain left click on empty canvas (no model element under
     it) while *dock* lives; *stamp* is the selection before the press, so a tool whose target the click cleared
     can put it back (``restore_selection``) and commit, as an options form does (D9). For tools with their own
-    dock (Sketch Fillet, Sketch Chamfer)."""
+    dock (Sketch Fillet, Sketch Chamfer). ``picks[0]`` is the tool's count of picks: a click that
+    picked calls *on_click* too, so it applies at once, but with nothing to put back. The hit test does not see an
+    open sketch's lines, and the line picked before came back to be joined with the next pick (BUG-4684)."""
     QtCore, _, _ = _qt()
     press = [None]
 
@@ -1949,7 +1968,7 @@ def watch_empty_clicks(dock, on_click):  # pragma: no cover - requires a GUI ses
             return False
         pos = event.position().toPoint() if hasattr(event, 'position') else event.pos()
         if kind == QtCore.QEvent.MouseButtonPress:
-            press[0] = None if event.modifiers() else ((pos.x(), pos.y()), _selection_stamp())
+            press[0] = None if event.modifiers() else ((pos.x(), pos.y()), _selection_stamp(), picks[0])
             return False
         start, press[0] = press[0], None
         if start is None or not is_canvas_click(start[0], (pos.x(), pos.y())):
@@ -1958,7 +1977,9 @@ def watch_empty_clicks(dock, on_click):  # pragma: no cover - requires a GUI ses
         point = (round(pos.x() * ratio), round((watched.height() - pos.y()) * ratio - 1))
 
         def later():
-            if empty(point):
+            if picks[0] != start[2]:
+                on_click(())
+            elif empty(point):
                 trace_canvas("own dock %s: empty click at %s" % (dock.objectName(), point))
                 on_click(start[1])
         QtCore.QTimer.singleShot(80, later)
@@ -3679,7 +3700,7 @@ def show_options(
         waiting = deferred_receipt[0]
         if escape_cancels_commit(waiting is not None and not waiting.done):
             detached[0] = False  # BUG-3769: Esc after Done stops the running commit; close_options cancels it
-        close_options()  # disarms an armed tool too
+        closed_by_user()  # disarms an armed tool too
         lifecycle.disarm("Esc")
         return "tool"
 
@@ -4480,6 +4501,13 @@ def show_options(
             return result
         except Exception as exc:  # noqa: BLE001 - keep the form open for correction
             from .result_text import user_words  # noqa: PLC0415 - PLAN-027 RW: no Python text on the panel
+            from .surface_params import NotReady  # noqa: PLC0415
+            if callback is preview and isinstance(exc, NotReady):  # BUG-4658: a tool just opened has no fault yet
+                clear_preview()
+                set_state(lifecycle.PREVIEW_NONE)
+                status.setText(_carried(tool_id, str(exc)[:1].upper() + str(exc)[1:] + ".", True,
+                                        stamp=model_stamp(document)))
+                return None
             text = tr("Not applied: {exc}").format(exc=user_words(str(exc)))
             report = text
             if callback is preview:
@@ -4549,7 +4577,13 @@ def show_options(
         except Exception:
             pass
 
-    close_button.clicked.connect(close_options)
+    def closed_by_user():
+        """Cancel, Close or Esc: the last commit's report belongs to the form the tool reopens by itself, so a tool
+        the user closed and opened again does not start on "applied (one undo step)"."""
+        _COMMIT_CARRY[0] = None
+        close_options()
+
+    close_button.clicked.connect(closed_by_user)
 
     def tool_lifetime(watched, event):
         if event.type() in (QtCore.QEvent.Close, QtCore.QEvent.Hide):
@@ -4647,6 +4681,7 @@ def show_options(
             selection_stamp, current, last_seen[0],
             follows_selection=follows_selection,
             can_retarget=bool(opening),
+            places_clicks=getattr(dock, '_foamcad_places_clicks', bool)(),
         )
         last_seen[0] = current
         if response == "retarget":
@@ -4757,6 +4792,8 @@ def show_options(
         ``sheet``: the click was on a drawing page (BUG-3391), whose own selection says whether it hit a view."""
         if closed[0]:
             return None  # an earlier form of the tool: its filter outlives it until the dock is deleted
+        if getattr(dock, '_foamcad_places_clicks', bool)():
+            return trace_canvas("options: the tool's own click places a point")  # BUG-4658: Enter finishes
         if _find() is not dock or committing[0]:
             return trace_canvas("options: tool state dock=%s committing=%s" % (_find() is dock, committing[0]))
         if picking[0] is None and _selection_stamp() != stamp:  # a picking field keeps its own selection
@@ -4957,7 +4994,7 @@ def show_options(
     dock._foamcad_preview = (lambda: run(preview, tr("preview:"))) if preview else None
     dock._foamcad_preview_timer = preview_timer
     dock._foamcad_request_preview = request_preview
-    dock._foamcad_close = close_options
+    dock._foamcad_close = closed_by_user
     dock._foamcad_leave = leave  # PLAN-021 2B.2: every way of leaving a pending value
     dock._foamcad_auto_apply = auto  # BUG-2608: a drag release applies only a tool that applies on leaving
     dock._foamcad_escape = escape  # one Esc, one layer (2B.3)
@@ -4973,6 +5010,7 @@ def show_options(
     # its arrow set the hidden Reverse box) says so here: what it writes is the user's edit, as a typed value is.
     dock._foamcad_note_edit = edited.add
     dock._foamcad_hint = show_target
+    dock._foamcad_picking = lambda: picking[0] is not None
     dock._foamcad_keep_open = repeat.isChecked
     dock._foamcad_target = lambda: captured_target
 

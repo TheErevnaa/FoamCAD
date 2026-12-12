@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+
+from foamcad.support.project_files import SAMPLES, samples
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -52,11 +54,13 @@ TOUR = (
          "Std_Export"),
 )
 
-#: FoamCAD's own example files, in the order a new user should meet them.
-SAMPLES = ("Schenkel.stp", "PartDesignExample.FCStd", "AssemblyExample.FCStd",
-           "EngineBlock.FCStd")
-
 WHATS_NEW = (
+    "FoamCAD opens on the File tab with no document; File lists recent files and the files of the open project. "
+    "New documents are named Design_00, Design_01, ...",
+    "Finishing a closed sketch makes a surface of every closed area; a Design or Surface tool finishes the open "
+    "sketch by itself.",
+    "Sketch Fillet and Chamfer trim both lines at the corner and keep the sizes; Spline and Polyline are drawn by "
+    "clicking.",
     "Find command (S or Ctrl+Shift+P) understands synonyms: extrude, fillet, boolean, export stl.",
     "Single-key tools in the 3D view: P Pull, M Move, F Fill, C Combine, K Sketch, "
     "Q Measure, X Section, H Hide, I Isolate, S Find.",
@@ -66,12 +70,6 @@ WHATS_NEW = (
     "(edit keys in Tools ▸ Customize).",
     "Models saved with everything hidden now open showing their shapes.",
 )
-
-
-def samples(directory: str) -> list[str]:
-    """Existing sample paths under *directory*, in SAMPLES order."""
-    return [os.path.join(directory, name) for name in SAMPLES
-            if os.path.isfile(os.path.join(directory, name))]
 
 
 def objects_to_show(records) -> list[str]:

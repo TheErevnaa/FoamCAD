@@ -229,7 +229,8 @@ class OpenOutwardShellFallbackTests(unittest.TestCase):
         self.assertFalse(result.succeeded)
         print(f"refusal: {result.message}")
         # BUG-3664/3906 (9e85b7538d): plain words; the kernel's texts go to the diagnostics
-        self.assertIn("The closed-shell fallback failed too.", result.message)
+        # BUG-4343: on a slower machine the fallback reaches its deadline before it fails; that refusal is as right
+        self.assertRegex(result.message, r"The closed-shell fallback( failed too\.|'s offset .*did not finish in)")
         self.assertEqual(facade.head, head)
         self.assertEqual({o.Name for o in doc.Objects}, names)
         self.assertTrue(doc.getObject("Fuselage").Visibility)

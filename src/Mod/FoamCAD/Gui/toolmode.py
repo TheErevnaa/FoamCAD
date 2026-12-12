@@ -1684,6 +1684,7 @@ SELECT_ALL_KEY_COMMAND = "FoamCAD_SelectAll"
 #: Meta commands that "Repeat last tool" must never offer.
 _NOT_REPEATABLE = frozenset({
     "FoamCAD_CommandSearch", "FoamCAD_KeyboardShortcuts", "FoamCAD_QuickStart",
+    "FoamCAD_WhatsNew", "FoamCAD_RecentFiles", "FoamCAD_ProjectFiles", "FoamCAD_Samples",
     "FoamCAD_IsolateSelection", "FoamCAD_ExitIsolation",
 })
 _LAST_TOOL = [""]

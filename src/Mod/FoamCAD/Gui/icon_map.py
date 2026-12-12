@@ -433,7 +433,11 @@ ICON_MAP: dict[str, str] = {
     "macro": _p(G, "MacroEditor.svg"),
     "macrorec": _p(G, "Std_RecentMacros.svg"),
     "supportbundle": _p(G, "debug-marker.svg"),  # BUG-1206: Pack and Go owns document-package.svg on File
-    "docrecovery": _p(G, "Std_RecentFiles.svg"),  # BUG-4653: File > Settings > Document Recovery
+    "docrecovery": _p(G, "safe-mode-restart.svg"),  # BUG-4653: File > Settings > Document Recovery
+    "recentfiles": _p(G, "Std_RecentFiles.svg"),
+    "projectfiles": _p(G, "folder.svg"),
+    "whatsnew": _p(G, "info.svg"),
+    "samples": _p(G, "tree-doc-multi.svg"),
     "facaderec": _p(G, "media-record.svg"),
     "facadeplay": _p(G, "media-playback-start.svg"),
     "customize": _p(G, "preferences-general.svg"),

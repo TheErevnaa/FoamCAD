@@ -71,6 +71,40 @@ def panel(**over):
     return base
 
 
+class ClickSessionTest(unittest.TestCase):
+    """PLAN-032 B2 (BUG-4658): Spline and Polyline by clicking."""
+
+    def test_click_on_a_placed_point(self):
+        from Gui.sketch3d_session import own_point
+        placed = [(0, 0), (100, 0), (100, 100)]
+        self.assertEqual(own_point(placed, (3, 4)), "first")
+        self.assertEqual(own_point(placed, (101, 99)), "last")
+        self.assertIsNone(own_point(placed, (100, 3)))  # the curve may pass a middle point again
+        self.assertIsNone(own_point(placed[:2], (3, 4)))  # two points close nothing
+        self.assertIsNone(own_point([], (3, 4)))
+
+    def test_clicks_select_nothing_meanwhile(self):
+        """The switch the session turns off is a real field of the view's selection node: with a wrong name
+        ("selectionRole") a click over existing geometry selected it, and Enter then refused the curve."""
+        import re
+        from pathlib import Path
+        from _layout import source_dir
+        module = Path(__file__).resolve().parents[1]
+        name = re.search(r'getField\("(\w+)"\)', (module / "Gui" / "sketch3d_session.py").read_text("utf-8")).group(1)
+        node = source_dir() / "Gui" / "Selection" / "SoFCUnifiedSelection.cpp"
+        self.assertIn(f"SO_NODE_ADD_FIELD({name}, (ON))", node.read_text("utf-8"))
+
+    def test_waiting_for_points_is_not_an_error(self):
+        from Gui import surface_params as sp
+        values = {"closed": False, "points": ""}
+        for text in ("", "1, 2, 3"):
+            with self.assertRaises(sp.NotReady):
+                sp.spline("polyline", [], dict(values, points=text))
+        with self.assertRaises(ValueError) as wrong:
+            sp.spline("polyline", [], dict(values, points="1, 2"))
+        self.assertNotIsInstance(wrong.exception, sp.NotReady)
+
+
 class StylePayloadTest(unittest.TestCase):
     def test_end_tangent_needs_something_to_change(self):
         with self.assertRaises(ValueError) as caught:

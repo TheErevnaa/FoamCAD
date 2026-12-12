@@ -1762,7 +1762,13 @@ void MainWindow::delayedStartup()
 
     // Create new document?
     ParameterGrp::handle hGrp = WindowParameter::getDefaultParameter()->GetGroup("Document");
-    if (hGrp->GetBool("CreateNewDoc", false)) {
+    // FoamCAD (owner 2026-12-12): start with Design_00 open, so drawing needs no New Project first. It goes away
+    // untouched when a file is opened (auto-created, below); in an Erevnaa project it saves into the project's
+    // design folder (Gui/file_tab.py). Mod/FoamCAD/StartWithDesign turns it off (the GUI checks' profile does).
+    const bool startWithDesign = App::GetApplication()
+                                     .GetParameterGroupByPath("User parameter:BaseApp/Preferences/Mod/FoamCAD")
+                                     ->GetBool("StartWithDesign", true);
+    if (hGrp->GetBool("CreateNewDoc", false) || startWithDesign) {
         if (App::GetApplication().getDocuments().empty()) {
             Application::Instance->commandManager().runCommandByName("Std_New");
             // This document is autoCreated
@@ -2451,7 +2457,7 @@ void MainWindow::loadUrls(App::Document* doc, const QList<QUrl>& urls)
     }
 
     QByteArray docName = doc ? QByteArray(doc->getName())
-                             : qApp->translate("StdCmdNew", "Unnamed").toUtf8();
+                             : QByteArrayLiteral("Design_00");  // as App::Application::newDocument names it
     ModuleIO::importFiles(files, docName);
 }
 

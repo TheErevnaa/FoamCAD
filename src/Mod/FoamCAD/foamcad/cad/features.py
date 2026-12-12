@@ -2958,13 +2958,18 @@ def sync_sketch_regions(ctx: HandlerContext) -> None:
     prior = {obj.Name for obj in document.Objects}
     from .sketch_surface import auto_process_sketch  # noqa: PLC0415
 
-    outcome = auto_process_sketch(document, source.Name)
+    if "Touched" in source.State:
+        # BUG-4656: Leave Sketch syncs before the edit's closing recompute ran; the shape is still the one from
+        # before the edit (empty for a new sketch), so its closed areas were not seen.
+        source.recompute()
+    left_out: list = []  # D3 (BUG-4663): lines that bound no closed area are named, not dropped in silence
+    outcome = auto_process_sketch(document, source.Name, left_out)
     if outcome is None:
         # An incomplete sketch is a normal editing state.  It deliberately
         # commits no geometry and needs no warning modal after Draw exits.
         ctx.artifacts.append(
             OperationArtifact(kind="sketch_region_sync", payload={
-                "source": source.Name, "status": "no_closed_profile",
+                "source": source.Name, "status": "no_closed_profile", "left_out": left_out,
             })
         )
         return
@@ -2978,6 +2983,7 @@ def sync_sketch_regions(ctx: HandlerContext) -> None:
             "result": result.Name,
             "kind": outcome["kind"],
             "subelement": outcome.get("subelement"),
+            "left_out": left_out,
         })
     )
 

@@ -48,12 +48,14 @@ struct PythonTracing::Private
     // NOLINTBEGIN
     static int profilerInterval;
     static bool profilerDisabled;
+    static int deliveryDepth;  // FoamCAD BUG-4687: the deliveries on the stack when the traced command started
     // NOLINTEND
 };
 
 // NOLINTBEGIN
 int PythonTracing::Private::profilerInterval = 200;
 bool PythonTracing::Private::profilerDisabled = false;
+int PythonTracing::Private::deliveryDepth = 0;
 // NOLINTEND
 
 PythonTracing::PythonTracing()
@@ -115,6 +117,7 @@ void PythonTracing::setPythonTraceEnabled(bool enabled) const
     Py_tracefunc trace = nullptr;
     if (enabled && timeout() > 0) {
         Private::profilerInterval = timeout();
+        Private::deliveryDepth = GUIApplication::deliveryDepth();
         trace = &tracer_callback;
     }
     else {
@@ -162,8 +165,14 @@ int PythonTracing::tracer_callback(PyObject* obj, PyFrameObject* frame, int what
     // console command is traced, e.g. when the command's recompute pumps events. Pumping there paints
     // the window again inside its own paint ("Recursive repaint detected"), which crashed in Qt6Gui.
     // Wait for the paint to end; the next traced event pumps.
+    // BUG-4687/4695: and only for the traced command's own Python, or Python a timer or a queued call runs
+    // (a check waiting inside a menu or dialog). Leaving a sketch deletes its task panel; the events that
+    // sends ran a Python event filter, the pump ran timers there, and their widget walks met the half-deleted
+    // panel (crashes in Qt6Core, in the ribbon's and the start page's findChildren).
     if (1000.0 * duration.count() >= static_cast<double>(Private::profilerInterval)
-        && !GUIApplication::isPainting()) {
+        && !GUIApplication::isPainting()
+        && (GUIApplication::deliveryDepth() <= Private::deliveryDepth
+            || GUIApplication::inTimerDelivery())) {
         lastCalledTime = currTime;
         QGuiApplication::processEvents();
     }

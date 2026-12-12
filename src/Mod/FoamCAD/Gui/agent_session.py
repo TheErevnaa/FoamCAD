@@ -1308,6 +1308,11 @@ def _unsaved_changes(name: str):
 class _GuiAppHost:
     """The app endpoint's view of this window; every call runs on the GUI thread."""
 
+    @property
+    def app(self):
+        import FoamApp
+        return FoamApp
+
     def documents(self) -> list[dict[str, Any]]:
         import FoamApp
         active = FoamApp.ActiveDocument
@@ -1323,6 +1328,10 @@ class _GuiAppHost:
             from foamcad.agent.errors import CadApiError, ErrorCode
             raise CadApiError(ErrorCode.INTERNAL_FAILURE, f"No agent session could start for {name!r}")
         return live.session_id
+
+    def project_changed(self) -> None:
+        from .file_tab import project_changed
+        project_changed()
 
     def new_document(self, name: str | None = None) -> str:
         import FoamApp

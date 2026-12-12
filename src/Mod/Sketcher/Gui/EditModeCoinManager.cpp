@@ -1147,6 +1147,11 @@ void EditModeCoinManager::updateVirtualSpace()
     pEditModeConstraintCoinManager->updateVirtualSpace();
 }
 
+bool EditModeCoinManager::getDatumLabelCenter(int i, SbVec3f& center) const
+{
+    return pEditModeConstraintCoinManager->getDatumLabelCenter(i, center);
+}
+
 /************************ Resizing of coin nodes ************************/
 
 int EditModeCoinManager::defaultApplicationFontSizePixels() const

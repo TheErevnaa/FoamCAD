@@ -158,5 +158,13 @@ class TieBreakSourceTests(unittest.TestCase):
         self.assertIn("inherited::rayPick(action)", root)
 
 
+class SketchOnFaceTests(unittest.TestCase):
+    def test_click_and_hover_prefer_a_sketch_line_lying_on_the_front_face(self):
+        # BUG-4686; the live proof is Test/sketch_line_on_face_gui_check.py
+        text = SELECTION.read_text(encoding="utf-8").replace("\r\n", "\n")
+        handler = text[text.index("void SoFCUnifiedSelection::handleEvent("):]
+        self.assertEqual(handler.count("this->preferSketchOnFace(action, infos);"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

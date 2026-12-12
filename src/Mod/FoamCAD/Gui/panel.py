@@ -946,12 +946,15 @@ def _refresh_now(dock):  # pragma: no cover - requires a GUI session
             renamable = label not in ("Selection Sets", "Unassigned") and bool(row.get("sem_id"))
             review = row.get("review_state", "current")
             color = row.get("color")
+            role_cell = (tr("{role} [critical]").format(role=role_text(row["role"])) if row.get("critical")
+                         else role_text(row["role"]))
+            if row.get("patch_type"):   # BUG-4664: the patch type the person set, not the role's own
+                role_cell = "%s (%s)" % (role_cell, row["patch_type"])  # i18n-ok: an OpenFOAM keyword
             values = (
                 "" if color else "—",
                 row["display_name"],
                 row["export_name"],
-                (tr("{role} [critical]").format(role=role_text(row["role"])) if row.get("critical")
-                 else role_text(row["role"])),
+                role_cell,
                 str(row["member_count"]),
                 str(row.get("parent_volume") or "—"),
                 str(row.get("mapping_confidence") or "—"),
@@ -1169,6 +1172,7 @@ def _row_menu(dock, table, pos):  # pragma: no cover - requires a GUI session
     roles.setEnabled(renamable)
     if renamable:
         _fill_roles(roles, dock, sem_id)
+        _fill_patch_types(menu, dock, record)
     _menu_action(menu, tr("Add selected faces"), lambda: _add_members(dock), renamable)
     _menu_action(menu, tr("Remove selected faces"), lambda: _remove_members(dock),
                  renamable and str(sem_id).startswith("surfreg_"))
@@ -1261,6 +1265,23 @@ def _fill_roles(menu, dock, sem_id):  # pragma: no cover - requires a GUI sessio
                      lambda role=role: _invoke_and_refresh(dock, operation, region=sem_id, role=role))
 
 
+def _fill_patch_types(menu, dock, record):  # pragma: no cover - requires a GUI session
+    if not str(record.get("sem_id")).startswith("surfreg_"):
+        return
+    from .foammesh_model import patch_type_choices  # noqa: PLC0415
+
+    choices, sem_id = patch_type_choices(record), record["sem_id"]
+    sub = menu.addMenu(tr("Patch type") if choices else tr("Patch type (set by its pair)"))
+    sub.setObjectName("FoamCADRegionsPatchTypeMenu")
+    sub.setEnabled(bool(choices))
+    for value, checked in choices:
+        action = _menu_action(sub, value or tr("Default for its role"),
+                              lambda value=value: _invoke_and_refresh(dock, "SEM.SURFACE.SET_PATCH_TYPE",
+                                                                      region=sem_id, patch_type=value))
+        action.setCheckable(True)
+        action.setChecked(checked)
+
+
 def _classify(dock):  # pragma: no cover - requires a GUI session
     """A6-09: the roles drop down as a menu under the pointer; a click classifies, nothing to confirm."""
     QtCore, QtGui = _qt()
@@ -1273,6 +1294,8 @@ def _classify(dock):  # pragma: no cover - requires a GUI session
     menu.setObjectName("FoamCADRegionsRoleMenu")
     menu.setAttribute(QtCore.Qt.WA_DeleteOnClose)
     _fill_roles(menu, dock, sem_id)
+    table = _region_table(dock)
+    _fill_patch_types(menu, dock, _row_record(table, table.currentRow()) or {})
     menu.popup(QtGui.QCursor.pos())
     return menu
 

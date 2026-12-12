@@ -43,7 +43,10 @@ def arm(name, height=60):
             g.resetEdit()
         g.setEdit(name)
         v = g.ActiveView
+        animated = v.isAnimationEnabled()
+        v.setAnimationEnabled(False)  # a turn still running moves the camera set below
         v.viewTop()
+        v.setAnimationEnabled(animated)
         v.setCameraType("Orthographic")
         v.getCameraNode().height.setValue(height)
         v.getCameraNode().position.setValue(0, 0, 100)
@@ -323,8 +326,8 @@ def scenario(live, lane):
                 (live.ui().get("status_bar") or {}).get("labels")))
             if same and label == "Edit Dimension":  # the dimension already has that value: nothing to record
                 said = str(card_panel().get("messages"))
-                lane.check(u2 == u0 and "unchanged" in said, "BUG-3484 %s round %d: its own value typed again + a click "
-                           "applies it as Enter does: says unchanged, no empty undo step" % (label, round_),
+                lane.check(u2 == u0 and "No change:" in said, "BUG-3484 %s round %d: its own value typed again + a click "
+                           "applies it as Enter does: says nothing changed, no empty undo step" % (label, round_),
                            "undo %s -> %s; %s" % (u0, u2, said))
             else:
                 lane.check(u2 - u0 == 1, "BUG-3484 %s round %d: typed %s + Tab, then an empty-canvas click commits one "

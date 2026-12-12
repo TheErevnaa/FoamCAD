@@ -48,12 +48,21 @@ def _axis_lines(shape, closed):
     return loose
 
 
-def _closed_wires(shape, sketch=None):
-    """Return every closed wire, refusing mixed open/closed input.
+def _simple_loop(wire):
+    """BUG-4694: whether a closed wire bounds one valid face. A small rectangle drawn on a corner of a larger one
+    puts lines over each other; the sketch's wire then runs along both and crosses itself, and its face is invalid,
+    so no surface was made ("Profile(s) ... cross themselves")."""
+    import Part  # noqa: PLC0415
 
-    Treating a partly-open sketch as a valid face discards the open entities
-    from the user's model.  The user can still keep editing it, but Draw does
-    not create a misleading pull target until all profile geometry is valid.
+    try:
+        return Part.Face(wire).isValid()
+    except Exception:  # noqa: BLE001 - a wire no face can be made from is not a simple loop
+        return False
+
+
+def _closed_wires(shape, sketch=None):
+    """Return every closed wire, or none when loose lines stand among them (``_areas`` then cuts the lines at
+    each other and finds the closed areas, D3).
 
     The one exception is a straight line standing clear of every loop, such as
     a revolve axis drawn beside the profile: it bounds no region, so it is not
@@ -65,6 +74,8 @@ def _closed_wires(shape, sketch=None):
     closed = tuple(wire for wire in wires if wire.isClosed())
     if not closed:
         return ()
+    if not all(_simple_loop(wire) for wire in closed):
+        return ()  # BUG-4694: a loop that runs back along lines drawn over each other; the areas are cut out instead
     # Sketch.Shape.Wires contains only connected closed loops in some FoamCAD
     # builds; loose geometry is still present in Shape.Edges.  Do not let that
     # implementation detail hide an unfinished profile.
@@ -91,8 +102,140 @@ def _closed_wires(shape, sketch=None):
     return closed
 
 
+class _Cut:
+    """D3 (BUG-4663): the closed areas of a sketch with loose or crossing lines.
+
+    ``edges``: the pieces of its lines that bound an area (cut where they cross, loose ends dropped)."""
+
+    def __init__(self, edges, normal):
+        self.edges, self.normal = edges, normal
+
+    def faces(self):
+        """Every bounded area as its own face, largest first, facing the sketch's side."""
+        import Part  # noqa: PLC0415
+        import BOPTools.SplitAPI as SplitAPI  # noqa: PLC0415
+
+        box = Part.Compound(self.edges).BoundBox
+        size = 4.0 * box.DiagonalLength + 1.0
+        on_plane = self.edges[0].Vertexes[0].Point
+        turn = FoamApp.Rotation(FoamApp.Vector(0, 0, 1), self.normal)
+        centre = box.Center - self.normal * (box.Center - on_plane).dot(self.normal)
+        corner = centre - turn.multVec(FoamApp.Vector(size / 2, size / 2, 0))
+        sheet = Part.makePlane(size, size, corner, self.normal)
+        areas = [face for face in SplitAPI.slice(sheet, self.edges, "Standard").Faces
+                 if face.BoundBox.DiagonalLength < size]  # the rest is the sheet outside every area
+        areas.sort(key=lambda face: -face.Area)
+        for face in areas:
+            if face.normalAt(0, 0).dot(self.normal) < 0:
+                face.reverse()
+        return areas
+
+
+def _bridges(ends):
+    """The numbers of the pieces on no closed ring: a graph's bridges, loose ends among them. ``ends``: each
+    piece's two node numbers."""
+    touching = {}
+    for number, pair in enumerate(ends):
+        for node in pair:
+            touching.setdefault(node, []).append(number)
+    order, low, found = {}, {}, set()
+    for root in touching:
+        if root in order:
+            continue
+        order[root] = low[root] = len(order)
+        walk = [(root, None, iter(touching[root]))]
+        while walk:
+            node, came_by, rest = walk[-1]
+            number = next(rest, None)
+            if number is None:
+                walk.pop()
+                if walk:
+                    parent = walk[-1][0]
+                    low[parent] = min(low[parent], low[node])
+                    if low[node] > order[parent]:
+                        found.add(came_by)
+                continue
+            if number == came_by:
+                continue
+            other = ends[number][1] if ends[number][0] == node else ends[number][0]
+            if other in order:
+                low[node] = min(low[node], order[other])
+            else:
+                order[other] = low[other] = len(order)
+                walk.append((other, number, iter(touching[other])))
+    return found
+
+
+def _ring_pieces(edges):
+    """The edges cut at each other, without the pieces that lie on no closed ring, and the numbers (from 1) of the
+    edges no piece of which is left."""
+    edges = [edge.copy() for edge in edges]  # edges that share their vertices (a sketch's) give an empty map below
+    sources = [[edge] for edge in edges]
+    if len(edges) > 1:
+        _result, sources = edges[0].generalFuse(edges[1:])
+    pieces, owners, known = [], [], {}
+    for number, made in enumerate(sources, 1):
+        for piece in (edge for shape in made for edge in shape.Edges):
+            place = next((at for at in known.get(piece.hashCode(), ()) if pieces[at].isSame(piece)), None)
+            if place is None:  # two lines drawn over each other share the piece they have in common
+                place = len(pieces)
+                known.setdefault(piece.hashCode(), []).append(place)
+                pieces.append(piece)
+                owners.append([])
+            owners[place].append(number)
+    nodes = {}
+
+    def node(vertex):
+        return nodes.setdefault(tuple(round(value, 5) + 0.0 for value in vertex.Point), len(nodes))
+
+    ends = [(node(piece.Vertexes[0]), node(piece.Vertexes[-1])) for piece in pieces]
+    loose = _bridges(ends)
+    kept = [piece for number, piece in enumerate(pieces) if number not in loose]
+    used = {owner for number, names in enumerate(owners) if number not in loose for owner in names}
+    return kept, [number for number in range(1, len(edges) + 1) if number not in used]
+
+
+def _element_names(sketch, edges):
+    """What the sketch's element list calls each edge ("Edge3"): the shape holds its edges in another order."""
+    import Part  # noqa: PLC0415
+
+    inverse = sketch.Placement.inverse()
+    elements = [(number, geometry.toShape()) for number, geometry in enumerate(sketch.Geometry, 1)
+                if not sketch.getConstruction(number - 1)]
+    found = set()
+    for edge in edges:
+        middle = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2)
+        point = Part.Vertex(inverse.multVec(middle))
+        found.update([number for number, element in elements
+                      if number not in found and element.distToShape(point)[0] < 1e-6][:1])
+    return [f"Edge{number}" for number in sorted(found)]
+
+
+def _areas(shape, sketch, left_out=None):
+    """What bounds the closed areas of a finished sketch: its closed wires, a _Cut, or None. ``left_out`` (a list)
+    receives the lines ("Edge3") that bound none."""
+    wires = _closed_wires(shape, sketch)
+    if wires:
+        if left_out is not None:
+            left_out.extend(_element_names(sketch, _axis_lines(shape, wires)))
+        return wires
+    edges = list(getattr(shape, "Edges", ()) or ())
+    if not edges:
+        return None
+    kept, unused = _ring_pieces(edges)
+    if left_out is not None:
+        left_out.extend(_element_names(sketch, [edges[number - 1] for number in unused]))
+    if not kept:
+        return None
+    return _Cut(kept, sketch.Placement.Rotation.multVec(FoamApp.Vector(0, 0, 1)))
+
+
 def _profile(shape, wires):
     """What to imprint: the loops alone when an axis line was set aside."""
+    if isinstance(wires, _Cut):
+        import Part  # noqa: PLC0415
+
+        return Part.Compound(wires.edges)
     if sum(len(wire.Edges) for wire in wires) == len(getattr(shape, "Edges", ()) or ()):
         return shape
     import Part  # noqa: PLC0415
@@ -186,6 +329,8 @@ def _region_faces(wires, facemaker="Part::FaceMakerBullseye"):
     """
     import Part  # noqa: PLC0415
 
+    if isinstance(wires, _Cut):
+        return Part.Compound(wires.faces())
     if _loops_cross(wires):
         return _split_regions(wires)
     face = Part.makeFace(wires, facemaker)
@@ -213,7 +358,7 @@ class SketchDerivedFeature:
         if source is None:
             return
         shape = getattr(source, "Shape", None)
-        wires = _closed_wires(shape, source) if shape is not None else ()
+        wires = _areas(shape, source) if shape is not None else None
         if not wires:
             # An author can temporarily open a loop during edit. Keep the last
             # valid result rather than replacing it with guessed geometry.
@@ -317,40 +462,47 @@ def merged_profile(document, sketch):
     return feature
 
 
+def _points_inside(face):
+    """Points on ``face`` away from its border: its centre when that lies on it (not a ring's), then a grid."""
+    centre = face.CenterOfMass
+    if face.isInside(centre, 1e-7, False):
+        yield centre
+    first_u, last_u, first_v, last_v = face.ParameterRange
+    for steps in (4, 16):
+        for i in range(1, steps):
+            for j in range(1, steps):
+                point = face.valueAt(first_u + (last_u - first_u) * i / steps,
+                                     first_v + (last_v - first_v) * j / steps)
+                if face.isInside(point, 1e-7, False):
+                    yield point
+
+
 def _selected_imprint_face(shape, wires, normal):
-    """Return a selected sub-face only when a profile identifies it uniquely.
-
-    The profile's area is the relevant criterion for the common rectangular
-    sketch-on-face case.  Annuli and multiple islands deliberately return
-    ``None``: their region semantics need an explicit region identifier rather
-    than a guessed FaceN.
-    """
-    if len(wires) != 1:
-        return None
-    import Part  # noqa: PLC0415
-
-    try:
-        profile = Part.makeFace(wires, "Part::FaceMakerBullseye")
-        point = profile.CenterOfMass
-    except Exception:
-        return None
-    matches = []
+    """The number of the new face to hand to the next tool: the sketch's outermost area that lies on the body
+    (BUG-4662: with several areas the whole body stayed selected, as if nothing had been split)."""
+    facing = []
     for index, face in enumerate(shape.Faces, 1):
         try:
-            face_normal = face.normalAt(0, 0)
-            if face_normal.dot(normal) <= 0.8:
-                continue
-            if face.isInside(point, 1e-7, True):
-                matches.append(index)
-        except Exception:
+            if face.normalAt(0, 0).dot(normal) > 0.8:
+                facing.append((index, face))
+        except Exception:  # noqa: BLE001 - a face without a normal there is no pick
             continue
-    return matches[0] if len(matches) == 1 else None
+    try:
+        regions = _region_faces(wires).Faces
+    except Exception:  # noqa: BLE001 - no area to look for: the body is selected
+        return None
+    for region in regions:
+        for point in _points_inside(region):
+            for index, face in facing:
+                if face.isInside(point, 1e-7, True):
+                    return index
+    return None
 
 
-def auto_process_sketch(document, sketch_name: str):
+def auto_process_sketch(document, sketch_name: str, left_out=None):
     """Inspect a finished sketch; auto-imprint on support solid or create surface.
 
-    Returns dict with keys 'kind', 'object', 'subelement' on success, or None.
+    ``left_out`` (a list) receives the lines that bound no closed area (D3, BUG-4663). Returns dict with keys 'kind', 'object', 'subelement' on success, or None.
     """
     sketch = document.getObject(sketch_name)
     if sketch is None:
@@ -358,7 +510,7 @@ def auto_process_sketch(document, sketch_name: str):
     shape = getattr(sketch, "Shape", None)
     if shape is None:
         return None
-    wires = _closed_wires(shape, sketch)
+    wires = _areas(shape, sketch, left_out)
     if not wires:
         return None
 
@@ -420,11 +572,6 @@ def auto_process_sketch(document, sketch_name: str):
             pass
         document.recompute()
 
-        # Select only an unambiguous face.  Centre proximity alone can choose
-        # the wrong face for annuli, nested loops and nearby islands.  A simple
-        # one-loop profile can identify its containing imprint region; every
-        # richer contour leaves selection at object level for the later region
-        # picker.
         sketch_normal = sketch.Placement.Rotation.multVec(FoamApp.Vector(0, 0, 1))
         selected_face_idx = _selected_imprint_face(imprint_obj.Shape, wires, sketch_normal)
 

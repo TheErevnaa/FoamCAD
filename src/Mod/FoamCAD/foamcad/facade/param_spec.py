@@ -2601,8 +2601,13 @@ SPEC: dict[str, dict[str, Param]] = {
                        'How far back along the second line the cut starts (mm).',
                        default='the same as distance'),
         'edges': P(ListOf(Integer(0, None), min_items=2),
-                   'Two 0-based indices of the lines meeting at the corner to cut.',
+                   'Two 0-based indices of the lines meeting at the corner to cut. Lines that cross or stop short '
+                   'are trimmed or extended to the cut.',
                    required=True),
+        'points': P(ListOf(Vector(LENGTH, 2), min_items=2),
+                    'Pick points [x, y] (lengths, sketch coordinates), one per line, choosing which part of '
+                    'crossing lines is kept.',
+                    default='the longer part of each line'),
         'sketch': P(OBJECT, 'Sketcher::SketchObject to edit.', required=True),
     },
     'CAD.SKETCH.CONSTRAINT.ADD': {

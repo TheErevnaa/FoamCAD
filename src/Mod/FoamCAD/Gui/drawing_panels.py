@@ -968,11 +968,14 @@ def export_stem(document) -> str:
 
     if document.FileName:
         return os.path.splitext(document.FileName)[0]
-    folder = ""
+    from foamcad.support.project_files import models_folder  # noqa: PLC0415
+
+    folder = models_folder()  # PLAN-032 E
     try:
         import FoamApp  # noqa: PLC0415
 
-        folder = FoamApp.ParamGet("User parameter:BaseApp/Preferences/General").GetString("FileOpenSavePath", "")
+        folder = folder or FoamApp.ParamGet("User parameter:BaseApp/Preferences/General").GetString(
+            "FileOpenSavePath", "")
     except Exception:  # noqa: BLE001 - no preference store
         pass
     if not folder or not os.path.isdir(folder):

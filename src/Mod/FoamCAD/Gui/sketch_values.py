@@ -125,6 +125,7 @@ class _ValueMirror:  # pragma: no cover - GUI
         self.rows = []  # (OVP spin box, value box)
         self.follow = False  # a value was just typed here: the next step's boxes take the focus back
         self.order = {}  # OVP key -> creation number: the view raises the focused OVP, so child order shifts
+        self.made = 0  # OVPs created so far: the next one's creation number
         self.nudges = 0  # BUG-3428: pointer moves sent to the view for this run of empty boxes
         self.entered = None  # the box Enter was pressed in (its editingFinished commits even when untouched)
         self.tabbed = []  # BUG-3483: OVPs whose value Tab set, locked by the next Enter or click
@@ -166,7 +167,10 @@ class _ValueMirror:  # pragma: no cover - GUI
 
         def added(_watched, event):
             if event.type() == QtCore.QEvent.ChildAdded:
-                self.order.setdefault(_key(event.child()), len(self.order))
+                # BUG-4692: always a fresh number. A new OVP can take a freed one's address (its key): kept, the old
+                # number put a line's Angle box before its Length box, and a typed length set the angle.
+                self.order[_key(event.child())] = self.made
+                self.made += 1
             return False
 
         for stack in self.view.findChildren(self.QtWidgets.QStackedWidget) if _alive(self.view) else ():
@@ -200,7 +204,7 @@ class _ValueMirror:  # pragma: no cover - GUI
             self._watch_creation(_qt()[0])
         spins = [s for s in self.view.findChildren(self.QtWidgets.QAbstractSpinBox)
                  if s.metaObject().className() == "Gui::QuantitySpinBox" and s.isVisible()]
-        return sorted(spins, key=lambda s: self.order.get(_key(s), len(self.order)))
+        return sorted(spins, key=lambda s: self.order.get(_key(s), self.made))
 
     def sync(self):
         if not _alive(self.group):

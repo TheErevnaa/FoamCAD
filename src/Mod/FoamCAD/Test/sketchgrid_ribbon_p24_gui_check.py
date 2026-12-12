@@ -40,7 +40,10 @@ def arm(name):
             gdoc.resetEdit()
         gdoc.setEdit(name)
         view = gdoc.ActiveView
+        animated = view.isAnimationEnabled()
+        view.setAnimationEnabled(False)  # a turn still running moves the camera set below
         view.viewTop()
+        view.setAnimationEnabled(animated)
         view.setCameraType("Orthographic")
         view.getCameraNode().height.setValue(60)
         view.getCameraNode().position.setValue(0, 0, 100)
@@ -111,12 +114,12 @@ def scenario(live, lane):
     live.tab(live.ribbon["Sketcher_Grid"][0])
 
     # ---- BUG-2813: the menu
+    s0 = live.gui(state("SG1"))  # read before the menu opens: an open menu's own event loop serves no read
     entries, _ = live.open_menu(GRID, want="Show Grid")
     labels = [str(e.get("text", "")).replace("&", "") for e in entries]
     lane.note("Grid menu: %s" % entries)
     for label in ("Show Grid", "Auto Spacing", "Grid Spacing...", "Snap to Grid", "Snap"):
         lane.check(label in labels, "Sketch > Grid has '%s'" % label, labels)
-    s0 = live.gui(state("SG1"))
     lane.check(entry_checked(entries, "Show Grid") is s0["ShowGrid"],
                "Show Grid's check mark matches ShowGrid (%s)" % s0["ShowGrid"], entry_checked(entries, "Show Grid"))
     lane.check(entry_checked(entries, "Auto Spacing") is s0["GridAuto"],
@@ -230,8 +233,8 @@ def scenario(live, lane):
     # ---- BUG-2947: Drafting snaps show their state
     live.esc_to_idle()
     live.tab(live.ribbon["Draft_Snap_Lock"][0])
+    active = live.gui(snaps)  # read before the menu opens, as s0 above
     entries, _ = live.open_menu(SNAP_LOCK, want="Angle Snap")
-    active = live.gui(snaps)
     lane.note("snapper active: %s" % active)
     for label, snap in SNAP_ENTRIES:
         lane.check(entry_checked(entries, label) is (snap in active),

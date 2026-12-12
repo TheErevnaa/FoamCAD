@@ -381,8 +381,17 @@ class TestTheFilletCard(unittest.TestCase):
         self.assertIn("edges = DraftGeomUtils.fillet(edges, radius, chamfer)", stock)
         kernel = (_MODULE / "foamcad" / "cad" / "draft_2d.py").read_text(encoding="utf-8")
         self.assertIn("if not fillet_edges(objects, radius, chamfer):", kernel)  # BUG-2941: the same test first
-        self.assertIn('Draft.make_fillet(objects, radius, chamfer, bool(params.get("delete", False)))',
-                      kernel)
+        self.assertIn('delete = bool(params.get("delete", False))', kernel)
+        self.assertIn("Draft.make_fillet(objects, radius, chamfer, delete)", kernel)
+
+    def test_the_lines_are_replaced_unless_switched_off(self):
+        """BUG-4682: Draft's own default left the untrimmed lines under the new curve."""
+        source = (_MODULE / "Gui" / "commands_drafting.py").read_text(encoding="utf-8")
+        self.assertIn('delete = preferences.GetBool("DraftFilletReplaces", True)', source)
+        self.assertNotIn("FilletDeleteMode\"", source)
+        self.assertIn("if any(len(o.Shape.Edges) > 1 for o in objects):", source)   # a wire's other edges are not lost
+        kernel = (_MODULE / "foamcad" / "cad" / "draft_2d.py").read_text(encoding="utf-8")
+        self.assertIn("if delete and more:", kernel)
 
     def test_the_stock_command_opens_the_card_without_a_selection(self):
         fillet = type("Fillet", (), {"IsActive": lambda self: False, "Activated": lambda self, name="Fillet": None})

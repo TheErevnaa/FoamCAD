@@ -255,6 +255,7 @@ class Sketch3DSession:  # pragma: no cover - GUI
         self.enabled = True
         self.press_at, self.moved = None, 0.0
         self.last = None  # (spec, label) of the latest click
+        self.last_at = None  # and its position
         self.plane = "work"  # a PLANE_LABELS value (BUG-952)
         self.root = coin.SoAnnotation()
         self.root.setName("FoamCADSketch3D")
@@ -401,7 +402,7 @@ class Sketch3DSession:  # pragma: no cover - GUI
         except Exception as exc:  # noqa: BLE001 - shown; the click places nothing
             self.status(f"3D sketch: cannot place a point here ({exc})")
             return None
-        self.last = (spec, label)
+        self.last, self.last_at = (spec, label), at
         self.status(f"3D sketch: point at {label}  ({_g(at[0])}, {_g(at[1])}, {_g(at[2])})")
         self.on_point(format_snap(spec))
         return spec
@@ -419,7 +420,71 @@ class Sketch3DSession:  # pragma: no cover - GUI
             pass
 
 
-__all__ = ["CONSTRAINT_LABELS", "EDIT_FIELDS", "EDIT_LABELS", "KIND_LABELS", "PLANE_LABELS", "constraint_spec",
+def own_point(screens, pixel):
+    """BUG-4658: which point already placed a click lands on: "first" (close the curve, from three points), "last"
+    (a double click adds nothing) or None. *screens*: the placed points' pixels, in order (pure)."""
+    def near(at):
+        return (at[0] - pixel[0]) ** 2 + (at[1] - pixel[1]) ** 2 <= SNAP_PX ** 2
+
+    if screens and near(screens[-1]):
+        return "last"
+    return "first" if len(screens) > 2 and near(screens[0]) else None
+
+
+class ClickSession(Sketch3DSession):  # pragma: no cover - GUI
+    """BUG-4658: Spline, Polyline and Helix by clicking: each click gives ``place(position)``; on the first point it
+    gives ``close()`` when there is one. While it runs a click selects nothing, so the form keeps its target."""
+
+    def __init__(self, view, name, place, closes=None, status=None, paused=None):
+        self.name, self.place, self.closes = name, place, closes
+        self.paused = paused or (lambda: False)
+        self.mode = view.getSceneGraph().getField("selectionMode")
+        super().__init__(view, lambda _text: place(self.last_at), status)
+        self.select(False)
+
+    def select(self, on):
+        if self.mode is not None:
+            self.mode.set("ON" if on else "OFF")
+
+    def click(self, pixel):
+        hit = own_point([self._screen(p) for p in self.points], pixel)
+        if hit == "first" and self.closes is not None:
+            self.closes()
+            return None
+        if hit == "last":
+            return None
+        said, self.status = self.status, lambda _text: None
+        try:
+            return super().click(pixel)
+        finally:
+            self.status = said
+
+    def press(self, pixel, shift=False):
+        self.select(self.paused())  # a Pick button of the form is armed: this click is its pick
+        if self.paused():
+            self.press_at = None
+            return False
+        return super().press(pixel, shift)
+
+    def close(self):
+        self.select(True)
+        super().close()
+
+
+def start_clicks(dock, name, place, closes=None):  # pragma: no cover - GUI
+    """Run a `ClickSession` in the active view while *dock* is open; None without a 3D view."""
+    import FoamGui  # noqa: PLC0415
+    from . import pole_editor as pe  # noqa: PLC0415
+
+    view = getattr(FoamGui.ActiveDocument, "ActiveView", None)
+    if view is None or not hasattr(view, "getObjectInfo"):
+        return None
+    session = pe.attach(dock, ClickSession(view, name, place, closes, paused=dock._foamcad_picking))
+    dock._foamcad_places_clicks = lambda: session.filter is not None and session.enabled
+    return session
+
+
+__all__ = ["ClickSession", "own_point", "start_clicks", "CONSTRAINT_LABELS", "EDIT_FIELDS", "EDIT_LABELS", "KIND_LABELS", "PLANE_LABELS", "constraint_spec",
            "plane_of", "ray_plane", "SNAP_PX", "Sketch3DSession", "CLICK_SLOP_PX", "create_payload",
            "edit_payload", "format_snap", "nearest_point_ref", "nearest_segment_ref", "parse_point_text",
            "parse_points_text", "sketch_element"]
