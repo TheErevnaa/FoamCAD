@@ -27,6 +27,14 @@ What it keeps in each view's selection root (see ``nodes``)::
 
 Shadows step aside while a sketch is in edit (Coin's shadow pass is unsafe with the nodes edit modes
 add and remove), as the upstream effect pauses did.
+
+A section view (BUG-4710): a clip plane ahead of the model does not reach what the effects draw off screen.
+Coin's shadow shader leaves the view's clip planes out (never on an AMD GPU, elsewhere unless the plane was
+there when the shadow group was first searched) and its shadow maps are never clipped, so the hidden half was
+drawn and kept casting: shadows step aside in a view while it has a section (the lights stay, as plain
+lights). The ambient-occlusion depth pass is drawn under the view's own state, so it is clipped as the view is,
+but it held the model alone: the cut solid was open in it and the occlusion of its inside showed on the cut
+face. It now draws the section's caps too (``mirrors_of``).
 """
 
 from __future__ import annotations
@@ -134,25 +142,54 @@ class _Mirrors:
         self.caster_scene.ref()
         self.ao = c.SoGroup()
         self.ao.ref()
-        self.held = {"casters": [], "ao": []}   # BUG-4468: the addresses each private group holds, as set here
+        # BUG-4710: the section's caps as the AO depth pass draws them: a step into the kept side, then the caps
+        self.cut = c.SoSeparator()
+        self.cut.ref()
+        self.cut_step = c.SoTranslation()
+        self.caps = c.SoGroup()
+        self.cut.addChild(self.cut_step)
+        self.cut.addChild(self.caps)
+        self.step = (0.0, 0.0, 0.0)
+        self.sectioned = False  # the view had a section at its last sync
+        # BUG-4468: the addresses each private group holds, as set here
+        self.held = {"casters": [], "ao": [], "caps": []}
 
     def release(self):
-        for group in (self.casters, self.ao):
+        for group in (self.casters, self.ao, self.caps):
             group.removeAllChildren()
         self.caster_scene.removeAllChildren()
-        self.held = {"casters": [], "ao": []}
-        for node in (self.caster_scene, self.casters, self.ao):  # BUG-4455: the refs taken in __init__
+        self.held = {"casters": [], "ao": [], "caps": []}
+        for node in (self.caster_scene, self.casters, self.ao, self.cut):  # BUG-4455: the refs taken in __init__
             node.unref()
 
 
-def mirrors_of(view, parts, doc) -> _Mirrors:
+#: BUG-4710: how far inside the kept side the AO depth pass draws a section's caps, as a part of the scene diagonal.
+#: A cap lies in its clip plane, and the pass is drawn with that plane in force: at no distance the plane cuts the
+#: cap away, or not, by rounding. Far below the smallest occlusion radius (6 % of the diagonal by default).
+CAP_STEP = 1e-3
+
+
+def mirrors_of(view, parts, doc, section=None, box=None) -> _Mirrors:
+    """``section``: the view's ``nodes.section_nodes(parts)``; ``box``: the scene box, when it is known."""
     mirrors = _MIRRORS.get(id(view))
     if mirrors is None:
         mirrors = _MIRRORS[id(view)] = _Mirrors()
     roots = nodes.object_roots(parts)   # BUG-4468: one pivy read per child serves both passes
+    clips, caps = section if section is not None else ((), ())
+    cut = []
+    if caps or mirrors.held.get("caps"):
+        nodes.set_children(mirrors.caps, caps, current=mirrors.held.get("caps"))
+        mirrors.held["caps"] = [nodes.node_address(node) for node in caps]
+    if caps:
+        step = nodes.into_kept_side(clips, CAP_STEP * fx.diagonal(box) if box else 0.0)
+        if step != mirrors.step:  # not at every poll: a field set again redraws the view
+            mirrors.step = step
+            mirrors.cut_step.translation.setValue(*step)
+        cut = [mirrors.cut]
     for key, group, wanted in (
             ("casters", mirrors.casters, nodes.geometry_nodes(parts, doc, roots=roots)),
-            ("ao", mirrors.ao, nodes.geometry_nodes(parts, doc, skip_transparent=True, keep_grid=True, roots=roots))):
+            ("ao", mirrors.ao, cut + nodes.geometry_nodes(parts, doc, skip_transparent=True, keep_grid=True,
+                                                          roots=roots))):
         nodes.set_children(group, wanted, current=mirrors.held[key])
         mirrors.held[key] = [nodes.node_address(node) for node in wanted]
     return mirrors
@@ -328,9 +365,15 @@ def sync_view(view, doc, settings=None, light_list=None) -> dict:
     if not parts.valid():
         return {"valid": False}
     reason = shadows.availability(view) if settings.shadows else ""
-    use_shadows = settings.shadows and not reason
+    section = nodes.section_nodes(parts)
+    use_shadows = settings.shadows and not reason and not section[0]
     if reason:
         warn_once("shadows:" + reason, reason)
+    elif settings.shadows and section[0]:
+        _user_warning_once("section-shadows", "Real-time shadows are off while the section view is on (they "
+                                              "cannot follow the cut); they return when the section is cleared")
+    elif not section[0]:
+        _WARNED.discard("section-shadows")  # said again at the next section
     kept, dropped = fx.light_budget(light_list, view_light_count(view))
     if dropped:
         _user_warning_once("budget:" + ",".join(light.name for light in dropped),
@@ -342,7 +385,8 @@ def sync_view(view, doc, settings=None, light_list=None) -> dict:
         warn_once("nocaster", "Shadows are on but no sun or spot light casts shadows; add one, or switch "
                               "Cast Shadows on for a light")
     box = scene_bounds(doc, parts) if settings.any else None  # measured off the GUI thread
-    mirrors = mirrors_of(view, parts, doc)
+    mirrors = mirrors_of(view, parts, doc, section, box)
+    mirrors.sectioned = bool(section[0])
     _sync_shadows(parts, fx.Settings(**{**settings.__dict__, "shadows": use_shadows}), casting, mirrors, box, view)
     _place_plain_lights(parts, plain)
     _sync_catcher(parts, settings, mirrors, box, kept)
@@ -352,7 +396,7 @@ def sync_view(view, doc, settings=None, light_list=None) -> dict:
     return {"valid": True, "shadows": parts.wrapper is not None, "casting": len(casting), "plain": len(plain),
             "catcher": nodes.find_child(parts.root, shadow_catcher.ROOT_NAME) is not None,
             "ao": ao_root is not None, "unavailable": reason, "dropped": [light.name for light in dropped],
-            "box": box}
+            "box": box, "section": mirrors.sectioned}
 
 
 def sync_document(doc) -> list:
@@ -515,9 +559,13 @@ def _watch() -> None:
                 parts = nodes.SceneParts(view, shadows.GROUP_NAME)
                 if not parts.valid():
                     continue
+                section = nodes.section_nodes(parts)
+                known = _MIRRORS.get(id(view))
+                if known is not None and known.sectioned != bool(section[0]):
+                    schedule_sync(doc)  # BUG-4710: a section made or cleared outside the Section View panel
                 if settings.ao:
                     box = scene_bounds(doc, parts)
-                    _sync_ao(parts, settings, mirrors_of(view, parts, doc), box, view)
+                    _sync_ao(parts, settings, mirrors_of(view, parts, doc, section, box), box, view)
                 ao_root = nodes.find_child(parts.root, ambient_occlusion.ROOT_NAME)
                 navigation.update(view, settings.navigation_mode, settings.resume_delay_ms, ao_root, parts.wrapper)
     except Exception:  # noqa: BLE001 - a periodic helper never raises into Qt

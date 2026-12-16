@@ -135,6 +135,27 @@ def on_top_pick_style(coin):
     return style
 
 
+def release_grab(view, draggers):
+    """BUG-4714: let go of the view's event grab before a dragger of ``draggers`` leaves the scene.
+
+    Coin's SoHandleEventAction keeps its grabber as a bare pointer and traverses it first on every event. A
+    dragger grabs on its first motion while active, and a second press on it clears its own "grabbing" mark
+    while the grab stays; its release and its destructor then leave the grab in place, so the next mouse
+    event in the view traversed the freed dragger (0xC0000005 in SoAction::traverse)."""
+    if view is None:
+        return
+    try:
+        action = view.getViewer().getSoEventManager().getHandleEventAction()
+        grabber = action.getGrabber()
+        if grabber is None:
+            return
+        held = int(grabber.this)
+        if any(d is not None and int(d.this) == held for d in draggers):
+            action.releaseGrabber()
+    except Exception:  # noqa: BLE001 - the view or its viewer is gone: nothing grabs any more
+        pass
+
+
 def single_head(coin, dragger):
     """BUG-3543: a Translate1 dragger's arrow with one head, along its +X; returns the SoScale nodes that turn it
     (``head_scale``). The parts are copies: Coin shares the stock ones between draggers."""
@@ -1196,14 +1217,15 @@ def apply_on_release(dock):
     _qt()[0].QTimer.singleShot(0, lambda: leave("drag_release"))
 
 
-def pass_click_through(view, only=None):
+def pass_click_through(view, only=None, element=None):
     """Select what lies behind a handle that was clicked, not dragged (BUG-297).
 
     The handle's Coin geometry takes the press, so FoamCAD never sees the pick. Ray-pick
     everything under the last click point and select the nearest selectable element as a
     plain click does (Ctrl or Shift adds / removes), once the release event is through. Returns
     False, and touches nothing, when nothing selectable is behind the handle, or when ``only`` (object names)
-    is given and the nearest thing behind is not one of them.
+    is given and the nearest thing behind is not one of them. With ``element`` (a sub-element kind, e.g. ``'Face'``)
+    only such elements count: an edge or vertex in front of the face is passed over (BUG-4714).
     """
     import FoamGui
     widget, pos = _POINTER['widget'], _POINTER['pos']
@@ -1214,7 +1236,8 @@ def pass_click_through(view, only=None):
         infos = view.getObjectsInfo((round(pos.x() * ratio), round((widget.height() - pos.y()) * ratio - 1))) or []
     except Exception:
         return False
-    hit = next((i for i in infos if i.get('Object')), None)
+    hit = next((i for i in infos if i.get('Object')
+                and (element is None or str(i.get('Component', '')).startswith(element))), None)
     if hit is None or (only is not None and hit['Object'] not in only):
         return False
     from .options_host import _qt
@@ -3797,6 +3820,7 @@ class ParameterHandle:
         if hasattr(self, 'pill') and self.pill is not None:
             self.pill.hide()
         if self.group is not None:
+            release_grab(getattr(self, 'view', None), (self.dragger,))  # BUG-4714
             try:
                 if self.root is not None:
                     self.root.removeChild(self.group)
@@ -4568,6 +4592,7 @@ class MoveTriadHandle:
         self._signals.clear()
         for dragger in tuple(self.draggers):
             self._unbind(dragger)
+        release_grab(getattr(self, 'view', None), self.draggers)  # BUG-4714
         for group in self.groups:
             try:
                 self.root.removeChild(group)

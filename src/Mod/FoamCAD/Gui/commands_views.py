@@ -353,7 +353,8 @@ def print_form(job, what: str, on_done=None):  # pragma: no cover - GUI host
                                "to PDF, the XPS writer) write that file"))
     return show_options("Print", "Print", fields, apply,
                         instructions=tr("Done prints {what} (the model does not change). Esc closes.").format(
-                            what=what))
+                            what=what),
+                        prompt=tr("Choose the printer or a file name, then Done."))
 
 
 def pdf_form(job, what: str):  # pragma: no cover - GUI host
@@ -385,7 +386,8 @@ def pdf_form(job, what: str):  # pragma: no cover - GUI host
                           help="The PDF file to write; a name without .pdf gets it"),)
     return show_options("Print to PDF", "Print to PDF", fields, apply,
                         instructions=tr("Done writes {what} to the PDF file (the model does not change). Esc "
-                                        "closes.").format(what=what))
+                                        "closes.").format(what=what),
+                        prompt=tr("Choose the PDF file, then Done."))
 
 
 def pdf_kind(view) -> str:

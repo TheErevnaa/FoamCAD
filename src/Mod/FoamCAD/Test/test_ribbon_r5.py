@@ -101,6 +101,11 @@ class _Native:
 class DisabledMenuEntryHintTests(unittest.TestCase):
     """BUG-360: a disabled dropdown entry says what enables it."""
 
+    def setUp(self):
+        saved = dict(ribbon._PURPOSE_TIPS)
+        ribbon._PURPOSE_TIPS.clear()  # the tips other tests built
+        self.addCleanup(lambda: (ribbon._PURPOSE_TIPS.clear(), ribbon._PURPOSE_TIPS.update(saved)))
+
     def _sync(self, action, native=None, registered=False):
         with patch.object(ribbon, "_command_action", return_value=native), \
                 patch.object(ribbon, "_registered_enabled", return_value=registered), \
@@ -112,7 +117,10 @@ class DisabledMenuEntryHintTests(unittest.TestCase):
         action = _MenuAction("Sketcher_CreateEllipseByCenter", "Ellipse", enabled=True)
         self._sync(action, native=_Native(False))
         self.assertFalse(action.enabled)
-        self.assertIn("Own text", action.tip)
+        # PLAN-034 D16 a: an entry with a written purpose is named by its tip (here the stubbed one), not by the
+        # native action's long text; the reason follows it
+        self.assertTrue(action.tip.startswith("Ellipse"), action.tip)
+        self.assertNotIn("Own text", action.tip)
         self.assertIn("enter sketch edit first", action.tip)  # R6: the prefix table's reason
 
     def test_timer_sync_gives_an_unregistered_entry_a_reason(self):
@@ -126,7 +134,7 @@ class DisabledMenuEntryHintTests(unittest.TestCase):
         action.tip = "Ellipse: not available"
         self._sync(action, native=_Native(True))
         self.assertTrue(action.enabled)
-        self.assertEqual(action.tip, "Own text")
+        self.assertEqual(action.tip, "Ellipse")  # D16 a: the purpose tip (stubbed), with no reason left
 
     def test_menu_tooltips_are_switched_on(self):
         calls = []
@@ -258,7 +266,10 @@ class SpecCleanupTests(unittest.TestCase):
                              "Assembly_CreateAssembly", "Assembly_Insert", "Assembly_CreateView",
                              "Std_TreeViewActions") if n in actions]
         self.assertEqual(gone, [])
-        self.assertIn("Assembly_ActivateAssembly", actions)  # not on the hide list
+        # PLAN-035 A1: Activate left the ribbon for the tree "Assembly actions" menu (not hidden: moved).
+        self.assertNotIn("Assembly_ActivateAssembly", actions)
+        from Gui import assembly_tree
+        self.assertIn("Assembly_ActivateAssembly", [name for _label, name in assembly_tree.ASSEMBLY_ACTIONS])
 
     def test_duplicates_are_removed(self):
         actions = self.actions()
@@ -277,7 +288,8 @@ class SpecCleanupTests(unittest.TestCase):
                          ["Bill of Materials…", "Export STEP / BOM…"])
         move = next(b for b in on_tab if b.action == "FoamCAD_DirectMoveComponent")
         self.assertEqual(move.label, "Move")
-        self.assertEqual([m.action for m in move.menu], ["FoamCAD_AssemblyPlace", "FoamCAD_AssemblyDrag"])
+        self.assertEqual([m.action for m in move.menu],  # PLAN-035 A1: Move to assembly joined Position
+                         ["FoamCAD_AssemblyPlace", "FoamCAD_AssemblyDrag", "FoamCAD_AssemblyReparent"])
         self.assertEqual([b.action for b in on_tab].count("FoamCAD_AssemblyDrag"), 1)
         self.assertIn("mouse", ribbon.UI_TOOLTIPS["Assembly_ActivateAssembly"])
 

@@ -153,7 +153,9 @@ def run():
     # Fixture.
     sk = _settled(commands.invoke('CAD.SKETCH.CONSTRAIN', name='PlateSk', width=mm(W), height=mm(H), plane='XY'))
     check(ok(sk), 'plate sketch')
-    check(ok(_settled(commands.invoke('CAD.PAD', profile=sk.created[0].identifier, length=mm(T), name='Pad'))), 'pad')
+    # BUG-3314: the Part history chain, as q04_rollback_check does since BUG-3023 made CAD.PAD default to a Body
+    check(ok(_settled(commands.invoke('CAD.PAD', profile=sk.created[0].identifier, length=mm(T), name='Pad',
+                                      body=False))), 'pad')
     check(ok(_settled(commands.invoke('CAD.HOLE', base='Pad', diameter=mm(HOLE_D), position=(mm(0), mm(0), mm(0)), name='Hole'))) and close(volume('Hole'), V_HOLE),
           'hole volume %.6f = %.6f' % (volume('Hole'), V_HOLE))
     edges = corner_edges(obj('Hole').Shape)

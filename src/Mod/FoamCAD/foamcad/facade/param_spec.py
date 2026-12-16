@@ -555,6 +555,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'fix_first': P(BOOLEAN, 'When the top-level assembly holds no component yet, fix (ground) the first inserted '
                        'one in the same undo step (PLAN-021 A5-04).',
                        default='False'),
+        'hide_source': P(BOOLEAN, 'Hide a source of the same document that no assembly holds once it is linked: its '
+                         'occurrence takes its place on screen (BUG-4708).',
+                         default='True'),
         'rigid': P(BOOLEAN,
                    'Rigid flag of an inserted sub-assembly link.',
                    default='None (native default)'),
@@ -934,6 +937,9 @@ SPEC: dict[str, dict[str, Param]] = {
                        default='0.001 mm'),
     },
     'CAD.COMPONENT.CREATE': {
+        'assembly': P(OBJECT, 'Assembly the new component joins as an occurrence (the first one is fixed); the '
+                      'component itself is then hidden (BUG-4708).',
+                      default='None (the component stays at the document root)'),
         'label': P(NAME,
                    'Label of the new component (App::Part); non-empty after strip and unused.',
                    required=True),
@@ -1298,9 +1304,10 @@ SPEC: dict[str, dict[str, Param]] = {
                       'other datums: their direction).',
                       default='0 deg'),
         'size': P(LENGTH,
-                  'Display length and width in mm of a datum plane inside a Body (PartDesign::Plane, '
-                  'ResizeMode Manual). A Part::DatumPlane is drawn infinite and ignores it.',
-                  default='Automatic size'),
+                  'Display length and width in mm of a datum plane: inside a Body a PartDesign::Plane with '
+                  'ResizeMode Manual; a Part::DatumPlane is drawn as a square of this side centred over its '
+                  'references.',
+                  default='Automatic size (a Part::DatumPlane: fitted to its references, 100 mm without any)'),
         'support': P(OBJECT,
                      'Legacy support: the object (a solid with a planar face, or a datum plane) '
                      'the datum plane attaches to.',
@@ -6206,8 +6213,12 @@ SPEC: dict[str, dict[str, Param]] = {
                           "centre_line and cosmetic_thread, optional for the others (it then follows the edge).",
                   default='none'),
         'edge2': P(DOTTED, 'Second reference of a centre line: another parallel edge, or another circle.', default='none'),
+        'edit': P(OBJECT, 'Weld: a placed weld symbol to change instead of making one; only the weld parameters given '
+                          '(weld_type, side, size, text, all_around, field) change.', default='none: a new annotation'),
         'extension': P(LENGTH, 'Centre mark or line: how far it runs past the circle or edges.', default='3 mm'),
         'field': P(BOOLEAN, 'Weld: field weld flag.', default='False'),
+        'font': P(STRING, 'Note, surface finish, frame or datum: font family of the text, for example Arial (BUG-4706).',
+                  default="the sheet's standard font"),
         'kind': P(Enum(source='drawing.model_ext:ANNOTATION_KINDS'),
                   'note, surface_finish, weld, centre_mark, centre_line, cosmetic_thread, revision, gdt_frame or datum.',
                   required=True),
@@ -6222,6 +6233,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'size': P(STRING, 'Weld: size printed left of the symbol.', default='empty'),
         'text': P(STRING, 'Note text; surface roughness value (Ra 1.6); revision description; weld tail text.',
                   default='required for note and revision'),
+        'text_height': P(LENGTH, 'Note, surface finish, frame or datum: letter height of the text; a symbol is scaled '
+                         'with it (BUG-4706).',
+                         default='note: the sheet label size (5 mm); symbols: 3.5 to 4 mm'),
         'tolerance': P(STRING, 'Frame: tolerance value, for example 0.05 or a diameter 0.1.', default='required for gdt_frame'),
         'view': P(OBJECT, 'Drawing view the annotation belongs to.', default='none'),
         'weld_type': P(Enum(source='drawing.model_ext:WELD_TYPES'), 'Weld: groove or fillet type.', default="'fillet'"),

@@ -74,6 +74,7 @@ class MeanPlane(_SurfaceTool):
     tool_tip = "A datum plane fitted by least squares to the picked faces, edges, vertices or bodies"
     icon_key = "dfplane"
     needs_picks = False
+    prompt = "Pick faces, edges, vertices or bodies, or type points below."
     instructions = ("Pick faces, edges, vertices or bodies (or type points below). The plane passes through "
                     "the centroid with the direction of least spread as its normal; the report gives the "
                     "rms and worst distance of the points to it.")
@@ -103,6 +104,7 @@ class BBoxDatums(_SurfaceTool):
     tool_tip = "Datum planes and points on the world bounding box of the picked bodies"
     icon_key = "clipplanes"
     pick_hint = "select one or more bodies"
+    prompt = "Choose which planes of the bounding box to create."
     instructions = ("The box is axis-aligned in the world frame. Face planes face outward; mid-planes cut "
                     "the box in half. The datums do not follow the bodies if they move later.")
 
@@ -134,6 +136,7 @@ class CompositeCurve(_SurfaceTool):
     tool_tip = "Join the picked edges and curves end to end into one wire"
     icon_key = "curveedit"
     pick_hint = "select the edges or curve objects to join"
+    prompt = "Pick the edges to chain into one curve."
     instructions = ("Edges are ordered and flipped to chain; ends closer than the tolerance count as joined. "
                     "Edges that do not connect are refused with the gap. The result is a static wire.")
 
@@ -155,6 +158,7 @@ class CurveFromFile(_SurfaceTool):
     tool_tip = "A spline or polyline through the X Y Z points of a text file"
     icon_key = "importdxf"
     needs_picks = False
+    prompt = "Choose the points file: one X Y Z point per line."
     instructions = ("One X Y Z point per line (comma, semicolon, tab or space; # comments and one header "
                     "line allowed). The points are copied into the curve, which stays editable.")
 
@@ -210,6 +214,7 @@ class _OverlayTool(_FoamCADCommand):
     """A read-only op run live in a panel, painted on the body; Done keeps the colours, Cancel removes them."""
 
     channel = ""
+    prompt = ""
     instructions = ""
     #: what an empty selection arms the tool for (`_arm_tool`); empty: the form opens on any selection
     pick_kinds = ()
@@ -279,7 +284,8 @@ class _OverlayTool(_FoamCADCommand):
 
         dock = show_options(self.__class__.__name__, self.menu_text, fields,
                             lambda values: apply(values, True), preview=lambda values: apply(values, False),
-                            instructions=self.instructions)
+                            instructions=self.instructions,
+                            prompt=tr(self.prompt))
         if dock is None:
             return None
         from PySide import QtCore, QtWidgets  # noqa: PLC0415
@@ -334,6 +340,7 @@ class DraftAnalysis(_OverlayTool):
                 "the parting line (analysis only)")
     icon_key = "draftangle"
     pick_kinds = ("Face", "Body")  # BUG-4235: a body, or a planar face whose normal is the pull
+    prompt = "Pick a body, or a planar face to set the pull direction."
     instructions = ("Pick a body (or a planar face: its normal becomes the pull). Red faces are undercuts "
                     "(blocked by the part along their release direction), orange faces are crossed by the "
                     "parting plane, yellow have too little draft, green release along +pull, blue along "
@@ -422,6 +429,7 @@ class CompareBodies(_OverlayTool):
     menu_text = "Compare Bodies"
     tool_tip = "Volume and face differences between a new body and a reference body, coloured in the viewport"
     icon_key = "comparerev"
+    prompt = "Pick the new body first, then the reference body."
     instructions = ("Pick the new body first, then the reference (old) body. Green faces exist only in the "
                     "new body, red faces only in the reference, amber faces are partly different. Done "
                     "keeps the colours; Cancel removes them.")
@@ -472,6 +480,7 @@ class FeatureRelation(_SurfaceTool):
     tool_tip = "Keep two features concentric, two sizes equal, a feature symmetric, or a path end tangent"
     icon_key = "frelation"
     needs_picks = False
+    prompt = "Choose the relation, then pick the features it ties."
     instructions = ("Concentric: pick the master revolve / extrude / loft, then the others. Symmetric: pick the "
                     "feature. Tangent: pick the spline (then a feature to follow its axis). Equal: type the sizes. "
                     "The relation drives the others' inputs from then on; List / Delete Relation are in this menu.")
@@ -535,6 +544,7 @@ class FeatureRelationList(_SurfaceTool):
     icon_key = "frelationlist"
     needs_picks = False
     read_only = True
+    prompt = "Pick a feature to see its relations; nothing picked lists them all."
     instructions = "Pick a feature to see only its relations; nothing picked lists them all."
 
     def payload(self, picks, values):

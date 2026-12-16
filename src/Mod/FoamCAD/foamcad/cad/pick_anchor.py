@@ -65,17 +65,14 @@ def _face_point(face, tol):
     except Exception:  # noqa: BLE001
         candidate = com
     u0, u1, v0, v1 = face.ParameterRange
-    best = None
-    for i in range(1, _GRID):
-        for j in range(1, _GRID):
-            point = face.valueAt(u0 + (u1 - u0) * i / _GRID, v0 + (v1 - v0) * j / _GRID)
-            if not face.isInside(point, tol, True):
-                continue
-            distance = (point - candidate).Length
-            if best is None or distance < best[0]:
-                best = (distance, point)
-    if best is not None:
-        return best[1]
+    grid = [face.valueAt(u0 + (u1 - u0) * i / _GRID, v0 + (v1 - v0) * j / _GRID)
+            for i in range(1, _GRID) for j in range(1, _GRID)]
+    # BUG-2349: nearest first, so the first sample inside is the answer. Each isInside costs ~2 ms on a trimmed
+    # B-spline face: classifying the whole grid took 0.5 s on the GUI thread when Pull or Offset Face re-armed on the
+    # pavilion's offset top face.
+    for point in sorted(grid, key=lambda p: (p - candidate).Length):
+        if face.isInside(point, tol, True):
+            return point
     import Part  # noqa: PLC0415
     return face.distToShape(Part.Vertex(com))[1][0][0]
 

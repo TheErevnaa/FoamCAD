@@ -1129,7 +1129,7 @@ class DoneAfterCommitUnedited(unittest.TestCase):
         self.assertIn("after_commit[0] = commit_picks()", stay)  # a form kept as it is (Cylinder)
         self.assertIn("reopen(mode, on_result=after is None)", stay)  # a form re-opened on its result
         self.assertIn("after_commit[0] = commit_picks()", host[host.index("    def loop_again():"):])
-        self.assertIn("_CARRY[0] = (opening, changed, keep, initial, committed, on_result)", host)
+        self.assertIn("_CARRY[0] = (opening or carry_key(tool_id), changed, keep, initial, committed, on_result)", host)
         done = host[host.index("    def apply_by_hand():"):host.index("    apply_button.clicked.connect")]
         self.assertLess(done.index("done_closes_unedited(after_commit[0], commit_picks(), touched_since_open())"),
                         done.index("apply_values()"))

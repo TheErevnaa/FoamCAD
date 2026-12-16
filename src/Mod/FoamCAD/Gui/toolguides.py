@@ -52,35 +52,36 @@ def next_guide(buttons, focused, backwards=False):
 # Labels are hand-written rather than derived: the dock is narrow and
 # text-under-icon, so "Sketch Region" reads where "Pull Sketch Region" would
 # elide.  Icons come from `ICON_MAP` -- stock FoamCAD artwork, reused.
+# BUG-4724: each row shows the icon of its tool's ribbon button (one tool, one icon).
 GUIDES = {
     "Pull": (
         ("Planar", "FoamCAD_Pull", "pull", "wired"),
-        ("Radius", "FoamCAD_PullRadius", "pull", "wired"),
-        ("Sketch Region", "FoamCAD_DirectPullSketchRegion", "pull", "wired"),
-        ("Edge Round", "FoamCAD_DirectPullEdgeRound", "fillet", "wired"),
-        ("Revolve", "FoamCAD_DirectPullRevolve", "revolve", "wired"),
-        ("Sweep", "FoamCAD_DirectPullSweep", "sweep", "wired"),
-        ("Conical", "FoamCAD_DirectPullConical", "draftangle", "wired"),
+        ("Radius", "FoamCAD_PullRadius", "pullradius", "wired"),
+        ("Sketch Region", "FoamCAD_DirectPullSketchRegion", "pullregion", "wired"),
+        ("Edge Round", "FoamCAD_DirectPullEdgeRound", "roundedge", "wired"),
+        ("Revolve", "FoamCAD_DirectPullRevolve", "pullrevolve", "wired"),
+        ("Sweep", "FoamCAD_DirectPullSweep", "pullsweep", "wired"),
+        ("Conical", "FoamCAD_DirectPullConical", "pullconical", "wired"),
         ("Up To", "FoamCAD_DirectPullUpTo", "upto", "wired"),
     ),
     "Move": (
         ("Face", "FoamCAD_MoveFace", "move", "wired"),
-        ("Body", "FoamCAD_DirectMoveBody", "place", "wired"),
-        ("Component", "FoamCAD_DirectMoveComponent", "comp", "wired"),
+        ("Body", "FoamCAD_DirectMoveBody", "movebody", "wired"),
+        ("Component", "FoamCAD_DirectMoveComponent", "movecomp", "wired"),
     ),
     "Offset": (
         ("Face", "FoamCAD_OffsetFace", "offset", "wired"),
     ),
     "Fill": (
         ("Faces", "FoamCAD_Fill", "fill", "wired"),
-        ("Holes", "FoamCAD_FillHole", "hole", "wired"),
+        ("Holes", "FoamCAD_FillHole", "removeholes", "wired"),
         ("Round", "FoamCAD_FillRound", "removerounds", "wired"),
         ("Loop Patch", "FoamCAD_DirectFillLoopPatch", "cap", "wired"),
     ),
     "Combine": (
         ("Merge", "FoamCAD_DirectCombineMerge", "combine", "wired"),
-        ("Subtract", "FoamCAD_DirectCombineSubtract", "subtract", "wired"),
-        ("Intersect", "FoamCAD_DirectCombineIntersect", "overlap", "wired"),
+        ("Subtract", "FoamCAD_DirectCombineSubtract", "combinesubtract", "wired"),
+        ("Intersect", "FoamCAD_DirectCombineIntersect", "combineintersect", "wired"),
     ),
     "Split": (
         ("Body", "FoamCAD_DirectSplitBody", "splitbody", "wired"),
@@ -115,7 +116,7 @@ GUIDES = {
         ("Fix All", "FoamCAD_RepairFixAll", "fixall", "wired"),
     ),
     "Volume": (
-        ("Extract", "FoamCAD_VolumeExtract", "enclosure", "wired"),
+        ("Extract", "FoamCAD_VolumeExtract", "volext", "wired"),
     ),
 }
 

@@ -1280,7 +1280,9 @@ def datum(ctx: HandlerContext, kind: str, params=None):
     along its normal / direction, `rotation` turns it about it (a plane: about
     local `axis`, default Z). A plane's `mode` is one of `datum_ops.PLANE_MODES`
     or a raw FoamCAD MapMode; `flip` reverses it and `size` sets a PartDesign
-    plane's Length and Width (a Part::DatumPlane is drawn infinite).
+    plane's Length and Width. A Part::DatumPlane is drawn centred over its
+    references: a square of `size`, or without `size` fitted to them
+    (`datum_ops.set_plane_display`).
     `params` replaces the command's when the caller has rewritten them.
     """
     import FoamApp  # noqa: PLC0415
@@ -1366,6 +1368,17 @@ def datum(ctx: HandlerContext, kind: str, params=None):
         turn = datum_ops.flip_placement() if flip else FoamApp.Placement()
         obj.Placement = FoamApp.Placement(origin, rotation).multiply(turn).multiply(local)
     _recompute(ctx, obj)
+    # inside CAD.BATCH the recompute above is deferred, so an attached plane has no placement to measure in yet
+    if kind == "plane" and body is None and not (refs and getattr(ctx, "deferred", None) is not None):
+        from .datum_analysis import _points_of_shape  # noqa: PLC0415
+
+        points = []
+        for ref, sub in refs:
+            shape = getattr(ref, "Shape", None)
+            if shape is not None and not shape.isNull():
+                element = shape.getElement(sub) if sub else shape
+                points += _points_of_shape(element, max(element.BoundBox.DiagonalLength, 1.0) * 0.01)
+        datum_ops.set_plane_display(obj, points, size)
     _record(ctx, obj)
     if body is not None:
         ctx.modified.append(EntityRef("object", body.Name))

@@ -88,6 +88,9 @@ RIBBON_EXEMPT: dict[str, str] = {
     "FoamCAD_ToggleVisibility": "BUG-2950: replaces Std_ToggleVisibility in the model tree's RMB menu and on Space (Gui/commands_display.py); a tree action and a shortcut, not on the ribbon.",
     "FoamCAD_ToggleSelectability": "BUG-2951: replaces Std_ToggleSelectability in the model tree's RMB menu (Gui/commands_display.py), where the stock entry was; a tree action, not on the ribbon.",
     "FoamCAD_SetMaterial": "BUG-3251: replaces Std_SetMaterial in the model tree's RMB menu (Gui/commands_display.py), where the stock entry was; a tree action, not on the ribbon.",
+    "FoamCAD_AssemblyCopy": "PLAN-035 A1: occurrence edit, off the Assembly tab; in the model tree's Assembly actions menu (Gui/assembly_tree.py) and on Ctrl+C with occurrences selected (Ctrl+V pastes them linked).",
+    "FoamCAD_AssemblyRename": "PLAN-035 A1: occurrence edit, off the Assembly tab; in the model tree's Assembly actions menu (Gui/assembly_tree.py); F2 renames one row in the tree.",
+    "FoamCAD_AssemblyDeleteOccurrence": "PLAN-035 A1: occurrence edit, off the Assembly tab; in the model tree's Assembly actions menu (Gui/assembly_tree.py).",
     "FoamCAD_ExtractInternal": "Superseded by Volume Extract (FoamCAD_VolumeExtract, CR-12): same CFD.EXTRACT_INTERNAL operation with opening review; still registered for MCP and macros (BUG-460 row note).",
 }
 
@@ -540,7 +543,7 @@ def _local_assembly_ui_routes() -> dict[str, bool]:
     tree = ast.parse(path.read_text(encoding='utf-8'))
     classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
     required = {
-        'FoamCAD_AssemblyCopy': ('AssemblyCopy', {'_CLIPBOARD', 'identity'}),
+        # PLAN-035 A1: FoamCAD_AssemblyCopy left the ribbon (tree "Assembly actions" menu), so it is not listed here.
         'FoamCAD_AssemblyIsolate': ('AssemblyIsolate', {'_ISOLATION', 'Visibility'}),
         'FoamCAD_AssemblyExitIsolation': ('AssemblyExitIsolation', {'_ISOLATION', 'Visibility'}),
     }

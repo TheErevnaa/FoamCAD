@@ -398,7 +398,7 @@ class VisibilityAppearanceComponentTests(unittest.TestCase):
             display.component_params({"label": "Fan", "name": "Fan unit"}, ["A"])
         opened = []
         with _Env(_Obj("A"), doc=None) as env, patch.object(display, "_component_form",
-                                                             lambda default, objects: opened.append(
+                                                             lambda default, objects, assembly=None: opened.append(
                                                                  (default, objects))):
             display.MakeComponent().Activated()
         self.assertEqual(opened, [("Component", ["A"])])  # the real seam opens the form, nothing runs yet
@@ -965,6 +965,89 @@ class PasteEntryPointTests(unittest.TestCase):
                 patch.object(display, "request_paste", asked.append):
             display._paste_from_shortcut()
         self.assertEqual(asked, ["Doc"])
+
+
+class OccurrenceCopyKeysTests(unittest.TestCase):
+    """PLAN-035 A1: Ctrl+C / Ctrl+V on assembly occurrences copy them and paste them linked; the stock copy of a
+    link pasted nothing. Any other selection keeps FoamCAD Copy / Paste."""
+
+    def setUp(self):
+        assembly = _Obj("Assembly", "Assembly::AssemblyObject", shape=False)
+        assembly.isDerivedFrom = lambda kind: kind == "Assembly::AssemblyObject"
+        self.links = [_Obj(name, "App::Link") for name in ("BoxALink", "BoxBLink")]
+        for link in self.links:
+            link.InList = [assembly]
+        self.clipboard = []
+        fake = types.ModuleType("Gui.commands_assembly")
+        fake._CLIPBOARD = self.clipboard
+        fake.identity = lambda obj: ("Doc", obj.Name)
+        import Gui  # noqa: PLC0415
+        self._patches = [patch_modules({"Gui.commands_assembly": fake}),
+                         patch.object(Gui, "commands_assembly", fake, create=True),
+                         patch.dict(display._LAST_COPY, {"occurrences": False})]
+        for item in self._patches:
+            item.start()
+
+    def tearDown(self):
+        for item in reversed(self._patches):
+            item.stop()
+
+    def _env(self, *selected, copies=True):
+        env = _Env(*selected)
+        ran = env.gui.runCommand
+
+        def run(name):
+            ran(name)
+            if name == "FoamCAD_AssemblyCopy" and copies:
+                self.clipboard[:] = [("Doc", obj.Name) for obj in env.selected]
+        env.gui.runCommand = run
+        return env
+
+    def test_ctrl_c_then_ctrl_v_on_occurrences_is_a_linked_paste(self):
+        asked = []
+        env = self._env(*self.links)
+        with env, patch.object(display, "_stock_paste_enabled", lambda: True), \
+                patch.object(display, "request_paste", asked.append):
+            display._copy_from_shortcut()
+            display._paste_from_shortcut()
+        self.assertEqual([name for name, _sel in env.ran], ["FoamCAD_AssemblyCopy", "FoamCAD_AssemblyPasteLinked"])
+        self.assertEqual(asked, [], "the stock paste is not asked for")
+
+    def test_a_body_keeps_foamcad_copy_and_paste(self):
+        asked = []
+        body = _Obj("Body")
+        env = self._env(body)
+        with env, patch.object(display, "_stock_paste_enabled", lambda: True), \
+                patch.object(display, "request_paste", asked.append):
+            display._copy_from_shortcut()
+            display._paste_from_shortcut()
+        self.assertEqual(env.ran, [("FoamCAD_Copy", ["Body"])])
+        self.assertEqual(asked, ["Doc"])
+
+    def test_a_link_outside_an_assembly_and_a_mixed_selection_keep_foamcad_copy(self):
+        loose = _Obj("LooseLink", "App::Link")
+        for picked in ([loose], [self.links[0], _Obj("Body")]):
+            env = self._env(*picked)
+            with env:
+                display._copy_from_shortcut()
+            self.assertEqual([name for name, _sel in env.ran], ["FoamCAD_Copy"], picked)
+            self.assertFalse(display._LAST_COPY["occurrences"])
+
+    def test_a_refused_occurrence_copy_does_not_arm_the_paste(self):
+        """Occurrences of two assemblies: Copy assembly occurrences says why and copies nothing."""
+        env = self._env(*self.links, copies=False)
+        with env:
+            display._copy_from_shortcut()
+        self.assertFalse(display._LAST_COPY["occurrences"])
+
+    def test_a_later_body_copy_takes_ctrl_v_back(self):
+        env = self._env(*self.links)
+        env.app.getDependentObjects = lambda objs: list(objs)
+        with env:
+            display._copy_from_shortcut()
+            self.assertTrue(display._LAST_COPY["occurrences"])
+            display.copy_with_dependencies()  # Copy / Cut of the ribbon, the tree menu or Ctrl+C on a body
+        self.assertFalse(display._LAST_COPY["occurrences"])
 
 
 if __name__ == "__main__":

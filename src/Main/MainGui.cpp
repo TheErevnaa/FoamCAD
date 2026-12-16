@@ -218,7 +218,10 @@ int main(int argc, char** argv)
     App::Application::Config()["AboutImage"] = App::Application::isDevelopmentVersion()
         ? "freecadaboutdev"
         : "freecadabout";
-    App::Application::Config()["StartWorkbench"] = "PartDesignWorkbench";
+    // FoamCAD (PLAN-034 D4): the default workbench is FoamCAD Model, the one a Standard-mode user sees.
+    // The stock default named Part Design, which Standard mode hides, so the Workbenches page showed it
+    // as the default and a reset fell back to it. branding.xml names the same workbench.
+    App::Application::Config()["StartWorkbench"] = "FoamCADModel";
     // App::Application::Config()["HiddenDockWindow"] = "Property editor";
     App::Application::Config()["SplashAlignment"] = "Bottom|Left";
     App::Application::Config()["SplashTextColor"] = "#418FDE";

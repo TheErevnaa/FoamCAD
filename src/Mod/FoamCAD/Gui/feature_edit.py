@@ -285,7 +285,8 @@ def open_parameter_edit(obj):  # pragma: no cover - GUI
     _show(obj, False)  # the preview stands in for the committed feature while editing
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
                         preview=show, instructions="Change the parameters %s was made with; the preview reruns %s, Done "
-                                     "commits the edit as one undo step" % (obj.Label, obj.Operation))
+                                     "commits the edit as one undo step" % (obj.Label, obj.Operation),
+                        prompt=tr("Change the values, then Done."))
     if dock is None:
         _show(obj, True)
         return None
@@ -401,7 +402,8 @@ def open_primitive_edit(obj, stored=None):  # pragma: no cover - GUI
     _show(obj, False)  # the preview stands in for the primitive while editing
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
                         preview=show, instructions="The %s form on %s: Done commits the new sizes as one undo step, Esc "
-                                     "keeps the old ones" % (kind, obj.Label))
+                                     "keeps the old ones" % (kind, obj.Label),
+                        prompt=tr("Type the new sizes, then Done."))
     if dock is None:
         _show(obj, True)
         return None
@@ -629,7 +631,8 @@ def open_rerun_form(obj, operation, fields, request):  # pragma: no cover - GUI
     set_shown(obj, False)  # the preview stands in for the result while editing
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply, preview=show,
                         instructions="%s on %s with its stored values: Done re-runs it in one undo step (the old "
-                                     "result is replaced), Esc keeps it." % (operation, obj.Label))
+                                     "result is replaced), Esc keeps it." % (operation, obj.Label),
+                        prompt=tr("Change the stored values; Done re-runs the feature."))
     if dock is None:
         set_shown(obj, True)
         return None

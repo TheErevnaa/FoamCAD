@@ -49,8 +49,10 @@ except ImportError:  # pragma: no cover - depends on FoamCAD's sys.path
     from panel import _dock, _find_dock, _qt
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 
 def _monospace(widget):  # pragma: no cover - requires a GUI session
@@ -685,6 +687,7 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
     dock, body, is_new = _dock("FoamCADAssemblyPlace", tr("FoamCAD Place Component"))
     _install_panel_observer()
     if not is_new:
+        tool_guidance.renew_note(dock._foamcad_note)  # BUG-4718: built once, so follow the setting now
         _sync_place_panel(dock)
         _focus_place(dock)
         return dock
@@ -741,15 +744,15 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
         anchor[axis] = spin
     layout.addLayout(form)
 
-    disclosure = QtGui.QLabel(
+    dock._foamcad_note = disclosure = QtGui.QLabel(body)
+    tool_guidance.set_note(
+        disclosure, tr("The position replaces the current one; it is not added to it."),
         tr("Placement is a live property, so this stays editable afterwards. The "
         "position replaces the component's current one; it is not added to it. "
         "Local coordinates are relative to the owning assembly; World "
         "coordinates include every rotated parent. Reference uses the chosen "
         "object's origin and axes. The anchor offset is in component-local "
-        "coordinates; Position places that anchor in the selected frame."),
-        body,
-    )
+        "coordinates; Position places that anchor in the selected frame."))
     disclosure.setWordWrap(True)
     layout.addWidget(disclosure)
 
@@ -1163,6 +1166,7 @@ def show_sketch_constrain_panel():  # pragma: no cover - requires a GUI session
 
     dock, body, is_new = _dock("FoamCADSketchConstrain", tr("FoamCAD Constrained Sketch"))
     if not is_new:
+        tool_guidance.renew_note(dock._foamcad_note)  # BUG-4718: built once, so follow the setting now
         return dock
 
     layout = QtGui.QVBoxLayout(body)
@@ -1191,16 +1195,16 @@ def show_sketch_constrain_panel():  # pragma: no cover - requires a GUI session
     # its fallback is the native Sketcher in Advanced mode. Both are stated,
     # because a user whose constraints come back redundant needs to know that
     # this panel is the convenience path and not the only one (19.2).
-    disclosure = QtGui.QLabel(
+    dock._foamcad_note = disclosure = QtGui.QLabel(body)
+    tool_guidance.set_note(
+        disclosure, tr("Type the size; Create makes a closed rectangle."),
         tr("Creates a closed, fully-constrained rectangle. %s The full Sketcher "
         "remains available in Advanced mode for anything this cannot express.")
         % (
             (tr("Known limitation: %s.") % row.known_limitations)
             if row is not None and row.known_limitations
             else ""
-        ),
-        body,
-    )
+        ))
     disclosure.setWordWrap(True)
     layout.addWidget(disclosure)
 
@@ -1306,6 +1310,7 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     dock, body, is_new = _dock("FoamCADDefeatureRule", tr("FoamCAD Defeature by Rule"))
     _install_panel_observer()  # BUG-2875: the count follows the selection, not only the rule widgets
     if not is_new:
+        tool_guidance.renew_note(dock._foamcad_note)  # BUG-4718: built once, so follow the setting now
         return dock
 
     layout = QtGui.QVBoxLayout(body)
@@ -1418,14 +1423,14 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     candidates.setObjectName("FoamCADDefeatureCandidates")
     layout.addWidget(candidates)
 
-    disclosure = QtGui.QLabel(
+    dock._foamcad_note = disclosure = QtGui.QLabel(body)  # the warning stays in view (D16)
+    tool_guidance.set_note(
+        disclosure, tr("Preview first; Apply DELETES the listed features."),
         tr("Preview runs the operation in dry-run and discards the result, so the "
         "plan below is what would actually be removed. Apply DELETES those "
         "features. Each rule is reported separately: one rule matching nothing, "
         "or failing, does not silently discard the others. Untick a feature in "
-        "the list to keep it."),
-        body,
-    )
+        "the list to keep it."))
     disclosure.setWordWrap(True)
     layout.addWidget(disclosure)
 

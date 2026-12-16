@@ -137,6 +137,7 @@ commands_assembly.py,AssemblyIndependentCopy,CAD.ASSEMBLY.COPY.INDEPENDENT,op_in
 commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,assembly,set_by_command
 commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,configuration,not_set_in_gui_code
 commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,fix_first,set_by_command
+commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,hide_source,not_set_in_gui_code
 commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,mate_references,not_set_in_gui_code
 commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,name,set_by_command
 commands_assembly.py,AssemblyInsert,CAD.ASSEMBLY.INSERT,op_input,,,position,set_by_command
@@ -1062,8 +1063,10 @@ commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,date,not_set_i
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1073,6 +1076,7 @@ commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,sheet,not_set_
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingCentreLine,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1085,8 +1089,10 @@ commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,date,not_set_i
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1096,6 +1102,7 @@ commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,sheet,not_set_
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingCentreMark,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1108,8 +1115,10 @@ commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,date,not_s
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1119,6 +1128,7 @@ commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,sheet,not_
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingCosmeticThread,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1138,8 +1148,10 @@ commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,date,not_set_in_gui
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1149,6 +1161,7 @@ commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,sheet,not_set_in_gu
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingDatum,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1192,8 +1205,10 @@ commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,date,not_set_in_gui_c
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1203,6 +1218,7 @@ commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,sheet,not_set_in_gui_
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingGdt,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1236,8 +1252,10 @@ commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,date,not_set_in_gui_
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1247,6 +1265,7 @@ commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,sheet,not_set_in_gui
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingNote,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1276,8 +1295,10 @@ commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,date,not_set_in_
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1287,6 +1308,7 @@ commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,sheet,not_set_in
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingRevision,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1315,8 +1337,10 @@ commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,date,not_se
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1326,6 +1350,7 @@ commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,sheet,not_s
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingSurfaceFinish,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1340,8 +1365,10 @@ commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,date,not_set_in_gui_
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,datums,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,edge,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,edge2,not_set_in_gui_code
+commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,edit,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,extension,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,field,not_set_in_gui_code
+commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,font,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,kind,set_by_command
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,letter,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,name,not_set_in_gui_code
@@ -1351,6 +1378,7 @@ commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,sheet,not_set_in_gui
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,side,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,size,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,text,not_set_in_gui_code
+commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,text_height,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,tolerance,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,view,not_set_in_gui_code
 commands_drawing.py,DrawingWeld,DRAWING.ANNOTATE,op_input,,,weld_type,not_set_in_gui_code
@@ -1900,6 +1928,7 @@ commands_surface.py,Loft,CAD.LOFT,op_input,,,target,not_set_in_gui_code
 commands_surface.py,Loft,CAD.LOFT,op_input,,,transition,not_set_in_gui_code
 commands_display.py,MakeComponent,CAD.COMPONENT.CREATE,gui_option,label,text,label,same_name
 commands_display.py,MakeComponent,CAD.COMPONENT.CREATE,gui_option,name,text,name,same_name
+commands_display.py,MakeComponent,CAD.COMPONENT.CREATE,op_input,,,assembly,set_by_command
 commands_display.py,MakeComponent,CAD.COMPONENT.CREATE,op_input,,,objects,set_by_command
 commands.py,MatchPhotoCamera,CAD.CAMERA.SOLVE,gui_option,fov,number,fov,same_name
 commands.py,MatchPhotoCamera,CAD.CAMERA.SOLVE,gui_option,name,text,name,same_name
@@ -1923,6 +1952,23 @@ commands_assembly_matereg.py,MateReferenceApply,CAD.ASSEMBLY.MATEREF.APPLY,op_in
 commands_assembly_matereg.py,MateReferenceApply,CAD.ASSEMBLY.MATEREF.APPLY,op_input,,,target,not_set_in_gui_code
 commands_assembly_matereg.py,MateReferenceList,CAD.ASSEMBLY.MATEREF.LIST,gui_option,name,choice,op:CAD.ASSEMBLY.MATEREF.DELETE,composite
 commands_assembly_matereg.py,MateReferenceList,CAD.ASSEMBLY.MATEREF.LIST,op_input,,,part,set_by_command
+commands_material.py,MaterialAssign,CAD.MATERIAL.SET,gui_option,apply_appearance,bool,apply_appearance,same_name
+commands_material.py,MaterialAssign,CAD.MATERIAL.SET,gui_option,kind,choice,gui: narrows the panel's material list to solids or fluids (PLAN-034 R4b),gui_only
+commands_material.py,MaterialAssign,CAD.MATERIAL.SET,gui_option,material,text,material,same_name
+commands_material.py,MaterialAssign,CAD.MATERIAL.SET,op_input,,,objects,set_by_command
+commands_material.py,MaterialFluid,CAD.MATERIAL.FLUID.SET,gui_option,fluid,text,fluid,same_name
+commands_material.py,MaterialLibrary,CAD.MATERIAL.LIST,gui_option,id,text,id,same_name
+commands_material.py,MaterialLibrary,CAD.MATERIAL.LIST,gui_option,kind,choice,kind,same_name
+commands_material.py,MaterialLibrary,CAD.MATERIAL.LIST,op_input,,,limit,not_set_in_gui_code
+commands_material.py,MaterialLibrary,CAD.MATERIAL.LIST,op_input,,,search,not_set_in_gui_code
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,conductivity,number,conductivity,same_name
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,density,number,density,same_name
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,edit,choice,gui: fills the form from one of the user's materials (BUG-4719); MCP gives the name,gui_only
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,kind,choice,kind,same_name
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,name,text,name,same_name
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,source,text,source,same_name
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,specific_heat,number,specific_heat,same_name
+commands_material.py,MaterialUser,CAD.MATERIAL.USER.SET,gui_option,viscosity,number,viscosity,same_name
 commands_datum_analysis.py,MeanPlane,CAD.DATUM.MEAN_PLANE,gui_option,deflection,length,deflection,same_name
 commands_datum_analysis.py,MeanPlane,CAD.DATUM.MEAN_PLANE,gui_option,name,text,name,same_name
 commands_datum_analysis.py,MeanPlane,CAD.DATUM.MEAN_PLANE,gui_option,points,text,points,same_name
@@ -2892,6 +2938,7 @@ commands.py,SelectTangent,DIRECT.SELECT,op_input,,,seed,not_set_in_gui_code
 commands.py,SelectTangent,DIRECT.SELECT,op_input,,,seed_edge,not_set_in_gui_code
 commands.py,SelectTangent,DIRECT.SELECT,op_input,,,target,not_set_in_gui_code
 commands_display.py,SetMaterial,CAD.MATERIAL.SET,gui_option,material,choice,material,same_name
+commands_display.py,SetMaterial,CAD.MATERIAL.SET,op_input,,,apply_appearance,not_set_in_gui_code
 commands_display.py,SetMaterial,CAD.MATERIAL.SET,op_input,,,objects,set_by_command
 commands_param.py,SetParameter,PARAM.SET,op_input,,,parameter,not_set_in_gui_code
 commands_param.py,SetParameter,PARAM.SET,op_input,,,rebuild,not_set_in_gui_code
@@ -2964,6 +3011,7 @@ commands_sketch.py,SketchChamfer,CAD.SKETCH.CHAMFER,op_input,,,angle,not_set_in_
 commands_sketch.py,SketchChamfer,CAD.SKETCH.CHAMFER,op_input,,,distance,not_set_in_gui_code
 commands_sketch.py,SketchChamfer,CAD.SKETCH.CHAMFER,op_input,,,distance2,not_set_in_gui_code
 commands_sketch.py,SketchChamfer,CAD.SKETCH.CHAMFER,op_input,,,edges,not_set_in_gui_code
+commands_sketch.py,SketchChamfer,CAD.SKETCH.CHAMFER,op_input,,,points,not_set_in_gui_code
 commands_sketch.py,SketchChamfer,CAD.SKETCH.CHAMFER,op_input,,,sketch,not_set_in_gui_code
 commands_document.py,SketchConstrain,CAD.SKETCH.CONSTRAIN,op_input,,,assembly,not_set_in_gui_code
 commands_document.py,SketchConstrain,CAD.SKETCH.CONSTRAIN,op_input,,,context_host,not_set_in_gui_code

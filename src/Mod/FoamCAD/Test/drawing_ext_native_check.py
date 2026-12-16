@@ -698,6 +698,56 @@ def case_annotations():
     ok("weld symbol", run(facade, "DRAWING.ANNOTATE", kind="weld", view="Top", edge=line, weld_type="fillet", size="6",
                           side="arrow", all_around=True, name="W1"))
     check("weld symbol object exists", doc.getObject("W1") is not None and doc.getObject("W1").TypeId == "TechDraw::DrawWeldSymbol")
+    # BUG-4702: the symbol is on the sheet, its picture is on the tile TechDraw draws, the leader has a knee
+    weld_sym, weld_leader = doc.getObject("W1"), doc.getObject("W1Leader")
+    check("weld symbol is one of the sheet's views", weld_sym in doc.getObject(sheet).Views)
+    tiles = [o for o in doc.Objects if o.TypeId == "TechDraw::DrawTileWeld" and o.TileParent == weld_sym]
+    arrow = [t for t in tiles if t.TileRow == 0]
+    check("weld symbol has TechDraw's two tiles and no third", len(tiles) == 2 and len(arrow) == 1,
+          str([(t.Name, t.TileRow) for t in tiles]))
+    check("arrow-side tile carries the fillet symbol and the size",
+          bool(arrow) and arrow[0].SymbolFile.replace("\\", "/").endswith("AWS/filletUp.svg") and arrow[0].LeftText == "6",
+          str([(t.SymbolFile, t.LeftText) for t in arrow]))
+    way = [(round(v.x, 6), round(v.y, 6)) for v in weld_leader.WayPoints]
+    check("weld leader rises from the edge to a knee, then runs level", len(way) == 3 and way[0] == (0.0, 0.0)
+          and way[1][1] != 0.0 and way[2][1] == way[1][1] and abs(way[2][0]) > abs(way[1][0]), str(way))
+    ok("weld on the other side", run(facade, "DRAWING.ANNOTATE", kind="weld", view="Top", edge=line, weld_type="v_groove",
+                                     side="other", name="W2"))
+    other = [o for o in doc.Objects if o.TypeId == "TechDraw::DrawTileWeld" and o.TileParent == doc.getObject("W2")
+             and o.TileRow == -1]
+    ok("weld on an edge picked on the sheet, the panel's view being another one",
+       run(facade, "DRAWING.ANNOTATE", kind="weld", view="Front", edge="Top.Edge0", weld_type="fillet", name="W3"))
+    check("the weld belongs to the view its edge was picked on", doc.getObject("W3Leader") is not None
+          and doc.getObject("W3Leader").LeaderParent.Name == "Top" and doc.getObject("W3").FcView == "Top")
+    check("other-side tile carries the V symbol", len(other) == 1
+          and other[0].SymbolFile.replace("\\", "/").endswith("AWS/VDown.svg"), str([t.SymbolFile for t in other]))
+    # BUG-4702 follow-up: a placed weld symbol is edited where it stands (the panel's double-click route)
+    from foamcad.drawing.notes import weld_values  # noqa: PLC0415
+
+    check("a placed weld symbol reads back as the panel's values",
+          weld_values(weld_sym) == {"weld_type": "fillet", "side": "arrow", "size": "6", "text": "",
+                                    "all_around": True, "field": False}, str(weld_values(weld_sym)))
+    count, objects = doc.UndoCount, len(doc.Objects)
+    ok("weld symbol edited where it stands",
+       run(facade, "DRAWING.ANNOTATE", kind="weld", edit="W1", weld_type="v_groove", side="other", size="8",
+           text="GTAW", all_around=False, field=True))
+    check("the weld edit is one undo step and makes no object", doc.UndoCount == count + 1
+          and len(doc.Objects) == objects, "undo %d -> %d, objects %d -> %d"
+          % (count, doc.UndoCount, objects, len(doc.Objects)))
+    check("the edited weld shows the new values",
+          weld_values(weld_sym) == {"weld_type": "v_groove", "side": "other", "size": "8", "text": "GTAW",
+                                    "all_around": False, "field": True}, str(weld_values(weld_sym)))
+    shown = {int(t.TileRow): (t.SymbolFile.replace("\\", "/").rpartition("/")[2], t.LeftText) for t in tiles}
+    check("the picture moved to the other-side tile; the arrow-side tile is blank",
+          shown == {-1: ("VDown.svg", "8"), 0: ("blankTile.svg", "")}, str(shown))
+    check("the weld leader stays as placed",
+          [(round(v.x, 6), round(v.y, 6)) for v in weld_leader.WayPoints] == way)
+    ok("a weld edit of one value keeps the rest", run(facade, "DRAWING.ANNOTATE", kind="weld", edit="W1", size="10"))
+    check("only the size changed", weld_values(weld_sym) == {"weld_type": "v_groove", "side": "other", "size": "10",
+                                                             "text": "GTAW", "all_around": False, "field": True},
+          str(weld_values(weld_sym)))
+    refused("edit takes a weld symbol", run(facade, "DRAWING.ANNOTATE", kind="weld", edit="N1"), "weld symbol")
+    refused("edit is for a weld", run(facade, "DRAWING.ANNOTATE", kind="note", edit="W1", text="x"), "weld")
     ok("GD&T frame", run(facade, "DRAWING.ANNOTATE", kind="gdt_frame", view="Top", characteristic="flatness", tolerance="0.05",
                          datums=["A"], x=MM(80), y=MM(40), name="G1"))
     ok("datum", run(facade, "DRAWING.ANNOTATE", kind="datum", view="Top", letter="A", edge=line, name="D1"))
@@ -754,6 +804,10 @@ def case_annotations():
     ok("remove the hatch", run(facade, "DRAWING.HATCH", action="remove", hatch="Ht"))
     check("hatch removed", doc.getObject("Ht") is None)
     refused("edit needs a hatch", run(facade, "DRAWING.HATCH", action="edit"), "hatch")
+    # BUG-4704: a hatch on a face the view does not have is refused, not reported done
+    refused("a hatch needs a face of the view", run(facade, "DRAWING.HATCH", action="add", view="Top", face="Face7",
+                                                    name="HtBad"), "Face7")
+    check("the refused hatch leaves nothing behind", doc.getObject("HtBad") is None)
 
 
 def case_export_ext():

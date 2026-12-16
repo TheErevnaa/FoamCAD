@@ -425,7 +425,10 @@ def _activate(command, kind):  # pragma: no cover - needs a GUI session
                         instructions=(("Padding sketch region(s) %s only. " % target_subs(map(str, region_faces))  # BUG-4115
                                        if region_faces else "")
                                       + base.merges_note(own)
-                                      + _note(kind, up_to_face, up_to_vertex, up_to_body)))
+                                      + _note(kind, up_to_face, up_to_vertex, up_to_body)),
+                        prompt=((tr("Padding sketch region(s) %s only.") % target_subs(map(str, region_faces)) + " "
+                                 if region_faces else "")
+                                + base.merges_note(own) + tr("Drag or type the size.")))
     _wire(dock, kind)
 
 

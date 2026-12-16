@@ -580,6 +580,9 @@ class Chip:  # pragma: no cover - GUI
         self.layout = QtWidgets.QHBoxLayout(self.frame)
         self.layout.setContentsMargins(5, 2, 5, 2)
         self.layout.setSpacing(4)
+        # BUG-4629: the frame is shown before its controls; the layout shows them a turn later, so adjustSize sized it
+        # for the title only and squeezed the rest ("F R" and a sliver of spin box). The frame now follows the layout.
+        self.layout.setSizeConstraint(QtWidgets.QLayout.SizeConstraint.SetFixedSize)
         self.grip = QtWidgets.QLabel(title, self.frame)
         self.grip.setObjectName("FoamCADChipGrip")
         self.grip.setToolTip(tr("Drag to move this control out of the way"))

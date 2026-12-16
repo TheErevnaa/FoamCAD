@@ -173,16 +173,20 @@ def _opened_document(name) -> None:  # pragma: no cover - GUI
         _populate(doc, empty=False)
 
 
+#: BUG-4721: the scene providers have no ``attach``. Given a Python provider with one, the core calls it and then
+#: touches the object's Label (ViewProviderFeaturePythonImp::attach). That touch skips onBeforeChange, so
+#: DocumentObject::onChanged re-books the Label from a stale old label: "Key light" was booked twice, and once the
+#: light was deleted the name stayed taken (the next rig's lights came out "Key light001"). Every method here takes
+#: the view object as an argument, and SceneItemViewProvider is handed its object in __init__ (or, restored from a
+#: file, by attach_item_view_providers).
+
+
 class SceneViewProvider:  # pragma: no cover - GUI
     """The Scene object's tree entry: its own folder icon (PLAN-028 PI, SC15); double click / Edit / menu open Scene Settings."""
 
     def __init__(self, view_object=None):
         if view_object is not None:
             view_object.Proxy = self
-
-    def attach(self, view_object):
-        self.ViewObject = view_object
-        self.Object = view_object.Object
 
     def getIcon(self):  # noqa: N802 - FoamCAD API
         from ..icon_map import icon_path
@@ -257,12 +261,9 @@ class SceneItemViewProvider:
             self.Object = view_object.Object
             view_object.Proxy = self
 
-    def attach(self, view_object):
-        self.ViewObject = view_object
-        self.Object = view_object.Object
-
     def isShow(self):  # noqa: N802 - FoamCAD API
-        return bool(getattr(self.Object, "Visibility", True))
+        # a provider restored from a file knows its object once attach_item_view_providers has run (BUG-4721)
+        return bool(getattr(getattr(self, "Object", None), "Visibility", True))
 
     def setupContextMenu(self, view_object, menu):  # noqa: N802  # pragma: no cover - GUI
         if m.scene_type(view_object.Object) != m.TYPE_LIGHT:
@@ -297,13 +298,17 @@ def may_be_scene_item(type_id: str, name: str) -> bool:
     return type_id == "App::FeaturePython" and str(name).startswith((m.LIGHT_OBJECT, m.GRID_OBJECT))
 
 
+def _knows_object(proxy) -> bool:
+    return isinstance(proxy, SceneItemViewProvider) and getattr(proxy, "Object", None) is not None
+
+
 def attach_item_view_providers(doc) -> int:
     """Give `doc`'s lights and dynamic grids the SceneItemViewProvider (BUG-4580; kept off the modified flag).
     Returns how many were attached."""
     from foamcad.scene import objects as so
 
     views = [view for view in (getattr(obj, "ViewObject", None) for obj in (*so.lights_of(doc), *so.grids_of(doc)))
-             if view is not None and not isinstance(getattr(view, "Proxy", None), SceneItemViewProvider)]
+             if view is not None and not _knows_object(getattr(view, "Proxy", None))]
     if not views:
         return 0
     gui = _gui_document(doc)
@@ -311,7 +316,11 @@ def attach_item_view_providers(doc) -> int:
     attached = 0
     for view in views:
         try:
-            SceneItemViewProvider(view)
+            proxy = getattr(view, "Proxy", None)
+            if isinstance(proxy, SceneItemViewProvider):  # restored from a file: hand it its object (BUG-4721)
+                proxy.Object = view.Object
+            else:
+                SceneItemViewProvider(view)
             attached += 1
             view.signalChangeIcon()  # the tree re-reads the row's eye (testStatus)
         except Exception as exc:  # noqa: BLE001 - the tree entry is a convenience

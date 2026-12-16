@@ -191,6 +191,7 @@ class Interference(_PairDiagnostic):
                 "larger than the minimum volume, when set) is numeric noise from "
                 "touching faces and is reported as contact (BUG-058)."
             ),
+            prompt=tr("Pick the bodies to check, then Done."),
         )
 
     def _run(self, targets, values):  # pragma: no cover - GUI
@@ -257,7 +258,8 @@ class Clearance(_PairDiagnostic):
             return invoke(self.operation_id, targets=targets, then=lambda result: _report_pair(self, result))
 
         show_options("Clearance", self.menu_text, (_bodies_field(),), run,
-                     instructions="The closest distance and witness points of every pair of the picked bodies.")
+                     instructions="The closest distance and witness points of every pair of the picked bodies.",
+                     prompt=tr("Pick the bodies to measure between, then Done."))
 
 
 def measuring_text(tool, label) -> str:
@@ -322,6 +324,7 @@ class Curvature(_FoamCADCommand):
             lambda values: self._run(obj.Name, faces, values),
             instructions="Reports each face's mid-parameter curvature and its extremes to Inspect; "
                          "it reads again when the samples change.",
+            prompt=tr("Change the samples to read the curvature again."),
         )
         if dock is not None:
             _live_reading(dock, lambda values: self._run(obj.Name, faces, values))  # A4-07: no Done needed
@@ -364,6 +367,7 @@ class _StructuralRepair(_FoamCADCommand):
                 "Preview the topology delta first. The repair creates a governed "
                 "replacement and preserves the source as lineage."
             ),
+            prompt=tr("Preview the change first, then Done."),
         )
 
 
@@ -428,6 +432,7 @@ class _TolerantRepair(_StructuralRepair):
                 "replacement and preserves the source as lineage; a merge by angle must stay "
                 "within the distance given."
             ),
+            prompt=tr("Set the tolerances, preview, then Done."),
         )
 
 
@@ -483,6 +488,7 @@ class FixInexactEdges(_FoamCADCommand):
             lambda values: scheduled(invoke, self.operation_id, target=target, **params(values)),
             preview=lambda values: preview(self.operation_id, target=target, **params(values)),
             instructions="The Facade rejects any measured deviation above the declared maximum.",
+            prompt=tr("Set the tolerance and its maximum, preview, then Done."),
         )
         if dock is not None:
             fit_fix_tolerance(dock)  # BUG-3492: a tolerance typed above the maximum is refused as it is typed
@@ -540,6 +546,7 @@ class _IntentCommand(_FoamCADCommand):
                 "This creates an explicit unreviewed intent object. Solver physics "
                 "is not inferred from the geometry."
             ),
+            prompt=tr("Fill in the fields, then Done."),
         )
 
 
@@ -719,6 +726,7 @@ class PullUpTo(_FoamCADCommand):
                 "Pick the faces to pull, then the face to stop at (any shape, any body). A parallel plane "
                 "keeps an exact Direct Edit Stack distance. Done applies; Esc cancels."
             ),
+            prompt=tr("Pick the faces to pull, then the face to stop at."),
         )
         if dock is not None:
             choice = dock._foamcad_fields["result_policy"][0]
@@ -798,6 +806,7 @@ class SurfaceQuality(_FoamCADCommand):
             "SurfaceQuality", self.menu_text, fields, run,
             instructions="Select the body, choose the analysis and Done: the report goes to Inspect. Draft "
                          "needs a pull direction, deviation a reference body (Inputs).",
+            prompt=tr("Select the body, choose the analysis, then Done."),
             follows_selection=True,
         )
 
@@ -885,6 +894,7 @@ class Zebra(_FoamCADCommand):
                 "tangent break (G1) kinks them and a crease (G0) offsets them. Done keeps "
                 "them until you press Zebra Stripes again; Cancel removes them."
             ),
+            prompt=tr("Adjust the stripes; Done keeps them, Cancel removes them."),
         )
         if dock is None:
             return
@@ -1057,6 +1067,7 @@ class CurvatureMap(_FoamCADCommand):
                 "break; a step in a comb's envelope is one too. Done keeps the display "
                 "until you press Curvature Map again; Cancel removes it."
             ),
+            prompt=tr("Adjust the map; Done keeps it, Cancel removes it."),
         )
         if dock is None:
             return

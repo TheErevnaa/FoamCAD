@@ -1487,6 +1487,16 @@ def _lasso_path(canvas):  # pragma: no cover - GUI
     return LassoPath(canvas)
 
 
+def _box_select():  # pragma: no cover - GUI
+    """BUG-4584: box selection works in the active window only; when that was another window of the document (its
+    spreadsheet, a drawing), the box went there and a drag in the 3D view selected nothing. Its 3D view comes first."""
+    try:
+        FoamGui.activateView("Gui::View3DInventor", False)
+    except Exception:  # noqa: BLE001 - no document or no 3D view: the command does nothing, as before
+        pass
+    FoamGui.runCommand("Std_BoxElementSelection")
+
+
 def _selection_gestures(body):  # pragma: no cover - GUI
     QtCore, _, QtWidgets = _qt()
     window = FoamGui.getMainWindow()
@@ -1819,12 +1829,45 @@ _WARNINGS_PENDING = []
 _WARNINGS_PER_TURN = 100
 
 
+def console_writer(level, panel_open) -> str:
+    """The console call for a tool's warning or error (pure). BUG-4713: the plain calls also raise the stock
+    notification bubble along the window's bottom edge; in a narrow window it lies over the Options panel's Done
+    and a press on it only closes the bubble, so the first Done did nothing. While a panel is open the line is
+    written for the Report view only (the developer channel raises no bubble); the status bar prompt, the
+    Notices history and the panel's own status line still say it."""
+    plain = {"warning": "PrintWarning", "error": "PrintError"}[level]
+    return plain.replace("Print", "PrintDeveloper") if panel_open else plain  # i18n-ok: an API name
+
+
+def _panel_open() -> bool:
+    """BUG-4713: whether an Options panel is on screen."""
+    import sys  # noqa: PLC0415
+
+    # not imported here: a session that never loaded the panel host has no panel open
+    host = sys.modules.get((__package__ + "." if __package__ else "") + "options_host")
+    try:
+        dock = host._find() if host is not None else None
+        return dock is not None and bool(dock.isVisible())
+    except Exception:  # noqa: BLE001 - no GUI session, or the window is closing: the plain call
+        return False
+
+
+def _console(level, text):
+    write = getattr(FoamApp.Console, console_writer(level, _panel_open()), None)
+    if write is None:  # a console without the developer channel
+        write = getattr(FoamApp.Console, console_writer(level, False))
+    write(text)
+
+
 def _write_pending_warnings(limit=None):
     """Write up to `limit` (all when None) of the pending warnings to the Report view, oldest first."""
     batch = _WARNINGS_PENDING[:limit] if limit is not None else _WARNINGS_PENDING[:]
     del _WARNINGS_PENDING[:len(batch)]
+    if not batch:
+        return
+    write = getattr(FoamApp.Console, console_writer("warning", _panel_open()), None) or FoamApp.Console.PrintWarning
     for text in batch:
-        FoamApp.Console.PrintWarning(text)
+        write(text)
 
 
 def _write_warnings_later():  # pragma: no cover - GUI
@@ -1836,13 +1879,13 @@ def _write_warnings_later():  # pragma: no cover - GUI
 def user_error(text):
     """A console error the user also sees in the status bar."""
     _write_pending_warnings()  # BUG-2628: the Report view keeps the order the lines were reported in
-    FoamApp.Console.PrintError(text)
+    _console("error", text)
     notify(text, "error")
 
 
 def user_warning(text):
     _write_pending_warnings()
-    FoamApp.Console.PrintWarning(text)
+    _console("warning", text)
     notify(text, "warning")
 
 
@@ -2081,9 +2124,14 @@ def install_statusbar():  # pragma: no cover - requires GUI
     revert.clicked.connect(_revert_selection)
 
     select_buttons = {}
-    for label, name in (("Box", "box"), ("Lasso", "lasso"), ("Paint", "paint")):
+    # BUG-4584: they live in the More menu, which shows the tip: say how each is used
+    for label, name, tip in (
+            ("Box", "box", "Box select: drag a rectangle in the 3D view to select what is inside it"),
+            ("Lasso", "lasso", "Lasso select: drag a closed outline in the 3D view to select what is inside it"),
+            ("Paint", "paint", "Paint select: drag over the model in the 3D view to select each face you cross")):
         button = QtWidgets.QToolButton(body)
         button.setText(tr(label))
+        button.setToolTip(tr(tip))
         button.setCheckable(name != "box")
         button.setObjectName("FoamCADSelect" + label)
         select_buttons[name] = button
@@ -2191,7 +2239,7 @@ def install_statusbar():  # pragma: no cover - requires GUI
 
     gesture = _selection_gestures(body)
     body._foamcad_gesture = gesture
-    select_buttons["box"].clicked.connect(lambda: FoamGui.runCommand("Std_BoxElementSelection"))
+    select_buttons["box"].clicked.connect(_box_select)
     select_buttons["lasso"].clicked.connect(lambda: gesture.activate("lasso"))
     select_buttons["paint"].clicked.connect(lambda: gesture.activate("paint"))
 

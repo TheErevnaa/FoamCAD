@@ -242,6 +242,18 @@ _WAITING = [None]
 _NOTE = [""]
 
 
+def said_tool_started(text, report, prompt):
+    """Say that the sketch was finished to start a tool (pure: ``report`` writes the Report view line, ``prompt``
+    is ``statusbar.notify``).
+
+    A warning in the prompt: it makes room for the whole sentence and the tool's own hint does not cover it. A
+    message in the Report view (BUG-4712): a console warning also raises the notification bubble along the
+    window's bottom edge, which in a narrow window lies over the Options panel's Done; a press on the bubble only
+    closes it, so the first Done of the tool just opened (Helix) did nothing."""
+    report(text)
+    prompt(text, "warning")
+
+
 def finish_then(title, start):  # pragma: no cover - GUI
     """PLAN-032 D2 (BUG-4657): finish the open sketch as Leave Sketch does, then ``start()`` the tool chosen, once
     the sketch's surfaces are made and selected. A tool opened over an open sketch closed itself at once and left
@@ -250,7 +262,7 @@ def finish_then(title, start):  # pragma: no cover - GUI
 
     from . import native_tasks
     from .sketch_fillet import sketch_in_edit
-    from .statusbar import user_warning
+    from .statusbar import notify
 
     sketch = sketch_in_edit()
     document, label = sketch.Document, sketch.Label
@@ -279,8 +291,8 @@ def finish_then(title, start):  # pragma: no cover - GUI
             return
         start()
         said = tr("Finished {sketch} to start {tool}.").format(sketch=label, tool=title)
-        # a warning: the prompt makes room for the whole sentence and the tool's own hint does not cover it
-        user_warning("[FoamCAD] %s\n" % " ".join(filter(None, (said, _NOTE[0]))))
+        said_tool_started("[FoamCAD] %s\n" % " ".join(filter(None, (said, _NOTE[0]))), FoamApp.Console.PrintMessage,
+                          notify)
 
     timer.timeout.connect(settled)
 

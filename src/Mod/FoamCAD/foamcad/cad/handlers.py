@@ -4445,8 +4445,9 @@ def _density_kg_m3(ctx: HandlerContext, target):
         found = materials.density_of(str(material))
         if found is None:
             raise GeometryError(
-                f"CAD.MEASURE: material {material!r} is not in the material library; "
-                f"choose one of {', '.join(materials.names())}, or pass density=")
+                f"CAD.MEASURE: material {material!r} is not one material of the library with a density; "
+                f"give a library id (CAD.MATERIAL.LIST searches them) or one of "
+                f"{', '.join(materials.names())}, or pass density=")
         return found
     return density_kg_m3(ctx.command.params.get("density"), target)
 

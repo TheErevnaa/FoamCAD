@@ -52,6 +52,17 @@ BATCH_EDIT = frozenset({"CAD.DELETE", "CAD.OBJECT.RENAME"})
 #: `admitted()`: they have nothing to preview.
 BATCH_ELEMENT = frozenset({"CAD.BIM.ELEMENT.SET"})
 
+#: PLAN-035 A2: Insert part in a document without an assembly makes the assembly with the first part placed, so
+#: Cancel leaves nothing and one Undo removes both. Kept out of `admitted()`: they have nothing to preview.
+BATCH_ASSEMBLY = frozenset({"CAD.ASSEMBLY.CREATE", "CAD.ASSEMBLY.INSERT"})
+
+#: BUG-4727: Remove joint and Delete occurrence on several picks (commands_assembly.one_step, and Del on occurrences,
+#: BUG-4729) are one batch, so one undo step; a refused one rolls back the others, as CAD.DELETE does in a re-edit.
+#: Del also floats a deleted occurrence's ground joint (CAD.ASSEMBLY.GROUND) in that batch. Kept out of
+#: `admitted()`: they have nothing to preview.
+BATCH_ASSEMBLY_REMOVE = frozenset({"CAD.ASSEMBLY.JOINT.REMOVE", "CAD.ASSEMBLY.DELETE.OCCURRENCE",
+                                   "CAD.ASSEMBLY.GROUND"})
+
 
 def admitted() -> frozenset:
     """In-document operations with no file, network or application effects.
@@ -114,7 +125,8 @@ def check_steps(facade, command) -> list[dict]:
         raise ValueError("CAD.BATCH: steps must be a non-empty list of {id, operation, params} objects")
     steps = [_from_job_step(number, step) if "command_id" in step else step
              for number, step in enumerate(steps)]
-    allowed, seen = admitted() | BATCH_DISPLAY | BATCH_EDIT | BATCH_ELEMENT, []
+    allowed = admitted() | BATCH_DISPLAY | BATCH_EDIT | BATCH_ELEMENT | BATCH_ASSEMBLY | BATCH_ASSEMBLY_REMOVE
+    seen = []
     for number, step in enumerate(steps):
         where = f"CAD.BATCH steps[{number}]"
         unknown = sorted(set(step) - STEP_KEYS)

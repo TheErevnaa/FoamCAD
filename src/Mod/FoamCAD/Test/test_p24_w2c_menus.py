@@ -284,6 +284,13 @@ class SelectAllSkipsDatums(unittest.TestCase):
         for type_id in ("Part::Feature", "PartDesign::Body", "Sketcher::SketchObject", "App::Part", "App::Link"):
             self.assertFalse(st.is_datum_type(type_id), type_id)
 
+    def test_object_path_of_a_sub_name(self):
+        # native select-all maps a Body's children to sub-paths of the Body; the object part is resolved
+        self.assertEqual(st.object_path("Origin.X_Axis."), "Origin.X_Axis.")
+        self.assertEqual(st.object_path("Box.Face3"), "Box.")
+        self.assertEqual(st.object_path("Face3"), "")
+        self.assertEqual(st.object_path(""), "")
+
 
 class HoverReadout(unittest.TestCase):
     """BUG-2890: the status bar names what is under the pointer."""

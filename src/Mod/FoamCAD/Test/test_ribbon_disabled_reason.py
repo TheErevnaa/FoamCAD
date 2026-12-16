@@ -97,6 +97,12 @@ def _refresh(*buttons, action=None, registered=False):
 
 
 class RibbonDisabledReasonTests(unittest.TestCase):
+    def setUp(self):
+        # PLAN-034 D16 a: purpose tips are kept by (command, label); `_refresh` builds them with a stand-in
+        # `_rich_tip`, which must not reach the next test
+        ribbon._PURPOSE_TIPS.clear()
+        self.addCleanup(ribbon._PURPOSE_TIPS.clear)
+
     def test_disabled_native_action_keeps_its_own_text_and_the_reason(self):
         button = _Button("Assembly_Insert", "Insert Link")
         _refresh(button, action=_Action(False))
@@ -118,10 +124,12 @@ class RibbonDisabledReasonTests(unittest.TestCase):
         self.assertIn("at least two parts", button.tip)
 
     def test_enabled_native_action_shows_only_its_own_tooltip(self):
+        """No reason line on an enabled control: its own tip, then the F1 line (PLAN-034 D16 a)."""
         button = _Button("Assembly_Insert", "Insert Link", enabled=False)
         _refresh(button, action=_Action(True))
         self.assertTrue(button.enabled)
-        self.assertEqual(button.tip, OWN)
+        self.assertEqual(button.tip, OWN + "<p>F1: more</p>")
+        self.assertNotIn("Unavailable", button.tip)
 
     def test_other_commands_keep_the_generic_reason(self):
         with patch.object(ribbon, "_has_active_document", return_value=True):
@@ -162,7 +170,12 @@ class RibbonDisabledReasonTests(unittest.TestCase):
             tip = ribbon._menu_entry_tip("Sketcher_CreateCircle", entry, None, False)
         self.assertIn("Circle", tip)
         self.assertIn("enter sketch edit first", tip)
-        self.assertEqual(ribbon._menu_entry_tip("Sketcher_CreateCircle", entry, None, True), "Circle")
+        # enabled: the entry's name, what it does and the F1 line (PLAN-034 D16 a), and no reason
+        enabled = ribbon._menu_entry_tip("Sketcher_CreateCircle", entry, None, True)
+        self.assertIn("<b>Circle</b>", enabled)
+        self.assertIn("F1: more", enabled)
+        self.assertNotIn("Unavailable", enabled)
+        self.assertNotIn("enter sketch edit first", enabled)
 
     def test_button_tip_follows_the_reason_while_it_stays_disabled(self):
         button = _Button("Sketcher_CreateCircle", "Circle")

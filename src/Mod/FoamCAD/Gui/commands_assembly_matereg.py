@@ -120,7 +120,8 @@ class MateReference(_FoamCADCommand):
 
         show_options("MateReference", "Mate Reference", fields, apply,
                      instructions="Pick an element, name it, Enter sets it (one undo step) and picks the next. "
-                                  "Esc closes.")
+                                  "Esc closes.",
+                     prompt=tr("Pick a face, edge or point, name it, then Enter."))
 
 
 def occurrence_name(ref, is_occurrence=None) -> str:
@@ -250,7 +251,8 @@ class MateReferenceApply(_FoamCADCommand):
 
         show_options("MateReferenceApply", "Apply Mate References", fields, apply,
                      instructions="Pick the component(s) to mate; optionally the components to mate to and the "
-                                  "reference names. Enter or Done applies (one undo step); Esc closes.")
+                                  "reference names. Enter or Done applies (one undo step); Esc closes.",
+                     prompt=tr("Pick the components to mate, then Enter."))
 
 
 class MateReferenceList(_FoamCADCommand):
@@ -297,7 +299,8 @@ def _list_card(part, payload):  # pragma: no cover - requires a GUI session
                  (OptionField("name", "Delete", "choice", names[0], names, help="The reference Done deletes",
                               remember=False),),
                  apply, header=header,
-                 instructions="Done deletes the chosen reference (one undo step); Esc keeps them all.")
+                 instructions="Done deletes the chosen reference (one undo step); Esc keeps them all.",
+                 prompt=tr("Choose a reference to delete, then Done."))
 
 
 COMMANDS: dict[str, type] = {

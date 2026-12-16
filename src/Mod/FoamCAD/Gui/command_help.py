@@ -13,6 +13,7 @@ under the pointer (or focused) in the live application.
 
 from __future__ import annotations
 
+from . import tool_guidance
 from .ribbon_spec import TOOL_SCHEMAS, iter_buttons
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -43,6 +44,11 @@ def _parameters(operation: str) -> list[dict]:
              "default": param.default}
             for name, param in (SPEC.get(operation) or {}).items()]
     return sorted(rows, key=lambda row: (not row["required"], row["name"]))
+
+
+def shown_parameters(operation: str) -> list[dict]:
+    """The parameters the box gives a line each (the translation catalogue lists their texts, BUG-4720)."""
+    return _parameters(operation)[:MAX_ROWS]
 
 
 def _one_of_examples(operation: str, parameters: list[dict]) -> list[str]:
@@ -84,6 +90,8 @@ def help_for(action: str, tooltip: str = "", shortcut: str = ""):
     example = f"{operation}({', '.join(name + '=...' for name in required)})" if operation and parameters else ""
     return {"action": action, "title": button.label, "where": f"{tab.label} > {group.label}",
             "summary": (tooltip or "").strip(), "operation": operation, "shortcut": shortcut or "",
+            #: PLAN-034 D16 a: the one line the ribbon tip and the panel header show; the box says it first
+            "purpose": tool_guidance.purpose(action),
             "parameters": parameters, "example": example,
             #: the tool's option-panel items, from the same data table the options panel is built against
             "options": _options(action)}
@@ -99,10 +107,23 @@ def _options(action: str) -> list:
     return items
 
 
+def own_text(action: str, tip: str = "") -> str:
+    """The longer text the F1 box shows under the purpose line: the ribbon's own fuller text for a ``ui:``
+    control, else the command's tooltip *tip*. D16 a: the hover tip shows the purpose line only, so this is
+    where the longer text is read."""
+    from .ribbon import UI_TOOLTIPS  # noqa: PLC0415 - the ribbon imports this module's users
+
+    return tr(UI_TOOLTIPS[action] if action in UI_TOOLTIPS else tip)  # BUG-4720: a command gives its English tip
+
+
 def format_text(entry: dict) -> str:
     """Plain text for a message box."""
-    lines = [entry["title"] + "  (" + entry["where"] + ")"]
-    if entry["summary"]:
+    # BUG-4720: the title, the place and the parameter texts follow the interface language, as the ribbon does
+    lines = [tr(entry["title"]) + "  (" + " > ".join(tr(part) for part in entry["where"].split(" > ")) + ")"]
+    purpose = tr(entry["purpose"]) if entry.get("purpose") else ""
+    if purpose:
+        lines += ["", purpose]
+    if entry["summary"] and entry["summary"] != purpose:
         lines += ["", entry["summary"]]
     if entry["shortcut"]:
         lines += ["", tr("Shortcut: {shortcut}").format(shortcut=entry["shortcut"])]
@@ -113,8 +134,8 @@ def format_text(entry: dict) -> str:
         lines += ["", tr("Parameters (required first):")]
         for row in shown:
             tail = tr(" [required]") if row["required"] else (
-                tr(" [default {default}]").format(default=row['default']) if row["default"] else "")
-            lines.append(f"  {row['name']}: {row['description']}{tail}")
+                tr(" [default {default}]").format(default=tr(row['default'])) if row["default"] else "")
+            lines.append(f"  {row['name']}: {tr(row['description'])}{tail}")
         rest = [row["name"] for row in entry["parameters"][MAX_ROWS:]]
         if rest:
             names = ", ".join(rest[:MAX_EXTRA_NAMES])
@@ -124,7 +145,7 @@ def format_text(entry: dict) -> str:
             else:
                 lines.append(tr("  Also accepts: {names}").format(names=names))
     if entry.get("options"):
-        lines += ["", tr("Options panel: {options}").format(options=", ".join(entry["options"]))]
+        lines += ["", tr("Options panel: {options}").format(options=", ".join(tr(item) for item in entry["options"]))]
     if entry["example"]:
         lines += ["", tr("Example: {example}").format(example=entry["example"])]
     return "\n".join(lines)
@@ -170,12 +191,12 @@ def show_help(action: str, parent=None):  # pragma: no cover - GUI host
         shortcut = spoken(info.get("shortcut", ""))
     except Exception:  # noqa: BLE001 - ui:/wb: actions are not commands
         pass
-    entry = help_for(action, tip, shortcut)
+    entry = help_for(action, own_text(action, tip), shortcut)
     if entry is None:
         return None
     box = QtWidgets.QMessageBox(parent or FoamGui.getMainWindow())
     box.setObjectName("FoamCADCommandHelp")
-    box.setWindowTitle(tr("Help: {title}").format(title=entry["title"]))
+    box.setWindowTitle(tr("Help: {title}").format(title=tr(entry["title"])))
     box.setIcon(QtWidgets.QMessageBox.Information)
     box.setText(format_text(entry))
     box.setStandardButtons(QtWidgets.QMessageBox.Close)

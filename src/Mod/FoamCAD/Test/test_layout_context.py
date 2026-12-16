@@ -19,10 +19,11 @@ class TaskLifecycleTests(unittest.TestCase):
             SetInt=lambda key, value: values.update({key: value}),
             GetString=lambda key, default: values.get(key, default),
             SetString=lambda key, value: values.update({key: value}))
-        self.assertEqual(reference_layout_preset(prefs), 'all')
+        # PLAN-034 D5: versions below 3 were held on 'all', so they move to the default tab set
+        self.assertEqual(reference_layout_preset(prefs), 'custom')
         values['Preset'] = 'all'
         self.assertEqual(reference_layout_preset(prefs), 'all')
-        self.assertEqual(values['ReferenceLayoutVersion'], 3)
+        self.assertEqual(values['ReferenceLayoutVersion'], 4)
 
     def test_forced_compact_migrates_back_to_reference_default(self):
         from types import SimpleNamespace
@@ -32,7 +33,7 @@ class TaskLifecycleTests(unittest.TestCase):
             SetInt=lambda key, value: values.update({key: value}),
             GetString=lambda key, default: values.get(key, default),
             SetString=lambda key, value: values.update({key: value}))
-        self.assertEqual(reference_layout_preset(prefs), 'all')
+        self.assertEqual(reference_layout_preset(prefs), 'custom')
         values['Preset'] = 'compact'
         self.assertEqual(reference_layout_preset(prefs), 'compact')
 

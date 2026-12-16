@@ -175,7 +175,7 @@ void DlgPreferencePackManagementImp::addTreeNode(
                     button->setIcon(iconIsInvisible);
                 }
                 button->setToolTip(tr("Toggles the visibility of the addon preference pack '%1' "
-                                      "(use the Addon Manager to remove permanently)")
+                                      "(use Preferences > FoamCAD > Add-ons to remove permanently)")
                                        .arg(item->text(0)));
                 connect(button, &QPushButton::clicked, [this, name, item]() {
                     this->hideInstalledPack(name, item->text(0).toStdString());

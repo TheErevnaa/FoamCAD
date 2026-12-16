@@ -12,8 +12,10 @@ The pure rules are here; ``apply`` and ``show_dialog`` are the Qt part.
 from __future__ import annotations
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 PREF_PATH = "User parameter:BaseApp/Preferences/Mod/FoamCAD/Layout"
 PREF_KEY = "HiddenGroups"
@@ -125,8 +127,11 @@ def build_dialog(tabs, window=None):  # pragma: no cover - GUI host
     dialog.setWindowTitle(tr("Customize ribbon"))
     dialog.resize(420, 560)
     layout = QtWidgets.QVBoxLayout(dialog)
-    note = QtWidgets.QLabel(tr("Untick a group to hide it. Hidden tools stay reachable through Find Command "
-                            "(Ctrl+Shift+P). Each tab keeps at least one group."), dialog)
+    note = QtWidgets.QLabel(dialog)
+    tool_guidance.set_note(
+        note, tr("Untick a group to hide it."),
+        tr("Untick a group to hide it. Hidden tools stay reachable through Find Command "
+        "(Ctrl+Shift+P). Each tab keeps at least one group."))
     note.setWordWrap(True)
     tree = QtWidgets.QTreeWidget(dialog)
     tree.setObjectName("FoamCADCustomizeRibbonTree")

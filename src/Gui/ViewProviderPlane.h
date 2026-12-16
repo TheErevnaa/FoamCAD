@@ -35,6 +35,7 @@ class SoSwitch;
 class SoTranslation;
 class SoAsciiText;
 class SoCoordinate3;
+class SoMaterial;
 
 namespace Gui
 {
@@ -56,9 +57,13 @@ public:
     void setLabelVisibility(bool val);
 
     void onSelectionChanged(const SelectionChanges&) override;
+    void updateData(const App::Property*) override;
+    void finishRestoring() override;
 
 private:
     void updatePlaneSize();
+    /// FoamCAD (BUG-4707): the object's DisplayExtents [centre x, centre y, half width, half height], if it has them
+    bool displayExtents(float& cx, float& cy, float& hx, float& hy) const;
 
     bool isHovered {false};
     bool isSelected {false};
@@ -66,6 +71,7 @@ private:
     CoinPtr<SoSwitch> labelSwitch;
     CoinPtr<SoAsciiText> pLabel;
     CoinPtr<SoCoordinate3> pCoords;
+    CoinPtr<SoMaterial> pMaterial;
     CoinPtr<SoTranslation> pTextTranslation;
 
     ParamHandlers handlers;

@@ -102,6 +102,12 @@ def _in_edit() -> bool:
     return gui_doc is not None and gui_doc.getInEdit() is not None
 
 
+def _assembly_in_edit() -> bool:
+    from . import toolmode
+
+    return toolmode.assembly_in_edit(FoamGui.ActiveDocument)
+
+
 def _native_delete(objects):
     FoamGui.Selection.clearSelection()
     for obj in objects:
@@ -203,6 +209,44 @@ def scene_delete_steps(objects):
     return steps, rest
 
 
+def occurrence_delete_steps(objects):
+    """``([(operation, params)], rest, refusal)`` for Delete. BUG-4729: the occurrences of *objects* that sit
+    directly in an assembly go through CAD.ASSEMBLY.DELETE.OCCURRENCE, not Std_Delete (App removeObject). As
+    Std_Delete did, an occurrence goes with its own joints in that assembly: each one first (CAD.ASSEMBLY.JOINT.REMOVE;
+    its ground joint CAD.ASSEMBLY.GROUND float), so a mated or grounded part is deleted too. Several steps are one
+    CAD.BATCH, one undo step. *rest* is what is left for the other paths. Anything else built on an occurrence
+    (*refusal*, a whole sentence for the status bar) stops the whole Delete: no steps, nothing deleted."""
+    from foamcad.cad.assembly_export import is_assembly, is_occurrence
+    from foamcad.cad.assembly_joint_repair import joints_referencing
+
+    joints, deletes, rest, planned = [], [], [], set()
+    for obj in objects:
+        parents = [p for p in getattr(obj, "InList", ()) if is_assembly(p) and obj in getattr(p, "Group", ())]
+        if not (is_occurrence(obj) and len(parents) == 1):
+            rest.append(obj)
+            continue
+        assembly = parents[0]
+        own = [joint for owner, joint in joints_referencing(getattr(obj, "Document", None), obj) if owner is assembly]
+        others = [o for o in getattr(obj, "InList", ()) if o is not assembly and not any(o is j for j in own)]
+        if others:
+            return [], list(objects), tr("[FoamCAD] Delete: {part} was not deleted; {other} is built on it. "
+                                         "Nothing was deleted.\n").format(part=obj.Label, other=others[0].Label)
+        for joint in own:
+            if joint.Name in planned:
+                continue
+            planned.add(joint.Name)
+            if getattr(joint, "ObjectToGround", None) is obj:
+                joints.append(("CAD.ASSEMBLY.GROUND", {"assembly": assembly.Name, "target": obj.Name, "mode": "float"}))
+            else:
+                joints.append(("CAD.ASSEMBLY.JOINT.REMOVE", {"assembly": assembly.Name, "joint": joint.Name}))
+        deletes.append(("CAD.ASSEMBLY.DELETE.OCCURRENCE", {"assembly": assembly.Name, "target": obj.Name}))
+    items = joints + deletes
+    if len(items) > 1:
+        items = [("CAD.BATCH", {"steps": [{"id": "s%d" % number, "operation": op, "params": params}
+                                          for number, (op, params) in enumerate(items, 1)]})]
+    return items, rest, ""
+
+
 def _invoke_chain(steps, done):
     """Run *steps* one after another (each its own undo step); `done()` once every one has committed."""
     if not steps:
@@ -225,6 +269,15 @@ class Delete(_DisplayCommand):
 
     def Activated(self):  # noqa: N802 - FoamCAD API
         if _in_edit():  # sketch geometry and other in-edit deletions are native
+            steps, rest, refusal = (occurrence_delete_steps(selected_objects()) if _assembly_in_edit()
+                                    else ([], [], ""))
+            if refusal:
+                user_warning(refusal)
+                return
+            if steps:  # BUG-4729: in an active assembly (in edit) its occurrences still go through the facade op
+                _invoke_chain(steps, lambda: rest and _native_delete(
+                    [o for o in rest if FoamApp.ActiveDocument.getObject(o.Name) is o]))
+                return
             FoamGui.runCommand("Std_Delete")
             return
         if self._sub_element_pick():
@@ -245,6 +298,15 @@ class Delete(_DisplayCommand):
     def _delete(self, objects):
         steps, objects = scene_delete_steps(objects)
         if steps:  # BUG-4581/4588: lights and grids through CAD.SCENE.*, then the rest as below
+            rest = objects
+            _invoke_chain(steps, lambda: rest and self._delete(
+                [o for o in rest if FoamApp.ActiveDocument.getObject(o.Name) is o]))
+            return
+        steps, objects, refusal = occurrence_delete_steps(objects)
+        if refusal:
+            user_warning(refusal)
+            return
+        if steps:  # BUG-4729: assembly occurrences through CAD.ASSEMBLY.DELETE.OCCURRENCE, then the rest as below
             rest = objects
             _invoke_chain(steps, lambda: rest and self._delete(
                 [o for o in rest if FoamApp.ActiveDocument.getObject(o.Name) is o]))
@@ -366,6 +428,7 @@ def copy_with_dependencies():
     those objects are selected for the copy only, then the selection is put back. PLAN-027 INT2: in an edit (a
     sketch's geometry picked) the selection is the edit's own and is left alone, as Cut leaves edit mode alone; the
     stock copy runs on it as before."""
+    _LAST_COPY["occurrences"] = False  # PLAN-035 A1: Ctrl+V pastes this copy, not occurrences copied before
     doc = FoamApp.ActiveDocument
     picked = [] if _in_edit() else selected_objects()
     try:
@@ -381,6 +444,9 @@ def copy_with_dependencies():
         for obj in extra:
             FoamGui.Selection.removeSelection(obj)
 
+
+#: PLAN-035 A1: whether the last Ctrl+C copied assembly occurrences (Ctrl+V then pastes them linked).
+_LAST_COPY = {"occurrences": False}
 
 #: PERF r7 (BUG-2597): Pastes asked for while commands of their document were still running, oldest first.
 #: Each entry: {"doc": name, "waits": [Receipt], "clip": the clipboard as it was, or None}.
@@ -1964,12 +2030,34 @@ def _ask_label(default):  # pragma: no cover - GUI checks replace this seam with
     return _COMPONENT_FORM
 
 
-def component_params(values, objects):
+def component_assembly(active, assemblies):
+    """BUG-4708: the name of the assembly a new component joins (pure): the one being edited, else the document's
+    only one; None when there is none or the choice is open (the component then stays at the document root)."""
+    if active is not None and active in assemblies:
+        return active.Name
+    return assemblies[0].Name if len(assemblies) == 1 else None
+
+
+def _component_assembly(doc):  # pragma: no cover - GUI
+    try:
+        from .assembly_context import assemblies  # noqa: PLC0415
+    except ImportError:
+        from assembly_context import assemblies  # type: ignore[no-redef]  # noqa: PLC0415
+    try:
+        active = FoamGui.activeDocument().activeView().getActiveObject("assembly")
+    except (AttributeError, RuntimeError):
+        active = None
+    return component_assembly(active, assemblies(doc))
+
+
+def component_params(values, objects, assembly=None):
     """BUG-2988: the Make Component form -> CAD.COMPONENT.CREATE label / name / objects (pure)."""
     label = str(values.get("label") or "").strip()
     if not label:
         raise ValueError(tr("Give the component a label."))
     params = {"objects": list(objects), "label": label}
+    if assembly:
+        params["assembly"] = assembly
     name = str(values.get("name") or "").strip()
     if name:
         if not name.replace("_", "").isalnum() or name[0].isdigit():
@@ -1979,7 +2067,7 @@ def component_params(values, objects):
     return params
 
 
-def _component_form(default, objects):  # pragma: no cover - GUI form
+def _component_form(default, objects, assembly=None):  # pragma: no cover - GUI form
     from types import SimpleNamespace  # noqa: PLC0415
     try:
         from .options_host import OptionField, show_options  # noqa: PLC0415
@@ -1988,7 +2076,7 @@ def _component_form(default, objects):  # pragma: no cover - GUI form
 
     def apply(values):
         try:
-            params = component_params(values, objects)
+            params = component_params(values, objects, assembly)
         except ValueError as exc:
             return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc),
                                    artifacts=())
@@ -1998,7 +2086,8 @@ def _component_form(default, objects):  # pragma: no cover - GUI form
               OptionField("name", "Internal name", "text", "", remember=False, group="Advanced",
                           help="Empty: Component, Component001, ..."))
     show_options("MakeComponent", "Make Component", fields, apply,
-                 instructions="Enter files the selection in a new component (one undo step). Esc closes.")
+                 instructions="Enter files the selection in a new component (one undo step). Esc closes.",
+                 prompt=tr("Name the component, then Enter."))
 
 
 class MakeComponent(_DisplayCommand):
@@ -2019,10 +2108,12 @@ class MakeComponent(_DisplayCommand):
         while default in labels:
             default, index = f"Component {index}", index + 1
         label = _ask_label(default)
+        assembly = _component_assembly(doc)  # BUG-4708: the component joins the assembly in use
         if label is _COMPONENT_FORM:  # BUG-2988: label and name on a non-modal form
-            _component_form(default, [obj.Name for obj in objects])
+            _component_form(default, [obj.Name for obj in objects], assembly)
         elif label:
-            _invoke("CAD.COMPONENT.CREATE", objects=[obj.Name for obj in objects], label=label)
+            _invoke("CAD.COMPONENT.CREATE", **component_params({"label": label}, [obj.Name for obj in objects],
+                                                              assembly))
 
 
 def card_choices(cards):
@@ -2072,7 +2163,8 @@ def _material_form(objects, current):  # pragma: no cover - GUI form
     fields = (OptionField("material", "Material", "choice", default, choices=tuple(choices), remember=False,
                           help="The material card set as the ShapeMaterial of the selected objects"),)
     show_options("SetMaterial", "Material", fields, apply,
-                 instructions="Done sets the material on the selected objects (one undo step). Esc closes.")
+                 instructions="Done sets the material on the selected objects (one undo step). Esc closes.",
+                 prompt=tr("Choose the material, then Done."))
 
 
 class SetMaterial(_DisplayCommand):
@@ -2453,8 +2545,12 @@ def claim_cut_shortcut():
 
 
 def _paste_from_shortcut():
-    """Ctrl+V: FoamCAD Paste (text fields keep their own)."""
+    """Ctrl+V: FoamCAD Paste (text fields keep their own). PLAN-035 A1: after Ctrl+C on assembly occurrences, a
+    linked paste of them into the assembly the selection names (Paste linked of the tree menu)."""
     doc = FoamApp.ActiveDocument
+    if doc is not None and _LAST_COPY["occurrences"]:
+        FoamGui.runCommand("FoamCAD_AssemblyPasteLinked")
+        return
     if doc is not None and (_stock_paste_enabled() or _PASTES):
         request_paste(doc.Name)
 
@@ -2471,10 +2567,31 @@ def claim_visibility_shortcut():
                     _toggle_visibility_from_shortcut)
 
 
+def _occurrences_only(objects):
+    """Whether *objects* are all occurrences (links) held by an assembly (PLAN-035 A1)."""
+    try:
+        from .assembly_context import is_occurrence, parent_assembly
+    except ImportError:  # pragma: no cover - flat module path
+        from assembly_context import is_occurrence, parent_assembly  # type: ignore[no-redef]
+    return bool(objects) and all(is_occurrence(obj) and parent_assembly(obj) is not None for obj in objects)
+
+
 def _copy_from_shortcut():
-    """BUG-3708: Ctrl+C runs FoamCAD Copy (no Object selection dialog); text fields keep their own."""
-    if FoamApp.ActiveDocument is not None and selected_objects():
-        FoamGui.runCommand("FoamCAD_Copy")
+    """BUG-3708: Ctrl+C runs FoamCAD Copy (no Object selection dialog); text fields keep their own. PLAN-035 A1:
+    on assembly occurrences only, it runs the tree menu's Copy assembly occurrences, and the next Ctrl+V pastes
+    them linked (the stock copy of a link pasted nothing)."""
+    picked = selected_objects() if FoamApp.ActiveDocument is not None else []
+    if not picked:
+        return
+    if _occurrences_only(picked):
+        try:
+            from . import commands_assembly as assembly
+        except ImportError:  # pragma: no cover - flat module path
+            import commands_assembly as assembly  # type: ignore[no-redef]
+        FoamGui.runCommand("FoamCAD_AssemblyCopy")  # says why when the occurrences are in two assemblies
+        _LAST_COPY["occurrences"] = set(assembly._CLIPBOARD) == {assembly.identity(obj) for obj in picked}
+        return
+    FoamGui.runCommand("FoamCAD_Copy")
 
 
 def claim_copy_shortcut():

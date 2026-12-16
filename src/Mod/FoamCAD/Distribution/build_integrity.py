@@ -43,7 +43,7 @@ _FILE_RE = re.compile(r"^\s*([A-Za-z0-9_./\-]+)\s*(?:#.*)?$")
 _ALWAYS = ("FoamCAD_Core_SRCS", "FoamCAD_Root_SRCS", "FoamCAD_Test_SRCS", "FoamCAD_Test_Data_SRCS",
            "FoamCAD_Resources", "FoamCAD_Branding_SRCS", "FoamCAD_Translation_SRCS", "FoamCAD_TechDrawIcon_SRCS", "FoamCAD_Schema_SRCS", "FoamCAD_Host_SRCS",
            "FoamCAD_Distribution_SRCS", "FoamCAD_Documentation_SRCS", "FoamCAD_SceneIcon_SRCS",
-           "FoamCAD_FoamMeshIcon_SRCS")
+           "FoamCAD_FoamMeshIcon_SRCS", "FoamCAD_FoamCADIcon_SRCS", "FoamCAD_Material_SRCS")
 
 
 def default_paths(foamcad_src=None):

@@ -19,7 +19,7 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 
 ROOT = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
 MODES = ("standard", "advanced", "developer")
-PRESETS = ("all", "compact", "simple")
+PRESETS = ("all", "compact", "simple", "custom")
 
 # (group, key, label, kind, default, tooltip); kind is bool, int or a choice tuple
 SETTINGS = (
@@ -28,9 +28,9 @@ SETTINGS = (
     ("", "ShowAdvancedTab", "Show the Advanced tab (developer tools)", bool, False,
      "FoamCAD's workbench switches, Python console, macros and parameter editor. Always shown in "
      "Advanced and Developer mode; their commands stay reachable through Find Command"),
-    ("/Layout", "Preset", "Ribbon tools", PRESETS, "all",
-     "All tools; a compact Design tab with the rest listed by name; or Simple, five tabs "
-     "(Sketch, Design, Display, Assembly, Measure)"),
+    ("/Layout", "Preset", "Ribbon tools", PRESETS, "custom",
+     "All tools; a compact Design tab with the rest listed by name; Simple, five tabs "
+     "(Sketch, Design, Display, Assembly, Measure); or Custom, the tabs ticked on the Ribbon tabs page"),
     ("/Layout", "RibbonMinimized", "Start with the ribbon minimised", bool, False,
      "Show only the tab row; double-click a tab to toggle"),
     ("/Layout", "TasksPinned", "Keep the Tasks panel open after editing", bool, False,
@@ -50,6 +50,8 @@ SETTINGS = (
      "Off: right-click shows FoamCAD's native menu"),
     ("", "ShowToolGuides", "Show tool guides", bool, False,
      "A tool's sub-modes and how-to beside its options"),
+    ("", "ShowToolGuidance", "Show tool guidance in panels", bool, False,
+     "Off: a tool's panel shows one prompt line and the full explanation is the hover tip of the tool's name"),
     ("", "ShowRuler", "Show the distance ruler", bool, False,
      "Exact-entry ruler for Direct Edit distances, bottom right"),
     ("", "AutosaveEnabled", "Save recovery copies", bool, True,
@@ -73,9 +75,6 @@ SETTINGS = (
      "Every open document is reachable by local agents (MCP) without Start Agent Session"),
     ("", "CheckpointPruneAppData", "Remove app-data checkpoints after the first save", bool, True,
      "Once a new document is saved, its checkpoints live beside the file; the verified app-data copies are deleted"),
-    ("/Extensions", "Disabled", "Disabled extensions", str, "",
-     "Add-on IDs, separated by ';'. Their ribbon tabs are hidden at once; after a restart their "
-     "GUI code (InitGui.py) is not loaded either"),
     ("", "CrashDumpsKept", "Crash dumps kept", int, 5,
      "A native crash writes a minidump (crash-<pid>-<time>.dmp) to the folder below; "
      "older ones are deleted at startup"),
@@ -143,7 +142,7 @@ _PB_RANGES = {"FontScale": (0.8, 1.4, 2, 0.05), "PanelAnimMs": (0, 2000, 0, 50)}
 
 #: BUG-2459: a choice setting's values in words; the stored value is taken by index, never by text.
 _CHOICE_TEXT = {"standard": "Standard", "advanced": "Advanced", "developer": "Developer", "all": "All",
-                "compact": "Compact", "simple": "Simple", "default": "Default",
+                "compact": "Compact", "simple": "Simple", "custom": "Custom", "default": "Default",
                 "high-contrast": "High contrast", "colour-blind": "Colour-blind",
                 "S": "Small", "M": "Medium", "L": "Large"}
 _CHOICE_TEXT.update({name: name for name in ("OutQuart", "OutCubic", "OutQuint", "OutExpo", "OutBack", "InOutExpo",
@@ -522,6 +521,12 @@ def _register_group_icon():
 
 def install():  # pragma: no cover - GUI
     FoamGui.addPreferencePage(PreferencesPage, "FoamCAD")
+    try:  # PLAN-034 R3b: the Add-on Manager, next to this page (it replaces the Disabled extensions field)
+        from .addons_page import install as install_addons
+
+        install_addons()
+    except Exception as exc:  # noqa: BLE001 - this page must still be there
+        FoamApp.Console.PrintWarning(f"[FoamCAD] add-ons page: {exc}\n")
     try:
         _register_group_icon()
     except Exception as exc:  # noqa: BLE001 - a missing glyph must not lose the page

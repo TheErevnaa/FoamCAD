@@ -56,6 +56,40 @@ def _ribbon(messages):
                     _add(messages, CONTEXT, entry.label, where)
 
 
+def _purposes(messages):
+    """PLAN-034 D16: the purpose line of every tool (``tool_guidance.PURPOSE``), shown as ``tr(purpose)`` in the
+    ribbon tip, the Options panel heading and the F1 box."""
+    sys.path.insert(0, str(MODULE))
+    from Gui.tool_guidance import PURPOSE
+
+    for line in PURPOSE.values():
+        _add(messages, CONTEXT, line, "../Gui/tool_guidance.py")
+
+
+def _tab_lines(messages):
+    """BUG-4720: the line and hover tip of every tab on the Ribbon tabs page (``ribbon_tabs_page.TAB_LINES``,
+    shown as ``tr(row.line)`` / ``tr(row.tip)``)."""
+    sys.path.insert(0, str(MODULE))
+    from Gui.ribbon_tabs_page import EXTENSION_LINE, TAB_LINES
+
+    for pair in (*TAB_LINES.values(), EXTENSION_LINE):
+        for text in pair:
+            _add(messages, CONTEXT, text, "../Gui/ribbon_tabs_page.py")
+
+
+def _help_parameters(messages):
+    """BUG-4720: what the F1 box shows of an operation's parameter table: the description and default of the
+    parameters it gives a line each (``command_help.format_text``)."""
+    sys.path.insert(0, str(MODULE))
+    from Gui import command_help
+    from Gui.ribbon_spec import iter_buttons
+
+    for _tab, _group, button in iter_buttons():
+        for row in command_help.shown_parameters(button.facade or ""):
+            _add(messages, CONTEXT, row["description"], "../foamcad/facade/param_spec.py")
+            _add(messages, CONTEXT, row["default"], "../foamcad/facade/param_spec.py")
+
+
 def _preferences(messages):
     path = MODULE / "Gui" / "preferences_page.py"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -214,7 +248,7 @@ def _choices(messages):
 
 
 #: command class attributes shown translated: menu text, tooltip and the selection hint of a refusal (BUG-2459)
-COMMAND_TEXT = ("menu_text", "tool_tip", "pick_hint", "selection_hint")
+COMMAND_TEXT = ("menu_text", "tool_tip", "pick_hint", "selection_hint", "prompt")
 
 
 def _commands(messages):
@@ -425,6 +459,9 @@ def collect_messages() -> dict:
     """``{(context, source): [locations]}`` in a stable order."""
     messages: dict = {}
     _ribbon(messages)
+    _purposes(messages)
+    _tab_lines(messages)
+    _help_parameters(messages)
     _preferences(messages)
     _options(messages)
     _choices(messages)

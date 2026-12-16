@@ -238,6 +238,8 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/bim_native.py
     foamcad/cad/sketch_auto.py
     foamcad/cad/material_ops.py
+    foamcad/cad/material_library.py
+    foamcad/cad/material_names.py
     foamcad/cad/step_compare.py
     foamcad/cad/group_shape.py
     foamcad/cad/support_reference.py
@@ -424,6 +426,7 @@ set(FoamCAD_Core_SRCS
     foamcad/revision/model.py
     foamcad/revision/persistence.py
     foamcad/ribbon.py
+    foamcad/addons.py
     foamcad/release/__init__.py
     foamcad/release/approvals.py
     foamcad/release/airgap.py
@@ -598,6 +601,7 @@ set(FoamCAD_Gui_SRCS
     Gui/quality_panel.py
     Gui/volume_extract_panel.py
     Gui/commands_interface.py
+    Gui/commands_material.py
     Gui/commands_cfd_cuts.py
     Gui/commands_cfd_solver.py
     Gui/interface_report_panel.py
@@ -666,6 +670,7 @@ set(FoamCAD_Gui_SRCS
     Gui/interaction_lod.py
     Gui/lightweight_draw.py
     Gui/ribbon_customize.py
+    Gui/ribbon_tabs_page.py
     Gui/command_help.py
     Gui/accessibility.py
     Gui/update_check.py
@@ -728,6 +733,7 @@ set(FoamCAD_Gui_SRCS
     Gui/solid_options.py
     Gui/dxf_import_dialog.py
     Gui/preferences_page.py
+    Gui/addons_page.py
     Gui/shortcuts.py
     Gui/onboarding.py
     Gui/preview.py
@@ -786,6 +792,7 @@ set(FoamCAD_Gui_SRCS
     Gui/structure.py
     Gui/toolguides.py
     Gui/toolmode.py
+    Gui/tool_guidance.py
     Gui/underlay.py
     Gui/camera_view.py
     Gui/camera_panel.py
@@ -1058,12 +1065,17 @@ set(FoamCAD_Test_SRCS
     Test/test_gestures_viewport.py
     Test/test_input_context.py
     Test/test_layout_context.py
+    Test/test_p34_r123_ribbon_tabs.py
     Test/test_command_search.py
     Test/test_ribbon_extensions.py
     Test/test_feature_browser_edit.py
     Test/test_project_files.py
     Test/p32_default_document_name_check.py
     Test/p32_start_design_gui_check.py
+    Test/test_p34_e1d_drawing_datum.py
+    Test/p34_e1d_drawing_datum_gui_check.py
+    Test/test_p34_e2s_small_requests.py
+    Test/p34_e2s_small_requests_gui_check.py
     Test/test_project_name.py
     Test/test_geometry_preview.py
     Test/test_preview_selection.py
@@ -1153,6 +1165,13 @@ set(FoamCAD_Test_SRCS
     Test/test_preview_scale.py
     Test/test_preview_framing.py
     Test/test_options_model_stamp.py
+    Test/test_p34_e0_fin.py
+    Test/test_p34_leftovers.py
+    Test/p34_e0_hover_gui_check.py
+    Test/p34_f3_german_gui_check.py
+    Test/test_p35_assembly_tab.py
+    Test/test_p35_fix.py
+    Test/p35_assembly_tab_gui_check.py
     Test/test_model_state_cache.py
     Test/test_model_state_native.py
     Test/test_options_lifecycle.py
@@ -1280,6 +1299,7 @@ set(FoamCAD_Test_SRCS
     Test/offload_cut_gui_check.py
     Test/macro_offload_gui_check.py
     Test/measure_drawing_group_gui_check.py
+    Test/p34_r123_ribbon_tabs_gui_check.py
     Test/offload_auto_gui_check.py
     Test/offload_qualify_gui_check.py
     Test/offload_lifecycle_gui_check.py
@@ -1449,6 +1469,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4644_show_all_shows_faces.py
     Test/test_fc_handoff_items.py
     Test/test_bug4638_preset_replaces_lights.py
+    Test/test_bug4721_scene_rig_plain_names.py
     Test/test_bug4640_lines_follow_background.py
     Test/test_bug4590_scene_textures_relative_folder.py
     Test/test_bug4599_update_installed_version.py
@@ -1620,6 +1641,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bspline_geometry.py
     Test/test_sketch_surface.py
     Test/test_suggest.py
+    Test/test_tool_guidance.py
     Test/test_toolmode.py
     Test/test_query_gui.py
     Test/test_result_display.py
@@ -2445,6 +2467,7 @@ set(FoamCAD_Test_SRCS
     Test/bug2623_2625_offthread_native_check.py
     Test/bug2623_2635_commit_gui_check.py
     Test/bug2185_pavilion_cut_gui_check.py
+    Test/bug2349_circular_commit_gui_check.py
     Test/bug2570_stall_stack_gui_check.py
     Test/bug2560_select_similar_native_check.py
     Test/bug2330_sweep_inspect_check.py
@@ -2579,6 +2602,12 @@ set(FoamCAD_Test_SRCS
     Test/gil_free_shared_shape_check.py
     Test/gui_block_by_tool_check.py
     Test/bug4639_options_width_gui_check.py
+    Test/d1_box_select_gui_check.py
+    Test/d1_handles_gui_check.py
+    Test/d1_scene_gui_check.py
+    Test/d1_select_all_gui_check.py
+    Test/d1_tasks_dock_gui_check.py
+    Test/d1_theme_gui_check.py
     Test/hidden_bbox_deferred_check.py
     Test/idle_pool_cpu_check.py
     Test/invoke_result_use.py
@@ -3128,6 +3157,8 @@ set(FoamCAD_Test_SRCS
     # PLAN-027 step 11 lane C
     Test/test_p27_s11_label_dead_view.py
     Test/test_p27_s11_lane_c.py
+    Test/test_p34_e1a_assembly_note.py
+    Test/p34_e1a_assembly_note_gui_check.py
     Test/test_p27_s11_c_r6_rows.py
     Test/test_p27_s11_c_r8_rows.py
     Test/test_p27_s11_c_r9_rows.py
@@ -3288,7 +3319,20 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4630_minibar_clear.py
     Test/test_bug4629_fillet_chip_label.py
     Test/test_bug4696_see_through_group_number.py
+    Test/test_bug4710_section_effects.py
+    Test/test_bug4711_extrude_region_pick.py
+    Test/test_bug4712_sketch_handover_notice.py
+    Test/p34_e1m_section_extrude_helix_gui_check.py
+    Test/test_addon_manager.py
+    Test/p34_r3b_addons_gui_check.py
     Test/test_start_design_untouched.py
+    Test/test_material_library.py
+    Test/test_p34_r4b_materials.py
+    Test/p34_r4b_material_gui_check.py
+    Test/test_p34_r5_hidden_tabs_mcp.py
+    Test/p34_r5_hidden_tabs_mcp_check.py
+    Test/bug4722_label_touch_check.py
+    Test/bug4722_label_attach_gui_check.py
 )
 
 # --------------------------------------------------------------------------
@@ -3381,6 +3425,42 @@ set(FoamCAD_SceneIcon_SRCS
     Resources/showroom-icons/Turntable.svg
 )
 
+# PLAN-035 A3: variant icons made of stock icons only (owner rule 2026-12-12, different tools never share an icon);
+# generated by Distribution/make_foamcad_icons.py, see Resources/foamcad-icons/NOTICE.txt; resolved by icon_map (FC).
+set(FoamCAD_FoamCADIcon_SRCS
+    Resources/foamcad-icons/FoamCAD_AssemblyConfigApply.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyConfigDelete.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyDrag.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyDuplicate.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyExitIsolation.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyExplodeLines.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyIndependentCopy.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyInsert.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyInterference.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyIsolate.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyIsolateTransparent.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyJointEdit.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyJointQuery.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyJointRemove.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyJointRepair.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyLargeMode.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyLightweight.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyMass.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyOccurrenceConfig.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyPasteIndependent.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyPasteLinked.svg
+    Resources/foamcad-icons/FoamCAD_AssemblyPlace.svg
+    Resources/foamcad-icons/FoamCAD_AssemblySolve.svg
+    Resources/foamcad-icons/FoamCAD_AssemblySuppressComponent.svg
+    Resources/foamcad-icons/FoamCAD_ContextPanel.svg
+    Resources/foamcad-icons/FoamCAD_ContextReference.svg
+    Resources/foamcad-icons/FoamCAD_ContextUpdate.svg
+    Resources/foamcad-icons/FoamCAD_OpenPart.svg
+    Resources/foamcad-icons/FoamCAD_PartProperties.svg
+    Resources/foamcad-icons/FoamCAD_ParamRegisterBatch.svg
+    Resources/foamcad-icons/NOTICE.txt
+)
+
 # FoamMesh hand-off F8 (owner 2026-12-06): the "Publish to FoamMesh" button carries FoamMesh's own icon,
 # copied unchanged from FoamMesh's src/resources/branding (GPL-3.0-or-later, credited in
 # Resources/foammesh-icons/NOTICE.txt; the 32/64 px files are resized copies), resolved by icon_map ("foammesh").
@@ -3390,6 +3470,14 @@ set(FoamCAD_FoamMeshIcon_SRCS
     Resources/foammesh-icons/foammesh_icon_128.png
     Resources/foammesh-icons/foammesh_icon_256.png
     Resources/foammesh-icons/NOTICE.txt
+)
+
+# PLAN-034 R4a (D8, D11): FoamCAD's own material library, merged from FoamFlow's library, the stock cards and
+# foamcad/cad/materials.py by Distribution/materials_merge.py (run by hand, not by the build). NOTICE.txt carries
+# the source licences. A subdirectory, so its own install rule.
+set(FoamCAD_Material_SRCS
+    Resources/materials/index.json
+    Resources/materials/NOTICE.txt
 )
 
 # PLAN-028 PI: the texture gallery's colour, normal and roughness maps, generated once at build time by
@@ -3637,7 +3725,9 @@ set(FoamCAD_Distribution_SRCS
     Distribution/crash_dump_evidence.py
     Distribution/crash_supervisor.py
     Distribution/make_branding_assets.py
+    Distribution/make_foamcad_icons.py
     Distribution/make_textures.py
+    Distribution/materials_merge.py
     Distribution/installer_audit.py
     Distribution/installer_round_trip.py
     Distribution/license_audit.py
@@ -3758,6 +3848,10 @@ set(FoamCAD_Test_Data_SRCS
     Test/harness/contract.py
     Test/harness/panel_fields.py
     Test/harness/route_diff.py
+    # PLAN-034 R3b: the sample add-on the Add-on Manager tests package and install
+    Test/fixtures/sample_addon/foamcad-addon.json
+    Test/fixtures/sample_addon/InitGui.py
+    Test/fixtures/sample_addon/sample_blocks_addon.py
 )
 
 set(FoamCAD_All_SRCS
@@ -3771,6 +3865,8 @@ set(FoamCAD_All_SRCS
     ${FoamCAD_TechDrawIcon_SRCS}
     ${FoamCAD_SceneIcon_SRCS}
     ${FoamCAD_FoamMeshIcon_SRCS}
+    ${FoamCAD_FoamCADIcon_SRCS}
+    ${FoamCAD_Material_SRCS}
     ${FoamCAD_Schema_SRCS}
     ${FoamCAD_Host_SRCS}
     ${FoamCAD_Distribution_SRCS}
@@ -3887,6 +3983,8 @@ install(FILES ${FoamCAD_FemIcon_SRCS} DESTINATION Mod/FoamCAD/Resources/fem-icon
 install(FILES ${FoamCAD_TechDrawIcon_SRCS} DESTINATION Mod/FoamCAD/Resources/techdraw-icons)
 install(FILES ${FoamCAD_SceneIcon_SRCS} DESTINATION Mod/FoamCAD/Resources/showroom-icons)
 install(FILES ${FoamCAD_FoamMeshIcon_SRCS} DESTINATION Mod/FoamCAD/Resources/foammesh-icons)
+install(FILES ${FoamCAD_FoamCADIcon_SRCS} DESTINATION Mod/FoamCAD/Resources/foamcad-icons)
+install(FILES ${FoamCAD_Material_SRCS} DESTINATION Mod/FoamCAD/Resources/materials)
 install(FILES ${FoamCAD_Texture_OUTPUTS} DESTINATION Mod/FoamCAD/Resources/textures)
 
 # branding.xml must land next to the executable: foamcad/Application.cpp reads it

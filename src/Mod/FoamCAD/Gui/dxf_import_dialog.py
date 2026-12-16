@@ -390,7 +390,8 @@ def open_dialog(path=None):  # pragma: no cover - GUI
     dock = show_options(
         TOOL_ID, "Import DXF", fields, apply, preview=preview, header=header,
         instructions=("Imports the drawing as a sketch. Closed outlines become regions (a loop inside a loop "
-                      "is a hole); Done adds one undo step, Esc cancels."))
+                      "is a hole); Done adds one undo step, Esc cancels."),
+        prompt=tr("Set the options, check the preview, then Done."))
     if dock is not None:
         dock._foamcad_dxf_state = state
         dock._foamcad_preview()

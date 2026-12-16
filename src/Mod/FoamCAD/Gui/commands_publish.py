@@ -681,6 +681,7 @@ class EnclosureCylinder(_EnclosureCommand):
             "Enclosure", "Cylindrical Enclosure", fields,
             lambda values: invoke(self.operation_id, around=around, **params(values)),
             preview=lambda values: preview(self.operation_id, around=around, **params(values)),
+            prompt=tr("Set the clearances, preview, then Done."),
         )
 
 
@@ -712,6 +713,7 @@ class EnclosureSphere(_EnclosureCommand):
             "Enclosure", "Spherical Enclosure", fields,
             lambda values: invoke(self.operation_id, around=around, **enclosure_sphere_params(values)),
             preview=lambda values: preview(self.operation_id, around=around, **enclosure_sphere_params(values)),
+            prompt=tr("Set the size, preview, then Done."),
         )
         if dock is not None and "size_by" in dock._foamcad_fields:
             size_by = dock._foamcad_fields["size_by"][0]
@@ -824,6 +826,7 @@ class EnclosureCustom(_EnclosureCommand):
             preview=lambda values: run(values, preview),
             instructions="Give the six walls, or choose a solid you already modelled. "
                          "The model must lie inside it. Defaults are the model's box grown by one model length.",
+            prompt=tr("Give the six walls or choose a solid; the model must lie inside."),
         )
         if dock is not None and "solid" in dock._foamcad_fields:
             source_choice = dock._foamcad_fields["source"][0]

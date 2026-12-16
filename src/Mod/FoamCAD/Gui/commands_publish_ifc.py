@@ -531,7 +531,8 @@ def show_ifc_panel(path=""):  # pragma: no cover - requires a GUI session
         TOOL_ID, "IFC Export", fields, apply, header=header,
         instructions=("Writes the IFC building subset (project, site, building, storeys, elements) with a "
                       "report of what was lost. Pick a class and storey per object; unclassified solids "
-                      "become IfcBuildingElementProxy. Enter writes; Esc cancels and writes nothing."))
+                      "become IfcBuildingElementProxy. Enter writes; Esc cancels and writes nothing."),
+        prompt=tr("Pick a class and storey per object, then Enter."))
     if dock is not None:
         dock._foamcad_ifc_state = state
     return dock

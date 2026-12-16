@@ -99,7 +99,8 @@ def main():
         FoamGui.Selection.addSelection(doc.Name, la, "Face2")
         pump(100)
         check("a pick fills reference 1 and arms reference 2",
-              refs[0].text().endswith("LA.Face2") and picks[1].isChecked(), refs[0].text())
+              dialog._foamcad_references()[0].endswith("LA.Face2") and refs[0].text().endswith("/ Face 2")
+              and picks[1].isChecked(), refs[0].text())  # BUG-4709: the field shows "<component> / Face 2"
 
         # Reference 2 by a real click on PartB's -X face (Face1) centre.
         link_b = doc.getObject(lb)
@@ -148,10 +149,21 @@ def main():
         check("one Esc closes the card and commits nothing", card() is None and len(doc.UndoNames) == undo,
               "undo %d -> %d" % (undo, len(doc.UndoNames)))
 
-        QtTest.QTest.keyClick(window, Q.Key_Z, Q.ControlModifier)
+        # A key sent to a window that is not the active one reaches no shortcut. With another FoamCAD session on
+        # the desktop the activation can be elsewhere (PLAN-034 V2: every failure of this row had isActiveWindow
+        # False, and the Undo command then removed the mate in one step), so the key is used only when this
+        # window is active and the Undo command otherwise.
+        window.activateWindow()
+        window.raise_()
+        by_key = wait(window.isActiveWindow, 2000)
+        if by_key:
+            QtTest.QTest.keyClick(window, Q.Key_Z, Q.ControlModifier)
+        else:
+            FoamGui.runCommand("Std_Undo")
         _idle()
         wait(lambda: len(joints()) == count)  # W7-INT3: bounded wait, not a fixed 200 ms pump
-        check("one Ctrl+Z removes the mate", len(joints()) == count, "%d joints" % len(joints()))
+        check("one Ctrl+Z removes the mate", len(joints()) == count,
+              "%d joints%s" % (len(joints()), "" if by_key else "; window not active, the Undo command was used"))
     except Exception:
         traceback.print_exc()
         check("GUI fixture completes without exception", False)

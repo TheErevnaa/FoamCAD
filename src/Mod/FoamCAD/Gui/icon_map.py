@@ -37,6 +37,7 @@ TD = "src/Mod/TechDraw/Gui/Resources/icons/actions"
 BIM = "src/Mod/BIM/Resources/icons"
 SC = "src/Mod/FoamCAD/Resources/showroom-icons"  # PLAN-028 PI: ShowRoom 1.3.0 icons, LGPL-2.1+ (owner 2026-11-27)
 FM = "src/Mod/FoamCAD/Resources/foammesh-icons"  # FoamMesh hand-off F8: FoamMesh's own icon, GPL-3.0+ (owner 2026-12-06)
+FC = "src/Mod/FoamCAD/Resources/foamcad-icons"  # PLAN-035 A3: variants made of stock icons (owner rule 2026-12-12)
 
 
 def _p(root: str, name: str) -> str:
@@ -535,11 +536,12 @@ ICON_MAP: dict[str, str] = {
     "asmactivate": _p(AS, "Assembly_ActivateAssembly.svg"),
     "asmexploded": _p(AS, "Assembly_ExplodedView.svg"),
     "asmcfgsave": _p(G, "Std_SaveAll.svg"),
-    "asmcfgapply": _p(G, "Std_SelectVisibleObjects.svg"),
-    "asmlightweight": _p(G, "DrawStyleWireFrame.svg"),
-    "asmsuppress": _p(G, "feature_suppressed.svg"),
-    "asmlargemode": _p(G, "DrawStyleHiddenLine.svg"),
-    "asmcfgdelete": _p(G, "TreeItemInvisible.svg"),
+    "asmcfgapply": _p(FC, "FoamCAD_AssemblyConfigApply.svg"),  # PLAN-035 A3
+    "asmlightweight": _p(FC, "FoamCAD_AssemblyLightweight.svg"),  # PLAN-035 A3
+    "asmsuppress": _p(FC, "FoamCAD_AssemblySuppressComponent.svg"),  # PLAN-035 A3
+    "asmlargemode": _p(FC, "FoamCAD_AssemblyLargeMode.svg"),  # PLAN-035 A3
+    "asmcfgdelete": _p(FC, "FoamCAD_AssemblyConfigDelete.svg"),  # PLAN-035 A3
+    "showhidden": _p(G, "TreeItemInvisible.svg"),  # PLAN-035 A3: Show Hidden's own key (it used "asmcfgdelete")
     "asmexplode": _p(AS, "Assembly_ExplodedViewGroup.svg"),
     "asmbom": _p(AS, "Assembly_BillOfMaterials.svg"),
     "asmbomgroup": _p(AS, "Assembly_BillOfMaterialsGroup.svg"),
@@ -627,7 +629,12 @@ ICON_MAP: dict[str, str] = {
     "colors": _p(G, "colors.svg"),
     "makecomp": _p(G, "Geoassembly.svg"),
     "material": _p("src/Mod/Material/Gui/Resources/icons", "Material_Edit.svg"),  # BUG-3251: Std_SetMaterial's
-    "indepcopy": _p(G, "Unlink.svg"),
+    # PLAN-034 R4b: the Material tab, stock Material module icons (one per tool)
+    "matlibrary": _p("src/Mod/Material/Gui/Resources/icons", "list.svg"),
+    "matassign": _p("src/Mod/Material/Gui/Resources/icons", "preview-rendered.svg"),
+    "matfluid": _p("src/Mod/Material/Gui/Resources/icons", "preview-vector.svg"),
+    "matuser": _p("src/Mod/Material/Gui/Resources/icons", "table.svg"),
+    "indepcopy": _p(FC, "FoamCAD_AssemblyIndependentCopy.svg"),  # PLAN-035 A3
     # CR-07 master layout: stock link icons only
     "layoutpublish": _p(G, "LinkImportAll.svg"),
     "layoutunpublish": _p(G, "Unlink.svg"),
@@ -637,16 +644,16 @@ ICON_MAP: dict[str, str] = {
     "layoutpanel": _p(G, "Link.svg"),
     # AS-10 in-context editing: stock Gui icons only
     "ctxedit": _p(G, "Geofeaturegroup.svg"),
-    "ctxref": _p(G, "LinkSelect.svg"),
-    "ctxupdate": _p(PD, "PartDesign_MoveTip.svg"),
-    "ctxpanel": _p(G, "Std_DependencyGraph.svg"),
+    "ctxref": _p(FC, "FoamCAD_ContextReference.svg"),  # PLAN-035 A3
+    "ctxupdate": _p(FC, "FoamCAD_ContextUpdate.svg"),  # PLAN-035 A3
+    "ctxpanel": _p(FC, "FoamCAD_ContextPanel.svg"),  # PLAN-035 A3
     "ctxexit": _p(G, "edit_Cancel.svg"),
     "layoutrepair": _p(G, "LinkReplace.svg"),
     "pastelinked": _p(G, "Link.svg"),
     "reparent": _p(G, "tree-item-drag.svg"),
-    "jointedit": _p(G, "edit-edit.svg"),
-    "jointrepair": _p(G, "LinkReplace.svg"),
-    "jointremove": _p(G, "list-remove.svg"),
+    "jointedit": _p(FC, "FoamCAD_AssemblyJointEdit.svg"),  # PLAN-035 A3
+    "jointrepair": _p(FC, "FoamCAD_AssemblyJointRepair.svg"),  # PLAN-035 A3
+    "jointremove": _p(FC, "FoamCAD_AssemblyJointRemove.svg"),  # PLAN-035 A3
     # Item 6 (G-verify-round2): a ribbon tab must not show one image for two
     # different commands. Native icons for native commands; the governed
     # FoamCAD variants beside them take a distinct stock image.
@@ -659,10 +666,10 @@ ICON_MAP: dict[str, str] = {
     "viewdimetric": _p(G, "Std_ViewDimetric.svg"),
     "viewtrimetric": _p(G, "Std_ViewTrimetric.svg"),
     "asmworkbench": _p(AS, "AssemblyWorkbench.svg"),
-    "asminsertpart": _p(G, "LinkImport.svg"),
+    "asminsertpart": _p(FC, "FoamCAD_AssemblyInsert.svg"),  # PLAN-035 A3
     "jointgroup": _p(AS, "Assembly_JointGroup.svg"),
     "asmground": _p(AS, "Assembly_ToggleGrounded.svg"),
-    "jointquery": _p(G, "info.svg"),
+    "jointquery": _p(FC, "FoamCAD_AssemblyJointQuery.svg"),  # PLAN-035 A3
     "fcmeasure": _p(G, "view-measurement.svg"),
     "queryvalid": _p(G, "button_valid.svg"),
     "enclsphere": _p(PP, "Part_Sphere_Parametric.svg"),
@@ -704,6 +711,28 @@ ICON_MAP: dict[str, str] = {
     "foammesh": _p(FM, "foammesh_icon_64.png"),
     "pairspanel": _p(G, "LinkSelect.svg"),
     "cfddata": _p(ME, "Measurement-Group.svg"),
+    # PLAN-035 A3: Assembly tools that shared an icon with another tool (decision table in
+    # Plan/artifacts/assembly-tab-20261215/ICON-DECISIONS.md): an unused stock icon, or a variant of stock icons
+    "asmplace": _p(FC, "FoamCAD_AssemblyPlace.svg"),
+    "asmdrag": _p(FC, "FoamCAD_AssemblyDrag.svg"),
+    "asmpastelinked": _p(FC, "FoamCAD_AssemblyPasteLinked.svg"),
+    "asmpaste": _p(FC, "FoamCAD_AssemblyPasteIndependent.svg"),
+    "asmduplicate": _p(FC, "FoamCAD_AssemblyDuplicate.svg"),
+    "asmpattern": _p(G, "LinkArray.svg"),
+    "asmoccconfig": _p(FC, "FoamCAD_AssemblyOccurrenceConfig.svg"),
+    "asmisolate": _p(FC, "FoamCAD_AssemblyIsolate.svg"),
+    "asmexitisolation": _p(FC, "FoamCAD_AssemblyExitIsolation.svg"),
+    "asmisolateglass": _p(FC, "FoamCAD_AssemblyIsolateTransparent.svg"),
+    "asmsolve": _p(FC, "FoamCAD_AssemblySolve.svg"),
+    "asminterference": _p(FC, "FoamCAD_AssemblyInterference.svg"),
+    "asmmass": _p(FC, "FoamCAD_AssemblyMass.svg"),
+    "asmflexible": _p(AS, "Assembly_AssemblyLinkRigid.svg"),
+    "partprops": _p(FC, "FoamCAD_PartProperties.svg"),
+    # BUG-4726: Register Several (it showed Paste's edit-paste): Register Parameter's picture with a paste corner
+    "registerbatch": _p(FC, "FoamCAD_ParamRegisterBatch.svg"),
+    "asmexport": _p(AS, "Assembly_ExportASMT.svg"),
+    "openpart": _p(FC, "FoamCAD_OpenPart.svg"),
+    "asmexplodelines": _p(FC, "FoamCAD_AssemblyExplodeLines.svg"),
 }
 
 
@@ -736,12 +765,19 @@ CLASS_ICON_KEYS: dict[str, str] = {
     "Imprint": "project", "SelectByRule": "selrules",
     "ImportIges": "importiges", "ImportBrep": "importbrep", "ImportStl": "importstl", "ImportObj": "importobj", "ImportGltf": "gentess", "ImportMesh": "importmesh",
     "RevisionCreate": "markrev", "SuppressEdit": "suppress", "SketchConstrain": "skconstrain", "SketchFillet": "skfillet",
-    "AssemblyDuplicate": "duplicates", "AssemblyIndependentCopy": "indepcopy",
-    "AssemblyPasteLinked": "pastelinked", "AssemblyReparent": "reparent",
+    "AssemblyDuplicate": "asmduplicate", "AssemblyIndependentCopy": "indepcopy",
+    "AssemblyPasteLinked": "asmpastelinked", "AssemblyReparent": "reparent",
     "AssemblyJointEdit": "jointedit", "AssemblyJointRepair": "jointrepair",
     "AssemblyJointRemove": "jointremove", "AssemblyJointQuery": "jointquery",
-    "AssemblyIsolate": "isolate", "AssemblyExitIsolation": "showall",
-    "AssemblyIsolateTransparent": "visibility",
+    "AssemblyIsolate": "asmisolate", "AssemblyExitIsolation": "asmexitisolation",
+    "AssemblyIsolateTransparent": "asmisolateglass",
+    # PLAN-035 A3: one tool, the icon its ribbon button shows
+    "AssemblyPlace": "asmplace", "AssemblyDrag": "asmdrag", "AssemblyPasteIndependent": "asmpaste",
+    "AssemblyPattern": "asmpattern", "AssemblyOccurrenceConfig": "asmoccconfig", "AssemblySolve": "asmsolve",
+    "AssemblyInterference": "asminterference", "AssemblyMass": "asmmass", "AssemblyFlexible": "asmflexible",
+    "PartProperties": "partprops", "AssemblyExport": "asmexport", "OpenPart": "openpart",
+    "AssemblyConfigDelete": "asmcfgdelete", "AssemblyExplodeLines": "asmexplodelines",
+    "AssemblyInsert": "asminsertpart", "AssemblyCreate": "asmworkbench", "AssemblyJointCreate": "jointgroup",
     "QueryValidation": "queryvalid", "EnclosureCylinder": "cylinder",
     "EnclosureSphere": "enclsphere", "EnclosureCustom": "enclcustom", "EvaluateRule": "evalrule",
     "StartAgentSession": "agent",
@@ -751,9 +787,9 @@ CLASS_ICON_KEYS: dict[str, str] = {
 
 OPERATION_ICON_KEYS: dict[str, str] = {
     "DOC.CREATE": "new", "DOC.REVISION.CREATE": "revsum",
-    "DOC.REVISION.COMPARE": "comparerev", "CAD.ASSEMBLY.PLACE": "place",
+    "DOC.REVISION.COMPARE": "comparerev", "CAD.ASSEMBLY.PLACE": "asmplace",
     "CAD.ASSEMBLY.CREATE": "comp", "CAD.ASSEMBLY.INSERT": "asminsert",
-    "CAD.ASSEMBLY.GROUND": "anchor", "CAD.ASSEMBLY.SOLVE": "remap",
+    "CAD.ASSEMBLY.GROUND": "asmground", "CAD.ASSEMBLY.SOLVE": "asmsolve",
     "CAD.ASSEMBLY.JOINT.CREATE": "jscrew", "CAD.ASSEMBLY.JOINT.EDIT": "jrackpinion",
     "CAD.ASSEMBLY.JOINT.REMOVE": "delete", "CAD.ASSEMBLY.JOINT.QUERY": "inspectdock",
     "CAD.SKETCH.CONSTRAIN": "rect", "CAD.DRAFT": "draftangle",

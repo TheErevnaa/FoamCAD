@@ -53,6 +53,18 @@ def part_metadata(obj):
     return {field: str(getattr(obj, prop, "") or "") for field, prop in METADATA_FIELDS.items()}
 
 
+def part_material(obj) -> dict:
+    """PLAN-034 R4b: ``{material_id, density_kg_m3}`` of a part: its material's id in FoamCAD's material
+    library ("" when the library does not know the material) and the density its mass uses (the one typed on
+    the part, else the library's; None when neither is known)."""
+    from .part_properties import DENSITY_PROPERTY, material_entry  # noqa: PLC0415 - imports this module
+
+    entry = material_entry(obj)
+    typed = float(getattr(obj, DENSITY_PROPERTY, 0.0) or 0.0)
+    return {"material_id": entry.id if entry is not None else "",
+            "density_kg_m3": typed if typed > 0.0 else (entry.density_kg_m3 if entry is not None else None)}
+
+
 LIMITATIONS = (
     "STEP carries exact geometry and may carry product names and assembly "
     "structure, depending on the receiving STEP importer. Duplicate labels "
@@ -214,6 +226,7 @@ def assembly_manifest(assembly, missing=None):
             row = {
                 "path": "/".join(child_path),
                 "metadata": part_metadata(source),
+                "material": part_material(source),
                 "identity": {"document": child.Document.Name, "object": child.Name},
                 "label": str(child.Label),
                 "type": ("occurrence" if is_occurrence(child) else
@@ -245,7 +258,8 @@ def assembly_manifest(assembly, missing=None):
     counts = Counter(
         (row["source"]["document"], row["source"]["object"], row["source"]["label"])
         for row in rows if row["leaf_part"])
-    metadata = {(row["source"]["document"], row["source"]["object"]): row["metadata"]
+    # PLAN-034 R4b: each BOM row also carries its material's library id and density (not CSV columns)
+    metadata = {(row["source"]["document"], row["source"]["object"]): {**row["metadata"], **(row.get("material") or {})}
                 for row in rows if row["leaf_part"]}
     bom = [
         {"source_document": doc_name, "source_object": obj_name,
@@ -294,7 +308,7 @@ def export_assembly(assembly, step_path, *, overwrite=False, writer=None):
             raise RuntimeError("Native STEP writer produced no geometry")
         temporary[1].write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         with temporary[2].open("w", encoding="utf-8", newline="") as stream:
-            table = csv.DictWriter(stream, fieldnames=BOM_COLUMNS)
+            table = csv.DictWriter(stream, fieldnames=BOM_COLUMNS, extrasaction="ignore")
             table.writeheader()
             table.writerows(manifest["bom"])
         if overwrite:

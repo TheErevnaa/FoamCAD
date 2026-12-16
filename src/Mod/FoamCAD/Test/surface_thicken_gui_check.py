@@ -148,6 +148,14 @@ def tool_dock():
     return dock if visible(dock) and not getattr(dock, '_foamcad_context_summary', False) else None
 
 
+def kept_armed():
+    """D9 C14 (BUG-3955/4108): Thicken kept open goes back to targeting after its commit (REARM_AFTER_COMMIT_TOOLS),
+    armed for the next pick, never on the result it consumed. The armed command, or None."""
+    from Gui import toolmode
+    mode = toolmode.armed()
+    return getattr(mode, 'command', None) if mode is not None else None
+
+
 def end_tool():
     """Leave the tool as the user's Esc does: close whatever form is open and end an armed tool (D9 C14 keeps a
     committed tool armed for the next pick), so the next step starts from Select."""
@@ -396,8 +404,9 @@ def screen_len(view, vp, a, b):
     return ((pa.x() - pb.x()) ** 2 + (pa.y() - pb.y()) ** 2) ** 0.5
 
 
-#: Where one press takes a skin handle: on its shaft, halfway out (the dragger spans 1.5 handle lengths each way).
-GRAB_FACTOR = 0.75
+#: Where one press takes a skin handle: on its shaft, this far from the drawn arrow's start to its tip. BUG-4631
+#: draws the arrow ARROW_GAP handle lengths out from the face, so a press 0.75 lengths from the face is in the gap.
+GRAB_FACTOR = 0.25
 
 
 def _ray_hits(view, vp, pos, limit=4):
@@ -427,7 +436,8 @@ def grab_handle(h, vp, view):
     BUG-2608: a handle is picked over the model (SHAPE_ON_TOP), so the first press takes it. No retries: a press
     that misses lands on the model as a click and changes the selection, so a miss is reported, not hidden."""
     wait_until(lambda: _camera_still(view), timeout=5.0)
-    w = h.handle_point() + h.direction * (h.scale * GRAB_FACTOR)
+    centre, tip = h.arrow_points()
+    w = centre + (tip - centre) * GRAB_FACTOR
     pos = to_qt(view, vp, (w.x, w.y, w.z))
     press(vp, pos)
     if h.moving:
@@ -533,7 +543,15 @@ def scenario(doc):
               'T7: the button uses the stock Part_Thickness.svg icon (key %r -> %s)' % (spec.icon, icon_path(spec.icon)))
         want = QtGui.QIcon(icon_path(spec.icon)).pixmap(24, 24).toImage()
         check(button.icon().pixmap(24, 24).toImage() == want, 'T7: the painted button icon is that SVG')
-        check('Thick Surface' in button.toolTip(), 'T7: the tooltip says "Thick Surface" (%r)' % button.toolTip()[:120])
+        # PLAN-034 D16 a: the hover tip is the purpose line and points to F1; the F1 box keeps the command's text
+        check('thickness' in button.toolTip() and 'F1' in button.toolTip(),
+              'T7: the tooltip says what Thicken does and points to F1 (%r)' % button.toolTip()[-120:])
+        from Gui import command_help
+        box = command_help.show_help('FoamCAD_SurfaceThicken', Gui.getMainWindow())
+        f1 = box.text() if box is not None else ''
+        if box is not None:
+            box.close()
+        check('Thick Surface' in f1, 'T7: the F1 text says "Thick Surface" (%r)' % f1[:160])
     top = rank_pad()
     check('FoamCAD_SurfaceThicken' in top, 'T7: searching "pad" finds Thicken in the first three (%s)' % top)
 
@@ -559,7 +577,9 @@ def scenario(doc):
     arrow = find_arrow()
     check(arrow is not None and arrow.side == 'Normal', 'a direction arrow is in the 3D view for Normal')
     label = flipped_label(dock)
-    check(label is not None and not label.isVisible(), 'a consistently oriented pick shows no "faces flipped" line')
+    # the label also carries the preview's 'Preview took ... budget' line once the first preview lands (BUG-4723)
+    check(label is not None and 'flipped' not in label.text(),
+          'a consistently oriented pick shows no "faces flipped" line (%r)' % (label.text() if label is not None else None,))
 
     normal_box, st = wait_preview(dock)
     check(zis(normal_box, 0, 1), 'One side previews z 0..1 (%s)' % (z(normal_box),))
@@ -713,6 +733,9 @@ def scenario(doc):
         if dock is None:
             check(False, '%s: the panel opens' % label_)
             continue
+        # D5 (owner, 2026-11-24): Enter on untouched defaults asks once; the second Enter applies them
+        untouched = (how[0] != 'Symmetric' and not how[2] and near(val(dock, 'offset1'), how[0])
+                     and near(val(dock, 'offset2'), how[1]))
         if how[0] == 'Symmetric':
             set_val(dock, 'offset1', how[1])
             set_choice(preset_combo(dock), 'Symmetric')
@@ -730,6 +753,12 @@ def scenario(doc):
         if use_enter:
             field(dock, 'offset1').setFocus()
             QtTest.QTest.keyClick(field(dock, 'offset1'), QtCore.Qt.Key_Return)
+            if untouched:
+                settle(400)
+                check(doc.UndoCount == undo0 and visible(dock),
+                      '%s: D5: the first Enter on the untouched defaults commits nothing (undo %d -> %d)'
+                      % (label_, undo0, doc.UndoCount))
+                QtTest.QTest.keyClick(field(dock, 'offset1'), QtCore.Qt.Key_Return)
         else:
             dock._foamcad_apply_button.click()
         # the commit is routed (a background receipt on the child): wait for it, then for the tool to settle
@@ -739,11 +768,12 @@ def scenario(doc):
         check(len(new) == 1 and doc.UndoCount == undo0 + 1,
               '%s: commits exactly one object and one undo step (%s, undo %d -> %d)'
               % (label_, [o.Name for o in new], undo0, doc.UndoCount))
-        # D9 (owner, 2026-11-19): every tool starts with "Keep tool open" ticked and stays open after its commit
-        kept = tool_dock()
-        check(keep and kept is not None,
-              '%s: D9: Keep tool open is ticked (%s) and the tool is open again after the commit (%s)'
-              % (label_, keep, kept.windowTitle() if kept is not None else None))
+        # D9 (owner, 2026-11-19): every tool starts with "Keep tool open" ticked and stays open after its commit;
+        # Thicken stays open armed for the next pick (D9 C14, BUG-3955/4108)
+        kept = kept_armed()
+        check(keep and 'Thicken' in str(kept or ''),
+              '%s: D9: Keep tool open is ticked (%s) and Thicken is armed for the next pick after the commit (%s)'
+              % (label_, keep, kept))
         undo1, names1 = doc.UndoCount, {o.Name for o in doc.Objects}
         end_tool()
         check(tool_dock() is None and find_arrow() is None and doc.UndoCount == undo1
@@ -918,9 +948,11 @@ def scenario_t2(doc):
     reverse_box(dock).setChecked(False)  # a press near the arrow may have flipped it; the handle points down only unreversed
     set_val(dock, 'offset2', 0.004)
     wait_until(lambda: overlay() is None and dock._foamcad_handle.companions)  # refused preview gone, handles built
-    view.viewBottom()
+    # from below at a slant: straight from below the handle points at the eye, and an end-on handle is a dot
+    # that takes no press (W7-X35)
+    view.setViewDirection((1, -1, 2))
     # wait for the camera to look from below (the move may be animated) and stand still before projecting
-    wait_until(lambda: view.getCameraOrientation().multVec(App.Vector(0, 0, -1)).z > 0.99 and
+    wait_until(lambda: view.getCameraOrientation().multVec(App.Vector(0, 0, -1)).z > 0.75 and
                _camera_still(view))
     Gui.Selection.clearSelection()
     settle()
@@ -1107,7 +1139,8 @@ def scenario_t2(doc):
     new = [o for o in doc.Objects if o.Name not in names0]
     check(len(new) == 1 and doc.UndoCount == undo0 + 1,
           'Enter: one object, one undo step (%s, undo %d -> %d)' % ([o.Name for o in new], undo0, doc.UndoCount))
-    check(tool_dock() is not None, 'D9: the tool is open again after the Enter commit')
+    check('Thicken' in str(kept_armed() or ''),
+          'D9: Thicken is armed for the next pick after the Enter commit (%s)' % (kept_armed(),))
     end_tool()  # Esc on the kept tool: nothing more, and the arrow goes with it
     check(find_arrow() is None and tool_dock() is None and len([o for o in doc.Objects if o.Name not in names0]) == 1
           and doc.UndoCount == undo0 + 1, 'closing the kept tool adds nothing and removes the arrow')
@@ -1221,18 +1254,21 @@ def scenario_save_during_preview(doc):
         # a save while the background child still computes the next value
         original = preview_pool.ContainedPreviewRunner.__call__
 
+        entered = []  # the slow runner was called: under load the job can start and finish between two polls
+
         def slow(self, request_data, cancellation):
+            entered.append(1)
             end = time.monotonic() + 1.5
             while time.monotonic() < end and not cancellation.requested:
                 time.sleep(0.01)
             return original(self, request_data, cancellation)
         preview_pool.ContainedPreviewRunner.__call__ = slow
         try:
-            set_val(dock, 'offset1', 2.0)
-            check(wait_until(lambda: preview_jobs.busy() or _preview_pending(dock), timeout=30, step=20),  # C-3: or the lane
+            set_val(dock, 'offset1', 2.75)  # a value no earlier preview used: a cached 2.0 landed at once (BUG-4723)
+            check(wait_until(lambda: preview_jobs.busy() or _preview_pending(dock) or entered, timeout=30, step=20),  # C-3: or the lane
                   'BUG-332: the child is computing the new value')
             doc.saveCopy(folder + '/in_flight.FCStd')
-            landed = wait_until(lambda: overlay_bbox() is not None and near(overlay_bbox()[5], 2.0, 1e-2), timeout=60)
+            landed = wait_until(lambda: overlay_bbox() is not None and near(overlay_bbox()[5], 2.75, 1e-2), timeout=60)
             check(landed, 'BUG-332: a save while the child computes: the new value still lands (z %s)'
                   % (z(overlay_bbox()),))
         finally:
@@ -1257,7 +1293,10 @@ def scenario_selection_cleared_in_flight(doc):
         return
     original = preview_pool.ContainedPreviewRunner.__call__
 
+    entered = []  # the slow runner was called: under load the job can start and finish between two polls
+
     def slow(self, request_data, cancellation):
+        entered.append(1)
         end = time.monotonic() + 1.5
         while time.monotonic() < end and not cancellation.requested:
             time.sleep(0.01)
@@ -1267,7 +1306,7 @@ def scenario_selection_cleared_in_flight(doc):
         check(zis(box, 0, 1), 'BUG-333: the preview is on screen first')
         preview_pool.ContainedPreviewRunner.__call__ = slow
         set_val(dock, 'offset1', 2.5)  # a value no earlier preview used: a cached one lands at once
-        check(wait_until(lambda: preview_jobs.busy() or _preview_pending(dock), timeout=30, step=20), 'BUG-333: the child is computing the new value')
+        check(wait_until(lambda: preview_jobs.busy() or _preview_pending(dock) or entered, timeout=30, step=20), 'BUG-333: the child is computing the new value')
         Gui.Selection.clearSelection()  # a click beside the handle
         landed = wait_until(lambda: overlay_bbox() is not None and near(overlay_bbox()[5], 2.5, 1e-2), timeout=60)
         check(landed, 'BUG-333: the selection cleared while the child computes: the new value still lands (z %s; %s)'

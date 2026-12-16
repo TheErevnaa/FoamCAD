@@ -104,8 +104,16 @@ def main():
         doc.recompute()
         select(closed)
         free = tool_button("ui:analysis-free-edges")
-        check("Free Edges button exists with its new tooltip (%r)" % (free.toolTip() if free else None),
-              free is not None and "edges used by one face" in free.toolTip())
+        # PLAN-034 D16 a: the hover tip is the purpose line and points to F1; the F1 box keeps the fuller text
+        check("Free Edges button exists; its tooltip says what it shows and points to F1 (%r)" % (
+            free.toolTip() if free else None),
+              free is not None and "free edges" in free.toolTip() and "F1" in free.toolTip())
+        from Gui import command_help
+        help_box = command_help.show_help("ui:analysis-free-edges", window)
+        help_text = help_box.text() if help_box is not None else ""
+        if help_box is not None:
+            help_box.close()
+        check("Free Edges F1 text explains them (%r)" % help_text[:160], "edges used by one face" in help_text)
         free.click()
         settle(1.0)
         inspect = window.findChild(QtWidgets.QDockWidget, "FoamCADInspect") or next(

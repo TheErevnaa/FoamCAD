@@ -69,7 +69,9 @@ ROWS = {  # i18n-ok: facade parameter / form field codes
              ("max_holes", "max_holes", "i?", False), ("name", "name", "s", False)),
     "import": (("view", "view", "s", True), ("source", "source", "pick", False), ("name", "name", "s", False)),
     "annotate": (("kind", "kind", "s", True), ("view", "view", "pick", False), ("sheet", "sheet", "pick", False),
-                 ("text", "text", "s", False), ("edge", "edge", "s", False), ("edge2", "edge2", "s", False),
+                 ("text", "text", "s", False), ("font", "font", "pick", False),
+                 ("text_height", "text_height", "len?", False),
+                 ("edge", "edge", "s", False), ("edge2", "edge2", "s", False),
                  ("x", "x", "len?", False), ("y", "y", "len?", False), ("process", "process", "s", False),
                  ("weld_type", "weld_type", "s", False), ("side", "side", "s", False),
                  ("all_around", "all_around", "b?", False), ("field", "field", "b?", False),
@@ -392,11 +394,18 @@ def annotate_fields(kind):
                                                                                 help="Empty: an automatic name")]
 
 
+def _text_style(standard):
+    """BUG-4706: the font and letter height of an annotation's text; the defaults draw it as before."""
+    return [F("font", "Font", "choice", NO_PICK, "@fonts+none", help="(none): the sheet's standard font"),
+            F("text_height", "Text size (0 = %s)" % standard, "length", 0.0, minimum=0.0, maximum=1000.0,
+              help="Letter height on the sheet; a symbol is scaled with its text")]
+
+
 def _annotate_fields(kind, v, sheet, edge, place, head):
     if kind == "note":
-        return head + [v, sheet, F("text", "Text", "text", ""), edge] + place
+        return head + [v, sheet, F("text", "Text", "text", "")] + _text_style("sheet label size") + [edge] + place
     if kind == "surface_finish":
-        return head + [v, sheet, F("text", "Roughness (Ra 1.6)", "text", "Ra 1.6"),
+        return head + [v, sheet, F("text", "Roughness (Ra 1.6)", "text", "Ra 1.6")] + _text_style("3.5 mm") + [
                        F("process", "Process", "choice", "any", tuple(X.FINISH_PROCESSES)), edge] + place
     if kind == "weld":
         return head + [v, edge, F("weld_type", "Weld", "choice", "fillet", tuple(X.WELD_TYPES)),
@@ -413,9 +422,10 @@ def _annotate_fields(kind, v, sheet, edge, place, head):
                        F("date", "Date (blank = today)", "text", ""), F("by", "By", "text", "")] + _place("top right")
     if kind == "gdt_frame":
         return head + [v, sheet, F("characteristic", "Characteristic", "choice", "flatness", tuple(X.GDT_CHARACTERISTICS)),
-                       F("tolerance", "Tolerance", "text", "0.05"), F("datums", "Datums (A, B)", "text", ""), edge] + place
+                       F("tolerance", "Tolerance", "text", "0.05"), F("datums", "Datums (A, B)", "text", "")
+                       ] + _text_style("3.6 mm") + [edge] + place
     if kind == "datum":
-        return head + [v, sheet, F("letter", "Letter", "text", "A"), edge] + place
+        return head + [v, sheet, F("letter", "Letter", "text", "A")] + _text_style("4 mm") + [edge] + place
     raise KeyError(kind)
 
 
@@ -433,6 +443,29 @@ INSTRUCTIONS = {
     "dwg": "FoamCAD writes the DXF and tells you the converter command; it never starts other programs itself.",
     "delete": "Deletes the named drawing objects and whatever cannot live without them. The model is never touched.",
 }
+
+
+def panel_prompt(key):
+    """PLAN-034 E0: the one line a panel of ``open_panel`` shows; its ``INSTRUCTIONS`` text is the hover tip."""
+    return {
+        "make": tr("Pick the solids, then Done makes the sheet."),
+        "broken": tr("Pick the view, set where it breaks, then Done."),
+        "auxiliary": tr("Pick a view and its slanted edge, then where to place the new view."),
+        "crop": tr("Pick the views, set the window, then Done."),
+        "rename": tr("Choose the sheet, type its new label, then Done."),
+        "delete": tr("Pick the drawing objects to delete, then Done."),
+        "refresh": tr("Done checks the drawing against the model."),
+        "resolve": tr("Pick the edge the dimension should follow, then Done."),
+        "callout": tr("Pick the hole or chamfer edge, then where the callout goes."),
+        "series": tr("Pick the vertices in order, then where the dimensions go."),
+        "auto": tr("Pick the view, then Done."),
+        "import": tr("Pick the view and the sketch, then Done."),
+        "annotate": tr("Choose the kind, pick its edge, then where it goes."),
+        "hatch": tr("Pick the view face, choose the pattern, then Done."),
+        "svg": tr("Choose the sheet and the SVG file, then Done."),
+        "print": tr("Choose the sheet, paper and scale, then Done."),
+        "dwg": tr("Choose the sheet and the DWG file, then Done."),
+    }.get(key, tr("Set the options, then Done."))
 
 
 # ------------------------------------------------------------------ GUI
@@ -489,8 +522,19 @@ def _doc_values(document):  # pragma: no cover - GUI
         "edge2": picked_edges[1] if len(picked_edges) > 1 else "",
         "vertices": ", ".join(picked_vertices), "selection": ", ".join(picked_objects),
         "sources": _selected_solids(document),
+        "fonts": _font_families(),
         **selection_targets(picked_objects, views, sheets, page_of, _active_page()),
     }
+
+
+def _font_families():  # pragma: no cover - GUI
+    """BUG-4706: the installed font families, for an annotation's Font box."""
+    try:
+        from PySide6 import QtGui  # noqa: PLC0415
+
+        return sorted(set(QtGui.QFontDatabase.families()))
+    except Exception:  # noqa: BLE001 - no font list: the box offers (none), the standard font
+        return []
 
 
 def _active_page():  # pragma: no cover - GUI
@@ -633,7 +677,10 @@ def open_panel(key, kind=None):  # pragma: no cover - GUI
     exports = {"svg": ".svg", "print": ".pdf", "dwg": ".dwg"}  # A5-24: the output file from a Save dialog
     dock = show_options("Drawing_" + key, title, tuple(fields), apply,
                         instructions=INSTRUCTIONS.get(key, "Done adds one undo step, Esc cancels."),
+                        prompt=panel_prompt(key),
                         header=save_header(exports[key]) if key in exports else None)
+    if dock is not None:
+        dock._foamcad_own_target = True  # as drawing_panels._panel: the fields name the sheet and view
     if dock is not None and key == "broken":
         _follow_break_span(dock, fields, document)
     if dock is not None and click_places(key, fields):  # A5-26: a click on the sheet places it and commits
@@ -666,6 +713,96 @@ def open_panel(key, kind=None):  # pragma: no cover - GUI
         dock.destroyed.connect(lambda *_a: clicks.stop())
         dock._foamcad_status.setText(tr("Click on the sheet where it goes; the click places it (one undo step)."))
     return dock
+
+
+# ------------------------------------------------------------------ weld symbol: edit after placing
+
+#: What the weld panel changes on a placed symbol (the DRAWING.ANNOTATE parameters ``edit`` takes).
+WELD_EDIT = ("weld_type", "side", "size", "text", "all_around", "field")  # i18n-ok: facade parameter names
+WELD_TYPE_ID = "TechDraw::DrawWeldSymbol"
+
+
+def weld_symbol_of(obj):
+    """The weld symbol a double-clicked sheet item stands for: the symbol itself, the one on a weld leader, or the
+    one a weld tile belongs to; None for anything else (pure over the objects' attributes)."""
+    type_id = str(getattr(obj, "TypeId", ""))
+    if type_id == WELD_TYPE_ID:
+        return obj
+    if type_id == "TechDraw::DrawTileWeld":
+        return getattr(obj, "TileParent", None)
+    if type_id == "TechDraw::DrawLeaderLine":
+        return next((o for o in getattr(obj, "InList", ()) if str(getattr(o, "TypeId", "")) == WELD_TYPE_ID), None)
+    return None
+
+
+def weld_edit_fields(now):
+    """The weld panel's own fields (no view, edge or place: the symbol stays where it is), opening on ``now``."""
+    return [dict(spec, default=now[spec["name"]], remember=False)
+            for spec in annotate_fields("weld") if spec["name"] in WELD_EDIT]
+
+
+def weld_edit_params(name, values) -> dict:
+    """DRAWING.ANNOTATE parameters that change the placed weld symbol ``name`` to the form ``values`` (pure)."""
+    return dict({key: values[key] for key in WELD_EDIT if key in values}, kind="weld", edit=name)
+
+
+def open_weld_edit(obj, _stored=None):  # pragma: no cover - GUI
+    """BUG-4702 follow-up: the weld panel on a placed weld symbol (double-click, Edit Feature), opened on what the
+    symbol shows. Done changes it where it stands through DRAWING.ANNOTATE (one undo step); Esc keeps it."""
+    from foamcad.drawing.notes import weld_values  # noqa: PLC0415
+
+    from .commands import invoke  # noqa: PLC0415
+    from .options_host import OptionField, show_options  # noqa: PLC0415
+
+    name, label = obj.Name, obj.Label
+    fields = tuple(OptionField(spec["name"], spec["label"], spec["kind"], spec["default"], tuple(spec["choices"]),
+                               help=spec["help"], remember=False) for spec in weld_edit_fields(weld_values(obj)))
+
+    def apply(values):
+        return call(invoke, OPS["annotate"], lambda _result: None, **weld_edit_params(name, values))
+
+    dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=label), fields, apply,
+                        instructions="The %s %s: Done commits the changed values as one undo step, Esc keeps "
+                                     "them." % ("weld symbol", label),
+                        prompt=tr("Change the values, then Done."))
+    if dock is not None:
+        dock._foamcad_own_target = True
+    return dock
+
+
+_SHEET_EDIT = [None]
+
+
+def watch_sheet_double_click():  # pragma: no cover - GUI
+    """A double-click on a weld symbol (its picture, tile or leader) on the sheet opens the weld panel on it, as
+    the same double-click in the tree does (``feature_edit``); every other sheet item keeps its own."""
+    from PySide6 import QtCore, QtWidgets  # noqa: PLC0415
+
+    from . import event_dispatch  # noqa: PLC0415
+    from .drawing_sheet_pick import PAGE_VIEW_CLASS  # noqa: PLC0415
+
+    app = QtWidgets.QApplication.instance()
+    if app is None or _SHEET_EDIT[0] is not None:
+        return
+
+    class _SheetEdit(QtCore.QObject):
+        def eventFilter(self, watched, event, kind=None):  # noqa: N802 - Qt API
+            import FoamGui  # noqa: PLC0415
+
+            page = watched.parent() if isinstance(watched, QtWidgets.QWidget) else None
+            if page is None or page.metaObject().className() != PAGE_VIEW_CLASS:
+                return False
+            picked = FoamGui.Selection.getSelection()
+            symbol = weld_symbol_of(picked[0]) if len(picked) == 1 else None
+            if symbol is None:
+                return False
+            from .feature_edit import open_feature_edit  # noqa: PLC0415
+
+            QtCore.QTimer.singleShot(0, lambda: open_feature_edit(symbol))
+            return True  # the stock task dialog of the symbol does not open as well
+
+    _SHEET_EDIT[0] = _SheetEdit(app)
+    event_dispatch.install(app, _SHEET_EDIT[0], (QtCore.QEvent.MouseButtonDblClick,))
 
 
 def _follow_break_span(dock, fields, document):  # pragma: no cover - GUI

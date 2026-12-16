@@ -173,7 +173,7 @@ class IsolateSelection(_UxCommand):
     menu_text = "Isolate"
     tool_tip = ("Hide everything except the selection; with nothing selected while isolated, show everything "
                 "again (as Exit Isolation does)")
-    icon_key = "isolate"
+    icon_key = "isolatesel"  # BUG-4725: the ribbon button's key; "isolate" is Display's Isolate Domain
     operation_id = "CAD.VISIBILITY.SET"
 
     def IsActive(self):  # noqa: N802 - FoamCAD API

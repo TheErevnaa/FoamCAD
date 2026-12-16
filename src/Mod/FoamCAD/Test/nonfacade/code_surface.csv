@@ -22,8 +22,8 @@ code,Gui/draft_placement.py,=Group,1,NF-041,
 code,Gui/draft_placement.py,=Label,1,NF-041,
 code,Gui/drawing_panels_ext.py,restore,1,NF-061,
 code,Gui/drawing_panels_ext.py,save,1,NF-061,
-code,Gui/drawing_ready.py,recompute,1,NF-048,
-code,Gui/drawing_ready.py,touch,1,NF-048,
+code,Gui/drawing_ready.py,recompute,2,NF-048,
+code,Gui/drawing_ready.py,touch,2,NF-048,
 code,Gui/evidence_bootstrap.py,closeDocument,1,NF-059,
 code,Gui/evidence_bootstrap.py,newDocument,1,NF-059,
 code,Gui/face_focus.py,restore,2,NF-030,
@@ -86,6 +86,7 @@ observer,Gui/commands_assembly_scale.py,addDocumentObserver,2,NF-036,mutates=no
 observer,Gui/commands_drafting.py,addDocumentObserver,2,NF-036,mutates=yes;guard=Test/test_w7x20_rows.py
 observer,Gui/commands_focus.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_layout.py,addDocumentObserver,1,NF-036,mutates=no
+observer,Gui/commands_material.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_rebuild.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_surface.py,addDocumentObserver,1,NF-035,mutates=no
 observer,Gui/doc_scoped.py,addDocumentObserver,1,NF-036,mutates=no
@@ -124,6 +125,7 @@ observer,Gui/toolmode.py,addDocumentObserver,1,NF-036,mutates=no
 observer,foamcad/agent/workflow.py,addDocumentObserver,2,NF-036,mutates=no
 observer,foamcad/cad/assembly_configs.py,addDocumentObserver,1,NF-033,mutates=yes;guard=Test/test_replica_sync.py
 observer,foamcad/cad/datum_analysis.py,addDocumentObserver,1,NF-036,mutates=no
+observer,foamcad/cad/material_names.py,addDocumentObserver,1,NF-073,mutates=yes;guard=Test/test_p34_r4b_materials.py
 observer,foamcad/cad/merge_observer.py,addDocumentObserver,1,NF-034,mutates=yes;guard=Test/test_replica_sync.py
 observer,foamcad/cad/shapes_before.py,addDocumentObserver,1,NF-036,mutates=no
 observer,foamcad/drawing/observer.py,addDocumentObserver,1,NF-032,mutates=yes;guard=pending:P7-DRW

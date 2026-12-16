@@ -5,7 +5,8 @@ CAD.PART.PROPERTIES.SET (R1-A25, R3-B16, R1-m129): beside CAD.PART.METADATA.SET 
 part), this ties the part's material to a density the mass figures use and to the colour its bodies
 show, and keeps a free-form custom property table (name -> text), all on the part so every occurrence
 of it reads the same values. Stored as ``FoamCADMaterial`` (the BOM column CAD.PART.METADATA.SET also
-writes), ``FoamCADDensity`` (kg/m^3, 0 = unknown) and ``FoamCADCustomProperties``.
+writes), ``FoamCADMaterialId`` (the material's id in FoamCAD's material library, PLAN-034 R4b; "" for a
+material the library does not know), ``FoamCADDensity`` (kg/m^3, 0 = unknown) and ``FoamCADCustomProperties``.
 
 CAD.OBJECT.RENAME (R1-m78): a label and a free-text comment (the object's Label2, shown as the tree
 tooltip) on any object, through the facade so it is journalled and undoable. Folders are
@@ -15,8 +16,9 @@ CAD.GROUP.ASSIGN's.
 from __future__ import annotations
 
 from ..facade.dispatch import HandlerContext
-from . import materials
+from . import material_library, materials
 
+MATERIAL_ID_PROPERTY = "FoamCADMaterialId"
 DENSITY_PROPERTY = "FoamCADDensity"
 CUSTOM_PROPERTY = "FoamCADCustomProperties"
 MATERIAL_PROPERTY = "FoamCADMaterial"
@@ -31,13 +33,64 @@ def _helpers():
     return GeometryError, _doc, _object, _record, _require
 
 
-def part_properties(part) -> dict:
-    """``{material, density_kg_m3, custom, library}`` read off a part (absent values: "", 0.0, {})."""
+def material_entry(part):
+    """The library material of a part, or None.
+
+    The stored id counts while the stored name still is that material's: CAD.PART.METADATA.SET or a
+    configuration may write another name later, and the name then decides (when one material has it)."""
     material = str(getattr(part, MATERIAL_PROPERTY, "") or "")
-    return {"material": material,
+    library = material_library.library()
+    stored = library.get(getattr(part, MATERIAL_ID_PROPERTY, "") or "")
+    if stored is not None and (not material or stored.answers_to(material)
+                               or library.old_name_id(material) == stored.id):
+        return stored
+    return library.resolve(material) if material.strip() else None
+
+
+def part_properties(part) -> dict:
+    """``{material, material_id, density_kg_m3, custom, library}`` read off a part (absent: "", "", 0.0, {})."""
+    entry = material_entry(part)
+    return {"material": str(getattr(part, MATERIAL_PROPERTY, "") or ""),
+            "material_id": entry.id if entry is not None else "",
             "density_kg_m3": float(getattr(part, DENSITY_PROPERTY, 0.0) or 0.0),
             "custom": dict(getattr(part, CUSTOM_PROPERTY, None) or {}),
-            "library": materials.lookup(material) is not None}
+            "library": entry is not None}
+
+
+def resolve_material(text, op: str):
+    """The library material *text* names (None when the library does not know it); a name several
+    materials have is refused with their ids."""
+    GeometryError = _helpers()[0]
+    library = material_library.library()
+    found = library.candidates(text)
+    if len(found) > 1:
+        raise GeometryError(f"{op}: {len(found)} library materials are named {text!r}; give the id of one: "
+                            + ", ".join(f"{e.id} ({e.category})" for e in found))
+    return found[0] if found else None
+
+
+def stamp_material_id(part) -> None:
+    """After another writer set the part's material name (CAD.PART.METADATA.SET, a configuration): keep the
+    library id beside it ("" for a name the library does not know or cannot tell apart)."""
+    entry = material_library.library().resolve(str(getattr(part, MATERIAL_PROPERTY, "") or ""))
+    _ensure(part, "App::PropertyString", MATERIAL_ID_PROPERTY,
+            "Id of the part's material in FoamCAD's material library")
+    wanted = entry.id if entry is not None else ""
+    if getattr(part, MATERIAL_ID_PROPERTY) != wanted:
+        setattr(part, MATERIAL_ID_PROPERTY, wanted)
+
+
+def write_material(part, text: str, entry, density=None) -> None:
+    """Store a material on *part*: its name, its library id ("" when *entry* is None) and, unless *density*
+    is given, the library density (0 when unknown)."""
+    _ensure(part, "App::PropertyString", MATERIAL_PROPERTY, "BOM material set by CAD.PART.METADATA.SET")
+    _ensure(part, "App::PropertyString", MATERIAL_ID_PROPERTY,
+            "Id of the part's material in FoamCAD's material library")
+    _ensure(part, "App::PropertyFloat", DENSITY_PROPERTY, "Density in kg/m^3 of the part's material (0 = unknown)")
+    setattr(part, MATERIAL_PROPERTY, text)
+    setattr(part, MATERIAL_ID_PROPERTY, entry.id if entry is not None else "")
+    if density is None:
+        setattr(part, DENSITY_PROPERTY, float(entry.density_kg_m3 or 0.0) if entry is not None else 0.0)
 
 
 def object_metadata(obj) -> dict:
@@ -143,14 +196,19 @@ def set_part_properties(ctx: HandlerContext) -> None:
             materials.merge_custom({}, custom)  # validates the keys
         except (TypeError, ValueError) as exc:
             raise GeometryError(f"CAD.PART.PROPERTIES.SET: custom must be {{name: text}} ({exc})") from exc
-    found = materials.lookup(material) if material else None
+    found = resolve_material(material, "CAD.PART.PROPERTIES.SET") if material else None
     parts = _parts(ctx, _require(ctx, "objects"))
     if params.get("apply_appearance"):
         for part in parts:
-            if (found if material is not None else materials.lookup(getattr(part, MATERIAL_PROPERTY, ""))) is None:
+            entry = found if material is not None else material_entry(part)
+            if entry is None:
                 raise GeometryError(
                     f"CAD.PART.PROPERTIES.SET: apply_appearance needs a library material on {part.Name}; "
-                    "known: " + ", ".join(materials.names()))
+                    "common ones: " + ", ".join(materials.names()))
+            if entry.colour is None:
+                raise GeometryError(
+                    f"CAD.PART.PROPERTIES.SET: the library has no colour for {entry.id} ({entry.name}); "
+                    "set the colour with Appearance")
     if any(params.get(k) is not None for k in BOM_KEYS):
         from .assembly_operations import set_part_metadata  # noqa: PLC0415
 
@@ -159,25 +217,22 @@ def set_part_properties(ctx: HandlerContext) -> None:
     for part in parts:
         before = part_properties(part)
         if material is not None:
-            _ensure(part, "App::PropertyString", MATERIAL_PROPERTY,
-                    "BOM material set by CAD.PART.METADATA.SET")
-            setattr(part, MATERIAL_PROPERTY, material)
-        if material is not None or density is not None:
+            write_material(part, material, found, density)
+            if density is None and material and (found is None or found.density_kg_m3 is None):
+                ctx.warnings.append(
+                    f"CAD.PART.PROPERTIES.SET: {material!r} "
+                    + ("is not in the material library" if found is None
+                       else f"has no density in the material library ({found.note or 'not in its source'})")
+                    + f", so {part.Name} has no density; give density to set one")
+        if density is not None:
             _ensure(part, "App::PropertyFloat", DENSITY_PROPERTY,
                     "Density in kg/m^3 of the part's material (0 = unknown)")
-        if material is not None and density is None:
-            setattr(part, DENSITY_PROPERTY, found.density_kg_m3 if found else 0.0)
-            if material and found is None:
-                ctx.warnings.append(
-                    f"CAD.PART.PROPERTIES.SET: {material!r} is not in the material library, so "
-                    f"{part.Name} has no density; give density to set one")
-        if density is not None:
             setattr(part, DENSITY_PROPERTY, density)
         if custom is not None:
             _ensure(part, "App::PropertyMap", CUSTOM_PROPERTY, "Custom property table (name -> text)")
             setattr(part, CUSTOM_PROPERTY, materials.merge_custom(getattr(part, CUSTOM_PROPERTY, None), custom))
         if params.get("apply_appearance"):
-            painted += _paint(part, materials.lookup(getattr(part, MATERIAL_PROPERTY, "")).colour)
+            painted += _paint(part, material_entry(part).colour)
         if part_properties(part) != before:
             _record(ctx, part, created=False)
         results.append({"part": part.Name, **part_properties(part), "mass_kg": part_mass_kg(part)})

@@ -785,14 +785,15 @@ App::Property* DocumentObject::addDynamicProperty(const char* type,
 
 void DocumentObject::onBeforeChange(const Property* prop)
 {
+    // Store current name in oldLabel, to be able to easily retrieve old name of document object later
+    // when renaming expressions.
+    // FoamCAD BUG-4722: also for a frozen object; onChanged re-books the Label from oldLabel either way
+    if (prop == &Label)
+        oldLabel = Label.getStrValue();
+
     if (isFreezed() && prop != &Visibility) {
         return;
     }
-
-    // Store current name in oldLabel, to be able to easily retrieve old name of document object later
-    // when renaming expressions.
-    if (prop == &Label)
-        oldLabel = Label.getStrValue();
 
     if (_pDoc){
         onBeforeChangeProperty(_pDoc, prop);
@@ -865,6 +866,13 @@ DocumentObject::onProposedLabelChange(std::string& newLabel)
 
 void DocumentObject::onEarlyChange(const Property* prop)
 {
+    // FoamCAD BUG-4722: only Property::touch() comes here, and it reaches onChanged without onBeforeChange, so the
+    // Label is unchanged. Without this, onChanged re-books it from a stale oldLabel: the Label is booked twice (a
+    // deleted object keeps its name taken) and the stale label, which may now be another object's, is freed.
+    if (prop == &Label) {
+        oldLabel = Label.getStrValue();
+    }
+
     if (isFreezed() && prop != &Visibility) {
         return;
     }

@@ -247,6 +247,7 @@ class CapAllOpenings(_SelectionCommand):
             lambda values: scheduled(invoke, self.operation_id, **cap_all_params(values, walls)),
             instructions="Walls: %s (model about %.4g mm across). Every proposed opening is capped; one needing "
                          "review is left open and named in the result." % (", ".join(walls), diagonal),
+            prompt=tr("Set the options, then Done caps every opening."),
         )
 
 
@@ -274,6 +275,7 @@ class FanSurface(_SelectionCommand):
             "Fan Surface", "Fan Surface", fields,
             lambda values: invoke(self.operation_id, **fan_params(values, obj)),
             instructions="Surface: %s. A fan is a surface the flow crosses; the solver applies the fan model." % obj,
+            prompt=tr("Set the fan's direction and pressure rise, then Done."),
         )
 
 
@@ -299,6 +301,7 @@ class PorousJump(_SelectionCommand):
             "Porous Jump", "Porous Jump", fields,
             lambda values: invoke(self.operation_id, **jump_params(values, obj)),
             instructions="Surface: %s. The jump model and its coefficients are the solver's." % obj,
+            prompt=tr("Set the loss coefficient, then Done."),
         )
 
 
@@ -355,6 +358,7 @@ class SelectAdjacent(_SelectionCommand):
             "Select Touching Faces", "Select Touching Faces", fields, run,
             instructions="Seed: %s. Done selects the neighbouring faces; nothing in the model changes." %
                          ", ".join(faces[:4]) + (" ..." if len(faces) > 4 else ""),
+            prompt=tr("Set how far to grow the selection, then Done."),
         )
 
 
@@ -393,6 +397,7 @@ class SizeHint(_SelectionCommand):
             "Size Hint", "Size Hint", fields,
             lambda values: invoke(self.operation_id, **params(values)),
             instructions="Intent only: FoamCAD does not mesh. The hint travels in the CFD Geometry manifest.",
+            prompt=tr("Set the target size, then Done. Nothing is meshed here."),
         )
 
 
@@ -433,6 +438,7 @@ class ProximityHints(_SelectionCommand):
         show_options(
             "Proximity Hints", "Proximity Hints", fields, run,
             instructions="Bodies: %s. Intent only: nothing is meshed." % ", ".join(bodies),
+            prompt=tr("Set the gap limits, then Done. Nothing is meshed here."),
         )
 
 
@@ -501,6 +507,7 @@ class ExportForSolver(_SelectionCommand):
             "Export for Solver", "Export for Solver", fields, run,
             instructions="Runs the package validation, the CFD geometry set and the package in one step. "
                          "A refusal writes nothing and names the face or region at fault.",
+            prompt=tr("Choose the folder, then Done validates and writes."),
         )
 
 

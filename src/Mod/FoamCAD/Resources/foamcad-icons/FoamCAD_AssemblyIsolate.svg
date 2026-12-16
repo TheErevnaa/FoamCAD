@@ -1,0 +1,83 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <title>FoamCAD_AssemblyIsolate</title>
+  <!-- FoamCAD variant icon (PLAN-035 A3), made by Distribution/make_foamcad_icons.py from src/Gui/Icons/Invisible.svg and src/Mod/Assembly/Gui/Resources/icons/AssemblyWorkbench.svg; no new drawing -->
+  <g transform="translate(0,0) scale(0.8,0.8) translate(-0,-0)">
+    <defs id="b_defs2818" />
+    <g id="b_layer1">
+      <g id="b_g4783" transform="matrix(1.2402271,0,0,1.2577597,-0.4211963,8.3519239)" style="stroke-width:1.60132893;stroke-dasharray:none;stroke:none">
+        <path d="m 26.202906,1.6813301 c -9.673905,0 -20.9601314,6.2397496 -25.79708379,18.7192689 C 5.2427746,29.76025 14.916679,36 26.202906,36 37.489143,36 47.163048,29.76025 52,20.400599 47.163048,7.9210797 35.876821,1.6813301 26.202906,1.6813301 Z m 0,31.1987859 c -9.673905,0 -17.7354897,-6.23975 -19.3478099,-12.479517 C 8.4674163,14.160848 16.529001,7.9210797 26.202906,7.9210797 c 9.673915,0 17.7355,6.2397683 19.34782,12.4795193 -1.61232,6.239767 -9.673905,12.479517 -19.34782,12.479517 z m 0,-21.839152 c -1.007692,0 -1.914621,0.194993 -2.821549,0.438734 1.662698,0.731222 2.821549,2.339912 2.821549,4.241091 0,2.583655 -2.166544,4.67981 -4.836953,4.67981 -1.965006,0 -3.627715,-1.121208 -4.383483,-2.729881 -0.251923,0.877467 -0.453469,1.754917 -0.453469,2.729881 0,5.167306 4.333107,9.359651 9.673905,9.359651 5.340808,0 9.673915,-4.192345 9.673915,-9.359651 0,-5.167292 -4.333107,-9.359635 -9.673915,-9.359635 z" id="b_path3599" style="stroke-width:1.60132893;stroke-dasharray:none;stroke:none" />
+        <path id="b_path3630" d="M 24.513492,32.743549 C 20.158618,32.279756 16.320657,30.874437 13.101873,28.565038 10.565128,26.744986 8.0555748,23.645238 7.240207,21.324834 6.9310922,20.445146 6.9319596,20.410993 7.289147,19.39655 c 1.39318,-3.956736 5.894877,-8.025327 10.97742,-9.9212893 2.388118,-0.8908503 4.189049,-1.243432 6.954324,-1.3615029 3.700832,-0.1580165 6.748099,0.3948804 10.068295,1.8267941 4.509958,1.9450261 8.541022,5.8276231 9.860413,9.4972421 l 0.343034,0.954079 -0.406823,1.087884 c -1.903008,5.08883 -8.045412,9.656313 -14.648854,10.892867 -1.533211,0.287106 -4.793511,0.491266 -5.923465,0.370925 z m 3.944714,-3.168696 c 3.268532,-0.752696 6.040924,-3.250309 7.009108,-6.314414 0.74188,-2.347903 0.609807,-4.448295 -0.422862,-6.724951 -1.727573,-3.808655 -5.799065,-6.000195 -10.098702,-5.435771 -0.713226,0.09362 -1.36028,0.238742 -1.437897,0.322477 -0.07761,0.08374 0.205724,0.373163 0.629646,0.643172 2.40184,1.529797 2.621108,4.930323 0.448249,6.951712 -2.087088,1.941597 -5.735326,1.528636 -7.161292,-0.810623 -0.190194,-0.312008 -0.397714,-0.56753 -0.461157,-0.567826 -0.184558,-8.66e-4 -0.490195,1.808374 -0.485585,2.874447 0.0097,2.22833 0.762415,4.123494 2.376571,5.983168 2.345137,2.701835 6.063739,3.893862 9.603921,3.078609 z" style="opacity:0.8479996;fill:#ffffff;stroke:none;stroke-width:1.60132893;stroke-opacity:1;stroke-dasharray:none" />
+      </g>
+      <rect style="opacity:1;fill:#ff0000;fill-opacity:1;stroke:#ffffff;stroke-width:2;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" id="b_rect4909" width="7.8005085" height="75.651375" x="-5.9955268" y="7.3806157" transform="matrix(0.67360985,-0.73908712,0.73908712,0.67360985,0,0)" />
+    </g>
+  </g>
+  <g transform="translate(32,32) scale(0.5,0.5) translate(-0,-0)">
+    <defs id="o_defs26">
+      <linearGradient id="o_linearGradient4383">
+        <stop stop-color="#3465a4" offset="0" id="o_stop2" />
+        <stop stop-color="#729fcf" offset="1" id="o_stop4" />
+      </linearGradient>
+      <linearGradient id="o_linearGradient4389" x1="20.244" x2="17.244" y1="37.588" y2="27.588" gradientTransform="translate(-1.2435,-2.5881)" gradientUnits="userSpaceOnUse" xlink:href="#o_linearGradient3774" />
+      <linearGradient id="o_linearGradient4399" x1="48.714" x2="44.714" y1="45.586" y2="34.586" gradientTransform="translate(1.2856,1.4142)" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#c4a000" offset="0" id="o_stop8" />
+        <stop stop-color="#edd400" offset="1" id="o_stop10" />
+      </linearGradient>
+      <linearGradient id="o_linearGradient69042" x1="48.714" x2="44.714" y1="45.586" y2="34.586" gradientTransform="translate(-12.714,-17.586)" gradientUnits="userSpaceOnUse" xlink:href="#o_linearGradient3774" />
+      <linearGradient id="o_linearGradient69056" x1="27.244" x2="22.244" y1="54.588" y2="40.588" gradientTransform="translate(-1.2435,-2.5881)" gradientUnits="userSpaceOnUse">
+        <stop stop-color="#c4a000" offset="0" id="o_stop14" />
+        <stop stop-color="#fce94f" offset="1" id="o_stop16" />
+      </linearGradient>
+      <linearGradient id="o_linearGradient69709" x1="20.244" x2="17.244" y1="37.588" y2="27.588" gradientTransform="matrix(1,-0.026667,0,1,81.696,-5.3735)" gradientUnits="userSpaceOnUse" xlink:href="#o_linearGradient4383" />
+      <linearGradient id="o_linearGradient69717" x1="50.714" x2="48.714" y1="25.586" y2="20.586" gradientTransform="translate(61.2256,1.0356)" gradientUnits="userSpaceOnUse" xlink:href="#o_linearGradient4383" />
+      <linearGradient id="o_linearGradient3774">
+        <stop stop-color="#4e9a06" offset="0" id="o_stop21" />
+        <stop stop-color="#8ae234" offset="1" id="o_stop23" />
+      </linearGradient>
+      <linearGradient xlink:href="#o_linearGradient69056" id="o_linearGradient920" gradientUnits="userSpaceOnUse" gradientTransform="translate(-41.2435,-2.5881)" x1="20.243999" y1="37.588001" x2="17.243999" y2="27.587999" />
+      <linearGradient xlink:href="#o_linearGradient4399" id="o_linearGradient922" gradientUnits="userSpaceOnUse" gradientTransform="translate(-52.714,-17.586)" x1="48.714001" y1="45.585999" x2="44.714001" y2="34.585999" />
+    </defs>
+    <g id="o_g40" style="stroke-width:2">
+      <path d="M 9,49 V 35 l 28,10 v 14 z" id="o_path30" style="fill:url(#o_linearGradient69056);stroke:#302b00;stroke-linejoin:round" />
+      <path d="M 37,59 V 45 L 55,28 v 13 z" id="o_path32" style="fill:url(#o_linearGradient4399);stroke:#302b00;stroke-linejoin:round" />
+      <path d="M 11.008,47.606 11,37.9997 l 24,8 0.0081,10.185 z" id="o_path34" style="fill:none;stroke:#fce94f" />
+      <path d="M 39.005,54.168 39,45.9998 l 14,-13 0.0021,7.1768 z" id="o_path36" style="fill:none;stroke:#edd400" />
+      <path d="M 23,40 42,23 55,28 37,45 Z" id="o_path38" style="fill:#fce94f;stroke:#302b00;stroke-linejoin:round" />
+    </g>
+    <g id="o_g943" transform="translate(-60)">
+      <path d="m 91,33.5 -0.02739,-14.214 12.967,4.3352 v 14.5 z" id="o_path54" style="fill:url(#o_linearGradient69709);stroke:#0b1521;stroke-width:2;stroke-linejoin:round" />
+      <path d="m 92.927,32.029 0.04731,-10.141 8.9272,3.29 0.0781,10.042 z" id="o_path56" style="fill:none;stroke:#729fcf;stroke-width:2" />
+      <path d="m 103.94,38.121 v -14.5 l 11,-9 L 115,28 Z" id="o_path58" style="fill:url(#o_linearGradient69717);stroke:#0b1521;stroke-width:2;stroke-linejoin:round" />
+      <path d="m 105.94,33.621 v -9 l 7,-6 -0.0122,8.5816 z" id="o_path60" style="fill:none;stroke:#729fcf;stroke-width:2" />
+      <path d="M 90.973,19.286 102,9.9998 l 12.94,4.6214 -11,9 z" id="o_path62" style="fill:#729fcf;stroke:#0b1521;stroke-width:2;stroke-linejoin:round" />
+    </g>
+    <g display="none" fill="#ef2929" fill-rule="evenodd" opacity=".588" stroke="#ef2929" stroke-width="1px" id="o_g94">
+      <path d="m9 35v14" id="o_path66" />
+      <path d="m9 35 28 10" id="o_path68" />
+      <path d="m55 28v13" id="o_path70" />
+      <path d="m37 45 18-17" id="o_path72" />
+      <path d="m23 40v-14" id="o_path74" />
+      <path d="m29 5 13 5" id="o_path76" />
+      <path d="m23 26 19-16" id="o_path78" />
+      <path d="m19 13 10-8" id="o_path80" />
+      <path d="m55 15-9 8" id="o_path82" />
+      <path d="m42 23v-13" id="o_path84" />
+      <path d="m42 23 14 5" id="o_path86" />
+      <path d="m23 40 19-17" id="o_path88" />
+      <path d="m23 10h19" id="o_path90" />
+      <path d="m34 17v13" id="o_path92" />
+    </g>
+    <g id="o_g963" transform="translate(40)">
+      <g style="stroke:#172a04;stroke-width:2;stroke-linejoin:round" transform="translate(-40)" id="o_g48">
+        <path style="fill:url(#o_linearGradient4389)" id="o_path42" d="M 9,35 V 21 l 14,5 v 14 z" />
+        <path style="fill:#8ae234" id="o_path44" d="M 9,21 28.585,5.209 42,10.0001 l -19,16 z" />
+        <path style="fill:url(#o_linearGradient69042)" id="o_path46" d="M 23,40 V 26 l 7.9726,-6.7138 0.02739,13.714 z" />
+      </g>
+      <path style="fill:url(#o_linearGradient920);fill-opacity:1;stroke:#172a04;stroke-width:2;stroke-linejoin:round" id="o_path912" d="M -31,35 V 21 l 14,5 v 14 z" />
+      <path style="fill:#fce94f;fill-opacity:1;stroke:#172a04;stroke-width:2;stroke-linejoin:round;stroke-opacity:1" id="o_path914" d="M -31,21 -11.415,5.209 2,10.0001 l -19,16 z" />
+      <path style="fill:url(#o_linearGradient922);fill-opacity:1;stroke:#172a04;stroke-width:2;stroke-linejoin:round" id="o_path916" d="M -17,40 V 26 l 7.9726,-6.7138 0.02739,13.714 z" />
+      <path d="m -15,36 v -9 l 4,-3.5 v 9 z" id="o_path50" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-opacity:1" />
+      <path d="m -29.049,33.746 0.08695,-9.9796 9.9568,3.5229 -0.02105,9.9613 z" id="o_path52" style="fill:none;stroke:#fce94f;stroke-width:2;stroke-opacity:1" />
+    </g>
+  </g>
+</svg>

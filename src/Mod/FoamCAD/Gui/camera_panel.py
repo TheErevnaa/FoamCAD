@@ -310,7 +310,8 @@ def camera_panel(command, document):  # pragma: no cover - GUI
 
     dock = show_options(command.__class__.__name__, "Camera", fields, apply, preview=show,
                         instructions="Edits move the 3D view live. Done stores the camera on the document; "
-                                     "Esc or closing puts your view back.")
+                                     "Esc or closing puts your view back.",
+                        prompt=tr("Edit the camera; Done stores it, Esc puts your view back."))
     if dock is None:
         return None
     state["dock"] = dock
@@ -404,7 +405,8 @@ def render_panel(command, document, names):  # pragma: no cover - GUI
     return show_options(command.__class__.__name__, "Render Camera Image", fields, apply, preview=preview,
                         instructions="Choose a stored camera, a saved view or (this view), and the PNG to write; 0 "
                                      "keeps the camera's own size and scale. Done writes the picture (the model is "
-                                     "not changed).")
+                                     "not changed).",
+                        prompt=tr("Choose the camera and the PNG file, then Done."))
 
 
 # -- Match Photo Camera -----------------------------------------------------------------------------------------
@@ -505,6 +507,7 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
     dock = show_options(command.__class__.__name__, "Match Photo Camera", fields, apply, preview=preview,
                         instructions="1. Click a model point in the view. 2. Click the same place on the photo. "
                                      "Repeat for 4+ pairs, then Done solves the camera.",
+                        prompt=tr("Click a model point, then the same place on the photo; repeat."),
                         follows_selection=True)
     if dock is None:
         overlay.deleteLater()

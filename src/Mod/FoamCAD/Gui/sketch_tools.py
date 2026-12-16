@@ -262,7 +262,8 @@ def show_offset(sketch):  # pragma: no cover - GUI
         "SketchOffset", "Offset Entities", fields, apply, preview=ghost, follows_selection=True,
         allow_edit=True,
         instructions="Pick lines, circles or arcs (several joined ones form a chain), type or drag the "
-                     "distance, press Enter. Esc cancels.")
+                     "distance, press Enter. Esc cancels.",
+                     prompt=tr("Pick lines, circles or arcs, then type or drag the distance."))
     _clear_ghost_with(dock)
     if dock is not None:
         dock._foamcad_frame = lambda handle, name: offset_frame(sketch) if name == "distance" else None
@@ -397,7 +398,8 @@ def show_convert(sketch):  # pragma: no cover - GUI
         "SketchConvert", "Convert Entities", fields, apply, preview=ghost, follows_selection=True,
         allow_edit=True,
         instructions="Pick faces, edges or bodies of the model, choose Project or Intersect, press Enter. "
-                     "Esc cancels.")
+                     "Esc cancels.",
+                     prompt=tr("Pick model faces, edges or bodies, choose Project or Intersect, press Enter."))
     _clear_ghost_with(dock)
     _convert_clicks(dock, sketch, picked)
     return dock
@@ -570,7 +572,8 @@ def show_dimension(sketch):  # pragma: no cover - GUI
         preview=ghost,
         allow_edit=True,
         instructions=f"{label} is {current:g}{' deg' if angle else ' mm'}. Type a new value or drag the "
-                     "arrow, press Enter. Esc cancels.")
+                     "arrow, press Enter. Esc cancels.",
+                     prompt=tr("Type a new value or drag the arrow, then press Enter."))
     if dock is not None and not angle:
         frame = dimension_frame(sketch, index)
         if frame is not None:
@@ -720,7 +723,8 @@ def show_sized_rectangle():  # pragma: no cover - GUI
         lambda values: invoke("CAD.SKETCH.CONSTRAIN", **params(values)),
         preview=lambda values: preview("CAD.SKETCH.CONSTRAIN", **params(values)),
         allow_edit=editing is not None,  # in a sketch it lives while the sketch is in edit, outside it as any tool
-        instructions="Type the width and height (pick a face to sketch on it), press Enter. Esc cancels.")
+        instructions="Type the width and height (pick a face to sketch on it), press Enter. Esc cancels.",
+        prompt=tr("Type the width and height, then press Enter."))
 
 
 def takes_geometry_picks(action: str) -> bool:

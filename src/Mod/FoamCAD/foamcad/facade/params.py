@@ -93,7 +93,7 @@ REFERENCES: dict[str, dict] = {
     "CAD.APPEARANCE.SET": {"objects": "object"},
     "CAD.DISPLAY.SET": {"objects": "object"},
     "CAD.DELETE": {"objects": "object", "replace_with": "object"},
-    "CAD.COMPONENT.CREATE": {"objects": "object"},
+    "CAD.COMPONENT.CREATE": {"objects": "object", "assembly": "object"},
     "CAD.PART.METADATA.SET": {"objects": "object"},
     "CAD.PART.PROPERTIES.SET": {"objects": "object"},
     "CAD.OBJECT.RENAME": {"object": "object"},
@@ -218,6 +218,8 @@ DIMENSIONLESS: dict[str, frozenset[str]] = {op: frozenset(keys) for op, keys in 
     "PREP.WRAP.ENVELOPE": ("memory_budget_mb",),  # the unit is in the name: MB
     "CAD.ASSEMBLY.MASS": ("density",),  # kg/m^3 as a number, as CAD.PART.PROPERTIES.SET
     "CAD.MEASURE": ("density", "mass"),  # kg/m^3 and kg as numbers (or text / a Quantity with its unit)
+    # BUG-4719: kg/m^3, Pa s, J/(kg K), W/(m K) as numbers, as the user material file keeps them
+    "CAD.MATERIAL.USER.SET": ("density", "viscosity", "specific_heat", "conductivity"),
 }.items()}
 
 

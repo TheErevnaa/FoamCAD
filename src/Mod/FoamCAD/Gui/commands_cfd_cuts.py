@@ -201,6 +201,7 @@ class SymmetryCut(_SelectionCommand):
             preview=lambda values: preview(self.operation_id, **params(values)),
             instructions=("Domain: %s. Cut twice (two planes) for a quarter; the second cut takes "
                           "the half-domain result. Drag the arrow to slide the plane." % obj),
+            prompt=tr("Choose the plane and the side to keep; drag the arrow to slide it."),
         )
         if dock is not None:
             offset_frame(dock, selection[0])
@@ -294,6 +295,7 @@ class PeriodicSector(_SelectionCommand):
             lambda values: invoke(self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
             instructions="Domain: %s. The coupling itself is the solver's; FoamCAD pairs the faces." % obj,
+            prompt=tr("Set the axis and the sector angle, preview, then Done."),
         )
 
 
@@ -330,6 +332,7 @@ class Midsurface(_SelectionCommand):
             preview=lambda values: preview(self.operation_id, **params(values)),
             instructions=("Solid: %s. Patches do not close at junctions; the result reports the "
                           "uncovered skin area and tags the surface thin_wall for review." % obj),
+            prompt=tr("Set the options, preview, then Done."),
         )
 
 

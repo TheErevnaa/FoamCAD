@@ -108,6 +108,35 @@ SampleFacade(facade).execute("SAMPLE.MAKE_BLOCK", {"size_mm": 25})
 Because every CAD change goes through FoamCAD's facade, it gets a FoamCAD
 revision and one FoamCAD undo step. The saved file opens normally in the GUI.
 
+## Packaging and installing an add-on
+
+An add-on is a folder, or a `.zip` of it, with a manifest `foamcad-addon.json` beside its `Init.py` /
+`InitGui.py` (ADR-EXT-001, amendment 2026-12-15):
+
+```json
+{
+  "format": "foamcad.addon", "format_version": 1,
+  "id": "sample.blocks", "name": "Sample Blocks", "version": "0.1.0", "publisher": "FoamCAD",
+  "ribbon_api": "1",
+  "entry_points": ["InitGui.py"],
+  "tabs": [{"id": "blocks", "label": "Sample Blocks"}],
+  "permissions": [{"permission": "document-write", "rationale": "creates a block through the facade"}],
+  "files": {"InitGui.py": "<sha256>", "sample_blocks_addon.py": "<sha256>"}
+}
+```
+
+- `id` is the extension ID the add-on registers with, and the name of its folder once installed
+  (`<user data>/Mod/<id>`). `tabs` are the tabs of its `Contribution`, so a label clash is found before any
+  code runs. `files` lists every file of the package but the manifest, with its SHA-256.
+- `foamcad.addons.pack(folder, zip_path)` writes the package: it fills `files` in and leaves `__pycache__` out.
+- The user installs it in **Preferences > FoamCAD > Add-ons** (Install from file…). A package is refused,
+  with the reason, when a file does not match its digest, is missing or is not listed; when an entry point is
+  missing; when a permission is forbidden or unknown (the lists of `Resources/extension-policy.template.json`);
+  when the id is already installed; or when a tab label is in use. The same page enables, disables, approves
+  and removes add-ons; a new or disabled add-on takes effect when FoamCAD starts again.
+- The MCP `capabilities` tool lists the installed add-ons and their state. Nothing installs an add-on over MCP.
+- A working sample is `Test/fixtures/sample_addon`.
+
 ## Evidence
 
 `Plan/artifacts/ribbon-extension-hook-20260929/RESULTS.md` has the evidence:

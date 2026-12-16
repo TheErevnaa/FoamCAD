@@ -43,6 +43,7 @@ class CurveOffset(_SurfaceTool):
     tool_tip = "A curve parallel to the picked one, in its plane or along the face it lies on"
     icon_key = "curveoffset"
     pick_hint = "pick the curve (and, to offset on a surface, the face it lies on)"
+    prompt = "Pick the curve, then type the distance."
     instructions = ("Planar: offset in the curve's plane (best-fit plane, or the axis you pick for a straight "
                     "curve). On surface: pick the curve and the face it lies on. Positive distances go to the "
                     "left of the curve's direction.")
@@ -89,6 +90,7 @@ class CurveTrim(_SurfaceTool):
     icon_key = "trim"
     pick_hint = "pick the curve to trim (click the piece to keep), then the curve or face that cuts it"
     roles = (("curve", "Curve", ("Edge", "Body"), 1), ("cutter", "Cut by", ("Edge", "Face", "Body"), 1))
+    prompt = "Pick the curve to trim, then the cutting curve or face."
     instructions = ("Pick the curve to trim, then the cutting curve (or face). Start / End / Between keep a piece "
                     "of a curve cut; Inside / Outside use a face; Nearest the picked point keeps the piece you "
                     "clicked on the curve.")
@@ -113,6 +115,7 @@ class CurveOnSurface(_SurfaceTool):
     tool_tip = "A spline lying on a face through points you click on it or type as u, v"
     icon_key = "curveonsurf"
     pick_hint = "pick the face, then click the points on it"
+    prompt = "Click the points on the face in order."
     instructions = ("With the panel open, click the points on the face in order: each click adds its u, v to the "
                     "list and the preview follows. Edit the list to move or remove a point (u, v fractions 0 to 1 "
                     "separated by ';').")
@@ -248,6 +251,7 @@ class SurfaceSweep2(_SurfaceTool):
     pick_hint = "pick the profile, then rail 1, then rail 2"
     roles = (("profile", "Profile", ("Edge", "Body"), 1), ("rail1", "Rail 1", ("Edge", "Body"), 1),
              ("rail2", "Rail 2", ("Edge", "Body"), 1))
+    prompt = "Pick the profile and the two rails."
     instructions = ("The profile must start on rail 1 and end on rail 2. The surface is refused when it leaves a "
                     "rail by more than the tolerance; the measured deviation is reported.")
 
@@ -274,6 +278,7 @@ class SurfaceFromCurves(_SurfaceTool):
     pick_kinds = ("Edge",)
     required_selection = 2
     selection_hint = "the curves, then Enter"
+    prompt = "Pick the curves; Auto chooses how the surface is built."
     instructions = ("Auto reads how the curves meet: closed curves loft; a profile touching two curves is a "
                     "two-rail sweep; a ring of curves is a network; separate open curves loft. Set Build to "
                     "override.")
@@ -335,7 +340,8 @@ class SurfaceFromCurves(_SurfaceTool):
             return preview(op, **payload)
 
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply, preview=check,
-                            instructions=self.instructions)
+                            instructions=self.instructions,
+                            prompt=tr(self.prompt))
         return dock
 
 
@@ -347,6 +353,7 @@ class SurfaceTolerance(_SurfaceTool):
     icon_key = "checkgeo"
     pick_hint = "pick the body or face to report"
     read_only = True
+    prompt = "Read only: lists the edge tolerances of the picked surface."
     instructions = ("Read only. Run Prep > Heal (unchanged) to tighten a sewn surface, then report again to see "
                     "the difference.")
 

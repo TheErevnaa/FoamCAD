@@ -118,6 +118,8 @@ OP_TARGET_KEYS: dict = {
     "CAD.BIM.IFC_ELEMENTS": frozenset({"elements"}),  # PLAN-024 4-D: each row's object is changed
     "CAD.PATTERN.LINK_EDIT": frozenset({"array"}),  # PLAN-029 D3: the link array is changed
     "CAD.PATTERN.LINK_SUPPRESS": frozenset({"array"}),
+    "CAD.ASSEMBLY.INSERT": frozenset({"source", "sources"}),  # BUG-4708: a loose source is hidden
+    "DRAWING.ANNOTATE": frozenset({"edit"}),  # BUG-4702 follow-up: a placed weld symbol is changed
 }
 
 #: Operations whose state is the document, not one object. Value: (access, reason).
@@ -143,6 +145,8 @@ WHOLE_DOCUMENT: dict = {
     "CAD.LAYOUT.": ("write", "layout state is document-level"),
     "CAD.CONTEXT.": ("write", "associative context links reach other assemblies"),
     "CAD.CAMERA.": ("write", "cameras are document-level view state in a hidden store object, owned by no model object"),
+    "CAD.MATERIAL.FLUID.SET": ("write", "the domain fluid is document-level state in a hidden store object, owned "
+                                        "by no model object"),
     "CAD.SCENE.": ("write", "the display scene (settings, lights, grid) is document-level view state, owned by no model"
                             " object"),  # PLAN-028
     "CAD.RELATION.": ("write", "a relation sets or clears expressions on inputs its params do not all name"
@@ -162,8 +166,9 @@ CREATE_ONLY = frozenset({
 #: Operations the matrix calls "none"/"undo required" that create an object from objects they only
 #: read (a datum from its references); they are creators, not modifiers.
 CREATES_FROM_READS = frozenset({"CAD.DATUM.BBOX", "CAD.DATUM.MEAN_PLANE"})
-#: ".CREATE" operations that also change the objects they are given (a component takes them in).
-CREATE_AND_MODIFY = frozenset({"CAD.COMPONENT.CREATE"})
+#: Creating operations that also change the objects they are given (a component takes them in; an insert hides a
+#: loose source, BUG-4708; an annotation's ``edit`` names a placed weld symbol).
+CREATE_AND_MODIFY = frozenset({"CAD.COMPONENT.CREATE", "CAD.ASSEMBLY.INSERT", "DRAWING.ANNOTATE"})
 
 #: Operations the matrix files under "undo required" but that change nothing.
 READ_ONLY = frozenset({

@@ -149,14 +149,15 @@ def iter_top_level_objects(document, objects=None):
     that can rule most of them out natively (M4P-B: 10,000 App::Link occurrences are never bodies).
     """
     from ..cad.camera_ops import STORE_OBJECT  # noqa: PLC0415
+    from ..cad.material_names import STORE_OBJECT as MATERIAL_STORE  # noqa: PLC0415 - PLAN-034 R4b
     from ..revision.persistence import UNDO_RECORD_OBJECT  # noqa: PLC0415
     from ..scene.model import is_scene_object  # noqa: PLC0415
 
     for obj in (getattr(document, "Objects", []) if objects is None else objects):
         if any(_consumes(parent, obj) for parent in getattr(obj, "InList", None) or ()):
             continue  # consumed by a feature above it
-        if getattr(obj, "Name", None) in (UNDO_RECORD_OBJECT, STORE_OBJECT):
-            continue  # region-name / camera bookkeeping, not a body
+        if getattr(obj, "Name", None) in (UNDO_RECORD_OBJECT, STORE_OBJECT, MATERIAL_STORE):
+            continue  # region-name / camera / domain-fluid bookkeeping, not a body
         if is_scene_object(obj):
             continue  # PLAN-028: scene settings, lights, grid are display data, not bodies
         if getattr(obj, "isDerivedFrom", lambda *_: False)("App::Part"):
@@ -981,6 +982,10 @@ READ_ONLY_OPERATIONS = frozenset({
     "PUB.IFC_EXPORT",
     # BUG-2854: a Remap that maps every region onto itself changes nothing (one that does still commits).
     "SEM.REMAP",
+    # PLAN-034 R4b: a search of the material library
+    "CAD.MATERIAL.LIST",
+    # BUG-4719: writes a material file in the user's own folder, outside the model
+    "CAD.MATERIAL.USER.SET",
 })
 
 #: Read-only operations that write an external file: journaled with their idempotency key (BUG-1570, BUG-2872).

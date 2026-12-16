@@ -56,7 +56,7 @@ class OpenPart(_ContextCommand):
     menu_text = "Open Part"
     tool_tip = ("Open the file the selected component's part is stored in, in its own tab. Save it and return: the "
                 "assembly and every copy of the part are updated.")
-    icon_key = "open"
+    icon_key = "openpart"  # PLAN-035 A3: its own icon
 
     def IsActive(self):  # pragma: no cover - GUI
         if FoamApp.ActiveDocument is None:

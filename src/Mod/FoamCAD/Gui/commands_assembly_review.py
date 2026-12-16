@@ -395,7 +395,7 @@ class AssemblyDrag(_AssemblyCommand):
     menu_text = "Drag component…"
     tool_tip = ("Move one component, re-solve its joints and see what it hits; stop at the first "
                 "collision, then commit one undo step")
-    icon_key = "movebody"
+    icon_key = "asmdrag"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         selection = _selection()
@@ -540,7 +540,7 @@ class AssemblyMass(_AssemblyCommand):
     menu_text = "Assembly mass…"
     tool_tip = ("Mass, volume and centre of mass of the assembly from each part's density or material "
                 "(part, material library, stock FoamCAD card); parts without one stay unweighted")
-    icon_key = "mass"
+    icon_key = "asmmass"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         assembly = resolve_assembly(prompt="Weigh")
@@ -568,7 +568,7 @@ class AssemblyFlexible(_AssemblyCommand):
     menu_text = "Flexible / Rigid sub-assembly"
     tool_tip = ("Toggle selected sub-assembly occurrences between one rigid body and flexible "
                 "(their parts move on their own joints)")
-    icon_key = "moverelations"
+    icon_key = "asmflexible"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         selection = _selection()

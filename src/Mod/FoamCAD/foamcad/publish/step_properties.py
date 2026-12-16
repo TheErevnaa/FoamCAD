@@ -37,7 +37,8 @@ import re
 #: Every literal group name the product passes to ``addProperty`` (foamcad/ and Gui/), minus the user namespace
 #: "FoamCAD BOM". `Test/test_w4_h11_exchange.py` fails when the source uses a group that is not here.
 INTERNAL_GROUPS = frozenset({
-    "Boolean", "Boundary", "Chamfer", "Curve", "DeleteFace", "DirectEdit", "Draft", "Driver", "Extend", "File", "Fill",
+    "Boolean", "Boundary", "Chamfer", "Curve", "DeleteFace", "DirectEdit", "Display", "Draft", "Driver", "Extend", "File",
+    "Fill",
     "Fillet", "FoamCAD", "FoamCAD Configurations", "FoamCAD Scale", "Hole", "IFC", "Import", "Intersection", "Law", "Layer", "Loft",
     "Motion", "Network", "Nurbs", "NurbsReplace", "Offset", "Orient", "Output", "Pattern", "Planar", "Profile",
     "Projection", "Pull", "RG7Evidence", "Rebuild", "Refinement", "Relation", "Result", "Ruled", "Section", "Sew",

@@ -50,6 +50,8 @@ def place_tasks_beside_structure(window, dock):  # pragma: no cover - Qt integra
         window.tabifyDockWidget(structure, dock)
         structure.raise_()
     dock.setHidden(hidden)
+    if not hidden:
+        dock.raise_()  # a task open now stays in front
 
 
 def install(window):  # pragma: no cover - Qt integration
@@ -99,9 +101,11 @@ def install(window):  # pragma: no cover - Qt integration
             pin.toggled.connect(set_pinned)
             dock.addAction(pin)
             dock.setContextMenuPolicy(QtCore.Qt.ActionsContextMenu)
-            if preferences.GetInt('TasksPlacement', 0) < TASKS_PLACEMENT_VERSION:
-                place_tasks_beside_structure(window, dock)
-                preferences.SetInt('TasksPlacement', TASKS_PLACEMENT_VERSION)
+        # once Structure exists: the first refresh runs in the ribbon's start-up turn, before the Structure dock
+        if (preferences.GetInt('TasksPlacement', 0) < TASKS_PLACEMENT_VERSION
+                and window.findChild(QtWidgets.QDockWidget, 'FoamCADStructure') is not None):
+            place_tasks_beside_structure(window, dock)
+            preferences.SetInt('TasksPlacement', TASKS_PLACEMENT_VERSION)
         # the idle suggestions (task watchers) live in Tasks: with them on, an idle Tasks is not empty
         pinned = bool(dock.property('foamcadPinned')) or preferences.GetBool('IdleSuggestions', False)
         if state.update(editing, dock.isVisible(), pinned):
@@ -115,7 +119,9 @@ def install(window):  # pragma: no cover - Qt integration
         # D-08: nothing to do until edit mode, the document or a dock changes.
         from .statusbar import activity_stamp
         try:
-            stamp = (activity_stamp(), tuple(dock.isVisible() for dock in tracked))
+            # BUG-4636: a task dialog closing changes no document state (Cancel), yet leaves Tasks empty
+            stamp = (activity_stamp(), tuple(dock.isVisible() for dock in tracked),
+                     bool(FoamGui.Control.activeDialog()))
         except RuntimeError:  # a tracked dock was deleted
             tracked.clear()
             stamp = None
@@ -142,18 +148,36 @@ def apply_idle_suggestions(app):
     app.ParamGet('User parameter:BaseApp/Preferences/General').SetBool('ShowTaskWatcher', enabled)
 
 
+#: PLAN-034 D5: the version of the ribbon tab defaults; a profile below it moves to them once.
+LAYOUT_VERSION = 4
+#: PLAN-034 D1: the tab choice of a new install ('custom' with nothing chosen is the default tab set).
+DEFAULT_PRESET = 'custom'
+PRESETS = ('all', 'compact', 'simple', 'custom')
+
+
 def reference_layout_preset(preferences):
-    """Restore the full reference ribbon after the unapproved compact migration."""
+    """PLAN-034 D5: move a profile to the D1 tab defaults once (layout version 3 to 4).
+
+    Version 3 held every profile on 'all', so 'all' there is not a choice and becomes 'custom'
+    (the default tab set); a Compact or Simple choice made since is kept. Pins (``PinnedTabs``)
+    are never touched, so a tab the user pinned still shows.
+    """
     version = preferences.GetInt('ReferenceLayoutVersion', 0)
-    if version < 3:
-        preferences.SetString('Preset', 'all')
-        preferences.SetInt('ReferenceLayoutVersion', 3)
-    return preferences.GetString('Preset', 'all')
+    if version < LAYOUT_VERSION:
+        if version < 3 or preferences.GetString('Preset', 'all') not in ('compact', 'simple'):
+            preferences.SetString('Preset', DEFAULT_PRESET)
+        preferences.SetInt('ReferenceLayoutVersion', LAYOUT_VERSION)
+    return preferences.GetString('Preset', DEFAULT_PRESET)
 
 
 PRIMARY_TABS = frozenset({'File', 'Design', 'Sketch', 'Assembly', 'Prepare', 'Regions'})
 #: UX-0.10: the 5-tab simple mode (the File menu stays on the quick-access bar).
 SIMPLE_TABS = ('Sketch', 'Design', 'Display', 'Assembly', 'Measure')
+#: PLAN-034 D1: optional tabs a new install hides (GUI only: rule H1, their modules and operations stay).
+#: Every other tab shows by default, so a tab added later needs nothing here: the Material tab (R4b)
+#: and an add-on's tab (ADR-EXT-001) join the default set just by being on the ribbon.
+#: The Advanced tab is not listed: it follows the developer rule below.
+DEFAULT_HIDDEN_TABS = frozenset({'Drafting', 'BIM', 'Drawing'})
 
 
 #: D8 (R5-C2.5): the tab of FoamCAD workbench switches and developer tools.
@@ -165,20 +189,85 @@ def developer_tools_wanted(operating_mode, preference):
     return bool(preference) or str(operating_mode) in ('advanced', 'developer')
 
 
-def visible_tab_labels(labels, mode='compact', pinned=(), current=None, developer=True):
+def parse_shown(text):
+    """``Layout/ShownTabs`` as (shown, hidden): ``Display,-Measure`` ticks Display and unticks Measure.
+
+    A tab in neither set was never chosen and follows the default (``DEFAULT_HIDDEN_TABS``).
+    """
+    shown, hidden = set(), set()
+    for item in str(text or '').split(','):
+        item = item.strip()
+        if item.startswith('-'):
+            hidden.add(item[1:].strip())
+        elif item:
+            shown.add(item)
+    return frozenset(shown - {''}), frozenset(hidden - {''} - shown)
+
+
+def serialize_shown(states):
+    """The ``ShownTabs`` text of *states* (tab key -> ticked)."""
+    return ','.join(sorted(key if ticked else '-' + key for key, ticked in dict(states).items()))
+
+
+def visible_tab_labels(labels, mode='compact', pinned=(), current=None, developer=True, shown=(), hidden=()):
     """Compute visibility without mutating the frozen ribbon tab order.
 
     With *developer* false the Advanced tab stays hidden whatever the preset,
     pin or current tab says; its commands remain reachable through Find Command.
+
+    PLAN-034: mode 'custom' shows the primary tabs, the pinned and current tab, every tab ticked in
+    *shown*, and every tab neither unticked (*hidden*) nor hidden by default. With nothing chosen
+    that is the D1 default set. Extension tabs (``ext:<id>/<tab>``) follow the same rule.
     """
     if mode == 'all':
-        shown = frozenset(labels)
+        visible = frozenset(labels)
     elif mode == 'simple':
-        shown = frozenset(label for label in labels if label in SIMPLE_TABS)
+        visible = frozenset(label for label in labels if label in SIMPLE_TABS)
+    elif mode == 'custom':
+        visible = frozenset(
+            label for label in labels
+            if label in PRIMARY_TABS or label in pinned or label == current or label in shown
+            or (label not in hidden and label not in DEFAULT_HIDDEN_TABS))
     else:
-        shown = frozenset(label for label in labels
-                          if label in PRIMARY_TABS or label in pinned or label == current)
-    return shown if developer else shown - {DEVELOPER_TAB}
+        visible = frozenset(label for label in labels
+                            if label in PRIMARY_TABS or label in pinned or label == current)
+    return visible if developer else visible - {DEVELOPER_TAB}
+
+
+def set_tab_shown(labels, key, show, mode, pinned, shown_text, developer=True):
+    """PLAN-034 H3: tick or untick one tab; returns the new (preset, pinned, ShownTabs text).
+
+    The Ribbon tabs page and the More tools menu both use it. A tick that changes nothing returns
+    the settings as they are; any other makes the choice 'custom' with every optional tab's state
+    written out, so the other tabs stay as the preset had them. Unticking a pinned tab unpins it.
+    Primary tabs and the Advanced tab (its own setting) are not changed here.
+    """
+    pinned = frozenset(pinned)
+    if key in PRIMARY_TABS or key == DEVELOPER_TAB or key not in labels:
+        return mode, pinned, shown_text
+    before = visible_tab_labels(labels, mode, pinned, None, developer, *parse_shown(shown_text))
+    if (key in before) == bool(show):
+        return mode, pinned, shown_text
+    states = {}
+    if mode == 'custom':  # keep the choice made for a tab that is not on the ribbon now (a disabled add-on)
+        ticked, unticked = parse_shown(shown_text)
+        states.update({label: True for label in ticked})
+        states.update({label: False for label in unticked})
+    states.update({label: label in before for label in labels
+                   if label not in PRIMARY_TABS and label != DEVELOPER_TAB})
+    states[key] = bool(show)
+    return 'custom', pinned if show else pinned - {key}, serialize_shown(states)
+
+
+def pin_tab(labels, key, checked, mode, pinned, shown_text, developer=True):
+    """The More tools pin of one tab; returns the new (preset, pinned, ShownTabs text).
+
+    Pinning adds the tab to ``PinnedTabs`` and unpinning removes it, as before. Where that alone does
+    not show or hide the tab (a pin in Simple, an unpin in All or of a tab ticked on the page), the
+    tick is changed too, so the menu and the page always agree (H3).
+    """
+    pinned = frozenset(pinned) | {key} if checked else frozenset(pinned) - {key}
+    return set_tab_shown(labels, key, checked, mode, pinned, shown_text, developer)
 
 
 def auto_hidden_groups(visible_labels):
@@ -247,13 +336,22 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
     def pinned_labels():
         return frozenset(filter(None, preferences.GetString('PinnedTabs', '').split(',')))
 
+    def tab_keys():
+        # Keys are read live: extension tabs come and go (ADR-EXT-001).
+        return [tab_key(tabs, index) for index in range(tabs.count())]
+
+    def kept_labels():
+        """PLAN-034 H3: the tabs the settings show without help from the current tab (the page's ticks)."""
+        return visible_tab_labels(tab_keys(), preferences.GetString('Preset', DEFAULT_PRESET), pinned_labels(),
+                                  None, _developer_wanted(), *parse_shown(preferences.GetString('ShownTabs', '')))
+
     def apply(mode, persist=True):
         if persist:
             preferences.SetString('Preset', mode)
-        # Keys are read live: extension tabs come and go (ADR-EXT-001).
-        keys = [tab_key(tabs, index) for index in range(tabs.count())]
+        keys = tab_keys()
         visible = visible_tab_labels(keys, mode, pinned_labels(),
-                                     tab_key(tabs, tabs.currentIndex()), _developer_wanted())
+                                     tab_key(tabs, tabs.currentIndex()), _developer_wanted(),
+                                     *parse_shown(preferences.GetString('ShownTabs', '')))
         for index, key in enumerate(keys):
             tabs.setTabVisible(index, key in visible)
         shown = {key for index, key in enumerate(keys) if tabs.isTabVisible(index)}
@@ -264,7 +362,7 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
             ribbon_customize.apply(tabs)
         compact_design = getattr(tabs, '_foamcad_design_compact', None)
         if compact_design is not None:
-            compact_design.setCurrentIndex(1 if mode != 'all' else 0)
+            compact_design.setCurrentIndex(1 if mode in ('compact', 'simple') else 0)
 
     tab_actions = []
     tabs_end = menu.addSeparator()
@@ -288,12 +386,14 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
             action.triggered.connect(show_tab)
             pin = QtGui.QAction(tr("Pin {text}").format(text=text), menu)
             pin.setCheckable(True)
-            pin.setChecked(key in pinned_labels())
+            pin.setChecked(key in kept_labels())  # PLAN-034 H3: the same tick as on the Ribbon tabs page
             def set_pin(checked, wanted=key):
-                pinned = set(pinned_labels())
-                (pinned.add if checked else pinned.discard)(wanted)
+                mode, pinned, shown = pin_tab(
+                    tab_keys(), wanted, checked, preferences.GetString('Preset', DEFAULT_PRESET), pinned_labels(),
+                    preferences.GetString('ShownTabs', ''), _developer_wanted())
                 preferences.SetString('PinnedTabs', ','.join(sorted(pinned)))
-                apply(preferences.GetString('Preset', 'all'), persist=False)
+                preferences.SetString('ShownTabs', shown)
+                apply(mode)
             pin.toggled.connect(set_pin)
             for item in (action, pin):
                 menu.insertAction(tabs_end, item)
@@ -304,6 +404,9 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
     keep_source(menu.addAction(tr('Simple (5 tabs)')), 'Simple (5 tabs)').triggered.connect(lambda: apply('simple'))
     keep_source(menu.addAction(tr('Compact tools')), 'Compact tools').triggered.connect(lambda: apply('compact'))
     keep_source(menu.addAction(tr('All tools')), 'All tools').triggered.connect(lambda: apply('all'))
+    # PLAN-034 R1: the page that holds the same ticks, with a line on each tab and its groups
+    keep_source(menu.addAction(tr('Ribbon tabs…')), 'Ribbon tabs…').triggered.connect(
+        lambda: FoamGui.showPreferencesByName('FoamCAD', 'RibbonTabsPage'))
     menu.addSeparator()
     advanced = menu.addAction(tr('Show Advanced tab (developer tools)'))
     advanced.setCheckable(True)
@@ -314,8 +417,14 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
 
     def toggle_advanced(checked):
         FoamApp.ParamGet('User parameter:BaseApp/Preferences/Mod/FoamCAD').SetBool('ShowAdvancedTab', checked)
-        apply(preferences.GetString('Preset', 'all'), persist=False)
+        apply(preferences.GetString('Preset', DEFAULT_PRESET), persist=False)
     advanced.toggled.connect(toggle_advanced)
+
+    def sync_advanced():  # the Ribbon tabs page edits the same setting (H3)
+        advanced.blockSignals(True)
+        advanced.setChecked(_developer_wanted())
+        advanced.blockSignals(False)
+    menu.aboutToShow.connect(sync_advanced)
     keep_source(menu.addAction(tr('Customize ribbon…')), 'Customize ribbon…').triggered.connect(
         lambda: __import__('Gui.ribbon_customize', fromlist=['show_dialog']).show_dialog(tabs, window))
     menu.addSeparator()
@@ -344,7 +453,12 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
     button.setMenu(menu)
     tabs.setCornerWidget(button, QtCore.Qt.TopRightCorner)
     # This changes ribbon presentation only, never existing dock placement.
-    apply(preferences.GetString('Preset', 'all'), persist=False)
-    tabs._foamcad_layout_apply = lambda: apply(preferences.GetString('Preset', 'all'), persist=False)
+    apply(preferences.GetString('Preset', DEFAULT_PRESET), persist=False)
+    tabs._foamcad_layout_apply = lambda: apply(preferences.GetString('Preset', DEFAULT_PRESET), persist=False)
     tabs.currentChanged.connect(lambda *_: tabs._foamcad_layout_apply())
+    try:  # PLAN-034 R1: the Ribbon tabs page, after the FoamCAD page in Preferences
+        from .ribbon_tabs_page import install as install_tabs_page
+        install_tabs_page()
+    except Exception as exc:  # noqa: BLE001 - the ribbon must still come up
+        FoamApp.Console.PrintWarning(f'[FoamCAD] ribbon tabs page: {exc}\n')
     return button

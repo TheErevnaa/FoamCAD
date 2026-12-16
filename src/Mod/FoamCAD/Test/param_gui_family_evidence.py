@@ -167,7 +167,8 @@ def main():  # noqa: PLR0915 - one linear evidence script, deliberately
             len(buttons) >= len(param_gui.COMMANDS),
             f"the panel offers every family action ({len(buttons)} buttons)",
         )
-        labels = " ".join(lbl.text() for lbl in dock.findChildren(QtWidgets.QLabel))
+        # PLAN-034 D16 b: the panel shows one line and the disclosure is the hover tip of that line
+        labels = " ".join(lbl.text() + " " + lbl.toolTip() for lbl in dock.findChildren(QtWidgets.QLabel))
         check(
             "canonical" in labels and "§14.1" in labels,
             "the panel discloses canonical units and that driven parameters "

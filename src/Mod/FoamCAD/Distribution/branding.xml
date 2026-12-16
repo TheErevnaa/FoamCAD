@@ -24,11 +24,11 @@
 
   <ExeName>FoamCAD</ExeName>
   <ExeVendor>FoamCAD</ExeVendor>
-  <ExeVersion>1.1.4</ExeVersion>
+  <ExeVersion>1.1.5</ExeVersion>
 
   <BuildVersionMajor>1</BuildVersionMajor>
   <BuildVersionMinor>1</BuildVersionMinor>
-  <BuildVersionPoint>4</BuildVersionPoint>
+  <BuildVersionPoint>5</BuildVersionPoint>
   <BuildVersionSuffix></BuildVersionSuffix>
   <BuildRevision>@FOAMCAD_BUILD_REVISION@</BuildRevision>
   <BuildRevisionDate>@FOAMCAD_BUILD_DATE@</BuildRevisionDate>

@@ -30,3 +30,61 @@ def light_theme():  # pragma: no cover - Qt
 def themed(template, **extra):  # pragma: no cover - Qt
     """*template* with the current theme's colours (and *extra* keys) filled in."""
     return template % dict(colours(light_theme()), **extra)
+
+
+#: BUG-4633: where the theme's name lives, and the 3D view's background the theme packs set.
+MAIN_WINDOW = "User parameter:BaseApp/Preferences/MainWindow"
+VIEW = "User parameter:BaseApp/Preferences/View"
+
+
+def running_theme(theme, sheet, background):
+    """The theme pack a profile runs (pure): *theme* when set; else, for the FreeCAD.qss sheet every stock pack
+    shares, Light or Dark after the 3D view's *background* (packed RGBA) the pack set; else "" (Preferences then
+    matches the sheet's own name, or picks Classic for a profile with no sheet, as before).
+
+    An empty Theme with FreeCAD.qss made Preferences pick FreeCAD Light, the last pack whose name holds "FreeCAD",
+    whatever the user ran, and switch the window to it."""
+    if theme:
+        return theme
+    name = str(sheet or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if name.lower() != "freecad.qss":
+        return ""
+    red, green, blue = (int(background) >> 24) & 255, (int(background) >> 16) & 255, (int(background) >> 8) & 255
+    return "FreeCAD Light" if (max(red, green, blue) + min(red, green, blue)) / 510.0 > 0.5 else "FreeCAD Dark"
+
+
+class _ThemeGuard:  # pragma: no cover - FoamCAD
+    """BUG-4633: the theme is kept when something empties its name (Preferences' Reset removes it), so the
+    Preferences dialog never switches the theme unless its theme box is changed."""
+
+    def __init__(self, theme):
+        self.theme = theme
+
+    def onChange(self, group, name):  # noqa: N802 - FoamCAD API
+        if name != "Theme":
+            return
+        value = group.GetString("Theme", "")
+        if value:
+            self.theme = value
+        elif self.theme:
+            group.SetString("Theme", self.theme)
+
+
+_guard = None
+#: The group the guard is attached through: FoamCAD detaches an observer when that wrapper is collected.
+_guard_group = None
+
+
+def install_theme_guard():  # pragma: no cover - FoamCAD
+    global _guard, _guard_group
+    import FoamApp  # noqa: PLC0415
+
+    group = FoamApp.ParamGet(MAIN_WINDOW)
+    theme = running_theme(group.GetString("Theme", ""), group.GetString("StyleSheet", ""),
+                          FoamApp.ParamGet(VIEW).GetUnsigned("BackgroundColor", 0))
+    if theme and not group.GetString("Theme", ""):
+        group.SetString("Theme", theme)
+    if _guard is None:
+        _guard = _ThemeGuard(theme)
+        _guard_group = group
+        group.Attach(_guard)

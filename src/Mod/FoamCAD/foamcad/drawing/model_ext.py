@@ -26,8 +26,18 @@ ANNOTATION_KINDS = ("note", "surface_finish", "weld", "centre_mark", "centre_lin
 FINISH_PROCESSES = ("any", "machined", "no_removal")
 WELD_TYPES = ("fillet", "square", "v_groove", "bead", "plug")
 WELD_SIDES = ("arrow", "other")
-#: the stock TechDraw AWS weld symbols (Mod/TechDraw/Symbols/Welding/AWS); the arrow side is the "Down" file
+#: the stock TechDraw AWS weld symbols (Mod/TechDraw/Symbols/Welding/AWS)
 WELD_SYMBOLS = {"fillet": "fillet", "square": "Square", "v_groove": "V", "bead": "bead", "plug": "plug"}
+#: TechDraw's tile row of each side: the arrow side is drawn above the reference line, the other side below it
+WELD_ROWS = {"arrow": 0, "other": -1}
+
+
+def weld_symbol_file(kind, side):
+    """File name of the stock symbol of weld ``kind`` on ``side``: the "Up" drawing stands on the reference line
+    (the arrow-side tile, above it), the "Down" drawing hangs under it (the other-side tile)."""
+    if kind == "plug":
+        return "plug.svg"
+    return "%s%s.svg" % (WELD_SYMBOLS[kind], "Up" if side == "arrow" else "Down")
 GDT_CHARACTERISTICS = ("straightness", "flatness", "circularity", "cylindricity", "profile_line", "profile_surface",
                        "parallelism", "perpendicularity", "angularity", "position", "concentricity", "symmetry",
                        "circular_runout", "total_runout")

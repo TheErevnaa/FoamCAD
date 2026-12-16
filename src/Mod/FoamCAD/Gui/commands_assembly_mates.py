@@ -8,6 +8,8 @@ commits, and a refusal stays in the card as text (the card is not closed).
 
 from __future__ import annotations
 
+import re
+
 import FoamApp
 import FoamGui
 from foamcad.facade.envelope import ExecutionMode, Quantity
@@ -16,21 +18,25 @@ from foamcad.cad import assembly_configs, assembly_mates, assembly_tools
 try:
     from .commands import invoke
     from .commands_assembly import (_AssemblyCommand, _execute, _joint_assembly, _joint_picks, when_done,
-                                    _owned, _selection, resolve_assembly)
-    from .assembly_context import display_name, is_assembly, is_joint, is_occurrence
+                                    _owned, _selection, _user_words, insert_loose, inserted_link,
+                                    resolve_assembly)
+    from .assembly_context import display_name, is_assembly, is_joint, is_occurrence, loose_root
     from . import assembly_card_host as card_host
     from . import assembly_ui
 except ImportError:  # pragma: no cover - standalone adapter audits
     from commands import invoke
     from commands_assembly import (_AssemblyCommand, _execute, _joint_assembly, _joint_picks, when_done,
-                                   _owned, _selection, resolve_assembly)
-    from assembly_context import display_name, is_assembly, is_joint, is_occurrence
+                                   _owned, _selection, _user_words, insert_loose, inserted_link,
+                                   resolve_assembly)
+    from assembly_context import display_name, is_assembly, is_joint, is_occurrence, loose_root
     import assembly_card_host as card_host
     import assembly_ui
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 AXES = ("X", "Y", "Z", "-X", "-Y", "-Z")
 PICKED_EDGE = "picked-edge"  # combo data of the direction set from a picked edge (its label is translated)
@@ -110,7 +116,41 @@ def _status(QtWidgets, dialog, name, text=""):
     label = QtWidgets.QLabel(text, dialog)
     label.setObjectName(name)
     label.setWordWrap(True)
+    _keep_whole(label)
     return label
+
+
+def _keep_whole(label):
+    """BUG-4708: a status line shows its whole text. A form layout gives a wrapped label the height of one line and
+    cut a longer message off; the label now asks for the height its text needs at its width, on every setText.
+    While a button of the card is held down the height waits for its release: a text that arrives then (the mate
+    inference ending) moved Done from under the pointer and the release missed it, so Done did nothing (P35FIX)."""
+    plain = label.setText
+
+    def fit():
+        try:
+            if not label.isVisible():
+                return
+            if any(button.isDown() for button in label.window().findChildren(assembly_ui.qt()[1].QAbstractButton)):
+                assembly_ui.qt()[0].QTimer.singleShot(50, fit)
+                return
+            height = label.heightForWidth(label.width()) if label.text() else 0
+            if height >= 0 and height != label.minimumHeight():
+                label.setMinimumHeight(height)
+        except (RuntimeError, AttributeError, TypeError):  # the card closed, or a test's stand-in label
+            pass
+
+    def set_text(text):
+        plain(text)
+        try:
+            if label.isVisible():
+                fit()
+            else:  # set while the card is being built: fitted once it is on screen
+                assembly_ui.qt()[0].QTimer.singleShot(0, fit)
+        except (RuntimeError, AttributeError, TypeError):
+            pass
+
+    label.setText = set_text
 
 
 def _show(dialog):
@@ -140,6 +180,67 @@ def pick_reference(top, sub):
     """A view pick (selection object, sub-path) as the mate reference text the facade resolves."""
     sub = str(sub or "").rstrip(".")
     return top + ("." + sub if sub else "")
+
+
+_ELEMENT = re.compile(r"(Face|Edge|Vertex)(\d+)")
+
+
+def _reference_names(reference):
+    """The dotted names of a mate reference without the mapped element name a view pick carries
+    ("Body.Pad.;#14:1;:G0;XTR;:Hf89:8,F.Face6" -> Body, Pad, Face6)."""
+    names = [name for name in str(reference or "").strip().split(".") if name]
+    mapped = next((index for index, name in enumerate(names) if name.startswith(";")), None)
+    if mapped is not None:
+        names = names[:mapped] + [name for name in names[-1:] if not name.startswith(";")]
+    return names
+
+
+def _reference_objects(document, names):
+    """The document objects the leading names of a reference are, up to the first name that is none."""
+    objects = []
+    for name in names:
+        obj = document.getObject(name) if document is not None else None
+        if obj is None:
+            break
+        objects.append(obj)
+    return objects
+
+
+def reference_label(reference, document):
+    """BUG-4709: a mate reference as its field shows it, "<component label> / Face 6". The reference itself (with
+    its mapped name) stays the stored value the facade gets. A text that names no object is returned as it is."""
+    names = _reference_names(reference)
+    element = _ELEMENT.fullmatch(names[-1]) if names else None
+    objects = _reference_objects(document, names[:-1] if element else names)
+    if not objects:
+        return str(reference or "").strip()
+    carrier = next((obj for obj in objects if not is_assembly(obj)), objects[-1])
+    label = str(getattr(carrier, "Label", "") or carrier.Name)
+    return "%s / %s %s" % (label, tr(element.group(1)), element.group(2)) if element else label
+
+
+def held_reference(text, reference, label):
+    """BUG-4709: the reference a field stands for (pure): the stored one while the field still shows its label,
+    else what was typed over it."""
+    text = str(text or "").strip()
+    return reference if reference and text == label else text
+
+
+def loose_reference(reference, document, assembly):
+    """BUG-4708: the part behind a mate reference that the assembly does not hold (a body or component at the
+    document root), or None. A reference that names the assembly, or no object, is left to the operation."""
+    objects = _reference_objects(document, _reference_names(reference))
+    if not objects or assembly in objects:
+        return None
+    return loose_root(objects[0])
+
+
+def occurrence_reference(reference, part_name, link_name):
+    """BUG-4708: a reference on the loose part ``part_name`` as the same element of its occurrence ``link_name``
+    (pure): the names below the part, mapped name included, follow the occurrence."""
+    names = [name for name in str(reference or "").strip().split(".") if name]
+    rest = names[names.index(part_name) + 1:] if part_name in names else names
+    return ".".join([link_name] + rest)
 
 
 def mate_request(mate, refs, distance=0.0, angle=0.0, flip=False, keep=False, limits=None, name=""):
@@ -203,7 +304,6 @@ def mate_card(assembly, references, on_apply):
         edit.setObjectName(f"FoamCADMateRef{index + 1}")
         edit.setAccessibleName(f"Mate reference {index + 1}")
         edit.setPlaceholderText(tr("Pick in the view, or OccurrenceName.Face1"))
-        edit.setText(references[index] if len(references) > index else "")
         pick = QtWidgets.QPushButton(tr("Pick"), row)
         pick.setObjectName(f"FoamCADMatePick{index + 1}")
         pick.setCheckable(True)
@@ -213,11 +313,25 @@ def mate_card(assembly, references, on_apply):
         refs.append(edit)
         rows.append(row)
         picks.append(pick)
+    document = assembly.Document
+    held = [("", "")] * 4  # BUG-4709: per field, the stored reference and the label shown for it
+
+    def set_ref(slot, reference):
+        """The field shows "<component> / Face N"; the reference itself is kept for the operation."""
+        reference = str(reference or "").strip()
+        held[slot] = (reference, reference_label(reference, document) if reference else "")
+        refs[slot].setText(held[slot][1])
+
+    def ref(slot):
+        return held_reference(refs[slot].text(), *held[slot])
+
+    for slot, reference in enumerate(references[:4]):
+        set_ref(slot, reference)
+    dialog._foamcad_references = lambda: [ref(slot) for slot in range(4)]
     form.addRow(tr("First reference"), rows[0])
     form.addRow(tr("Second reference"), rows[1])
     swap = QtWidgets.QPushButton(tr("Swap references"), dialog)
-    swap.clicked.connect(lambda: (lambda a, b: (refs[0].setText(b), refs[1].setText(a)))(
-        refs[0].text(), refs[1].text()))
+    swap.clicked.connect(lambda: (lambda a, b: (set_ref(0, b), set_ref(1, a)))(ref(0), ref(1)))
     form.addRow(tr("Orientation"), swap)
     third = QtWidgets.QLabel("", dialog)
     fourth = QtWidgets.QLabel("", dialog)
@@ -254,6 +368,12 @@ def mate_card(assembly, references, on_apply):
     form.addRow(tr("Name"), mate_name)
     error = _status(QtWidgets, dialog, "FoamCADMateStatus")
     form.addRow(error)
+    insert = QtWidgets.QPushButton("", dialog)  # BUG-4708: shown for a reference on a part the assembly does not hold
+    insert.setObjectName("FoamCADMateInsertLoose")
+    insert.setToolTip(tr("Adds the part to the assembly as a component where it stands, and keeps the picked "
+                         "reference on it"))
+    insert.setVisible(False)
+    form.addRow(insert)
     buttons = _buttons(QtWidgets, dialog, tr("Mate"))
     form.addRow(buttons)
     state = {"manual": False, "suggested": None, "armed": None, "observer": None, "made": 0}
@@ -279,13 +399,13 @@ def mate_card(assembly, references, on_apply):
         if _quiet_selection():
             return
         reference = pick_reference(top, sub)
-        texts = [edit.text().strip() for edit in refs]
+        texts = [ref(slot) for slot in range(4)]
         if reference in texts[:shown_slots()]:
             return  # the same entity again (or a preview restoring the selection)
         slot = state["armed"] if state["armed"] is not None else next_mate_slot(texts, shown_slots())
         if slot is None:
             return
-        refs[slot].setText(reference)
+        set_ref(slot, reference)
         arm_next()
 
     class _Picks:  # card-local: framework pick fields live in options docks; this card shows/hides role rows per mate
@@ -318,21 +438,21 @@ def mate_card(assembly, references, on_apply):
                 row_label.setVisible(name in allowed)
 
     def infer():
-        first, second = refs[0].text().strip(), refs[1].text().strip()
-        if not first or not second:
+        first, second = ref(0), ref(1)
+        if not first or not second or state.get("loose"):
             return
         try:
             invoke("CAD.ASSEMBLY.MATE.INFER", then=inferred_done, assembly=assembly.Name,
                    reference1=first, reference2=second)
         except Exception as exc:
-            inferred.setText(tr("Cannot infer a mate yet: {exc}").format(exc=str(exc)))
+            inferred.setText(tr("Cannot infer a mate yet: {exc}").format(exc=_user_words(exc)))
 
     def inferred_done(result):
         # 2D.2: the inference runs in a worker; the dialog updates when it ends (and not at all once it is closed).
         try:
             if result is None or not result.succeeded:
                 inferred.setText(tr("Cannot infer a mate yet: {message}").format(
-                                     message=str(getattr(result, "message", "inference failed"))))
+                                     message=_user_words(getattr(result, "message", "inference failed"))))
                 return
             show_inferred(result.artifacts[-1].payload)
         except RuntimeError:   # the dialog's widgets were deleted while the worker ran
@@ -371,7 +491,7 @@ def mate_card(assembly, references, on_apply):
                 values[name] = _quantity_text(edit.text(), unit)
             except Exception as exc:  # noqa: BLE001 - shown in the card
                 return None, f"{name}: {exc}"
-        return mate_request(kind.currentData(), [edit.text() for edit in refs], distance.value(), angle.value(),
+        return mate_request(kind.currentData(), [ref(slot) for slot in range(4)], distance.value(), angle.value(),
                             flip.isChecked(), keep.isChecked(), values, mate_name.text())
 
     def clear_preview():
@@ -388,6 +508,8 @@ def mate_card(assembly, references, on_apply):
         """A5-02: the solved mate on a private copy of the assembly; the model is unchanged until Mate."""
         params, problem = request()
         clear_preview()
+        if state.get("loose"):
+            return  # BUG-4708: said in the card with the Insert button; the operation's refusal is not shown
         if state.pop("preview_refused", False):
             error.setText("")  # BUG-3022: a refusal is about the references it was given, not these
         if problem:
@@ -399,25 +521,76 @@ def mate_card(assembly, references, on_apply):
         try:
             result = solve_preview("CAD.ASSEMBLY.MATE.CREATE", assembly=assembly.Name, **params)
         except Exception as exc:  # noqa: BLE001 - the card reports it; Mate still decides
-            error.setText(tr("No preview: {exc}").format(exc=str(exc)))
+            error.setText(tr("No preview: {exc}").format(exc=_user_words(exc)))
             state["preview_refused"] = True
             return
         # The lane answers RUNNING and draws later; a synchronous refusal says why now.
         if getattr(getattr(result, "status", None), "value", "") in ("FAILED", "CANCELLED", "ROLLED_BACK"):
             error.setText(tr("The mate does not solve: {message}").format(
-                message=str(getattr(result, "message", "") or "")))
+                message=_user_words(getattr(result, "message", "") or "")))
             state["preview_refused"] = True
 
     preview_timer = QtCore.QTimer(dialog)
     preview_timer.setSingleShot(True)
     preview_timer.setInterval(250)
     preview_timer.timeout.connect(show_preview)
+    def show_loose():
+        """BUG-4708: a reference on a body the assembly does not hold is said in the user's words, whole, with
+        the way on (Insert); the operation's own refusal named its id and internal object names. True when one
+        of the shown references is such a body."""
+        found = next((part for part in (loose_reference(ref(slot), document, assembly)
+                                        for slot in range(shown_slots())) if part is not None), None)
+        was, state["loose"] = state.get("loose"), found.Name if found is not None else None
+        insert.setVisible(found is not None)
+        if found is not None:
+            state.pop("preview_refused", None)
+            label = str(found.Label)
+            error.setText(tr("{label} is not in the assembly: insert it first.").format(label=label))
+            insert.setText(tr("Insert {label}").format(label=label))
+        elif was:
+            error.setText("")
+        return found is not None
+
+    def insert_clicked():
+        name = state.get("loose")
+        part = document.getObject(name) if name else None
+        if part is None:
+            return
+        label = str(part.Label)
+        try:
+            result = insert_loose(assembly, part)
+        except Exception as exc:  # noqa: BLE001 - shown in the card
+            error.setText(_user_words(exc))
+            return
+        insert.setEnabled(False)
+        error.setText(tr("Inserting {label}…").format(label=label))
+
+        def inserted(done):  # now, or when the worker ends; None = refused (already reported)
+            try:
+                insert.setEnabled(True)
+                link = inserted_link(done)
+                if not link:
+                    error.setText(tr("{label} was not inserted (see the report).").format(label=label))
+                    return
+                for slot in range(4):  # the picked element, now on the occurrence
+                    reference = ref(slot)
+                    if reference and loose_reference(reference, document, assembly) is part:
+                        set_ref(slot, occurrence_reference(reference, name, link))
+                show_loose()
+            except RuntimeError:  # the card was closed while the worker ran
+                pass
+
+        when_done(result, inserted)
+
+    insert.clicked.connect(insert_clicked)
+
     def reference_changed(_text):
         # P24-W6C3: a reference filled by a view pick is new input as a typed one is. An empty canvas click before
         # the picks was refused ("Pick two references") and left OK disabled; only typed edits cleared that.
         clear = getattr(dialog, "_foamcad_clear_invalid", None)
         if clear is not None:
             clear()
+        show_loose()
         preview_timer.start()
 
     for edit in refs:
@@ -429,6 +602,8 @@ def mate_card(assembly, references, on_apply):
 
     def apply():
         params, problem = request()
+        if not problem and show_loose():
+            problem = error.text()
         if problem:
             dialog._foamcad_set_invalid(problem)
             return
@@ -437,7 +612,7 @@ def mate_card(assembly, references, on_apply):
         try:
             result = on_apply(params)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Mate could not be created: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Mate could not be created: {exc}").format(exc=_user_words(exc)))
             return
         error.setText(tr("Creating the mate…"))
 
@@ -452,6 +627,7 @@ def mate_card(assembly, references, on_apply):
                     edit.blockSignals(True)
                     edit.clear()
                     edit.blockSignals(False)
+                held[:] = [("", "")] * 4
                 state["manual"] = False
                 arm(0)
                 error.setText(tr("Mate {made} created ({mate_type}). Pick the next two references, or Close.").format(
@@ -477,6 +653,7 @@ def mate_card(assembly, references, on_apply):
 
     buttons.accepted.connect(lambda: dialog._foamcad_commit(apply))
     adapt()
+    show_loose()
     arm_next()
     timer.start()
     preview_timer.start()
@@ -776,7 +953,7 @@ class AssemblyPattern(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.PATTERN"
     menu_text = "Component pattern…"
     tool_tip = "Linear, circular or mirror copies of components, linked to the same definition"
-    icon_key = "pattern"
+    icon_key = "asmpattern"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         assembly = resolve_assembly(prompt="Pattern in")
@@ -896,9 +1073,11 @@ def replace_card(assembly, targets, on_apply, on_preview=None, import_step=None)
     form.addRow(tr("Unmatched joints"), unmapped)
     tol = _spin(QtWidgets, dialog, "FoamCADReplaceTolerance", 0.01, 0.0, 1000.0)
     form.addRow(tr("Match tolerance"), tol)
-    report = _status(QtWidgets, dialog, "FoamCADReplaceReport",
-                     tr("Joints stay when their face or edge exists on the new part at the same "
-                     "place; the rest are reported here. Preview shows the result before anything changes."))
+    report = _status(QtWidgets, dialog, "FoamCADReplaceReport")
+    tool_guidance.set_note(
+        report, tr("Preview shows the result before anything changes."),
+        tr("Joints stay when their face or edge exists on the new part at the same "
+        "place; the rest are reported here. Preview shows the result before anything changes."))
     form.addRow(report)
     repairs = QtWidgets.QVBoxLayout()  # A5-14: one Repair button per joint left without a match
     form.addRow(repairs)
@@ -1188,7 +1367,7 @@ class AssemblyInterference(_AssemblyCommand):
     menu_text = "Assembly interference…"
     tool_tip = ("Check every part of an assembly against the others (bounding-box broadphase, then "
                 "exact), with ignored pairs, excluded sub-assemblies and hole alignment")
-    icon_key = "interference"
+    icon_key = "asminterference"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         assembly = resolve_assembly(prompt="Check interference in")
@@ -1490,7 +1669,7 @@ class AssemblyExplodeLines(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.EXPLODE.LINES"
     menu_text = "Explode lines"
     tool_tip = "Draw trail lines from each member's assembled position to its exploded one"
-    icon_key = "line"
+    icon_key = "asmexplodelines"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         assembly = resolve_assembly(prompt="Explode lines of")
@@ -1517,7 +1696,8 @@ class AssemblyExplodeLines(_AssemblyCommand):
 
         show_options("AssemblyExplodeLines", "Explode lines", fields, apply,
                      instructions="Draws trail lines from each member's assembled position to its exploded one, or "
-                                  "removes them. Done is one undo step, Esc cancels.")
+                                  "removes them. Done is one undo step, Esc cancels.",
+                     prompt=tr("Choose the exploded view, then Done draws or removes its lines."))
 
 
 def explode_lines_params(assembly, values):
@@ -1645,8 +1825,10 @@ def motion_card(assembly, joint_names, run_create, run_run):
     form.addRow(tr("Start"), start)
     form.addRow(tr("End"), end)
     form.addRow(tr("Output step"), step)
-    status = _status(QtWidgets, dialog, "FoamCADMotionStatus",
-                     tr("The native solver drives the joint through time. Run solves every frame."))
+    status = _status(QtWidgets, dialog, "FoamCADMotionStatus")
+    tool_guidance.set_note(
+        status, tr("Create and run solves every frame."),
+        tr("The native solver drives the joint through time. Create and run solves every frame."))
     form.addRow(status)
     plot = MotionPlot.make(QtWidgets, QtGui, QtCore, dialog)
     form.addRow(plot)

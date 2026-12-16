@@ -9,7 +9,7 @@
 - ISSUE-33: an exploded assembly collapses (one undo step) when it enters edit
   mode, which every stock part-moving Assembly tool needs.
 - ISSUE-27: an extension tab is shown, kept (not rebuilt) on an unchanged sync,
-  hidden when disabled, and the "Disabled extensions" setting is on the page.
+  hidden when disabled, and the Add-ons page (PLAN-034 R3b) holds the setting.
 """
 import os as _os_bug4533  # BUG-4533: GUI checks walk top-level widgets / item-view models via _qt_live
 import sys as _sys_bug4533
@@ -246,10 +246,16 @@ def main():
             import Gui.preferences_page as prefs
         form = prefs.PreferencesPage()
         form.loadSettings()
-        for key in ("Disabled", "CheckpointPruneAppData"):
-            check("Preferences > FoamCAD shows %s" % key,
-                  form.form.findChild(QtWidgets.QWidget, "FoamCADPref_" + key) is not None)
+        check("Preferences > FoamCAD shows CheckpointPruneAppData",
+              form.form.findChild(QtWidgets.QWidget, "FoamCADPref_CheckpointPruneAppData") is not None)
+        check("the Disabled extensions field is gone from that page (PLAN-034 R3b)",
+              form.form.findChild(QtWidgets.QWidget, "FoamCADPref_Disabled") is None)
         form.form.deleteLater()
+        from Gui.addons_page import AddonsPage
+        addons_form = AddonsPage()
+        check("Preferences > FoamCAD > Add-ons lists add-ons with an Enabled tick",
+              addons_form.form.findChild(QtWidgets.QTreeWidget, "FoamCADAddons_List") is not None)
+        addons_form.form.deleteLater()
     except Exception:
         traceback.print_exc()
         check("GUI fixture completes without exception", False)

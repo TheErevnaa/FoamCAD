@@ -145,8 +145,9 @@ try:
     refused(c, "bad-cut", S("CAD.SKETCH.GEOMETRY.COPY", "Bad", sketch="SkB", geometry=[0], cut=True), "another target")
     refused(c, "bad-alias", S("CAD.SPREADSHEET.ALIAS", "Bad", sheet=sheet, cell="A2", alias="width"), "B1")
     refused(c, "bad-axis-system", S("CAD.BIM.AXIS_SYSTEM", "Bad", axes=[wall]), wall)
-    refused(c, "bad-material", S("CAD.MATERIAL.SET", "Bad", objects=["CopyBox"], material="Steel"),
-            "material cards are named")
+    # PLAN-034 R4b: "Steel" is now the library material (an earlier FoamCAD name), so an unknown name is the refusal
+    refused(c, "bad-material", S("CAD.MATERIAL.SET", "Bad", objects=["CopyBox"], material="Unobtainium"),
+            "no library material or material card")
     refused(c, "bad-ifc-type", S("CAD.BIM.IFC_PROPERTIES", "Bad", objects=[wall],
                                  set={"name": "X", "pset": "P", "type": "IfcBanana"}), "IfcBanana")
     # BUG-3150: the bare integer is refused like the bare float, with the unit reason

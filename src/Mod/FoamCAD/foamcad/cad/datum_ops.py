@@ -38,6 +38,51 @@ _EPS = 1e-9
 _LOCAL_AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
 
 
+#: Side of the square a Part datum plane is drawn as when it has neither a display size nor geometry to cover
+PLANE_DISPLAY_MM = 100.0
+#: Free border of a plane fitted to its geometry, as a fraction of the larger side
+PLANE_MARGIN = 0.1
+
+
+def plane_extents(points, size=None):
+    """[centre x, centre y, half width, half height] of the rectangle a datum plane is drawn as.
+
+    `points` are (x, y) of the geometry the plane was made on, in the plane's own frame. The rectangle is centred
+    on them. With `size` it is a square of that side (the panel's Display size); without, it covers the points with
+    a border of `PLANE_MARGIN`. No points: about the plane's origin.
+    """
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    cx = (min(xs) + max(xs)) / 2.0 if xs else 0.0
+    cy = (min(ys) + max(ys)) / 2.0 if ys else 0.0
+    if size is not None:
+        return [cx, cy, size / 2.0, size / 2.0]
+    width = max(xs) - min(xs) if xs else 0.0
+    height = max(ys) - min(ys) if ys else 0.0
+    if max(width, height) <= _EPS:
+        return [cx, cy, PLANE_DISPLAY_MM / 2.0, PLANE_DISPLAY_MM / 2.0]
+    border = PLANE_MARGIN * max(width, height)
+    return [cx, cy, width / 2.0 + border, height / 2.0 + border]
+
+
+def set_plane_display(obj, points, size=None):
+    """BUG-4707: store where a `Part::DatumPlane` is drawn. `Gui::ViewProviderPlane` draws a plane that has
+    `DisplayExtents` as that rectangle; without it the plane is a small square about its own origin, which for a
+    plane on a face is the origin of the face's surface, not the face. `points` are in the frame of `obj.Placement`'s
+    parent (the picked geometry); a PartDesign plane sizes itself (Length, Width) and is left alone.
+    """
+    if obj.TypeId != "Part::DatumPlane":
+        return
+    inverse = obj.Placement.inverse()
+    local = [inverse.multVec(p) for p in points]
+    clean = "Touched" not in obj.State
+    if "DisplayExtents" not in obj.PropertiesList:
+        obj.addProperty("App::PropertyFloatList", "DisplayExtents", "Display",
+                        "Centre x, centre y, half width and half height of the drawn plane, in its own frame (mm)")
+    obj.DisplayExtents = plane_extents([(p.x, p.y) for p in local], size)
+    if clean:
+        obj.purgeTouched()  # a display value: nothing to recompute
+
+
 def is_datum(obj) -> bool:
     type_id = getattr(obj, "TypeId", "")
     if type_id in DATUM_TYPES:

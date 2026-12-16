@@ -201,7 +201,7 @@ class GuiShellContractTests(unittest.TestCase):
             (
                 "File", "Design", "Sketch", "Surface", "Display", "Assembly", "Measure",
                 "Drawing", "Drafting", "BIM", "Repair", "Prepare", "Regions", "Parameters",
-                "Publish", "Advanced",
+                "Publish", "Material", "Advanced",
             ),
         )
         groups = sum(len(tab.groups) for tab in RIBBON_SPEC)
@@ -352,6 +352,12 @@ class GuiShellContractTests(unittest.TestCase):
                 show = _show_options_call(method)
                 self.assertGreaterEqual(len(show.args), 4)
                 apply = show.args[3]
+                if isinstance(apply, ast.Name):
+                    # BUG-2349: a named apply(values) whose `start` lambda invokes once the centroid is in
+                    named = next(node for node in ast.walk(method)
+                                 if isinstance(node, ast.FunctionDef) and node.name == apply.id)
+                    start = next(node for node in ast.walk(named) if isinstance(node, ast.Lambda))
+                    apply = ast.Lambda(args=named.args, body=start.body)
                 self.assertIsInstance(apply, ast.Lambda)
                 self.assertEqual([arg.arg for arg in apply.args.args], ["values"])
                 self.assertTrue(_contains_name(apply.body, "values"))

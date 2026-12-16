@@ -48,11 +48,13 @@ ASSEMBLY_ACTIONS = (
     ("Delete occurrence…", "FoamCAD_AssemblyDeleteOccurrence"),
     ("Part properties…", "FoamCAD_PartProperties"),
     ("Export assembly STEP + BOM…", "FoamCAD_AssemblyExport"),
+    ("Activate assembly", "Assembly_ActivateAssembly"),                # PLAN-035 A1: off the ribbon
 )
 
 
-#: BUG-2958: the Assembly actions that work in a document without an assembly (describe plain parts).
-WITHOUT_ASSEMBLY = frozenset({"FoamCAD_PartProperties"})
+#: BUG-2958: the Assembly actions that work in a document without an assembly (describe plain parts). PLAN-035 A2:
+#: Insert part makes the assembly when the first part is placed.
+WITHOUT_ASSEMBLY = frozenset({"FoamCAD_PartProperties", "FoamCAD_AssemblyInsert"})
 
 
 def action_state(command, document, command_active=True):
@@ -73,6 +75,18 @@ def _command_active(command):  # pragma: no cover - GUI
         return bool(FoamGui.Command.get(command).isActive())
     except Exception:  # noqa: BLE001 - an unknown command stays as the document allows
         return True
+
+
+def run_action(command, tree=None):  # pragma: no cover - GUI
+    """Run an Assembly actions entry. PLAN-035 A1: the stock Activate command is registered by its module, which the
+    Assembly workbench imports only when it is first shown, so that module is imported first when it was not.
+    The focus goes back to the tree: the menu leaves it on the window, where Esc never reached the task the entry
+    opened (Activate Assembly; the tree's Esc goes to the open task, P24-W4CELLS-001)."""
+    if command.startswith("Assembly_") and command not in FoamGui.listCommands():
+        import CommandCreateAssembly  # noqa: F401 - registers Assembly_ActivateAssembly
+    FoamGui.runCommand(command)
+    if tree is not None:
+        tree.setFocus()
 
 
 def refresh_action_states(menu):  # pragma: no cover - GUI
@@ -487,7 +501,7 @@ def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     menu = QtWidgets.QMenu(actions)
     for label, command in ASSEMBLY_ACTIONS:
         action = menu.addAction(tr(label))
-        action.triggered.connect(lambda _checked=False, name=command: FoamGui.runCommand(name))
+        action.triggered.connect(lambda _checked=False, name=command: run_action(name, tree))
         action.setData(command)
     menu.setToolTipsVisible(True)
     menu.aboutToShow.connect(lambda m=menu: refresh_action_states(m))  # BUG-2958

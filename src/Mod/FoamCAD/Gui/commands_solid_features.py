@@ -70,6 +70,7 @@ class _FeatureTool(_SelectionCommand):
 
     required_selection = None
     panel_title = ""
+    prompt = ""
     instructions = ""
 
     def open_panel(self, fields, make_params, instructions=""):  # pragma: no cover - GUI
@@ -80,7 +81,8 @@ class _FeatureTool(_SelectionCommand):
             return preview(self.operation_id, **make_params(values))
 
         return show_options(self.panel_title or self.menu_text, self.menu_text, fields, apply, preview=show,
-                            instructions=instructions or self.instructions)
+                            instructions=instructions or self.instructions,
+                            prompt=tr(self.prompt))
 
 
 class BoundaryBoss(_FeatureTool):
@@ -88,6 +90,7 @@ class BoundaryBoss(_FeatureTool):
     menu_text = "Boundary Boss"
     tool_tip = "A solid through two or more closed sections (with optional guide curves), or closed from boundary loops"
     icon_key = "boundaryboss"
+    prompt = "Select the section sketches in order, then choose the result."
     instructions = ("Select the closed section sketches in order (or the boundary loops), then choose a new solid, "
                     "a boss fused into a solid, or a cut. Guides are checked against the result, not interpolated.")
 
@@ -131,6 +134,7 @@ class Rib(_FeatureTool):
     pick_kinds = ("Body",)  # A2-03: armed, it waits for the solid and the profile (2B min_picks)
     min_picks = 2
     selection_hint = "the solid, then the open profile sketch"
+    prompt = "Pick the solid and the open profile sketch, then set the thickness."
     instructions = ("Pick the solid and the open profile sketch, then set the web thickness. A closed outline is "
                     "not a rib: Pull its sketch region to add it as a block.")
 
@@ -168,6 +172,7 @@ class Thread(_FeatureTool):
     icon_key = "threadfeat"
     pick_kinds = ("Face",)  # A2-12: armed with nothing picked, it waits for the cylinder face
     selection_hint = "the cylinder face to thread"
+    prompt = "Pick the cylinder face, then choose the thread size."
     instructions = ("Pick the cylinder face (a whole or partial one): a rod or boss gets an external thread, a "
                     "hole an internal one. Leave Size blank to take the ISO coarse thread that matches the diameter.")
 
@@ -222,6 +227,7 @@ class Scale(_FeatureTool):
     menu_text = "Scale"
     tool_tip = "Scale selected bodies uniformly or per axis about a fixed point"
     icon_key = "scalebody"
+    prompt = "Select the bodies, then set one factor, or three per axis."
     instructions = ("Select the bodies, then set one factor, or three for a per-axis scale (a per-axis scale turns curved "
                     "faces into B-splines; one factor keeps them analytic).")  # BUG-4191: says when, not a report
 
@@ -266,6 +272,7 @@ class SplitLine(_FeatureTool):
     menu_text = "Split Line"
     tool_tip = "Imprint a split or parting line on a solid's faces from a projected sketch, a plane or a silhouette"
     icon_key = "splitline"
+    prompt = "Select the solid, then choose Project, Intersect or Silhouette."
     instructions = ("Select the solid; for Project also its sketch, for Intersect a face or a plane choice, for "
                     "Silhouette the view direction. The solid itself is not changed, its faces are split.")
 
@@ -309,6 +316,7 @@ class Dome(_FeatureTool):
     icon_key = "dome"
     pick_kinds = ("Face",)  # A2-12: armed with nothing picked, it waits for the planar face
     selection_hint = "the planar face to dome"
+    prompt = "Pick a planar face without holes, then set the dome height."
     instructions = "Pick a planar face without holes, then set the dome height."
 
     def Activated(self):  # pragma: no cover - GUI
@@ -337,6 +345,7 @@ class Wrap(_FeatureTool):
     pick_kinds = ("Face", "Body")  # A2-03: armed, it waits for the face and the sketch (2B min_picks)
     min_picks = 2
     selection_hint = "the cylinder, cone or plane face, then the flat sketch"
+    prompt = "Pick the face and the flat sketch to wrap."
     instructions = ("Pick the cylinder, cone or plane face and select the flat sketch to wrap (its plane parallel to "
                     "the axis or face). Emboss raises it, deboss cuts it, scribe only splits the face.")
 

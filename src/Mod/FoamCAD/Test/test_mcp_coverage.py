@@ -105,8 +105,8 @@ MCP_ROUTES = {
               "FoamCAD_RecentFiles", "FoamCAD_ProjectFiles", "FoamCAD_Samples"),
     **_routes("equivalent_op", "DOC.EXPORT.*", "the Export dialog's formats", "FoamCAD_Export",
               "FoamCAD_ExportWithOptions"),
-    **_routes("equivalent_op", "CAD.ASSEMBLY.DUPLICATE", "P3: copy + paste linked is one op", "FoamCAD_AssemblyCopy",
-              "FoamCAD_AssemblyPasteLinked"),
+    **_routes("equivalent_op", "CAD.ASSEMBLY.DUPLICATE", "P3: copy + paste linked is one op",
+              "FoamCAD_AssemblyPasteLinked"),  # PLAN-035 A1: Copy left the ribbon (tree menu)
     **_routes("equivalent_op", "CAD.ASSEMBLY.COPY.INDEPENDENT", "P3", "FoamCAD_AssemblyPasteIndependent"),
     **_routes("equivalent_op", "CAD.VISIBILITY.SET", "isolate / visible",
               "FoamCAD_AssemblyIsolate", "FoamCAD_AssemblyIsolateTransparent", "FoamCAD_AssemblyExitIsolation"),
@@ -249,8 +249,7 @@ MCP_ROUTES = {
               "Sketcher_CopyClipboard", "Sketcher_Cut", "Sketcher_Paste"),
     **_routes("equivalent_op", "CAD.SKETCH.CONSTRAINT.AUTO", "PLAN-024 4-D: the constraints the toggle adds",
               "FoamCAD_SketchAutoConstraints"),
-    **_routes("equivalent_op", "CAD.ASSEMBLY.INSERT", "PLAN-024 4-D: the active assembly is the assembly input of "
-              "the CAD.ASSEMBLY ops; activating changes no model data", "Assembly_ActivateAssembly"),
+    # PLAN-035 A1: Assembly_ActivateAssembly left the ribbon for the tree menu, so it needs no route here.
     **_routes("equivalent_op", "CAD.SPREADSHEET.CREATE", "PLAN-024 4-D", "Spreadsheet_CreateSheet"),
     **_routes("equivalent_op", "CAD.SPREADSHEET.IMPORT", "PLAN-024 4-D", "Spreadsheet_Import"),
     **_routes("equivalent_op", "CAD.SPREADSHEET.ALIAS", "PLAN-024 4-D", "Spreadsheet_SetAlias"),
@@ -671,6 +670,8 @@ COMPOSITES = {
 #: BUG-265 (W7-X24): GUI options that set no operation input by design, each with the reason. MCP passes the
 #: operation's own inputs and reads results itself; these act on the GUI session only.
 GUI_ONLY = {
+    ("CAD.MATERIAL.SET", "kind"): "narrows the panel's material list to solids or fluids (PLAN-034 R4b)",
+    ("CAD.MATERIAL.USER.SET", "edit"): "fills the form from one of the user's materials (BUG-4719); MCP gives the name",
     ("CAD.MEASURE", "show_com"): "draws a centre-of-mass marker in the 3D view",
     ("CAD.MEASURE", "whole_body"): "reads view picks as their bodies (BUG-4250); MCP names the body in target",
     ("CAD.SURFACE.DEVIATION", "show_map"): "colours the deviation map in the 3D view",

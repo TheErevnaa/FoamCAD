@@ -126,18 +126,30 @@ def callout_text(source, name, kind, view, options):
 # ------------------------------------------------------------------ leaders
 
 
-def make_leader(doc, page, view, tip, end, name):
+def leader_points(tip, end, reference=0.0):
+    """Way points of a leader from ``tip`` to ``end`` (sheet mm, +y up) as deltas from the tip with +y down.  With
+    ``reference`` the line continues from ``end`` (its knee) as a horizontal reference line of that length, away
+    from the tip: a weld symbol sits on it.  BUG-4702: TechDraw draws a leader's last segment level
+    (``AutoHorizontal``), so a weld leader of two points lay flat along the edge and had no arrow line."""
+    dx, dy = end[0] - tip[0], -(end[1] - tip[1])
+    points = [(0.0, 0.0), (dx, dy)]
+    if reference:
+        points.append((dx + math.copysign(reference, dx), dy))
+    return points
+
+
+def make_leader(doc, page, view, tip, end, name, reference=0.0):
     """A native ``DrawLeaderLine`` from ``tip`` to ``end`` (sheet mm), owned by ``view``."""
     import FoamApp  # noqa: PLC0415
 
     leader = doc.addObject(LEADER, name)
     page.addView(leader)
     leader.LeaderParent = view
-    set_leader(leader, view, tip, end)
+    set_leader(leader, view, tip, end, reference)
     return leader
 
 
-def set_leader(leader, view, tip, end):
+def set_leader(leader, view, tip, end, reference=0.0):
     """(Re)aim a leader: its attach point is the tip (unscaled, from the view centre), its way points the deltas."""
     import FoamApp  # noqa: PLC0415
 
@@ -145,7 +157,7 @@ def set_leader(leader, view, tip, end):
     ox, oy = HD._view_origin(view)
     leader.X = (tip[0] - ox) / scale
     leader.Y = (tip[1] - oy) / scale
-    leader.WayPoints = [FoamApp.Vector(0.0, 0.0, 0.0), FoamApp.Vector(end[0] - tip[0], -(end[1] - tip[1]), 0.0)]
+    leader.WayPoints = [FoamApp.Vector(x, y, 0.0) for x, y in leader_points(tip, end, reference)]
 
 
 def make_rich(doc, page, leader, text, name, dx, dy):
@@ -179,10 +191,95 @@ def label_points(size_mm=None):
     return max(1, int(round(float(size_mm) / MM_PER_POINT)))
 
 
-def rich_html(text, size_mm=None):
+def rich_html(text, size_mm=None, font=""):
+    """The rich-annotation HTML of ``text``; ``font`` (a family name, BUG-4706) is written only when given."""
     from xml.sax.saxutils import escape  # noqa: PLC0415
 
-    return '<p style="font-size:%dpt;">%s</p>' % (label_points(size_mm), escape(str(text)))
+    family = "font-family:'%s';" % font if font else ""
+    return '<p style="%sfont-size:%dpt;">%s</p>' % (family, label_points(size_mm), escape(str(text)))
+
+
+# ------------------------------------------------------------------ annotation text style (BUG-4706)
+
+#: the letter height (mm) each SVG symbol of DRAWING.ANNOTATE is drawn with (model_ext); a note's is the sheet label size
+SYMBOL_TEXT_MM = {"surface_finish": 3.5, "gdt_frame": 3.6, "datum": 4.0}
+STYLED_KINDS = ("note",) + tuple(SYMBOL_TEXT_MM)
+_SYMBOL_FONT = 'font-family="Arial, sans-serif"'
+
+
+def text_style(ctx):
+    """``(font, size_mm)`` asked for an annotation's text: ``""`` / ``None`` leave it as it is drawn without them."""
+    params = ctx.command.params
+    op = ctx.command.command_id
+    font = str(params.get("font") or "").strip()
+    if any(char in font for char in "\"'<>;&"):
+        raise HD._fail("%s: font is a font family name (for example Arial); got %r" % (op, font))
+    size = params.get("text_height")
+    if size is not None:
+        size = HD._mm(ctx, size, "text_height")
+        if not 0.0 < size <= 1000.0:
+            raise HD._fail("%s: text_height is the letter height, a positive length; got %g mm" % (op, size))
+    if (font or size is not None) and params.get("kind") not in STYLED_KINDS:
+        raise HD._fail("%s: font and text_height apply to the kinds %s" % (op, ", ".join(STYLED_KINDS)))
+    return font, size
+
+
+def style_symbol(doc, sym, kind, font, size, placed):
+    """Give an SVG symbol its font and letter height. The height scales the whole symbol (its ``Scale``), as the
+    standards size a symbol from its lettering; one that touches its edge keeps touching it unless it was ``placed``
+    at a given position, and a frame's leader still ends on the frame's edge."""
+    if font:
+        sym.Symbol = sym.Symbol.replace(_SYMBOL_FONT, 'font-family="%s"' % font)
+    factor = 1.0 if size is None else size / SYMBOL_TEXT_MM[kind]
+    if abs(factor - 1.0) < 1e-9:
+        return
+    scale = HD._num(sym.Scale) * factor
+    sym.ScaleType = "Custom"
+    sym.Scale = scale
+    if not ("FcRefs" in sym.PropertiesList and sym.FcRefs):
+        return  # not tied to an edge: it stays where it is
+    dx, dy = (float(v) for v in sym.FcOffset.split(","))
+    x, y = HD._num(sym.X), HD._num(sym.Y)
+    anchor = (x - dx, y - dy)
+    if kind != "gdt_frame" and not placed:
+        dx, dy = dx * factor, dy * factor
+        x, y = anchor[0] + dx, anchor[1] + dy
+        sym.X, sym.Y = x, y
+        HD._set_prop(sym, "FcOffset", "%.6f,%.6f" % (dx, dy))
+    leader = doc.getObject(sym.FcLeader) if sym.FcLeader else None
+    view = doc.getObject(sym.FcView) if sym.FcView else None
+    width = re.search(r'width="([0-9.]+)mm"', sym.Symbol)
+    if leader is not None and view is not None and width:
+        set_leader(leader, view, anchor, (x - float(width.group(1)) * factor / 2.0, y))
+
+
+def styled(annotate):
+    """BUG-4706: DRAWING.ANNOTATE with ``font`` / ``text_height``. The annotation is made as before, then its text
+    gets the font and letter height: a note in its ``AnnoText``, a symbol in its ``Symbol`` and ``Scale``; both
+    are also kept on the object (``FcFont``, ``FcTextSize``, mm). Without either parameter nothing changes."""
+    def run(ctx):
+        font, size = text_style(ctx)  # refused before anything is made
+        annotate(ctx)
+        if not font and size is None:
+            return
+        H = HD._h()
+        doc = H._doc(ctx)
+        payload = ctx.artifacts[-1].payload
+        obj = doc.getObject(payload["object"])
+        kind = payload["kind"]
+        if kind == "note":
+            obj.AnnoText = rich_html(payload["text"], size, font)
+        else:
+            params = ctx.command.params
+            style_symbol(doc, obj, kind, font, size, params.get("x") is not None and params.get("y") is not None)
+        HD._set_prop(obj, "FcFont", font)
+        HD._set_prop(obj, "FcTextSize", "" if size is None else "%g" % size)
+        H._recompute(ctx, obj)
+        payload.update(font=font or None, text_height_mm=size)
+
+    run.__name__ = annotate.__name__
+    run.__doc__ = annotate.__doc__
+    return run
 
 
 # ------------------------------------------------------------------ callout

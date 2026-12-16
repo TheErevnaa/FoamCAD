@@ -44,6 +44,7 @@ SYMBOL_ROLES = ("surface_finish", "gdt_frame", "datum")
 SYMBOL_OFFSET = {"surface_finish": (0.0, 9.0), "gdt_frame": (26.0, 12.0), "datum": (0.0, 9.0)}
 CENTRE_EXTENSION_MM = 3.0
 THREAD_RATIO = 0.85
+WELD_REFERENCE_MM = 24.0  # the horizontal reference line a weld symbol sits on, after the leader's knee
 SHEET_EDGE_MM = 12.0
 
 
@@ -109,11 +110,22 @@ def _track(obj, role, kind, record, view, offset, leader=None):
 # ------------------------------------------------------------------ the annotation kinds
 
 
+def _picked_view(ctx):
+    """BUG-4702: the view whose drawn edge was picked on the sheet (``edge`` = ``View.EdgeN``), else None.  The pick
+    says which view the annotation belongs to; the panel's "In view" opens on the newest view, and a leader in that
+    one pointed at an edge it did not show."""
+    from . import sheet_refs as SR  # noqa: PLC0415
+
+    parsed = SR.parse_sheet_ref(ctx.command.params.get("edge"))
+    obj = HD._h()._doc(ctx).getObject(parsed[0]) if parsed else None
+    return obj if obj is not None and obj.isDerivedFrom(HD.VIEW) else None
+
+
 def _page_and_view(ctx, kind):
     H = HD._h()
     params = ctx.command.params
-    view = None
-    if params.get("view"):
+    view = _picked_view(ctx)
+    if view is None and params.get("view"):
         view = HD._typed(ctx, params["view"], HD.VIEW, "a drawing view")
     if kind in VIEW_KINDS and view is None:
         raise HD._fail("%s: a %s annotation belongs to a view; pass view" % (OP_ANNOTATE, kind.replace("_", " ")))
@@ -232,6 +244,79 @@ def gdt_frame(ctx, page, view):
             "edge": None if record is None else "%s.%s" % (record["source"], record["name"])}
 
 
+#: the stock picture of a weld tile that shows nothing (TechDraw's default for a new tile)
+BLANK_TILE = "blankTile.svg"
+
+
+def _tile_shows(tile) -> bool:
+    """Whether a weld tile carries a picture (not empty, not TechDraw's blank tile)."""
+    path = str(tile.SymbolFile or "").replace("\\", "/")
+    return bool(path) and path.rpartition("/")[2] != BLANK_TILE
+
+
+def weld_values(symbol) -> dict:
+    """What a placed weld symbol shows, as DRAWING.ANNOTATE parameters (its edit form opens on these): the side
+    is the tile that carries the picture, the type is the one it was made or last edited with."""
+    tiles = sorted((t for t in symbol.InList if t.TypeId == TILE), key=lambda t: -int(t.TileRow))
+    tile = next((t for t in tiles if _tile_shows(t)), tiles[0] if tiles else None)
+    rows = {row: side for side, row in X.WELD_ROWS.items()}
+    kind = str(getattr(symbol, "FcKind", "") or "")
+    return {"weld_type": kind if kind in X.WELD_TYPES else X.WELD_TYPES[0],
+            "side": rows.get(int(tile.TileRow), X.WELD_SIDES[0]) if tile is not None else X.WELD_SIDES[0],
+            "size": str(tile.LeftText or "") if tile is not None else "",
+            "text": str(symbol.TailText or ""), "all_around": bool(symbol.AllAround), "field": bool(symbol.FieldWeld)}
+
+
+def weld_edit(ctx):
+    """DRAWING.ANNOTATE ``kind='weld'`` with ``edit``: change a placed weld symbol where it stands (BUG-4702
+    follow-up). Only the parameters given change (weld_type, side, size, text, all_around, field); its leader, edge
+    and place stay. Returns ``(symbol, payload)``."""
+    H = HD._h()
+    import FoamApp  # noqa: PLC0415
+
+    params = ctx.command.params
+    if params.get("kind") != "weld":
+        raise HD._fail("%s: edit changes a placed weld symbol; pass kind='weld'" % OP_ANNOTATE)
+    symbol = HD._typed(ctx, params["edit"], WELD, "a weld symbol")
+    now = weld_values(symbol)
+    kind = params.get("weld_type") or now["weld_type"]
+    if kind not in X.WELD_TYPES:
+        raise HD._fail("%s: weld_type must be one of %s" % (OP_ANNOTATE, ", ".join(X.WELD_TYPES)))
+    side = params.get("side") or now["side"]
+    if side not in X.WELD_SIDES:
+        raise HD._fail("%s: side must be 'arrow' or 'other'" % OP_ANNOTATE)
+    path = os.path.join(FoamApp.getResourceDir(), "Mod", "TechDraw", "Symbols", "Welding", "AWS",
+                        X.weld_symbol_file(kind, side))
+    if not os.path.isfile(path):
+        raise HD._fail("%s: the stock weld symbol file %s is missing from this installation" % (OP_ANNOTATE, path))
+    tiles = [t for t in symbol.InList if t.TypeId == TILE]
+    tile = next((t for t in tiles if int(t.TileRow) == X.WELD_ROWS[side]), None)
+    if tile is None:
+        raise HD._fail("%s: %s has no tile on the %s side" % (OP_ANNOTATE, symbol.Name, side))
+    size = now["size"] if params.get("size") is None else str(params["size"])
+    blank = os.path.join(FoamApp.getResourceDir(), "Mod", "TechDraw", "Symbols", "Welding", BLANK_TILE)
+    for other in tiles:
+        if other is not tile and (_tile_shows(other) or other.LeftText):
+            other.SymbolFile = blank  # the picture moves to the other side of the reference line
+            other.LeftText = ""
+    tile.SymbolFile = path
+    tile.LeftText = size
+    if params.get("all_around") is not None:
+        symbol.AllAround = bool(params["all_around"])
+    if params.get("field") is not None:
+        symbol.FieldWeld = bool(params["field"])
+    if params.get("text") is not None:
+        symbol.TailText = str(params["text"])
+    HD._set_prop(symbol, "FcKind", kind)
+    H._recompute(ctx, symbol)
+    for obj in (symbol, *tiles):
+        ctx.modified.append(HD._ref(obj.Name))
+    return symbol, {"object": symbol.Name, "kind": "weld", "edited": True, "weld_type": kind, "side": side,
+                    "leader": symbol.Leader.Name if symbol.Leader is not None else None, "tile": tile.Name,
+                    "size": size, "text": str(symbol.TailText or ""), "all_around": bool(symbol.AllAround),
+                    "field": bool(symbol.FieldWeld)}
+
+
 def datum(ctx, page, view):
     letter = _text(ctx, "letter", "a datum feature").upper()
     try:
@@ -259,22 +344,21 @@ def weld(ctx, page, view):
     if side not in X.WELD_SIDES:
         raise HD._fail("%s: side must be 'arrow' or 'other'" % OP_ANNOTATE)
     path = os.path.join(FoamApp.getResourceDir(), "Mod", "TechDraw", "Symbols", "Welding", "AWS",
-                        "%s%s.svg" % (X.WELD_SYMBOLS[kind], "Down" if side == "arrow" else "Up") if kind != "plug"
-                        else "plug.svg")
+                        X.weld_symbol_file(kind, side))
     if not os.path.isfile(path):
         raise HD._fail("%s: the stock weld symbol file %s is missing from this installation" % (OP_ANNOTATE, path))
     end = _place(ctx, page, view, tip, (30.0, 16.0))
     name = params.get("name", "Weld")
-    leader = DX.make_leader(doc, page, view, tip, end, "%sLeader" % name)
+    leader = DX.make_leader(doc, page, view, tip, end, "%sLeader" % name, WELD_REFERENCE_MM)
     symbol = doc.addObject(WELD, name)
     symbol.Leader = leader
+    page.addView(symbol)  # BUG-4702: a symbol that is not one of the page's views is never drawn
     symbol.AllAround = bool(params.get("all_around", False))
     symbol.FieldWeld = bool(params.get("field", False))
     symbol.TailText = str(params.get("text", "") or "")
-    tile = doc.addObject(TILE, "%sTile" % name)
-    tile.TileParent = symbol
-    tile.TileRow = 0
-    tile.TileColumn = 0
+    # BUG-4702: TechDraw gives a weld symbol its two tiles (row 0 above the reference line: the arrow side; row -1
+    # below it: the other side) and draws only those, so a third tile made here was never shown
+    tile = next(t for t in symbol.InList if t.TypeId == TILE and int(t.TileRow) == X.WELD_ROWS[side])
     tile.SymbolFile = path
     tile.LeftText = str(params.get("size", "") or "")
     HD._set_prop(leader, "FcRole", "weld_leader")
@@ -571,6 +655,13 @@ def annotate(ctx) -> None:
     kind = ctx.command.params.get("kind")
     if kind not in X.ANNOTATION_KINDS:
         raise HD._fail("%s: kind must be one of %s" % (OP_ANNOTATE, ", ".join(X.ANNOTATION_KINDS)))
+    if ctx.command.params.get("edit"):
+        symbol, payload = weld_edit(ctx)
+        page = symbol.findParentPage()
+        payload.update(sheet=None if page is None else page.Name, view=str(getattr(symbol, "FcView", "") or "") or None,
+                       status=M.STATUS_OK)
+        ctx.artifacts.append(HD._artifact("drawing_annotation", payload))
+        return
     page, view = _page_and_view(ctx, kind)
     if kind in ("centre_mark", "centre_line", "cosmetic_thread"):
         payload = mark(ctx, page, view, kind)
@@ -649,7 +740,9 @@ def _symbol_width(sym):
     import re  # noqa: PLC0415
 
     match = re.search(r'width="([0-9.]+)mm"', sym.Symbol)
-    return float(match.group(1)) if match else 0.0
+    # BUG-4706: a symbol given a text height is drawn at its own Scale (dims_ext.style_symbol)
+    scale = HD._num(sym.Scale) if getattr(sym, "ScaleType", "") == "Custom" else 1.0
+    return float(match.group(1)) * scale if match else 0.0
 
 
 def refresh_all(doc, sheet=None):
@@ -697,7 +790,7 @@ def hatch(ctx) -> None:
         raise HD._fail("%s: scale must be greater than zero" % OP_HATCH)
     if action == "add":
         view = HD._typed(ctx, H._require(ctx, "view"), HD.VIEW, "a drawing view")
-        faces = _faces(ctx, params.get("face", "Face0"))
+        faces = _view_faces(ctx, view, params.get("face", "Face0"))
         if not os.path.isfile(_pat_path()):
             raise HD._fail("%s: the stock TechDraw pattern file %s is missing from this installation"
                            % (OP_HATCH, _pat_path()))
@@ -727,7 +820,7 @@ def hatch(ctx) -> None:
         if rotation is not None:
             obj.PatternRotation = rotation
         if params.get("face") is not None:
-            obj.Source = (obj.Source[0], _faces(ctx, params["face"]))
+            obj.Source = (obj.Source[0], _view_faces(ctx, obj.Source[0], params["face"]))
         H._recompute(ctx, obj)
         ctx.modified.append(HD._ref(obj.Name))
         what = obj
@@ -745,6 +838,22 @@ def _faces(ctx, text):
     if not names or any(not re.fullmatch(r"Face[0-9]+", n) for n in names):
         raise HD._fail("%s: face must be FaceN (the view's own face numbering, from Face0), or several separated by "
                        "commas; got %r" % (OP_HATCH, text))
+    return names
+
+
+def _view_faces(ctx, view, text):
+    """``_faces`` checked against the view (BUG-4704): a hatch on a face the view does not have draws nothing, so it
+    is refused by name instead of reported done.  A view that is still drawing cannot be counted and is let through."""
+    from . import render_ext as RX  # noqa: PLC0415
+
+    names = _faces(ctx, text)
+    if HD.view_state(view) == "ready":
+        count = len(RX.face_loops(RX.view_loops(view)))
+        missing = [n for n in names if int(n[4:]) >= count]
+        if missing:
+            have = "has no closed outline to hatch" if not count else "has only Face0" if count == 1 else \
+                "has %d faces (Face0 to Face%d)" % (count, count - 1)
+            raise HD._fail("%s: view %s %s; %s cannot be hatched" % (OP_HATCH, view.Name, have, ", ".join(missing)))
     return names
 
 

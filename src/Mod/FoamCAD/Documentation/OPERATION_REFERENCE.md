@@ -30,7 +30,7 @@ not listed. The same schemas are served over MCP as
 | `CAD.ASSEMBLY.EXPORT` | V1 | automation_safe | **assembly**, **path**, overwrite |
 | `CAD.ASSEMBLY.FLEXIBLE` | V1 | automation_safe | **assembly**, flexible, target, targets |
 | `CAD.ASSEMBLY.GROUND` | V1 | automation_safe | **assembly**, **target**, mode |
-| `CAD.ASSEMBLY.INSERT` | V1 | automation_safe | **assembly**, configuration, fix_first, mate_references, name, position, rigid, source, source_document, sources |
+| `CAD.ASSEMBLY.INSERT` | V1 | automation_safe | **assembly**, configuration, fix_first, hide_source, mate_references, name, position, rigid, source, source_document, sources |
 | `CAD.ASSEMBLY.INTERFERENCE` | V1 | automation_safe | **assembly**, exclude, hole_alignment, hole_tolerance, ignore_pairs, min_volume, subassemblies, tolerance |
 | `CAD.ASSEMBLY.JOINT.CREATE` | V1 | review_required | **assembly**, **joint_type**, **reference1**, **reference2**, angle, angle_max, angle_min, distance, distance2, flip, keep_position, length_max, length_min, name, offset, rotation |
 | `CAD.ASSEMBLY.JOINT.EDIT` | V1 | review_required | **assembly**, angle, angle_max, angle_min, distance, distance2, flip, joint, joint_type, joints, length_max, length_min, offset, reference1, reference2, rotation, suppressed |
@@ -88,7 +88,7 @@ not listed. The same schemas are served over MCP as
 | `CAD.CHECK.GEOMETRY` | post_v1 | automation_safe | **target** |
 | `CAD.CLEARANCE` | post_v1 | automation_safe | **targets** |
 | `CAD.COMPARE.BODIES` | post_v1 | automation_safe | **reference**, **target**, samples, tolerance |
-| `CAD.COMPONENT.CREATE` | V1 | automation_safe | **label**, **objects**, name |
+| `CAD.COMPONENT.CREATE` | V1 | automation_safe | **label**, **objects**, assembly, name |
 | `CAD.CONTEXT.REFERENCE` | post_v1 | automation_safe | **assembly**, **host**, **sibling**, kind, mode, name, object, subelement |
 | `CAD.CONTEXT.REPAIR` | post_v1 | automation_safe | **action**, **assembly**, **host**, **name**, object, sibling, subelement |
 | `CAD.CONTEXT.SKETCH` | post_v1 | automation_safe | **assembly**, **host**, **sibling**, kind, mode, name, object, sketch_name, subelement |
@@ -136,7 +136,10 @@ not listed. The same schemas are served over MCP as
 | `CAD.LAYOUT.UPDATE_MODE` | post_v1 | automation_safe | **mode**, names |
 | `CAD.LAYOUT.WHERE_USED` | post_v1 | automation_safe | search |
 | `CAD.LOFT` | V1 | review_required | auxiliary, binormal, centerline, check_compatibility, closed, cut, end, frenet, guide, guide_scale, guide_tangents, guides, interior, max_degree, merge_faces, mode, name, normalize, profile_orientation, ruled, samples, scale, seams, sections, solid, start, target, thin, thin_side, tolerance, transition, twist, twist_turns |
-| `CAD.MATERIAL.SET` | post_v1 | automation_safe | **material**, **objects** |
+| `CAD.MATERIAL.FLUID.SET` | post_v1 | automation_safe | **fluid** |
+| `CAD.MATERIAL.LIST` | post_v1 | automation_safe | id, kind, limit, search |
+| `CAD.MATERIAL.SET` | post_v1 | automation_safe | **material**, **objects**, apply_appearance |
+| `CAD.MATERIAL.USER.SET` | post_v1 | automation_safe | **density**, **name**, conductivity, kind, source, specific_heat, viscosity |
 | `CAD.MEASURE` | V1 | automation_safe | density, entities, mass, material, project_on, quantities, section_offset, section_plane, target |
 | `CAD.MIRROR` | V1 | automation_safe | **base**, fuse, name, pivot, plane, scope |
 | `CAD.OBJECT.COPY` | post_v1 | automation_safe | **objects**, dependencies |
@@ -353,7 +356,7 @@ not listed. The same schemas are served over MCP as
 
 | Operation | Release | Automation | Parameters |
 |---|---|---|---|
-| `DRAWING.ANNOTATE` | post_v1 | automation_safe | **kind**, all_around, by, characteristic, date, datums, edge, edge2, extension, field, letter, name, process, rev, sheet, side, size, text, tolerance, view, weld_type, x, y |
+| `DRAWING.ANNOTATE` | post_v1 | automation_safe | **kind**, all_around, by, characteristic, date, datums, edge, edge2, edit, extension, field, font, letter, name, process, rev, sheet, side, size, text, text_height, tolerance, view, weld_type, x, y |
 | `DRAWING.BALLOON` | post_v1 | automation_safe | **bom**, **view**, item, name, part, x, y |
 | `DRAWING.BALLOON.AUTO` | post_v1 | automation_safe | **view**, bom |
 | `DRAWING.BOM` | post_v1 | automation_safe | **assembly**, **sheet**, name, x, y |

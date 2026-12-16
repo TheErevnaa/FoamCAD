@@ -386,8 +386,17 @@ try:
 except Exception as _exc:
     FoamApp.Console.PrintWarning("[FoamCAD] exploded-state observer unavailable: %s\n" % _exc)
 
-# Ribbon extension load gate (ISSUE-27). Add-ons named in Preferences >
-# FoamCAD > "Disabled extensions" get FoamCAD's own --disable-addon treatment
+# PLAN-034 R4b: a file saved before the material library names a material of the earlier table; on open each
+# such part gets its library id once, and the mapping (with every density that changed) goes to the Report view.
+try:
+    from foamcad.cad.material_names import install as _install_material_mapping
+
+    _install_material_mapping()
+except Exception as _exc:
+    FoamApp.Console.PrintWarning("[FoamCAD] material name mapping unavailable: %s\n" % _exc)
+
+# Ribbon extension load gate (ISSUE-27). Add-ons unticked in Preferences >
+# FoamCAD > Add-ons (the "Disabled extensions" setting) get FoamCAD's own --disable-addon treatment
 # for their GUI side: FoamGuiInit reads DisabledAddons per add-on, after
 # every Init.py has run, so the add-on's InitGui.py -- where it builds its UI
 # and registers ribbon tabs -- never runs. Only folders in the user's Mod
@@ -403,6 +412,11 @@ try:
         if _name.strip() and _name.strip().lower() != "foamcad":
             _disabled.add(_name.strip().lower())
     _user_mod = os.path.join(FoamApp.getUserAppDataDir(), "Mod")
+    # PLAN-034 R3b: an add-on whose removal waited for this start (its files were in use) is deleted now;
+    # one that is still in use stays scheduled and its GUI is not loaded.
+    from foamcad.addons import apply_pending as _apply_pending_addons
+    for _name in _apply_pending_addons(_user_mod):
+        _disabled.add(_name.lower())
     if _disabled and os.path.isdir(_user_mod):
         _gated = []
         for _folder in os.listdir(_user_mod):

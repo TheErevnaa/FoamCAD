@@ -169,6 +169,7 @@ class PrepWrap(_FoamCADCommand):
             instructions="Add the passages that must stay open (a cooling channel, a port), then press "
             "Enter. Enter commits one undo step and keeps the originals; Esc cancels. The envelope is "
             "tessellated: converting it to a solid is a separate step.",
+            prompt=tr("Add the passages that must stay open, then press Enter."),
         )
         state["dock"] = dock
         if dock is not None:

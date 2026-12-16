@@ -231,11 +231,15 @@ _STORE_STAMP: list = [None]
 
 
 def approvals_path() -> str:
-    """The approvals file: `FOAMCAD_APPROVALS_FILE`, else `<user data>/FoamCAD/ext-approvals.json`."""
+    """The approvals file: `FOAMCAD_APPROVALS_FILE`, else `<user data>/FoamCAD/ext-approvals.json`.
+
+    The user data folder is the custom profile's when one is set (`FOAMCAD_USER_DATA`, else `FOAMCAD_USER_HOME`,
+    as `ApplicationDirectories::getCustomPaths`), so a portable or scratch profile keeps its approvals to itself."""
     given = os.environ.get("FOAMCAD_APPROVALS_FILE")
     if given:
         return given
-    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+    base = (os.environ.get("FOAMCAD_USER_DATA") or os.environ.get("FOAMCAD_USER_HOME")
+            or os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"))
     return os.path.join(base, "FoamCAD", _STORE_NAME)
 
 

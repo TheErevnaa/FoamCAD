@@ -19,6 +19,8 @@ import ctypes
 
 # Not imported from gui_block_by_tool_check: that check runs itself when imported under its own name.
 SKIP = ("FoamCAD_CheckForUpdates", "FoamCAD_StartAgentSession")
+#: Panels whose Options panel is saved as a picture (P24_CHECK_EVIDENCE/bug4639).
+SHOTS = ("DynamicGrid", "VolumeExtract", "Wrap")
 
 
 def native_dialogs():
@@ -161,6 +163,10 @@ def main():
               % (name, dock.width(), view, bar, "; wider: " + ", ".join(wide[:6]) if bar > 0 else ""), bar == 0)
         form_labels = [w for w in body.findChildren(QtWidgets.QCheckBox) if w.isVisible() and not w.text()]
         check("%s: every check box holds its label (%d bare)" % (name, len(form_labels)), not form_labels)
+        if any(key in name for key in SHOTS):  # the three panels the 2026-12-08 sweep fixed, for the owner's look
+            folder = Path(os.environ.get("P24_CHECK_EVIDENCE") or os.environ.get("TEMP") or ".") / "bug4639"
+            folder.mkdir(parents=True, exist_ok=True)
+            dock.grab().save(str(folder / ("%s.png" % name)))
         opened.append(name)
 
     actions = {}

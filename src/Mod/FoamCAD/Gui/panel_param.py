@@ -114,8 +114,10 @@ from foamcad.param.slider import NONE as _NO_SLIDER, PREVIEW_STEPS, control_for,
 from foamcad.param import equations as _equations  # noqa: E402
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 try:  # PLAN-028 PS-1: parameter sliders and the range preview
     from . import param_sliders as _sliders
@@ -213,15 +215,15 @@ def show_parameters_panel():  # pragma: no cover - requires a GUI session
         layout.addWidget(status)
 
         # §3.10 and §14.1 in the UI rather than only in a comment.
-        note = QtGui.QLabel(
+        note = QtGui.QLabel(body)
+        tool_guidance.set_note(
+            note, tr("Type new values in the Value column."),
             tr("Values are shown in FoamCAD's canonical units (mm, deg) whatever "
             "unit they were authored in. Type new values into the Value column "
             "(e.g. 70 or 2 in). With Rebuild on Enter ticked, Enter rebuilds the "
             "model with the value as one reversible revision; untick it to collect "
             "several values, see what they will change (§3.8) and apply them together. "
-            "A parameter with a formula is driven and cannot be set directly (§14.1)."),
-            body,
-        )
+            "A parameter with a formula is driven and cannot be set directly (§14.1)."))
         note.setWordWrap(True)
         layout.addWidget(note)
 
@@ -2370,9 +2372,11 @@ def _build_config_group(body, layout, dock):  # pragma: no cover - requires a GU
     matrix.setMinimumHeight(140)
     matrix.itemChanged.connect(_config_cell_edited)
     box.addWidget(matrix)
-    note = QtGui.QLabel(
+    note = QtGui.QLabel(group)
+    tool_guidance.set_note(
+        note, tr("Each column is a configuration; edit a cell to change it."),
         tr("Each column is a configuration. Edit a value, tick a suppression box or type a property "
-        "to change that configuration only; editing the active one rebuilds the model."), group)
+        "to change that configuration only; editing the active one rebuilds the model."))
     note.setWordWrap(True)
     box.addWidget(note)
     layout.addWidget(group)
@@ -3115,10 +3119,12 @@ def _build_study_group(body, layout, dock):  # pragma: no cover - requires a GUI
     results.setEditTriggers(QtGui.QAbstractItemView.NoEditTriggers)
     results.verticalHeader().setVisible(False)
     box.addWidget(results)
-    note = QtGui.QLabel(
+    note = QtGui.QLabel(group)
+    tool_guidance.set_note(
+        note, tr("Each point rebuilds the model and records the ticked measures."),
         tr("Each point rebuilds the model and records the ticked measures. A point that is out of range or does not "
         "rebuild is marked failed (hover for the reason) and skipped; the model and every configuration end "
-        "exactly as they started, so a run leaves no net change."), group)
+        "exactly as they started, so a run leaves no net change."))
     note.setWordWrap(True)
     box.addWidget(note)
     layout.addWidget(group)

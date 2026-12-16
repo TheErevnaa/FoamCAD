@@ -146,6 +146,7 @@ class RepairFixAll(_FoamCADCommand):
             "RepairFix", self.menu_text, fields, apply,
             instructions="Fixes what Check lists, within the declared deviation. Enter commits one undo step "
             "and keeps the original; Esc cancels.",
+            prompt=tr("Fix what Check lists; Enter applies and keeps the original."),
         )
         if dock is not None:
             fit_fix_tolerance(dock)
@@ -247,6 +248,7 @@ class PrepFillHoles(_FoamCADCommand):
             preview=lambda values: run(values, preview),
             instructions="Fills the holes and shows the result in the Check dock. Enter commits one undo step; "
             "Esc cancels.",
+            prompt=tr("Type the largest hole to fill, then press Enter."),
         )
 
 
@@ -296,6 +298,7 @@ class PrepFixTopology(_FoamCADCommand):
             preview=lambda values: run(values, preview),
             instructions="Each repair keeps the original and refuses when it cannot make the body better. "
             "Enter commits one undo step; Esc cancels.",
+            prompt=tr("Choose the repair, then press Enter."),
         )
         if dock is not None:
             gap_frame(dock, gap)
@@ -344,6 +347,7 @@ class MeshToSolid(_FoamCADCommand):
         return show_options(
             "MeshToSolid", tr("Mesh to Solid: %s") % path.replace("\\", "/").rsplit("/", 1)[-1], fields, apply,
             instructions="Repairs the mesh and builds a solid, then Done. Esc cancels.",
+            prompt=tr("Set the largest hole to fill; Done builds the solid."),
         )
 
 

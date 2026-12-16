@@ -194,6 +194,9 @@ def install_theme_lines():  # pragma: no cover - FoamCAD
     if _open_observer is None:
         _open_observer = _OpenObserver()
         FoamApp.addDocumentObserver(_open_observer)
+    from .canvas_theme import install_theme_guard  # noqa: PLC0415 - BUG-4633: the theme's own guard, same turn
+
+    install_theme_guard()
 
 
 __all__ = ["BLACK", "STOCK_LINE", "WHITE", "as_tuple", "background_colours", "follows_background",

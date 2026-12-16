@@ -1,70 +1,37 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Material library and custom property table (D6: R1-A25, R3-B16, R1-m129). Pure: no FoamCAD import.
+"""Material names, densities and the custom property table (D6: R1-A25, R3-B16, R1-m129). Pure: no FoamCAD import.
 
-A material is a name, a density in kg/m^3 and a display colour. Naming a library material on a part
-(CAD.PART.PROPERTIES.SET) writes the same name into the BOM material column, the density the mass
-figures read, and, on request, the colour the bodies show; a drawing title block reads the name.
-A density can also be typed for a material the library does not know. The table is plain data so a
-mass roll-up (assembly or part) can call ``density_of`` without importing the GUI.
+PLAN-034 R4b (D8): the table that lived here is retired. Every answer now comes from FoamCAD's material
+library (``material_library``: ``Resources/materials/index.json`` plus the user's own materials), so Part
+Properties, the BOM, the mass figures and a drawing title block read one source. The 18 names of the
+earlier table still work: the library maps each to its id (``material_names`` keeps the earlier values
+for the one-time mapping of older files).
 
-Densities are the usual handbook values for the named grade; they are starting points, not
-certified material data, and the part keeps whatever number the user typed over them.
+Naming a library material on a part (CAD.PART.PROPERTIES.SET, CAD.MATERIAL.SET) writes its name into the
+BOM material column, its id beside it, the density the mass figures read, and, on request, the colour the
+bodies show. A density can also be typed for a material the library does not know.
+
+Library values are starting points with a stated source, not certified material data, and the part keeps
+whatever number the user typed over them.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
 
-
-@dataclass(frozen=True)
-class Material:
-    name: str
-    density_kg_m3: float
-    colour: tuple  # sRGB 0-1
-    note: str = ""
-
-
-def _m(name, density, rgb, note=""):
-    return Material(name, float(density), tuple(c / 255.0 for c in rgb), note)
-
-
-_TABLE = (
-    _m("Steel", 7850, (140, 145, 150), "carbon steel"),
-    _m("Stainless Steel 304", 8000, (190, 195, 200)),
-    _m("Aluminium 6061", 2700, (200, 205, 210)),
-    _m("Aluminium 7075", 2810, (195, 200, 208)),
-    _m("Titanium Ti-6Al-4V", 4430, (160, 160, 165)),
-    _m("Copper", 8960, (184, 115, 51)),
-    _m("Brass", 8500, (200, 170, 70)),
-    _m("Cast Iron", 7200, (95, 98, 102)),
-    _m("ABS", 1040, (230, 225, 210)),
-    _m("Nylon PA6", 1140, (235, 235, 225)),
-    _m("Polycarbonate", 1200, (210, 225, 235)),
-    _m("PLA", 1240, (220, 90, 60)),
-    _m("Carbon Fibre Laminate", 1600, (40, 40, 45)),
-    _m("Glass", 2500, (170, 210, 220)),
-    _m("Oak", 750, (160, 120, 70)),
-    _m("Concrete", 2400, (170, 170, 165)),
-    _m("Water", 1000, (90, 150, 220)),
-    _m("Air", 1.204, (225, 235, 245), "20 C, 1 atm"),
-)
-
-LIBRARY = {m.name.lower(): m for m in _TABLE}
-
-
-def _key(name) -> str:
-    return re.sub(r"\s+", " ", str(name or "")).strip().lower()
+from . import material_library
 
 
 def lookup(name):
-    """The library material called ``name`` (case and spacing ignored), or None."""
-    return LIBRARY.get(_key(name))
+    """The library material *name* means (an id, an earlier FoamCAD name, or a name only one material has;
+    case and spacing ignored), or None. The entry has ``id``, ``name``, ``density_kg_m3`` and ``colour``."""
+    return material_library.library().resolve(name) if str(name or "").strip() else None
 
 
 def names() -> list:
-    """Library names, sorted case-insensitively, for a picker."""
-    return sorted((m.name for m in _TABLE), key=str.lower)
+    """The short list a picker offers (the 18 common names), sorted case-insensitively. The whole library is
+    searched on the Material tab; ``lookup`` takes any of its ids."""
+    return sorted(material_library.library().old_names, key=str.lower)
 
 
 def density_of(name):

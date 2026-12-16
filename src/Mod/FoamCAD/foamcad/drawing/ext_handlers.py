@@ -10,3 +10,5 @@ EXT_DRAWING_HANDLERS = {
                   export_ext.EXPORT_EXT_HANDLERS)
     for op, handler in table.items()
 }
+# BUG-4706: an annotation's font and letter height are applied after it is made (dims_ext.styled)
+EXT_DRAWING_HANDLERS[notes.OP_ANNOTATE] = HD._observed(dims_ext.styled(notes.annotate))

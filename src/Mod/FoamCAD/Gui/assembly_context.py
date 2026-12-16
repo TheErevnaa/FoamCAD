@@ -58,6 +58,8 @@ def identity(obj):
 def display_name(obj):
     doc, name = identity(obj)
     label = getattr(obj, "Label", name)
+    if not name:  # PLAN-035 A2: an assembly Insert part makes on Place has no name yet
+        return f"{label}  [{doc}]"
     return f"{label}  [{doc}:{name}]" if doc else f"{label}  [{name}]"
 
 
@@ -68,6 +70,26 @@ def link_source(obj):
 
 def is_occurrence(obj):
     return getattr(obj, "TypeId", "") in ("App::Link", "Assembly::AssemblyLink")
+
+
+def loose_root(obj):
+    """BUG-4708: the part to insert for *obj* when no assembly holds it: its outermost container (a Body, a
+    component) or the object itself. None for an assembly, a joint, and anything that is inside an assembly."""
+    if obj is None or is_assembly(obj) or is_joint(obj):
+        return None
+    top, seen = obj, set()
+    while True:
+        if any(is_assembly(owner) for owner in getattr(top, "InList", ()) or ()):
+            return None
+        parent = getattr(top, "getParentGeoFeatureGroup", lambda: None)()
+        if parent is None or id(parent) in seen:
+            break
+        if is_assembly(parent):
+            return None
+        seen.add(id(parent))
+        top = parent
+    linkable = hasattr(top, "Shape") or getattr(top, "isDerivedFrom", lambda *_: False)("App::Part")
+    return top if linkable else None
 
 
 def is_joint(obj):

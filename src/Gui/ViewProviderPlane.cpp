@@ -33,11 +33,15 @@
 #include <Inventor/nodes/SoSwitch.h>
 #include <Inventor/SbColor.h>
 
+#include <App/Application.h>
 #include <App/Datums.h>
 #include <App/Document.h>
+#include <App/PropertyStandard.h>
+#include <Base/Color.h>
 #include <Gui/ViewParams.h>
 
 #include "ViewProviderPlane.h"
+#include "Inventor/SoAxisCrossKit.h"
 #include "ViewProviderCoordinateSystem.h"
 
 #include <Utilities.h>
@@ -78,6 +82,7 @@ void ViewProviderPlane::attach(App::DocumentObject* obj)
     // ShapeAppearance.setTransparency(0.8);
     auto material = new SoMaterial();
     material->transparency.setValue(0.85f);
+    pMaterial = material;
 
     if (!role.empty()) {
         ShapeAppearance.setDiffuseColor(getColor(role));
@@ -191,9 +196,76 @@ void ViewProviderPlane::onSelectionChanged(const SelectionChanges& msg)
     }
 }
 
+// FoamCAD (BUG-4707): a stock plane is one square of the preference size about its own origin, at a constant size on
+// screen (soScale). A plane made on a face has its origin wherever the face's surface has it and was drawn there, a
+// small faint square off the face. A plane that carries DisplayExtents (a float list: centre x, centre y, half width,
+// half height, in millimetres in the plane's own frame) is drawn as that rectangle in model units, in the colour of a
+// PartDesign datum plane. The module that makes the plane writes the property; no other plane changes.
+bool ViewProviderPlane::displayExtents(float& cx, float& cy, float& hx, float& hy) const
+{
+    auto prop = dynamic_cast<App::PropertyFloatList*>(pcObject->getPropertyByName("DisplayExtents"));
+    if (!prop || prop->getSize() != 4) {
+        return false;
+    }
+    const std::vector<double>& values = prop->getValues();
+    cx = static_cast<float>(values[0]);
+    cy = static_cast<float>(values[1]);
+    hx = static_cast<float>(values[2]);
+    hy = static_cast<float>(values[3]);
+    return hx > 0.0F && hy > 0.0F;
+}
+
+void ViewProviderPlane::updateData(const App::Property* prop)
+{
+    ViewProviderDatum::updateData(prop);
+    if (pCoords && prop && prop->getName() && strcmp(prop->getName(), "DisplayExtents") == 0) {
+        updatePlaneSize();
+    }
+}
+
+void ViewProviderPlane::finishRestoring()
+{
+    ViewProviderDatum::finishRestoring();
+    if (pCoords) {
+        updatePlaneSize();  // DisplayExtents is read from the file after attach()
+    }
+}
+
 void ViewProviderPlane::updatePlaneSize()
 {
     if (!pcObject->isAttachedToDocument()) {
+        return;
+    }
+
+    float cx = 0.0F;
+    float cy = 0.0F;
+    float hx = 0.0F;
+    float hy = 0.0F;
+    const bool extents = displayExtents(cx, cy, hx, hy);
+    if (soScale->active.getValue() != (extents ? 0.0F : 1.0F)) {
+        soScale->active = extents ? 0.0F : 1.0F;
+    }
+    if (extents) {
+        const unsigned long packed = App::GetApplication()
+                                         .GetParameterGroupByPath(
+                                             "User parameter:BaseApp/Preferences/Mod/PartDesign"
+                                         )
+                                         ->GetUnsigned("DefaultDatumColor", 0xFFD70099);
+        const Base::Color datum(static_cast<uint32_t>(packed));
+        const SbColor color(datum.r, datum.g, datum.b);
+        pMaterial->ambientColor.setValue(color);
+        pMaterial->diffuseColor.setValue(color);
+        pMaterial->transparency.setValue(datum.a);
+
+        const SbVec3f verts[4] = {
+            SbVec3f(cx + hx, cy + hy, 0),
+            SbVec3f(cx + hx, cy - hy, 0),
+            SbVec3f(cx - hx, cy - hy, 0),
+            SbVec3f(cx - hx, cy + hy, 0),
+        };
+        pTextTranslation->translation.setValue(SbVec3f(cx + hx / 2 - 2, cy + hy / 2 - 6, 0));  // NOLINT
+        pCoords->point.setNum(4);
+        pCoords->point.setValues(0, 4, verts);
         return;
     }
 

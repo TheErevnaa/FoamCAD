@@ -55,6 +55,11 @@ TOUR = (
 )
 
 WHATS_NEW = (
+    "A tool's purpose is in the hover tip of its ribbon button and panel header; F1 opens its manual entry.",
+    "Preferences ▸ FoamCAD ▸ Ribbon tabs chooses the tabs shown (Drafting and BIM are hidden by default); "
+    "Add-ons installs, enables and removes add-ons.",
+    "Material tab: search the material library, assign a material to bodies and set the domain fluid.",
+    "Assembly tab: fewer buttons, other tools in drop-downs; Insert part creates the assembly when there is none.",
     "FoamCAD opens on the File tab with no document; File lists recent files and the files of the open project. "
     "New documents are named Design_00, Design_01, ...",
     "Finishing a closed sketch makes a surface of every closed area; a Design or Surface tool finishes the open "

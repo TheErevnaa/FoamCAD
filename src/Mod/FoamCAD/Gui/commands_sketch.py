@@ -34,6 +34,24 @@ def target_sketch():
     return None
 
 
+def region_sketch(picked):
+    """BUG-4711: the sketch a selected sketch region comes from, else None (pure). Leave Sketch and Close select the
+    face of the sketch's surface (`Sketch_Surface`, which links its sketch as SourceSketch), not the sketch; an
+    imprint on a solid is a face of that solid, not a region to extrude."""
+    source = getattr(picked, "SourceSketch", None)
+    if not str(getattr(source, "TypeId", "")).startswith("Sketcher::"):
+        return None
+    return None if getattr(getattr(picked, "Shape", None), "Solids", None) else source
+
+
+def extrude_target():
+    """`target_sketch`, else the sketch of the first selected sketch region (BUG-4711), else None."""
+    sketch = target_sketch()
+    if sketch is not None:
+        return sketch
+    return next(filter(None, map(region_sketch, FoamGui.Selection.getSelection())), None)
+
+
 #: |cos| between the sketch normal and the view direction above which the Pull arrow points at the camera (the
 #: manipulator's end_on test).
 FACING = 0.92
@@ -71,10 +89,10 @@ class SketchExtrudeRegion(_FoamCADCommand):
                 "An open profile is refused.")
 
     def IsActive(self):  # pragma: no cover - FoamCAD GUI state
-        return target_sketch() is not None and super().IsActive()
+        return extrude_target() is not None and super().IsActive()
 
     def Activated(self):  # pragma: no cover - GUI
-        sketch = target_sketch()
+        sketch = extrude_target()
         if sketch is None:
             from .statusbar import user_error
 

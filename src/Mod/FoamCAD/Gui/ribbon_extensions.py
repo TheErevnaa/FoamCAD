@@ -69,7 +69,7 @@ def current_policy():
 #: Preferences > FoamCAD > "Disabled extensions" (ISSUE-27). `Init.py` reads
 #: the same value before any add-on's InitGui.py runs.
 DISABLED_GROUP = "User parameter:BaseApp/Preferences/Mod/FoamCAD/Extensions"
-DISABLED_REASON = "disabled in Preferences > FoamCAD > Disabled extensions"
+DISABLED_REASON = "disabled in Preferences > FoamCAD > Add-ons"
 
 
 def parse_disabled(text: str) -> frozenset[str]:

@@ -230,7 +230,7 @@ def main():
         report = next(a.payload for a in mass.artifacts if a.kind == "assembly_mass")
         check("the base weighs its stock material card (%s kg/m3)" % round(brass_density),
               abs(rows["Base"]["mass_kg"] - 2000 * brass_density * 1e-9) < 1e-9
-              and rows["Base"]["density_source"] == "library:Brass")
+              and rows["Base"]["density_source"] == "library:metals_brass")  # PLAN-034 R4b: the library id
         check("a per-name override sets the arm's density",
               abs(rows["Arm"]["mass_kg"] - 160 * 7850e-9) < 1e-9
               and rows["Arm"]["density_source"].startswith("override:"))

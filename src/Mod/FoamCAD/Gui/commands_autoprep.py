@@ -171,6 +171,7 @@ class PrepAuto(_FoamCADCommand):
             "AutoPrep", self.menu_text, fields, apply, preview=check, header=header,
             instructions="Enter applies as one undo step; Esc cancels. Share-topology, closing "
             "openings and inlet/outlet inference are separate tools and are not run.",
+            prompt=tr("Choose the preset, preview, then Enter."),
         )
         state["dock"] = dock
         if dock is not None:
@@ -244,6 +245,7 @@ class PrepProtect(_FoamCADCommand):
             header=header,
             instructions="Pick faces, Enter protects or unprotects them as one undo step; the "
             "faces protected now are tinted. The form stays open for the next pick. Esc closes.",
+            prompt=tr("Pick faces, then Enter protects or unprotects them."),
         )
         refresh()
         return widgets["dock"]

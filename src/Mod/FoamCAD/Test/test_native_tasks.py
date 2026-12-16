@@ -332,7 +332,7 @@ class InCommandTests(unittest.TestCase):
         tick = body("ribbon.py", "    def tick():")
         self.assertIn("if in_native_command():", tick.splitlines()[1])
         check = body("options_host.py", "    def check_context():")
-        self.assertIn("if running[0] or in_native_command():", check.splitlines()[1])
+        self.assertIn("if running[0] or in_native_command():", check.splitlines()[2])  # after the BUG-4713 line
 
 
 class DraftHelpersTests(unittest.TestCase):
@@ -443,7 +443,9 @@ class DynamicSiteTests(unittest.TestCase):
              "startpage.py", "structure.py", "toolguides.py", "toolmode.py", "viewport_menu.py", "onboarding.py")
     NATIVE = r"[\"']((?:Std|Sketcher|Part|PartDesign|Draft|Arch|BIM|Assembly|Surface|Spreadsheet)_\w+)[\"']"
     ALLOWED = {"Std_Open", "Std_Export", "Std_Copy", "Std_TreeSelection",  # TreeSelection: selection mode only
-               "Std_Undo", "Std_Redo"}  # BUG-3108/3092: toolmode runs the undo/redo chords through run_command
+               "Std_Undo", "Std_Redo",  # BUG-3108/3092: toolmode runs the undo/redo chords through run_command
+               "Assembly_ActivateAssembly"}  # PLAN-035 A1: the tree menu's Activate (ledger NF-047; sets the view's
+    # active assembly, no recompute)
 
     def test_only_foamcad_or_view_only_names(self):
         import re

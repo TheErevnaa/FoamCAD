@@ -982,6 +982,24 @@ def create_assembly(ctx: HandlerContext) -> None:
     _emit(ctx, "create", assembly=assembly.Name)
 
 
+def source_to_hide(source, document) -> bool:
+    """BUG-4708: whether CAD.ASSEMBLY.INSERT hides *source* once it is linked: a shown part of the assembly's own
+    document that no assembly holds (its occurrence takes its place on screen). A source of another file, a
+    sub-assembly and a part that is a member of an assembly stay as they are."""
+    own = getattr(source, "Document", None)
+    if own is None or getattr(own, "Name", None) != getattr(document, "Name", None) or _is_assembly(source):
+        return False
+    if not getattr(source, "Visibility", False):
+        return False
+    seen, parent = set(), source
+    while parent is not None and id(parent) not in seen:
+        seen.add(id(parent))
+        parent = parent.getParentGeoFeatureGroup() if hasattr(parent, "getParentGeoFeatureGroup") else None
+        if _is_assembly(parent):
+            return False
+    return True
+
+
 def insert_component(ctx: HandlerContext) -> None:
     """Insert one or more native links in one facade transaction/recompute."""
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
@@ -1063,6 +1081,15 @@ def insert_component(ctx: HandlerContext) -> None:
     # the new links' parent is `assembly`: its world placement is resolved once, not per link (each
     # _world_placement walks the parent's whole Group, 1.2 ms at 2000 links)
     assembly_world = None
+    # BUG-4708: a source of this document that is in no assembly sat, still shown, exactly over its new occurrence,
+    # and the next pick landed on it (a body the assembly does not hold). It is hidden in the same undo step.
+    hidden = set()
+    if params.get("hide_source", True):
+        for source, _name in sources:
+            if (source.Name not in hidden and source_to_hide(source, _doc(ctx))):
+                _set_recorded_visibility(source, False)
+                _record_display(ctx, source)
+                hidden.add(source.Name)
     for link in links:
         if "Invalid" in getattr(link, "State", ()):
             raise GeometryError(f"CAD.ASSEMBLY.INSERT: {link.Name} failed to recompute")
@@ -1074,7 +1101,8 @@ def insert_component(ctx: HandlerContext) -> None:
                 if hasattr(link, "Placement") else {})
         _emit(ctx, "insert", assembly=assembly.Name,
               source_document=getattr(getattr(link.LinkedObject, "Document", None), "Name", _doc(ctx).Name),
-              source=link.LinkedObject.Name, link=link.Name, **pose)
+              source=link.LinkedObject.Name, link=link.Name, source_hidden=link.LinkedObject.Name in hidden,
+              **pose)
     if fix_first and links and not any(getattr(j, "ObjectToGround", None) is not None
                                        for j in getattr(_existing_joint_group(assembly), "Group", ())):
         from JointObject import GroundedJoint  # type: ignore[import-not-found]
@@ -3025,6 +3053,7 @@ def create_component(ctx: HandlerContext) -> None:
     if any(obj.Label == label for obj in doc.Objects):
         raise GeometryError(f"CAD.COMPONENT.CREATE: label {label!r} is taken by another object")
     bodies = _names(ctx, _require(ctx, "objects"), "objects")
+    assembly = _assembly(ctx) if ctx.command.params.get("assembly") else None
     members = []
     for body in bodies:
         if _is_container(body):
@@ -3051,9 +3080,19 @@ def create_component(ctx: HandlerContext) -> None:
     _record(ctx, part)
     for obj in members:
         _record(ctx, obj, created=False)
+    occurrence = None
+    if assembly is not None:
+        # BUG-4708: with an assembly named, the component joins it as an occurrence (first one fixed), in this
+        # undo step; left at the document root it was a loose body no mate accepts.
+        from . import assembly_mate_refs as refs  # noqa: PLC0415
+        sub = refs._sub_command(ctx, "CAD.ASSEMBLY.INSERT", {
+            "assembly": assembly.Name, "source": part.Name, "fix_first": True})
+        HANDLERS[sub.command.command_id](sub)  # by operation id: the sub-command carries its own declared keys
+        occurrence = next(a.payload["link"] for a in sub.artifacts if a.payload.get("operation") == "insert")
+        refs._merge(ctx, sub)
     _emit(ctx, "component_create", component=part.Name, label=part.Label,
           objects=[obj.Name for obj in bodies], members=[obj.Name for obj in members],
-          folder=getattr(folder, "Name", None))
+          folder=getattr(folder, "Name", None), assembly=getattr(assembly, "Name", None), occurrence=occurrence)
 
 
 #: Allowed values of the part ``fidelity`` tag (what the geometry is good for).
@@ -3096,6 +3135,10 @@ def set_part_metadata(ctx: HandlerContext) -> None:
                                  f"BOM {field.replace('_', ' ')} set by CAD.PART.METADATA.SET",
                                  _OUTPUT_NO_RECOMPUTE)
             setattr(part, prop, value)
+            if field == "material":  # PLAN-034 R4b: the library id follows the name
+                from .part_properties import stamp_material_id  # noqa: PLC0415
+
+                stamp_material_id(part)
         if {field: getattr(part, prop, None) for field, prop in METADATA_FIELDS.items()} != before:
             changed.append(part)
     for part in changed:

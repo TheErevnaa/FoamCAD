@@ -48,8 +48,10 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from statusbar import user_error, user_message, user_warning  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr, trn
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr, trn  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 try:  # BUG-2459: a role code as drawn
     from .result_text import role_text
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -2282,14 +2284,14 @@ def show_section_panel():  # pragma: no cover - requires a GUI session
     # 3.10, in the UI rather than only in a comment. See the module note above:
     # this text replaced one that said section editing was not committed, which
     # stopped being true when DIRECT.SECTION_EDIT was committed and certified.
-    disclosure = QtGui.QLabel(
+    disclosure = QtGui.QLabel(body)
+    tool_guidance.set_note(
+        disclosure, tr("Apply and Clear change the view only; \"Cut here\" is a real edit."),
         tr("Apply and Clear change the view only -- they clip the display and "
         "leave the model alone. \"Cut here\" is a real edit: it cuts "
         "the selected body at the plane, removes the half named "
         "under \"Cut keeps\" for good, and lands in review before it can be "
-        "published."),
-        body,
-    )
+        "published."))
     disclosure.setWordWrap(True)
     layout.addWidget(disclosure)
 
@@ -2492,6 +2494,17 @@ def _scene_graph():  # pragma: no cover - requires a GUI session
     return view.getSceneGraph()
 
 
+def _section_effects():  # pragma: no cover - requires a GUI session
+    """BUG-4710: the section's clip or caps changed: the scene effects follow at once (shadows step aside, the
+    ambient-occlusion depth pass is clipped and capped as the view is), not at the rig's next poll."""
+    try:
+        from .scene_fx import rig  # noqa: PLC0415
+
+        rig.schedule_sync()
+    except Exception as exc:  # noqa: BLE001 - a display helper never breaks the section
+        FoamApp.Console.PrintLog("[FoamCAD] section: scene effects not updated: %s\n" % exc)
+
+
 def _apply_section(dock):  # pragma: no cover - requires a GUI session
     """Insert (or move) the clip plane at the panel's plane, with its dragger (PLAN-021 A4-06)."""
     graph = _scene_graph()
@@ -2529,6 +2542,7 @@ def _apply_section(dock):  # pragma: no cover - requires a GUI session
         # BUG-2589: no dragger callback here. Coin calls a pivy dragger callback from C++ without the interpreter
         # lock (LIVE-001), so a finish callback faulted in PyObject_Malloc on a real release. The sensor above
         # restarts the cap timer on every plane move, so the caps land _CAP_DELAY_MS after the last move.
+        _section_effects()
     else:
         _remove_section_caps(dock, graph)
     dock._foamcad_plane_set = (tuple(normal), offset)
@@ -2802,6 +2816,8 @@ def _remove_section_caps(dock, graph):  # pragma: no cover - requires a GUI sess
             graph.removeChild(node)
         except Exception:  # noqa: BLE001 - the view may already be gone
             pass
+    if getattr(dock, "_foamcad_cap_nodes", ()):
+        _section_effects()
     dock._foamcad_cap_nodes = []
 
 
@@ -2848,6 +2864,7 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
         if node is not None:
             graph.insertChild(node, 0)  # ahead of the clip plane, so the clip does not eat it
             dock._foamcad_cap_nodes.append(node)
+            _section_effects()
         if sliced:
             _qt()[0].QTimer.singleShot(0, lambda: cap(index + 1))
 
@@ -2872,6 +2889,7 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
                 graph.insertChild(node, 0)  # ahead of the clip plane, so the clip does not eat it
                 dock._foamcad_cap_nodes.append(node)
                 made += 1
+                _section_effects()
         for name, error in payload.get("errors", {}).items():
             FoamApp.Console.PrintLog("[FoamCAD] section cap skipped for %s: %s\n" % (name, error))
         _cap_status(dock, tr("Capped %d of %d bodies") % (made, len(bodies)))
@@ -3011,6 +3029,7 @@ def _clear_section(dock):  # pragma: no cover - requires a GUI session
             graph.removeChild(clip)
         except Exception:  # noqa: BLE001 - the view may already be gone
             pass
+        _section_effects()
     dock._foamcad_cap_nodes = []
     dock._foamcad_clip = None
     dock._foamcad_clip_graph = None

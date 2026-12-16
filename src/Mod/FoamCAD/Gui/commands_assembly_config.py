@@ -93,7 +93,8 @@ def _ask_save(assembly, names, saved):  # pragma: no cover - GUI form
 
     show_options("AssemblyConfigSave", tr("Save configuration — {Label}").format(
                                            Label=assembly.Label), save_fields(names), apply,
-                 instructions="Captures what is shown and hidden in the assembly now. Done saves; Esc cancels.")
+                 instructions="Captures what is shown and hidden in the assembly now. Done saves; Esc cancels.",
+                 prompt=tr("Name the configuration, then Done."))
     return None
 
 
@@ -115,7 +116,8 @@ def _ask_choice(title, label, items, chosen):  # pragma: no cover - GUI form
                  (OptionField("name", "Configuration", "choice", items[0], items, help=label, remember=False),),
                  lambda values: chosen(str(values["name"])),
                  instructions="Done %s the chosen configuration; Esc cancels."
-                 % ("applies" if title.startswith("Apply") else "deletes"))
+                 % ("applies" if title.startswith("Apply") else "deletes"),
+                 prompt=tr("Choose a configuration, then Done."))
 
 
 class AssemblyConfigSave(_AssemblyCommand):
@@ -345,6 +347,7 @@ class AssemblyExplode(_AssemblyCommand):
             preview=preview,
             instructions=("Cyan shows the exploded positions. Done saves the configuration; "
                           "Apply configuration… → Assembled goes back."),
+            prompt=tr("Set the spread, then Done saves it as a configuration."),
         )
         if dock is not None:
             mode = dock._foamcad_fields["mode"][0]

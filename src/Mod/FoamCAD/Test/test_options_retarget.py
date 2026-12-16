@@ -92,6 +92,23 @@ class SelectionResponseTests(unittest.TestCase):
         self.assertEqual(options_host.selection_response(
             (), _OTHER, (), follows_selection=True, can_retarget=True), 'same')
 
+    def test_a_drawing_panel_is_never_held_by_a_sheet_pick(self):
+        # PLAN-034 leftovers: a view clicked or dragged on the sheet under a drawing panel said "not a valid
+        # target here" and Done answered "Still targeting Drawing"; the panel's Sheet / View fields are its target
+        page, view = (('Doc', 'Page', ()),), (('Doc', 'View', ()),)
+        self.assertEqual(options_host.selection_response(page, view, page, own_target=True), 'same')
+        self.assertEqual(options_host.selection_response(page, view, page, can_retarget=True, own_target=True),
+                         'same')
+        self.assertEqual(options_host.selection_response(page, (), page, own_target=True), 'keep')  # empty click
+        self.assertEqual(options_host.selection_response(page, view, page), 'hold')  # a model tool still holds
+        source = Path(options_host.__file__).read_text(encoding='utf-8')
+        run = source[source.index('    def run(callback, prefix=""):'):]
+        self.assertIn('still_targeting(selection_stamp, current, follows_selection) and not own_target()',
+                      run[:run.index('running[0] = True')])
+        for name in ('drawing_panels.py', 'drawing_panels_ext.py'):
+            text = (Path(options_host.__file__).parent / name).read_text(encoding='utf-8')
+            self.assertIn('dock._foamcad_own_target = True', text)
+
     def test_opening_command_is_recorded_only_during_activation(self):
         seen = []
         run = commands._records_opening(

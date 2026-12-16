@@ -169,6 +169,10 @@ def sync_bom(ctx, registry) -> list[str]:
             if str(getattr(part, prop)) != wanted:
                 setattr(part, prop, wanted)
                 changed = True
+                if key == "material":  # PLAN-034 R4b: the library id follows the name
+                    from ..cad.part_properties import stamp_material_id  # noqa: PLC0415
+
+                    stamp_material_id(part)
         if changed:
             written.append(part.Name)
     return written

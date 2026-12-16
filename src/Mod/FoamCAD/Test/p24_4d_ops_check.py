@@ -482,9 +482,17 @@ def _material():
     check("undo puts the Default card back", box.ShapeMaterial.Name == "Default", box.ShapeMaterial.Name)
     r = run("CAD.MATERIAL.SET", objects="MatBox", material=card.UUID)
     check("by UUID", r.succeeded and box.ShapeMaterial.UUID == card.UUID, r.message)
+    # PLAN-034 R4b: "Steel" is a name of FoamCAD's earlier table, so it is the library material (name, id and
+    # density on the part), not the stock cards that share the name; the card stays as it was.
     r = run("CAD.MATERIAL.SET", objects="MatBox", material="Steel")
-    check("a name several cards share is refused with their UUIDs",
-          not r.succeeded and "material cards are named" in r.message, r.message)
+    check("an earlier FoamCAD name sets the library material: name, id and density on the part",
+          r.succeeded and box.FoamCADMaterial == "Steel" and box.FoamCADMaterialId == "metals_steel"
+          and abs(box.FoamCADDensity - 7800.0) < 1e-9 and box.ShapeMaterial.UUID == card.UUID
+          and payload(r, "material").get("id") == "metals_steel", (r.message, payload(r, "material")))
+    r = run("CAD.MATERIAL.SET", objects="MatBox", material="aluminium_6061_t6")
+    check("a library id sets the library material",
+          r.succeeded and box.FoamCADMaterialId == "aluminium_6061_t6" and abs(box.FoamCADDensity - 2700.0) < 1e-9,
+          (r.message, payload(r, "material")))
     r = run("CAD.MATERIAL.SET", objects="MatBox", material="Unobtainium")
     check("an unknown card refused", not r.succeeded and "Unobtainium" in r.message, r.message)
     r = run("CAD.SPREADSHEET.CREATE", name="MatSheet")

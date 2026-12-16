@@ -222,6 +222,27 @@ def _document_choices(doc):  # pragma: no cover - needs a document
 _LAST = {"level": None}  # the level last created into; the next panel defaults to it
 
 
+def tool_prompt(tool_id: str) -> str:
+    """PLAN-034 E0: the one line a BIM tool's panel shows (what to do now); the instructions are its hover tip."""
+    return {
+        "Level": tr("Type the elevation and storey height, choose the building, then Enter."),
+        "Project": tr("Pick the project's sites in the view or the Structure tree."),
+        "Site": tr("Pick the site's buildings in the view or the Structure tree."),
+        "Building": tr("Pick the building's levels in the view or the Structure tree."),
+        "Wall": tr("Click the wall's start and end in the view, or type them."),
+        "Column": tr("Click the column's position in the view, or type it."),
+        "Beam": tr("Click the beam's start and end in the view, or type them."),
+        "Slab": tr("Click the slab's centre in the view, or pick its outline."),
+        "Window": tr("Pick the wall, then set the window's position and size."),
+        "Door": tr("Pick the wall, then set the door's position and size."),
+        "Space": tr("Pick the walls and slabs around the room, then Enter."),
+        "Roof": tr("Pick the closed outline the roof covers, then Enter."),
+        "Stairs": tr("Click the foot of the stairs in the view, or type it."),
+        "SectionPlane": tr("Click a point the plane passes through, choose its normal, then Enter."),
+        "Grid": tr("Click the grid's origin, set the bays and spacing, then Enter."),
+    }.get(tool_id, tr("Set the values, then Enter."))
+
+
 def show_bim_panel(tool_id: str, chain_from=None):  # pragma: no cover - requires a GUI session
     """Open the options panel of one BIM tool on the active document.
 
@@ -325,7 +346,8 @@ def show_bim_panel(tool_id: str, chain_from=None):  # pragma: no cover - require
                     + ". Enter creates; Esc cancels and creates nothing.")
     dock = show_options("Bim" + tool_id, tool["title"], fields, apply,
                         preview=show if tool.get("preview") else None,
-                        header=header if tool["points"] else None, instructions=instructions)
+                        header=header if tool["points"] else None, instructions=instructions,
+                        prompt=tool_prompt(tool_id))
     state["dock"] = dock
     if dock is None:
         return None
@@ -416,7 +438,8 @@ def open_element_edit(obj, _stored=None):  # pragma: no cover - GUI
     from .feature_edit import edit_fields  # noqa: PLC0415 - BUG-3223: a re-edit recalls no other feature's value
     return show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
                         instructions="The BIM element %s: Done commits the changed values, level, IFC class and "
-                                     "base as one undo step, Esc keeps them." % obj.Label)
+                                     "base as one undo step, Esc keeps them." % obj.Label,
+                        prompt=tr("Change the values, then Done."))
 
 
 def register_edits():  # pragma: no cover - GUI

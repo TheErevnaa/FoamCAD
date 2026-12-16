@@ -56,6 +56,7 @@ def open_interface_report(selection):  # pragma: no cover - GUI
         instructions=("Report lists how each pair of bodies meets. It never imprints, merges "
                       "or names anything; Share Topology and CHT Contact act on what it shows. "
                       "Done records the report, Esc closes."),
+        prompt=tr("Review how the bodies meet, then Done records the report."),
     )
     if dock is not None:
         holder["dock"] = dock

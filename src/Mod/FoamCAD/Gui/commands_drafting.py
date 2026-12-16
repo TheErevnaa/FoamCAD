@@ -937,7 +937,8 @@ def open_new_layer():  # pragma: no cover - GUI
         return call(invoke, "DRAFT.LAYER", made, **params)
 
     return show_options("Draft_Layer", "New Layer", fields, apply,
-                        instructions="Type the layer name; Done creates it (one undo step), Esc cancels.")
+                        instructions="Type the layer name; Done creates it (one undo step), Esc cancels.",
+                        prompt=tr("Type the layer name, then Done."))
 
 
 def show_draft_furniture(on):  # pragma: no cover - GUI
@@ -1223,7 +1224,8 @@ def open_fillet():  # pragma: no cover - GUI
 
     dock = show_options("Draft_Fillet", "Fillet", fields, apply, preview=ghost,
                         instructions="Pick two edges that meet at a corner, type the radius; Done applies "
-                                     "(one undo step), Esc cancels.")
+                                     "(one undo step), Esc cancels.",
+                        prompt=tr("Pick two edges that meet at a corner, then type the radius."))
     if dock is not None:
         holder.append(dock)
         for key, entry in (getattr(dock, "_foamcad_fields", None) or {}).items():
@@ -1356,7 +1358,8 @@ def open_bridge(direction):  # pragma: no cover - GUI
         return call(invoke, "DRAFT.SKETCH.BRIDGE", converted, **params)
 
     return show_options("Draft_" + direction, title, bridge_fields(direction, selection, layers), apply,
-                        instructions="Apply converts and adds one undo step, Esc cancels.")
+                        instructions="Apply converts and adds one undo step, Esc cancels.",
+                        prompt=tr("Set the options, then Apply."))
 
 
 def route_split_through_facade():  # pragma: no cover - GUI

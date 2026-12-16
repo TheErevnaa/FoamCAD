@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -365,6 +366,32 @@ class LoadGateTests(unittest.TestCase):
             })
             exec(compile(block, "Init.py", "exec"), {"FoamApp": fake, "os": os}, {})
         self.assertEqual(config["DisabledAddons"], "Preexisting;Acme.Tools")
+
+
+class ApprovalsPathTests(unittest.TestCase):
+    """The approvals file follows a custom profile (FOAMCAD_USER_DATA, else FOAMCAD_USER_HOME)."""
+
+    def path_with(self, **env):
+        keys = ("FOAMCAD_APPROVALS_FILE", "FOAMCAD_USER_DATA", "FOAMCAD_USER_HOME", "APPDATA")
+        with mock.patch.dict(os.environ, {k: v for k, v in env.items()}, clear=False):
+            for key in keys:
+                if key not in env:
+                    os.environ.pop(key, None)
+            return ribbon.approvals_path()
+
+    def test_explicit_file_wins(self):
+        self.assertEqual(self.path_with(FOAMCAD_APPROVALS_FILE="X.json", FOAMCAD_USER_HOME="H"), "X.json")
+
+    def test_user_home(self):
+        self.assertEqual(self.path_with(FOAMCAD_USER_HOME="H", APPDATA="A"),
+                         os.path.join("H", "FoamCAD", "ext-approvals.json"))
+
+    def test_user_data_before_user_home(self):
+        self.assertEqual(self.path_with(FOAMCAD_USER_DATA="D", FOAMCAD_USER_HOME="H", APPDATA="A"),
+                         os.path.join("D", "FoamCAD", "ext-approvals.json"))
+
+    def test_default_unchanged(self):
+        self.assertEqual(self.path_with(APPDATA="A"), os.path.join("A", "FoamCAD", "ext-approvals.json"))
 
 
 if __name__ == "__main__":

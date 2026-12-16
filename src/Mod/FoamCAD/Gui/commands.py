@@ -948,6 +948,12 @@ def primitive_frame(dock, kind, turn=None):  # pragma: no cover - GUI
                 getattr(widget, signal).connect(turned)
                 break
     dock._foamcad_frame = frame
+    if turn is None:  # a new primitive takes no target: the Target line does not name the selection
+        dock._foamcad_target = tr("none, a new {kind}").format(kind=tr(kind))
+        from .options_host import _qt
+        label = dock.findChild(_qt()[2].QLabel, "FoamCADOptionsTarget")
+        if label is not None:
+            label.setText(tr("Target: {shown}{note}").format(shown=dock._foamcad_target, note=""))
     turned()
 
 
@@ -974,6 +980,7 @@ class CreateBox(_FoamCADCommand):
             "Box", "Create Box", fields,
             lambda values: invoke(self.operation_id, kind="box", **primitive_placement(values)),
             preview=lambda values: preview(self.operation_id, kind="box", **primitive_placement(values)),
+            prompt=tr("Type the box size and position."),
         ), "box")
 
 
@@ -996,6 +1003,7 @@ class CreateCylinder(_FoamCADCommand):
             "Cylinder", "Create Cylinder", fields,
             lambda values: invoke(self.operation_id, kind="cylinder", **primitive_placement(values)),
             preview=lambda values: preview(self.operation_id, kind="cylinder", **primitive_placement(values)),
+            prompt=tr("Type the cylinder size and position."),
         ), "cylinder")
 
 
@@ -1037,6 +1045,7 @@ class _PrimitiveCommand(_FoamCADCommand):
             self.menu_text, tr("Create %s") % tr(self.menu_text), primitive_fields(self.kind),
             lambda values: invoke(self.operation_id, kind=self.kind, **primitive_placement(values)),
             preview=lambda values: preview(self.operation_id, kind=self.kind, **primitive_placement(values)),
+            prompt=tr("Type the size and position."),
         ), self.kind)
 
 
@@ -1241,6 +1250,14 @@ def sketch_instructions(pick):
     )
 
 
+def sketch_prompt(pick):
+    """The form's one visible line (PLAN-034 E0); ``sketch_instructions`` is its hover text."""
+    if pick is None:
+        return tr("Choose the sketch plane, or pick a flat face first.")
+    name, index = pick
+    return tr("Sketching on {face}; choose a datum plane to sketch there instead.").format(face=f"{name}.Face{index}")
+
+
 def sketch_face_from_pick(values, pick):
     """PLAN-021 A3-05: the form's "face" pick field (``"Box.Face3"``) as the support, in place of the plane.
 
@@ -1382,6 +1399,8 @@ class CreateSketch(_FoamCADCommand):
             # BUG-2848: a curved face picked first is named, with why it cannot carry the sketch
             instructions=(tr(CURVED_FACE_TEXT).format(face=curved) + " " + tr("Choose a plane below.")
                           if curved else sketch_instructions(pick)),
+            prompt=(tr(CURVED_FACE_TEXT).format(face=curved) + " " + tr("Choose a plane below.")
+                    if curved else sketch_prompt(pick)),
         )
         if dock is None:
             return
@@ -1485,6 +1504,7 @@ class SketchAtStation(_FoamCADCommand):
             instructions=("The view cuts at the station as you type the offset. Done "
                           "creates the sketch there and opens it; a datum line or edge "
                           "station stays attached and follows the line."),
+            prompt=tr("Type the offset along the line; the view cuts there."),
         )
         if dock is None:
             return
@@ -1645,11 +1665,14 @@ def underlay_panel(command, document, path=None, target=None):  # pragma: no cov
     if obj is None:
         title, text = "Image Underlay", ("The outline shows where the picture goes. Done places "
                                          "it; it is a drawing reference and is never exported.")
+        prompt = tr("Set where the picture goes and its size.")
     else:
         title, text = "Edit Underlay", ("Click two points on the picture, type the real distance "
                                         "between them, and Done scales it about the first point.")
+        prompt = tr("Click two points on the picture, then type their real distance.")
     dock = show_options(command.__class__.__name__, title, tuple(fields), apply, preview=preview,
-                        instructions=text)
+                        instructions=text,
+                        prompt=prompt)
     if dock is None:
         return None
     if obj is not None:
@@ -2344,6 +2367,7 @@ class Measure(_FoamCADCommand):
             "Done writes the full report to Inspect.",
             follows_selection=True,
             header=lambda body: readings.append(live_reading(body, whole_body)) or readings[-1],
+            prompt=tr("Pick one or two items to measure. Ctrl+click adds."),
         )
         wire_whole_body(dock, whole_body, readings)
 
@@ -2412,6 +2436,7 @@ class _Boolean(_FoamCADCommand):
             preview=show_preview,
             instructions="%s %s and %s. The operands are kept, hidden, under "
             "the result." % (tr(self.menu_text), first, second),
+            prompt=tr("%s %s and %s.") % (tr(self.menu_text), first, second),
         )
 
 
@@ -2660,6 +2685,7 @@ class Revolve(_SelectionCommand):
             instructions=merges_note(own_body)
                          + tr("Pick the axis edge and, for Up To Face, the end face in the view; Done commits "
                               "one undo step."),
+            prompt=merges_note(own_body) + tr("Pick the axis edge, then set the angle."),
         )
         _wire_end_condition(dock, "angle", "angle2")
         if dock is not None:
@@ -3144,6 +3170,7 @@ class Hole(_SelectionCommand):
                 "or sketch points under More centres for several holes; Centre From edges measures the centre "
                 "from two picked edges, so the hole follows them. Done commits one undo step."
             ),
+            prompt=tr("Pick the face to drill, then click where the hole goes."),
         )
         if dock is not None:
             kind_widget = dock._foamcad_fields["hole_type"][0]
@@ -3237,6 +3264,7 @@ class Shell(_SelectionCommand):
             lambda values: invoke_each(shell_requests(groups, values, self.operation_id)),
             instructions="%s are opened together, one undo step. Preview, per-face walls and a closed skin "
                          "are available for one body." % _object_count_word(groups, "faces").capitalize(),
+            prompt=tr("%s are opened together. Type the wall thickness.") % _object_count_word(groups, "faces").capitalize(),
         )
 
     def Activated(self):  # pragma: no cover
@@ -3299,7 +3327,8 @@ class Shell(_SelectionCommand):
 
         show_options("Shell", "Shell", fields,
                      lambda values: invoke(operation(values), **params(values)),
-                     preview=lambda values: preview(operation(values), **params(values)))
+                     preview=lambda values: preview(operation(values), **params(values)),
+                     prompt=tr("Type the wall thickness; the picked faces are opened."))
 
 
 def shell_requests(groups, values, cad_operation="CAD.SHELL") -> list:
@@ -3478,6 +3507,7 @@ class Fillet(_SelectionCommand):
             lambda values: invoke_each(requests(values)),
             instructions="%s are rounded together with one radius, one undo step. Preview and the "
                          "per-edge tables are available for one body." % _object_count_word(targets, "edges").capitalize(),
+            prompt=tr("%s are rounded together. Type the radius.") % _object_count_word(targets, "edges").capitalize(),
         )
 
     def Activated(self):  # pragma: no cover
@@ -3576,6 +3606,7 @@ class Fillet(_SelectionCommand):
                 preview=lambda values: request(preview, values),
                 header=tables.header,
                 instructions=FILLET_MORE_EDGES_HINT + ("" if faces else " " + fillet_chain_note(shape, edges)).rstrip(),
+                prompt=tr("Type or drag the radius. Ctrl+click adds edges."),
             )
             if dock is not None:
                 try:
@@ -3661,6 +3692,7 @@ class Chamfer(_SelectionCommand):
             lambda values: invoke_each(requests(values)),
             instructions="%s are chamfered together with the same settings, one undo step. Preview is "
                          "available for one body." % _object_count_word(targets, "edges").capitalize(),
+            prompt=tr("%s are chamfered together. Type the size.") % _object_count_word(targets, "edges").capitalize(),
         )
         if dock is not None:
             self._follow_mode(dock)
@@ -3716,6 +3748,7 @@ class Chamfer(_SelectionCommand):
             "Chamfer", "Chamfer", fields,
             lambda values: invoke(self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
+            prompt=tr("Choose the chamfer type and type its size."),
         )
         if dock is not None:
             self._follow_mode(dock)
@@ -3819,6 +3852,7 @@ class Mirror(_SelectionCommand):
                 "Mirror", "Mirror", fields,
                 lambda values: invoke(self.operation_id, **params(values)),
                 preview=lambda values: preview(self.operation_id, **params(values)),
+                prompt=tr("Choose the mirror plane, or pick a flat face."),
             )
             if dock is not None:
                 plane_box = dock._foamcad_fields["plane"][0]
@@ -3871,6 +3905,7 @@ def show_many_patterns(command, title, fields, base, params, axes=()):  # pragma
         lambda values: invoke_each(pattern_requests(command.operation_id, bases, params(values))),
         instructions="%s are patterned together with the same options, one undo step. Preview is available "
                      "for one body." % ", ".join(bases),
+        prompt=tr("%s are patterned together. Set the count and spacing.") % ", ".join(bases),
     )
     return True
 
@@ -4268,6 +4303,7 @@ class PatternLinear(_SelectionCommand):
                 "Pattern", "Linear Pattern", fields,
                 lambda values: invoke(self.operation_id, base=base, **params(values)),
                 preview=lambda values: preview(self.operation_id, base=base, **params(values)),
+                prompt=tr("Set the direction, count and spacing."),
             )
 
 
@@ -4346,12 +4382,17 @@ class PatternCircular(_SelectionCommand):
                     values.pop("skip", None)
                 return values
 
+            def apply(values):
+                start = lambda: invoke(self.operation_id, base=base, **params(values))  # noqa: E731
+                return late.commit(self.operation_id, start) if late else start()  # BUG-2349: never waits here
+
             if show_many_patterns(self, "Circular Pattern", fields, base, params, axes):  # i18n-ok: translated title
                 return
             dock = show_options(
                 "Pattern", "Circular Pattern", fields,
-                lambda values: invoke(self.operation_id, base=base, **params(values)),
+                apply,
                 preview=lambda values: preview(self.operation_id, base=base, **params(values, wait=False)),
+                prompt=tr("Choose the axis, then set the count and angle."),
             )
             if dock is not None:
                 axis_box = dock._foamcad_fields["axis"][0]
@@ -4500,6 +4541,48 @@ class LateCentroid:
                     index, getattr(value, "value", value), getattr(value, "unit", "mm")):
                 values[name] = Quantity(self._found[0][index], "mm")
         return values
+
+    def commit(self, command_id, start, timer=None):
+        """BUG-2349: a commit made before the centroid landed (Enter right after the card opened) waited for it in
+        `settle` on the GUI thread: 2.6 s on the pavilion. It now returns a pending Receipt at once; `start()` (the
+        apply, which settles) runs when the centroid is in, and the Receipt follows what it returned. `timer` is a
+        QTimer-like object (tests); Esc before the start cancels it."""
+        if not self._thread.is_alive():
+            return start()
+        from foamcad.sched.tasks import CANCELLED, FAILED, Receipt  # noqa: PLC0415
+
+        outer = Receipt(None)
+        outer.command_id = command_id
+        if timer is None:  # pragma: no cover - GUI
+            from PySide import QtCore  # noqa: PLC0415
+
+            timer = QtCore.QTimer()
+            timer.setInterval(50)
+        self._commit_timer = timer  # held while it runs
+
+        def cancelled(receipt):
+            timer.stop()
+            receipt._finish(CANCELLED, None, "cancelled before it started")
+
+        def tick():
+            if self._thread.is_alive() or outer.done:
+                return
+            timer.stop()
+            try:
+                inner = start()
+            except Exception as exc:  # noqa: BLE001 - the panel shows why, as for a refused command
+                outer._finish(FAILED, None, str(exc))
+                return
+            if hasattr(inner, "add_done_callback"):
+                outer.cancel_hook = lambda _receipt: inner.cancel()
+                inner.add_done_callback(lambda done: outer._finish(done.outcome, done.result, done.detail))
+            else:
+                outer._finish(inner.status.value if inner is not None else FAILED, inner, "inline")
+
+        outer.cancel_hook = cancelled
+        timer.timeout.connect(tick)
+        timer.start()
+        return outer
 
     def fill(self, dock, *after):  # pragma: no cover - GUI
         """Writes the centroid into `dock`'s Centre fields still showing the box centre when it lands (not a typed
@@ -4714,6 +4797,7 @@ class PatternDriven(_SelectionCommand):
                 "Pattern", "Driven Pattern", fields,
                 lambda values: invoke(self.operation_id, **params(values)),
                 preview=lambda values: preview(self.operation_id, **params(values)),
+                prompt=tr("Choose what drives the pattern, then set its values."),
             )
             if dock is not None:
                 driver_widget = dock._foamcad_fields["driver"][0]
@@ -4783,6 +4867,7 @@ class SurfaceSew(_SelectionCommand):
             preview=sew_preview,
             instructions="Sewing %s into a shell. Orange lines are the free edges left at this tolerance."
                          % ", ".join(sources),
+            prompt=tr("Set the tolerance; orange lines are the free edges left."),
         )
         if dock is not None:
             dock._foamcad_preview_done = show_free_edges  # BUG-1211: a background preview's result too
@@ -4938,7 +5023,7 @@ def datum_create_params(values, references=None, body_name=None):
         params["flip"] = True
     if show["parameter"] and _nonzero(values.get("parameter")):
         params["parameter"] = float(values["parameter"])
-    if show["size"]:
+    if show["size"] and _nonzero(values.get("size")):  # BUG-4707: 0 = fit the picked geometry
         params["size"] = values["size"]
     if values.get("body"):
         params["body"] = body_name or True
@@ -5069,8 +5154,8 @@ class CreateDatum(_FoamCADCommand):
             OptionField("body", "In PartDesign Body", "bool", in_body,
                         help="Create a PartDesign datum in the picked solid's Body "
                              "(adopting a Part solid); untick for a Part datum"),
-            OptionField("size", "Display size", "length", 100.0, minimum=0.0001,
-                        group="Display"),
+            OptionField("size", "Display size", "length", 0.0, minimum=0.0, group="Display",
+                        help="Side of the drawn plane; 0 fits it to the picked face or geometry"),
             OptionField("name", "Name", "text", "", group="Advanced", remember=False,
                         help="Name of the datum; blank: DatumPlane, DatumAxis, ..."),
         )
@@ -5092,7 +5177,8 @@ class CreateDatum(_FoamCADCommand):
             instructions=(
                 "Pick faces, edges, vertices, origin planes or datums first, then choose "
                 "Datum: Mode infers the plane from the picks (override it to choose). "
-                "Offset and Angle can be typed or dragged; Done creates it."))
+                "Offset and Angle can be typed or dragged; Done creates it."),
+                prompt=tr("Pick the references, then choose the datum type."))
         if dock is not None:
             kind_widget = dock._foamcad_fields["kind"][0]
             reference_widget = dock._foamcad_fields["reference"][0]
@@ -5177,7 +5263,8 @@ class EditDatum(_FoamCADCommand):
             instructions=(
                 "Distance moves the datum along its normal; Rotate by turns it about the Hinge. "
                 "To hinge on an edge, pick the edge together with the datum before opening this "
-                "tool. Done is one undo step; Cancel leaves the datum unchanged."))
+                "tool. Done is one undo step; Cancel leaves the datum unchanged."),
+                prompt=tr("Type a distance to move the datum, or an angle to turn it."))
 
 
 class FeatureBrowser(_FoamCADCommand):
@@ -5414,6 +5501,7 @@ class _FaceCommand(_FoamCADCommand):
             lambda values: invoke_each(many_requests(targets, values, request)),
             instructions="%s change together, one undo step. Preview is available for one body." %
                          _object_count_word(targets, "faces").capitalize(),
+            prompt=tr("%s change together. Type the value.") % _object_count_word(targets, "faces").capitalize(),
         )
 
     def _require_faces(self):
@@ -5577,6 +5665,7 @@ class Select(_FoamCADCommand):
         show_options(
             "Select", "Select", fields, run,
             instructions="Choose a governed power intent; results reflect into the 3D selection.",
+            prompt=tr("Choose what to select, then Done."),
         )
 
 
@@ -6223,6 +6312,7 @@ class Pull(_FaceCommand):
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
             instructions="Distance is measured from the starting face. Preview is uncommitted. Modify merges; New body stays separate. Done accepts; Cancel discards.",
+            prompt=tr("Drag or type a distance from the face."),
         )
         if dock is not None and edge_mode:
             _wire_round_edge(dock)
@@ -6278,6 +6368,7 @@ class Pull(_FaceCommand):
             preview=lambda values: run(values, preview),
             instructions="%s are pulled together by the distance, one undo step. Preview is available for one "
                          "body." % _object_count_word(many, "faces").capitalize(),
+            prompt=tr("%s are pulled together. Type the distance.") % _object_count_word(many, "faces").capitalize(),
         )
 
 
@@ -6337,6 +6428,8 @@ class PullRadius(_FaceCommand):
             lambda values: invoke_scheduled(self.operation_id, **face_params(obj.Name, faces, values, "distance")),
             preview=lambda values: preview(self.operation_id, **face_params(obj.Name, faces, values, "distance")),
             instructions=instructions,
+            prompt=tr("Type the radius change.") + (" " + tr("%s also resize.") % ", ".join("Face%d" % f for f in also)
+                                                 if also else ""),
         )
 
 
@@ -6495,6 +6588,7 @@ class MoveFace(_FaceCommand):
             preview=lambda values: run(values, preview),
             instructions=("Face translates by a distance or tilts about an axis (Face motion); "
                           "Body/Component use an exact absolute placement."),
+            prompt=tr("Move or tilt a face; place a body or component."),
         )
         if dock is not None:
             dock._foamcad_move_directions = directions  # BUG-3671: the arrow turns to the chosen direction
@@ -6558,6 +6652,7 @@ class OffsetFace(_FaceCommand):
             lambda values: invoke_each(requests(values)),
             instructions="%s are offset together, one undo step. Preview is available for one body." %
                          _object_count_word(targets, "faces").capitalize(),
+            prompt=tr("%s are offset together. Type the offset.") % _object_count_word(targets, "faces").capitalize(),
         )
 
     def Activated(self):  # pragma: no cover
@@ -6577,6 +6672,7 @@ class OffsetFace(_FaceCommand):
             + (name_field(),),
             lambda values: invoke_scheduled(self.operation_id, **face_params(obj.Name, faces, values, "distance")),
             preview=lambda values: preview(self.operation_id, **face_params(obj.Name, faces, values, "distance")),
+            prompt=tr("Type the offset for the picked faces."),
         )
 
 
@@ -6658,6 +6754,8 @@ class Fill(_FaceCommand):
                           if not many else
                           "%s are filled together, one undo step. Preview is available for one body."
                           % _object_count_word(targets, "faces").capitalize()),
+            prompt=(tr("Remove the picked faces and close the gap.") if not many else
+                    tr("%s are filled together, one undo step.") % _object_count_word(targets, "faces").capitalize()),
         )
 
 
@@ -6692,6 +6790,7 @@ class FillHole(_FoamCADCommand):
             instructions=("Fills the picked holes" if faces else "Fills every internal cylindrical hole of %s"
                           % obj.Label) + ". Done fills; Grow selection grows a picked face.",
             auto_apply=True,
+            prompt=tr("Fill the picked holes.") if faces else tr("Fill every internal cylindrical hole of %s.") % obj.Label,
         )
 
 
@@ -6722,6 +6821,7 @@ class FillRound(_FaceCommand):
             instructions="Tangent chain removes the whole round the seed face belongs to; Picked faces only "
                          "the faces picked. Done removes it.",
             auto_apply=True,
+            prompt=tr("Remove the picked round: its whole chain, or the picked faces only."),
         )
 
 
@@ -6906,6 +7006,7 @@ class PrepAnalyze(_TargetCommand):
         show_options(
             "Analyze", self.menu_text, fields, run,
             instructions="Read-only: choose Done to run the checks with these thresholds.",
+            prompt=tr("Set the thresholds, then Done runs the checks."),
         )
 
 
@@ -6933,6 +7034,7 @@ class PrepHeal(_TargetCommand):
             lambda values: invoke_scheduled(self.operation_id, target=target, **kp.with_advanced(
                 self.operation_id, {name: values[name] for name in own}, values, own)),
             instructions="Working tolerance must remain within the declared maximum deviation.",
+            prompt=tr("Set the tolerance, within the declared maximum deviation."),
         )
 
 
@@ -6975,6 +7077,7 @@ class PrepSew(_TargetCommand):
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
             instructions="Gaps up to the distance are stitched; Preview reports how far anything moves.",
+            prompt=tr("Type the largest gap to stitch."),
         )
 
 
@@ -7035,6 +7138,7 @@ class PrepRemoveSmall(_TargetCommand):
             "SmallFaces", self.menu_text, fields, run,
             instructions="Faces below the area threshold are removed and their "
             "neighbours extended, within the maximum deviation.",
+            prompt=tr("Set the area threshold; smaller faces are removed."),
         )
 
 
@@ -7101,6 +7205,7 @@ class PrepCapOpening(_TargetCommand):
             header=header,
             instructions="Caps every open boundary loop of the body into a new object (the source is "
             "hidden). Enter applies as one undo step; Esc cancels.",
+            prompt=tr("Cap every open boundary loop; Enter applies."),
         )
 
 
@@ -7183,11 +7288,13 @@ class PrepDefeatureHole(_FaceCommand):
         if faces:
             # R4-B4: the picked holes, and optionally every hole like them (same diameter and kind).
             _show_picked_defeature(self, obj.Name, faces, defeature_hole_fields(),
-                                   "Removes the picked hole faces and heals the solid.", run=invoke_scheduled)
+                                   "Removes the picked hole faces and heals the solid.", run=invoke_scheduled,
+                                   prompt=tr("Remove the picked holes, or every hole like them."))
             return
         _show_size_filter_dock(
             self, obj.Name, "max_diameter", "Maximum hole diameter", 10.0,
             "Holes up to this diameter are removed; larger bores are kept.",
+            prompt=tr("Type the largest hole diameter to remove."),
             extra=(OptionField("hole_type", "Remove", "choice", "any", HOLE_TYPE_CHOICES,
                                help="Blind holes end inside the body; through holes pass right "
                                     "through it (they can be flow paths)."),
@@ -7218,11 +7325,13 @@ class PrepDefeatureFillet(_FaceCommand):
                     "shows the result. Enter applies as one undo step; Esc cancels.",
                     "Removes the %d picked round faces and heals the solid; the preview "
                     "shows the result. Enter applies as one undo step; Esc cancels.",
-                    len(faces)) % len(faces))
+                    len(faces)) % len(faces),
+                prompt=tr("Remove the picked rounds; Enter applies."))
             return
         _show_size_filter_dock(
             self, obj.Name, "max_radius", "Maximum fillet radius", 5.0,
             "Cylindrical blends up to this radius are removed.",
+            prompt=tr("Type the largest fillet radius to remove."),
             extra=defeature_output_fields("FilletRemoved"),
         )
 
@@ -7269,7 +7378,7 @@ def defeature_params(values, target, faces=None) -> dict:
     return params
 
 
-def _show_picked_defeature(command, target, faces, fields, instructions, run=None):  # pragma: no cover
+def _show_picked_defeature(command, target, faces, fields, instructions, run=None, prompt=""):  # pragma: no cover
     from .options_host import show_options
 
     run = run or invoke
@@ -7278,11 +7387,12 @@ def _show_picked_defeature(command, target, faces, fields, instructions, run=Non
         lambda values: run(command.operation_id, **defeature_params(values, target, faces)),
         preview=lambda values: preview(command.operation_id, **defeature_params(values, target, faces)),
         instructions=instructions,
+        prompt=prompt,
     )
 
 
 def _show_size_filter_dock(command, target, key, label, default_mm, instructions,
-                           extra=()):  # pragma: no cover
+                           extra=(), prompt=""):  # pragma: no cover
     """Body-only defeature: ask for the size limit instead of removing everything."""
     from .options_host import OptionField, show_options
 
@@ -7292,6 +7402,7 @@ def _show_size_filter_dock(command, target, key, label, default_mm, instructions
         lambda values: invoke(command.operation_id, **defeature_params(values, target)),
         preview=lambda values: preview(command.operation_id, **defeature_params(values, target)),
         instructions=instructions,
+        prompt=prompt,
     )
 
 
@@ -7551,6 +7662,7 @@ class EnclosureBox(_SelectionCommand):
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
             instructions="Choose the far-field shape and enter exact cushion distances. Sphere uses Sides / clearance; the other shapes use the directional fields. A box can take a clearance per face instead. Defaults are not applied until you choose Done.",
+            prompt=tr("Choose the outer shape and its clearances around the model."),
         )
         if dock is not None and "clearance_mode" in dock._foamcad_fields:
             shape_choice = dock._foamcad_fields["shape"][0]
@@ -7635,6 +7747,7 @@ class SubtractObstacle(_SelectionCommand):
             lambda values: invoke_scheduled(self.operation_id, **subtract_obstacle_params(values)),
             preview=lambda values: preview(self.operation_id, **subtract_obstacle_params(values)),
             instructions="Pick the enclosure, then every obstacle to cut out of it; Enter or Done applies.",
+            prompt=tr("Pick the enclosure, then every obstacle to cut out of it."),
         )
 
 
@@ -7733,6 +7846,7 @@ class ExtractInternal(_SelectionCommand):
                 "classified as fluid. Preview shows the complete cap, name and "
                 "extract result. Done commits it as one undo operation."
             ),
+            prompt=tr("Cap the open ends, then extract the fluid volume."),
         )
 
 
@@ -7862,6 +7976,7 @@ class RotatingRegion(_SelectionCommand):
             lambda values: invoke(self.operation_id, fluid=fluid, **params(values)),
             preview=lambda values: preview(self.operation_id, fluid=fluid, **params(values)),
             instructions="The model-derived values are pre-filled only; inspect and apply the exact zone geometry.",
+            prompt=tr("Check the pre-filled zone size and position, then apply."),
         )
         if dock is not None and "zone" in dock._foamcad_fields:
             zone_choice = dock._foamcad_fields["zone"][0]
@@ -8053,6 +8168,7 @@ class RefinementVolume(_SelectionCommand):
             instructions="A box around the selection, grown by the margin on every side, or "
                          "per side with Uniform off. A flow direction adds an upstream and a "
                          "downstream (wake) extension. Drag any side's handle in the view.",
+            prompt=tr("Set the margin around the selection, or drag a side's handle."),
         )
         if dock is not None and "uniform" in dock._foamcad_fields:
             controls = {name: pair[0] for name, pair in dock._foamcad_fields.items()}
@@ -8175,6 +8291,7 @@ class OversetRegion(_SelectionCommand):
             lambda values: invoke(self.operation_id, **overset_params(values)),
             preview=lambda values: preview(self.operation_id, **overset_params(values)),
             instructions="FoamCAD owns the exact region and stable ID. Fringe, donor search, interpolation, and motion remain mesher and solver decisions.",
+            prompt=tr("Set the cushion around the selection."),
         )
         if dock is not None and "cushion" in dock._foamcad_fields:
             mode = dock._foamcad_fields["cushion"][0]
@@ -8231,6 +8348,7 @@ class ChtSplit(_SelectionCommand):
             "CHT Contact", "CHT Contact", fields,
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
             instructions="Pick the fluid and the solid; their touching faces are paired.",
+            prompt=tr("Pick the fluid and the solid; their touching faces are paired."),
         )
 
 
@@ -8285,6 +8403,7 @@ class ShareTopology(_SelectionCommand):
             "Share Topology", "Share Topology", fields,
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
             instructions="Overlapping bodies are refused, not merged.",
+            prompt=tr("Pick the touching bodies. Overlapping bodies are refused, not merged."),
         )
 
 
@@ -8327,6 +8446,7 @@ class BaffleDefine(_SelectionCommand):
             "Define Baffle", "Define Baffle", fields,
             lambda values: invoke(self.operation_id, object=obj, **params(values)),
             instructions="Surface: %s." % obj,
+            prompt=tr("Surface: %s.") % obj,
         )
 
 
@@ -8432,6 +8552,7 @@ class NameSurface(_FoamCADCommand):
             # Naming changes no geometry: nothing to preview (TI-E-012).
             instructions="Pick faces, type the name, press Enter; the tool stays open for the next region. "
                          "Export names are validated before the semantic region is created.",
+            prompt=tr("Pick faces, type the name, press Enter."),
         )
         _install_export_validation(dock)
 
@@ -8491,6 +8612,7 @@ class NameVolume(_SelectionCommand):
             "Name Volume", "Name Volume", fields,
             lambda values: invoke(self.operation_id, members=[member], **params(values)),
             # Naming changes no geometry: nothing to preview (TI-E-012).
+            prompt=tr("Type the name of the volume, press Enter."),
         )
         _install_export_validation(dock)
 
@@ -8587,7 +8709,8 @@ class ValidateNames(_FoamCADCommand):
 
     def Activated(self):  # pragma: no cover
         _check_with_options(self, "ValidateNames", lambda result: _show_check(tr("Named Regions Validation"), result),
-                            "Runs every publication gate on Enter; the findings open as a list.")
+                            "Runs every publication gate on Enter; the findings open as a list.",
+                            prompt=tr("Press Enter to run every publication gate."))
 
 
 class ReviewQueue(_FoamCADCommand):
@@ -8600,10 +8723,11 @@ class ReviewQueue(_FoamCADCommand):
 
     def Activated(self):  # pragma: no cover
         _check_with_options(self, "ReviewQueue", lambda result: _show_check(tr("Review List"), result),
-                            "Lists the regions in the chosen review state on Enter.")
+                            "Lists the regions in the chosen review state on Enter.",
+                            prompt=tr("Choose the review state, then press Enter."))
 
 
-def _check_with_options(command, tool_id, show, instructions):  # pragma: no cover - GUI
+def _check_with_options(command, tool_id, show, instructions, prompt=""):  # pragma: no cover - GUI
     """BUG-2777: a read-only region check with its operation's options in a panel; Enter runs it."""
     from .options_host import OptionField, show_options
     from . import surface_keys_params as kp
@@ -8613,7 +8737,8 @@ def _check_with_options(command, tool_id, show, instructions):  # pragma: no cov
     show_options(tool_id, command.menu_text, fields,
                  lambda values: invoke_then(command.operation_id, show,
                                             **kp.params(command.operation_id, values)),
-                 instructions=instructions)
+                 instructions=instructions,
+                 prompt=prompt)
 
 
 class NamedRegionsPanel(_FoamCADCommand):

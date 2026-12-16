@@ -16,12 +16,14 @@ The arithmetic that needs no kernel lives in `analysis_math`.
 
 from __future__ import annotations
 
+import itertools
 from pathlib import Path
 
 from ..facade.envelope import OperationArtifact
 from ..revision.model import update_inventory_entry
 from ..semantic.region import PublishIntent
 from . import analysis_math as am
+from . import datum_ops
 from .curves import CurveFeature
 from .handlers import (
     GeometryError, HandlerContext, _doc, _foamcad, _object, _recompute, _record, _require,
@@ -99,14 +101,17 @@ def _points_of_shape(shape, deflection):
     return points
 
 
-def _datum(ctx, kind, name, origin, rotation=None):
-    """A free (unattached) Part datum placed at *origin*, with the construction-only intent."""
+def _datum(ctx, kind, name, origin, rotation=None, points=()):
+    """A free (unattached) Part datum placed at *origin*, with the construction-only intent. A plane is drawn
+    over *points* (world), the geometry it was made from (BUG-4707)."""
     FoamApp = _foamcad()
     type_id = {"plane": "Part::DatumPlane", "point": "Part::DatumPoint"}[kind]
     obj = _doc(ctx).addObject(type_id, name)
     obj.MapMode = "Deactivated"
     obj.Placement = FoamApp.Placement(origin, rotation or FoamApp.Rotation())
     _recompute(ctx, obj)
+    if kind == "plane":
+        datum_ops.set_plane_display(obj, [FoamApp.Vector(*p) for p in points])
     _record(ctx, obj)
     update_inventory_entry(ctx.revision.body_inventory, obj.Name,
                            {"intent": PublishIntent.CONSTRUCTION_ONLY.value})
@@ -268,7 +273,7 @@ def mean_plane(ctx: HandlerContext) -> None:
     except ValueError as exc:
         raise GeometryError(f"CAD.DATUM.MEAN_PLANE: {exc}") from None
     obj = _datum(ctx, "plane", params.get("name", "MeanPlane"), FoamApp.Vector(*fit["centroid"]),
-                 _facing(FoamApp, fit["normal"]))
+                 _facing(FoamApp, fit["normal"]), points)
     driver = None
     if links:
         driver = _drive(ctx, "mean", links, ["plane"], [obj], Deflection=deflection,
@@ -327,9 +332,10 @@ def bbox_datums(ctx: HandlerContext) -> None:
     if points in ("centre", "all"):
         roles.append(("point", f"{prefix}Centre", "centre"))
     made = []
+    corners = [tuple((lo, hi)[c][k] for k, c in enumerate(bits)) for bits in itertools.product((0, 1), repeat=3)]
     for kind, label, role in roles:
         placement = _bbox_placement(FoamApp, role, lo, hi)
-        made.append(_datum(ctx, kind, label, placement.Base, placement.Rotation))
+        made.append(_datum(ctx, kind, label, placement.Base, placement.Rotation, corners))
     driver = _drive(ctx, "bbox", [(o, "") for o in targets], [r for _k, _n, r in roles], made, Tight=tight)
     ctx.artifacts.append(OperationArtifact(kind="bbox_datums", payload={
         "targets": [str(n) for n in names],

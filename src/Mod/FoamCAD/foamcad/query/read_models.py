@@ -478,12 +478,14 @@ class ReadModels:
                 remedy="open a document, or bind one with Facade(document=...)",
             )
         from ..cad.camera_ops import STORE_OBJECT  # noqa: PLC0415
+        from ..cad.material_names import STORE_OBJECT as MATERIAL_STORE  # noqa: PLC0415
         from ..revision.persistence import UNDO_RECORD_OBJECT  # noqa: PLC0415
 
-        # The undo record (region names) and the camera store (BUG-3070) are bookkeeping, not model content.
+        # The undo record (region names), the camera store (BUG-3070) and the domain-fluid store (PLAN-034 R4b)
+        # are bookkeeping, not model content.
         return [
             obj for obj in getattr(self._document, "Objects", []) or []
-            if getattr(obj, "Name", None) not in (UNDO_RECORD_OBJECT, STORE_OBJECT)
+            if getattr(obj, "Name", None) not in (UNDO_RECORD_OBJECT, STORE_OBJECT, MATERIAL_STORE)
         ]
 
     def _find_object(self, name: str):

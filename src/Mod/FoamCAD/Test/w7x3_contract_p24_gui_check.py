@@ -316,7 +316,7 @@ def scenario(live, lane):
         for n in ("XAsm1", "XAsm2"):
             live.ex("CAD.ASSEMBLY.CREATE", name=n)
         live.select(live.gui(lambda d: [o.Name for o in d.Objects if o.Label == "XAsm1"][0]))
-        live.open_tool("Assembly_ActivateAssembly", wait_ms=1500)
+        live.pick("FoamCADAssemblyTreeActions", "Activate assembly")  # PLAN-035 A1: tree menu, off the ribbon
         time.sleep(0.8)
         lane.check(live.active().get("task_dialog"), "Activate Assembly opens its task", live.active())
         live.keys("Escape", wait_ms=800)

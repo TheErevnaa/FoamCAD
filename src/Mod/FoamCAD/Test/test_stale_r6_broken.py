@@ -322,9 +322,17 @@ class ReportViewTests(unittest.TestCase):
             self.assertIsNone(panel.show_report_tab())
         self.assertTrue(warnings)
 
-    def test_tooltip_names_the_named_regions_panel(self):
-        self.assertIn("Report tab in the Named Regions panel",
-                      ribbon._rich_tip("ui:report-view", "Report View"))
+    def test_f1_text_names_the_named_regions_panel(self):
+        """PLAN-034 D16 a: the hover tip is the purpose line and points to F1; the F1 box keeps the text that
+        says where the Report is."""
+        from Gui import command_help
+
+        tip = ribbon._rich_tip("ui:report-view", "Report View")
+        self.assertIn("Report", tip)
+        self.assertIn("F1", tip)
+        entry = command_help.help_for("ui:report-view", command_help.own_text("ui:report-view"))
+        self.assertIsNotNone(entry, "Report View is on the ribbon, so F1 over it opens its help")
+        self.assertIn("Report tab in the Named Regions panel", command_help.format_text(entry))
 
 
 class WorkflowButtonTests(unittest.TestCase):

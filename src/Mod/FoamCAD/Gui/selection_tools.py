@@ -307,8 +307,27 @@ def hover_text(label, subname) -> str:
     return label
 
 
+def object_path(subname) -> str:
+    """BUG-2892: the object part of a selection sub path ("Origin.X_Axis." of "Origin.X_Axis.Edge1"); "" if none."""
+    text = str(subname or "")
+    return text[:text.rfind(".") + 1] if "." in text else ""
+
+
+def _sub_object(obj, path):  # pragma: no cover - GUI
+    """The object a sub path names under *obj* (``Origin.X_Axis.`` under a Body), or None."""
+    try:
+        found = obj.getSubObject(path, retType=1)
+    except Exception:  # noqa: BLE001 - a stale path: nothing to resolve
+        return None
+    found = found[0] if isinstance(found, tuple) and found else found
+    return found if hasattr(found, "TypeId") else None
+
+
 def drop_datums_from_selection():  # pragma: no cover - GUI
-    """BUG-2892: take every datum and origin out of the current selection; returns how many were removed."""
+    """BUG-2892: take every datum and origin out of the current selection; returns how many were removed.
+
+    Native select-all maps a Body's children to sub paths of the Body ("Origin.X_Axis."), so each sub path is
+    resolved, not only the top-level object."""
     import FoamGui
     removed = 0
     for entry in FoamGui.Selection.getSelectionEx("", 0):
@@ -316,11 +335,18 @@ def drop_datums_from_selection():  # pragma: no cover - GUI
         if is_datum_type(getattr(obj, "TypeId", "")):
             FoamGui.Selection.removeSelection(obj)
             removed += 1
+            continue
+        for sub in tuple(getattr(entry, "SubElementNames", ()) or ()):
+            path = object_path(sub)
+            target = _sub_object(obj, path) if path else None
+            if target is not None and is_datum_type(getattr(target, "TypeId", "")):
+                FoamGui.Selection.removeSelection(obj.Document.Name, obj.Name, sub)
+                removed += 1
     return removed
 
 
 __all__ = [
-    "DATUM_TYPE_PREFIXES", "drop_datums_from_selection", "hover_text", "is_datum_type",
+    "DATUM_TYPE_PREFIXES", "drop_datums_from_selection", "hover_text", "is_datum_type", "object_path",
     "CHOICES", "CRITERIA_EDGE", "CRITERIA_FACE", "matching", "measures", "edge_loop", "edge_ring", "face_colours", "filter_accepts", "format_filter",
     "loop_of", "parse_filter", "ring_of", "same_colour", "same_colour_keys", "similar_edges",
     "similar_faces", "similar_keys", "toggle_filter",

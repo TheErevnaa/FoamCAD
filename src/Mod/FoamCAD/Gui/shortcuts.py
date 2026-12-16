@@ -124,6 +124,15 @@ def find_conflicts(shortcut_rows) -> dict[str, list[tuple[str, str]]]:
             if len(owners) > 1 and frozenset(owners) not in DISJOINT}
 
 
+def conflicts_text(clashes) -> str:
+    """The shortcut dialog's Conflicts line for what ``find_conflicts`` returned; keys pressed in turn read
+    "G then A", as in the list and the menus (PLAN-034 item 4)."""
+    if not clashes:
+        return tr("No shortcut conflicts.")
+    return tr("Conflicts: {items}").format(items="; ".join(
+        spoken(keys) + " = " + ", ".join(label for label, _name in owners) for keys, owners in clashes.items()))
+
+
 def reassign_plan(shortcut_rows, stored=()) -> list[tuple[str, str]]:
     """BUG-2893: [(command, new keys)] of `BUILTIN_REASSIGN` still to apply.
 
@@ -322,9 +331,7 @@ def show_dialog(window=None):  # pragma: no cover - GUI
             item.setToolTip(1, name)
             item.setData(0, QtCore.Qt.UserRole, name)
         clashes = find_conflicts(rows())
-        conflicts.setText(tr("Conflicts: {items}").format(items="; ".join(
-            keys + " = " + ", ".join(label for label, _name in owners) for keys, owners in clashes.items()))
-            if clashes else tr("No shortcut conflicts."))
+        conflicts.setText(conflicts_text(clashes))
 
     def toggle(on):
         group.SetBool("ViewportKeys", bool(on))

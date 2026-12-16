@@ -177,6 +177,7 @@ def open_volume_extract(selection):  # pragma: no cover - GUI
             "fluid escapes. Preview shows the complete cap and extract result; "
             "Done commits it as one undo operation, Esc cancels."
         ),
+        prompt=tr("Detect openings, tick the caps, set a seed in the fluid, then Done."),
     )
     if dock is not None:
         holder["dock"] = dock
@@ -242,6 +243,7 @@ class DetectOpenings(_SelectionCommand):
             lambda values: call(invoke, self.operation_id, done, walls=list(walls), **repair_budget_params(values)),
             instructions="Lists the openings of the selected walls; nothing is capped or changed. "
                          "Done runs the detection.",
+            prompt=tr("Done lists the openings of the selected walls; nothing changes."),
         )
 
 

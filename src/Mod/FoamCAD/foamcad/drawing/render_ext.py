@@ -438,13 +438,15 @@ def annotation_content(page, num, lines, texts):
                 x, y = tip[0] + num(obj.X), tip[1] + num(obj.Y)
             else:
                 x, y = num(obj.X), num(obj.Y)
+            size = float(getattr(obj, "FcTextSize", "") or 3.5)  # BUG-4706: the letter height the note was given
             for k, line in enumerate(_html_text(obj.AnnoText)):
-                texts.append((x + 1.0, y - 1.0 - 4.5 * k, line, 3.5))
+                texts.append((x + 1.0, y - 1.0 - 4.5 * size / 3.5 * k, line, size))
         elif tid == "TechDraw::DrawViewAnnotation":
             for k, line in enumerate(obj.Text):
                 texts.append((num(obj.X), num(obj.Y) - 4.5 * k, line, num(obj.TextSize) or 3.5))
         elif tid == "TechDraw::DrawViewSymbol":
-            _symbol_content(obj.Symbol, num(obj.X), num(obj.Y), lines, texts)
+            _symbol_content(obj.Symbol, num(obj.X), num(obj.Y), lines, texts,
+                            num(obj.Scale) if obj.ScaleType == "Custom" else 1.0)  # BUG-4706: sized by its text
         elif tid == "TechDraw::DrawWeldSymbol":
             leader = obj.Leader
             if leader is None or leader.Name not in leaders:
@@ -469,14 +471,14 @@ def annotation_content(page, num, lines, texts):
             _revision_content(obj, num, X, lines, texts)
 
 
-def _symbol_content(svg, cx, cy, lines, texts):
+def _symbol_content(svg, cx, cy, lines, texts, scale=1.0):
     try:
         l, t, w, h = svg_primitives(svg)
     except ET.ParseError:
         return
-    x0, y0 = cx - w / 2.0, cy - h / 2.0
-    lines.extend(([(x0 + x, y0 + y) for x, y in pts], style) for pts, style in l)
-    texts.extend((x0 + x, y0 + y, s, size) for x, y, s, size in t)
+    x0, y0 = cx - w * scale / 2.0, cy - h * scale / 2.0
+    lines.extend(([(x0 + x * scale, y0 + y * scale) for x, y in pts], style) for pts, style in l)
+    texts.extend((x0 + x * scale, y0 + y * scale, s, size * scale) for x, y, s, size in t)
 
 
 def _revision_content(table, num, X, lines, texts):

@@ -20,6 +20,7 @@ from . import i18n
 from . import icon_cache as _icon_cache
 from .idle_gate import release as _gate_release
 from .native_tasks import in_command as in_native_command, run_command
+from . import tool_guidance
 from .ribbon_spec import (DRAFT_SELECTION_NEEDS, RIBBON_SPEC, TAB_BY_LABEL, WORKBENCH_TO_TAB, compact_design_spec,
                           draft_object_kinds, draft_selection_problem)
 try:  # BUG-2459: display text follows the interface language
@@ -526,8 +527,6 @@ UI_TOOLTIPS = {
 def _rich_tip(name, label):
     """D-12: label, shortcut, then description -- FoamCAD's own tooltip layout
     (`Action::createToolTip`) for a command whose QAction does not exist yet."""
-    import html
-
     info = {}
     if name.startswith("wb:"):
         info = {"toolTip": f"Switch to FoamCAD's {label} workbench and its native tools"}
@@ -539,13 +538,41 @@ def _rich_tip(name, label):
             info = command.getInfo() if command is not None else {}
         except Exception:  # noqa: BLE001 - not registered: the label is all there is
             info = {}
-    tip = str(info.get("toolTip") or "").strip()
+    purpose = tool_guidance.purpose(name)
+    # PLAN-034 D16 a: the tool's one purpose line where one is written, else the command's own tip
+    tip = tr(purpose) if purpose else str(info.get("toolTip") or "").strip()
     shortcut = str(info.get("shortcut") or "").strip()
     if not tip or tip == label:
         return label + (f" ({shortcut})" if shortcut else "")
-    head = f"<b>{html.escape(label)}</b>" + (f" ({html.escape(shortcut)})" if shortcut else "")
-    return (f"<p style='white-space:pre; margin-bottom:0.5em;'>{head}</p>"
-            f"<p>{html.escape(tip)}</p>")  # i18n-ok: markup around translated text
+    return tool_guidance.ribbon_tip(label, tip, shortcut, _f1_more(name))
+
+
+def _f1_more(name):
+    """PLAN-034 D16 a: the last line of a ribbon tip. F1 over the button opens the command's help
+    (command_help), which knows the commands of ribbon_spec, not those of an extension tab."""
+    return "" if name in _EXTENSION_COMMANDS else tr("F1: more")
+
+
+#: the purpose tips already built, by (command, label): `_own_tip` runs on the refresh timer, and a command's
+#: getInfo is not asked again for a tip that cannot have changed. Emptied when the language changes.
+_PURPOSE_TIPS = {}
+
+
+def _own_tip(name, label, native_tip):
+    """D16 a: an enabled control's tip. With a purpose line: name, the line, shortcut, "F1: more". Without one
+    (an extension tab's command, a tool not written up yet): the native action's own tip, plus the F1 line."""
+    import html
+
+    if tool_guidance.purpose(name):
+        key = (name, label)
+        if key not in _PURPOSE_TIPS:
+            _PURPOSE_TIPS[key] = _rich_tip(name, label)
+        return _PURPOSE_TIPS[key]
+    own = native_tip or label
+    more = _f1_more(name)
+    if more and own.lstrip().startswith("<"):
+        return own + f"<p>{html.escape(more)}</p>"
+    return own
 
 
 #: Commands named by admitted extension tabs (ADR-EXT-001).
@@ -598,6 +625,10 @@ def _has_active_document():
 
 #: BUG-2846: a Sketcher tool that is off while its sketch is already in edit is waiting for geometry.
 _SKETCH_GEOMETRY_REASON = "select the sketch geometry it acts on first"
+#: PLAN-034 item 14: a tool whose wait is clearer said by name.
+_SKETCH_GEOMETRY_REASON_BY_COMMAND = {
+    "Sketcher_Symmetry": "select sketch geometry to mirror; Mirror then asks for the mirror line",
+}
 
 
 def _sketch_in_edit():
@@ -629,7 +660,7 @@ def _table_reason(name):
         prefix_why = next(((prefix, why) for prefix, why in _REASON_BY_PREFIX if name.startswith(prefix)), None)
         reason = prefix_why[1] if prefix_why else None
         if prefix_why and prefix_why[0] == "Sketcher_" and _sketch_in_edit():
-            reason = tr(_SKETCH_GEOMETRY_REASON)
+            reason = tr(_SKETCH_GEOMETRY_REASON_BY_COMMAND.get(name, _SKETCH_GEOMETRY_REASON))
     if reason is None:
         return None
     if name == "Std_DlgMacroExecuteDirect" or _has_active_document():
@@ -650,6 +681,9 @@ def _own_command(name):
     elif name.startswith("FoamCAD_Scene"):  # PLAN-028: Display > Scene toggles
         from . import commands_scenefx  # noqa: PLC0415
         modules.append(commands_scenefx)
+    elif name.startswith("FoamCAD_Material"):  # PLAN-034 R4b: the Material tab's commands say why they are off
+        from . import commands_material  # noqa: PLC0415
+        modules.append(commands_material)
     elif name.startswith(("FoamCAD_Assembly", "FoamCAD_Drawing", "FoamCAD_Part", "FoamCAD_Mate")):
         from . import (commands_assembly, commands_assembly_config, commands_assembly_mates,  # noqa: PLC0415
                        commands_assembly_occurrence, commands_assembly_review, commands_assembly_scale,
@@ -820,7 +854,9 @@ def _unavailable_reason(name):
         # Native Assembly tools are active only while an assembly is in edit
         # mode (UtilsAssembly.isAssemblyCommandActive), not merely selected.
         parts = tr(" with at least two parts") if name == "Assembly_CreateView" else ""
-        return tr("activate an assembly{parts} first (Assembly > Activate, or double-click it)").format(parts=parts)
+        # PLAN-035 A1: Activate is in the model tree's Assembly actions menu, no longer on the ribbon.
+        return tr("activate an assembly{parts} first (model tree: Assembly actions > Activate assembly, or "
+                  "double-click it)").format(parts=parts)
     if not _has_active_document():
         return tr("open a document first")  # no command here works without one; say the one thing that is certain
     return tr(_GENERIC_REASON)
@@ -1150,7 +1186,7 @@ def _iter_refresh_button_actions(root=None):  # pragma: no cover - GUI
             button._foamcad_tip_state = enabled
             button._foamcad_reason = reason
             if name != "FoamCAD_StartAgentSession":
-                own = action.toolTip() or action.statusTip() or label
+                own = _own_tip(name, label, action.toolTip() or action.statusTip())
                 button.setToolTip(_draw_style_tip(name, enabled,
                                   own if enabled else _disabled_tip(name, label, own)))
         checked = _command_checked(name)  # BUG-2947: a toggle with a native action shows whether it is on too
@@ -1173,7 +1209,7 @@ def _menu_entry_tip(name, entry, native, enabled):
             own = native.toolTip() or native.statusTip()
         except RuntimeError:  # the action died with its workbench
             own = ""
-    own = own or entry.label
+    own = _own_tip(name, entry.label, own)
     return own if enabled else _disabled_tip(name, entry.label, own)
 
 
@@ -1699,7 +1735,7 @@ def _button(spec, parent):  # pragma: no cover - GUI
         button.setToolTip(tr("{label}: proposed; no certified handler is registered").format(label=label))
     elif native is not None:
         set_button_enabled(button, native.isEnabled())
-        own = native.toolTip() or native.statusTip() or label
+        own = _own_tip(spec.action, label, native.toolTip() or native.statusTip())
         button.setToolTip(_agent_session_tip() if spec.action == "FoamCAD_StartAgentSession"
                           else _draw_style_tip(spec.action, native.isEnabled(),
                                                own if native.isEnabled()
@@ -1775,7 +1811,7 @@ def _refresh_menu_actions(menu):  # pragma: no cover - GUI
         if name.startswith(("ui:", "wb:")):
             action._foamcad_action = None
             action.setEnabled(True)
-            action.setToolTip(fallback_tip)
+            action.setToolTip(_own_tip(name, fallback_tip, ""))  # D16 a: the purpose line where one is written
             continue
 
         native = _command_action(name)
@@ -2414,6 +2450,18 @@ def _build_pages_later(tabs):  # pragma: no cover - GUI
     after_pass(lambda: QtCore.QTimer.singleShot(0, step))
 
 
+def overflow_entries(button) -> list:
+    """A button and its drop-down variants as flat menu entries, each command once (pure). A drop-down whose first
+    entry is the button's own command (Enclosure: Box (Rectangular) Enclosure) listed that tool twice; the
+    variant's entry stays, since its label says which one it is."""
+    entries, seen = [], set()
+    for entry in (*button.menu, button):
+        if entry.action not in seen:
+            seen.add(entry.action)
+            entries.append(entry)
+    return entries[-1:] + entries[:-1] if entries[-1] is button else entries
+
+
 def _compact_design_page(parent):  # pragma: no cover - GUI
     """Keep primary tools fixed and expose every other Design tool by name."""
     QtCore, QtGui, QtWidgets = _qt()
@@ -2438,7 +2486,7 @@ def _compact_design_page(parent):  # pragma: no cover - GUI
             submenu._foamcad_source = group_name
             by_group[group_name] = submenu
             submenu.aboutToShow.connect(lambda m=submenu: _refresh_menu_actions(m))
-        for entry in (button, *button.menu):
+        for entry in overflow_entries(button):
             action = QtGui.QAction(_icon(entry.icon), i18n.tr(entry.label), submenu)
             action.setObjectName('FoamCADRibbonMenu_' + entry.action.replace(':', '_'))
             action._foamcad_spec = entry
@@ -3154,6 +3202,7 @@ def retranslate(dock=None):  # pragma: no cover - GUI
         source = getattr(menu, "_foamcad_source", None)
         if source:
             menu.setTitle(i18n.tr(source))
+    _PURPOSE_TIPS.clear()
     for button in dock.findChildren(QtWidgets.QToolButton):
         spec = getattr(button, "_foamcad_spec", None)
         if spec is not None:

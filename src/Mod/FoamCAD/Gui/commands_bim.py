@@ -35,8 +35,10 @@ except ImportError:  # pragma: no cover
     from statusbar import user_error, user_message  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr, trn
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr, trn  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 IMPORT_OP = "PUB.IFC_IMPORT"
 CLASSIFY_OP = "PUB.IFC_CLASSIFY"
@@ -152,9 +154,12 @@ def show_import_panel(path=""):  # pragma: no cover - requires a GUI session
         box = QtWidgets.QWidget(body)
         layout = QtWidgets.QVBoxLayout(box)
         layout.setContentsMargins(0, 0, 0, 0)
-        state.note = QtWidgets.QLabel(
-            tr("Imports every building element with a body as a solid; materials, colours and quantity sets are "
-            "not read and curved surfaces come back faceted."), box)
+        state.note = QtWidgets.QLabel(box)
+        tool_guidance.set_note(
+            state.note, tr("Imports building elements as solids; textures and material layers are not read."),
+            tr("Imports every building element with a body as a solid. One colour and one material name per "
+            "element are read; textures, per-face styles and layered material sets are not. Quantity sets are "
+            "kept as values, not as editable quantities. Bodies the file stores as meshes come back faceted."))
         state.note.setObjectName("FoamCADIfcImportNote")
         state.note.setWordWrap(True)
         layout.addWidget(state.note)
@@ -174,7 +179,8 @@ def show_import_panel(path=""):  # pragma: no cover - requires a GUI session
         IMPORT_TOOL_ID, "IFC Import", fields, apply, header=header,
         instructions=("Reads the building elements of an IFC file as solids that keep their ids, class, storey, "
                       "properties and classification, so the IFC Export writes them back with the same ids. "
-                      "Enter imports; Esc cancels and imports nothing."))
+                      "Enter imports; Esc cancels and imports nothing."),
+        prompt=tr("Choose the IFC file, then Enter."))
     if dock is not None:
         state.path = dock._foamcad_fields["path"][0]
         dock._foamcad_ifc_import_state = state
@@ -216,7 +222,8 @@ def show_classify_panel():  # pragma: no cover - requires a GUI session
         CLASSIFY_TOOL_ID, "Auto-Classify", fields, apply,
         instructions=("Proposes an IFC class for each solid from its label (wall, slab, column...) and its "
                       "proportions, and stores it for the IFC Export. Solids that fit nothing stay proxies. "
-                      "Enter applies; Esc cancels."))
+                      "Enter applies; Esc cancels."),
+        prompt=tr("Set the options, then Enter."))
 
 
 # ------------------------------------------------------------------ commands
@@ -229,8 +236,9 @@ class ImportIfc(_FoamCADCommand):
     tool_tip = (
         "Read an IFC file into the document: every building element with a body becomes a solid that keeps its "
         "GlobalId, IFC class, storey, property sets and classification, so a re-export writes the same ids. "
-        "Each element's colour, material name and quantity sets are kept for re-export; curved surfaces come "
-        "back faceted. Choose the file and Group by storey in the panel; Enter imports."
+        "One colour and one material name per element are read; textures, per-face styles and layered material "
+        "sets are not. Quantity sets are kept as values. Bodies the file stores as meshes come back faceted. "
+        "Choose the file and Group by storey in the panel; Enter imports."
     )
 
     def Activated(self):  # pragma: no cover - requires a GUI session

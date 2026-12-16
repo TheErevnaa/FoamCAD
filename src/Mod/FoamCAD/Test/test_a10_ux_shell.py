@@ -393,7 +393,7 @@ class SimpleModeTests(unittest.TestCase):
         _stub_foamcad()
         from Gui.preferences_page import PRESETS
 
-        self.assertEqual(PRESETS, ("all", "compact", "simple"))
+        self.assertEqual(PRESETS, ("all", "compact", "simple", "custom"))
 
     def test_menu_offers_simple_mode(self):
         source = (MODULE / "Gui" / "layout_context.py").read_text(encoding="utf-8")

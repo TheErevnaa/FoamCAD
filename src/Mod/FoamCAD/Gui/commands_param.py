@@ -488,7 +488,7 @@ class RegisterBatch(_PanelCommand):
         "e.g. width = 40 mm or depth = 2*width. All are registered in one undo "
         "step, or none is (BUG-2329)."
     )
-    icon_key = "paste"
+    icon_key = "registerbatch"  # BUG-4726: its own picture, not Paste's
     entry_point = "register_batch"
 
 
@@ -1132,7 +1132,7 @@ def config_request(name: str, *, values: str = "", suppressed=(), properties: di
 
 #: Hidden carriers FoamCAD keeps in a document (the undo record of region names, the named-camera store):
 #: never a binding target, so a Bind form does not offer them (BUG-2974).
-INTERNAL_OBJECTS = ("FoamCADSemantics", "FoamCADCameras")  # i18n-ok: object names
+INTERNAL_OBJECTS = ("FoamCADSemantics", "FoamCADCameras", "FoamCADMaterials")  # i18n-ok: object names
 
 #: The object type a Bind form looks for first when nothing usable is selected.
 _BIND_TYPES = {"sketch": "Sketcher::SketchObject", "spreadsheet": "Spreadsheet::Sheet"}  # i18n-ok: type ids

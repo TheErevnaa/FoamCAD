@@ -5,6 +5,7 @@
 def open_dimension(obj, property_name='Distance'):
     import FoamGui
     from .commands import invoke, preview
+    from .i18n import tr
     from .options_host import OptionField, show_options
     kind = obj.getTypeIdOfProperty(property_name)
     field_kind = 'angle' if kind == 'App::PropertyAngle' else 'length'
@@ -21,7 +22,8 @@ def open_dimension(obj, property_name='Distance'):
         (OptionField('value', property_name, field_kind, value),),
         lambda values: invoke('CAD.FEATURE.SET', object=obj.Name, property=property_name, **values),
         preview=lambda values: preview('CAD.FEATURE.SET', object=obj.Name, property=property_name, **values),
-        instructions='Drag or enter a value. Done updates this feature and its dependents; Cancel keeps the original.')
+        instructions='Drag or enter a value. Done updates this feature and its dependents; Cancel keeps the original.',
+        prompt=tr('Drag or enter a value.'))
 
 
 class ViewProviderPullResult:

@@ -664,6 +664,7 @@ class _ImportCommand(_MatrixDisclosingCommand):
             import_option_fields(self.operation_id),
             lambda values: self._import(str(path), values),
             instructions=IMPORT_INSTRUCTIONS,
+            prompt=tr("Choose how the file is read, then Done."),
         )
         link_merge_and_structure(dock)
         link_to_solid_and_scale(dock)
@@ -856,6 +857,7 @@ class OrientFix(_DisclosingSelectionCommand):
             preview=lambda values: preview(self.operation_id, target=target, **kp.params(self.operation_id, values)),
             instructions="Checks the orientation of %s in the background and shows what would change. Enter "
             "applies it as one undo step; Esc cancels." % target,
+            prompt=tr("Check what would change, then Enter."),
         )
         if dock is not None:
             dock._foamcad_preview_done = landed

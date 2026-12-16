@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """PLAN-024 lane 2-C r2, live: the model tree's menus and the ribbon's split buttons, driven with the MCP input tools.
 
-BUG-2958  Assembly actions in a document with no assembly: only Part properties is on; every other entry is off
-          and says why. With an assembly, the entries come on.
+BUG-2958  Assembly actions in a document with no assembly: only Insert part (PLAN-035 A2: it makes the assembly
+          when the first part is placed) and Part properties are on; every other entry is off and says why. With an
+          assembly, the entries come on.
 BUG-2953  Select All Instances (Structure context menu) puts the object and every link to it into the selection
           (Gui::Selection), the same list document_inspect reports as ``instances`` (route diff GUI vs MCP).
 BUG-2955  Insert Feature Here from the Structure menu: one undo step; Ctrl+Z restores, Ctrl+Y redoes; the inserted
@@ -59,7 +60,8 @@ def bug2958(live, lane):
     if not lane.check(len(states) >= 20, "BUG-2958: the Assembly actions menu opens (%d entries)" % len(states)):
         return
     on = sorted(k for k, v in states.items() if v)
-    lane.check(on == ["Part properties…"], "BUG-2958: with no assembly only Part properties is enabled", on)
+    lane.check(on == ["Insert part…", "Part properties…"],  # PLAN-035 A2: Insert makes the assembly on Place
+               "BUG-2958: with no assembly only Insert part and Part properties are enabled", on)
     ok, v = live.ex("CAD.ASSEMBLY.CREATE", name="AsmR2")
     if not lane.check(ok, "BUG-2958: fixture assembly AsmR2", v):
         return

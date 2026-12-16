@@ -548,7 +548,7 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Show", "FoamCAD_ShowSelection", "showsel", facade="CAD.VISIBILITY.SET", menu=(
               B("Show All", "FoamCAD_ShowAll", "showeverything", facade="CAD.VISIBILITY.SET"),
               # PLAN-016 §4.3 / §5.3: pick hidden bodies to show; swap shown and hidden in one CAD.BATCH.
-              B("Show Hidden…", "FoamCAD_ShowHidden", "asmcfgdelete", facade="CAD.VISIBILITY.SET"),
+              B("Show Hidden…", "FoamCAD_ShowHidden", "showhidden", facade="CAD.VISIBILITY.SET"),
               B("Invert Visibility", "FoamCAD_InvertVisibility", "visibility", facade="CAD.VISIBILITY.SET"),)),
           B("Hide", "FoamCAD_HideSelection", "hideobjects", facade="CAD.VISIBILITY.SET"),
           B("Isolate", "FoamCAD_IsolateSelection", "isolatesel", facade="CAD.VISIBILITY.SET", menu=(
@@ -577,73 +577,71 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Reset Layout", "ui:reset-layout", "refresh")),
     )),
     RibbonTab("Assembly", "AssemblyWorkbench", (
-        G("Component",
-          B("Make Component", "FoamCAD_MakeComponent", "makecomp", facade="CAD.COMPONENT.CREATE"),
-          # PLAN-021 A5-15: one Move (triad); Place (typed position) and Drag (mouse, re-solves) are its options
-          B("Move", "FoamCAD_DirectMoveComponent", "move", facade="DIRECT.MOVE.COMPONENT", menu=(
-              B("Place Component", "FoamCAD_AssemblyPlace", "place", facade="CAD.ASSEMBLY.PLACE"),
-              B("Drag component…", "FoamCAD_AssemblyDrag", "movebody", facade="CAD.ASSEMBLY.DRAG"))),
-          B("Activate", "Assembly_ActivateAssembly", "asmactivate", status="native")),
-        G("Instances",
+        # PLAN-035 A1: the tab grouped by the job a user does in order (add parts, position, connect, check,
+        # present). Rename, Delete occurrence, Copy and Activate are in the tree's "Assembly actions" menu.
+        G("Components",
           B("Insert part…", "FoamCAD_AssemblyInsert", "asminsertpart", facade="CAD.ASSEMBLY.INSERT", large=True, menu=(
-              B("Copy", "FoamCAD_AssemblyCopy", "copy"),
-              B("Paste linked", "FoamCAD_AssemblyPasteLinked", "pastelinked"),
-              B("Paste independent", "FoamCAD_AssemblyPasteIndependent", "paste"))),
-          B("Duplicate instance", "FoamCAD_AssemblyDuplicate", "duplicates", facade="CAD.ASSEMBLY.DUPLICATE", menu=(
+              B("Replace component…", "FoamCAD_AssemblyReplace", "asminsert", facade="CAD.ASSEMBLY.REPLACE"),
+              B("Paste linked", "FoamCAD_AssemblyPasteLinked", "asmpastelinked"),
+              B("Paste independent", "FoamCAD_AssemblyPasteIndependent", "asmpaste"))),
+          B("New Assembly", "FoamCAD_AssemblyCreate", "asmworkbench", facade="CAD.ASSEMBLY.CREATE", menu=(
+              B("Make Component", "FoamCAD_MakeComponent", "makecomp", facade="CAD.COMPONENT.CREATE"),)),
+          B("Duplicate instance", "FoamCAD_AssemblyDuplicate", "asmduplicate", facade="CAD.ASSEMBLY.DUPLICATE", menu=(
               B("Make independent copy…", "FoamCAD_AssemblyIndependentCopy", "indepcopy", facade="CAD.ASSEMBLY.COPY.INDEPENDENT"),)),
-          B("Component pattern…", "FoamCAD_AssemblyPattern", "pattern", facade="CAD.ASSEMBLY.PATTERN"),
-          B("Replace component…", "FoamCAD_AssemblyReplace", "asminsert", facade="CAD.ASSEMBLY.REPLACE"),
-          B("Occurrence configuration…", "FoamCAD_AssemblyOccurrenceConfig", "configactivate",
-            facade="CAD.ASSEMBLY.OCCURRENCE.CONFIGURE"),
-          B("Move to assembly…", "FoamCAD_AssemblyReparent", "reparent", facade="CAD.ASSEMBLY.REPARENT"),
-          B("Rename", "FoamCAD_AssemblyRename", "bulkrename", facade="CAD.ASSEMBLY.RENAME"),
-          B("Delete occurrence", "FoamCAD_AssemblyDeleteOccurrence", "delete", facade="CAD.ASSEMBLY.DELETE.OCCURRENCE"),
-          B("Isolate", "FoamCAD_AssemblyIsolate", "isolate", menu=(
-              B("Isolate, others see-through", "FoamCAD_AssemblyIsolateTransparent", "visibility"),
-              B("Exit isolation", "FoamCAD_AssemblyExitIsolation", "showall"),))),
-        G("Assembly actions",
-          B("New Assembly", "FoamCAD_AssemblyCreate", "asmworkbench", facade="CAD.ASSEMBLY.CREATE"),
-          B("Fix / Float", "FoamCAD_AssemblyGround", "anchor", facade="CAD.ASSEMBLY.GROUND"),
-          B("Mate…", "FoamCAD_AssemblyMate", "jplanar", facade="CAD.ASSEMBLY.MATE.CREATE"),
+          B("Component pattern…", "FoamCAD_AssemblyPattern", "asmpattern", facade="CAD.ASSEMBLY.PATTERN")),
+        G("Position",
+          # PLAN-021 A5-15: one Move (triad); Place (typed position) and Drag (mouse, re-solves) are its options
+          B("Move", "FoamCAD_DirectMoveComponent", "movecomp", facade="DIRECT.MOVE.COMPONENT", menu=(
+              B("Place Component", "FoamCAD_AssemblyPlace", "asmplace", facade="CAD.ASSEMBLY.PLACE"),
+              B("Drag component…", "FoamCAD_AssemblyDrag", "asmdrag", facade="CAD.ASSEMBLY.DRAG"),
+              B("Move to assembly…", "FoamCAD_AssemblyReparent", "reparent", facade="CAD.ASSEMBLY.REPARENT"))),
+          B("Fix / Float", "FoamCAD_AssemblyGround", "asmground", facade="CAD.ASSEMBLY.GROUND"),
+          B("Flexible / Rigid", "FoamCAD_AssemblyFlexible", "asmflexible", facade="CAD.ASSEMBLY.FLEXIBLE")),
+        G("Connect",
+          B("Mate…", "FoamCAD_AssemblyMate", "jplanar", facade="CAD.ASSEMBLY.MATE.CREATE", large=True),
           B("Create joint", "FoamCAD_AssemblyJointCreate", "jointgroup", facade="CAD.ASSEMBLY.JOINT.CREATE", menu=(
               B("Edit joint", "FoamCAD_AssemblyJointEdit", "jointedit", facade="CAD.ASSEMBLY.JOINT.EDIT"),
               B("Repair joint references…", "FoamCAD_AssemblyJointRepair", "jointrepair", facade="CAD.ASSEMBLY.JOINT.REPAIR"),
               B("Remove joint", "FoamCAD_AssemblyJointRemove", "jointremove", facade="CAD.ASSEMBLY.JOINT.REMOVE"),
-              B("Joint diagnostics", "FoamCAD_AssemblyJointQuery", "jointquery", facade="CAD.ASSEMBLY.DOF"))),
-          B("Solve", "FoamCAD_AssemblySolve", "remap", facade="CAD.ASSEMBLY.SOLVE"),
-          B("Assembly interference…", "FoamCAD_AssemblyInterference", "interference", facade="CAD.ASSEMBLY.INTERFERENCE"),
-          B("Bill of Materials…", "FoamCAD_AssemblyBom", "asmbomgroup", facade="CAD.ASSEMBLY.BOM"),  # A5-12: the one BOM
-          B("Motion…", "FoamCAD_AssemblyMotion", "asmsimulation", facade="CAD.ASSEMBLY.MOTION.CREATE"),
-          B("Assembly mass…", "FoamCAD_AssemblyMass", "mass", facade="CAD.ASSEMBLY.MASS"),
-          B("Flexible / Rigid", "FoamCAD_AssemblyFlexible", "moverelations", facade="CAD.ASSEMBLY.FLEXIBLE"),
-          B("Part properties…", "FoamCAD_PartProperties", "properties", facade="CAD.PART.METADATA.SET"),
-          B("Export STEP / BOM…", "FoamCAD_AssemblyExport", "export", facade="CAD.ASSEMBLY.EXPORT")),
-        G("In context",
-          B("Edit in Context", "FoamCAD_ContextEdit", "ctxedit", large=True, menu=(
-              B("Open Part", "FoamCAD_OpenPart", "open"),
-              B("Exit context", "FoamCAD_ContextExit", "ctxexit"),)),
-          B("Reference sibling face…", "FoamCAD_ContextReference", "ctxref", facade="CAD.CONTEXT.REFERENCE", menu=(
-              B("Update references", "FoamCAD_ContextUpdate", "ctxupdate", facade="CAD.CONTEXT.UPDATE"),)),
-          B("Context references", "FoamCAD_ContextPanel", "ctxpanel", facade="CAD.CONTEXT.WHERE_USED")),
-        G("Configurations",
-          B("Save configuration…", "FoamCAD_AssemblyConfigSave", "asmcfgsave", facade="CAD.ASSEMBLY.CONFIG.SAVE"),
-          B("Apply configuration…", "FoamCAD_AssemblyConfigApply", "asmcfgapply", facade="CAD.ASSEMBLY.CONFIG.APPLY", menu=(
-              B("Delete configuration…", "FoamCAD_AssemblyConfigDelete", "asmcfgdelete", facade="CAD.ASSEMBLY.CONFIG.DELETE"),)),
+              B("Joint diagnostics", "FoamCAD_AssemblyJointQuery", "jointquery", facade="CAD.ASSEMBLY.DOF"),
+              B("Solve", "FoamCAD_AssemblySolve", "asmsolve", facade="CAD.ASSEMBLY.SOLVE"))),
+          # BUG-1052: named connectors on parts that mate on insert / on Apply.
+          B("Mate Reference…", "FoamCAD_MateReference", "jfixed", facade="CAD.ASSEMBLY.MATEREF.SET", menu=(
+              B("Apply Mate References", "FoamCAD_MateReferenceApply", "jsolve", facade="CAD.ASSEMBLY.MATEREF.APPLY"),
+              B("List mate references…", "FoamCAD_MateReferenceList", "matereflist", facade="CAD.ASSEMBLY.MATEREF.LIST")))),
+        G("Check",
+          B("Assembly interference…", "FoamCAD_AssemblyInterference", "asminterference", facade="CAD.ASSEMBLY.INTERFERENCE"),
+          B("Assembly mass…", "FoamCAD_AssemblyMass", "asmmass", facade="CAD.ASSEMBLY.MASS"),
+          B("Bill of Materials…", "FoamCAD_AssemblyBom", "asmbomgroup", facade="CAD.ASSEMBLY.BOM", menu=(  # A5-12: the one BOM
+              B("Part properties…", "FoamCAD_PartProperties", "partprops", facade="CAD.PART.METADATA.SET"),
+              B("Export STEP / BOM…", "FoamCAD_AssemblyExport", "asmexport", facade="CAD.ASSEMBLY.EXPORT")))),
+        G("Present",
           B("Explode…", "FoamCAD_AssemblyExplode", "asmexplode", facade="CAD.ASSEMBLY.EXPLODE", menu=(
               B("Explode steps…", "FoamCAD_AssemblyExplodeSteps", "asmexploded", facade="CAD.ASSEMBLY.EXPLODE.STEP"),
-              B("Explode lines", "FoamCAD_AssemblyExplodeLines", "line", facade="CAD.ASSEMBLY.EXPLODE.LINES")))),
+              B("Explode lines", "FoamCAD_AssemblyExplodeLines", "asmexplodelines", facade="CAD.ASSEMBLY.EXPLODE.LINES"))),
+          B("Apply configuration…", "FoamCAD_AssemblyConfigApply", "asmcfgapply", facade="CAD.ASSEMBLY.CONFIG.APPLY", menu=(
+              B("Save configuration…", "FoamCAD_AssemblyConfigSave", "asmcfgsave", facade="CAD.ASSEMBLY.CONFIG.SAVE"),
+              B("Delete configuration…", "FoamCAD_AssemblyConfigDelete", "asmcfgdelete", facade="CAD.ASSEMBLY.CONFIG.DELETE"),
+              B("Occurrence configuration…", "FoamCAD_AssemblyOccurrenceConfig", "asmoccconfig",
+                facade="CAD.ASSEMBLY.OCCURRENCE.CONFIGURE"))),
+          B("Motion…", "FoamCAD_AssemblyMotion", "asmsimulation", facade="CAD.ASSEMBLY.MOTION.CREATE"),
+          B("Isolate", "FoamCAD_AssemblyIsolate", "asmisolate", menu=(
+              B("Isolate, others see-through", "FoamCAD_AssemblyIsolateTransparent", "asmisolateglass"),
+              B("Exit isolation", "FoamCAD_AssemblyExitIsolation", "asmexitisolation"),))),
+        G("In context",
+          B("Edit in Context", "FoamCAD_ContextEdit", "ctxedit", large=True, menu=(
+              B("Open Part", "FoamCAD_OpenPart", "openpart"),
+              B("Exit context", "FoamCAD_ContextExit", "ctxexit"),)),
+          B("Reference sibling face…", "FoamCAD_ContextReference", "ctxref", facade="CAD.CONTEXT.REFERENCE", menu=(
+              B("Update references", "FoamCAD_ContextUpdate", "ctxupdate", facade="CAD.CONTEXT.UPDATE"),
+              B("Context references", "FoamCAD_ContextPanel", "ctxpanel", facade="CAD.CONTEXT.WHERE_USED")))),
         G("Large assemblies",
-          B("Lightweight…", "FoamCAD_AssemblyLightweight", "asmlightweight", facade="CAD.ASSEMBLY.LIGHTWEIGHT"),
-          B("Suppress component…", "FoamCAD_AssemblySuppressComponent", "asmsuppress", facade="CAD.ASSEMBLY.SUPPRESS.COMPONENT"),
-          B("Large-assembly mode…", "FoamCAD_AssemblyLargeMode", "asmlargemode", facade="CAD.ASSEMBLY.LARGE_MODE")),
-        # BUG-1052: named connectors on parts that mate on insert / on Apply.
-        G("Mate references",
-          B("Mate Reference…", "FoamCAD_MateReference", "jfixed", facade="CAD.ASSEMBLY.MATEREF.SET", large=True),
-          B("Apply Mate References", "FoamCAD_MateReferenceApply", "jsolve", facade="CAD.ASSEMBLY.MATEREF.APPLY"),
-          B("Mate References…", "FoamCAD_MateReferenceList", "matereflist", facade="CAD.ASSEMBLY.MATEREF.LIST")),
+          B("Large-assembly mode…", "FoamCAD_AssemblyLargeMode", "asmlargemode", facade="CAD.ASSEMBLY.LARGE_MODE", menu=(
+              B("Lightweight…", "FoamCAD_AssemblyLightweight", "asmlightweight", facade="CAD.ASSEMBLY.LIGHTWEIGHT"),
+              B("Suppress component…", "FoamCAD_AssemblySuppressComponent", "asmsuppress", facade="CAD.ASSEMBLY.SUPPRESS.COMPONENT")))),
         # The native Joints group (Fixed ... Gears and Belt, Anchor, Solve) is
         # gone: every button stayed disabled in every state the ribbon audit
-        # tried (STALE-TOOLS rows 27-28).  "Create joint" in Assembly actions
+        # tried (STALE-TOOLS rows 27-28).  "Create joint" in Connect
         # does the job; the Assembly_* commands stay registered.
     )),
     RibbonTab("Measure", "FoamCADModel", (
@@ -861,6 +859,8 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
     )),
     RibbonTab("Prepare", "FoamCADPrepare", (
         G("Domain", B("Volume Extract", "FoamCAD_VolumeExtract", "volext", facade="CFD.EXTRACT_INTERNAL", large=True), B("Enclosure", "FoamCAD_EnclosureBox", "enclosure", "exact-entry", "CFD.ENCLOSURE.BOX", True, menu=(
+              # PLAN-034 item 17: the box is named in the menu too; the same tool as the button (Shape = Box)
+              B("Box (Rectangular) Enclosure", "FoamCAD_EnclosureBox", "enclosure", "exact-entry", "CFD.ENCLOSURE.BOX"),
               B("Cylindrical Enclosure", "FoamCAD_EnclosureCylinder", "cylinder", facade="CFD.ENCLOSURE.CYLINDER"),
               B("Spherical Enclosure", "FoamCAD_EnclosureSphere", "enclsphere", facade="CFD.ENCLOSURE.SPHERE"),
               B("Custom Enclosure", "FoamCAD_EnclosureCustom", "enclcustom", facade="CFD.ENCLOSURE.CUSTOM"))), B("Detect Openings", "FoamCAD_DetectOpenings", "checkgeo", facade="CFD.DETECT_OPENINGS"), B("Cap Openings", "FoamCAD_PrepCapOpening", "cap", facade="PREP.CAP_OPENING", large=True), B("Subtract Obstacle", "FoamCAD_SubtractObstacle", "subtract", facade="CFD.SUBTRACT_OBSTACLE", large=True)),
@@ -889,7 +889,7 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
     )),
     RibbonTab("Parameters", "FoamCADParameters", (
         G("Define & Bind", B("Register Parameter", "FoamCAD_ParamRegister", "registerparam", facade="PARAM.REGISTER", large=True, menu=(
-              B("Register Several", "FoamCAD_ParamRegisterBatch", "paste", facade="PARAM.REGISTER.BATCH"), B("Rename", "FoamCAD_ParamRename", "renameexport", facade="PARAM.RENAME"),
+              B("Register Several", "FoamCAD_ParamRegisterBatch", "registerbatch", facade="PARAM.REGISTER.BATCH"), B("Rename", "FoamCAD_ParamRename", "renameexport", facade="PARAM.RENAME"),
               B("Edit Definition", "FoamCAD_ParamReplace", "properties", facade="PARAM.REPLACE"), B("Unregister", "FoamCAD_ParamUnregister", "delete", facade="PARAM.UNREGISTER"))), B("Bind Property", "FoamCAD_ParamBindProperty", "bindprop", facade="PARAM.BIND.PROPERTY"), B("Bind Constraint", "FoamCAD_ParamBindSketch", "bindsketch", facade="PARAM.BIND.SKETCH"), B("Bind Alias", "FoamCAD_ParamBindSpreadsheet", "bindalias", facade="PARAM.BIND.SPREADSHEET"), B("Bind Direct Edit", "FoamCAD_ParamBindDirectEdit", "binddirect", facade="PARAM.BIND.DIRECT_EDIT"), B("Set Value", "FoamCAD_ParamSet", "setparam", facade="PARAM.SET")),
         G("Variants & Studies", B("Generate Variant", "FoamCAD_ParamRegenerate", "variant", facade="PARAM.REGENERATE", large=True), B("Compare Variants", "FoamCAD_ParamCompare", "comparerev", facade="PARAM.COMPARE", large=True), B("Run Study", "FoamCAD_ParamStudyRun", "studyrun", facade="PARAM.STUDY.RUN", large=True), B("Study Contract", "FoamCAD_ParamStudyContract", "studycontract", facade="PARAM.STUDY_CONTRACT"), B("Parameters Panel", "FoamCAD_ParametersPanel", "paramspanel")),
         G("Configurations", B("Activate", "FoamCAD_ParamConfigActivate", "configactivate", facade="PARAM.CONFIG.ACTIVATE", large=True), B("Add", "FoamCAD_ParamConfigAdd", "configadd", facade="PARAM.CONFIG.ADD"), B("Edit", "FoamCAD_ParamConfigEdit", "configedit", facade="PARAM.CONFIG.UPDATE"), B("Delete", "FoamCAD_ParamConfigDelete", "configdelete", facade="PARAM.CONFIG.DELETE"), B("From Table", "FoamCAD_ParamConfigFromTable", "import", facade="PARAM.CONFIG.FROM_TABLE")),
@@ -917,6 +917,14 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
         # BUG-359: the button validates and opens the Publish dock on its directory
         # and Publish controls (the dock's Publish writes the package).
         G("Publish", B("Validate & Export Package...", "FoamCAD_PublishPackage", "publish", facade="PUB.PUBLISH_PACKAGE", large=True), B("Publish to FoamMesh", "FoamCAD_PublishToFoamMesh", "foammesh", facade="PUB.FOAMMESH_SECTION", large=True), B("CFD Geometry...", "FoamCAD_PublishCfdGeometry", "export", facade="PUB.CFD_GEOMETRY"), B("Export for Solver...", "FoamCAD_ExportForSolver", "solverexport", facade="PUB.EXPORT_FOR_SOLVER"), B("IFC Export...", "FoamCAD_PublishIfc", "ifcexport", facade="PUB.IFC_EXPORT"), B("Publish Panel", "FoamCAD_PublishPanel", "publishpanel")),
+    )),
+    # PLAN-034 R4b (D8): FoamCAD's own material library. Appearance is the Display tab's command and icon.
+    RibbonTab("Material", "FoamCADModel", (
+        G("Library", B("Material Library", "FoamCAD_MaterialLibrary", "matlibrary", facade="CAD.MATERIAL.LIST", large=True)),
+        G("Assign", B("Assign Material", "FoamCAD_MaterialAssign", "matassign", facade="CAD.MATERIAL.SET", large=True)),
+        G("Appearance", B("Appearance", "FoamCAD_Appearance", "appearance", facade="CAD.APPEARANCE.SET")),
+        G("Fluid", B("Domain Fluid", "FoamCAD_MaterialFluid", "matfluid", facade="CAD.MATERIAL.FLUID.SET", large=True)),
+        G("User materials", B("User Material", "FoamCAD_MaterialUser", "matuser", facade="CAD.MATERIAL.USER.SET")),
     )),
     RibbonTab("Advanced", "FoamCADModel", (
         G("FoamCAD Workbenches", B("Part Design", "wb:PartDesignWorkbench", "wbpartdesign", status="native"), B("Sketcher", "wb:SketcherWorkbench", "wbsketcher", status="native"), B("Surface", "wb:SurfaceWorkbench", "wbsurface", status="native"), B("Draft", "wb:DraftWorkbench", "wbdraft", status="native"), B("Spreadsheet", "wb:SpreadsheetWorkbench", "wbspreadsheet", status="native"), B("Part", "wb:PartWorkbench", "wbpart", status="native")),
@@ -1166,6 +1174,10 @@ SEARCH_KEYWORDS: dict[str, str] = {
     "FoamCAD_Delete": "remove erase",
     "FoamCAD_DeleteWithHistory": "remove erase operands cascade history",
     "FoamCAD_Appearance": "color colour transparency",
+    "FoamCAD_MaterialLibrary": "materials library browse search density steel aluminium fluid properties source",
+    "FoamCAD_MaterialAssign": "set material density mass steel aluminium plastic body part",
+    "FoamCAD_MaterialFluid": "domain fluid air water gas liquid foammesh foamflow hand off",
+    "FoamCAD_MaterialUser": "own custom user material add edit density",
     "FoamCAD_EnclosureBox": "domain farfield tunnel fluid external flow",
     "FoamCAD_EnclosureCustom": "domain farfield walls bounds coordinates own solid",
     "FoamCAD_VolumeExtract": "internal flow fluid cavity negative openings caps seed leak",

@@ -17,11 +17,13 @@ try:
     from . import foammesh_model as model
     from .family_async import call
     from .i18n import tr
+    from . import tool_guidance
     from .panel_pairs import SceneMarks, dock_beside_regions, facade, gate
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     import foammesh_model as model  # type: ignore[no-redef]
     from family_async import call  # type: ignore[no-redef]
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
     from panel_pairs import SceneMarks, dock_beside_regions, facade, gate  # type: ignore[no-redef]
 
 DOCK_NAME = "FoamCADCfdData"
@@ -66,8 +68,11 @@ def show_cfd_data_panel():  # pragma: no cover - requires a GUI session
     layout = QtGui.QVBoxLayout(body)
     layout.setContentsMargins(4, 4, 4, 4)
     layout.setSpacing(2)
-    note = QtGui.QLabel(tr("What FoamMesh receives, measured from the model. FoamCAD measures; it sets no "
-                           "speed, direction of rotation or boundary value."), body)
+    note = QtGui.QLabel(body)
+    tool_guidance.set_note(
+        note, tr("What FoamMesh receives, measured from the model."),
+        tr("What FoamMesh receives, measured from the model. FoamCAD measures; it sets no "
+        "speed, direction of rotation or boundary value."))
     note.setWordWrap(True)
     layout.addWidget(note)
     tree = QtGui.QTreeWidget(body)

@@ -116,9 +116,19 @@ def main():
         bodies = [b.get("id") for b in sidecar.get("bodies") or []]
         lane.check(not err and "Box" in bodies and link in bodies,
                    "BUG-3462: STEP export of every top-level solid includes Box and its occurrence", bodies)
+        # BUG-4708 (PLAN-034): Insert hides a source no assembly holds, so Box is hidden here. What BUG-3462
+        # protects is that the occurrence does not count as consuming its source: showing the occurrence changes
+        # nothing on Box, as Insert left it and after the user shows Box again.
+        before = objects().get("Box", {}).get("visible")
         ok, res, last = run([step("CAD.VISIBILITY.SET", "v", objects=[link], visible=True)])
-        lane.check(ok and objects().get("Box", {}).get("visible", True) is not False,
-                   "BUG-3462: showing the occurrence leaves its source visible",
+        lane.check(ok and objects().get("Box", {}).get("visible") == before,
+                   "BUG-3462: showing the occurrence does not change its source's visibility",
+                   "%s Box visible=%s, before %s" % (last.get("message"), objects().get("Box", {}).get("visible"),
+                                                    before))
+        shown, res, _last = run([step("CAD.VISIBILITY.SET", "vs", objects=["Box"], visible=True)])
+        ok, res, last = run([step("CAD.VISIBILITY.SET", "v2", objects=[link], visible=True)])
+        lane.check(shown and ok and objects().get("Box", {}).get("visible") is True,
+                   "BUG-3462: a source the user shows stays visible when its occurrence is shown",
                    "%s Box visible=%s" % (last.get("message"), objects().get("Box", {}).get("visible")))
         ok, res, last = run([step("CAD.DELETE", "d", objects=[link], operands=True)])
         lane.check(ok and "Box" in objects() and link not in objects(),

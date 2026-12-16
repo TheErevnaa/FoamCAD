@@ -163,7 +163,7 @@ class AssemblyOccurrenceConfig(_AssemblyCommand):
     menu_text = "Occurrence configuration…"
     tool_tip = ("Show a named configuration of the part on selected occurrences, so two occurrences of one part "
                 "can differ (geometry and BOM identity); the part document is unchanged")
-    icon_key = "configactivate"
+    icon_key = "asmoccconfig"  # PLAN-035 A3: its own icon
 
     def Activated(self):
         assembly = resolve_assembly(prompt="Configure occurrences in")

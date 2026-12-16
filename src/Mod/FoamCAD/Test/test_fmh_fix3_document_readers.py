@@ -38,6 +38,7 @@ ALLOWED = {
     "Mod/FoamCAD/foamcad/replica/digest.py": (1, "in-memory blob"),
     "Mod/FoamCAD/foamcad/replica/zip_append.py": (2, "the worker's plain tmp before finishExternalSave seals it"),
     "Mod/FoamCAD/Gui/save_driver.py": (2, "the worker's plain tmp and sidecar before the seal"),
+    "Mod/FoamCAD/foamcad/addons.py": (2, "add-on packages: pack writes one, install unpacks one (PLAN-034 R3b)"),
     "Mod/FoamCAD/foamcad/release/recovery_validate.py": (1, "the plain saveCopy payload"),
     "Mod/FoamCAD/foamcad/release/staging.py": (3, "release bundles"),
     "Mod/FoamCAD/foamcad/release/control_bundle.py": (3, "release bundles"),

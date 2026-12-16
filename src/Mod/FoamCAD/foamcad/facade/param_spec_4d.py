@@ -149,9 +149,42 @@ SPEC_4D = {
                  default='none'),
     },
     'CAD.MATERIAL.SET': {
-        'material': P(STRING, "Material card: its UUID, or its name when one library has it (e.g. 'Steel-C15').",
-                      required=True),
-        'objects': P(OBJECTS, 'Objects whose ShapeMaterial is set (Part features and bodies).', required=True),
+        'apply_appearance': P(BOOLEAN, "Library material: also show its library colour on the bodies.",
+                              default='False'),
+        'material': P(STRING, "A material of FoamCAD's library by id (e.g. 'metals_steel', 'aluminium_6061_t6'; "
+                              "CAD.MATERIAL.LIST searches them) or one of the 18 earlier names ('Steel', "
+                              "'Aluminium 6061'...): sets the part's material, id and density. Anything else is a "
+                              "stock material card (appearance): its UUID, or its name when one card has it "
+                              "(e.g. 'Steel-C15').", required=True),
+        'objects': P(OBJECTS, 'Parts or bodies given the material (a stock card: objects with a ShapeMaterial).',
+                     required=True),
+    },
+    'CAD.MATERIAL.LIST': {
+        'id': P(STRING, 'One material by its library id.', default='none (search)'),
+        'kind': P(Enum(source='cad.material_library:KINDS'), "Only solids or only fluids.", default='both'),
+        'limit': P(Integer(1, 1000), 'Most rows returned (count gives the number of matches).', default='50'),
+        'search': P(STRING, 'Words of the id, name, aliases or class; every word must match.',
+                    default="'' (the whole library)"),
+    },
+    'CAD.MATERIAL.FLUID.SET': {
+        'fluid': P(STRING, "The domain fluid: a fluid of FoamCAD's library by id or name (e.g. 'Air', 'Water'); "
+                           "'' or 'none' clears it. Written into the FoamMesh / FoamFlow hand-off.",
+                   required=True),
+    },
+    'CAD.MATERIAL.USER.SET': {
+        'conductivity': P(Number(0, exclusive_min=True), "A fluid's thermal conductivity in W/(m·K).",
+                          default='none (left out)'),
+        'density': P(Number(0, exclusive_min=True), "Density in kg/m³; a fluid's at 20 °C and 1 atm.",
+                     required=True),
+        'kind': P(Enum(source='cad.material_library:KINDS'), "A solid or a fluid.", default="'solid'"),
+        'name': P(STRING, "The material's name. Its id is user.<name>, so it never replaces a library "
+                          "material; the same name again changes that user material.", required=True),
+        'source': P(STRING, 'Where the values come from (a data sheet, a standard, a measurement); shown with '
+                            'the material everywhere.', default="'typed by the user, no source given'"),
+        'specific_heat': P(Number(0, exclusive_min=True), "A fluid's specific heat in J/(kg·K).",
+                           default='none (left out)'),
+        'viscosity': P(Number(0, exclusive_min=True), "A fluid's dynamic viscosity in Pa·s.",
+                       default='none (left out)'),
     },
     'CAD.BIM.IFC_ELEMENTS': {
         'elements': P(ListOf(Mapping({'object': OBJECT, 'ifc_type': STRING, 'material': OBJECT},

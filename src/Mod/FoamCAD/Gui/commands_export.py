@@ -333,6 +333,7 @@ class Export:
             lambda values: self.export(operation_id, path, values, selection),
             instructions="Choose how the file is written, then Done. Export… without options writes "
                          "with these values next time.",
+            prompt=tr("Choose how the file is written, then Done."),
         )
 
     @staticmethod

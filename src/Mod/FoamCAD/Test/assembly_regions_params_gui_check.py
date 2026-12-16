@@ -75,6 +75,18 @@ def main():
             control.click()
         settle(0.8)
 
+    def tree_action(name):
+        """PLAN-035 A1: run the tree "Assembly actions" entry of *name* (Activate left the ribbon for it)."""
+        button = window.findChild(QtWidgets.QToolButton, "FoamCADAssemblyTreeActions")
+        menu = button.menu() if button is not None else None
+        entry = next((a for a in (menu.actions() if menu is not None else ()) if a.data() == name), None)
+        check("tree menu entry %s exists" % name, entry is not None)
+        if entry is not None:
+            menu.aboutToShow.emit()  # the menu's own state refresh, as when it opens
+            check("tree menu entry %s is enabled (%s)" % (name, entry.toolTip()), entry.isEnabled())
+            entry.trigger()
+        settle(0.8)
+
     def select(doc, *entries):
         FoamGui.Selection.clearSelection()
         for entry in entries:
@@ -185,7 +197,7 @@ def main():
         # ---- BUG-354 Activate
         seen.clear()
         select(doc, (asm.Name,))
-        press("Assembly_ActivateAssembly")
+        tree_action("Assembly_ActivateAssembly")
         settle(0.8)
         edit = FoamGui.ActiveDocument.getInEdit()
         active = None

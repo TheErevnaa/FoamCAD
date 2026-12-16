@@ -29,6 +29,7 @@ import os as _os_bug4533  # BUG-4533: GUI checks walk top-level widgets / item-v
 import sys as _sys_bug4533
 _sys_bug4533.path.insert(0, _os_bug4533.path.dirname(_os_bug4533.path.abspath(__file__)))
 import _qt_live  # noqa: E402
+import html
 import os
 import tempfile
 import json
@@ -610,7 +611,8 @@ def section_a_unavailable():
     # The ribbon button says the same thing.
     pull = ribbon_button("FoamCAD_Pull")
     check(pull is not None and not pull.isEnabled(), "A: the ribbon's Pull is greyed out with no document")
-    tip = pull.toolTip() if pull is not None else ""
+    # the tip is rich text (PLAN-034 D16 a), so the reason is compared with the text the tip displays
+    tip = html.unescape(pull.toolTip() if pull is not None else "")
     reason = ribbon.action_availability("FoamCAD_Pull")[1]
     check(bool(reason) and reason.split(" - ")[0] in tip, "A: its tooltip carries the same reason (%r in %r)" % (reason[:50], tip[-120:]))
     check(reason.split(" - ")[0].lower() in notice, "A: the search notice and the tooltip give the same reason")
@@ -628,7 +630,8 @@ def section_a_unavailable():
     expected = ribbon.action_availability("FoamCAD_HideSelection")[1]
     check("select" in expected and "current context" not in expected, "A: Hide's reason names the selection (%r)" % expected)
     check(expected in notice, "A: choosing Hide with nothing selected shows that reason (%r)" % notice[:140])
-    check(expected in (hide.toolTip() if hide is not None else ""), "A: the greyed Hide button shows it too")
+    check(expected in html.unescape(hide.toolTip() if hide is not None else ""),
+          "A: the greyed Hide button shows it too")
     check(len(doc.Objects) == 0 and doc.UndoCount == 0, "A: the refused commands changed nothing")
     return doc
 

@@ -265,10 +265,10 @@ def part_density(part, entry_keys, overrides: dict, default):
     if material:
         if material in overrides:
             return overrides[material], f"override:{material}"
-        from . import materials  # noqa: PLC0415 - the material library (D6)
-        library = materials.density_of(material)
-        if library:
-            return library, f"library:{material}"
+        from .part_properties import material_entry  # noqa: PLC0415 - the material library (PLAN-034 R4b)
+        entry = material_entry(part)
+        if entry is not None and entry.density_kg_m3:
+            return entry.density_kg_m3, f"library:{entry.id}"
         stock = _stock_density(material)
         if stock:
             return stock, f"material:{material}"
@@ -282,6 +282,13 @@ def part_density(part, entry_keys, overrides: dict, default):
     if default is not None:
         return default, "default"
     return None, "none"
+
+
+def _material_id(part) -> str:
+    from .part_properties import material_entry  # noqa: PLC0415
+
+    entry = material_entry(part) if part is not None else None
+    return entry.id if entry is not None else ""
 
 
 def mass_rollup(ctx: HandlerContext) -> None:
@@ -320,7 +327,8 @@ def mass_rollup(ctx: HandlerContext) -> None:
         density, source = part_density(part, keys, overrides, default)
         row = {"occurrence": entry["name"], "label": entry["label"], "path": entry["path"],
                "source": entry["source"], "volume_mm3": round(volume, 6),
-               "density_kg_m3": density, "density_source": source, "mass_kg": None}
+               "density_kg_m3": density, "density_source": source, "mass_kg": None,
+               "material_id": _material_id(part)}  # PLAN-034 R4b: the part's library material ("" if none)
         if density is None or not solids:
             missing.append(entry["label"])
             rows.append(row)

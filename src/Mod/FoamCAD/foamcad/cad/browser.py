@@ -244,6 +244,7 @@ def build(document) -> FeatureTree:
     """
     from . import history  # noqa: PLC0415 - history imports the handlers
     from .camera_ops import STORE_OBJECT  # noqa: PLC0415 - BUG-3070: the camera store, imports the handlers
+    from .material_names import STORE_OBJECT as MATERIAL_STORE  # noqa: PLC0415 - PLAN-034 R4b: the domain fluid
     from ..scene.model import is_scene_object  # noqa: PLC0415
 
     tree = FeatureTree(document=document.Name)
@@ -251,7 +252,7 @@ def build(document) -> FeatureTree:
     child_names: set[str] = set()
 
     for obj in document.Objects:
-        if obj.Name in (UNDO_RECORD_OBJECT, STORE_OBJECT) or is_scene_object(obj):
+        if obj.Name in (UNDO_RECORD_OBJECT, STORE_OBJECT, MATERIAL_STORE) or is_scene_object(obj):
             # Hidden carriers of region names / named cameras on the undo stack, and the display scene
             # (PLAN-028: settings, lights, grid), not features.
             continue

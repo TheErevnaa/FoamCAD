@@ -52,7 +52,7 @@ _CAMERA_NAME_MAX = 60  # the document camera store's limit (camera_ops.MAX_NAME)
 #: (name, description, properties[, required]); without `required` every
 #: property is required.
 TOOLS = [
-    ("capabilities", "Read registered operations and declared limitations; per-op parameters are the foamcad://operations/<ID> resources",
+    ("capabilities", "Read registered operations, declared limitations and the installed add-ons with their state; per-op parameters are the foamcad://operations/<ID> resources",
      {"family": {"type": "string"}, "automation_safe_only": {"type": "boolean"},
       "compact": {"type": "boolean", "description": "BUG-3540: only id, availability and a one-line summary per op"}},
      ()),
@@ -646,6 +646,18 @@ def _product_version() -> str:
 
     return __version__
 
+def _addons():
+    """PLAN-034 R3b: the installed add-ons and their state; none without an application to ask for its folder."""
+    from .. import addons  # noqa: PLC0415
+
+    try:
+        import FoamApp  # noqa: PLC0415
+        return addons.report(os.path.join(FoamApp.getUserAppDataDir(), "Mod"),
+                             FoamApp.ParamGet(addons.DISABLED_GROUP))
+    except Exception:  # noqa: BLE001 - no application, or one that cannot say: capabilities must still answer
+        return []
+
+
 class Server:
     def __init__(self, service):
         self.service = service
@@ -1177,6 +1189,7 @@ class Server:
                     else:
                         value = {'operations': [v.to_dict() for v in views], 'summary': summary(views),
                                  'input_tools': self.input_state()}
+                    value['addons'] = _addons()  # PLAN-034 R3b: read only; installing is a GUI action
                 elif name.startswith('execution_'):
                     method = {'execution_status': 'state'}.get(name, name.removeprefix('execution_'))
                     value = getattr(self.service.execution(), method)(**args)

@@ -197,6 +197,42 @@ def dimension_params(values, view, edge):
     return with_name(params, values)
 
 
+def dimension_font(values, default_font, default_size):
+    """PLAN-034 item 11: the view properties the Drawing Dimension panel's Font and Size set on the new dimension
+    (pure): ``{"Font": ..., "Fontsize": ...}`` with only what differs from what a new dimension gets anyway."""
+    out = {}
+    font = str(values.get("font") or "").strip()
+    if font and font != str(default_font or ""):
+        out["Font"] = font
+    size = float(getattr(values.get("font_size"), "value", values.get("font_size")) or 0.0)
+    if size > 0.0 and abs(size - float(default_size or 0.0)) > 1e-9:
+        out["Fontsize"] = size
+    return out
+
+
+def font_choices(families, default_font):
+    """The Font choices (pure): the installed families, with the default first when it is not among them."""
+    families = tuple(dict.fromkeys(str(f) for f in families if str(f).strip()))
+    return families if default_font in families else (str(default_font),) + families
+
+
+def created_dimension(result):
+    """The name of the dimension a DRAWING.DIMENSION result made, or None (pure)."""
+    for artifact in getattr(result, "artifacts", ()) or ():
+        if getattr(artifact, "kind", None) == "drawing_dimension":
+            return (getattr(artifact, "payload", None) or {}).get("dimension") or None
+    return None
+
+
+def _dimension_font_defaults():  # pragma: no cover - GUI
+    """(font, size in mm) a new dimension gets: the drawing preferences ``ViewProviderDimension`` reads."""
+    import FoamApp  # noqa: PLC0415
+
+    group = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw")
+    return (group.GetGroup("Labels").GetString("LabelFont", "osifont"),
+            group.GetGroup("Dimensions").GetFloat("FontSize", 5.0))
+
+
 def _ext():
     try:
         from . import drawing_panels_ext
@@ -469,7 +505,7 @@ def save_header(ext, field="path"):  # pragma: no cover - GUI
     return header
 
 
-def _panel(tool_id, title, fields, op, build, instructions, after=None, header=None):  # pragma: no cover - GUI
+def _panel(tool_id, title, fields, op, build, instructions, after=None, header=None, prompt=""):  # pragma: no cover - GUI
     from .commands import invoke  # noqa: PLC0415
     from .options_host import show_options  # noqa: PLC0415
 
@@ -484,7 +520,20 @@ def _panel(tool_id, title, fields, op, build, instructions, after=None, header=N
         # the apply is scheduled; the options dock keeps the tool open until the worker has finished.
         return invoke(op, then=after or (lambda _result: None), **params)
 
-    return show_options(tool_id, title, fields, apply, instructions=instructions, header=header)
+    dock = show_options(tool_id, title, fields, apply, instructions=instructions, header=header, prompt=prompt)
+    if dock is not None:
+        dock._foamcad_reread = reread_command(tool_id)  # BUG-4705: Done after an Undo reads the sheet again
+        dock._foamcad_own_target = True  # Sheet / View fields are the target: a view picked on the sheet is not
+    return dock
+
+
+def reread_command(tool_id) -> str:
+    """BUG-4705: the command that opens a drawing panel again (each only opens its panel), or "" when the panel
+    has none of its own (New Drawing Sheet's tool id is not its command's name)."""
+    from .commands_drawing import COMMANDS  # noqa: PLC0415
+
+    name = "FoamCAD_" + str(tool_id or "")
+    return name if name in COMMANDS else ""
 
 
 def _need(names, what, title):  # pragma: no cover - GUI
@@ -605,7 +654,8 @@ def open_new_sheet():  # pragma: no cover - GUI
         OptionField("name", "Name", "text", "Drawing"),
     )
     return _panel("DrawingSheet", tr("New Drawing Sheet"), fields, OP_SHEET, sheet_params,
-                  "Adds a drawing sheet. Done adds one undo step, Esc cancels.")
+                  "Adds a drawing sheet. Done adds one undo step, Esc cancels.",
+                  prompt=tr("Choose the template, then Done."))
 
 
 #: BUG-3393: the Title Block panel's sheet chooser (a key no template field uses: they are upper case)
@@ -658,6 +708,7 @@ def open_title_block(sheet=None):  # pragma: no cover - GUI
                   build,
                   "Fields filled from the part (part number, revision, description, material) change on Refresh "
                   "Drawing. Done writes the typed fields in one undo step, Esc cancels.",
+                  prompt=tr("Type the title-block fields, then Done."),
                   after=lambda result: _say_title_block_done(page.Label, sent, result))  # BUG-3659
     if dock is not None:
         from PySide6 import QtCore  # noqa: PLC0415
@@ -748,7 +799,8 @@ def open_base_view():  # pragma: no cover - GUI
         note = "Draws the selected solids (all solids when none selected). "
     note += "Click on the sheet to place the view there, or Done to centre it. Each view is one undo step."
     clicks = SheetClicks(on_place, whole=True)
-    dock = _panel("DrawingBaseView", tr("Base View"), fields, OP_BASE, build, note, after=after)
+    dock = _panel("DrawingBaseView", tr("Base View"), fields, OP_BASE, build, note,
+                  prompt=tr("Choose the view, then click on the sheet to place it."), after=after)
     state["dock"] = dock
     if dock is not None:
         clicks.start()
@@ -789,7 +841,8 @@ def open_projected_view():  # pragma: no cover - GUI
     )
     return _panel("DrawingProjectedView", tr("Projected View"), fields, OP_PROJECTED,
                   lambda v: projected_params(v, v["base"]),
-                  "Adds a view projected from an existing view. Done adds one undo step.")
+                  "Adds a view projected from an existing view. Done adds one undo step.",
+                  prompt=tr("Choose the view and the direction, then Done."))
 
 
 def dimension_next_step(succeeded, clicked, alive):
@@ -863,9 +916,12 @@ def open_dimension():  # pragma: no cover - GUI
         return None
     # PLAN-021 A5-20: the edges are picked (on the sheet or in the model); a click on the sheet that picks
     # nothing places the dimension there and commits it; the tool stays armed for the next one.
+    from PySide import QtGui  # noqa: PLC0415
+
     from .drawing_sheet_pick import SheetClicks  # noqa: PLC0415
     from .options_host import _set_raw  # noqa: PLC0415
 
+    default_font, default_size = _dimension_font_defaults()
     fields = (
         OptionField("view", "In view", "choice", _selected_view(views) or dimension_default_view(
                         views, lambda v: getattr(document.getObject(v), "Direction", None)), tuple(views),
@@ -882,8 +938,14 @@ def open_dimension():  # pragma: no cover - GUI
                     help="Upper deviation (0 = no tolerance); equal + and - print a symmetric tolerance"),
         OptionField("tol_minus", "Tolerance -", "length", 0.0, minimum=0.0, maximum=1000.0,
                     help="Lower deviation, a positive length"),
+        # PLAN-034 item 11: until now only in Properties (the dimension's view properties Font and Fontsize)
+        OptionField("font", "Font", "choice", default_font,
+                    font_choices(QtGui.QFontDatabase.families(), default_font), remember=False,
+                    help="Font of the dimension text"),
+        OptionField("font_size", "Text size", "length", default_size, minimum=0.1, maximum=1000.0, remember=False,
+                    help="Height of the dimension text on the sheet"),
     ) + _xy_fields() + (_name_field(),)
-    state = {"dock": None, "xy": None, "clicked": False, "sheet": None}
+    state = {"dock": None, "xy": None, "clicked": False, "sheet": None, "font": {}}
 
     def alive():
         try:
@@ -894,12 +956,16 @@ def open_dimension():  # pragma: no cover - GUI
     def build(v):
         state["sheet"] = _sheet_window() or state["sheet"]  # BUG-4315: the sheet in front as the commit starts
         params = dimension_params(v, _view_of(document, v["edge"]) or v["view"], v["edge"])
+        state["font"] = dimension_font(v, default_font, default_size)
         return with_place(params, v, state["xy"])
 
     def after(result):  # the commit ended (2D.2); the next dimension starts empty, in this panel or a new one
         clicked, state["clicked"], state["xy"] = state["clicked"], False, None
         if result is None or not getattr(result, "succeeded", False):
             return
+        view = getattr(document.getObject(created_dimension(result) or ""), "ViewObject", None)
+        for prop, value in state["font"].items() if view is not None else ():  # display only: no undo step of its own
+            setattr(view, prop, value)
         from PySide6 import QtCore  # noqa: PLC0415
 
         # BUG-3123: decided on the next turn, once the panel has handled its own commit (with Keep tool open off it
@@ -945,7 +1011,8 @@ def open_dimension():  # pragma: no cover - GUI
     dock = _panel("DrawingDimension", tr("Drawing Dimension"), fields, OP_DIMENSION, build,
                   "Pick an edge on the sheet (or in the model), then click on the sheet where the dimension goes. "
                   "It follows the model; if the edge goes away it is flagged dangling. Each dimension is one "
-                  "undo step.", after=after)
+                  "undo step.",
+                  prompt=tr("Pick an edge, then click where the dimension goes."), after=after)
     state["dock"] = dock
     if dock is not None:
         clicks.start()
@@ -1001,7 +1068,8 @@ def open_export_pdf():  # pragma: no cover - GUI
     )
     return _panel("DrawingExportPdf", tr("Export Drawing PDF"), fields, OP_PDF,
                   lambda v: pdf_params(v, v["sheet"]),
-                  "Writes the sheet to a one-page PDF. Done runs the export, Esc cancels.", header=save_header(".pdf"))
+                  "Writes the sheet to a one-page PDF. Done runs the export, Esc cancels.",
+                  prompt=tr("Choose the sheet and the PDF file, then Done."), header=save_header(".pdf"))
 
 
 def open_section():  # pragma: no cover - GUI
@@ -1085,7 +1153,8 @@ def open_section():  # pragma: no cover - GUI
     dock = _panel("DrawingSection", tr("Section View"), fields, OP_SECTION,
                   lambda v: section_params(v, v["base"]),
                   "Cuts the view with a plane. For an offset or aligned section click the cutting line's bends on "
-                  "the view. Done or a click on empty sheet adds one undo step, Esc cancels.", after=after)
+                  "the view. Done or a click on empty sheet adds one undo step, Esc cancels.",
+                  prompt=tr("Set the cutting plane, then click on empty sheet to place the section."), after=after)
     state["dock"] = dock
     if dock is not None:
         clicks.start()
@@ -1161,7 +1230,8 @@ def open_detail():  # pragma: no cover - GUI
                   lambda v: detail_params(v, v["base"], at=state["at"]),
                   "Click the centre of the detail on the view (the circle shows what is magnified), then click on "
                   "empty sheet where the detail goes. Done puts it beside the view. Each detail is one undo step, "
-                  "Esc cancels.", after=after)
+                  "Esc cancels.",
+                  prompt=tr("Click the detail's centre on the view, then where it goes."), after=after)
     state["dock"] = dock
     if dock is not None:
         clicks.start()
@@ -1191,7 +1261,8 @@ def open_bom():  # pragma: no cover - GUI
     return _clicked_panel("DrawingBom", tr("Bill of Materials"), fields, OP_BOM,
                           lambda v, at: bom_params(v, v["sheet"], v["assembly"], at=at),
                           "Adds a BOM table: click on the sheet where it goes, or Done for the bottom right corner. "
-                          "Each table is one undo step, Esc cancels.")
+                          "Each table is one undo step, Esc cancels.",
+                          prompt=tr("Click on the sheet where the table goes, or Done."))
 
 
 def open_balloon():  # pragma: no cover - GUI
@@ -1222,6 +1293,7 @@ def open_balloon():  # pragma: no cover - GUI
                           "Adds a balloon showing the part's item number: click on the sheet where it goes, or "
                           "Done to put it beside the part. Each balloon is one undo step, Esc cancels. Balloon all "
                           "parts adds one to every drawn part that has none, in one undo step.",
+                          prompt=tr("Click on the sheet where the balloon goes, or Done."),
                           header=auto_balloon_header())
 
 
@@ -1261,7 +1333,7 @@ def auto_balloon_header():  # pragma: no cover - GUI
     return header
 
 
-def _clicked_panel(tool_id, title, fields, op, build, instructions, header=None):  # pragma: no cover - GUI
+def _clicked_panel(tool_id, title, fields, op, build, instructions, header=None, prompt=""):  # pragma: no cover - GUI
     """A drawing panel whose item a click on empty sheet places and commits (PLAN-021 A5-25, as A5-21's base
     view); Done places it where the operation chooses. ``build(values, at)``, ``at`` the clicked sheet point."""
     from .drawing_sheet_pick import SheetClicks  # noqa: PLC0415
@@ -1285,7 +1357,7 @@ def _clicked_panel(tool_id, title, fields, op, build, instructions, header=None)
 
     clicks = SheetClicks(on_place, whole=True)
     dock = _panel(tool_id, title, fields, op, lambda v: build(v, state["at"]), instructions, after=after,
-                  header=header)
+                  header=header, prompt=prompt)
     state["dock"] = dock
     if dock is not None:
         clicks.start()
@@ -1310,7 +1382,8 @@ def open_export_dxf():  # pragma: no cover - GUI
     )
     return _panel("DrawingExportDxf", tr("Export Drawing DXF"), fields, OP_DXF,
                   lambda v: dxf_params(v, v["sheet"]),
-                  "Writes the sheet to a DXF. Done runs the export, Esc cancels.", header=save_header(".dxf"))
+                  "Writes the sheet to a DXF. Done runs the export, Esc cancels.",
+                  prompt=tr("Choose the sheet and the DXF file, then Done."), header=save_header(".dxf"))
 
 
 # ------------------------------------------------------------------ edit after creation (PLAN-021 A5-27 / A5-35)
@@ -1367,7 +1440,12 @@ def open_property_edit(obj, names, what):  # pragma: no cover - GUI
 
     return show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
                         instructions="The %s %s: Done commits the changed values as one undo step, Esc keeps "
-                                     "them." % (what, obj.Label))
+                                     "them." % (what, obj.Label),
+                        prompt=tr("Change the values, then Done."))
+
+
+def _is_weld(obj) -> bool:
+    return str(getattr(obj, "TypeId", "")) == _ext().WELD_TYPE_ID
 
 
 def register_edits():  # pragma: no cover - GUI
@@ -1377,3 +1455,9 @@ def register_edits():  # pragma: no cover - GUI
     register_editor("DRAWING.VIEW.BASE", DRAWING_EDIT,
                     panel=lambda obj, _stored=None: open_property_edit(obj, DRAWING_EDIT, "sheet item"),
                     matches=lambda obj: drawing_editable(getattr(obj, "TypeId", "")))
+    ext = _ext()  # BUG-4702 follow-up: a placed weld symbol opens the weld panel (tree and sheet double-click)
+    register_editor(ext.OPS["annotate"], ext.WELD_EDIT, panel=ext.open_weld_edit, matches=_is_weld)
+    try:
+        ext.watch_sheet_double_click()
+    except ImportError:  # a session without Qt (the unit tests import the commands)
+        pass

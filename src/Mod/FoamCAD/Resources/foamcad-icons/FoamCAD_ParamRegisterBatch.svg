@@ -1,0 +1,64 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64" version="1.1">
+  <title>FoamCAD_ParamRegisterBatch</title>
+  <!-- FoamCAD variant icon (PLAN-035 A3), made by Distribution/make_foamcad_icons.py from src/Gui/Icons/bound-expression.svg and src/Gui/Icons/edit-paste.svg; no new drawing -->
+  <g transform="translate(0,0) scale(0.8,0.8) translate(-0,-0)">
+    <defs id="b_defs2" />
+    <g id="b_layer1" transform="translate(-151.0101,-239.86056)">
+      <rect style="fill:#204a87;stroke:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stop-color:#000000" id="b_rect583" width="64" height="64" x="151.0101" y="239.86057" rx="10" ry="10" />
+      <g id="b_g629" transform="matrix(0.72505961,0,0,0.7253373,158.09527,248.64977)" style="stroke-width:1.37894">
+        <path id="b_path340" d="M 47.483371,25.344656 33.785316,25.804688 H 16.0568 l -0.447265,2.048828 H 33.40055 l 9.73126,-0.139719 c 0.807616,-0.07023 1.387184,0.255579 1.728516,0.767578 0.34133,0.511999 0.723723,1.728444 1.15039,3.648438 l 1.857423,7.871095 -5.248047,7.488284 c -1.450663,2.04799 -2.53834,3.072265 -3.263671,3.072265 -0.341333,0 -0.917852,-0.192189 -1.728516,-0.576174 -0.810664,-0.426679 -1.472376,-0.640623 -1.984375,-0.640623 -0.597331,0 -1.108491,0.213959 -1.535156,0.640623 -0.426667,0.426667 -0.640625,0.959614 -0.640625,1.599609 0,0.810667 0.299153,1.472379 0.896484,1.984377 0.554665,0.469327 1.321404,0.703124 2.302734,0.703124 1.23733,0 2.538968,-0.681547 3.904297,-2.046875 1.407998,-1.365331 4.011271,-4.671938 7.808593,-9.919922 l 1.919921,7.679687 c 0.426667,1.663997 0.896209,2.795248 1.408206,3.392579 0.511998,0.597339 1.278735,0.894531 2.302734,0.894531 1.237327,0 2.39037,-0.489377 3.457032,-1.470701 1.066662,-1.023999 2.516901,-2.965561 4.351559,-5.824222 l -0.896481,-0.511717 -1.535157,1.791016 c -0.469323,0.597331 -0.810085,1.023311 -1.02344,1.279298 -0.213316,0.255987 -0.427268,0.491724 -0.640622,0.705078 -0.213354,0.213317 -0.405528,0.361928 -0.576174,0.447266 -0.170646,0.04282 -0.362835,0.06444 -0.57617,0.06444 -0.895998,0 -1.55771,-0.873721 -1.984377,-2.623049 -1.706661,-6.655981 -2.558593,-10.475701 -2.558593,-11.457031 2.943988,-5.162652 5.034154,-7.744141 6.271484,-7.744141 0.384,0 0.916944,0.192173 1.599609,0.576172 0.682663,0.341333 1.237395,0.511719 1.664062,0.511719 0.682666,0 1.21561,-0.212006 1.59961,-0.638673 0.426682,-0.426655 0.640626,-0.981387 0.640626,-1.664052 0,-0.682665 -0.255572,-1.237397 -0.767577,-1.664062 -0.46933,-0.469331 -1.089426,-0.705078 -1.857422,-0.705078 -1.407999,0 -2.81466,0.683499 -4.222659,2.048828 -1.407995,1.322662 -3.220792,3.690192 -5.43945,7.103515 l -0.705079,-3.519531 c -0.46933,-2.175993 -0.938868,-3.648018 -1.408203,-4.416015 -0.426667,-0.810665 -1.066594,-1.216797 -1.919925,-1.216797 z" style="font-style:italic;font-size:16.9333px;font-family:FreeSerif;-inkscape-font-specification:'FreeSerif Italic';font-variation-settings:normal;opacity:1;vector-effect:none;fill:#eeeeec;fill-opacity:1;stroke:#eeeeec;stroke-width:2.75787;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;-inkscape-stroke:none;paint-order:markers stroke fill;stop-color:#000000;stop-opacity:1" />
+        <path id="b_text396" style="font-style:italic;font-variant:normal;font-weight:normal;font-stretch:normal;font-size:13.9275px;font-family:FreeSerif;-inkscape-font-specification:'FreeSerif Italic';font-variation-settings:normal;opacity:1;vector-effect:none;fill:#eeeeec;fill-opacity:1;stroke:#eeeeec;stroke-width:0.729685;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;-inkscape-stroke:none;paint-order:markers stroke fill;stop-color:#000000;stop-opacity:1" d="m 10.169922,0.7734375 c -0.7428001,0 -1.4335539,0.3202725 -2.0742189,0.9609375 -0.640665,0.63138 -1.0784219,1.3742956 -1.3105469,2.2285156 L 4.265625,12.904297 c -0.53853,1.921995 -1.2551244,2.882812 -2.1464844,2.882812 -0.3714,0 -0.6438975,-0.09603 -0.8203125,-0.291015 0.20427,-0.01857 0.37001,-0.10778 0.5,-0.265625 0.139275,-0.157845 0.2089844,-0.321152 0.2089844,-0.488281 0,-0.12999 -0.045822,-0.230408 -0.1386719,-0.304688 -0.083565,-0.06499 -0.1859356,-0.09766 -0.3066406,-0.09766 -0.213555,0 -0.3944088,0.07848 -0.5429688,0.236328 -0.15784495,0.157845 -0.23632807,0.362586 -0.23632808,0.613281 10e-9,0.27855 0.12430501,0.496452 0.37499998,0.654297 0.24141,0.16713 0.5353613,0.25 0.8789063,0.25 0.7428,0 1.4291669,-0.320273 2.0605468,-0.960938 0.640665,-0.631379 1.0828088,-1.374295 1.3242188,-2.228515 L 7.9414062,3.9628906 c 0.529245,-1.9219949 1.2438863,-2.8828125 2.1445318,-2.8828125 0.371399,0 0.64585,0.097984 0.822265,0.2929688 -0.213555,0.01857 -0.385635,0.1058269 -0.515625,0.2636719 -0.12999,0.1578449 -0.195312,0.3255381 -0.195312,0.5019531 0,0.25998 0.150145,0.390625 0.447265,0.390625 0.22284,0 0.408081,-0.080436 0.556641,-0.2382813 0.14856,-0.157845 0.222656,-0.3606331 0.222656,-0.6113281 0,-0.27855 -0.126258,-0.4964519 -0.376953,-0.6542969 -0.24141,-0.16712997 -0.533408,-0.2519531 -0.876953,-0.2519531 z" transform="matrix(3.7795276,0,0,3.7795276,1.9610975,0.12499965)" />
+      </g>
+    </g>
+  </g>
+  <g transform="translate(32,32) scale(0.5,0.5) translate(-0,-0)">
+    <defs id="o_defs2871">
+      <linearGradient id="o_linearGradient18">
+        <stop style="stop-color:#e9b96e;stop-opacity:1" offset="0" id="o_stop21" />
+        <stop style="stop-color:#8f5902;stop-opacity:1" offset="1" id="o_stop22" />
+      </linearGradient>
+      <linearGradient id="o_linearGradient5">
+        <stop style="stop-color:#ef2929;stop-opacity:1;" offset="0" id="o_stop19" />
+        <stop style="stop-color:#ef2929;stop-opacity:0;" offset="1" id="o_stop20" />
+      </linearGradient>
+      <linearGradient id="o_swatch18">
+        <stop style="stop-color:#ef2929;stop-opacity:1;" offset="0" id="o_stop18" />
+      </linearGradient>
+      <linearGradient id="o_swatch15">
+        <stop style="stop-color:#3d0000;stop-opacity:1;" offset="0" id="o_stop15" />
+      </linearGradient>
+      <linearGradient id="o_linearGradient5-1">
+        <stop style="stop-color:#ef2929;stop-opacity:1;" offset="0" id="o_stop5" />
+        <stop style="stop-color:#ef2929;stop-opacity:0;" offset="1" id="o_stop6" />
+      </linearGradient>
+      <linearGradient id="o_linearGradient3836-9">
+        <stop style="stop-color:#a40000;stop-opacity:1" offset="0" id="o_stop3838-8" />
+        <stop style="stop-color:#ef2929;stop-opacity:1" offset="1" id="o_stop3840-1" />
+      </linearGradient>
+      <linearGradient xlink:href="#o_linearGradient3765" id="o_linearGradient3771" x1="98" y1="1047.3622" x2="81" y2="993.36218" gradientUnits="userSpaceOnUse" gradientTransform="matrix(0.99970515,0,0,0.99982957,-59.979066,-988.19322)" />
+      <linearGradient id="o_linearGradient3765">
+        <stop style="stop-color:#d3d7cf;stop-opacity:1;" offset="0" id="o_stop3767" />
+        <stop style="stop-color:#ffffff;stop-opacity:1" offset="1" id="o_stop3769" />
+      </linearGradient>
+      <linearGradient xlink:href="#o_linearGradient18" id="o_linearGradient22" x1="7.5" y1="4" x2="56.5" y2="61" gradientUnits="userSpaceOnUse" />
+    </defs>
+    <g id="o_layer3" style="display:inline">
+      <g id="o_layer3-8" style="display:inline">
+        <rect style="fill:#e9b96e;stroke:#8f5902;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;paint-order:normal" id="o_rect16" width="50" height="57" x="7" y="4" rx="4" ry="4" />
+        <rect style="font-variation-settings:normal;opacity:1;vector-effect:none;fill:url(#o_linearGradient22);fill-opacity:1;stroke:#e9b96e;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;-inkscape-stroke:none;paint-order:normal;stop-color:#000000;stop-opacity:1" id="o_rect23" width="46" height="53" x="9" y="6" rx="2" ry="2" />
+        <g id="o_g9" transform="matrix(0.90481757,0,0,0.89685614,3.0514404,5.3050273)" style="stroke-width:1.1101">
+          <path style="fill:url(#o_linearGradient3771);fill-opacity:1;stroke:#2e3436;stroke-width:2.22018;stroke-linecap:butt;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1;paint-order:normal" d="M 11,3 V 57.640206 H 52.987616 V 12.998316 L 42.990565,3 Z" id="o_path7-4" />
+          <path style="fill:none;stroke:#ffffff;stroke-width:2.22019;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1" d="M 13.210336,5.2300538 V 55.410173 H 50.777253 V 13.967264 L 41.877265,5.2300538 Z" id="o_path8-6" />
+          <path style="fill:#2e3436;fill-opacity:0.392157;stroke:#2e3436;stroke-width:2.22019;stroke-linecap:butt;stroke-linejoin:round;stroke-opacity:1" d="m 42.990565,3 v 9.998316 h 9.997051 z" id="o_path9" />
+          <path style="display:inline;fill:none;stroke:#888a85;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;paint-order:normal" d="M 11,19 H 24" id="o_path6" transform="matrix(1.1051952,0,0,1.115006,5.4691243,-7.0301435)" />
+          <path style="display:inline;fill:none;stroke:#888a85;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;paint-order:normal" d="M 11.169947,24.999999 H 33.999999" id="o_path7" transform="matrix(1.1051952,0,0,1.115006,5.4691243,-7.0301435)" />
+          <path style="display:inline;fill:none;stroke:#888a85;stroke-width:2.00001;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;paint-order:normal" d="M 11.081028,31 H 30.952301" id="o_path8" transform="matrix(1.1051952,0,0,1.115006,5.4691243,-7.0301435)" />
+          <path style="display:inline;fill:none;stroke:#888a85;stroke-width:1.99999;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;paint-order:normal" d="M 11.037032,36.999999 H 36.962967" id="o_path10" transform="matrix(1.1051952,0,0,1.115006,5.4691243,-7.0301435)" />
+          <path style="display:inline;fill:none;stroke:#888a85;stroke-width:1.99999;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;paint-order:normal" d="M 10.8641,43 H 21.996659" id="o_path11" transform="matrix(1.1051952,0,0,1.115006,5.4691243,-7.0301435)" />
+        </g>
+        <path id="o_rect17" style="fill:#729fcf;stroke:#204a87;stroke-width:2;stroke-linecap:square;stroke-linejoin:miter;stroke-dasharray:none;paint-order:normal" d="m 32,2.1603106 c -1.518783,0 -2.75,1.2312169 -2.75,2.75 H 25.816406 C 24.53346,4.9103106 23.5,5.8176823 23.5,6.9454668 v 2.1796876 c 0,1.1277846 1.03346,2.0351566 2.316406,2.0351566 H 38.183594 C 39.46654,11.160311 40.5,10.252939 40.5,9.1251544 V 6.9454668 C 40.5,5.8176823 39.46654,4.9103106 38.183594,4.9103106 H 34.75 c 0,-1.5187831 -1.231217,-2.75 -2.75,-2.75 z" />
+      </g>
+    </g>
+  </g>
+</svg>

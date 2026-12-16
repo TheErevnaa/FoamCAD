@@ -74,6 +74,16 @@ def main():
     def button(action):
         return window.findChild(QtWidgets.QToolButton, "FoamCADRibbon_" + action.replace(":", "_"))
 
+    def f1_text(action):
+        """PLAN-034 D16 a: the hover tip is the tool's purpose line; the longer text is what F1 over the button
+        shows (the same box, opened and closed here)."""
+        from Gui import command_help
+        box = command_help.show_help(action, window)
+        text = box.text() if box is not None else ""
+        if box is not None:
+            box.close()
+        return text
+
     def report_text():
         view = window.findChild(QtWidgets.QTextEdit, "Report view")
         return view.toPlainText() if view is not None else ""
@@ -399,8 +409,11 @@ def main():
         panel.show_named_regions_panel()
         settle(0.8)
         report_button = button("ui:report-view")
-        check("Report View tooltip names the Named Regions panel",
-              report_button is not None and "Report tab in the Named Regions panel" in report_button.toolTip())
+        check("Report View tooltip says what it does and points to F1",
+              report_button is not None and "Report" in report_button.toolTip()
+              and "F1" in report_button.toolTip())
+        check("Report View's F1 text names the Named Regions panel",
+              "Report tab in the Named Regions panel" in f1_text("ui:report-view"))
         regions = window.findChild(QtWidgets.QDockWidget, "FoamCADNamedRegions")
         tabs = getattr(regions, "_foamcad_tabs", None)
         if tabs is not None:
@@ -430,9 +443,12 @@ def main():
         workflow = button("FoamCAD_FeatureBrowser")
         check("the Mode & History button reads 'Feature Browser'",
               workflow is not None and workflow._foamcad_label == "Feature Browser")
-        check("its tooltip describes the arrow",
-              workflow is not None and all(w in workflow.toolTip() for w in
-                                            ("Model Workflow", "Edit Stack", "Suppress")))
+        check("its tooltip says what it opens and points to F1",
+              workflow is not None and "lists the features" in workflow.toolTip()
+              and "F1" in workflow.toolTip())
+        workflow_help = f1_text("FoamCAD_FeatureBrowser")
+        check("its F1 text describes the arrow",
+              all(w in workflow_help for w in ("Model Workflow", "Edit Stack", "Suppress")))
         if workflow is not None:
             workflow.click()
             settle(1.0)

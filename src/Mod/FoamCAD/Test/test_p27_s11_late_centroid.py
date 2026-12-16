@@ -129,5 +129,84 @@ class LateCentroidTest(unittest.TestCase):
         self.assertIn("late.fill(dock, dock.request_preview)", link)
 
 
+class _Timer:
+    """A QTimer stand-in: `tick()` is one timeout."""
+
+    def __init__(self):
+        self.running, self._slots = False, []
+        self.timeout = types.SimpleNamespace(connect=self._slots.append)
+
+    def start(self):
+        self.running = True
+
+    def stop(self):
+        self.running = False
+
+    def tick(self):
+        for slot in list(self._slots):
+            slot()
+
+
+class CommitBeforeTheCentroidTest(unittest.TestCase):
+    """BUG-2349 (D2 sweep 2026-12-16, ERE-3): Circular Pattern on the pavilion, committed at once, spent 2593 ms of a
+    2632 ms GUI turn in `settle`'s join. The commit now returns a pending Receipt and starts when the centroid is in."""
+
+    def slow(self):
+        gate = threading.Event()
+        return gate, commands.LateCentroid([_Solid((5, 6, 7), (1, 2, 3), gate)], wait=0.01)
+
+    def test_a_landed_centroid_commits_at_once(self):
+        late = commands.LateCentroid([_Solid((5, 5, 5), (1, 2, 3))])
+        late._thread.join(5)
+        self.assertEqual(late.commit("CAD.PATTERN.CIRCULAR", lambda: "result"), "result")
+
+    def test_a_commit_before_the_centroid_does_not_wait_and_starts_when_it_lands(self):
+        gate, late = self.slow()
+        started, timer = [], _Timer()
+        done = types.SimpleNamespace(status=types.SimpleNamespace(value="committed"))
+        receipt = late.commit("CAD.PATTERN.CIRCULAR", lambda: started.append(1) or done, timer)
+        self.assertFalse(receipt.done)
+        self.assertEqual(receipt.command_id, "CAD.PATTERN.CIRCULAR")
+        timer.tick()                       # still integrating: nothing starts
+        self.assertEqual(started, [])
+        gate.set()
+        late._thread.join(5)
+        timer.tick()
+        self.assertEqual(started, [1])
+        self.assertFalse(timer.running)
+        self.assertTrue(receipt.done)
+        self.assertIs(receipt.result, done)
+        self.assertEqual(receipt.outcome, "committed")
+
+    def test_the_receipt_follows_a_routed_command(self):
+        from foamcad.sched.tasks import Receipt
+        gate, late = self.slow()
+        inner, timer = Receipt(None), _Timer()
+        receipt = late.commit("CAD.PATTERN.CIRCULAR", lambda: inner, timer)
+        gate.set()
+        late._thread.join(5)
+        timer.tick()
+        self.assertFalse(receipt.done)     # the worker is still running the pattern
+        inner._finish("committed", "worker result", "routed")
+        self.assertTrue(receipt.done)
+        self.assertEqual((receipt.outcome, receipt.result), ("committed", "worker result"))
+
+    def test_esc_before_the_start_cancels_and_never_starts(self):
+        gate, late = self.slow()
+        started, timer = [], _Timer()
+        receipt = late.commit("CAD.PATTERN.CIRCULAR", lambda: started.append(1), timer)
+        receipt.cancel()
+        gate.set()
+        late._thread.join(5)
+        timer.tick()
+        self.assertEqual((receipt.done, receipt.outcome, started), (True, "cancelled", []))
+        self.assertFalse(timer.running)
+
+    def test_both_cards_commit_through_it(self):
+        self.assertIn("late.commit(self.operation_id, start)", inspect.getsource(commands.PatternCircular.Activated))
+        self.assertIn("late.commit(operation, start)", inspect.getsource(commands_link_array._open))
+        self.assertIn("late=late", inspect.getsource(commands_link_array.LinkCircularArray.Activated))
+
+
 if __name__ == "__main__":
     unittest.main()

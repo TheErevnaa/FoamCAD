@@ -6,8 +6,9 @@ Baseline fault (PLAN-023A A-L5-009, A4 recheck): after a GUI Delete Occurrence t
 Acceptance (PLAN-024 wave 1, lane 1-H): after Delete Occurrence the compound is 1000 at once, also after a Move
 (Drag), in one undo step; undo gives 2000 back.
 
-Steps (input tools; the box, assembly, two occurrences and the tree selection are fixture set-up): ribbon
-Delete occurrence, OK in the question, read the Asm shape, Ctrl+Z, Ctrl+Y.
+Steps (input tools; the box, assembly, two occurrences and the tree selection are fixture set-up): tree menu
+Assembly actions > Delete occurrence… (PLAN-035 A1 took it off the ribbon), OK in the question, read the Asm shape,
+Ctrl+Z, Ctrl+Y.
 BUG-3091 (round 2): the ribbon click is repeated while no question opened; Ctrl+Z / Ctrl+Y are sent once their
 action is enabled and again while their reply says they were not delivered; an undelivered step is reported as a
 ``[SKIP] ... rerun`` line (INCONCLUSIVE), never judged.
@@ -96,7 +97,7 @@ def scenario(live, lane):
             continue
         live.select(links[1])
         for _attempt in range(3):  # BUG-3091: a click another window's activation swallowed opened nothing
-            opened = live.open_tool("FoamCAD_AssemblyDeleteOccurrence", wait_ms=1200)
+            opened = live.pick("FoamCADAssemblyTreeActions", "Delete occurrence…")  # PLAN-035 A1: tree menu
             st, end = live.ui(), time.monotonic() + 10
             while not st.get("dialogs") and time.monotonic() < end:  # the events land after the call returns
                 time.sleep(0.5)
@@ -107,7 +108,7 @@ def scenario(live, lane):
             print("[SKIP] %s: the Delete occurrence question never opened (%s); INCONCLUSIVE, rerun"
                   % (label, str(opened)[:300]), flush=True)
             continue
-        lane.note("%s: ribbon click %s; modal %s" % (label, str(opened)[:300],
+        lane.note("%s: tree menu click %s; modal %s" % (label, str(opened)[:300],
                                                    {k: st.get(k) for k in ("modal", "dialogs", "focus") if k in st}))
         live.shot("%s-question" % prefix)
         # the question: click its OK in the message box's button box (keys to the modal's focus were refused as

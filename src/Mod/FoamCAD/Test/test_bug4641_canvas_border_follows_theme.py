@@ -37,5 +37,20 @@ class CanvasBorderFollowsTheme(unittest.TestCase):
                 self.assertNotIn(blue, text, name)
 
 
+class EmptyThemeKeepsTheRunningTheme(unittest.TestCase):
+    """BUG-4633: an empty Theme with FreeCAD.qss made Preferences pick FreeCAD Light, whatever ran."""
+
+    def test_a_set_theme_is_kept(self):
+        self.assertEqual(canvas_theme.running_theme("FreeCAD Dark", "FreeCAD.qss", 0xF7F7F7FF), "FreeCAD Dark")
+
+    def test_the_shared_sheet_resolves_by_the_view_background(self):
+        self.assertEqual(canvas_theme.running_theme("", "FreeCAD.qss", 522133503), "FreeCAD Dark")  # Dark pack
+        self.assertEqual(canvas_theme.running_theme("", "FreeCAD.qss", 4160223231), "FreeCAD Light")  # Light pack
+
+    def test_other_sheets_are_left_to_preferences(self):
+        self.assertEqual(canvas_theme.running_theme("", "", 522133503), "")
+        self.assertEqual(canvas_theme.running_theme("", "Behave-dark.qss", 522133503), "")
+
+
 if __name__ == "__main__":
     unittest.main()

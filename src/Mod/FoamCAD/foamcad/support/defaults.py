@@ -74,7 +74,7 @@ SEED_MARKER = "SeededDefaults"
 #: revision that introduced it (`Setting.since`), and a profile stamped with an
 #: older revision is offered exactly those settings (BUG-012).
 REVISIONS = ("r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15", "r16", "r17", "r18",
-             "r19")
+             "r19", "r20")
 
 #: The revision this module writes.
 PROFILE_REVISION = REVISIONS[-1]
@@ -96,6 +96,9 @@ DRAFT_GROUP = "User parameter:BaseApp/Preferences/Mod/Draft"
 
 #: Where `ViewProviderPartExt::loadParameter` reads the tessellation settings.
 PART_GROUP = "User parameter:BaseApp/Preferences/Mod/Part"
+
+#: Where `StartupPostProcess::activateWorkbench` and the Workbenches page read the default workbench.
+GENERAL_GROUP = "User parameter:BaseApp/Preferences/General"
 
 #: Where `Gui::Document` and `foamcad.cad.undo_depth` read the undo depth.
 DOCUMENT_GROUP = "User parameter:BaseApp/Preferences/Document"
@@ -355,6 +358,18 @@ DEFAULTS = (
         "A profile holding false keeps it: it is the only way to turn the buffers off",
         since="r19",
     ),
+    Setting(
+        GENERAL_GROUP,
+        "String",
+        "AutoloadModule",
+        "FoamCADModel",
+        "PLAN-034 D4",
+        "the default workbench is FoamCAD Model, the workspace a Standard-mode user works in. The stock "
+        "default named Part Design, which Standard mode hides; startup and the stock Workbenches page wrote "
+        "that name into every profile, so a profile holding it never chose it and moves too",
+        since="r20",
+        replaces="PartDesignWorkbench",
+    ),
 )
 
 #: The setter to call for each `kind`, by the name `ParameterGrp` exposes.
@@ -488,6 +503,7 @@ __all__ = [
     "DEFAULT_UNDO_DEPTH",
     "DOCUMENT_GROUP",
     "DRAFT_GROUP",
+    "GENERAL_GROUP",
     "MARKER_GROUP",
     "PROFILE_REVISION",
     "REVISIONS",

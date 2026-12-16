@@ -322,6 +322,14 @@ class WorkerSupervisor:
         from foamcad.cad.tolerance_health import CACHE_ENV, cache_dir  # noqa: PLC0415
 
         environment[CACHE_ENV] = cache_dir(self.base_environment)
+        # BUG-4717: and the host's user material folder (a folder of JSON data files; nothing that loads code).
+        # Without APPDATA and FOAMCAD_USER_HOME a worker's own user data folder is not the session's, so
+        # CAD.MATERIAL.SET did not find a user material the GUI had just saved.
+        from foamcad.cad.material_library import USER_FOLDER_ENV, default_user_folder  # noqa: PLC0415
+
+        materials = default_user_folder()
+        if materials is not None:
+            environment[USER_FOLDER_ENV] = str(materials)
         # :class:`WorkerRequest` already refuses loader/interpreter variables,
         # so this is defence in depth rather than the primary check -- but it
         # is the line where a request's values actually reach the child, and a

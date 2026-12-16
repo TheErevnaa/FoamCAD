@@ -250,6 +250,17 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(doc.recomputed[0], ["Params"])       # the prefix ran here, before the branches
         self.assertTrue(all(w.doc.recomputed for w in workers.values()))
 
+    def test_each_merged_bin_reports_its_workers_own_recompute_time(self):
+        """BUG-4635: the weak-scaling gate compares against the body time the workers measured at the same
+        concurrency, so each merged bin's worker timings are on the result."""
+        doc, master, workers, res = self.run_flow()
+        self.assertEqual(sorted(w["slot"] for w in res.workers), ["w0", "w1", "w2"])
+        self.assertTrue(all(w["recompute_s"] >= 0.0 and w["worker_s"] >= w["recompute_s"] for w in res.workers))
+
+    def test_a_bin_that_fell_back_reports_no_worker_time(self):
+        doc, master, workers, res = self.run_flow(conflict={"w1"})
+        self.assertEqual(sorted(w["slot"] for w in res.workers), ["w0", "w2"])
+
     def test_merges_are_settled_once_per_base_not_once_per_bin(self):
         """BUG-2266: no per-bin blocking settle; one group export, one message per replica."""
         doc, master, workers, res = self.run_flow()

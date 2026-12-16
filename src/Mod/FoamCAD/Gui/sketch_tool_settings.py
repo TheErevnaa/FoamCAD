@@ -237,11 +237,35 @@ def _ovp_visibility():  # pragma: no cover - GUI
     return FoamApp.ParamGet(OVP_GROUP).GetInt(OVP_PREF, 1)
 
 
+#: PLAN-034 item 14: what an armed stock tool waits for, by its handler name (``SketcherGui.activeTool()``).
+TOOL_PROMPTS = {
+    "DSH_Symmetry": "Mirror: pick the mirror line, axis or point.",  # i18n-ok: shown through tr() in _status_text
+}
+
+
+def tool_prompt(active_tool):
+    """The status line of the armed stock tool *active_tool*, "" for a tool with no line of its own (pure)."""
+    return TOOL_PROMPTS.get(str(active_tool or ""), "")
+
+
+def _active_tool():  # pragma: no cover - GUI
+    try:
+        import SketcherGui  # noqa: PLC0415
+
+        return str(SketcherGui.activeTool() or "")
+    except Exception:  # noqa: BLE001 - no sketcher GUI: the general text shows
+        return ""
+
+
 def _status_text():  # pragma: no cover - GUI
     try:  # A3-11 (b): the draw tool's status text names the Shift suppression
         from .commands_sketch import SUPPRESS_HINT  # noqa: PLC0415
         from .statusbar import set_tool_context  # noqa: PLC0415
 
+        prompt = tool_prompt(_active_tool())
+        if prompt:
+            set_tool_context(TOOL_ID, tr(prompt))
+            return
         set_tool_context(TOOL_ID, tr("Sketch tool: type values in Options. {SUPPRESS_HINT}").format(
                                       SUPPRESS_HINT=SUPPRESS_HINT))
     except Exception:  # noqa: BLE001 - status furniture is supplementary

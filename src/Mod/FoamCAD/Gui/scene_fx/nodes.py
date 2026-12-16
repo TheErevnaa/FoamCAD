@@ -28,6 +28,8 @@ OBJECT_GROUP = "ObjectGroup"
 LOD_OUTER = "FoamCADInteractionLodOuter"
 #: the dynamic grid's node in ObjectGroup (``grid_view.NODE_NAME``): a helper, not the model.
 GRID_VIEW = "FoamCADGridView"
+#: a section's filled cut face (``section_cap.cap_node``), drawn unclipped ahead of its clip plane.
+SECTION_CAP = "FoamCADSectionCap"
 
 
 #: BUG-4050: Python document observers never get slotFinishRestoreDocument (NEW-1, fix-Q e25373d71f), so a
@@ -293,6 +295,37 @@ class SceneParts:
 
     def slot_index(self) -> int:
         return self.root.findChild(self.slot) if self.slot is not None else -1
+
+
+# ----------------------------------------------------------------- the section
+def section_nodes(parts: SceneParts) -> tuple:
+    """BUG-4710: ``(clip planes, caps)`` of the section shown in the view, in scene order.
+
+    A section is a clip plane switched on in the selection root ahead of the model (the Section View panel's
+    manipulator, the stock Section Planes, the view's own clipping plane) with its caps ahead of it. The effects
+    draw the model again off screen: the ambient-occlusion depth pass is clipped as the view is (it is drawn under
+    the view's own state) but has no caps, and the shadow pass is not clipped at all. The rig hands the caps to the
+    depth pass and lets the shadow pass step aside."""
+    clips, caps = [], []
+    if not parts.valid():
+        return clips, caps
+    clip_type = coin().SoClipPlane.getClassTypeId()
+    for i in range(parts.slot_index()):
+        node = parts.root.getChild(i)
+        if name_of(node) == SECTION_CAP:
+            caps.append(node)
+        elif node.isOfType(clip_type) and node.on.getValue():
+            clips.append(node)
+    return clips, caps
+
+
+def into_kept_side(clips, step: float) -> tuple:
+    """``step`` along the normal of each of ``clips``: a clip plane keeps the side its normal points to."""
+    x = y = z = 0.0
+    for clip in clips:
+        normal = clip.plane.getValue().getNormal().getValue()
+        x, y, z = x + normal[0] * step, y + normal[1] * step, z + normal[2] * step
+    return (x, y, z)
 
 
 # ----------------------------------------------------------------- the model

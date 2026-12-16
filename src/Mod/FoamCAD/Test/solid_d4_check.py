@@ -312,7 +312,10 @@ def measure_material(env: Env) -> None:
         largest = axes[moments.index(max(moments))]
         check(close(abs(largest[2]), 1.0, 1e-6), f"largest moment is about Z: {largest}")
     r = env.run("CAD.MEASURE", target=body, material="Unobtainium", quiet=True)
-    check(not r.succeeded and "material library" in r.message, f"unknown material refused with the list ({r.message[:100]})")
+    # PLAN-034 R4b reworded the refusal ("... not one material of the library with a density; give a library id
+    # (CAD.MATERIAL.LIST searches them) or one of <names>, or pass density="); it still names the library and the list
+    check(not r.succeeded and "library" in r.message and "Steel" in r.message,
+          f"unknown material refused with the list ({r.message[:100]})")
     r = env.run("CAD.MEASURE", target=body, material="Steel", density=1000, quiet=True)
     if r.succeeded:
         props = next(a.payload for a in r.artifacts if a.kind == "measurement")

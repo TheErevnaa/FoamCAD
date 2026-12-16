@@ -178,7 +178,7 @@ class NativeDatumModeTests(unittest.TestCase):
         plane = self.datum(plane='XY', body=True, size=Quantity(40, 'mm'))
         self.assertEqual(plane.ResizeMode, 'Manual')
         self.assertEqual((plane.Length.Value, plane.Width.Value), (40.0, 40.0))
-        self.datum(plane='XY', size=Quantity(40, 'mm'))  # Part::DatumPlane is drawn infinite: accepted
+        self.datum(plane='XY', size=Quantity(40, 'mm'))  # Part::DatumPlane: the side of the drawn square (BUG-4707)
 
     # ----------------------------------------------------------------- offset
     def test_offset_from_a_face_follows_it(self):

@@ -1,0 +1,15 @@
+{
+  "format": "foamcad.addon",
+  "format_version": 1,
+  "id": "sample.blocks",
+  "name": "Sample Blocks",
+  "version": "0.1.0",
+  "publisher": "FoamCAD",
+  "ribbon_api": "1",
+  "entry_points": ["InitGui.py"],
+  "tabs": [{"id": "blocks", "label": "Sample Blocks"}],
+  "permissions": [
+    {"permission": "document-write", "rationale": "creates a block through FoamCAD's facade"}
+  ],
+  "files": {}
+}

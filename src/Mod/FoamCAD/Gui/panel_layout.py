@@ -33,8 +33,10 @@ except ImportError:  # pragma: no cover
 from foamcad.cad import layout_model as M  # noqa: E402
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 _DOCK_NAME = "FoamCADLayoutPanel"
 _LINK_COLUMNS = ("Link", "Interface", "Kind", "Source", "Mode", "State", "Note")
@@ -304,11 +306,13 @@ def show_layout_panel():  # pragma: no cover - requires a GUI session
     dock, body, is_new = _dock(_DOCK_NAME, tr("FoamCAD Master Layout"))
     if is_new:
         layout = QtGui.QVBoxLayout(body)
-        intro = QtGui.QLabel(
+        intro = QtGui.QLabel(body)
+        tool_guidance.set_note(
+            intro, tr("Geometry taken from master documents, and the geometry this document publishes."),
             tr("Parts take named geometry from a saved master document. A consumed copy keeps its last "
             "good geometry if the master moves, loses the interface or would form a cycle; automatic "
             "links follow the master when you press Update, manual links only when selected, frozen "
-            "links never unless forced."), body)
+            "links never unless forced."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
 
@@ -809,11 +813,13 @@ def _repair_form(action, name, source, interface, search):  # pragma: no cover -
         browse.setEnabled(code == "repoint")
         interface_edit.setEnabled(code == "repoint")
         search_edit.setEnabled(code == "locate")
-        note.setText({"locate": tr("Locate searches for the master by its document id; it changes nothing. "
-                                   "The candidates fill Master file, and Done then re-points to the one chosen."),
-                      "repoint": tr("The link follows this file (and interface) from now on."),
-                      "break": tr("The geometry stays as an independent copy and no longer follows the master.")
-                      }.get(code, ""))
+        tool_guidance.set_note(
+            note, tr("Locate searches by document id; it changes nothing.") if code == "locate" else "",
+            {"locate": tr("Locate searches for the master by its document id; it changes nothing. "
+                          "The candidates fill Master file, and Done then re-points to the one chosen."),
+             "repoint": tr("The link follows this file (and interface) from now on."),
+             "break": tr("The geometry stays as an independent copy and no longer follows the master.")
+             }.get(code, ""))
 
     action_box.currentIndexChanged.connect(retune)
     retune()

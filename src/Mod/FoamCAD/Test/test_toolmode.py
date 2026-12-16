@@ -232,6 +232,8 @@ class TestRegistryCorresponds(unittest.TestCase):
             # PLAN-028 PC (SM01-SM04): SpaceMouse switches (Spaceball Motion parameters), no model edit.
             "FoamCAD_SpaceMouseLockRotation", "FoamCAD_SpaceMouseLockTranslation", "FoamCAD_SpaceMouseLockHorizon",
             "FoamCAD_SpaceMouseOrbitSelection",
+            # PLAN-034 R4b: writes a material file in the user's data folder; edits no model.
+            "FoamCAD_MaterialUser",
         }
         self.assertTrue(session_entrypoints <= registered.keys())
         blank = sorted(name for name, op in registered.items()

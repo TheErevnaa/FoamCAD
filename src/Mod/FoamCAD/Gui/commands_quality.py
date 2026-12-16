@@ -160,7 +160,8 @@ class QualityReport(_FoamCADCommand):
             instructions=(
                 "Edges: %d, bodies: %d. Done measures them, stores the report on the document and opens the "
                 "Quality Report dock; Esc cancels. Nothing in the model changes." % (
-                    len(scope["edges"]), len(scope["target"]))))
+                    len(scope["edges"]), len(scope["target"]))),
+            prompt=tr("Set the options, then Done measures and opens the report."))
 
 
 #: GUI command name -> class, merged by `Gui.commands.discover_family_commands`.

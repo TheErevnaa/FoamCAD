@@ -118,10 +118,46 @@ def restart_geometry(doc, views, done=None, *, schedule=None):
     schedule(0, step)
 
 
+#: Drawing objects whose picture is made only by their own repaint: a change set installs their properties while
+#: the object is restoring, and TechDraw's view providers skip every repaint of a restoring object.
+REPAINT_TYPES = ("TechDraw::DrawViewSymbol", "TechDraw::DrawGeomHatch", "TechDraw::DrawWeldSymbol")
+
+
+def repaint(doc, result, *, schedule=None):
+    """BUG-4703 / BUG-4704: draw the symbols, hatches and weld symbols a worker's result created or changed.  Their
+    ``execute`` only asks the sheet for a repaint (a hatch: of the view it fills), so ``touch()`` and a recompute of
+    just these objects is that repaint.  It runs from a timer tick, never inside the apply call.  Returns the names
+    queued."""
+    names, seen = [], set()
+    for ref in (*getattr(result, "created", ()), *getattr(result, "modified", ())):
+        if getattr(ref, "kind", None) != "object" or ref.identifier in seen:
+            continue
+        seen.add(ref.identifier)
+        obj = doc.getObject(ref.identifier)
+        if obj is not None and str(getattr(obj, "TypeId", "")) in REPAINT_TYPES:
+            names.append(ref.identifier)
+
+    def paint():
+        try:
+            found = [obj for obj in (doc.getObject(name) for name in names) if obj is not None]
+            for obj in found:
+                obj.touch()
+            if found:
+                doc.recompute(found)
+        except ReferenceError:  # the document was closed meanwhile
+            pass
+
+    if names:
+        (schedule or _qt_schedule)(0, paint)
+    return names
+
+
 def after_apply(facade, child, result, *, schedule=None):
     """``foamcad.sched.adopt.POST_APPLY`` hook: after a worker's result containing TechDraw views is installed, restart
-    HLR on the master for those views, then refresh the drawing's tracked dimensions once the edges exist (R2)."""
+    HLR on the master for those views, then refresh the drawing's tracked dimensions once the edges exist (R2).
+    Symbols, hatches and weld symbols in the result are repainted at once (``repaint``)."""
     doc = facade._document
+    repaint(doc, result, schedule=schedule)
     views = views_in(doc, result)
     if not views:
         return

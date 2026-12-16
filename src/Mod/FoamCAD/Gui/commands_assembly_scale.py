@@ -469,7 +469,8 @@ class AssemblyLightweight(_AssemblyCommand):
         show_options("Lightweight", tr("Lightweight: {Label}").format(Label=assembly.Label),
                      lightweight_fields(default, bool(selected)), apply,
                      instructions=("Done switches the chosen components in one undo step; "
-                                   "Exact shape restores them."))
+                                   "Exact shape restores them."),
+                     prompt=tr("Choose the components and the display, then Done."))
 
 
 class AssemblySuppressComponent(_AssemblyCommand):
@@ -528,7 +529,8 @@ class AssemblyLargeMode(_AssemblyCommand):
         show_options("LargeMode", tr("Large-assembly mode: %s (%d components)") % (assembly.Label, count),
                      large_mode_fields(state), apply,
                      instructions=("Above the threshold every component is drawn as a bounding box and a "
-                                   "notice is shown. Components added later need this run again."))
+                                   "notice is shown. Components added later need this run again."),
+                     prompt=tr("Set the threshold, then Done."))
 
 
 COMMANDS = {

@@ -709,6 +709,9 @@ def measure_setup(doc, regions, rev, *, deviation_mm: float | None = None, pairs
                 section = cross_section(domain["bounds"]["min"], domain["bounds"]["max"], flow_axis)
                 body["blockageRatio"] = projected / section if section > 0.0 else None
             domain["body"] = body
+    fluid = _domain_fluid(doc)  # PLAN-034 R4b: the library id FoamMesh / FoamFlow look the fluid up by
+    if fluid is not None:
+        domain["fluid"] = fluid.id
     if domain:
         setup["domain"] = domain
 
@@ -736,7 +739,11 @@ def measure_setup(doc, regions, rev, *, deviation_mm: float | None = None, pairs
                 findings.append(_finding("REGION_NO_INSIDE_POINT", "blocking",
                                          f"region {v.export_name!r}: no point inside it could be proven", [v]))
         props = _material(objects)
-        row.update(material=props["material"], density=props["density"], mass=None, inertia=None)
+        if fluid is not None and row["regionType"] == "fluid" and not (props["material"] or props["density"]):
+            # a fluid region with no material of its own is the domain fluid
+            props = {"material": fluid.name, "materialId": fluid.id, "density": fluid.density_kg_m3}
+        row.update(material=props["material"], materialId=props["materialId"], density=props["density"],
+                   mass=None, inertia=None)
         if props["density"] and solids:
             row["mass"] = row.get("volume", 0.0) * props["density"] * 1e-6  # mm3 * kg/m3 -> g
             try:
@@ -875,15 +882,26 @@ def _region_type(region) -> str | None:
 
 
 def _material(objects) -> dict:
+    """``{material, materialId, density}`` of the first object that has a material or a density; the id is the
+    material's id in FoamCAD's material library (None when the library does not know it)."""
     try:
         from ..cad.part_properties import part_properties  # noqa: PLC0415
     except ImportError:  # pragma: no cover
-        return {"material": None, "density": None}
+        return {"material": None, "materialId": None, "density": None}
     for obj in objects:
         props = part_properties(obj)
         if props["material"] or props["density_kg_m3"]:
-            return {"material": props["material"] or None, "density": props["density_kg_m3"] or None}
-    return {"material": None, "density": None}
+            return {"material": props["material"] or None, "materialId": props["material_id"] or None,
+                    "density": props["density_kg_m3"] or None}
+    return {"material": None, "materialId": None, "density": None}
+
+
+def _domain_fluid(doc):
+    """The library entry of the document's domain fluid (CAD.MATERIAL.FLUID.SET), or None."""
+    from ..cad import material_library  # noqa: PLC0415
+    from ..cad.material_names import domain_fluid  # noqa: PLC0415
+
+    return material_library.library().get(domain_fluid(doc))
 
 
 def wall_thickness(solids) -> float | None:

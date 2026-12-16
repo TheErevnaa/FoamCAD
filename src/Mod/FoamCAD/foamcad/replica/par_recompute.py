@@ -168,6 +168,7 @@ class Result:
     on_workers: list = field(default_factory=list)      # names recomputed by a replica and merged
     fallback: list = field(default_factory=list)        # (names, reason) recomputed on the master after a failure
     timings: dict = field(default_factory=dict)
+    workers: list = field(default_factory=list)          # BUG-4635: each merged bin's worker timings (recompute_s ...)
 
 
 def _objects(doc, names):
@@ -489,6 +490,8 @@ def recompute_parallel(doc, master, slots, *, whitelist=WHITELIST, weights=None,
                 result.on_workers += item.names
                 _purge(doc, item.names)
                 relay.merged(item)
+                report = getattr(replies[-1], "report", None) or {}
+                result.workers.append(dict(report.get("timings") or {}, slot=item.slot))
             merge_s += clock() - m
             continue
         if time.monotonic() > deadline:

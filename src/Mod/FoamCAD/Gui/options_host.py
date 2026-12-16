@@ -28,6 +28,10 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 
 from .native_tasks import in_command as in_native_command
 from .ribbon_spec import TOOL_SCHEMAS
+try:  # PLAN-034 E0: panel prompt line and hover text
+    from . import tool_guidance
+except ImportError:  # pragma: no cover - FoamCAD's flat module path
+    import tool_guidance  # type: ignore[no-redef]
 try:  # BUG-1011: option labels and help follow the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -80,6 +84,136 @@ def done_closes_unedited(committed_stamp, current_stamp, touched) -> bool:
     return committed_stamp is not None and not touched and current_stamp == committed_stamp
 
 
+def carry_key(tool_id):
+    """BUG-4705: what a form that recorded no opening command (a drawing panel) carries its typed values under
+    when it opens again on the changed model; a recorded command carries under its own name."""
+    return ("form", str(tool_id or ""))
+
+
+def stale_text(rereads: bool) -> str:
+    """What an open form says once the model changed under it (an Undo with the panel open). BUG-4705: a form
+    that can open again on the model as it is now (``rereads``) says that Done does so; another one closes on
+    Done (``stale_closed_text``)."""
+    if rereads:
+        return tr("The model changed. Done applies these values to the model as it is now.")
+    return tr('The model changed. Reopen this tool to select its current geometry.')
+
+
+def stale_closed_text(title) -> str:
+    """BUG-4705: Done on a form the model changed under, when the tool cannot open again on it."""
+    return tr("{title} closed: the model changed under it and nothing was applied. Open the tool "
+              "again.").format(title=title)
+
+
+#: The stock notification bubble (a top-level label the core names so).
+BUBBLE_NAME = "NotificationBox_label"
+
+
+def rects_overlap(a, b) -> bool:
+    """Whether two ``(x, y, width, height)`` rectangles share any area (pure)."""
+    return bool(a[2] > 0 and a[3] > 0 and b[2] > 0 and b[3] > 0
+                and a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3])
+
+
+#: BUG-4713: clear space between the Options panel and a notification bubble moved off it (px).
+BUBBLE_GAP = 4
+
+
+def bubble_place(box, panel, areas):
+    """BUG-4713 (pure): where a notification bubble ``box`` lying over the Options panel ``panel`` goes instead:
+    left or right of the panel, else above or below it, wholly inside the first of ``areas`` (the main window,
+    then the screen) with room. All are ``(x, y, width, height)``. None: no room (the bubble is put away)."""
+    _x, _y, width, height = box
+    for left, top, area_width, area_height in areas:
+        x = max(left, min(box[0], left + area_width - width))
+        y = max(top, min(box[1], top + area_height - height))
+        for spot in ((panel[0] - width - BUBBLE_GAP, y), (panel[0] + panel[2] + BUBBLE_GAP, y),
+                     (x, panel[1] - height - BUBBLE_GAP), (x, panel[1] + panel[3] + BUBBLE_GAP)):
+            if (left <= spot[0] and spot[0] + width <= left + area_width and top <= spot[1]
+                    and spot[1] + height <= top + area_height
+                    and not rects_overlap(spot + (width, height), panel)):
+                return spot
+    return None
+
+
+def _clear_bubble(widget, dock, hide=True):  # pragma: no cover - requires a GUI session
+    """BUG-4713: a notification bubble lying over the Options panel is moved beside it, or put away where there
+    is no room. A press on the bubble only closes it, so in a narrow window the first Done under it did nothing.
+    The notice stays in the notification list and the Report view; a tool's own warning is also in the status
+    bar prompt. False: it still lies over the panel (no room, and ``hide`` is off)."""
+    QtCore, QtGui, _ = _qt()
+    origin = dock.mapToGlobal(QtCore.QPoint(0, 0))
+    panel = (origin.x(), origin.y(), dock.width(), dock.height())
+    rect = widget.geometry()
+    box = (rect.x(), rect.y(), rect.width(), rect.height())
+    if not rects_overlap(box, panel):
+        return True
+    areas = []
+    window = FoamGui.getMainWindow()
+    if window is not None:
+        frame = window.frameGeometry()
+        areas.append((frame.x(), frame.y(), frame.width(), frame.height()))
+    screen = QtGui.QGuiApplication.screenAt(origin)
+    if screen is not None:
+        desk = screen.availableGeometry()
+        areas.append((desk.x(), desk.y(), desk.width(), desk.height()))
+    spot = bubble_place(box, panel, areas)
+    if spot is not None:
+        widget.move(*spot)
+        return True
+    if hide:
+        widget.hide()
+    return hide
+
+
+def _keep_bubble_off(dock):  # pragma: no cover - requires a GUI session
+    """BUG-4713: every notification bubble on screen is kept off the Options panel (``_clear_bubble``)."""
+    try:
+        _, _, QtWidgets = _qt()
+        for widget in QtWidgets.QApplication.topLevelWidgets():
+            if widget.objectName() == BUBBLE_NAME and widget.isVisible():
+                _clear_bubble(widget, dock)
+    except Exception:  # noqa: BLE001 - the dock or the bubble is being deleted
+        pass
+
+
+_BUBBLE_GUARD = [None]
+
+
+def _watch_bubble():  # pragma: no cover - requires a GUI session
+    """BUG-4713: the bubble is moved off the Options panel as it is shown, moved or resized, before it is on
+    screen: the panel's 200 ms poll left a moment in which a press on Done only closed the bubble. Any console
+    warning raises one (not only ``statusbar.user_warning``), so it is caught where it appears."""
+    QtCore, _, QtWidgets = _qt()
+    app = QtWidgets.QApplication.instance()
+    if app is None or _BUBBLE_GUARD[0] is not None:
+        return
+
+    class _BubbleGuard(QtCore.QObject):
+        bubble = None  # the label seen at its Show: its moves are told by identity, without a name lookup
+
+        def eventFilter(self, watched, event, kind=None):  # noqa: N802 - Qt API
+            shown = (event.type() if kind is None else kind) == QtCore.QEvent.Show
+            if shown and isinstance(watched, QtWidgets.QWidget) and watched.objectName() == BUBBLE_NAME:
+                self.bubble = watched
+            elif shown or watched is not self.bubble:
+                return False
+            dock = _find()
+            try:
+                # hiding a window inside its own show event leaves it on screen: that is done on the next turn
+                if dock is not None and dock.isVisible() and not _clear_bubble(watched, dock, hide=not shown):
+                    QtCore.QTimer.singleShot(0, lambda: _keep_bubble_off(dock))
+            except Exception:  # noqa: BLE001 - the dock or the bubble is being deleted
+                pass
+            return False
+
+    from . import event_dispatch  # noqa: PLC0415
+
+    _BUBBLE_GUARD[0] = _BubbleGuard(app)
+    event_dispatch.install(app, _BUBBLE_GUARD[0],
+                           (QtCore.QEvent.Show, QtCore.QEvent.Move, QtCore.QEvent.Resize))
+
+
 def _run_opening(command):
     """Run a tool's own opening command again (FoamCAD_* only; ledger NF-052)."""
     FoamGui.runCommand(command)
@@ -124,7 +258,7 @@ def retarget_note(refusal, title) -> str:
 
 
 def selection_response(captured, current, last_seen, *, follows_selection=False,
-                       can_retarget=False, places_clicks=False) -> str:
+                       can_retarget=False, places_clicks=False, own_target=False) -> str:
     """How an open tool reacts to a selection change (P1 #10).
 
     ``same``: nothing new to react to. ``keep``: an empty click; the tool stays
@@ -136,8 +270,12 @@ def selection_response(captured, current, last_seen, *, follows_selection=False,
     another tool or a document change retires a tool.
     ``places_clicks``: the tool's own clicks place points (Spline, Polyline), so one that cleared the selection
     is a point, not an empty click that applies the form (BUG-4658).
+    ``own_target``: the form's fields name what it acts on (a drawing panel's Sheet and View), so a pick in the
+    view is never another target: a view clicked or dragged on the sheet is not answered "not a valid target".
     """
     if follows_selection or current == captured or current == last_seen or (places_clicks and not current):
+        return "same"
+    if own_target and current:
         return "same"
     if not current:
         return "keep"
@@ -3223,6 +3361,17 @@ def _track_user_edits(control, name, edited, driving=lambda: False):  # pragma: 
             lambda *_: (control.hasFocus() or driving()) and edited.add(name))
 
 
+def _heading_tip(tool_id, title, instructions):
+    """PLAN-034 D16 b: the hover tip of the tool's name in the Options panel: its purpose line (the ribbon
+    command's, ``tool_guidance.PURPOSE``), the instructions the panel no longer shows, and "F1: more" when F1
+    has a help entry for the tool. "" when there is nothing to add to the name."""
+    from .command_help import action_for_tool  # noqa: PLC0415
+
+    action = action_for_tool(tool_id) or action_for_tool(title)
+    purpose = tool_guidance.purpose(action or "")
+    return tool_guidance.header_tip(tr(purpose) if purpose else "", instructions, tr("F1: more") if action else "")
+
+
 def show_options(
     tool_id: str,
     title: str,
@@ -3235,6 +3384,7 @@ def show_options(
     header: Callable[[Any], Any] | None = None,
     allow_edit: bool = False,
     auto_apply: bool | None = None,
+    prompt: str = "",
 ):  # pragma: no cover - requires a GUI session
     """Show a contextual form and route Apply/Preview to caller callbacks.
 
@@ -3246,8 +3396,12 @@ def show_options(
     ``auto_apply`` (PLAN-021 D2): the pending value is applied when the user
     leaves it (click away, next pick, handle release, another tool); None takes
     ``AUTO_APPLY_TOOLS``. Without it only Enter and Done apply.
+    ``prompt`` (PLAN-034 E0): the one line shown in the panel and status bar; ``instructions`` then moves to the
+    hover tip, unless Preferences > FoamCAD > "Show tool guidance in panels" is on (``tool_guidance``).
     """
     QtCore, QtGui, QtWidgets = _qt()
+    full_text = str(instructions or "").strip()
+    instructions, tip_text = tool_guidance.panel_text(instructions, prompt)
     shown_title = tr(title)  # BUG-2459: shown translated; ``title`` stays the tool's identity
     window = FoamGui.getMainWindow()
     if window is None:
@@ -3318,6 +3472,10 @@ def show_options(
     layout.setSizeConstraint(QtWidgets.QLayout.SetMinimumSize)
 
     heading = QtWidgets.QLabel(f"<b>{shown_title}</b>", body)
+    heading.setObjectName("FoamCADOptionsHeading")
+    # PLAN-034 D16 b: the tool's name carries what the tool does and, when the panel shows only the prompt,
+    # the full instructions. A tip only: it takes no click and opens over the panel, not the view.
+    heading.setToolTip(_heading_tip(tool_id, title, full_text if tip_text else ""))
     layout.addWidget(heading)
 
     def target_text():
@@ -3338,11 +3496,15 @@ def show_options(
     def show_target(note="", follow=None):
         """Target line plus an optional hint. Hints live here, never in the status
         line that carries the preview or commit result (BUG-1212)."""
-        shown = captured_target if follow is None else follow
+        # BUG-4632: a tool that makes a new solid names that, not an unrelated selection (primitive_frame)
+        shown = getattr(dock, '_foamcad_target', None) or (captured_target if follow is None else follow)
         target_label.setText(tr("Target: {shown}{note}").format(shown=shown, note='  —  ' + note if note else ''))
     if instructions:
         note = QtWidgets.QLabel(instructions, body)
+        note.setObjectName("FoamCADOptionsPrompt")
         note.setWordWrap(True)
+        if tip_text:
+            note.setToolTip(tool_guidance.tip_html(tip_text))  # rich, so a long text wraps
         layout.addWidget(note)
     header_widget = header(body) if header is not None else None
     if header_widget is not None:
@@ -3399,6 +3561,11 @@ def show_options(
                                 [note.text() for note in field_notes.values()])
             status.setText(text)
             user_warning(f"[FoamCAD] {shown_title}: {text}\n")
+            return None
+        if after is None and model_moved():
+            status.setText(stale_text(rereads()))
+            committing[0] = True  # deferred: the re-open retires this form, whose own handler is running
+            QtCore.QTimer.singleShot(0, apply_on_current_model)
             return None
         allowed, reason = lifecycle.commit_gate(preview_state[0], has_preview=preview is not None,
                                                 invalid=invalid_flag[0], detail=preview_detail[0])
@@ -3704,13 +3871,14 @@ def show_options(
         lifecycle.disarm("Esc")
         return "tool"
 
-    def rerun(changed, keep, committed=False, on_result=False):
+    def rerun(changed, keep, committed=False, on_result=False, command=""):
         """Re-run the opening command on the current selection, carrying ``changed`` values (ISSUE-26).
-        ``on_result`` (BUG-4197): the new form opens on the result just committed, with nothing new to apply."""
-        _CARRY[0] = (opening, changed, keep, initial, committed, on_result)
+        ``on_result`` (BUG-4197): the new form opens on the result just committed, with nothing new to apply.
+        ``command`` (BUG-4705): the command of a form that recorded none (``_foamcad_reread``)."""
+        _CARRY[0] = (opening or carry_key(tool_id), changed, keep, initial, committed, on_result)
         _REOPENING[0] = True
         try:
-            _run_opening(opening)
+            _run_opening(opening or command)
         except Exception as exc:  # noqa: BLE001 - the open tool stays usable
             user_error(f"[FoamCAD] {shown_title}: {exc}\n")
         finally:
@@ -3796,6 +3964,65 @@ def show_options(
             reopen(mode, on_result=after is None)
 
         _reselect(document, picks if picks else (captured_picks[0] or ()), result, then=found)
+
+    def rereads():
+        """BUG-4705: the command that opens this form again on the model as it is now, or ""."""
+        return opening or str(getattr(dock, '_foamcad_reread', "") or "")
+
+    def own_target():
+        """The form's fields name what it acts on (drawing panels set ``_foamcad_own_target``): Done applies
+        there whatever the sheet has selected, never "Still targeting Drawing"."""
+        return bool(getattr(dock, '_foamcad_own_target', False))
+
+    def model_moved():
+        """BUG-4705: the model changed under this form (an Undo with the panel open) and the form still holds its
+        own target, so Done is not answered "Still targeting ..." but "The model changed"."""
+        if closed[0] or FoamApp.ActiveDocument is not document or model_stamp(document) == baseline_stamp:
+            return False
+        current = _selection_stamp()
+        return not (still_targeting(selection_stamp, current, follows_selection) and not own_target()
+                    and not held_by_picks(current, held_objects()))
+
+    def apply_on_current_model():
+        """BUG-4705 (uniform response): Done or Enter after the model changed under the form. Its command runs
+        again on the model as it is now, with the values typed here, and that form applies them; a tool that
+        cannot open again closes and says so. A Done that does nothing is never the answer."""
+        committing[0] = False
+        if closed[0] or _find() is not dock:
+            return
+        command = rereads()
+        # the typed values go with it; a picked reference does not (its name may be another face or edge now)
+        changed = {field.name: (field.kind, _raw(field, widgets[field.name])) for field in fields
+                   if field.name in edited and not takes_picks(field)
+                   and _raw(field, widgets[field.name]) != initial[field.name]}
+        fresh = None
+        if command:
+            if not _selection_stamp():  # the Undo cleared the view's selection: the form's target, where it still is
+                with lifecycle.selection_quiet():
+                    for document_name, object_name, subs in selection_stamp or ():
+                        for sub in subs or ('',):
+                            try:
+                                FoamGui.Selection.addSelection(document_name, object_name, sub)
+                            except Exception:  # noqa: BLE001 - the Undo removed it
+                                pass
+            _COMMIT_CARRY[0] = None
+            rerun(changed, repeat.isChecked(), command=command)
+            fresh = _find()
+        if fresh is None or fresh is dock:
+            text = stale_closed_text(shown_title)
+            if not closed[0] and _find() is dock:
+                status.setText(text)
+                close_options()
+            try:
+                from .statusbar import notify  # noqa: PLC0415
+                notify(text, "warning")
+            except Exception:  # noqa: BLE001 - the status bar is supplementary
+                pass
+            return
+        if getattr(fresh, '_foamcad_context_summary', False):  # the target is gone: the tool waits for a pick
+            fresh._foamcad_status.setText(tr("The model changed. Pick the target again."))
+            return
+        fresh._foamcad_apply()
 
     def reopen(mode, on_result=False):
         keep = {field.name: (field.kind, _raw(field, widgets[field.name])) for field in fields
@@ -4229,7 +4456,7 @@ def show_options(
     rerun_command = opening or "FoamCAD_" + str(tool_id or "")
     initial = {field.name: _raw(field, widgets[field.name]) for field in fields}
     carry = _CARRY[0]
-    if opening and carry is not None and carry[0] == opening:
+    if carry is not None and carry[0] == (opening or carry_key(tool_id)):
         # A re-target keeps what the user typed on the outgoing form; the
         # defaults the command computed for the new pick stay otherwise.
         by_name = {field.name: field for field in fields}
@@ -4399,8 +4626,8 @@ def show_options(
                 status.setText(tr("Return to the document where this tool was opened."))
                 return None
             current = _selection_stamp()
-            if still_targeting(selection_stamp, current, follows_selection) and not held_by_picks(
-                    current, held_objects()):
+            if (still_targeting(selection_stamp, current, follows_selection) and not own_target()
+                    and not held_by_picks(current, held_objects())):
                 # An empty selection still means the captured target (P1 #10).
                 text = (tr("Still targeting {captured_target}. Clear the selection to apply there, or reopen the "
                            "tool on the new pick.").format(captured_target=captured_target))
@@ -4411,7 +4638,7 @@ def show_options(
                 return None
             if model_stamp(document) != baseline_stamp:
                 set_state(lifecycle.PREVIEW_STALE)
-                status.setText(tr('The model changed. Reopen this tool to select its current geometry.'))
+                status.setText(stale_text(rereads()))
                 return None
             running[0] = True
             if callback is preview:
@@ -4426,7 +4653,7 @@ def show_options(
                     if not closed[0]:
                         if model_stamp(document) != baseline_stamp:
                             set_state(lifecycle.PREVIEW_STALE)
-                            status.setText(tr('The model changed. Reopen this tool to select its current geometry.'))
+                            status.setText(stale_text(rereads()))
                         else:
                             text = _result_text(outcome)
                             new_state = lifecycle.preview_state_for(getattr(outcome, 'status', None))
@@ -4630,6 +4857,7 @@ def show_options(
     stale_noted = [None]  # D5: the baseline whose model change the status already reports
 
     def check_context():
+        _keep_bubble_off(dock)  # BUG-4713
         if running[0] or in_native_command():  # BUG-3282: not inside a native command's event processing
             return
         gui_document = FoamGui.activeDocument()
@@ -4666,7 +4894,7 @@ def show_options(
             if stamp is not None and stamp != baseline_stamp:
                 stale_noted[0] = baseline_stamp
                 set_state(lifecycle.PREVIEW_STALE)
-                status.setText(tr('The model changed. Reopen this tool to select its current geometry.'))
+                status.setText(stale_text(rereads()))
         if picking[0] is not None:
             last_seen[0] = current  # 2C.1: view picks feed the active pick field, not the tool's target
             return
@@ -4682,6 +4910,7 @@ def show_options(
             follows_selection=follows_selection,
             can_retarget=bool(opening),
             places_clicks=getattr(dock, '_foamcad_places_clicks', bool)(),
+            own_target=own_target(),
         )
         last_seen[0] = current
         if response == "retarget":
@@ -4783,6 +5012,7 @@ def show_options(
     dock._foamcad_settle = settle
     context_timer.timeout.connect(check_context)
     context_timer.start()
+    _watch_bubble()  # BUG-4713
 
     canvas_press = [None]
 
@@ -5249,6 +5479,7 @@ def show_context_summary(tool_id: str):  # pragma: no cover - GUI
         lambda _values: None,
         # BUG-4191: no value is named; Combine, Draft... have none, and their options open on the pick
         instructions="Pick the target; the tool's options open on it, and Enter or Done applies them.",
+        prompt=tr("Pick the target; the tool's options open on it."),
     )
     if dock is not None:
         dock._foamcad_context_summary = True

@@ -14,8 +14,10 @@ import FoamApp
 import FoamGui
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 DOCK_NAME = "FoamCADSketchFillet"
 _PARAMS = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
@@ -170,9 +172,11 @@ def show(sketch):  # pragma: no cover - requires a GUI session
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setAlignment(QtCore.Qt.AlignTop)
     layout.addWidget(QtWidgets.QLabel(tr("<b>Sketch Fillet</b>"), body))
-    note = QtWidgets.QLabel(
+    note = QtWidgets.QLabel(body)
+    tool_guidance.set_note(
+        note, tr("Type the radius, then pick corners or two lines."),
         tr("Type the radius, then pick corners or two lines: each pick is filleted at once. "
-        "Enter takes what was picked before. Done closes, Esc cancels."), body)
+        "Enter takes what was picked before. Done closes, Esc cancels."))
     note.setWordWrap(True)
     layout.addWidget(note)
     form = QtWidgets.QFormLayout()

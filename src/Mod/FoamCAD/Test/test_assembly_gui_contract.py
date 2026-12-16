@@ -290,13 +290,71 @@ class AssemblyGuiTests(unittest.TestCase):
         plain.add("Box")
         commands = [command for _label, command in tree.ASSEMBLY_ACTIONS]
         enabled = [c for c in commands if tree.action_state(c, plain)[0]]
-        self.assertEqual(enabled, ["FoamCAD_PartProperties"])
-        off, reason = tree.action_state("FoamCAD_AssemblyInsert", plain)
+        # PLAN-035 A2: Insert part makes the assembly when the first part is placed
+        self.assertEqual(enabled, ["FoamCAD_AssemblyInsert", "FoamCAD_PartProperties"])
+        off, reason = tree.action_state("FoamCAD_AssemblyMate", plain)
         self.assertFalse(off)
         self.assertIn("New Assembly", reason)
         self.assertEqual(tree.action_state("FoamCAD_PartProperties", None)[0], False)
+        self.assertEqual(tree.action_state("FoamCAD_AssemblyInsert", None)[0], False)
         self.assertEqual(tree.action_state("FoamCAD_AssemblyInsert", self.doc), (True, ""))
         self.assertFalse(tree.action_state("FoamCAD_AssemblyInsert", self.doc, command_active=False)[0])
+
+    def test_insert_without_an_assembly_makes_it_at_the_first_place(self):  # PLAN-035 A2
+        """Nothing is made while the picker is open; the first Place runs CAD.ASSEMBLY.CREATE and
+        CAD.ASSEMBLY.INSERT as one CAD.BATCH (one undo step), the insert naming the made assembly by OutputRef."""
+        plain = Doc("Plain")
+        plain.add("Box")
+        pending = self.adapter.PendingAssembly(plain)
+        self.assertEqual((pending.Name, pending.InList), ("", []))
+        self.assertIn("New assembly", pending.Label)
+        self.assertIn("New assembly", self.context.display_name(pending))
+        calls = []
+
+        def invoke(operation_id, **params):
+            calls.append((operation_id, params))
+            plain.add("Assembly", "Assembly::AssemblyObject")
+            made = types.SimpleNamespace(payload={"operation": "create", "assembly": "Assembly"})
+            return types.SimpleNamespace(succeeded=True, message="ok", artifacts=[made])
+
+        sources = [{"document": "Plain", "object": "Box"}]
+        with patch.object(self.adapter, "invoke", invoke):
+            pending.make({"sources": sources, "fix_first": True})
+        self.assertEqual([c[0] for c in calls], ["CAD.BATCH"])
+        steps = calls[0][1]["steps"]
+        self.assertEqual([s["operation"] for s in steps], ["CAD.ASSEMBLY.CREATE", "CAD.ASSEMBLY.INSERT"])
+        ref = steps[1]["params"]["assembly"]
+        self.assertEqual((ref.step, ref.index), ("assembly", 0))
+        self.assertEqual((steps[1]["params"]["sources"], steps[1]["params"]["fix_first"]), (sources, True))
+        self.assertIs(pending.created, plain.getObject("Assembly"))
+        self.assertEqual(pending.Name, "Assembly")  # from now on it is the made assembly
+        self.assertFalse(pending.busy)
+
+    def test_a_second_place_waits_for_the_assembly_being_made(self):  # PLAN-035 A2
+        plain = Doc("Plain")
+        pending = self.adapter.PendingAssembly(plain)
+        callbacks = []
+        receipt = types.SimpleNamespace(done=False, add_done_callback=callbacks.append)
+        with patch.object(self.adapter, "invoke", lambda _op, **_p: receipt):
+            self.assertIs(pending.make({"sources": []}), receipt)
+            with self.assertRaises(ValueError):
+                pending.make({"sources": []})  # not a second assembly
+        callbacks[0](types.SimpleNamespace(result=None))  # refused in the worker: the next Place tries again
+        self.assertFalse(pending.busy)
+        self.assertIsNone(pending.created)
+
+    def test_cancelled_insert_without_an_assembly_makes_nothing(self):  # PLAN-035 A2
+        plain = Doc("Plain")
+        plain.add("Box")
+        opened = []
+        with patch.object(sys.modules["FoamApp"], "ActiveDocument", plain), \
+                patch.object(self.ui, "insert_picker", lambda assembly, *_a, **_k: opened.append(assembly)):
+            self.adapter.AssemblyInsert().Activated()
+        self.assertEqual(len(opened), 1)
+        self.assertIsInstance(opened[0], self.adapter.PendingAssembly)
+        self.assertEqual(self.calls, [])  # the picker closed without a Place: no operation ran
+        self.assertEqual([o.Name for o in plain.Objects], ["Box"])
+        self.assertFalse(self.adapter.AssemblyInsert.needs_assembly)
 
     def test_tree_menu_double_click_chooser_and_copy(self):  # PLAN-021 A5-16
         commands = [command for _label, command in self.tree.ASSEMBLY_ACTIONS]

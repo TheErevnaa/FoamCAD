@@ -494,6 +494,8 @@ class _TwoBodyCommand(_SelectionCommand):
                 "Pick the body, then the cutter. %sPreview shows every resulting piece; Done commits one undo "
                 "step." % ("Leave the cutter empty to separate the body's solids. " if self.tool_optional else "")
             ),
+            prompt=(tr("Pick the body, then the cutter; no cutter separates its solids.") if self.tool_optional
+                    else tr("Pick the body, then the cutter.")),
         )
 
 
@@ -807,6 +809,13 @@ def combine_instructions(base, tool_names):
     return "%s %s" % (head, COMBINE_HOLLOW_HINT)
 
 
+def combine_prompt(base, tool_names):
+    """The Combine panel's one visible line (PLAN-034 E0); ``combine_instructions`` is its hover text."""
+    if len(tool_names) > 1:
+        return tr("Choose Merge or Subtract for the tools on {base}.").format(base=base)
+    return tr("Pick the base body, then the tool body.")
+
+
 def swap_flips_boxes(dock):
     """BUG-4313: ticking (or clearing) Swap operands exchanges the Base body and Tool body boxes, so the panel
     shows the order the operation runs in; the swap used to happen only in the request, under unchanged boxes."""
@@ -878,6 +887,7 @@ def _activate_combine(command):  # pragma: no cover - requires a GUI session
         lambda values: run(values, invoke),
         preview=None if many else (lambda values: run(values, preview)),
         instructions=combine_instructions(base, tool_names),
+        prompt=combine_prompt(base, tool_names),
     )
     # BUG-2569: the panel for three or more bodies has no Intersect, so it builds no region switches to show.
     if dock is not None and not many:
@@ -1099,7 +1109,8 @@ class _PlacementCommand(_SelectionCommand):
                                 'XYZ places that pivot in the chosen frame. Tick Move a copy, or hold Ctrl '
                                 'as you start dragging, to keep the original; Advanced has copy count and Up to. '
                                 'Drag an axis or enter exact values, then Done.'
-                            ))
+                            ),
+                            prompt=tr("Drag an axis or type exact values to place the body."))
         if dock is not None:
             _bind_pivot(dock, obj, pivots)
 
@@ -1366,6 +1377,7 @@ class PullConical(_FaceCommand):
             "Pull", self.menu_text, fields,
             lambda values: scheduled(invoke, self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
+            prompt=tr("Type the distance and taper angle."),
         )
 
 
@@ -1401,6 +1413,7 @@ class PullRevolve(_FaceCommand):
             "Pull", self.menu_text, fields,
             lambda values: scheduled(invoke, self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
+            prompt=tr("Choose the axis, then type the angle."),
         )
 
 
@@ -1433,6 +1446,7 @@ class PullSweep(_FaceCommand):
                                   **sweep_params(values)),
             preview=lambda values: preview(self.operation_id, base=obj.Name, faces=faces,
                                            path=path, **sweep_params(values)),
+            prompt=tr("Choose Add or Cut; the faces follow the picked path."),
         )
 
 
@@ -1464,6 +1478,7 @@ class FillLoopPatch(_SelectionCommand):
                           "Surface::Filling through the Boundary edges, guides and points; Constrained patches 3 or "
                           "4 boundary edges. A setting at 0 keeps the filling default."),
             auto_apply=True,
+            prompt=tr("Choose the method, then pick the boundary edges."),
         )
         if dock is not None:  # AFU (BUG-3191): only the fields the chosen Method reads are shown
             method = dock._foamcad_fields["method"][0]
@@ -1612,6 +1627,7 @@ class ReplaceFace(_FaceCommand):
             "Pull", "Replace Face", fields,
             lambda values: scheduled(invoke, self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
+            prompt=tr("Type an offset, or pick the target face."),
         )
         if dock is not None:
             from .options_host import _raw, _set_raw
@@ -1735,6 +1751,7 @@ class ReplaceFaceNurbs(_FaceCommand):
                                   **nurbs_replace_params(obj.Name, faces[0], values)),
             preview=lambda values: preview(self.operation_id,
                                            **nurbs_replace_params(obj.Name, faces[0], values)),
+            prompt=tr("Pick the replacement face."),
         )
 
 
@@ -1780,6 +1797,7 @@ class ShellBody(_FaceCommand):
             "Pull", "Shell Faces", fields,
             lambda values: invoke(self.operation_id, base=obj.Name, faces=faces, **values),
             preview=lambda values: preview(self.operation_id, base=obj.Name, faces=faces, **values),
+            prompt=tr("Type the wall thickness; the picked faces are opened."),
         )
 
 
@@ -1905,6 +1923,7 @@ class Draft(_FaceCommand):
             preview=lambda values: preview(self.operation_id, base=base, **_draft_params(values, base)),
             instructions=f"Neutral face defaults to Face{neutral_default}, square to the drafted faces; pick another "
                          "face in the view to change it. Its section keeps its designed size.",
+            prompt=tr("Type the draft angle; pick another neutral face to change it."),
         )
 
 
@@ -2110,6 +2129,7 @@ class EditWithRelations(_FaceCommand):
             instructions=("Tick the relations to keep; the orange faces move together. "
                           "An edit that would break a ticked relation is refused."),
             header=header,
+            prompt=tr("Tick the relations to keep; the orange faces move together."),
         )
         holder["dock"] = dock
         if dock is None:

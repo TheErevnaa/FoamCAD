@@ -191,6 +191,11 @@ class HandleTests(unittest.TestCase):
             self.dock._foamcad_apply()
             self.assertEqual(self.applied, [])
             self.assertIn('model changed', self.dock._foamcad_status.text())
+            # BUG-4705: Done is answered. This form has no command to open again on the changed model, so it
+            # closes (and says so) instead of staying open with a Done that does nothing.
+            fixture.app.processEvents()
+            self.assertEqual(self.applied, [])
+            self.assertIsNot(options_host._find(), self.dock)
 
 
 if __name__ == '__main__':

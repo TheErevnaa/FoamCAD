@@ -50,6 +50,7 @@ def bom_rows(manifest, hidden=()):
         source = node["source"]
         key = (source["object"], source.get("label") or source["object"], source.get("document", ""))
         entry = counts.setdefault(key, {"quantity": 0, "metadata": node.get("metadata") or {},
+                                        "material": node.get("material") or {},
                                         "occurrence": node.get("label") or ""})
         entry["quantity"] += 1
     documents = {}   # BUG-3696: the part files that have an object of this name
@@ -63,6 +64,9 @@ def bom_rows(manifest, hidden=()):
                      "source_document": document, "occurrence": entry["occurrence"],
                      "source_label": label, "part_number": meta.get("part_number", ""),
                      "description": meta.get("description", ""), "material": meta.get("material", ""),
+                     # PLAN-034 R4b: the library id and density behind the Material column (not table columns)
+                     "material_id": entry["material"].get("material_id", ""),
+                     "density_kg_m3": entry["material"].get("density_kg_m3"),
                      "quantity": entry["quantity"]})
     from ..cad.assembly_export import occurrence_names  # noqa: PLC0415 - BUG-4095: cad imports drawing at load
     return occurrence_names(rows, "part")

@@ -231,7 +231,8 @@ def _group(members: list) -> dict:
 def _row(node) -> dict:
     src = node["source"]
     return {"source_label": src["label"], "source_object": src["object"], "occurrence": node.get("label", ""),
-            "source_document": src["document"], **node["metadata"]}
+            "source_document": src["document"], **node["metadata"],
+            **(node.get("material") or {})}  # PLAN-034 R4b: material_id and density_kg_m3 (not CSV columns)
 
 
 BOM_COLUMNS = ("item", "level", "type", "source_label", "source_object", "source_document",

@@ -59,13 +59,18 @@ def _base_of(selection):
     return base
 
 
-def _open(tool, title, operation, fields, params, base, preview_params=None):  # pragma: no cover - GUI
+def _open(tool, title, operation, fields, params, base, preview_params=None, prompt="",
+          late=None):  # pragma: no cover - GUI
     from .options_host import show_options
 
+    def apply(values):
+        start = lambda: invoke(operation, base=base, **params(values))  # noqa: E731
+        return late.commit(operation, start) if late is not None else start()  # BUG-2349: never waits here
+
     return show_options(
-        "Pattern", title, fields,
-        lambda values: invoke(operation, base=base, **params(values)),
+        "Pattern", title, fields, apply,
         preview=lambda values: preview(operation, base=base, **(preview_params or params)(values)),
+        prompt=prompt,
     )
 
 
@@ -101,7 +106,8 @@ class LinkLinearArray(_SelectionCommand):
             OptionField("expand", "Show instances in the tree", "bool", False, group="Instances"),
             OptionField("name", "Name", "text", ""),
         )
-        _open(self, "Link Linear Array", self.operation_id, fields, linear_params, base.Name)  # i18n-ok: translated title (show_options)
+        _open(self, "Link Linear Array", self.operation_id, fields, linear_params, base.Name,  # i18n-ok: translated title (show_options)
+              prompt=tr("Set the axis, count and spacing."))
 
 
 class LinkCircularArray(_SelectionCommand):
@@ -139,7 +145,8 @@ class LinkCircularArray(_SelectionCommand):
             return circular_centre_param(late.settle(_blank_skip(values)) if wait else _blank_skip(values), False)
 
         shown = lambda values: params(values, wait=False)  # noqa: E731 - the preview never waits (BUG-4475)
-        dock = _open(self, "Link Circular Array", self.operation_id, fields, params, base.Name, shown)  # i18n-ok: translated title (show_options)
+        dock = _open(self, "Link Circular Array", self.operation_id, fields, params, base.Name, shown,  # i18n-ok: translated title (show_options)
+                     prompt=tr("Choose the axis, then set the count and angle."), late=late)
         if dock is not None:
             axis_box = dock._foamcad_fields["axis"][0]
 
@@ -188,7 +195,8 @@ class LinkPathArray(_SelectionCommand):
             OptionField("expand", "Show instances in the tree", "bool", False, group="Instances"),
             OptionField("name", "Name", "text", ""),
         )
-        _open(self, "Link Path Array", self.operation_id, fields, _blank_skip, base.Name)  # i18n-ok: translated title (show_options)
+        _open(self, "Link Path Array", self.operation_id, fields, _blank_skip, base.Name,  # i18n-ok: translated title (show_options)
+              prompt=tr("Set the count of instances along the path."))
 
 
 class LinkPointArray(_SelectionCommand):
@@ -211,7 +219,8 @@ class LinkPointArray(_SelectionCommand):
             OptionField("expand", "Show instances in the tree", "bool", False, group="Instances"),
             OptionField("name", "Name", "text", ""),
         )
-        _open(self, "Link Point Array", self.operation_id, fields, _blank_skip, base.Name)  # i18n-ok: translated title (show_options)
+        _open(self, "Link Point Array", self.operation_id, fields, _blank_skip, base.Name,  # i18n-ok: translated title (show_options)
+              prompt=tr("One instance is placed at each point."))
 
 
 def array_in_selection(entries):
@@ -274,6 +283,7 @@ class LinkArraySuppress(_SelectionCommand):
             "Pattern", tr("Suppress Instances of %s") % obj.Label, fields,
             lambda values: invoke(self.operation_id, array=obj.Name, **values),
             instructions=tr("Suppressed now: %s") % (", ".join(str(n) for n in current) or tr("none")),
+            prompt=tr("Type the instance numbers, or pick instances in the view."),
         )
 
 
@@ -306,6 +316,7 @@ def open_link_array_edit(obj, _stored=None):  # pragma: no cover - GUI
         "Pattern", tr("Edit %s") % obj.Label, fields,
         lambda values: invoke(operation, array=obj.Name, **params(values)),
         preview=lambda values: preview(operation, array=obj.Name, **params(values)),
+        prompt=tr("Change the counts, spacing, angle or alignment."),
     )
 
 

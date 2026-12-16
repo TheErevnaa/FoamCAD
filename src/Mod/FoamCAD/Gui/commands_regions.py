@@ -250,6 +250,7 @@ class SplitRegion(_RegionCommand):
             "SplitRegion", self.menu_text, fields, apply,
             instructions="Moves the picked faces into a new region. Enter "
             "splits as one undo step; Esc cancels.",
+            prompt=tr("Name the new region, then Enter."),
         )
         panels.watch_edits(state.dock)
 
@@ -395,6 +396,7 @@ class CreateInterface(_RegionCommand):
             "CreateInterface", self.title, tuple(fields), apply,
             instructions="Pairs two named surface regions as the sides of an "
             "interface. Enter creates it as one undo step; Esc cancels.",
+            prompt=tr("Choose the two sides, then Enter."),
             header=(lambda body: find_partner_header(body, state, rows, labels, ids, self.KINDS))
             if len(self.KINDS) > 1 else None,
         )
@@ -702,6 +704,7 @@ class BulkRename(_RegionCommand):
             "BulkRename", self.menu_text, fields, apply, header=header,
             instructions="Tick the regions, choose the operation and fill the rows it "
             "shows. Enter applies as one undo step; Esc cancels.",
+            prompt=tr("Tick the regions, choose the operation, then Enter."),
         )
         dock = state.dock
         if dock is None:
@@ -871,7 +874,8 @@ class RemapNames(_RegionCommand):
             if _artifact(result, "reconciliation_report") is not None:
                 _show_check(tr("Remap Names"), result)
 
-        show_options("Remap Names", self.menu_text, fields, apply, instructions=panels.REMAP_PREAMBLE)
+        show_options("Remap Names", self.menu_text, fields, apply, instructions=panels.REMAP_PREAMBLE,
+                     prompt=tr("Choose the earlier revision, then Done."))
 
 
 # ======================================================================
@@ -945,6 +949,7 @@ class SuggestNames(_FoamCADCommand):
             "Suggest Names", self.menu_text, fields,
             lambda values: call(invoke, self.operation_id, done, target=target, limit=50, **params(values)),
             instructions="Proposes names for the faces of %s; nothing is applied until you accept one." % target,
+            prompt=tr("Set the options, then Done lists the suggestions."),
         )
 
 
@@ -1085,6 +1090,7 @@ class SaveSelection(_FoamCADCommand):
             "SaveSelection", self.menu_text, fields, apply,
             instructions="Saves the %d selected face(s) as a named group. Enter saves "
             "as one undo step; Esc cancels." % (len(refs),),
+            prompt=tr("Name the group, then Enter."),
         )
         panels.watch_edits(state.dock)
 

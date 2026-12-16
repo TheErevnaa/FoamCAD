@@ -26,6 +26,7 @@ import os
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable
 
 from ..facade.envelope import ExecutionMode
@@ -236,6 +237,12 @@ class Scheduler:
         `sources` entry with `document`). A worker holds a replica of the bound document only, so it refused those
         with "source document ... is not open"; they run in the GUI process, where every open document is."""
         params = getattr(command, "params", None) or {}
+        if getattr(command, "command_id", "") == "CAD.BATCH":
+            # PLAN-035 A2: a batch's steps name their own sources (Insert part making its assembly: CREATE + INSERT)
+            for step in params.get("steps") or ():
+                if (isinstance(step, dict) and isinstance(step.get("params"), dict) and self._other_document(
+                        SimpleNamespace(command_id=step.get("operation", ""), params=step["params"]))):
+                    return True
         bound = getattr(getattr(getattr(self, "facade", None), "document", None), "Name", None)
         names = [params.get("source_document")]
         for entry in [params.get("source")] + list(params.get("sources") or ()):

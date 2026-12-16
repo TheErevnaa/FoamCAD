@@ -12,6 +12,10 @@ Draw panel now ends with a "Placement" group (Name, Layer, Plane, Offset) and ea
   (``draft_2d._finish``). The stock Draft tools are native: they write the document themselves, so the two
   properties are written in the same native transaction rather than through a facade call, which would be a
   second undo step.
+
+PLAN-034 item 11: the Text panel also has Font and Size (the new text's view properties ``FontName`` and
+``FontSize``, until now only in Properties). They open on the values a new text gets and are written, in the same
+commit, only when changed.
 """
 
 from __future__ import annotations
@@ -55,21 +59,33 @@ def placement_plan(created, name, layer):
 
 
 #: The panel's values while a tool runs (one Draft tool at a time).
-_STATE = {"name": "", "layer": None, "before": None, "strip": None}
+_STATE = {"name": "", "layer": None, "before": None, "strip": None, "font": None, "size": None}
 
 
 def wants_commit_hook(state):
-    """Whether a Draft commit is wrapped (pure): the group is showing and names a label or a layer."""
-    return state.get("strip") is not None and bool(str(state.get("name") or "").strip() or state.get("layer"))
+    """Whether a Draft commit is wrapped (pure): the group is showing and names a label, a layer, or a text font
+    or size."""
+    return state.get("strip") is not None and bool(
+        str(state.get("name") or "").strip() or state.get("layer") or state.get("font") or state.get("size"))
 
 
-def wrap_commit(func, name, layer):
+def text_style(font, size, default_font, default_size):
+    """The (font, size) the Text panel asks the commit to write (pure): None for a field left on the value a new
+    text gets anyway."""
+    font = str(font or "").strip()
+    size = float(size or 0.0)
+    return (font if font and font != str(default_font or "") else None,
+            size if size > 0.0 and abs(size - float(default_size or 0.0)) > 1e-9 else None)
+
+
+def wrap_commit(func, name, layer, font=None, size=None):
     """The Draft commit strings with the Name/Layer step added (pure). The commit runs later, at the tool's end,
     after the panel is gone, so the values travel in the strings. A trailing recompute stays last, because
     ``DraftTool.finish`` moves it out of the transaction."""
     func = list(func)
     tail = [func.pop()] if func and "recompute" in func[-1] else []
-    call = "_foamcad_placement.apply(name={!r}, layer={!r})".format(str(name or "").strip(), layer or None)
+    style = ", font={!r}, size={!r}".format(font or None, size or None) if font or size else ""
+    call = "_foamcad_placement.apply(name={!r}, layer={!r}{})".format(str(name or "").strip(), layer or None, style)
     return (["import Gui.draft_placement as _foamcad_placement", "_foamcad_placement.mark()"] + func + [call]
             + tail)
 
@@ -85,7 +101,7 @@ def _is_layer(obj):
     return hasattr(getattr(obj, "Proxy", None), "addObject") and getattr(obj.Proxy, "Type", "") == "Layer"
 
 
-def apply(name="", layer=None):  # pragma: no cover - GUI (runs inside the Draft commit, before it closes)
+def apply(name="", layer=None, font=None, size=None):  # pragma: no cover - GUI (inside the Draft commit)
     import FoamApp  # noqa: PLC0415
 
     doc = FoamApp.ActiveDocument
@@ -101,6 +117,12 @@ def apply(name="", layer=None):  # pragma: no cover - GUI (runs inside the Draft
         group = list(target.Group)  # as the stock Layer.addObject: each new object appended once
         group += [doc.getObject(n) for n in on_layer if doc.getObject(n) not in group]
         target.Group = group
+    for created_name in created if font or size else ():
+        view = getattr(doc.getObject(created_name), "ViewObject", None)
+        if font and hasattr(view, "FontName"):
+            view.FontName = font
+        if size and hasattr(view, "FontSize"):
+            view.FontSize = size
 
 
 def _layers(doc):
@@ -112,8 +134,9 @@ def attach(toolbar):  # pragma: no cover - GUI
     import FoamApp  # noqa: PLC0415
     from PySide import QtWidgets  # noqa: PLC0415
 
-    _STATE.update(name="", layer=None, strip=None)
-    kind = strip_kind(getattr(getattr(FoamApp, "activeDraftCommand", None), "featureName", None))
+    _STATE.update(name="", layer=None, strip=None, font=None, size=None)
+    feature = getattr(getattr(FoamApp, "activeDraftCommand", None), "featureName", None)
+    kind = strip_kind(feature)
     layout = getattr(toolbar, "layout", None)
     if kind is None or layout is None:
         return
@@ -153,9 +176,40 @@ def attach(toolbar):  # pragma: no cover - GUI
         offset.editingFinished.connect(set_plane)
         form.addRow(tr("Plane"), plane)
         form.addRow(tr("Offset"), offset)
+    if feature == "Text":
+        _text_rows(box, form)
     layout.addWidget(box)
     _STATE["strip"] = box
     box.destroyed.connect(lambda *_a: _STATE.update(strip=None))
+
+
+def _text_rows(box, form):  # pragma: no cover - GUI
+    """PLAN-034 item 11: Font and Size of the text being made, opening on what a new text gets."""
+    from draftutils import params  # noqa: PLC0415
+    from PySide import QtGui, QtWidgets  # noqa: PLC0415
+
+    default_font, default_size = str(params.get_param("textfont")), float(params.get_param("textheight"))
+    font = QtWidgets.QFontComboBox(box)
+    font.setObjectName(STRIP + "_font")
+    font.setCurrentFont(QtGui.QFont(default_font))
+    default_font = font.currentFont().family()  # what the box shows, where the default font is not installed
+    font.setToolTip(tr("Font of the new text"))
+    size = QtWidgets.QDoubleSpinBox(box)
+    size.setObjectName(STRIP + "_size")
+    size.setRange(0.1, 10000.0)
+    size.setDecimals(2)
+    size.setSuffix(" mm")  # i18n-ok: a unit
+    size.setValue(default_size)
+    size.setToolTip(tr("Height of the new text"))
+
+    def changed(*_args):
+        chosen_font, chosen_size = text_style(font.currentFont().family(), size.value(), default_font, default_size)
+        _STATE.update(font=chosen_font, size=chosen_size)
+
+    font.currentFontChanged.connect(changed)
+    size.valueChanged.connect(changed)
+    form.addRow(tr("Font"), font)
+    form.addRow(tr("Size"), size)
 
 
 def _set_plane(method, offset_field):  # pragma: no cover - GUI
@@ -194,7 +248,7 @@ def install():  # pragma: no cover - GUI
 
     def commit(self, name, func):
         if wants_commit_hook(_STATE) and isinstance(func, list) and func:
-            func = wrap_commit(func, _STATE["name"], _STATE["layer"])
+            func = wrap_commit(func, _STATE["name"], _STATE["layer"], _STATE["font"], _STATE["size"])
         return stock(self, name, func)
 
     cls.commit = commit
@@ -203,4 +257,4 @@ def install():  # pragma: no cover - GUI
 
 
 __all__ = ["DRAW_TOOLS", "MODIFY_TOOLS", "PLANES", "STRIP", "placement_plan", "plane_method", "strip_kind",
-           "wants_commit_hook", "wrap_commit"]
+           "text_style", "wants_commit_hook", "wrap_commit"]

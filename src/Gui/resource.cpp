@@ -21,6 +21,13 @@
  ***************************************************************************/
 
 
+#include <cstring>
+#include <QCoreApplication>
+#include <QTimer>
+
+#include <App/Application.h>
+#include <Base/Parameter.h>
+
 #include "BitmapFactory.h"
 #include "WidgetFactory.h"
 #include "Workbench.h"
@@ -63,6 +70,61 @@
 using namespace Gui;
 using namespace Gui::Dialog;
 
+namespace
+{
+/**
+ * FoamCAD (PLAN-034 D3): lists the stock "Available Workbenches" page in the Preferences tree only in
+ * Advanced and Developer mode. In Standard mode the ribbon is the interface and Preferences > FoamCAD >
+ * Ribbon tabs is where a user chooses what shows, so the workbench page means nothing there.
+ *
+ * Reason for the core change: the page is stock C++ and the Preferences tree offers no Python hook to
+ * hide one of its pages. The switch is FoamCAD's own OperatingMode parameter and is followed live, so a
+ * change of mode needs no restart. Nothing is removed: the page class stays registered and can be created.
+ */
+class WorkbenchesPageSwitch: public ParameterGrp::ObserverType
+{
+public:
+    WorkbenchesPageSwitch()
+        : hGrp(
+              App::GetApplication().GetParameterGroupByPath(
+                  "User parameter:BaseApp/Preferences/Mod/FoamCAD"
+              )
+          )
+    {
+        hGrp->Attach(this);
+        apply();
+    }
+
+    void OnChange(ParameterGrp::SubjectType& /*caller*/, ParameterGrp::MessageType reason) override
+    {
+        if (reason && std::strcmp(reason, "OperatingMode") == 0) {
+            // Deferred: the mode is saved by a preference page while the dialog walks its pages.
+            QTimer::singleShot(0, QCoreApplication::instance(), [this]() { apply(); });
+        }
+    }
+
+private:
+    void apply()
+    {
+        const bool show = hGrp->GetASCII("OperatingMode", "standard") != "standard";
+        if (show == listed) {
+            return;
+        }
+        const char* page = DlgSettingsWorkbenchesImp::staticMetaObject.className();
+        if (show) {
+            DlgPreferencesImp::addPage(page, "Workbenches");
+        }
+        else {
+            DlgPreferencesImp::removePage(page, "Workbenches");
+        }
+        listed = show;
+    }
+
+    ParameterGrp::handle hGrp;
+    bool listed = true;  // the producer below lists it
+};
+}  // namespace
+
 // clang-format off
 /**
  * Registers all preference pages or widgets to create them dynamically at any later time.
@@ -86,6 +148,7 @@ WidgetFactorySupplier::WidgetFactorySupplier()
     new PrefPageProducer<DlgSettingsViewColor>        ( QT_TRANSLATE_NOOP("QObject","Display") );
     new PrefPageProducer<DlgSettingsAdvanced>         ( QT_TRANSLATE_NOOP("QObject","Display") );
     new PrefPageProducer<DlgSettingsWorkbenchesImp>   ( QT_TRANSLATE_NOOP("QObject","Workbenches") );
+    new WorkbenchesPageSwitch;  // FoamCAD (PLAN-034 D3): hidden in Standard mode, see the class above
     new PrefPageProducer<DlgSettingsPDF>              ( QT_TRANSLATE_NOOP("QObject","Import-Export") );
     new PrefPageProducer<DlgSettingsMacroImp>         ( QT_TRANSLATE_NOOP("QObject", "Python"));
     new PrefPageProducer<DlgSettingsPythonConsole>    ( QT_TRANSLATE_NOOP("QObject", "Python"));

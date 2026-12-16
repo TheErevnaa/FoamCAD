@@ -36,6 +36,7 @@ from foamcad.support.defaults import (  # noqa: E402
     DEFAULTS,
     DOCUMENT_GROUP,
     DRAFT_GROUP,
+    GENERAL_GROUP,
     MARKER_GROUP,
     PART_GROUP,
     PROFILE_REVISION,
@@ -91,26 +92,33 @@ R16 = ("HatchPatternName", "HatchPatternScale", "ScaleUniform")
 R17 = ("AutoRemoveRedundants",)
 #: BUG-4500: the r19 key (vertex buffers instead of immediate mode).
 R19 = ("UseVBO",)
+#: PLAN-034 D4: the r20 key (the default workbench is FoamCAD Model).
+R20 = ("AutoloadModule",)
 
 
 def before_r16(plan):
     """*plan* without the r16 and later settings: the tests of earlier revisions are about those revisions."""
-    return tuple(setting for setting in plan if setting.since not in ("r16", "r17", "r18", "r19"))
+    return tuple(setting for setting in plan if setting.since not in ("r16", "r17", "r18", "r19", "r20"))
 
 
 def before_r17(plan):
     """*plan* without the r17 and later settings."""
-    return tuple(setting for setting in plan if setting.since not in ("r17", "r18", "r19"))
+    return tuple(setting for setting in plan if setting.since not in ("r17", "r18", "r19", "r20"))
 
 
 def before_r18(plan):
     """*plan* without the r18 and later settings."""
-    return tuple(setting for setting in plan if setting.since not in ("r18", "r19"))
+    return tuple(setting for setting in plan if setting.since not in ("r18", "r19", "r20"))
 
 
 def before_r19(plan):
-    """*plan* without the r19 settings."""
-    return tuple(setting for setting in plan if setting.since != "r19")
+    """*plan* without the r19 and later settings."""
+    return tuple(setting for setting in plan if setting.since not in ("r19", "r20"))
+
+
+def before_r20(plan):
+    """*plan* without the r20 settings."""
+    return tuple(setting for setting in plan if setting.since != "r20")
 
 
 class TestTheStyleIsOneFoamCADShips(unittest.TestCase):
@@ -326,7 +334,7 @@ class TestEveryKeyIsOneFoamCADReads(unittest.TestCase):
         self.assertEqual(DOCUMENT_GROUP, "User parameter:BaseApp/Preferences/Document")
         self.assertEqual(SKETCHER_GROUP, "User parameter:BaseApp/Preferences/Mod/Sketcher")
         self.assertEqual(groups(), (VIEW_GROUP, SKETCH_GROUP, SNAP_GROUP, DRAFT_GROUP, PART_GROUP,
-                                    DOCUMENT_GROUP, SKETCHER_GROUP))
+                                    DOCUMENT_GROUP, SKETCHER_GROUP, GENERAL_GROUP))
 
     def test_the_marker_lives_in_foamcads_own_group(self):
         # A FoamCAD key written into FoamCAD's namespace would follow the user
@@ -340,7 +348,7 @@ class TestEveryKeyIsOneFoamCADReads(unittest.TestCase):
     def test_every_setting_names_a_plan_item_and_a_reason(self):
         for setting in DEFAULTS:
             self.assertIn(setting.kind, SETTERS, setting.name)
-            self.assertRegex(setting.item, r"^(P\d+|BUG-\d{3,}|A\d-\d\d)$", setting.name)
+            self.assertRegex(setting.item, r"^(P\d+|BUG-\d{3,}|A\d-\d\d|PLAN-\d+ D\d+)$", setting.name)
             self.assertGreater(len(setting.why), 20, setting.name)
 
     def test_the_kinds_are_the_ones_getcontents_reports(self):
@@ -351,7 +359,7 @@ class TestEveryKeyIsOneFoamCADReads(unittest.TestCase):
     def test_the_table_covers_both_plan_items_and_nothing_else(self):
         self.assertEqual({setting.item for setting in DEFAULTS}, {"P13", "P14", "BUG-078", "BUG-242", "BUG-347", "BUG-2166", "BUG-2268", "BUG-2271",
                                                                   "A3-04", "A3-20", "BUG-2945", "BUG-3088", "BUG-3786",
-                                                                  "BUG-4500"})
+                                                                  "BUG-4500", "PLAN-034 D4"})
         # PLAN-021 A3-04: Esc never leaves the sketch; A3-20: Draft snaps to ends, middles and centres by default.
         self.assertEqual([(s.group, s.name, s.value) for s in settings("A3-04")],
                          [(SKETCHER_GROUP, "LeaveSketchWithEscape", False)])
@@ -553,12 +561,29 @@ class TestWhichSettingsGetWritten(unittest.TestCase):
 
     def test_an_r18_profile_draws_through_vertex_buffers(self):
         # BUG-4500: immediate mode drew a 2000-body assembly at 1.2-1.5 s a frame; vertex buffers at 80-100 ms.
-        self.assertEqual([(s.group, s.name, s.value) for s in pending({}, "r18")], [(VIEW_GROUP, "UseVBO", True)])
+        self.assertEqual([(s.group, s.name, s.value) for s in before_r20(pending({}, "r18"))], [(VIEW_GROUP, "UseVBO", True)])
         have = {VIEW_GROUP: {"UseVBO"}}
         for value in (False, "0", True):  # any value present is the user's: never overwritten, false included
-            self.assertEqual(pending(have, "r18", {VIEW_GROUP: {"UseVBO": value}}), ())
-        self.assertEqual(pending(have, "r18"), ())
-        self.assertEqual(pending({}, "r19"), ())
+            self.assertEqual(before_r20(pending(have, "r18", {VIEW_GROUP: {"UseVBO": value}})), ())
+        self.assertEqual(before_r20(pending(have, "r18")), ())
+        self.assertEqual(before_r20(pending({}, "r19")), ())
+
+    def test_an_r19_profile_starts_in_foamcad_model(self):
+        # PLAN-034 D4: the default workbench is FoamCAD Model. Part Design is the stock default that startup and
+        # the stock Workbenches page wrote, so a profile holding it moves; any other workbench is a choice.
+        KEY = "AutoloadModule"
+        self.assertEqual([(s.group, s.name, s.value) for s in pending({}, "r19")], [(GENERAL_GROUP, KEY, "FoamCADModel")])
+        have = {GENERAL_GROUP: {KEY}}
+        self.assertEqual([s.name for s in pending(have, "r19", {GENERAL_GROUP: {KEY: "PartDesignWorkbench"}})], [KEY])
+        for chosen in ("FoamCADPrepare", "PartWorkbench", "$LastModule", "FoamCADModel"):
+            self.assertEqual(pending(have, "r19", {GENERAL_GROUP: {KEY: chosen}}), (), chosen)
+        self.assertEqual(pending(have, "r19"), ())  # no values: never overwrite
+        self.assertEqual(pending({}, "r20"), ())
+        paramget = _ParamGet({GENERAL_GROUP: {KEY: "PartDesignWorkbench"}})
+        marker = _Group()
+        marker.SetString(SEED_MARKER, "r19")
+        apply_defaults(paramget, marker)
+        self.assertEqual(paramget(GENERAL_GROUP).values[KEY], "FoamCADModel")
 
     def test_an_r10_profile_gets_the_tighter_display_caps(self):
         # BUG-2268: r10 seeded a 5 mm sag cap. A profile still holding exactly that is
@@ -591,7 +616,7 @@ class TestWhichSettingsGetWritten(unittest.TestCase):
         written = apply_defaults(paramget, marker)
         self.assertEqual([s.name for s in written],  # BUG-4409: the profile has no BackgroundMeshFaces, r18 adds it
                          ["BackgroundMeshFaces", "MeshDeviationMaxAbsolute", "MeshAngularDeflectionMax", "UseFCBakExtension",
-                          "LeaveSketchWithEscape", "snapModes", *R16, *R17, *R19])
+                          "LeaveSketchWithEscape", "snapModes", *R16, *R17, *R19, *R20])
         self.assertEqual(paramget(PART_GROUP).values["MeshDeviationMaxAbsolute"], 2.0)
         self.assertEqual(paramget(PART_GROUP).values["MeshAngularDeflectionMax"], 5.0)
         self.assertEqual(paramget(PART_GROUP).values["MeshAngularDeflection"], 28.5)
@@ -715,7 +740,7 @@ class TestSeedingTheGroups(unittest.TestCase):
         self.assertEqual(names, {"ZoomAtCursor", "RotationMode", "ShowGrid", "alwaysShowGrid",
                                  "MeshDeviation", "MaxUndoSize", "SavePicture", "BackgroundMeshFaces",
                                  "MeshDeviationMaxAbsolute", "MeshAngularDeflectionMax", "UseFCBakExtension",
-                                 "LeaveSketchWithEscape", "snapModes", *R16, *R17, *R19})
+                                 "LeaveSketchWithEscape", "snapModes", *R16, *R17, *R19, *R20})
 
     def test_an_upgrade_writes_the_new_setting_and_restamps(self):
         marker = _Group()
@@ -725,7 +750,7 @@ class TestSeedingTheGroups(unittest.TestCase):
         self.assertEqual([setting.name for setting in written],
                          ["alwaysShowGrid", "MeshDeviation", "MaxUndoSize", "SavePicture", "BackgroundMeshFaces",
                           "MeshDeviationMaxAbsolute", "MeshAngularDeflectionMax", "UseFCBakExtension",
-                          "LeaveSketchWithEscape", "snapModes", *R16, *R17, *R19])
+                          "LeaveSketchWithEscape", "snapModes", *R16, *R17, *R19, *R20])
         self.assertFalse(paramget(DRAFT_GROUP).values["alwaysShowGrid"])
         self.assertEqual(
             paramget(VIEW_GROUP).GetString("NavigationStyle"), "Gui::CADNavigationStyle"

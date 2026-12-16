@@ -18,8 +18,10 @@ from __future__ import annotations
 import os
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr, trn
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr, trn  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 STATUS_TEXT = {"copied": "Copy", "missing": "Missing", "unreadable": "Copy as is (unreadable)"}
 REASON_TEXT = {"file_missing": "File missing", "object_missing": "Object not in file", "unreadable": "File unreadable"}
@@ -178,7 +180,9 @@ def _pack_class():
             self.setWindowTitle(tr("Pack and Go"))
             self.resize(760, 520)
             layout = QtWidgets.QVBoxLayout(self)
-            intro = QtWidgets.QLabel(
+            intro = QtWidgets.QLabel(self)
+            tool_guidance.set_note(
+                intro, tr("Copies the document and its links into one folder."),
                 tr("Copies %s and every document it links into one folder and points the copies' links at each "
                 "other, so the folder can be moved or sent. The originals are not changed.") % os.path.basename(source))
             intro.setWordWrap(True)

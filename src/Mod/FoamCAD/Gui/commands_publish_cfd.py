@@ -236,7 +236,8 @@ def show_cfd_geometry_panel(directory=""):  # pragma: no cover - requires a GUI 
     dock = show_options(
         TOOL_ID, "CFD Geometry", fields, apply, header=header,
         instructions=("Writes one STL per region, a combined file and cfd_geometry.json in one step. "
-                      "Untick a region to leave it out. Enter writes; Esc cancels and writes nothing."))
+                      "Untick a region to leave it out. Enter writes; Esc cancels and writes nothing."),
+        prompt=tr("Tick the regions to write, choose the folder, then Enter."))
     if dock is not None:
         dock._foamcad_cfd_state = state
         preset_box = dock._foamcad_fields["preset"][0]

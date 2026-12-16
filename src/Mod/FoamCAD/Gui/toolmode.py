@@ -1708,6 +1708,18 @@ def viewport_keys_enabled():  # pragma: no cover - GUI
     return FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD").GetBool("ViewportKeys", True)
 
 
+def assembly_in_edit(gui_doc) -> bool:
+    """Whether an assembly is active, that is in edit (Activate assembly is setEdit on it); read as the stock
+    UtilsAssembly.activeAssembly does, since the assembly's view provider in edit does not give its object."""
+    from foamcad.cad.assembly_export import is_assembly  # noqa: PLC0415
+
+    try:
+        obj = gui_doc.ActiveView.getActiveObject("assembly")
+        return is_assembly(obj) and bool(obj.ViewObject.isInEditMode())
+    except (AttributeError, RuntimeError):  # no view, or a view (a drawing page) with no active objects
+        return False
+
+
 def _tool_key_command(watched, event):  # pragma: no cover - GUI
     """The command a bare tool key in the viewport starts, or None."""
     import FoamGui  # noqa: PLC0415
@@ -1749,8 +1761,9 @@ def _tool_key_command(watched, event):  # pragma: no cover - GUI
     elif not _in_viewport(watched) or (name != SELECT_ALL_KEY_COMMAND and not viewport_keys_enabled()):
         return None  # the ViewportKeys preference is the single-letter tool keys; Ctrl+A is not one
     gui_doc = FoamGui.ActiveDocument
-    if gui_doc is None or gui_doc.getInEdit() is not None:
-        return None
+    if gui_doc is None or (gui_doc.getInEdit() is not None and not (
+            name == DELETE_KEY_COMMAND and assembly_in_edit(gui_doc))):
+        return None  # BUG-4729: an active assembly is in edit; Del there is still FoamCAD Delete's
     if canvas_box_has_keys(QtWidgets):
         return None
     return name

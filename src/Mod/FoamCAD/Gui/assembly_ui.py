@@ -17,8 +17,10 @@ from foamcad.cad.assembly_operations import (JOINT_VALUE_FIELDS, KEEP_POSITION_T
 from foamcad.facade.envelope import Quantity
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 
 def qt():
@@ -410,8 +412,9 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
     dialog.setWindowTitle(tr("Insert part into {display_name}").format(display_name=display_name(assembly)))
     dialog.resize(590, 420)
     layout = QtWidgets.QVBoxLayout(dialog)
-    layout.addWidget(QtWidgets.QLabel(tr("Destination: {display_name}").format(
-                                          display_name=display_name(assembly)), dialog))
+    destination = QtWidgets.QLabel(tr("Destination: {display_name}").format(
+                                       display_name=display_name(assembly)), dialog)
+    layout.addWidget(destination)
     search = QtWidgets.QLineEdit(dialog)
     search.setPlaceholderText(tr("Search open documents, object names, and labels"))
     search.setAccessibleName("Search part sources")
@@ -479,11 +482,12 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
     configuration.setToolTip(tr("Pin this named configuration of the part on the placed occurrence(s)."))
     config_row.addWidget(configuration)
     layout.addLayout(config_row)
-    status = QtWidgets.QLabel(
+    status = QtWidgets.QLabel(dialog)
+    tool_guidance.set_note(
+        status, tr("Select parts to preview their placement."),
         tr("Select parts to preview their placement. XYZ is local to the named destination assembly. "
         "A STEP file is imported into this document; a part from another saved document needs both "
-        "documents saved first."),
-        dialog)
+        "documents saved first."))
     status.setWordWrap(True)
     layout.addWidget(status)
     buttons = QtWidgets.QHBoxLayout()
@@ -585,12 +589,17 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
                     return
                 created = [entity.identifier for entity in getattr(result, "created", ())
                            if getattr(entity, "identifier", None)]
-                links = [name for name in created if not name.startswith("GroundedJoint")]
+                # PLAN-035 A2: the batch that made the assembly also lists the assembly and its joint group
+                links = [name for name in created if is_occurrence(assembly.Document.getObject(name))]
                 last_link[0] = links[0] if len(links) == 1 else None
                 move_placed.setEnabled(last_link[0] is not None)
                 close.setText(tr("Close"))
+                dialog.setWindowTitle(tr("Insert part into {display_name}").format(
+                    display_name=display_name(assembly)))
+                destination.setText(tr("Destination: {display_name}").format(display_name=display_name(assembly)))
                 update_preview()  # repeat remains available at the same visible local pose
-                fixed = tr(" The first part is fixed (Fix / Float floats it).") if len(links) < len(created) else ""
+                fixed = (tr(" The first part is fixed (Fix / Float floats it).")
+                         if any(name.startswith("GroundedJoint") for name in created) else "")
                 status.setText(tr("Placed {count} source(s) into {display_name}.{fixed} Place again, change XYZ, "
                                   "or click in the view for the next copy.").format(
                                    count=len(chosen), display_name=display_name(assembly), fixed=fixed))
@@ -978,10 +987,11 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
         unit = JOINT_VALUE_FIELDS[name][0]
         return text if any(c.isalpha() or c == "°" for c in text) else f"{text} {unit}"
 
-    error = QtWidgets.QLabel(
+    error = QtWidgets.QLabel(dialog)
+    tool_guidance.set_note(
+        error, tr("Previews are guides; Apply joint creates or edits the joint."),
         tr("Connector and offset previews are guides. Apply creates or edits the native joint; "
-        "Joint diagnostics reports the degrees of freedom."),
-        dialog)
+        "Joint diagnostics reports the degrees of freedom."))
     error.setWordWrap(True)
     form.addRow(error)
     buttons = QtWidgets.QDialogButtonBox(

@@ -16,8 +16,10 @@ two Part::Feature bodies in a new document. Phases, each with a 25 ms heartbeat 
   redo   Std_Redo, until it is back, then a settle
 
 Bars (the register's): no GUI turn over BUG2185_BLOCK_S (2.0 s) in any phase, and the cut phase (invoke to landed)
-under BUG2185_PHASE_S (8.0 s). The kernel Boolean of this fixture alone took 11.9-13.9 s (plan-021 P1 PROFILE.md),
-so the phase bar is reported with the worker's own timings (`timings`) for the owner's decision on the bar.
+at most BUG2185_PHASE_FACTOR (1.25, owner decision 2026-12-16) times the bare kernel Boolean of the same fixture on
+the same machine. The kernel time is measured by this check after the GUI runs, in a separate FoamCADCmd process
+(Shape.cut, no facade, no document; FOAMCAD_2185_KERNEL_REPS repetitions, default 2, median), because the Boolean
+alone takes 11.5-11.8 s on ERE-3 and no product change can bring the phase under the old fixed 8 s bar.
 FOAMCAD_2185_WARM_S (default 20) is the wait for the pool's warm copy before the clock starts; FOAMCAD_2185_RUNS
 (default 1) repeats the whole fixture. A turn over the bar is classed `machine` or `gui` (BUG-2637) when the session
 has the watcher; a `machine` turn is reported, not failed (ERE-3 is shared). Rows go to FOAMCAD_BLOCK_OUT
@@ -33,7 +35,8 @@ from pathlib import Path
 
 BEAT_MS = 25
 BLOCK_S = float(os.environ.get("BUG2185_BLOCK_S") or 2.0)
-PHASE_S = float(os.environ.get("BUG2185_PHASE_S") or 8.0)
+PHASE_FACTOR = float(os.environ.get("BUG2185_PHASE_FACTOR") or 1.25)
+KERNEL_REPS = int(os.environ.get("FOAMCAD_2185_KERNEL_REPS") or 2)
 WARM_S = float(os.environ.get("FOAMCAD_2185_WARM_S") or 20.0)
 RUNS = int(os.environ.get("FOAMCAD_2185_RUNS") or 1)
 FIXTURES = Path(os.environ.get("FOAMCAD_2185_FIXTURES") or r"N:\FoamCAD\scratch\responsive_fixtures")
@@ -78,8 +81,39 @@ def turns_over(beats, marks, end, limit_ms):
             for a, b in zip(ticks, ticks[1:]) if (b - a) * 1000.0 > limit_ms]
 
 
-def judge(row, block_s=BLOCK_S, phase_s=PHASE_S):
-    """The verdict lines of one run: [(label, ok)]. A turn over the bar classed `machine` is excused (reported)."""
+KERNEL_SCRIPT = r'''
+import json, os, statistics, time
+import Part
+fixtures = os.environ["FOAMCAD_2185_FIXTURES"]
+base = Part.read(os.path.join(fixtures, "pavilion.base.brep"))
+tool = Part.read(os.path.join(fixtures, "pavilion.tool.brep"))
+runs = []
+for _rep in range(int(os.environ.get("FOAMCAD_2185_KERNEL_REPS") or 2)):
+    t = time.perf_counter()
+    base.cut(tool)
+    runs.append(round(time.perf_counter() - t, 3))
+print("KERNEL FLOOR " + json.dumps({"runs": runs, "median": statistics.median(runs)}), flush=True)
+'''
+
+
+def phase_bar(kernel_s, factor=PHASE_FACTOR):
+    """The cut phase bar in seconds: *factor* times the bare kernel Boolean (None when the kernel was not measured)."""
+    return round(factor * kernel_s, 2) if kernel_s and kernel_s > 0 else None
+
+
+def parse_kernel(text):
+    """The median kernel Boolean time (s) from the floor script's output, or None."""
+    for line in text.splitlines():
+        if line.startswith("KERNEL FLOOR "):
+            return json.loads(line[len("KERNEL FLOOR "):]).get("median")
+    return None
+
+
+def judge(row, block_s=BLOCK_S, phase_s=None):
+    """The verdict lines of one run: [(label, ok)]. A turn over the bar classed `machine` is excused (reported).
+    *phase_s* defaults to the run's `phase_bar_s` (PHASE_FACTOR x the measured kernel Boolean); none fails the bar."""
+    if phase_s is None:
+        phase_s = row.get("phase_bar_s")
     lines = []
     gui_over = [t for t in row.get("over", []) if t.get("class") != "machine"]
     for name in PHASES:
@@ -91,9 +125,10 @@ def judge(row, block_s=BLOCK_S, phase_s=PHASE_S):
         row.get("status"), row.get("undo_delta", 0), row.get("undone"), row.get("redone")),
         row.get("status") in ("COMMITTED", "REQUIRES_REVIEW") and row.get("undo_delta") == 1
         and bool(row.get("undone")) and bool(row.get("redone"))))
-    lines.append(("cut: phase %.1f s (bar %.1f s; worker %s s)" % (
-        row.get("cut_s", -1.0), phase_s, row.get("timings", {}).get("worker_total_s", "?")),
-        0.0 <= row.get("cut_s", -1.0) <= phase_s))
+    lines.append(("cut: phase %.1f s (bar %s s = %.2f x kernel %s s; worker %s s)" % (
+        row.get("cut_s", -1.0), phase_s, PHASE_FACTOR, row.get("kernel_s", "?"),
+        row.get("timings", {}).get("worker_s", "?")),
+        phase_s is not None and 0.0 <= row.get("cut_s", -1.0) <= phase_s))
     return lines
 
 
@@ -224,11 +259,19 @@ def main():
                                                          getattr(result, "timings", None) or {}).items()
                               if isinstance(v, (int, float))}
             pump(SETTLE_S)
+            # the check's own geometry read (Volume of the 2353-face result, 1.95 s) runs on the GUI thread: its turn is
+            # the "probe" phase, reported in max_turn_ms but not charged to the Cut (it was, at 1.97-1.99 s, 2026-12-16).
+            # A turn is charged to the phase it starts in: the short pump starts the read's turn after the mark.
+            marks.append(("probe", time.perf_counter()))
+            pump(0.1)
+            probe_at = time.perf_counter()
             made = [o for o in doc.Objects if o.Name not in ("Base", "Tool")]
             if made:
                 s = made[-1].Shape
                 row["result"] = {"name": made[-1].Name, "refine": getattr(made[-1], "Refine", None),
                                  "faces": len(s.Faces), "solids": len(s.Solids), "volume": round(s.Volume, 3)}
+            row["probe_s"] = round(time.perf_counter() - probe_at, 2)
+            pump(0.1)   # the heartbeat that ends the probe's turn lands in the probe phase
             after_cut = doc.UndoCount
             marks.append(("undo", time.perf_counter()))
             FoamGui.runCommand("Std_Undo", 0)
@@ -259,14 +302,37 @@ def main():
                 handle.write(json.dumps(row, default=str) + "\n")
         return row
 
+    def kernel_floor():
+        """The bare kernel Boolean (median s) in a separate FoamCADCmd, pumping the GUI while it runs."""
+        import subprocess  # noqa: PLC0415
+        exe = Path(FoamApp.getHomePath()) / "bin" / "FoamCADCmd.exe"
+        script = Path(tempfile.mkdtemp(prefix="bug2185-kernel-")) / "bug2185_kernel_floor_run.py"
+        script.write_text(KERNEL_SCRIPT, encoding="utf-8")
+        env = dict(os.environ, FOAMCAD_2185_FIXTURES=str(FIXTURES), FOAMCAD_2185_KERNEL_REPS=str(KERNEL_REPS))
+        proc = subprocess.Popen([str(exe), str(script)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                                text=True, errors="replace")
+        pump(CUT_CAP_S, lambda: proc.poll() is not None)
+        if proc.poll() is None:
+            proc.kill()
+        text = proc.communicate()[0] or ""
+        print("  kernel floor: " + (" | ".join(l for l in text.splitlines() if "KERNEL FLOOR" in l) or text[-500:]),
+              flush=True)
+        return parse_kernel(text)
+
     host.submit = recording_submit
     try:
+        rows = []
         for run in range(1, RUNS + 1):
             try:
-                row = drive(run)
+                rows.append(drive(run))
             except Exception:  # noqa: BLE001
                 check("run %d raised:\n%s" % (run, traceback.format_exc()), False)
-                continue
+        kernel_s = kernel_floor() if rows else None
+        for row in rows:
+            run = row["run"]
+            row["kernel_s"], row["phase_bar_s"] = kernel_s, phase_bar(kernel_s)
+            with open(out / "bug2185.jsonl", "a", encoding="utf-8") as handle:
+                handle.write(json.dumps({"run": run, "kernel_s": kernel_s, "phase_bar_s": row["phase_bar_s"]}) + "\n")
             print("  run %d: %s" % (run, json.dumps({k: row.get(k) for k in (
                 "cut_s", "undo_s", "redo_s", "max_turn_ms", "status", "timings", "result", "warnings")})[:2000]),
                 flush=True)

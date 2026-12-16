@@ -145,6 +145,7 @@ class _SurfaceTool(_FoamCADCommand):
     #: The op only reports; Done shows the result in Inspect.
     read_only = False
     pick_hint = "select the geometry first"
+    prompt = ""
     instructions = ""
     #: PLAN-021 A4-03: labelled pick slots ``(name, label, kinds, limit)`` (limit 0: any number). A tool
     #: with roles opens its form on any selection: the picks fill the slots (`sp.assign_roles`), each slot
@@ -230,7 +231,8 @@ class _SurfaceTool(_FoamCADCommand):
                 self.previewed(result)
                 return result
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply, preview=check,
-                            instructions=self.instructions)
+                            instructions=self.instructions,
+                            prompt=tr(self.prompt))
         if dock is not None:
             if check is not None:  # BUG-1211: a background preview's result reaches previewed too
                 dock._foamcad_preview_done = self.previewed
@@ -320,6 +322,7 @@ class CurveSpline(_SurfaceTool):
     icon_key = "curvespline"
     kind = "spline"
     needs_picks = False
+    prompt = "Click points in the view; Enter finishes."
     instructions = ("Click points in the view, one after the other; Enter finishes, Esc cancels. Points snap to the "
                     "model; a click on the first point closes the curve. Points can be typed too, or pick two or "
                     "more vertices, or one edge to fit, before starting the tool.")
@@ -403,6 +406,7 @@ class CurveHelix(_SurfaceTool):
     tool_tip = "A helix by radius, pitch and height on an axis; a picked point sets its base"
     icon_key = "curvehelix"
     needs_picks = False
+    prompt = "Click in the view to set the base; Enter finishes."
     instructions = "Click in the view to set the base; it snaps to the model. Enter finishes, Esc cancels."
 
     def fields(self, picks):
@@ -474,6 +478,7 @@ class CurveProject(_SurfaceTool):
     icon_key = "project"
     pick_hint = "select the curve, then the target faces or bodies"
     roles = (("curve", "Curve", ("Edge", "Body"), 1), ("targets", "Onto", ("Face", "Body", "Edge"), 0))
+    prompt = "Pick the curve first, then the targets."
     instructions = "The first pick is the curve; everything picked after it is a target."
 
     def fields(self, picks):
@@ -717,7 +722,8 @@ class _ListTool(_SurfaceTool):
 
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply,
                             preview=check, instructions=self.instructions, follows_selection=True,
-                            header=header)
+                            header=header,
+                            prompt=tr(self.prompt))
         if dock is None:
             return None
         state["dock"] = dock
@@ -785,6 +791,7 @@ class Loft(_ListTool):
     menu_text = "Loft"
     tool_tip = "Blend through ordered sections, with optional guides and tangent or normal ends"
     icon_key = "loft"
+    prompt = "Pick the sections in order."
     instructions = ("Pick the sections in order. Guides make the loft follow rails; a start or "
                     "end face makes that end leave tangent to it. A centreline sweeps the sections "
                     "along it; seam vertices (one per section) and Normal interior sections shape "
@@ -891,6 +898,7 @@ class Sweep(_ListTool):
     menu_text = "Sweep"
     tool_tip = "Sweep one or more profiles along a path, with orientation, scale and twist"
     icon_key = "sweep"
+    prompt = "Pick the profile, then the path."
     instructions = ("Pick the profile (or several sections, in order), then the path: one "
                     "object, or edges of one object in order. A guide curve starting on the profile "
                     "scales it along the path (two guides also shift and turn it); a cut body has the "
@@ -968,6 +976,7 @@ class SurfaceFill(_ListTool):
     menu_text = "Surface Fill"
     tool_tip = "Fill a hole from boundary edges, with tangent/curvature conditions, guides and points"
     icon_key = "surffill"
+    prompt = "Pick the boundary edges in order around the hole."
     instructions = ("Pick the boundary edges in order around the hole (or one wire or open "
                     "body). Set G1/G2 and the support face per edge; guides and points shape the inside.")
     slots = (pl.Slot("boundaries", "Boundary", ("Edge", "Body"),
@@ -1027,6 +1036,7 @@ class SurfaceNetwork(_ListTool):
     menu_text = "Network"
     tool_tip = "A surface from 2-4 boundary edges, or a Gordon surface through profiles and guides"
     icon_key = "surfnetwork"
+    prompt = "Pick 2-4 boundary edges, or the profiles then the guides."
     instructions = ("Pick 2-4 boundary edges, or the profiles then (on Guides) the guides "
                     "for a surface through both.")
     slots = (pl.Slot("curves", "Boundary / profiles", ("Edge", "Body")),
@@ -1076,6 +1086,7 @@ class SurfaceBlend(_ListTool):
     menu_text = "Blend Surface"
     tool_tip = "A G1/G2 blend face between a picked edge on each of two faces"
     icon_key = "surfblend"
+    prompt = "Pick one edge on each face."
     instructions = ("Pick one edge on each face. When an edge bounds two faces, choose the "
                     "support face in its row. Under Shape: a conic section, a rolling ball of a "
                     "radius, variable tension, and optional hold lines the blend starts from.")
@@ -1287,6 +1298,7 @@ class EditCurve(_PoleTool):
     tool_tip = "Move poles, insert or remove a knot, or raise the degree of a spline"
     icon_key = "curveedit"
     pick_hint = "select a spline made with Spline"
+    prompt = "Drag a pole in the view, or list poles and type a move."
     instructions = ("Drag a pole in the view (Shift-click adds poles), or list poles and type a move. "
                     "Every move of the session is one step on Done.")
 
@@ -1340,6 +1352,7 @@ class EditSurface(_PoleTool):
     icon_key = "surfedit"
     pick_hint = "select an untrimmed face (a loft, network or blend patch)"
     surface = True
+    prompt = "Drag a pole in the view, or list poles and type a move."
     instructions = ("Drag a pole in the view (Shift-click adds poles), or list i,j poles and type a move. "
                     "Locks keep a side's position (G0), tangency (G1) or curvature (G2). "
                     "Every move of the session is one step on Done.")
@@ -1460,6 +1473,7 @@ class SurfaceExtend(_SurfaceTool):
     tool_tip = "Extend a face across the picked boundary edge by a length"
     icon_key = "surfextend"
     pick_hint = "select a boundary edge of the face"
+    prompt = "Pick one boundary edge, then set how far it extends."
     instructions = ("Pick one boundary edge. Natural continues the surface itself; Tangent and Curvature "
                     "add a strip that meets the face with G1 / G2 continuity. Extend by a length, up to a "
                     "second picked face, or to a point; Whole boundary extends every edge of one picked face, in any Continuity.")
@@ -1493,6 +1507,7 @@ class SurfaceTrim(_SurfaceTool):
     icon_key = "surftrim"
     pick_hint = "select the faces to trim, then the trimming tool"
     roles = (("target", "Trim", ("Face", "Body"), 0), ("tool", "With", ("Face", "Edge", "Body"), 0))
+    prompt = "Pick the body to trim first, then the cutters."
     instructions = ("The first picked body (or its faces) is trimmed by the picks after it. "
                     "Keep / Discard use the points where you picked the target, one piece per pick, "
                     "the point picked under Piece and any points typed under More pieces.")
@@ -1555,6 +1570,7 @@ class SurfaceOffset(_ListTool):
     tool_tip = "An offset skin of the picked faces at a signed distance"
     icon_key = "offset"
     pick_hint = "select faces or surface bodies"
+    prompt = "Pick the faces or surface bodies, then set the distance."
     instructions = "Pick the faces or surface bodies to offset, then set the distance (negative offsets the other way)."
     slots = (pl.Slot("faces", "Faces", ("Face", "Body")),)
 
@@ -1768,6 +1784,12 @@ class ThickenDirectionArrow:  # pragma: no cover - GUI
     def _draw_side(self):
         if self.closed or self.dragger is None:
             return
+        if self.dragger.isActive.getValue():
+            # BUG-4714: the press that flipped is still down. Turned now, the arrow leaves the pointer, the release
+            # lands on the model (the selection takes it) and the dragger stays active: it grabs the view's events
+            # and left a dangling grab when the panel closed. Turn it once the release has reached it (on_finish).
+            self._redraw_after_release = True
+            return
         self.dragger.setPart("translator", self._part(self.side))
         self.dragger.setPart("translatorActive", self._part(self.side))
         self.drawn_side = self.side
@@ -1799,12 +1821,17 @@ class ThickenDirectionArrow:  # pragma: no cover - GUI
         if self.closed or self.dragger is None:
             return
         self.dragger.translation = (0, 0, 0)
+        if getattr(self, "_redraw_after_release", False):  # BUG-4714: the turn held back while pressed
+            self._redraw_after_release = False
+            self.refresh(self.side)  # deferred: this runs inside Coin's traversal (BUG-2589)
         captured, self._grab = self._grab, None
         if captured is None:
             return
         # BUG-297: the click is also a pick of what is behind, on the bodies being thickened only: another
         # body's vertex beside the arrow became the selection and held the tool off its target (G-THICKEN-FULL)
-        if mp.pass_click_through(self.view, only=self.targets):
+        # BUG-4714: the face behind, never its edge or vertex: Thicken picks faces, and an edge as the selection held
+        # every later preview off ("Still targeting ...")
+        if mp.pass_click_through(self.view, only=self.targets, element="Face"):
             return
         from PySide6 import QtCore
 
@@ -1840,6 +1867,7 @@ class ThickenDirectionArrow:  # pragma: no cover - GUI
             except Exception:  # noqa: BLE001 - the view may be gone
                 pass
         self.bound = []
+        mp.release_grab(self.view, (self.dragger,))  # BUG-4714: never leave the view grabbed by a freed dragger
         try:
             self.root.removeChild(self.group)
         except Exception:  # noqa: BLE001 - the scene graph may be gone
@@ -1885,6 +1913,7 @@ class SurfaceThicken(_SurfaceTool):
     tool_tip = "Thick Surface: a solid from surfaces, with a First and a Second Offset (CATIA)"
     icon_key = "part_thickness"
     pick_hint = "select faces or surface bodies"
+    prompt = "Drag the two handles or type the offsets; the arrow flips the side."
     instructions = ("First Offset goes along the first face's normal (the orange arrow), Second Offset "
                     "to the other side. Drag the two handles, type in place, or pick a preset. "
                     "Click the arrow, or Reverse Direction, to flip.")
@@ -2477,7 +2506,8 @@ class SurfaceThicken(_SurfaceTool):
         _show_feature(shown, False)  # the preview stands in for the committed solid while editing
         dock = show_options(self.__class__.__name__, tr("Edit {Label}").format(Label=obj.Label), fields,
                             lambda values: self.edit_apply(dict(values)), preview=check,
-                            instructions=self.instructions)
+                            instructions=self.instructions,
+                            prompt=tr(self.prompt))
         if dock is None:
             _show_feature(shown, True)
             return None
@@ -2562,6 +2592,7 @@ class SurfaceMatch(_SurfaceTool):
     icon_key = "surfmatch"
     pick_hint = "select the face to change, then the face to match (or a chain of faces)"
     roles = (("face", "Change", ("Face",), 1), ("reference", "Match to", ("Face",), 0))
+    prompt = "Pick the face to change, then the face to match."
     instructions = ("Pick the face to change, then the face to match. Pick several reference faces to "
                     "match along a chain: the seam follows them face by face. Curvature scale below 1 "
                     "relaxes the curvature at the seam (G1 then).")
@@ -2666,6 +2697,7 @@ class SurfaceTransform(_SurfaceTool):
     tool_tip = "Move, rotate or scale surface bodies, or place a transformed copy"
     icon_key = "move"
     pick_hint = "select the surface bodies or faces to transform"
+    prompt = "Pick surface bodies, then choose Move, Rotate or Scale."
     instructions = ("Pick surface bodies, then choose Move (distances), Rotate (angle about an axis through "
                     "the centre) or Scale (uniform, or per axis under More). Copy keeps the source.")
 
@@ -2710,6 +2742,7 @@ class SurfaceFair(_SurfaceTool):
     tool_tip = "Smooth a surface's pole net within a deviation bound, keeping the boundary continuity"
     icon_key = "surffair"
     pick_hint = "select the surface faces to fair"
+    prompt = "Set Max deviation and what to hold at the boundary."
     instructions = ("Fairing minimises the surface's bending energy without moving it further than Max "
                     "deviation. Hold keeps the outer rows (G0 position, G1 tangent, G2 curvature) fixed.")
 
@@ -2729,6 +2762,7 @@ class SurfaceDeform(_SurfaceTool):
     tool_tip = "Bend, twist or lattice-deform surface bodies within a tolerance"
     icon_key = "surfdeform"
     pick_hint = "select the surface bodies or faces to deform"
+    prompt = "Choose Bend, Twist or Lattice, then set its values."
     instructions = ("Bend or Twist: an angle over a length about an axis through the centre. Lattice: a "
                     "grid of control points; pick one with Point i, j, k and drag its X / Y / Z handles (or type the "
                     "Shift). More handles takes further points as text. Poles are added until "
@@ -2829,6 +2863,7 @@ class SurfaceFlatten(_SurfaceTool):
     tool_tip = "Unroll one face into the plane; exact when developable, with a distortion report otherwise"
     icon_key = "surfflatten"
     pick_hint = "select the one face to flatten (and, optionally, edges to cut as seams)"
+    prompt = "Pick the face to flatten; pick edges beside it to cut seams."
     instructions = ("Planes, cylinders and cones unroll exactly. Other faces are flattened as rigidly as "
                     "possible and refused when the largest edge strain exceeds Max distortion. Pick edges "
                     "beside the face to cut seams it opens along, or set Auto seams.")

@@ -1518,6 +1518,20 @@ limits are deliberate or deferred:
   two Worker registries are still separate.
 - Still open: no sandbox, approval is not cryptographic, no licence entitlement.
 
+**2026-12-15** (PLAN-034 R3b, the Add-on Manager: Preferences > FoamCAD > Add-ons, `foamcad/addons.py`):
+
+- Add-ons install from a package (`foamcad-addon.json`, ADR-EXT-001 amendment 2026-12-15). The package's files
+  are checked against its manifest before anything is copied, and again when the page lists it or the user
+  approves it. This is a check of the files, not a sandbox: an installed add-on's code runs with the user's
+  rights from the next start. The manifest's permissions are a declaration the check compares with a fixed
+  list; nothing enforces them at run time.
+- An add-on copied into the Mod folder by hand, with no manifest, still loads. The page lists it with
+  "foamcad-addon.json is missing" and does not approve it.
+- A removal whose files are in use is done at the next start by FoamCAD's `Init.py`. An add-on whose own
+  `Init.py` runs before FoamCAD's and takes its files into use again stays scheduled (its GUI is not loaded).
+- The approvals file is in `%APPDATA%\FoamCAD` whatever profile folder (`FOAMCAD_USER_HOME`) is in use;
+  `FOAMCAD_APPROVALS_FILE` moves it.
+
 ## ISSUE-28: PARTLY FIXED — Live agent sessions and recorded recipes (ADR-AGENT-001)
 
 **Area:** agent / MCP / GUI · **Found:** 2026-09-29, while implementing
@@ -3526,3 +3540,55 @@ share), one display-idle callback per event-loop turn (f15580df40), corner-map r
 off-thread free (2173679340). Drawing a partly built buffer was refused: the shape would visibly
 fill in (look freeze). Path forward: an upload path that avoids the client-array copy while the
 VBO builds, if a driver-neutral one appears.
+
+## Real-time shadows are off while a section view is on (PLAN-034 E1, 2026-12-15; BUG-4710)
+
+The shadow pass (Coin's shadow group) is not clipped by the section plane on the AMD driver: its shader has no
+clip vertex, so the hidden half kept casting and was drawn. While a view has a section, its real-time shadows step
+aside (a one-time status note says so) and come back when the section is cleared. Ambient occlusion stays on and
+is drawn with the section caps. Path forward: a shadow shader that honours the clip plane.
+
+## Weld symbols and revision rows take no font or text size (PLAN-034 E1-A, 2026-12-15; BUG-4706)
+
+**Area:** Drawing · `foamcad/drawing/dims_ext.py` (`styled`) · **Found:** PLAN-034 E1-A
+
+A Note, a surface finish symbol, a feature control frame and a datum take `font` and `text_height`
+(Font and Text size on their panel). A weld symbol is drawn by the native weld object and a revision
+row is a table cell: neither takes them, and `DRAWING.ANNOTATE` refuses the two parameters for those
+kinds.
+
+## Material library: what the values are, and where the id does not show (PLAN-034 R4b, 2026-12-15)
+
+**Area:** Materials · `foamcad/cad/material_library.py`, `foamcad/cad/material_ops.py` · **Found:** PLAN-034 R4b
+
+- A fluid's density, viscosity, specific heat and conductivity are one state: 20 °C and 1 atm. FoamCAD does
+  not evaluate a fluid at another temperature or pressure; the hand-off carries the library id, and FoamFlow
+  evaluates the fluid by that id. A solid's density is its source's design value, not certified material data.
+- The BOM table on a sheet and the BOM CSV keep their columns: they show the material name. The library id and
+  the density are in the BOM rows that `CAD.ASSEMBLY.BOM` returns and in the export manifest, not in a column.
+- The Structure tree's Material entry is still the stock material-card form (it sets `ShapeMaterial`) and its
+  list shows the stock cards only; the library is browsed and assigned from the Material tab.
+- Nine of the 18 earlier material names have a different density in the library (Steel, Copper, Brass, Cast
+  Iron, ABS, Nylon PA6, Oak, Water, Air). A part of an older file that used the earlier table's density gets
+  the library's when the file opens, so its mass changes; the Report view lists each part. A density the user
+  typed is kept.
+
+---
+
+## ISSUE-(number pending): OPEN, shipped in 1.1.5 by owner decision (2026-12-16) -- Pavilion Cut and three pool timings over their bounds
+
+**Status:** open · **Severity:** high (BUG-2185), medium (BUG-4732), low (BUG-4733, BUG-4734) · **Found:** ERE-3, 2026-12-16, on the 1.1.5 candidate with nothing else running (evidence `Plan/artifacts/open-defects-20261216/RC115Q/`)
+
+- **BUG-2185, Pavilion Cut.** The Cut on the pavilion shell commits in about 13.5 s where the bar is 1.25 x the bare
+  kernel Boolean on the same machine (about 10.1 s, so 12.6 s). The window stays responsive (longest GUI turn
+  0.2-0.4 s) and undo/redo are instant; only the total is over. About 2 s is inside the Boolean handler (a rebuild
+  of Base before the cut, and a refine that is computed and then discarded because it breaks STEP tolerance), and
+  about 0.7 s between the worker and the window.
+- **BUG-4732, scheduler pool latency.** `sched_latency_check`: pool p50 overhead over inline 108 ms against 60 ms
+  (p95 also over 250 ms in earlier runs). Present before PLAN-035.
+- **BUG-4733, first preview after idle.** `idle_pool_cpu_check`: the first request after an idle spell answered in
+  84 ms against 50 ms; marginal, passes on some runs.
+- **BUG-4734, preview priming.** `prime_preview_check`: one owner-thread-turn row is flaky (33.5 ms against 38.8 ms
+  for the whole snapshot).
+
+The owner chose to publish 1.1.5 with these open; the fixes follow in the next version.

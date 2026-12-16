@@ -43,8 +43,10 @@ from foamcad.cad import context_edit as CE  # noqa: E402
 from foamcad.cad import context_model as M  # noqa: E402
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    import tool_guidance  # type: ignore[no-redef]
 
 DOCK_NAME = "FoamCADContextDock"
 BAR_NAME = "FoamCADContextBar"
@@ -478,7 +480,8 @@ def update_form():  # pragma: no cover - GUI form
                         # BUG-3494: the reference card's sketch is usually still open; without this the form closed
                         # at once (a non-sketch form closes while a sketch is in edit) and Done did nothing
                         allow_edit=_sketch_in_edit(),
-                        instructions="Enter re-reads the siblings (one undo step). Esc closes.")
+                        instructions="Enter re-reads the siblings (one undo step). Esc closes.",
+                        prompt=tr("Enter re-reads the siblings (one undo step). Esc closes."))
 
 
 def _sketch_in_edit() -> bool:  # pragma: no cover - GUI
@@ -522,11 +525,13 @@ def show_panel():  # pragma: no cover - GUI
     dock, body, is_new = _dock(DOCK_NAME, tr("FoamCAD In-Context References"))
     if is_new:
         layout = QtWidgets.QVBoxLayout(body)
-        intro = QtWidgets.QLabel(
+        intro = QtWidgets.QLabel(body)
+        tool_guidance.set_note(
+            intro, tr("Reference a sibling's face; the table lists each reference and its state."),
             tr("A part edited in place sees its siblings only through controlled references. A reference "
             "keeps its last good geometry if the sibling is deleted, loses the face or would form a cycle; "
             "automatic links follow the sibling on Update, manual links only when selected, frozen links "
-            "never unless forced."), body)
+            "never unless forced."))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         table = QtWidgets.QTableWidget(0, len(_COLUMNS), body)

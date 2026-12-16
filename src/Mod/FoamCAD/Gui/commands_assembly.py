@@ -10,11 +10,13 @@ from foamcad.cad import assembly_joint_repair
 
 try:
     from .commands import _FoamCADCommand, invoke
-    from .assembly_context import display_name, identity, is_assembly, is_joint, is_occurrence, parent_assembly, selected_destination
+    from .assembly_context import (display_name, identity, is_assembly, is_joint, is_occurrence, loose_root,
+                                   parent_assembly, selected_destination)
     from . import assembly_ui
 except ImportError:  # pragma: no cover - standalone adapter audits
     from commands import _FoamCADCommand, invoke
-    from assembly_context import display_name, identity, is_assembly, is_joint, is_occurrence, parent_assembly, selected_destination
+    from assembly_context import (display_name, identity, is_assembly, is_joint, is_occurrence, loose_root,
+                                  parent_assembly, selected_destination)
     import assembly_ui
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -349,7 +351,8 @@ class AssemblyCreate(_AssemblyCommand):
                      lambda values: form_run(create_params, values,
                                              lambda params: _execute(self.operation_id, **params)),
                      instructions="Name the assembly and choose where it nests. Enter creates it (one undo "
-                                  "step). Esc closes.")
+                                  "step). Esc closes.",
+                     prompt=tr("Name the assembly and choose where it nests, then Enter."))
 
 
 def insert_names(base, count, taken):
@@ -364,19 +367,78 @@ def insert_names(base, count, taken):
     return out
 
 
+class PendingAssembly:
+    """PLAN-035 A2: the destination Insert part offers in a document that has no assembly yet. Nothing is made while
+    the picker is open, so Cancel leaves the document as it was; the first Place makes the assembly and inserts the
+    part in one transaction (`make`: CAD.BATCH of CAD.ASSEMBLY.CREATE and CAD.ASSEMBLY.INSERT), so one Undo removes
+    both. Until then it stands at the origin of the document, with no parent; once made, every attribute is the
+    made assembly's."""
+
+    def __init__(self, document):
+        self.__dict__.update(Document=document, created=None, busy=False)
+
+    def __getattr__(self, name):  # only for names not set in __init__
+        made = self.__dict__["created"]
+        if made is not None:
+            return getattr(made, name)
+        if name == "Name":
+            return ""
+        if name == "Label":
+            return tr("New assembly (made when the first part is placed)")
+        if name == "InList":
+            return []
+        if name == "Placement":
+            return FoamApp.Placement()
+        raise AttributeError(name)
+
+    def make(self, insert_params):
+        """Make the assembly with the first inserted part(s); returns what `_execute` returns."""
+        if self.busy:
+            raise ValueError(tr("The assembly is still being made; place the next part when it is done."))
+        from foamcad.agent.codec import OutputRef  # noqa: PLC0415
+        steps = [{"id": "assembly", "operation": "CAD.ASSEMBLY.CREATE", "params": {}},
+                 {"id": "insert", "operation": "CAD.ASSEMBLY.INSERT",
+                  "params": {"assembly": OutputRef("assembly", 0), **insert_params}}]
+        self.__dict__["busy"] = True
+        try:
+            result = _execute("CAD.BATCH", steps=steps)
+        except Exception:
+            self.__dict__["busy"] = False
+            raise
+        when_done(result, self._made)  # before the picker's own follow-up, which names the made assembly
+        return result
+
+    def _made(self, result):
+        self.__dict__["busy"] = False
+        for artifact in getattr(result, "artifacts", ()) or ():
+            payload = getattr(artifact, "payload", None) or {}
+            if payload.get("operation") == "create" and payload.get("assembly"):
+                made = self.Document.getObject(payload["assembly"])
+                if made is not None:
+                    self.__dict__["created"] = made
+                    _LAST_ASSEMBLY["name"] = made.Name
+                return
+
+
 class AssemblyInsert(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.INSERT"
     menu_text = "Insert part…"
     tool_tip = "Search open documents or open a part file; place linked occurrences"
+    needs_assembly = False  # PLAN-035 A2: without an assembly, the first Place makes one (`PendingAssembly`)
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Insert parts into")
+        document = FoamApp.ActiveDocument
+        if document is not None and not assembly_ui.assemblies(document):
+            assembly = PendingAssembly(document)
+        else:
+            assembly = resolve_assembly(prompt="Insert parts into")
         if assembly is None:
             return
 
         def place(sources, local_xyz, rigid=None, name=None, fix_first=True, **options):
+            made = getattr(assembly, "created", None)
             batch = [{"document": identity(obj)[0], "object": obj.Name}
-                     for obj in sources if obj is not assembly]
+                     for obj in sources if obj is not assembly and obj is not made]
             if not batch:
                 raise ValueError(tr("Choose a source other than the destination assembly."))
             if name:  # A5-17: the typed name, numbered per copy (Bracket, Bracket_2, …)
@@ -384,16 +446,51 @@ class AssemblyInsert(_AssemblyCommand):
                 taken = {o.Name for o in doc.Objects} | {o.Label for o in doc.Objects}
                 for entry, unique in zip(batch, insert_names(name, len(batch), taken)):
                     entry["name"] = unique
-            assembly_ui.activate_destination(assembly)
             extra = {"rigid": True} if rigid else {}
             extra.update({key: options[key] for key in ("mate_references", "configuration") if options.get(key)})
-            return _execute(self.operation_id, assembly=assembly.Name, sources=batch, fix_first=bool(fix_first),
-                            position=[Quantity(value, "mm") for value in local_xyz], **extra)
+            params = dict(sources=batch, fix_first=bool(fix_first),
+                          position=[Quantity(value, "mm") for value in local_xyz], **extra)
+            if isinstance(assembly, PendingAssembly) and made is None:
+                assembly_ui.activate_destination(assembly)
+                return assembly.make(params)
+            assembly_ui.activate_destination(assembly)
+            return _execute(self.operation_id, assembly=assembly.Name, **params)
 
         # A5-03: the picker is non-modal; "Move placed…" hands the last copy to the Move tool when it closes.
         assembly_ui.insert_picker(
             assembly, place, lambda path, structure=False: _execute("DOC.IMPORT.STEP", path=path, structure=structure),
             on_move=lambda link: _start_move_for_link(assembly.Document, link))
+
+
+def loose_position(assembly_placement, part_placement):
+    """BUG-4708: where a part that stands at ``part_placement`` goes in the assembly's own frame (x, y, z in mm), so
+    that its occurrence takes its place on screen."""
+    return tuple((assembly_placement.inverse() * part_placement).Base)
+
+
+def _global_placement(obj):
+    world = getattr(obj, "getGlobalPlacement", None)
+    return world() if world is not None else obj.Placement
+
+
+def insert_loose(assembly, part):
+    """BUG-4708: CAD.ASSEMBLY.INSERT of a part of this document that no assembly holds, where it stands (the
+    operation hides the part: its occurrence takes its place). The first component of an assembly is fixed, as
+    Insert part does. Returns what `_execute` returns."""
+    params = {"assembly": assembly.Name, "source": part.Name, "fix_first": True}
+    if hasattr(part, "Placement"):
+        params["position"] = [Quantity(value, "mm") for value in loose_position(
+            _global_placement(assembly), _global_placement(part))]
+    return _execute("CAD.ASSEMBLY.INSERT", **params)
+
+
+def inserted_link(result):
+    """The occurrence name a CAD.ASSEMBLY.INSERT result reports, or "" (pure)."""
+    for artifact in getattr(result, "artifacts", ()) or ():
+        payload = getattr(artifact, "payload", None) or {}
+        if payload.get("operation") == "insert" and payload.get("link"):
+            return payload["link"]
+    return ""
 
 
 class AssemblyGround(_AssemblyCommand):
@@ -935,7 +1032,8 @@ def _ask_duplicate(assembly, targets, mated, run):  # pragma: no cover - GUI for
                      count=len(targets), display_name=display_name(assembly)), fields,
                  lambda values: form_run(duplicate_params, values, run),
                  instructions=tr("The selection has {mated} mate(s). Copy with mates rebuilds them on the copy. "
-                                 "Enter duplicates (one undo step). Esc closes.").format(mated=mated))
+                                 "Enter duplicates (one undo step). Esc closes.").format(mated=mated),
+                 prompt=tr("Choose whether the mates are copied, then Enter."))
 
 
 class AssemblyIndependentCopy(_OccurrenceCommand):
@@ -982,7 +1080,8 @@ def _ask_independent(assembly, targets, message, run):  # pragma: no cover - GUI
                           help="Name of the new occurrence; empty: <occurrence>Independent (one occurrence only)"),)
     show_options("AssemblyIndependentCopy", "Make independent copy", fields,
                  lambda values: form_run(lambda v: name_params(v, len(targets)), values, run),
-                 instructions=message + " " + tr("Enter copies (one undo step). Esc closes."))
+                 instructions=message + " " + tr("Enter copies (one undo step). Esc closes."),
+                 prompt=tr("Name the copy, then Enter."))
 
 
 class AssemblyCopy(_OccurrenceCommand, _LocalAssemblyCommand):
@@ -1042,8 +1141,13 @@ class AssemblyReparent(_AssemblyCommand):
 
     def Activated(self):
         selected = _selection()
+        loose = loose_root(selected[0]) if len(selected) == 1 else None
+        if loose is not None:  # BUG-4708: a body or component no assembly holds is inserted where it stands
+            _ask_move_loose(FoamApp.ActiveDocument, loose,
+                            lambda destination: _run_loose(FoamApp.ActiveDocument, destination, loose))
+            return
         if len(selected) != 1 or not (is_occurrence(selected[0]) or is_assembly(selected[0])):
-            assembly_ui.warn(tr("Select exactly one occurrence or nested assembly to move."))
+            assembly_ui.warn(tr("Select exactly one body, component, occurrence or nested assembly to move."))
             return
         target = selected[0]
         assembly = parent_assembly(target)
@@ -1080,6 +1184,32 @@ class AssemblyReparent(_AssemblyCommand):
         _ask_reparent(FoamApp.ActiveDocument, assembly, target, run, impact=impact)
 
 
+def _run_loose(document, destination, part):
+    assembly = document.getObject(destination)
+    if assembly is None:
+        return refused(tr("{name} is not in the document").format(name=destination))
+    try:
+        return insert_loose(assembly, part)
+    except _Reported as exc:
+        return refused(exc)
+
+
+def _ask_move_loose(document, part, run):  # pragma: no cover - GUI form (checks replace this seam)
+    choices = [obj.Name for obj in assembly_ui.assemblies(document)]
+    if not choices:
+        assembly_ui.warn(tr("There is no assembly to move {display_name} into.").format(
+                             display_name=display_name(part)))
+        return
+    OptionField, show_options = _options()
+    fields = (OptionField("destination", "Move into", "choice", choices[0], tuple(choices), remember=False),)
+    show_options("AssemblyReparent", tr("Move {display_name} to assembly").format(
+                     display_name=display_name(part)), fields,
+                 lambda values: run(values["destination"]),
+                 instructions="The part joins the assembly as a component where it stands; the original is hidden. "
+                              "Enter moves it (one undo step). Esc closes.",
+                 prompt=tr("Choose the assembly, then Enter."))
+
+
 def _ask_reparent(document, assembly, target, run, impact=""):  # pragma: no cover - GUI form (checks replace this seam)
     choices = [obj.Name for obj in getattr(document, "Objects", ())
                if is_assembly(obj) and obj is not target and obj is not assembly]
@@ -1097,7 +1227,8 @@ def _ask_reparent(document, assembly, target, run, impact=""):  # pragma: no cov
                      display_name=display_name(target)), fields,
                  lambda values: form_run(reparent_params, values, run),
                  instructions=((impact + " ") if impact else "")
-                 + "Constrained components are refused with a reason. Enter moves it (one undo step). Esc closes.")
+                 + "Constrained components are refused with a reason. Enter moves it (one undo step). Esc closes.",
+                 prompt=((impact + " ") if impact else "") + tr("Choose the destination assembly, then Enter."))
 
 
 class AssemblyRename(_AssemblyCommand):
