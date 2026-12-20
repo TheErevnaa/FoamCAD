@@ -69,6 +69,40 @@ class MissingRecipe(unittest.TestCase):
         self.assertEqual(self.s.recipe("kept")["steps"][0]["command_id"], "CAD.PAD")
 
 
+class SecondSetWarning(unittest.TestCase):  # OD-8 (D-B093-1)
+    def test_bodies_the_model_already_holds(self):
+        from foamcad.agent.workflow import bodies_present, second_set_warning
+        steps = [{"command_id": "CAD.PRIMITIVE.CREATE", "params": {"name": "Block"}},
+                 {"command_id": "CAD.PRIMITIVE.CREATE", "params": {"name": "Boss"}},
+                 {"command_id": "CAD.BOOLEAN.FUSE", "params": {"$type": "mapping", "items": {"name": "Housing"}}},
+                 {"command_id": "CAD.MEASURE", "params": {}}]
+        self.assertEqual(bodies_present(steps, {"Block", "Housing", "Housing001"}), ["Block", "Housing"])
+        self.assertEqual(bodies_present(steps, set()), [])
+        self.assertIn("already holds Block, Housing", second_set_warning(["Block", "Housing"]))
+
+
+class PlainRefusals(unittest.TestCase):  # D-B093-2
+    def test_a_recipe_saved_on_another_state_says_so(self):
+        s = service()
+        head = str(s.facade.head)
+        s.put("old", [step()], head)
+        s.store.put("old", {**s.recipe("old"), "base_revision": "an-earlier-revision"})
+        with self.assertRaises(Exception) as caught:
+            s.run("old", head, preview=True)
+        self.assertIn("saved on an earlier state of the model", str(caught.exception))
+
+    def test_a_missing_checkpoint_names_no_folder(self):
+        s = service()
+        with tempfile.TemporaryDirectory() as folder:
+            s.checkpoint_directory = Path(folder)
+            with self.assertRaises(ValueError) as caught:
+                s.restore_checkpoint("033aa2fe-0000-4000-8000-000000000000")
+        text = str(caught.exception)
+        self.assertIn(".workflow folder", text)
+        self.assertNotIn(folder, text)
+        self.assertNotIn("033aa2fe-0000", text)
+
+
 class PutValidation(unittest.TestCase):
     """BUG-2821."""
 

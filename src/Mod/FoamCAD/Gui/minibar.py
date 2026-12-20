@@ -336,11 +336,23 @@ def actions_for_entries(entries, workflow="model") -> tuple:
 # ---------------------------------------------------------------- runtime
 
 
-def hides_for_tool(armed, active_tool, summary=False) -> bool:
+def hides_for_tool(armed, active_tool, summary=False, card=False) -> bool:
     """BUG-4630: the minibar stays away while a tool owns the canvas. A tool is armed only when its command
     started on an empty selection; one started on a pick (Pull on the face the minibar was shown for) opens
-    its options form unarmed, so the open form counts too. The idle context summary (*summary*) is no tool."""
-    return bool(armed) or (bool(active_tool) and not summary)
+    its options form unarmed, so the open form counts too. The idle context summary (*summary*) is no tool.
+    M7 D-B053-2: an open card (Mate, Create joint, Insert part: a window of its own) is a tool too; the minibar
+    was drawn over it and covered its buttons."""
+    return bool(armed) or bool(card) or (bool(active_tool) and not summary)
+
+
+def _card_open():  # pragma: no cover - GUI
+    """Whether a card (a non-modal dialog window of the main window) is on screen."""
+    import FoamGui  # noqa: PLC0415
+
+    QtWidgets = _qt()[2]
+    window = FoamGui.getMainWindow()
+    return any(dialog.isVisible() and dialog.isWindow() and dialog.parent() is window
+               for dialog in window.findChildren(QtWidgets.QDialog)) if window is not None else False
 
 
 def _tool_open():  # pragma: no cover - GUI
@@ -351,7 +363,7 @@ def _tool_open():  # pragma: no cover - GUI
         from options_host import _find, active_tool  # type: ignore[no-redef]
         from toolmode import armed  # type: ignore[no-redef]
     summary = getattr(_find(), '_foamcad_context_summary', False)
-    return hides_for_tool(armed() is not None, active_tool(), summary)
+    return hides_for_tool(armed() is not None, active_tool(), summary, _card_open())
 
 
 def _run_command(name):

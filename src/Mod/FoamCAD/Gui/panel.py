@@ -322,9 +322,29 @@ def follow_document(dock_name, refresh):
         FoamGui.addDocumentObserver(_FOLLOWER[0])
     except Exception:  # noqa: BLE001 - no observer: the guards below still refuse a stale row
         pass
+    # D-B035-2: an undo / redo puts regions back (a rename undone) without a document switch; the panels follow it
+    # once the facade has re-synced, as they follow the rename itself.
+    try:
+        from .history_observer import after_history  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        from history_observer import after_history  # type: ignore[no-redef]  # noqa: PLC0415
+    after_history(_follow_history)
+
+
+def _follow_history(document):  # pragma: no cover - requires a GUI session
+    if document is FoamApp.ActiveDocument:
+        QtCore, _ = _qt()
+        QtCore.QTimer.singleShot(0, _run_followers)
 
 
 def _run_followers():  # pragma: no cover - requires a GUI session
+    # M7 D-B058-1/D-B034-6: a stepped open activates the new, still empty document before its content is
+    # restored; a panel read then would build that document's session on nothing. Wait for the restore.
+    active = FoamApp.ActiveDocument
+    if active is not None and getattr(active, "Restoring", False):
+        QtCore, _ = _qt()
+        QtCore.QTimer.singleShot(100, _run_followers)
+        return
     for name, refresh in list(_FOLLOWERS.items()):
         dock = _find_dock(name)
         if dock is None or not dock.isVisible():
@@ -751,6 +771,21 @@ def _show_stock_report_dock():
     return stock
 
 
+#: D-B034-4: the height (px) the docked Named Regions panel opens at, so its table shows several rows under the
+#: tab bar, status, note and button row (it opened about 210 px high: one row).
+REGIONS_DOCK_HEIGHT = 340
+
+
+def _open_tall_enough(dock):  # pragma: no cover - requires a GUI session
+    """D-B034-4: a docked, shorter Named Regions panel is raised to ``REGIONS_DOCK_HEIGHT``; a taller one or one
+    the person floated keeps its size."""
+    QtCore, _QtGui = _qt()
+    window = FoamGui.getMainWindow()
+    if window is None or dock.isFloating() or dock.height() >= REGIONS_DOCK_HEIGHT:
+        return
+    window.resizeDocks([dock], [REGIONS_DOCK_HEIGHT], QtCore.Qt.Vertical)
+
+
 def show_named_regions_panel():  # pragma: no cover - requires a GUI session
     """Open (or focus) the Named Regions dock panel."""
     QtCore, QtGui = _qt()
@@ -759,6 +794,7 @@ def show_named_regions_panel():  # pragma: no cover - requires a GUI session
     if existing is not None:
         existing.show()
         existing.raise_()
+        _open_tall_enough(existing)
         _refresh(existing)
         _PANEL[0] = existing
         return existing
@@ -872,6 +908,15 @@ def show_named_regions_panel():  # pragma: no cover - requires a GUI session
     dock._foamcad_review_banner, dock._foamcad_review_text = banner, banner_text
     dock._foamcad_accept_all = accept_all
     main_window.addDockWidget(QtCore.Qt.BottomDockWidgetArea, dock)
+    try:  # D-B033-5: tabbed with an open Pairs / CFD Data panel, not beside it (the window grew past the screen)
+        from .panel_pairs import bottom_partner  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        from panel_pairs import bottom_partner  # type: ignore[no-redef]  # noqa: PLC0415
+    partner = bottom_partner(main_window, dock)
+    if partner is not None:
+        main_window.tabifyDockWidget(partner, dock)
+        QtCore.QTimer.singleShot(0, dock.raise_)  # the tab just made comes to the front once the layout settles
+    _open_tall_enough(dock)
     _PANEL[0] = dock
     _refresh(dock)
     follow_document("FoamCADNamedRegions", _refresh)
@@ -2500,7 +2545,7 @@ def _section_effects():  # pragma: no cover - requires a GUI session
     try:
         from .scene_fx import rig  # noqa: PLC0415
 
-        rig.schedule_sync()
+        rig.schedule_sync(FoamApp.ActiveDocument)  # OD-6: the sectioned document, not every open one
     except Exception as exc:  # noqa: BLE001 - a display helper never breaks the section
         FoamApp.Console.PrintLog("[FoamCAD] section: scene effects not updated: %s\n" % exc)
 

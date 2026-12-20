@@ -130,19 +130,38 @@ def adjacent_selection(seeds, picked, document, document_now, payload):
     return [(document,) + tuple(ref.rpartition(".")[::2]) for ref in payload.get("faces", ())]
 
 
+#: M7 D-B032-1: the Region choice before one is made (no picked face lies in a region)
+REGION_PROMPT = "Choose a region"
+
+
 def region_choices(rows, picked=()):
     """(labels, default label, label -> sem_id) for the surface regions in `rows`.
 
-    The region that already contains a picked face is the default.
+    The region that already contains a picked face is the default. M7 D-B032-1: a label is the region's name
+    (the stable id was cut off at the panel edge; a repeated name gets " (2)"), and with no such region the
+    choice starts at `REGION_PROMPT`, which `region_id` refuses, so Done never puts the hint on the first region.
     """
     labels, ids, default = [], {}, None
     for row in rows:
-        label = "%s  [%s]" % (row["display_name"], row["sem_id"])
+        label, n = str(row["display_name"]), 1
+        while label in ids:
+            n += 1
+            label = "%s (%d)" % (row["display_name"], n)
         labels.append(label)
         ids[label] = row["sem_id"]
         if default is None and any(str(ref) in str(member) for ref in picked for member in row.get("members", ())):
             default = label
-    return labels, default or (labels[0] if labels else ""), ids
+    if default is None and labels:
+        labels.insert(0, REGION_PROMPT)
+        default = REGION_PROMPT
+    return labels, default or "", ids
+
+
+def region_id(ids, label) -> str:
+    """The stable id of the chosen Region label; refuses the prompt entry (M7 D-B032-1)."""
+    if label not in ids:
+        raise ValueError(tr("choose the region the hint is for"))
+    return ids[label]
 
 
 def size_hint_params(values, sem_id) -> dict:
@@ -199,6 +218,18 @@ def _diagonal(selection) -> float:
     for extra in selection[1:]:
         box = box.united(extra.Shape.BoundBox)
     return max(box.DiagonalLength, 1.0)
+
+
+def default_max_gap(gaps, diagonal) -> float:
+    """D-B031-7: Proximity Hints' starting Largest gap: a quarter above the widest gap between the picked bodies
+    (diagonal/50 gave 1.9 mm for blocks 4 mm apart, which found nothing); diagonal/50 when they all touch."""
+    apart = [g for g in gaps if g > 1e-9]
+    return round(1.25 * max(apart), 6) if apart else round(diagonal / 50.0, 6)
+
+
+def _gaps(selection):  # pragma: no cover - GUI
+    return [a.Shape.distToShape(b.Shape)[0]
+            for i, a in enumerate(selection) for b in selection[i + 1:]]
 
 
 def _picked_faces(object_name=None):
@@ -323,7 +354,8 @@ class SelectAdjacent(_SelectionCommand):
             OptionField("rings", "Rings", "int", 1, minimum=1, maximum=20,
                         help="1 takes the faces sharing an edge with the picked ones, 2 the next ring, ..."),
             OptionField("save_as", "Save selection as", "text", "",
-                        help="Blank only selects; a name also stores a named selection."),
+                        help="Blank only selects; a name also stores a named selection, listed in the "
+                             "Groups tab of the Structure panel."),  # M7 D-B031-11
         )
 
         document = FoamApp.ActiveDocument.Name
@@ -344,8 +376,11 @@ class SelectAdjacent(_SelectionCommand):
                 active = FoamApp.ActiveDocument
                 if active is None or active.Name != document:
                     return
-                FoamGui.Selection.clearSelection()
-                select_refs(refs)
+                from .options_host import command_selection
+
+                with command_selection():  # M7 D-B031-8: the tool's result, not a new pick for its open panel
+                    FoamGui.Selection.clearSelection()
+                    select_refs(refs)
 
             from PySide6 import QtCore
             QtCore.QTimer.singleShot(100, reselect)
@@ -391,7 +426,7 @@ class SizeHint(_SelectionCommand):
         )
 
         def params(values):
-            return size_hint_params(values, ids[values["region"]])
+            return size_hint_params(values, region_id(ids, values["region"]))
 
         show_options(
             "Size Hint", "Size Hint", fields,
@@ -419,7 +454,8 @@ class ProximityHints(_SelectionCommand):
 
         bodies = [o.Name for o in selection]
         fields = (
-            OptionField("max_gap", "Largest gap", default=round(_diagonal(selection) / 50.0, 6), minimum=0.0001,
+            OptionField("max_gap", "Largest gap", default=default_max_gap(_gaps(selection), _diagonal(selection)),
+                        minimum=0.0001,
                         help="Gaps up to this width (but not touching) become hints."),
             OptionField("cells_across", "Cells across a gap", "int", 3, minimum=1, maximum=100,
                         help="Target size = gap / cells."),

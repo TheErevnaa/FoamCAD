@@ -47,7 +47,8 @@ ROWS = {  # i18n-ok: facade parameter / form field codes
              ("projection", "projection", "proj", False), ("name", "name", "s", False), ("iso", "iso", "b", False),
              ("hidden_lines", "hidden_lines", "b", False), ("scale", "scale", "scale", False)),
     "broken": (("base", "base", "s", True), ("axis", "axis", "s", False), ("start", "start", "len", True),
-               ("end", "end", "len", True), ("gap", "gap", "len?", False), ("name", "name", "s", False)),
+               ("end", "end", "len", True), ("gap", "gap", "len?", False), ("hide_base", "hide_base", "b", False),
+               ("name", "name", "s", False)),
     "auxiliary": (("base", "base", "s", True), ("edge", "edge", "s", True), ("side", "side", "s", False),
                   ("gap", "gap", "len?", False), ("name", "name", "s", False)),
     "crop": (("views", "views", "list", True), ("width", "width", "len", True), ("height", "height", "len", True),
@@ -296,7 +297,10 @@ def panel_fields(key, kind=None):
                   help="Measured from the left (or bottom) of the part; opens at 30 % of the view's length"),
                 F("end", "Span ends", "length", 70.0, remember=False,
                   help="Opens at 70 % of the view's length"),
-                F("gap", "Gap", "length", 10.0), name("Broken")]
+                F("gap", "Gap", "length", 10.0),
+                F("hide_base", "Hide the original view", "bool", True,
+                  help="The broken view replaces the view it breaks; the original and its dimensions are hidden"),
+                name("Broken")]
     if key == "auxiliary":
         return [base, _edge_pick("edge", "Inclined edge", "@edge", help="Straight edge the view looks square onto"),
                 F("side", "Look from", "choice", "+", SIDES), F("gap", "Gap", "length", float(M.VIEW_GAP_MM)),
@@ -336,7 +340,9 @@ def panel_fields(key, kind=None):
         return [view, F("overall", "Overall size", "bool", True), F("holes", "Hole diameters", "bool", True),
                 F("max_holes", "Most holes", "int", 8, minimum=1, maximum=99), name("Auto")]
     if key == "import":
-        return [view, F("source", "Model object", "choice", NO_PICK, "@solids+none", help="(none) reads every object of the view"),
+        return [view, F("source", "Model object", "choice", NO_PICK, "@solids+none",  # M7 D-B074-5
+                        help="Reads the sketch dimensions of this drawn object only; (none) reads every object of "
+                             "the view. An object the view does not show is refused."),
                 name("Imported")]
     if key == "annotate":
         return annotate_fields(kind or "note")
@@ -437,8 +443,8 @@ TITLES = {
     "svg": "Export Drawing SVG", "print": "Print to Scale", "dwg": "Export Drawing DWG",
 }
 INSTRUCTIONS = {
-    "make": "One click: a sheet with front, top and side views plus an isometric, all at one standard scale. "
-            "Done adds one undo step.",
+    "make": "A sheet with front, top and right views plus an isometric view, all at one standard scale. "
+            "Done makes it in one undo step.",
     "refresh": "Re-checks every dimension, callout and mark against the model; each one that needs review is listed.",
     "dwg": "FoamCAD writes the DXF and tells you the converter command; it never starts other programs itself.",
     "delete": "Deletes the named drawing objects and whatever cannot live without them. The model is never touched.",
@@ -457,7 +463,7 @@ def panel_prompt(key):
         "refresh": tr("Done checks the drawing against the model."),
         "resolve": tr("Pick the edge the dimension should follow, then Done."),
         "callout": tr("Pick the hole or chamfer edge, then where the callout goes."),
-        "series": tr("Pick the vertices in order, then where the dimensions go."),
+        "series": tr("Pick the vertices in order, set the side, then Done."),  # M7 D-B073-2: the row goes by Side
         "auto": tr("Pick the view, then Done."),
         "import": tr("Pick the view and the sketch, then Done."),
         "annotate": tr("Choose the kind, pick its edge, then where it goes."),
@@ -506,6 +512,9 @@ def _doc_values(document):  # pragma: no cover - GUI
         obj = document.getObject(view)
         return next((p.Name for p in getattr(obj, "InList", ()) if p.TypeId == "TechDraw::DrawPage"), None)
 
+    def direction_of(view):
+        return getattr(document.getObject(view), "Direction", None)
+
     picked_edges, picked_vertices, picked_objects = [], [], []
     for item in FoamGui.Selection.getSelectionEx():
         picked_objects.append(item.Object.Name)
@@ -523,8 +532,22 @@ def _doc_values(document):  # pragma: no cover - GUI
         "vertices": ", ".join(picked_vertices), "selection": ", ".join(picked_objects),
         "sources": _selected_solids(document),
         "fonts": _font_families(),
-        **selection_targets(picked_objects, views, sheets, page_of, _active_page()),
+        **selection_targets(picked_objects, views, sheets, page_of, _active_page(), direction_of),
+        "view_default": _newest_sheet_default(views, page_of, direction_of),
     }
+
+
+def _newest_sheet_default(views, page_of, direction_of):
+    """M7 D-B072-5 / D-B073-4 / D-B074-4: a view box with nothing found opens on the first view that looks along an
+    axis (the front view) of the newest sheet (BUG-4237: not a view of an older sheet), not on its newest view."""
+    if not views:
+        return ""
+    try:
+        from .drawing_panels import default_view  # noqa: PLC0415
+    except ImportError:
+        from drawing_panels import default_view  # type: ignore  # noqa: PLC0415
+    newest = page_of(views[-1])
+    return default_view([v for v in views if page_of(v) == newest] or views, direction_of)
 
 
 def _font_families():  # pragma: no cover - GUI
@@ -548,7 +571,7 @@ def _active_page():  # pragma: no cover - GUI
         return None
 
 
-def selection_targets(selected, views, sheets, page_of, active=None):
+def selection_targets(selected, views, sheets, page_of, active=None, direction_of=None):
     """BUG-2802 / BUG-2989: the view and sheet a panel opens on (pure). ``selected`` are the selected object names in
     order (a sheet pick ``View.Edge3`` counts as its view); the first selected view, the first selected sheet or else
     the sheet that holds the view. Nothing selected: the only view / the only sheet of the document, if there is
@@ -559,9 +582,17 @@ def selection_targets(selected, views, sheets, page_of, active=None):
     if view is None and len(views) == 1 and not any(n in sheets for n in names):
         view = views[0]
     if view is None and not names and active in sheets:
-        view = next((v for v in reversed(views) if page_of(v) == active), None)
-        if view is None:
+        on_sheet = [v for v in views if page_of(v) == active]
+        if not on_sheet:
             return {"view": "", "sheet": active}
+        if direction_of is None:
+            view = on_sheet[-1]
+        else:  # M7 D-B073-4: the sheet's first axis view (front), not its newest (the isometric one)
+            try:
+                from .drawing_panels import default_view  # noqa: PLC0415
+            except ImportError:
+                from drawing_panels import default_view  # type: ignore  # noqa: PLC0415
+            view = default_view(on_sheet, direction_of)
     sheet = next((n for n in names if n in sheets), None)
     if sheet is None and view is not None:
         sheet = page_of(view)
@@ -590,7 +621,7 @@ def context_default(ref, ctx, kind="choice", limit=1):
     if isinstance(value, list):
         value = value[-1] if value else ""
     if not value and ref == "view" and option != "none" and ctx.get("views"):
-        value = ctx["views"][-1]
+        value = ctx.get("view_default") or ctx["views"][-1]  # M7 D-B073-4: the front view of the newest sheet
     return value or (NO_PICK if option == "none" else "")
 
 
@@ -632,9 +663,9 @@ def open_panel(key, kind=None):  # pragma: no cover - GUI
     from .statusbar import user_error  # noqa: PLC0415
 
     try:
-        from .drawing_panels import _document, remember_sheet, report_invalid, save_header  # noqa: PLC0415
+        from .drawing_panels import _document, report_invalid, save_header  # noqa: PLC0415
     except ImportError:
-        from drawing_panels import _document, remember_sheet, report_invalid, save_header  # type: ignore  # noqa: PLC0415
+        from drawing_panels import _document, report_invalid, save_header  # type: ignore  # noqa: PLC0415
     title = tr(TITLES[key])
     document = _document(title)
     if document is None:
@@ -653,8 +684,6 @@ def open_panel(key, kind=None):  # pragma: no cover - GUI
         except ValueError as exc:
             report_invalid(title, exc)
             return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc), artifacts=())
-        if key == "make":
-            remember_sheet(values)  # A5-29
 
         def done(result):
             if key == "make" and getattr(result, "succeeded", False):
@@ -939,7 +968,7 @@ def show_made_sheet(document, result):
     tree item was double-clicked, which also added an 'Edit' undo step. ``ViewObject.show()`` opens the page
     (ViewProviderPage::show) outside any transaction, so no undo step is added. Returns the sheet name or None."""
     for artifact in getattr(result, "artifacts", ()) or ():
-        if getattr(artifact, "kind", None) == "drawing_make":
+        if getattr(artifact, "kind", None) in ("drawing_make", "drawing_sheet"):  # D-B072-2: New Drawing Sheet too
             page = document.getObject(artifact.payload.get("sheet", ""))
             view = getattr(page, "ViewObject", None)
             if view is not None:

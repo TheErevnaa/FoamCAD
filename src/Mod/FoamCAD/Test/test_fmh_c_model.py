@@ -50,12 +50,12 @@ class PublishDecision(unittest.TestCase):
             {"code": "W1", "severity": "warning", "message": "minor"}]}}
         decision, lines = m.publish_decision(m.validation_of(payload))
         self.assertEqual(decision, "block")
-        self.assertEqual(lines, ["PAIR_STALE: pair is stale (ifc_1)"])
+        self.assertEqual(lines, ["Pair is stale"])  # D-B037-5: no internal code or region id
 
     def test_validation_inside_handoff(self):
         payload = {"handoff": {"validation": {"status": "ok", "findings": [
             {"code": "W1", "severity": "warning", "message": "minor"}]}}}
-        self.assertEqual(m.publish_decision(m.validation_of(payload)), ("send", ["W1: minor"]))
+        self.assertEqual(m.publish_decision(m.validation_of(payload)), ("send", ["Minor"]))
 
     def test_failed_status_without_findings_still_blocks(self):
         self.assertEqual(m.publish_decision({"status": "failed"})[0], "block")
@@ -236,6 +236,10 @@ class CfdData(unittest.TestCase):
         self.assertIn(("diameter", "0.2"), rotor["fields"])
         self.assertEqual(len(groups[1][1]), 2, "the enclosure and the body in it")
         self.assertEqual(m.cfd_rows({})[0], ("Rotating parts", []))
+        # D-B034-7: rows read the region's display name, not its stable id
+        named = dict(m.cfd_rows(self.SETUP, {"inlet": "Inlet", "fluid": "Fluid"}))
+        self.assertEqual(named["Surfaces"][0]["label"], "Inlet")
+        self.assertEqual(named["Regions"][0]["label"], "Fluid")
 
     def test_units_and_marks(self):
         setup, unit, to_model = m.pick_setup({"setup": self.SETUP, "units": {"length": "m"}})

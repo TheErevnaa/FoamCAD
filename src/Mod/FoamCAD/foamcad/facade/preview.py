@@ -41,7 +41,7 @@ GEOMETRY_COMMANDS = frozenset({
     # SM-46: curve results are edge-only shapes, which the staging below keeps
     # eligible; the Surface tab's curve panels preview them live.
     'CAD.CURVE.CREATE', 'CAD.CURVE.PROJECT', 'CAD.CURVE.INTERSECT', 'CAD.CURVE.BLEND',
-    'CAD.CURVE.EDIT', 'CAD.SURFACE.SWEEP2','CAD.CURVE.OFFSET', 'CAD.CURVE.TRIM', 'CAD.CURVE.ON_SURFACE',
+    'CAD.CURVE.EDIT', 'CAD.CURVE.STYLE', 'CAD.SURFACE.SWEEP2','CAD.CURVE.OFFSET', 'CAD.CURVE.TRIM', 'CAD.CURVE.ON_SURFACE',
     # PLAN-021 A4-19: section curves cut through an existing (imported) mesh or body at stations; one
     # in-document curve feature, nothing written, no mesh generated.
     'CAD.CURVE.MESH_SECTION',
@@ -59,6 +59,8 @@ GEOMETRY_COMMANDS = frozenset({
     # In-document repairs and region bodies: no file or network side effects.
     'PREP.SEW', 'PREP.REMOVE_DUPLICATES', 'PREP.REMOVE_EXTRA_EDGES',
     'PREP.SIMPLIFY', 'PREP.MERGE_FACES', 'PREP.FIX_INEXACT_EDGES', 'PREP.CAP_OPENING',
+    # D-B049-1: their docks preview (commands_repair), and a refused preview read "Cancelled: Preview is not available"
+    'PREP.FILL_HOLES', 'PREP.FIX_TOPOLOGY',
     # CF-1/CR-11: each reports a prep_review (deviation, volume, unresolved) before Apply.
     'PREP.AUTO', 'PREP.FIX', 'PREP.WRAP.ENVELOPE', 'PREP.REMOVE_SMALL', 'PREP.DEFEATURE.HOLE', 'PREP.DEFEATURE.FILLET',
     'CFD.ROTATING_REGION', 'CFD.POROUS_REGION', 'CFD.OVERSET_REGION',
@@ -156,7 +158,8 @@ def _mesh_artifact(obj):
 
 _PULL_COMMANDS = ('DIRECT.PULL.PLANAR', 'DIRECT.PULL.SKETCH_REGION')
 _PANEL_REPORTS = ('thicken_report', 'prep_review', 'autoprep_report', 'defeature_features', 'wrap_report',
-                  'curve_blend', 'match_report', 'sew_report')  # D5: the comb / seam / free-edge read-outs
+                  'curve_blend', 'match_report', 'sew_report',  # D5: the comb / seam / free-edge read-outs
+                  'style_spline')  # M7 D-B042-5: Style Spline's comb for the actions that do not drag poles
 
 
 def _pull_resolution(command, result):
@@ -560,6 +563,7 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
                 if obj is not None and hasattr(obj, 'Shape') and not obj.Shape.isNull():
                     pull_before[obj.Name] = _world_shape(obj)
         standing = _standing_shapes(staged)
+        shown_before = {obj.Name for obj in staged.Objects if getattr(obj, 'Visibility', False)}
         result = clone.execute(replace(command, mode=ExecutionMode.EXECUTE))
         if not result.succeeded and not result.needs_review:
             return replace(result, new_revision=None, journal_entry=None)
@@ -647,6 +651,9 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
             # A datum axis's shape cannot be written to Inventor (upstream 1.1
             # raises "Unknown C++ exception"); its view provider draws it.
             if obj.TypeId in ('Part::DatumLine', 'PartDesign::Line'):
+                continue
+            # M7 D-B043-6: a source the command hides (its result replaces it) is not drawn under the result
+            if obj.Name in shown_before and not getattr(obj, 'Visibility', True):
                 continue
             if _untouched(obj, shape, standing):
                 artifacts.append(_unchanged_artifact(obj.Name, None))

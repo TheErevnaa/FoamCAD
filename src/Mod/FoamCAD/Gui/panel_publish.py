@@ -66,6 +66,12 @@ def _find_dock():  # pragma: no cover - requires a GUI session
     return window.findChild(QtGui.QDockWidget, "FoamCADValidatePublish")
 
 
+def _rows_height(table, rows) -> int:  # pragma: no cover - requires a GUI session
+    """The height of *table* showing its header and *rows* rows (D-B037-1)."""
+    return (table.horizontalHeader().sizeHint().height() + rows * table.verticalHeader().defaultSectionSize()
+            + 2 * table.frameWidth())
+
+
 def show_publish_panel():  # pragma: no cover - requires a GUI session
     """Open (or focus) the Validate and Publish dock (5.6)."""
     QtCore, QtGui = _qt()
@@ -95,7 +101,7 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
         layout.insertLayout(layout.indexOf(frame.state.widget), sub)
 
     directory_row = QtGui.QHBoxLayout()
-    directory_row.addWidget(QtGui.QLabel(tr("Package directory:"), body))
+    directory_row.addWidget(QtGui.QLabel(tr("Package directory (remembered):"), body))
     directory = QtGui.QLineEdit(body)
     directory.setObjectName("FoamCADPublishDirectory")
     directory.setPlaceholderText(tr("where the package is written, and read back from"))
@@ -105,6 +111,9 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
         from options_host import dialog_folder  # type: ignore[no-redef]  # noqa: PLC0415
     # W7-R-H-002: never empty on first open, so a ribbon generator has somewhere to write.
     directory.setText(dialog_folder("publish") or helpers.default_output(FoamApp.ActiveDocument))
+    # D-B036-4: the folder is kept for every model and the next session; say so where the folder is shown
+    directory.setToolTip(tr("Remembered: the folder Browse... last chose, kept for every model and the next "
+                            "session. Check it before writing a package for another model."))
     directory_row.addWidget(directory)
     browse = QtGui.QPushButton(tr("Browse..."), body)
     directory_row.addWidget(browse)
@@ -120,7 +129,8 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     require_fluid.setObjectName("FoamCADPublishRequireFluid")
     require_fluid.setChecked(True)
     require_fluid.setToolTip(tr("On: validation and publication refuse a model without a fluid volume. "
-                             "Off: for external-boundary or surface-only packages."))
+                             "Off: for external-boundary or surface-only packages. Kept, for every model, until "
+                             "you change it."))
     frame.row("Fluid volume", require_fluid)
 
     # Advanced: the STL tessellation, with the shared number-plus-unit control.
@@ -156,6 +166,8 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
         categories.setItem(row, 0, QtGui.QTableWidgetItem(label))
         categories.setItem(row, 1, QtGui.QTableWidgetItem(tr("NOT CHECKED")))
     categories.resizeColumnsToContents()
+    # D-B037-1: all five categories show (one row was visible at 1280x800); the panel scrolls as a whole instead
+    categories.setMinimumHeight(_rows_height(categories, 5))
     add(categories)
 
     filter_row = QtGui.QHBoxLayout()
@@ -174,6 +186,7 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     findings.setEditTriggers(QtGui.QAbstractItemView.NoEditTriggers)
     findings.verticalHeader().setVisible(False)
     findings.setWordWrap(True)
+    findings.setMinimumHeight(_rows_height(findings, 3))  # D-B037-1: at least three findings show
     add(findings)
 
     # The three generators sit under a label that says what they are, because
@@ -203,7 +216,14 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     publish.setEnabled(False)
     status = _StatusProxy(frame.state)
 
-    dock.setWidget(body)
+    # D-B037-1: the body scrolls inside the dock; at its full height it squeezed the tables to one row, or (with
+    # Tessellation open) grew the main window to 1280x883
+    scroll = QtGui.QScrollArea(dock)
+    scroll.setObjectName("FoamCADValidatePublishScroll")
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QtGui.QFrame.NoFrame)
+    scroll.setWidget(body)
+    dock.setWidget(scroll)
     dock._foamcad_directory = directory
     dock._foamcad_gate = gate
     dock._foamcad_categories = categories
@@ -276,7 +296,16 @@ def _install_document_observer():  # pragma: no cover - GUI
 
 def written_paths(result) -> list:
     """A6-24: the files a publication result wrote, in the order the operation reported them."""
-    return [str(artifact.path) for artifact in getattr(result, "artifacts", ()) or () if getattr(artifact, "path", None)]
+    paths = []
+    for artifact in getattr(result, "artifacts", ()) or ():
+        if getattr(artifact, "path", None):
+            paths.append(str(artifact.path))
+        # D-B036-5: per-region and feature-edge files ride in the payload, not as artifacts of their own
+        payload = getattr(artifact, "payload", None)
+        extra = payload.get("extra_files") if isinstance(payload, dict) else None
+        if isinstance(extra, dict):
+            paths.extend(str(p) for p in extra.values() if isinstance(p, str) and str(p) not in paths)
+    return paths
 
 
 def _show_written(dock, paths):  # pragma: no cover - requires a GUI session
@@ -432,8 +461,9 @@ def _show_findings(dock, payload):  # pragma: no cover - requires a GUI session
     """Render one `package_validation` payload: the gate line and its findings."""
     dock._foamcad_gate.setText(helpers.gate_summary(payload))
     rows = helpers.blocking_rows(payload)
+    shown = rows + helpers.warning_rows(payload)  # D-B036-2: the warnings the result line counts
     labels = dict(helpers.REQUIRED_CATEGORIES)
-    for row in rows:
+    for row in shown:
         # The Facade classified the finding.  An absent/unknown category stays
         # visibly unclassified; the panel never defaults it to Geometry.
         row["category"] = labels.get(row.get("category_id", ""), "Unclassified")
@@ -441,8 +471,8 @@ def _show_findings(dock, payload):  # pragma: no cover - requires a GUI session
         row.get("finding_id") == "PARTITION.UNASSIGNED_FACE" for row in rows
     )
     dock._foamcad_open_unassigned.setText(tr("Open Unassigned (%d)") % unassigned)
-    _fill(dock._foamcad_findings, rows, ("finding_id", "entity", "explanation", "next_step"))
-    dock._foamcad_finding_rows = rows
+    _fill(dock._foamcad_findings, shown, ("finding_id", "entity", "explanation", "next_step"))
+    dock._foamcad_finding_rows = shown
     # A filter chosen for one document does not carry to another (TD-L7-007).
     doc = FoamApp.ActiveDocument
     doc_name = doc.Name if doc is not None else ""

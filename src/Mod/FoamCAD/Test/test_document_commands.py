@@ -109,6 +109,32 @@ class _Result:
         self.succeeded = status == "COMMITTED"
 
 
+class TestDefeatureMeasuredLine(unittest.TestCase):
+    def test_a_face_not_in_the_table_is_explained(self):
+        """M7 D-B032-7: the table listed Face8, 10, 11 and the line read "faces removed: 4 of 12 (measured)"."""
+        text = panels.measured_count_text({"faces_removed": 4, "faces_before": 12}, 3)
+        self.assertTrue(text.startswith("faces removed: 4 of 12 (measured); 1 not in the table"))
+        self.assertIn("blind hole takes its floor", text)
+        self.assertEqual(panels.measured_count_text({"faces_removed": 3, "faces_before": 12}, 3),
+                         "faces removed: 3 of 12 (measured)")
+
+
+class TestDefeatureDefaults(unittest.TestCase):
+    def test_reopened_panel_gets_its_defaults_back(self):
+        """M7 D-B032-5: Keep through holes and Remove rounds stayed ticked (at 4 mm) in the next document."""
+        def widget(get, put, value):
+            box = types.SimpleNamespace(v=value)
+            setattr(box, get, lambda: box.v)
+            setattr(box, put, lambda new: setattr(box, "v", new))
+            return box
+        check, spin = widget("isChecked", "setChecked", False), widget("value", "setValue", 2.0)
+        combo, line = widget("currentIndex", "setCurrentIndex", 0), widget("text", "setText", "")
+        saved = panels.remember_defaults([check, spin, combo, line])
+        check.setChecked(True); spin.setValue(4.0); combo.setCurrentIndex(2); line.setText("Cut")
+        panels.restore_defaults(saved)
+        self.assertEqual((check.isChecked(), spin.value(), combo.currentIndex(), line.text()), (False, 2.0, 0, ""))
+
+
 class TestPlacementPreviewGate(unittest.TestCase):
     def _dock(self):
         spin = lambda value: types.SimpleNamespace(value=lambda: value)
@@ -253,6 +279,17 @@ class TestImportReportSaysWhatArrived(unittest.TestCase):
         self.assertIn("open_shell", text)
         self.assertIn("NOT closed", text)
         self.assertIn("not a watertight solid", text)
+
+    def test_a_closed_shell_is_not_called_open(self):
+        """D-B026-3: a mesh import with no free edge read "surface <-- NOT closed" beside "free edges=0"."""
+        payload = self._payload("surface", False, 0)
+        payload["inventory"][0]["free_edges"] = 0
+        text = panels.import_report_text(
+            "DOC.IMPORT.OBJ", "blocks.obj", _Result([_Artifact("import_report", payload)]))
+        self.assertNotIn("NOT closed", text)
+        self.assertIn("closed shell(s), not a solid", text)
+        self.assertIn("volume=none (not a solid)", text)
+        self.assertNotIn("8.2 step 10", text)
 
     def test_the_matrix_limitation_is_quoted_not_paraphrased(self):
         """Read off the row, so it cannot drift from the certification record."""
@@ -540,6 +577,16 @@ class TestRevisionComparisonIsADiff(unittest.TestCase):
         rows = sections["Measurements (2)"]
         self.assertIn(("Block.area", "600.0", "800.0"), rows)
 
+    def test_a_body_record_reads_in_words(self):
+        """D-B027-3: the Before/After columns showed the record's dictionary text."""
+        record = {"label": "Plate", "type_id": "Part::Cut", "bbox": [0.0, 0.0, 0.0, 60.0, 40.0, 10.0],
+                  "volume": 23999.5, "placement": [0.0, 5.0, 0.0, 0, 0, 0, 1]}
+        payload = dict(self.PAYLOAD, body_inventory={"added": {}, "removed": {}, "changed": [
+            {"name": "Plate", "before": record, "after": dict(record, volume=24000.0)}]})
+        row = dict(panels.diff_rows(payload))["Bodies (1)"][0]
+        self.assertEqual(row[1], "Plate: 60 x 40 x 10 mm, volume 23999.5 mm³, at (0, 5, 0)")
+        self.assertNotIn("{", row[2])
+
     def test_an_added_body_is_shown_as_added(self):
         sections = dict(panels.diff_rows(self.PAYLOAD))
         self.assertIn(("Pad", "—", "solid"), sections["Bodies (1)"])
@@ -575,8 +622,11 @@ class TestRevisionComparisonIsADiff(unittest.TestCase):
         facade = types.SimpleNamespace(journal=journal, head="rev_b")
         choices = panels.revision_choices(facade)
         self.assertEqual([rev for rev, _ in choices], ["rev_a", "rev_b"])
-        self.assertIn("DOC.CREATE", choices[0][1])
+        self.assertIn("Create", choices[0][1])
         self.assertIn("baseline", choices[1][1])
+        # M7 D-B027-2: words, no operation id and no raw revision id
+        self.assertEqual(choices[1][1], "2. Mark Revision: baseline")
+        self.assertFalse(any("rev_" in label or "DOC." in label for _, label in choices))
 
     def test_the_head_appears_even_with_an_empty_journal(self):
         facade = types.SimpleNamespace(journal=[], head="rev_root")
@@ -630,13 +680,15 @@ class TestImportOptions(unittest.TestCase):
         for op in ("DOC.IMPORT.STEP", "DOC.IMPORT.IGES", "DOC.IMPORT.BREP"):
             field = self._fields(op)["prepare"]
             self.assertEqual((field.kind, field.default), ("bool", False))
-        self.assertNotIn("prepare", self._fields("DOC.IMPORT.STL"))
+        for op in ("DOC.IMPORT.STL", "DOC.IMPORT.OBJ", "DOC.IMPORT.GLTF", "DOC.IMPORT.MESH"):  # D-B026-1
+            self.assertIn("prepare", self._fields(op))
+        self.assertIn("merge", self._fields("DOC.IMPORT.GLTF"))
         self.assertNotIn("prepare", documents.import_params("DOC.IMPORT.STEP", {"prepare": False}))
         self.assertTrue(documents.import_params("DOC.IMPORT.STEP", {"prepare": True})["prepare"])
 
     def test_iges_sews_by_default_and_stl_offers_only_units(self):
         self.assertTrue(self._fields("DOC.IMPORT.IGES")["sew"].default)
-        self.assertEqual(set(self._fields("DOC.IMPORT.STL")), {"scale", "to_solid"})
+        self.assertEqual(set(self._fields("DOC.IMPORT.STL")), {"scale", "to_solid", "prepare"})
         self.assertNotIn("colours", self._fields("DOC.IMPORT.BREP"))
         self.assertTrue(self._fields("DOC.IMPORT.IGES")["structure"].default)
         self.assertNotIn("structure", self._fields("DOC.IMPORT.BREP"))
@@ -651,6 +703,20 @@ class TestImportOptions(unittest.TestCase):
         self.assertEqual(documents.import_params("DOC.IMPORT.IGES", {"structure": True}),
                          {"structure": True})
         self.assertEqual(documents.import_params("DOC.IMPORT.STL", {"scale": "None (x1)"}), {})
+
+    def test_gltf_bodies_are_named_after_their_nodes(self):
+        """D-B026-4: Import glTF named the bodies ImportedMesh, ImportedMesh001 (labels Base, Boss)."""
+        from pathlib import Path  # noqa: PLC0415
+        source = (Path(__file__).resolve().parents[1] / "foamcad" / "prep" / "handlers.py").read_text(encoding="utf-8")
+        self.assertIn('doc.addObject("Part::Feature", leaf.Label or path.stem', source)
+
+    def test_gltf_units_correction_says_it_scales_on_top_of_the_conversion(self):
+        """D-B026-2: glTF is read in metres and converted; Metres to mm gave a body 1000 times too large."""
+        help_text = self._fields("DOC.IMPORT.GLTF")["scale"].help
+        self.assertIn("on top of that conversion", help_text)
+        self.assertIn("Keep None", help_text)
+        self.assertNotIn("on top", self._fields("DOC.IMPORT.STL")["scale"].help)
+        self.assertIn("keep Units correction at None", documents.GLTF_PROMPT)
 
     def test_stl_offers_convert_to_solid_and_says_it_is_tessellated(self):
         """D8: PREP.MESH_TO_SOLID gets a route through the STL import options."""

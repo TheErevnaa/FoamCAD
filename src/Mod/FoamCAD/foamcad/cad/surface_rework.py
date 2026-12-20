@@ -24,8 +24,8 @@ from ..facade.params import input_error
 from . import surface_fit as fit
 from .handlers import GeometryError, HandlerContext, _doc, _object
 from .surface_create import LEVELS, build_boundary
-from .surface_utils import (SurfaceUtilityError, _Feature, _faces_of, _fail, _finish, _foamcad, _length,
-                            _links, check_faces, unify_orientation)
+from .surface_utils import (SurfaceUtilityError, _Feature, _faces_of, _fail, _finish, _foamcad, _hide_used_whole,
+                            _length, _links, check_faces, unify_orientation)
 
 OPS = {"untrim": "CAD.SURFACE.UNTRIM", "delete_face": "CAD.SURFACE.DELETE_FACE",
        "nurbs": "CAD.SURFACE.TO_NURBS", "orient": "CAD.SURFACE.ORIENT", "rebuild": "CAD.SURFACE.REBUILD"}
@@ -171,13 +171,21 @@ def delete_faces(shape, indices, patch="auto", continuity="G1", poles=12, tolera
                     f"an opening has {len(edges)} edges; a tangent boundary patch needs exactly 4 "
                     f"(use patch='fill' for a plate fill)")
         if made is None and patch != "none":
-            if not Part.Wire(edges).isClosed():
+            wire = Part.Wire(edges)
+            if not wire.isClosed():
                 raise SurfaceUtilityError(_open_opening(edges, fresh, free_after))
-            try:
-                made = Part.makeFilledFace(edges)
-            except Exception as exc:  # noqa: BLE001
-                raise SurfaceUtilityError(f"the plate fill of an opening failed ({exc})") from None
-            report["patches"].append({"how": "fill_g0", "edges": len(edges)})
+            fill = "plane"
+            try:  # M7 D-B041-6: a planar opening is closed by its plane, exactly; the plate fill's surface ran
+                made = Part.Face(wire) if wire.findPlane(tolerance) is not None else None  # 10 % past it
+            except Exception:  # noqa: BLE001 - no plane face: the plate fill below
+                made = None
+            if made is None:
+                fill = "fill_g0"
+                try:
+                    made = Part.makeFilledFace(edges)
+                except Exception as exc:  # noqa: BLE001
+                    raise SurfaceUtilityError(f"the plate fill of an opening failed ({exc})") from None
+            report["patches"].append({"how": fill, "edges": len(edges)})
         if made is not None:
             built.append(made)
     result = Part.Compound(keep + built)
@@ -718,8 +726,12 @@ def surface_untrim(ctx: HandlerContext) -> None:
         _, report = untrim(face, mode, edge, margin)
     except SurfaceUtilityError as exc:
         _fail(op, exc)
+    if margin is not None and "bounded_by_margin_mm" not in report:  # M7 D-B043-6: say the value went unused
+        report["note"] = ("Reach beyond face was not used: this surface has its own natural bounds "
+                          "(the reach is for planes, cylinders and cones)")
     obj = _doc(ctx).addObject("Part::FeaturePython", params.get("name", "Untrim"))
     SurfaceUntrimFeature.setup(obj, [link], mode, loop_link, margin or 0.0)
+    _hide_used_whole([link])  # M7 D-B043-6: the untrimmed face replaces its source, as Rebuild and Orient do
     _finish(ctx, obj, op, "untrim_report", report)
 
 
@@ -775,6 +787,7 @@ def surface_orient(ctx: HandlerContext) -> None:
         _fail(op, exc)
     obj = _doc(ctx).addObject("Part::FeaturePython", params.get("name", "Orient"))
     SurfaceOrientFeature.setup(obj, links, action)
+    _hide_used_whole(links)  # M7 D-B042-3: a result that replaces its source hides it, as Fair and Match do
     _finish(ctx, obj, op, "orient_report", report)
 
 
@@ -783,17 +796,20 @@ def surface_rebuild(ctx: HandlerContext) -> None:
     op, params = OPS["rebuild"], ctx.command.params
     nu = _count(params, "u_poles", op, 2, REBUILD_MAX_POLES)
     nv = _count(params, "v_poles", op, 2, REBUILD_MAX_POLES)
-    du = _count(params, "u_degree", op, 1, REBUILD_MAX_DEGREE, 3)
-    dv = _count(params, "v_degree", op, 1, REBUILD_MAX_DEGREE, 3)
+    link, face = _one_face(ctx, "source", op)
+    # M7 D-B042-7: an unset degree keeps the source's, as the panel opens (3 x 3 only for a non-spline face)
+    own = (getattr(face.Surface, "UDegree", 3), getattr(face.Surface, "VDegree", 3))
+    du = _count(params, "u_degree", op, 1, REBUILD_MAX_DEGREE, min(own[0], REBUILD_MAX_DEGREE))
+    dv = _count(params, "v_degree", op, 1, REBUILD_MAX_DEGREE, min(own[1], REBUILD_MAX_DEGREE))
     tolerance = _length(params, "tolerance", op) if params.get("tolerance") is not None else None
     holds = parse_holds(params.get("locks"), op)
-    link, face = _one_face(ctx, "source", op)
     try:
         _, report = rebuild(face, nu, nv, du, dv, tolerance, holds)
     except SurfaceUtilityError as exc:
         _fail(op, exc)
     obj = _doc(ctx).addObject("Part::FeaturePython", params.get("name", "Rebuild"))
     SurfaceRebuildFeature.setup(obj, (link[0], tuple(link[1])), nu, nv, du, dv, tolerance, holds)
+    _hide_used_whole([link])  # M7 D-B042-3
     _finish(ctx, obj, op, "rebuild_report", report)
 
 

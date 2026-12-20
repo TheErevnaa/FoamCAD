@@ -14,6 +14,7 @@ unit tests run without Qt.
 from __future__ import annotations
 
 import os
+import re
 
 import FoamApp
 import FoamGui
@@ -119,6 +120,15 @@ def table_rows(report):
     return rows
 
 
+def plain_refusal(why) -> str:
+    """D-B027-6: the operation's refusal in the card's words: no operation id, the Solid in file field by its label."""
+    text = re.sub(r"^[A-Z][A-Z0-9_]*(\.[A-Z0-9_]+)+: ", "", str(why))
+    text = re.sub(r"pass solid=1\.\.(\d+)", lambda m: tr("set Solid in file to a number from 1 to {n}").format(
+        n=m.group(1)), text)
+    return re.sub(r"solid must be 1\.\.(\d+)", lambda m: tr("Solid in file must be a number from 1 to {n}").format(
+        n=m.group(1)), text)
+
+
 def summary_text(report, preview):
     s = report["summary"]
     lead = tr("Preview (the model is not changed): ") if preview else tr("Updated: ")
@@ -175,6 +185,11 @@ def _candidates(doc):
     return found
 
 
+def default_target(items) -> int:
+    """D-B027-7: with nothing picked, the newest object that remembers its file (the last import), else the first."""
+    return next((index for index in range(len(items) - 1, -1, -1) if items[index][3]), 0)
+
+
 def _choose_file(start):  # pragma: no cover - GUI
     if _INJECTED_PATH:
         return _INJECTED_PATH.pop()
@@ -223,6 +238,8 @@ def reimport_card(document, preselect=None, run=None):
     for index in range(target.count()):
         if preselect and target.itemData(index)[0] == preselect:
             target.setCurrentIndex(index)
+    if not preselect:
+        target.setCurrentIndex(default_target(items))  # D-B027-7
     form.addRow(tr("Update"), target)
     file_row = QtWidgets.QHBoxLayout()
     file_edit = named(QtWidgets.QLineEdit(dialog), "FoamCADReimportFile")
@@ -365,7 +382,8 @@ def reimport_card(document, preselect=None, run=None):
         if failed:
             why = ((metrics.get("message") if preview else getattr(result, "message", ""))
                    or tr("the update was refused"))
-            text = ((text + " ") if text else "") + (tr("It would be refused: ") if preview else tr("Refused: ")) + why
+            text = ((text + " ") if text else "") + (tr("It would be refused: ") if preview else tr("Refused: ")) \
+                + plain_refusal(why)
         summary.setText(text)
         return not failed
 

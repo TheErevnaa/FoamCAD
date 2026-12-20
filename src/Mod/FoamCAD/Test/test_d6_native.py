@@ -181,6 +181,9 @@ class TitleBlockNative(unittest.TestCase):
         self.assertEqual((texts["drawing_number"], texts["revision_index"], texts["title"], texts["part_material"]),
                          ("QC-PLATE-7", "B", "Base plate", "Aluminium 6061"))
         self.assertRegex(texts["date_of_issue"], r"^\d{4}-\d{2}-\d{2}$")
+        from foamcad.drawing import titleblock as TB  # noqa: PLC0415
+        base = next(v for v in self.doc.Objects if getattr(v, "FcRole", "") == "base")
+        self.assertEqual(texts["scale"], TB.scale_field(base.Scale))  # M7 D-B047-2: not the template's 1 : 1
         run(self.props, "CAD.PART.PROPERTIES.SET", objects=["Plate"], revision="C")
         self.assertEqual(self.texts()["revision_index"], "B")  # nothing moves on its own
         result = run(self.facade, "DRAWING.REFRESH")

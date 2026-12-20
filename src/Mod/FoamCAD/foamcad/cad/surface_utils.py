@@ -2143,6 +2143,18 @@ def surface_trim(ctx: HandlerContext) -> None:
     SurfaceTrimFeature.setup(obj, source, tool, opts["mode"], opts["points"], opts["direction"], opts["mutual"],
                              world)
     _finish(ctx, obj, op, "trim_report", report)
+    # MD-A0063: the trimmed pieces lie on the source (and, mutual, on the tool); left shown, the two coincide
+    # and draw as z-fighting fans. Hide a body the trim used whole, as Fair / Match / Edit Surface do.
+    _hide_used_whole(source + (tool if opts["mutual"] else []))
+
+
+def _hide_used_whole(links):
+    """Hide each linked object whose faces were all used (whole object or every face named)."""
+    for obj, subs in links:
+        faces = getattr(getattr(obj, "Shape", None), "Faces", ())
+        named = {s for s in subs if s}
+        if faces and (not named or named >= {f"Face{i}" for i in range(1, len(faces) + 1)}):
+            obj.Visibility = False
 
 
 def surface_offset(ctx: HandlerContext) -> None:

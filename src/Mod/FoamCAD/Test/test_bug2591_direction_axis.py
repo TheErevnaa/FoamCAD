@@ -75,7 +75,7 @@ class DirectionAxisHandleTests(unittest.TestCase):
         box._foamcad_combo.setCurrentText('+X')
         handle.rebuild()
         self.assertEqual(self.direction(handle), (1.0, 0.0, 0.0))
-        box._foamcad_flip.setChecked(True)  # Flip reverses the axis the ring turns about
+        box._foamcad_flip.click()  # Flip reverses the axis the ring turns about (M7 OD-2: a click turns it round)
         handle.rebuild()
         self.assertEqual(self.direction(handle), (-1.0, 0.0, 0.0))
 

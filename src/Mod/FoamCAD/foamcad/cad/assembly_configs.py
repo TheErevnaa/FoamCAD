@@ -67,6 +67,11 @@ def configuration_names(assembly) -> list[str]:
     return [row["name"] for row in stored(assembly)["configurations"]]
 
 
+def positioned_names(assembly) -> list[str]:
+    """M7 D-B055-3: the configurations that store positions (the ones Explode lines can draw)."""
+    return [row["name"] for row in stored(assembly)["configurations"] if row.get("placements")]
+
+
 def _touched(obj) -> bool:
     return "Touched" in (getattr(obj, "State", None) or ())
 

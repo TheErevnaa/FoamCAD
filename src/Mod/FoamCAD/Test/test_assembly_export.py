@@ -67,6 +67,16 @@ class TestAssemblyExport(unittest.TestCase):
         self.assertAlmostEqual(second[0], 10.0)
         self.assertAlmostEqual(second[1], 7.0)
 
+    def test_a_worker_copy_names_the_users_document(self):  # M7 D-B054-2
+        from foamcad.replica.header import standing_in
+        root, _part = self.fixture()
+        with standing_in(root.Document, "assembly_two_blocks", "assembly-two-blocks"):
+            manifest = assembly_manifest(root)
+        self.assertEqual(manifest["scope"]["document"], "assembly_two_blocks")
+        self.assertEqual({row["source_document"] for row in manifest["bom"]}, {"assembly_two_blocks"})
+        self.assertEqual({row["identity"]["document"] for row in manifest["nodes"]}, {"assembly_two_blocks"})
+        self.assertEqual(assembly_manifest(root)["scope"]["document"], "Design")
+
     def test_one_native_step_export_and_bom_sidecars(self):
         root, _part = self.fixture()
         calls = []

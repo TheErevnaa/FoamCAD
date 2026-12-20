@@ -303,6 +303,17 @@ class Overset(_Coverage):
 
 
 class VolumeExtract(_Coverage):
+    def test_detect_openings_lists_each_opening(self):
+        """D-B029-4: the Inspect line lists the openings (id, size, review mark), not only their count."""
+        payload = {"needs_review": 1, "proposals": [
+            {"id": "open_1", "equivalent_diameter_mm": 4.0, "area_mm2": 12.5, "normal": (0, 0, 1),
+             "status": "proposed"},
+            {"id": "open_2", "equivalent_diameter_mm": 2.0, "area_mm2": 3.1, "normal": None, "status": "review"}]}
+        lines = commands_volume.openings_summary(payload).splitlines()
+        self.assertTrue(lines[0].startswith("2 opening(s) proposed, 1 need review"))
+        self.assertTrue(lines[1].startswith("open_1") and "A=12.5" in lines[1])
+        self.assertIn("[needs review]", lines[2])
+
     def values(self, **over):
         fields = commands_volume.volume_extract_fields((1.0, 2.0, 3.0), ("Duct.Face1",))
         values = {f.name: f.default for f in fields}

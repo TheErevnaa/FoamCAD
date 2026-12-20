@@ -118,8 +118,13 @@ class MergeGap3721(unittest.TestCase):
         self.assertEqual(text, "DIRECT.PULL.PLANAR: Pull " + self.FAULT + "; nothing was committed.")
 
     def test_rule_uses_it(self):
-        self.assertIn("raise HandlerError(tolerance_refusal(ctx.command.command_id, obj.Label, fault, given))",
+        self.assertIn("raise HandlerError(tolerance_refusal(ctx.command.command_id, obj.Label, fault, given,",
                       _src("foamcad/facade/dispatch.py"))
+
+    def test_a_repair_names_the_working_tolerance(self):
+        """D-B049-2: Heal at 0.01 mm whose result carries 0.02 mm said the numbers but not the field to change."""
+        text = dispatch.tolerance_refusal("PREP.HEAL", "Healed", self.FAULT.replace("87.21", "0.02"), 0.01, 0.0200001)
+        self.assertIn("Raise Working tolerance to 0.021 mm (it is 0.01 mm)", text)
 
 
 class Subtract3725(unittest.TestCase):
@@ -276,7 +281,7 @@ class SaveExport3750(unittest.TestCase):
     def test_export_outcome(self):
         ok = SimpleNamespace(succeeded=True)
         text, failed = commands_export.export_outcome_text("C:/m/K08.step", ok)
-        self.assertIn("Exported C:/m/K08.step", text)
+        self.assertIn("Exported K08.step to C:/m", text)  # D-B026-6: the name first
         self.assertFalse(failed)
         bad = SimpleNamespace(succeeded=False, status="ROLLED_BACK", message="disk full", warnings=[],
                               command_id="EXPORT.STEP")
@@ -449,6 +454,25 @@ class WallThickness3760(unittest.TestCase):
             from Gui import commands_gp7  # noqa: PLC0415
         self.assertIn("Wall Thickness: measuring K15", commands_gp7.measuring_text("Wall Thickness", "K15"))
         self.assertIn("user_message(measuring_text(", _src("Gui/commands_gp7.py"))
+
+
+class LaneRWording(unittest.TestCase):
+    """M7 lane r: wording rows D-B031-3/5, D-B032-3 (pure halves)."""
+
+    def test_symmetry_plane_value_survives_the_gui_wording(self):  # D-B031-3
+        from foamcad.facade.messages import user_text
+        self.assertIn("on Y = 0 mm", user_text("1 face(s) on Y = 0 mm are tagged symmetry. FoamCAD did NOT check"))
+
+    def test_fan_note_reads_along_the_normal(self):  # D-B031-5
+        from foamcad.cfd.solver_hints import fan_note
+        self.assertEqual(fan_note("normal", None), "fan flow along the face normal")
+        self.assertEqual(fan_note("reverse", None), "fan flow against the face normal")
+
+    def test_keep_through_names_the_tick_box(self):  # D-B032-3
+        from foamcad.facade.messages import user_text
+        text = user_text("Removing them closes a path flow could take. Pass keep_through=true to keep them.")
+        self.assertIn("Tick Keep through holes to keep them.", text)
+        self.assertNotIn("keep through to", text)
 
 
 if __name__ == "__main__":

@@ -236,10 +236,11 @@ class HorizontalRefusal(unittest.TestCase):
         """BUG-4135: an error notice hides the chips beside the prompt zone until its sentence fits, and the next
         notice or the timeout shows them again."""
         source = (MODULE / "Gui" / "statusbar.py").read_text(encoding="utf-8")
-        notify = source[source.index("def notify("):source.index("_WARNINGS_PENDING = []")]
+        notify = source[source.index("def notify("):source.index("def end_notice(")]
         self.assertLess(notify.index("_give_back_room()"), notify.index("_make_room(body, prompt"))
         self.assertLess(notify.index("_make_room(body, prompt"), notify.index("prompt.setText(plain_message(text))"))
-        self.assertIn("if level in _NOTICE_STYLE:  # BUG-4384/4388", notify)  # errors and warnings (refusals)
+        self.assertIn("# BUG-4384/4388", notify)  # errors and warnings (refusals); M7: plain messages too
+        self.assertIn("D-B052-5", notify)
         self.assertEqual(notify.count("_give_back_room()"), 2)  # the next notice, and the timeout's restore
 
 

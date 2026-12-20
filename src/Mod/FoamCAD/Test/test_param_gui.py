@@ -508,7 +508,7 @@ class TestTheBindRefusalIsPutInFrontOfTheUser(unittest.TestCase):
         _title, text, _detail, icon = self.shown[0]
         self.assertEqual(icon, "warning")
         self.assertIn("not recovered CAD intent", text)
-        self.assertIn("review_required", text)
+        self.assertIn("not for an unattended sweep", text)  # D-B058-5: said in words, not the review_required flag
 
     def test_a_successful_property_bind_does_not_nag(self):
         panel_param._report_bind(

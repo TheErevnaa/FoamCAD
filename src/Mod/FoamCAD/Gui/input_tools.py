@@ -188,9 +188,30 @@ def _window():
 # -- widgets -----------------------------------------------------------------------------------------------
 
 
+FILE_DIALOG_NAME = "FoamCADFileDialog"  # options_host.FILE_DIALOG_NAME
+_QT_FILE_DIALOG_NAME = "QFileDialog"  # the name Qt gives every file dialog it builds (the core's Save / Save As)
+
+
+def file_dialog_name(name: str, is_file_dialog: bool) -> str:
+    """M7 D-B024-6: the name a top-level dialog should carry: a file dialog still named as Qt named it (the core's
+    Save and Save As) is the in-app file dialog, as FoamCAD's own Open is. Pure."""
+    return FILE_DIALOG_NAME if is_file_dialog and name in ("", _QT_FILE_DIALOG_NAME) else name
+
+
+def _name_file_dialogs() -> None:
+    """Rename the open core file dialogs (`file_dialog_name`), so one name reaches every in-app file dialog."""
+    QtWidgets = _qt()[3]
+    for top in _app().topLevelWidgets():
+        if _alive(top) and isinstance(top, QtWidgets.QFileDialog):
+            wanted = file_dialog_name(top.objectName(), True)
+            if wanted != top.objectName():
+                top.setObjectName(wanted)
+
+
 def _find_widget(name: str) -> Any:
     """The first visible widget named *name* in any FoamCAD window, dialog or menu."""
     QtWidgets = _qt()[3]
+    _name_file_dialogs()  # M7 D-B024-6
     found = []
     for top in _app().topLevelWidgets():
         if not _alive(top):
@@ -1537,6 +1558,11 @@ def _keys(document: Any, args: dict[str, Any]) -> Sequence:
     if "widget" in args:
         _refuse_name(args["widget"])
         fixed = _find_widget(args["widget"])
+        text_types = (QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit, QtWidgets.QLineEdit)
+        if isinstance(fixed, QtWidgets.QDockWidget) and isinstance(fixed.widget(), text_types):
+            # D-B093-4: a dock (Python console, Report view) does not take keys; they went up to the main window,
+            # where 2 and 3 are view shortcuts. The text field it holds gets them.
+            fixed = fixed.widget()
     elif args.get("target") == "view":
         fixed = _view_widgets(document)[1]
     elif args.get("target") == "modal" and _modal() is None:  # BUG-4429: keys meant for a dialog never reach the main
@@ -2176,6 +2202,8 @@ def _dialog(dialog: Any) -> dict[str, Any]:
     buttons = [{"text": b.text().replace("&", ""), "objectName": b.objectName(), "enabled": b.isEnabled()}
                for b in dialog.findChildren(QtWidgets.QAbstractButton)
                if b.isVisible() and isinstance(b, QtWidgets.QPushButton)]
+    if isinstance(dialog, QtWidgets.QFileDialog):  # M7 D-B024-6: one name for every in-app file dialog
+        dialog.setObjectName(file_dialog_name(dialog.objectName(), True))
     out = {"title": dialog.windowTitle(), "class": dialog.metaObject().className(),
            "objectName": dialog.objectName(), "modal": dialog.isModal(), "native": _native(dialog),
            "text": clip_text(text), "buttons": buttons,  # BUG-4404

@@ -538,7 +538,8 @@ def mate_held(ctx):
         refs.update(live.gui(texts("FoamCADAssemblyMateCard")) or {})
         hint = live.gui(lambda d: find("FoamCADMateInferred").text() if find("FoamCADMateInferred") else "")
         return refs.get("FoamCADMateRef1") and refs.get("FoamCADMateRef2") and hint.startswith("Inferred")
-    lane.check(wait_for(settled, 10), "mate held: two face picks fill both references and the type is inferred", refs)
+    # r116: the inference runs in a worker; on the release tester's loaded machine it took over 10 s
+    lane.check(wait_for(settled, 30), "mate held: two face picks fill both references and the type is inferred", refs)
     time.sleep(0.6)  # the preview of the inferred type
     long_text = " ".join(["Inferred: Coincident. A hint long enough to wrap onto several lines of the card."] * 3)
     seen = live.gui(held_click("FoamCADAssemblyMateCard", "FoamCADCardOk", "FoamCADMateInferred", long_text))
@@ -641,7 +642,8 @@ def split_buttons(ctx):
     from Gui import ribbon_spec
     tab = ribbon_spec.TAB_BY_LABEL["Assembly"]
     splits = [(g.label, b) for g in tab.groups for b in g.buttons if b.menu]
-    lane.check(len(splits) == 13, "split: the tab has 13 split buttons", [b.action for _g, b in splits])
+    # M7 MD-A0355 (6c87ef23f2): Large assemblies shows its three tools as plain buttons, so 12 split buttons
+    lane.check(len(splits) == 12, "split: the tab has 12 split buttons", [b.action for _g, b in splits])
     # the in-context pair last: Edit in Context changes what the rest act on
     splits.sort(key=lambda item: item[0] == "In context")
     live.gui(instrument)
@@ -691,7 +693,7 @@ def split_buttons(ctx):
     finally:
         live.gui(uninstrument)
     lane.note("split buttons whose face ran their own command here: %d of %d" % (ran, len(splits)))
-    lane.check(ran >= 10, "split: at least 10 of the 13 faces ran their command in this 3-part assembly", ran)
+    lane.check(ran >= 10, "split: at least 10 of the 12 faces ran their command in this 3-part assembly", ran)
 
 
 def tree_menu(ctx):
@@ -895,9 +897,12 @@ def delete_key(ctx):
     def press_delete(rows, what, gone=None):
         live.esc_to_idle()
         live.gui(lambda d: __import__("FoamGui").Selection.clearSelection())
+        # r116: on a loaded machine the tree takes the cleared selection late (its rows still showed BoxBLink) and
+        # a click meanwhile selected nothing three times; wait for the tree, and for each click's selection
+        wait_for(lambda: not any(live.gui(selection_now)["tree rows"]), 5)
         for _attempt in range(3):  # a first row click after the key probes can select nothing (as in keys)
             live.tree_select(*rows)
-            time.sleep(0.3)
+            wait_for(lambda: len(live.gui(selection_now)["all docs"]) == len(rows), 3)
             picked = live.gui(selection_now)
             if len(picked["all docs"]) == len(rows):
                 break

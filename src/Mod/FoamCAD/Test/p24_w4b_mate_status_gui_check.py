@@ -43,7 +43,9 @@ def mate_case(live, lane):
         time.sleep(1.0)
         seen = [live.gui(lambda _d: _mate_status())]
         ROWS["prefilled_status"] = seen[0]
-        lane.check("does not solve" in (seen[0] or ""), "set-up: the prefilled references are refused", seen[0])
+        # PLAN-034 E1-A: a face of a source body outside the assembly is refused as "not in the assembly"
+        lane.check(any(t in (seen[0] or "") for t in ("does not solve", "not in the assembly")),
+                   "set-up: the prefilled references are refused", seen[0])
         for widget, text in (("FoamCADMateRef1", "Asm.LA.Face2"), ("FoamCADMateRef2", "Asm.LB.Face1")):
             live.ptr(action="click", widget=widget, point=[20, 8], wait_ms=200)
             live.keys("Ctrl+A", wait_ms=100)

@@ -210,6 +210,31 @@ def show_help(action: str, parent=None):  # pragma: no cover - GUI host
 _OPEN = [None]
 
 
+def _whats_this(obj, event, window):  # pragma: no cover - GUI host
+    """D-B090-1: a click in What's This mode. The stock mode hands the text to a Help module FoamCAD does not ship,
+    so nothing appeared: a ribbon button (or an open tool's panel) opens the command's help, as F1 does; any other
+    control shows its own What's This or tip text where it was clicked."""
+    from PySide import QtWidgets
+
+    if not isinstance(obj, QtWidgets.QWidget):
+        return False
+    button = _ribbon_button_at(obj)
+    action = button._foamcad_action_name if button is not None else ""
+    widget = obj
+    while widget is not None and not (action or widget.whatsThis() or widget.toolTip()):
+        action = action_for_tool(getattr(widget, "_foamcad_tool_id", "") or "") or ""
+        if not action:
+            widget = widget.parentWidget()
+    if action and show_help(action, window) is not None:
+        event.accept()
+        return True
+    if widget is None:
+        return False
+    QtWidgets.QToolTip.showText(event.globalPos(), widget.whatsThis() or widget.toolTip(), widget)
+    event.accept()
+    return True
+
+
 def install(window):  # pragma: no cover - GUI host
     """F1 over (or with focus on) a ribbon button opens that command's help; otherwise F1 opens the help
     of the tool whose options panel is open (A6-29)."""
@@ -220,6 +245,8 @@ def install(window):  # pragma: no cover - GUI host
 
     class F1Filter(QtCore.QObject):
         def eventFilter(self, _obj, event, kind=None):  # noqa: N802 - Qt API
+            if (event.type() if kind is None else kind) == QtCore.QEvent.WhatsThis:
+                return _whats_this(_obj, event, window)
             if (event.type() if kind is None else kind) != QtCore.QEvent.KeyPress or event.key() != QtCore.Qt.Key_F1 \
                     or event.modifiers() != QtCore.Qt.NoModifier:
                 return False
@@ -236,5 +263,5 @@ def install(window):  # pragma: no cover - GUI host
 
     window._foamcad_help_filter = F1Filter(window)
     event_dispatch.install(QtWidgets.QApplication.instance(), window._foamcad_help_filter,
-                           (QtCore.QEvent.KeyPress,))  # BUG-2662
+                           (QtCore.QEvent.KeyPress, QtCore.QEvent.WhatsThis))  # BUG-2662
     return window._foamcad_help_filter

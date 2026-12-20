@@ -34,6 +34,7 @@
 
 class SoCoordinateElement;
 class SoGLCoordinateElement;
+class SoState;
 class SoTextureCoordinateBundle;
 
 namespace PartGui
@@ -86,6 +87,7 @@ private:
     void renderSelection(SoGLRenderAction* action, SelContextPtr, bool push = true);
     bool validIndexes(const SoCoordinateElement*, const std::vector<int32_t>&) const;
     bool drawFreshStrips(SoGLRenderAction* action);
+    bool hiddenLineContrast(SoState* state);
 
 
 private:
@@ -93,6 +95,7 @@ private:
     SelContextPtr selContext2;
     Gui::SoFCSelectionCounter selCounter;
     uint32_t packedColor {0};
+    uint32_t contrastColor {0};  // FoamCAD M7 D-B065-4: hiddenLineContrast()
     // coordIndex changed since the last plain render (Coin then rebuilds its vertex-array index)
     bool indexFresh = false;
 

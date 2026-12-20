@@ -54,7 +54,9 @@ OPEN_COMMANDS = frozenset({"Std_Open", "Std_Import"})
 
 #: BUG-3403: the Parameters tab's Import / Export CSV run FoamCAD's file dialog and facade op (`commands_param`), not
 #: the stock commands' platform dialog, which the GUI input tools cannot reach.
-SPREADSHEET_CSV = {"Spreadsheet_Import": "spreadsheet_import", "Spreadsheet_Export": "spreadsheet_export"}
+SPREADSHEET_CSV = {"Spreadsheet_Import": "spreadsheet_import", "Spreadsheet_Export": "spreadsheet_export",
+                   # D-B061-4: New Sheet and Set Alias through their facade operations too
+                   "Spreadsheet_CreateSheet": "spreadsheet_create", "Spreadsheet_SetAlias": "spreadsheet_alias"}
 
 #: BUG-3413: What's This shows only a changed cursor; the status line says what the mode is for and how it ends.
 WHATS_THIS_TEXT = "[FoamCAD] What's This: click any control to see what it does; Esc leaves this mode\n"
@@ -155,6 +157,51 @@ def _user_message(text: str) -> None:
     user_message(tr(text))
 
 
+_WHATS_THIS_WATCH = [None]
+
+
+def _watch_whats_this() -> None:  # pragma: no cover - GUI
+    """D-B090-2: a control with a tooltip and no What's This text (every ribbon button) answered the mode's click
+    with nothing, and the status line kept the mode's text after the mode ended. While the mode lasts the tooltip
+    is shown as the What's This text; when it ends the status line gets its normal text back at once."""
+    from PySide import QtCore, QtWidgets
+
+    try:
+        from . import event_dispatch  # noqa: PLC0415
+        from .statusbar import end_notice  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        import event_dispatch  # type: ignore[no-redef]  # noqa: PLC0415
+        from statusbar import end_notice  # type: ignore[no-redef]  # noqa: PLC0415
+
+    if _WHATS_THIS_WATCH[0] is not None or not QtWidgets.QWhatsThis.inWhatsThisMode():
+        return
+
+    class Watch(QtCore.QObject):
+        def eventFilter(self, obj, event):
+            kind = event.type()
+            if kind == QtCore.QEvent.WhatsThis and isinstance(obj, QtWidgets.QWidget) \
+                    and not obj.whatsThis() and obj.toolTip():
+                QtWidgets.QWhatsThis.showText(obj.mapToGlobal(obj.rect().bottomLeft()), obj.toolTip(), obj)
+                return True
+            if kind == QtCore.QEvent.LeaveWhatsThisMode:
+                QtCore.QTimer.singleShot(0, self.done)
+            return False
+
+        def done(self):
+            if QtWidgets.QWhatsThis.inWhatsThisMode() or _WHATS_THIS_WATCH[0] is not self:
+                return
+            event_dispatch.remove(QtWidgets.QApplication.instance(), self)
+            _WHATS_THIS_WATCH[0] = None
+            end_notice()
+            self.deleteLater()
+
+    watch = Watch(QtWidgets.QApplication.instance())
+    _WHATS_THIS_WATCH[0] = watch
+    # BUG-2662: through the one application filter, for the two event types it reads
+    event_dispatch.install(QtWidgets.QApplication.instance(), watch,
+                           (QtCore.QEvent.WhatsThis, QtCore.QEvent.LeaveWhatsThisMode))
+
+
 def _dialog_open() -> bool:
     """A task dialog (PartDesign pads, Part booleans) or a Draft tool is still collecting input."""
     try:
@@ -242,6 +289,7 @@ def run_command(name: str, *args):
         # press, and that press, passed on to the dialog, reached the mode's own filter and left the mode at once.
         _schedule(0, lambda: FoamGui.runCommand(name, *args))
         _user_message(WHATS_THIS_TEXT)
+        _schedule(0, _watch_whats_this)
         return None
     if name == "Std_Refresh" and enabled() and FoamApp.ActiveDocument is not None:  # NF-015: the Recompute button / F5 text
         return recompute_scheduled()

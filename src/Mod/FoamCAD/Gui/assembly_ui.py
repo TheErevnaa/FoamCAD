@@ -23,6 +23,11 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     import tool_guidance  # type: ignore[no-redef]
 
 
+def _title_name(obj):
+    """A card title names the object by its label (M7: no [document:object] ids; the body rows keep them)."""
+    return getattr(obj, "Label", "") or display_name(obj)
+
+
 def qt():
     try:
         from PySide import QtCore, QtWidgets
@@ -31,8 +36,55 @@ def qt():
     return QtCore, QtWidgets
 
 
+def side_position(area, size, margin=12):
+    """M7 D-B052-6/D-B055-1: the top-left point that puts a card of *size* (w, h) at the top left of the 3D view
+    *area* (x, y, w, h, global; the navigation cube holds the top right), so it does not cover the model it moves
+    or scrubs; None when it does not fit."""
+    x, y, width, height = area
+    w, h = size
+    if w + 2 * margin > width or h + 2 * margin > height:
+        return None
+    return x + margin, y + margin
+
+
+def left_of_view_position(area, size, window_left, margin=12):
+    """M7 D-B051-4: the top-left point that puts a card of *size* left of the 3D view *area*, over the panels on its
+    left (from *window_left*), so the whole view stays clear for a ghost that follows the cursor; else the top left
+    of the view (``side_position``)."""
+    x, y, _width, _height = area
+    w, _h = size
+    if x - w >= window_left:
+        return x - w, y + margin
+    return side_position(area, size, margin)
+
+
+def beside_view(dialog, outside=False):  # pragma: no cover - GUI
+    """Open *dialog* at the top left of the 3D view (once: where the user then drags it is theirs); *outside*: left
+    of the view, over the panels, when there is room (M7 D-B051-4)."""
+    if dialog.property("foamcad_placed"):
+        return
+    dialog.setProperty("foamcad_placed", True)
+    try:
+        area = FoamGui.getMainWindow().centralWidget()
+        dialog.adjustSize()
+        corner = area.mapToGlobal(area.rect().topLeft())
+        frame = dialog.frameGeometry().size() - dialog.geometry().size()  # the title bar the desktop adds
+        box = (corner.x(), corner.y(), area.width(), area.height())
+        size = (dialog.width() + frame.width(), dialog.height() + frame.height())
+        if outside:
+            window = FoamGui.getMainWindow()
+            point = left_of_view_position(box, size, window.mapToGlobal(window.rect().topLeft()).x())
+        else:
+            point = side_position(box, size)
+        if point is not None:
+            dialog.move(*point)
+    except (AttributeError, RuntimeError):  # no main window or view: Qt's own placement stays
+        pass
+
+
 def _exec(dialog):
     """Open a card (PLAN-021 A5-06: non-modal, the view stays usable). Live checks replace this seam."""
+    beside_view(dialog)
     dialog.show()
     dialog.raise_()
     front(dialog)
@@ -409,11 +461,14 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
     QtCore, QtWidgets = qt()
     dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
     dialog.setObjectName("FoamCADAssemblyInsertPicker")
-    dialog.setWindowTitle(tr("Insert part into {display_name}").format(display_name=display_name(assembly)))
-    dialog.resize(590, 420)
+    dialog.setWindowTitle(tr("Insert part into {display_name}").format(display_name=_title_name(assembly)))
+    # M7 D-B051-4: a narrow card at the top left of the view (beside_view), with a list several rows high, so the
+    # ghost of the part stays in sight; it was about 780 px wide in the middle of the view, with a two-row list.
+    dialog.resize(440, 560)
     layout = QtWidgets.QVBoxLayout(dialog)
     destination = QtWidgets.QLabel(tr("Destination: {display_name}").format(
                                        display_name=display_name(assembly)), dialog)
+    destination.setWordWrap(True)
     layout.addWidget(destination)
     search = QtWidgets.QLineEdit(dialog)
     search.setPlaceholderText(tr("Search open documents, object names, and labels"))
@@ -422,11 +477,12 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
     sources = QtWidgets.QListWidget(dialog)
     sources.setSelectionMode(QtWidgets.QAbstractItemView.ExtendedSelection)
     sources.setAccessibleName("Part sources")
+    sources.setMinimumHeight(sources.fontMetrics().height() * 8)
     layout.addWidget(sources)
+    layout.addWidget(QtWidgets.QLabel(tr("Local position in destination assembly"), dialog))
     placement = QtWidgets.QWidget(dialog)
     placement_row = QtWidgets.QHBoxLayout(placement)
     placement_row.setContentsMargins(0, 0, 0, 0)
-    placement_row.addWidget(QtWidgets.QLabel(tr("Local position in destination assembly"), placement))
     coordinates = []
     for axis in "XYZ":  # i18n-ok: axis letters
         editor = QtWidgets.QDoubleSpinBox(placement)
@@ -435,6 +491,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
         editor.setRange(-1000000.0, 1000000.0)
         editor.setDecimals(3)
         editor.setSuffix(" mm")
+        editor.setMaximumWidth(editor.fontMetrics().horizontalAdvance("-000000.000 mm") + 40)  # M7 D-B051-4
         placement_row.addWidget(QtWidgets.QLabel(axis, placement))
         placement_row.addWidget(editor)
         coordinates.append(editor)
@@ -448,18 +505,17 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
     insert_name.setToolTip(tr("Name of the placed occurrence; more copies are numbered Name_2, Name_3, …"))
     name_row.addWidget(insert_name)
     layout.addLayout(name_row)
-    keep_structure = QtWidgets.QCheckBox(tr("Keep a STEP file's assembly structure (insert as a nested "
-                                            "sub-assembly)"), dialog)
+    keep_structure = QtWidgets.QCheckBox(tr("Keep a STEP file's assembly structure"), dialog)
     keep_structure.setObjectName("FoamCADAssemblyInsertKeepStructure")
-    keep_structure.setToolTip(tr("Off: a STEP file opens as flat bodies. On: its sub-assemblies, "
+    keep_structure.setToolTip(tr("Off: a STEP file opens as flat bodies. On: it is inserted as a nested sub-assembly; "
+                              "its sub-assemblies, "
                               "repeated parts and names are kept, and the top-level group is "
                               "the source to place."))
     layout.addWidget(keep_structure)
-    rigid = QtWidgets.QCheckBox(tr("Insert sub-assemblies as rigid (move as one body; off: flexible, joints "
-                                   "inside stay live)"), dialog)
+    rigid = QtWidgets.QCheckBox(tr("Insert sub-assemblies as rigid"), dialog)
     rigid.setObjectName("FoamCADAssemblyInsertRigid")
-    rigid.setToolTip(tr("Rigid: the nested assembly is solved on its own and placed as a single body. "
-                     "Flexible: its joints are solved together with this assembly."))
+    rigid.setToolTip(tr("Rigid: the nested assembly is solved on its own and placed as a single body (moves as one "
+                     "body). Off, flexible: its joints are solved together with this assembly (they stay live)."))
     layout.addWidget(rigid)
     # BUG-2988: INSERT's fix_first, mate_references and configuration keys
     fix_first = QtWidgets.QCheckBox(tr("Fix the first component of an empty assembly"), dialog)
@@ -595,7 +651,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
                 move_placed.setEnabled(last_link[0] is not None)
                 close.setText(tr("Close"))
                 dialog.setWindowTitle(tr("Insert part into {display_name}").format(
-                    display_name=display_name(assembly)))
+                    display_name=_title_name(assembly)))
                 destination.setText(tr("Destination: {display_name}").format(display_name=display_name(assembly)))
                 update_preview()  # repeat remains available at the same visible local pose
                 fixed = (tr(" The first part is fixed (Fix / Float floats it).")
@@ -703,6 +759,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
 
     dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
     dialog.finished.connect(finished)
+    beside_view(dialog, outside=True)  # M7 D-B051-4
     dialog.show()  # A5-03: non-modal, the view stays usable
     dialog.raise_()
     front(dialog)  # W3-E: it takes the keyboard (D9: one Esc closes it)
@@ -766,9 +823,17 @@ def _suggestion(result):
         mate = payload["mate"]
         if not result.succeeded or not payload["supported"] and mate == "Distance":
             return None
-        return NATIVE_TYPE[mate], f"{mate}: {payload['reason']}"
+        return NATIVE_TYPE[mate], suggestion_text(mate, NATIVE_TYPE[mate], payload["reason"])
     except Exception:  # noqa: BLE001 - a hint only; the card opens on its default
         return None
+
+
+def suggestion_text(mate, native, reason) -> str:
+    """M7 D-B053-5: the Suggested line names the joint type the card is set to when the mate is held by another
+    native type ("Coincident (a Distance joint): ...", with Joint type on Distance); it named only the mate."""
+    if mate == native:
+        return f"{mate}: {reason}"
+    return tr("{mate} (a {native} joint): {reason}").format(mate=tr(mate), native=tr(native), reason=reason)
 
 
 def joint_relation_text(joint) -> str:
@@ -795,10 +860,10 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
     dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
     dialog.setObjectName("FoamCADAssemblyJointCard")
     if multi:
-        title = tr("Edit {count} joints in {assembly}").format(count=len(joints), assembly=display_name(assembly))
+        title = tr("Edit {count} joints in {assembly}").format(count=len(joints), assembly=_title_name(assembly))
     else:
         title = (tr("Edit joint in {assembly}") if joint else tr("Create joint in {assembly}")).format(
-            assembly=display_name(assembly))
+            assembly=_title_name(assembly))
     dialog.setWindowTitle(title)
     form = QtWidgets.QFormLayout(dialog)
     form.addRow(tr("Assembly"), QtWidgets.QLabel(display_name(assembly), dialog))
@@ -921,6 +986,8 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
     suppress.setChecked(initial_suppressed)
     if joint is not None and hasattr(joint, "Suppressed"):
         form.addRow(tr("State"), suppress)
+    else:  # M7 D-B053-1: not in the form, it was drawn at the card's top left over the Assembly row
+        suppress.setVisible(False)
     # Only the values the chosen native type actually solves with are shown.
     values, initial = {}, {}
     for name, (unit, _prop, _types) in JOINT_VALUE_FIELDS.items():
@@ -932,6 +999,10 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
                                      else tr("e.g. 0 {unit}")).format(unit=unit))
             edit.setText(_joint_value_text(joint, name, unit))
             initial[name] = edit.text()
+            if name == "offset":  # M7 D-B053-6: say which way the sign goes
+                edit.setToolTip(tr("Distance along the joint axis (Z of the second reference's connector). The "
+                                   "sign follows that axis: for a block seated on a plate face, +5 mm presses it "
+                                   "5 mm into the plate and -5 mm lifts it 5 mm."))
         edit.setAccessibleName("Joint " + _JOINT_VALUE_LABELS[name])
         values[name] = edit
         form.addRow(tr(_JOINT_VALUE_LABELS[name]), edit)

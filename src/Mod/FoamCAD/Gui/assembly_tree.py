@@ -40,11 +40,11 @@ ASSEMBLY_ACTIONS = (
     ("Flexible / Rigid sub-assembly", "FoamCAD_AssemblyFlexible"),
     ("Drag component…", "FoamCAD_AssemblyDrag"),
     ("Assembly mass…", "FoamCAD_AssemblyMass"),
-    ("Create joint…", "FoamCAD_AssemblyJointCreate"),
-    ("Edit joint…", "FoamCAD_AssemblyJointEdit"),
+    ("Create joint", "FoamCAD_AssemblyJointCreate"),
+    ("Edit joint", "FoamCAD_AssemblyJointEdit"),
     ("Suppress / unsuppress joint", "FoamCAD_AssemblyJointSuppress"),  # PLAN-021 A5-06
     ("Repair joint references…", "FoamCAD_AssemblyJointRepair"),
-    ("Solve assembly", "FoamCAD_AssemblySolve"),
+    ("Solve", "FoamCAD_AssemblySolve"),
     ("Delete occurrence…", "FoamCAD_AssemblyDeleteOccurrence"),
     ("Part properties…", "FoamCAD_PartProperties"),
     ("Export assembly STEP + BOM…", "FoamCAD_AssemblyExport"),
@@ -328,7 +328,9 @@ def describe_selection(selection, *, detailed=True):
     if is_occurrence(obj):
         source = link_source(obj)
         state = tr("unresolved source") if source is obj else tr("linked source {label}").format(label=label(source))
-        visible = tr("visible") if getattr(getattr(obj, "ViewObject", None), "Visibility", True) else tr("hidden")
+        # M7 D-B054-10: a suppressed component says so (it is hidden and out of the solve)
+        visible = (tr("suppressed") if getattr(obj, "FoamCADSuppressed", "") else
+                   tr("visible") if getattr(getattr(obj, "ViewObject", None), "Visibility", True) else tr("hidden"))
         grounded = any(getattr(joint, "ObjectToGround", None) is obj
                        for group in getattr(assembly, "Group", ())
                        if getattr(group, "TypeId", "") == "Assembly::JointGroup"
@@ -394,6 +396,24 @@ def drop_badge(source_name, destination_name, intent):
                                               tr(DROP_HINTS[intent]))
 
 
+def escape_leaves_assembly(in_edit_type, task_open, leave_with_escape=True) -> bool:
+    """M7 D-B057-2: Esc in the tree leaves an active assembly as Esc in the view does (stock
+    ViewProviderAssembly.keyPressed): only with no task open, and when the LeaveEditWithEscape preference allows."""
+    return in_edit_type == "Assembly::AssemblyObject" and not task_open and bool(leave_with_escape)
+
+
+def _escape_in_tree():  # pragma: no cover - GUI
+    """Leave the active assembly on Esc in the tree; True when it did."""
+    gui_document = FoamGui.ActiveDocument
+    in_edit = gui_document.getInEdit() if gui_document is not None else None
+    obj = getattr(in_edit, "Object", None)
+    leave = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/Assembly").GetBool("LeaveEditWithEscape", True)
+    if not escape_leaves_assembly(getattr(obj, "TypeId", ""), FoamGui.Control.activeDialog(), leave):
+        return False
+    gui_document.resetEdit()
+    return True
+
+
 def _install_drop_adapter(page, tree, context, QtCore):  # pragma: no cover - GUI
     """Handle only identified assembly drops; all other native gestures pass through."""
     class DropAdapter(QtCore.QObject):
@@ -413,6 +433,8 @@ def _install_drop_adapter(page, tree, context, QtCore):  # pragma: no cover - GU
 
         def eventFilter(self, watched, event):
             kind = event.type()
+            if kind == QtCore.QEvent.KeyPress:  # M7 D-B057-2: Esc in the tree (keys reach the tree, not its viewport)
+                return (event.key() == QtCore.Qt.Key_Escape and not event.modifiers() and _escape_in_tree())
             if kind == QtCore.QEvent.MouseButtonDblClick:  # A5-16: a part occurrence enters Edit in Context
                 doc = FoamApp.ActiveDocument
                 item = tree.itemAt(event.position().toPoint())
@@ -462,6 +484,7 @@ def _install_drop_adapter(page, tree, context, QtCore):  # pragma: no cover - GU
 
     adapter = DropAdapter(tree.viewport())
     tree.viewport().installEventFilter(adapter)
+    tree.installEventFilter(adapter)
     page._foamcad_assembly_drop_adapter = adapter
 
 
@@ -525,10 +548,13 @@ def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     except Exception:  # noqa: BLE001 - the observer is supplementary
         pass
 
-    def refresh_context():
+    def refresh_line():
         selection = FoamGui.Selection.getSelection()
         context.setText(describe_selection(selection, detailed=False))
         context.setToolTip(describe_selection(selection))
+
+    def refresh_context():
+        refresh_line()
         refresh_dof()
 
     def find_next():
@@ -551,6 +577,12 @@ def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     pending.setSingleShot(True)
     pending.timeout.connect(refresh_context)
     tree.itemSelectionChanged.connect(pending.start)
+    # M7 D-B054-10: a hidden/shown row updates the line. Only the line: a DOF refresh here dropped the "Active · "
+    # prefix that Activate sets (activating restyles the row, q07_mechanism_gui_check).
+    row_changed = QtCore.QTimer(context)
+    row_changed.setSingleShot(True)
+    row_changed.timeout.connect(refresh_line)
+    tree.itemChanged.connect(lambda *_a: row_changed.start())
     follow_active_document(FoamGui.getMainWindow(), pending, QtWidgets)
     _install_drop_adapter(page, tree, context, QtCore)
     refresh_context()

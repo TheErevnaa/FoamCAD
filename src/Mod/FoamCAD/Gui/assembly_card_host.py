@@ -371,7 +371,8 @@ def adopt(dialog, status, commit_button=None):
         return None
 
     dialog.accept = accept
-    if commit_button is not None:
+    # D-B059-6: a card whose commit removes something keeps its own verb ("Remove"), not the harmless "Done"
+    if commit_button is not None and not getattr(dialog, "_foamcad_keeps_verb", False):
         text, tip = commit_wording(commit_button.text())
         commit_button.setText(_tr(text))
         if tip:

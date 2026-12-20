@@ -42,8 +42,9 @@ class Boundary(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at least two"):
             p3.boundary(edges(1), dict(self.base))
 
-    def test_automatic_poles_are_sent_only_when_switched_on(self):
-        self.assertNotIn("auto_poles", p3.boundary(edges(1, 2, 3, 4), dict(self.base)))
+    def test_automatic_poles_are_sent_either_way(self):
+        # OD-10: the op's default is on, so an unticked box must send False
+        self.assertIs(p3.boundary(edges(1, 2, 3, 4), dict(self.base))["auto_poles"], False)
         self.assertIs(p3.boundary(edges(1, 2, 3, 4), dict(self.base, auto_poles=True))["auto_poles"], True)
 
     def test_bad_supports_are_refused_with_a_sentence(self):

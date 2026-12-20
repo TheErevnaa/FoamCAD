@@ -1771,7 +1771,7 @@ def _notice_style(level):  # pragma: no cover - GUI
     return shades[1] if _rule_colour().startswith("rgba(255") else shades[0]
 
 
-def notify(text, level="message"):  # pragma: no cover - GUI
+def notify(text, level="message", whole=False):  # pragma: no cover - GUI
     """Show ``text`` in the prompt zone for a few seconds, then restore it.
 
     Console output is invisible unless the Report view is open, and FoamCAD's
@@ -1799,7 +1799,10 @@ def notify(text, level="message"):  # pragma: no cover - GUI
         if level in _NOTICE_STYLE:  # set first: setText reads it for the tooltip
             _LAST_NOTICE[0] = plain_message(text)
         _give_back_room()
-        if level in _NOTICE_STYLE:  # BUG-4384/4388: a refusal said as a warning (assembly_ui.warn) gets room too
+        # BUG-4384/4388: a refusal said as a warning (assembly_ui.warn) gets room too; M7 D-B052-5/D-B057-1: and
+        # a plain message ("Copied 1 occurrence(s); select an assembly ..."), cut off at 1280 px before (this also
+        # covers M7 D-B028-8, a message given whole=True)
+        if text:
             try:
                 _make_room(body, prompt, plain_message(text))
             except (AttributeError, TypeError):  # a bar without the Qt layout API: the text still shows
@@ -1824,9 +1827,44 @@ def notify(text, level="message"):  # pragma: no cover - GUI
         _NOTICE_TIMER[0] = None
 
 
+def end_notice():  # pragma: no cover - GUI
+    """Give the prompt zone its normal text back now, as the notice timer does when it runs out (D-B090-2)."""
+    timer = _NOTICE_TIMER[0]
+    if timer is not None:
+        try:
+            timer.stop()
+        except RuntimeError:  # the bar is being torn down
+            return
+    current = getattr(_BODY[0], "_foamcad_prompt", None)
+    _give_back_room()
+    if current is not None:
+        current.setStyleSheet("")
+        current.setText(tr(_TOOL_CONTEXT[1]))
+
+
 #: BUG-2628: warnings still to be written to the Report view, and how many to write per event-loop turn
 _WARNINGS_PENDING = []
 _WARNINGS_PER_TURN = 100
+
+
+def withdraw_notice(text):  # pragma: no cover - GUI
+    """M7 D-B038-3: a notice still showing in the prompt zone goes back to the tool's prompt at once (a tool's
+    refusal its next working preview answered); another notice shown since stays. The Notices history keeps it."""
+    body = _BODY[0]
+    timer = _NOTICE_TIMER[0]
+    try:
+        from .result_text import plain_message  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from result_text import plain_message  # type: ignore[no-redef]  # noqa: PLC0415
+    if body is None or timer is None or not timer.isActive() or _LAST_NOTICE[0] != plain_message(text):
+        return
+    try:
+        timer.stop()
+        _give_back_room()
+        body._foamcad_prompt.setStyleSheet("")
+        body._foamcad_prompt.setText(tr(_TOOL_CONTEXT[1]))
+    except (AttributeError, RuntimeError):  # the bar is being torn down
+        pass
 
 
 def console_writer(level, panel_open) -> str:
@@ -1915,10 +1953,10 @@ def user_warnings(texts):
     notify(texts[-1], "warning")
 
 
-def user_message(text):
+def user_message(text, whole=False):
     _write_pending_warnings()
     FoamApp.Console.PrintMessage(text)
-    notify(text, "message")
+    notify(text, "message", whole)
 
 
 def recompute_failures(doc):

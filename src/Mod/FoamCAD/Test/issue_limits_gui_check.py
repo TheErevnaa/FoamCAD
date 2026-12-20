@@ -91,8 +91,11 @@ def main():
         # -- ISSUE-28: Move to Top Level ------------------------------------------
         filed = box("Filed", 10)
         run("CAD.GROUP.ASSIGN", group="Bodies", objects=[filed.Name])
-        folder = next((o for o in doc.Objects if o.isDerivedFrom("App::DocumentObjectGroup")), None)
-        check("fixture: the body is in a folder", folder is not None and filed in folder.Group)
+        groups = [(o.Name, o.Label, [m.Name for m in o.Group]) for o in doc.Objects
+                  if o.isDerivedFrom("App::DocumentObjectGroup")]
+        # the folder that holds the body (a new document can hold other folders before it)
+        folder = next((o for o in doc.Objects if o.isDerivedFrom("App::DocumentObjectGroup") and filed in o.Group), None)
+        check("fixture: the body is in a folder (%s)" % groups, folder is not None)
         select(filed)
         settle()
         check("tree menu offers Move to Top Level", {"insert": "FoamCAD_MoveToTopLevel"} in [

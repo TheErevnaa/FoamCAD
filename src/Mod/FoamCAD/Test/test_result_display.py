@@ -83,6 +83,15 @@ class AnalysisAnswers(unittest.TestCase):
             "Box / Box002: contact area 25 mm^2",
         ])
 
+    def test_an_overlap_under_smallest_volume_is_not_a_contact(self):  # M7 D-B054-5
+        report = {"pairs": [{"left": "Base", "right": "Boss", "interferes": False, "contact_only": False,
+                             "below_threshold": True, "common_volume_mm3": 2000.0, "threshold_mm3": 3000.0}],
+                  "interference_count": 0, "contact_count": 0}
+        self.assertEqual(rt.artifact_lines([_artifact("interference_report", report)]), [
+            "0 of 1 pair(s) interfere, 0 touch only",
+            "Base / Boss: small overlap 2000 mm^3, under the 3000 mm^3 smallest volume reported",
+        ])
+
     def test_a_mutation_is_not_an_analysis(self):
         result = _result("DIRECT.PULL.PLANAR", _artifact("measurement", MEASURE), modified=["Box"])
         self.assertFalse(rt.is_analysis(result))

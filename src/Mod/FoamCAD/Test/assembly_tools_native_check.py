@@ -71,7 +71,7 @@ class Bench:
         return obj
 
     def link(self, source, name, at=None, ground=False, rotate_z=0.0):
-        made = self.run("CAD.ASSEMBLY.INSERT", assembly=self.assembly, source=source.Name, name=name)
+        made = self.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=self.assembly, source=source.Name, name=name)
         link_name = made.created[0].identifier
         if at is not None or rotate_z:
             self.doc.getObject(link_name).Placement = FoamApp.Placement(
@@ -156,10 +156,10 @@ def main() -> int:
 
     sub = bench.run("CAD.ASSEMBLY.CREATE", name="Sub").created[0].identifier
     for name, at in (("S1", (0, 50, 0)), ("S2", (5, 50, 0))):
-        made = bench.run("CAD.ASSEMBLY.INSERT", assembly=sub, source=box.Name, name=name)
+        made = bench.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=sub, source=box.Name, name=name)
         bench.doc.getObject(made.created[0].identifier).Placement = FoamApp.Placement(
             FoamApp.Vector(*at), FoamApp.Rotation())
-    bench.run("CAD.ASSEMBLY.INSERT", assembly=bench.assembly, source=sub, name="SubLink")
+    bench.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=bench.assembly, source=sub, name="SubLink")
     flat = bench.payload(bench.run("CAD.ASSEMBLY.INTERFERENCE", assembly=bench.assembly,
                                    subassemblies="flat"), "interference_report")
     comp = bench.payload(bench.run("CAD.ASSEMBLY.INTERFERENCE", assembly=bench.assembly,
@@ -306,11 +306,11 @@ def main() -> int:
     # BUG-883: a sub-assembly mirrors as one rigid link to its definition
     sub_m = pm.run("CAD.ASSEMBLY.CREATE", name="SubM").created[0].identifier
     for name, at in (("SM1", (40, 0, 0)), ("SM2", (40, 20, 0))):
-        made = pm.run("CAD.ASSEMBLY.INSERT", assembly=sub_m, source=s3.Name, name=name)
+        made = pm.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=sub_m, source=s3.Name, name=name)
         pm.doc.getObject(made.created[0].identifier).Placement = FoamApp.Placement(
             FoamApp.Vector(*at), FoamApp.Rotation(FoamApp.Vector(0, 0, 1), 20))
     pm.doc.recompute()
-    sub_link = pm.doc.getObject(pm.run("CAD.ASSEMBLY.INSERT", assembly=pm.assembly, source=sub_m,
+    sub_link = pm.doc.getObject(pm.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=pm.assembly, source=sub_m,
                                        name="SubMLink").created[0].identifier)
     sub_link.Placement = FoamApp.Placement(FoamApp.Vector(3, 4, 1), FoamApp.Rotation())
     pm.doc.recompute()
@@ -362,11 +362,11 @@ def main() -> int:
     nut = bb.part("Part::Box", "Nut", Length=4, Width=4, Height=2)
     sub = bb.run("CAD.ASSEMBLY.CREATE", name="Clamp").created[0].identifier
     for name in ("N1", "N2"):
-        bb.run("CAD.ASSEMBLY.INSERT", assembly=sub, source=nut.Name, name=name)
+        bb.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=sub, source=nut.Name, name=name)
     bb.link(bolt, "Bolt1", ground=True)
     bb.link(bolt, "Bolt2", at=(20, 0, 0))
     for name in ("ClampA", "ClampB"):
-        bb.run("CAD.ASSEMBLY.INSERT", assembly=bb.assembly, source=sub, name=name)
+        bb.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=bb.assembly, source=sub, name=name)
     indented = bb.payload(bb.run("CAD.ASSEMBLY.BOM", assembly=bb.assembly, mode="indented"),
                           "assembly_operation")
     rows = {r["item"]: r for r in indented["rows"]}
@@ -389,9 +389,9 @@ def main() -> int:
         result = bb.execute("CAD.ASSEMBLY.BOM", assembly=bb.assembly, path=path)
         check("BOM refuses to overwrite without overwrite=true", not result.succeeded, result.message)
 
-    rigid_link = bb.run("CAD.ASSEMBLY.INSERT", assembly=bb.assembly, source=sub, name="ClampRigid",
+    rigid_link = bb.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=bb.assembly, source=sub, name="ClampRigid",
                         rigid=True).created[0].identifier
-    flex_link = bb.run("CAD.ASSEMBLY.INSERT", assembly=bb.assembly, source=sub, name="ClampFlex",
+    flex_link = bb.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=bb.assembly, source=sub, name="ClampFlex",
                        rigid=False).created[0].identifier
     check("insert: rigid=True makes the sub-assembly link rigid, rigid=False flexible",
           bb.doc.getObject(rigid_link).Rigid is True and bb.doc.getObject(flex_link).Rigid is False,

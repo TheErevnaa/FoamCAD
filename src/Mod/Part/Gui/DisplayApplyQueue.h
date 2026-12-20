@@ -57,6 +57,9 @@ struct DisplayJob
     ViewProviderPartExt* vp = nullptr;      ///< only dereferenced on the GUI thread, and only while *alive
     std::shared_ptr<bool> alive;            ///< the view provider's meshAlive flag
     TopoDS_Shape shape;                     ///< the document's shape (a handle; also the cache key)
+    /// FoamCAD (D-B083-1): the object's Shape property when the rendered shape is a new copy at every call (see
+    /// ViewProviderPartExt::requestDisplayMesh); null otherwise
+    TopoDS_Shape source;
     Part::DisplayMeshParams params;
     TopoDS_Shape work;                      ///< topology copy made on the GUI thread (Mod/Part/DisplayCopyOnGui), else null
     TopoDS_Shape meshed;                    ///< the meshed topology copy, for adoptMesh on apply (null for cache hits)

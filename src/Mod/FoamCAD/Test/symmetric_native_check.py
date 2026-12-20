@@ -158,7 +158,9 @@ def oblique_checks(doc, run):
     check("the half is untouched", same_poles(source, poles(patch)))
     if getattr(patch, "ViewObject", None) is not None:
         check("the half is hidden", not patch.ViewObject.Visibility)
-    check(f"the open shell is a warning ({r.warnings})", any("open shell" in w for w in r.warnings))
+    note = next((a.payload.get("note") for a in r.artifacts if a.kind == "symmetric_report"), "") or ""
+    check(f"the open shell is an information note, not a warning ({note!r}; {r.warnings})",
+          "open shell" in note and not any("open shell" in w for w in r.warnings))  # M7 D-B043-7
 
     before = sym.Shape.copy()
     ok(run("CAD.CURVE.EDIT", target="B", action="move_poles", poles=[3], delta=vec(0, 2, 0)),

@@ -280,9 +280,9 @@ def sew_checks():
               and {e["face"] for e in rep["free_edges"]} <= {"Box.Face1", "Box.Face3", "Box.Face5"})
 
         r, o, rep = sew("Default", sources=["Box"])
-        check("tolerance defaults to 1e-6 mm and the closed box stays a shell: %s %s"
+        check("tolerance defaults to 1e-4 mm (OD-10) and the closed box stays a shell: %s %s"
               % (rep.get("tolerance_mm"), o.Shape.ShapeType if o else None),
-              o is not None and rep["tolerance_mm"] == 1e-6 and o.Shape.ShapeType == "Shell" and rep["closed"])
+              o is not None and rep["tolerance_mm"] == 1e-4 and o.Shape.ShapeType == "Shell" and rep["closed"])
     finally:
         FoamApp.closeDocument(doc.Name)
 

@@ -439,8 +439,10 @@ class TestHeaderHonesty(unittest.TestCase):
             },
         )
         text = "\n".join(lines)
-        self.assertIn("gates NOT run", text)
-        self.assertIn("VOLUME.NO_FLUID_VOLUME", text)
+        # M7 D-B046-7: in words, as checks left to Validate Package, not as finding ids
+        self.assertIn("Not checked here (Publish > Validate Package checks them): a fluid volume exists, "
+                      "every face is in a region", text)
+        self.assertNotIn("VOLUME.NO_FLUID_VOLUME", text)
 
     def test_unbound_jobs_do_not_imply_a_complete_history(self):
         lines = panel_query._headlines(

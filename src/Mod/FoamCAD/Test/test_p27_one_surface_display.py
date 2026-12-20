@@ -55,7 +55,7 @@ class OneSurfaceDisplay(unittest.TestCase):
 
     def test_curvature_tooltip_says_it_draws_nothing(self):
         text = (Path(__file__).resolve().parents[1] / "Gui" / "commands_gp7.py").read_text(encoding="utf-8")
-        self.assertIn("It draws nothing on the model: Curvature Map colours it", text)
+        self.assertIn("It draws nothing on the model; Curvature Map colours the faces.", text)
 
 
 if __name__ == "__main__":

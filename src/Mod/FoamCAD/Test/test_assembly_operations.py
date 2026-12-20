@@ -110,7 +110,8 @@ class AssemblyOperationTests(unittest.TestCase):
         assembly = self.doc.getObject("Assembly")
         source = self.doc.addObject("Part::Feature", "Bracket")
         source.Shape = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True)
-        insert = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket")
+        # OD-10: fix_first is on by default; this test grounds by hand or not at all
+        insert = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket", fix_first=False)
         insert_component(insert)
         link = next(obj for obj in assembly.Group if obj.TypeId == "App::Link")
         self.assertIs(link.LinkedObject, source)
@@ -126,7 +127,7 @@ class AssemblyOperationTests(unittest.TestCase):
             part.Shape = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True)
             names.append(part.Name)
         insert = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly",
-                         sources=[{"object": n} for n in names])
+                         sources=[{"object": n} for n in names], fix_first=False)
         insert_component(insert)
         links = [o for o in assembly.Group if o.TypeId == "App::Link"]
         self.assertEqual(len(links), 5)
@@ -140,7 +141,8 @@ class AssemblyOperationTests(unittest.TestCase):
         assembly = self.doc.getObject("Assembly")
         source = self.doc.addObject("Part::Feature", "Bracket")
         source.Shape = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True)
-        insert = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket")
+        # OD-10: fix_first is on by default; this test grounds by hand or not at all
+        insert = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket", fix_first=False)
         insert_component(insert)
         link = next(obj for obj in assembly.Group if obj.TypeId == "App::Link")
 
@@ -169,7 +171,8 @@ class AssemblyOperationTests(unittest.TestCase):
         for name in ("Bracket", "Pin"):
             self.doc.addObject("Part::Feature", name).Shape = types.SimpleNamespace(
                 isNull=lambda: False, isValid=lambda: True)
-        first = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket", fix_first=True)
+        # OD-10: fix_first is on by default, as the Insert picker opens
+        first = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket")
         with self._fake_ground():
             insert_component(first)
         link = next(obj for obj in assembly.Group if obj.TypeId == "App::Link")
@@ -183,13 +186,14 @@ class AssemblyOperationTests(unittest.TestCase):
             insert_component(second)
         self.assertEqual(len(joints), 1)  # not empty any more: the second part floats
 
-    def test_insert_without_fix_first_grounds_nothing(self):
+    def test_insert_with_fix_first_false_grounds_nothing(self):
         create_assembly(context(self.doc, "CAD.ASSEMBLY.CREATE", name="Assembly"))
         assembly = self.doc.getObject("Assembly")
         self.doc.addObject("Part::Feature", "Bracket").Shape = types.SimpleNamespace(
             isNull=lambda: False, isValid=lambda: True)
         with self._fake_ground():
-            insert_component(context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket"))
+            insert_component(context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket",
+                                     fix_first=False))
         joints = [j for obj in assembly.Group if obj.Name == "Joints" for j in obj.Group]
         self.assertFalse([j for j in joints if getattr(j, "ObjectToGround", None) is not None])
 
@@ -207,7 +211,9 @@ class AssemblyOperationTests(unittest.TestCase):
         assembly = self.doc.getObject("Assembly")
         source = self.doc.addObject("Part::Feature", "Bracket")
         source.Shape = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True)
-        insert_component(context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket"))
+        # OD-10: fix_first is on by default; this test grounds by hand or not at all
+        insert_component(context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", source="Bracket",
+                                 fix_first=False))
         link = next(obj for obj in assembly.Group if obj.TypeId == "App::Link")
         views = []
 
@@ -223,13 +229,15 @@ class AssemblyOperationTests(unittest.TestCase):
                                      ViewProviderGroundedJoint=ViewProviderGroundedJoint)
         return assembly, link, fake, views
 
-    def test_ground_twice_is_refused_clearly(self):
+    def test_ground_twice_is_a_noop_note(self):
+        # OD-10: Insert grounds the first part, so grounding it again is a D20 no-op, not a refusal
         assembly, link, fake, _views = self._grounding_setup()
         with patch_modules({"JointObject": fake}):
             ground_component(context(self.doc, "CAD.ASSEMBLY.GROUND", assembly="Assembly", target=link.Name))
-            with self.assertRaisesRegex(Exception, "already grounded by GroundedJoint"):
-                ground_component(context(self.doc, "CAD.ASSEMBLY.GROUND", assembly="Assembly",
-                                         target=link.Name))
+            again = context(self.doc, "CAD.ASSEMBLY.GROUND", assembly="Assembly", target=link.Name)
+            ground_component(again)
+        self.assertIn("already grounded by GroundedJoint", again.no_change)
+        self.assertEqual(again.created, [])
         joints = next(obj for obj in assembly.Group if obj.Name == "Joints").Group
         self.assertEqual(len(joints), 1)
 

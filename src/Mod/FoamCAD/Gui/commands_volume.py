@@ -200,12 +200,23 @@ class VolumeExtract(_SelectionCommand):
             open_volume_extract(selection)
 
 
+def openings_summary(payload) -> str:
+    """D-B029-4: the Inspect lines of Detect Openings: the count, then one line per opening (id, size, area, outward
+    normal, and why it needs review), as the tooltip promises; they were only in the technical details."""
+    from foamcad.cfd.volume_review import describe_proposal  # noqa: PLC0415
+
+    proposals = payload.get("proposals", ())
+    head = tr("{count} opening(s) proposed, {review} need review. Nothing was capped or changed.").format(
+        count=len(proposals), review=payload.get("needs_review", 0))
+    return "\n".join([head] + [describe_proposal(p) for p in proposals])
+
+
 class DetectOpenings(_SelectionCommand):
     """CFD.DETECT_OPENINGS on its own: list the openings of the selected walls, cap nothing."""
 
     operation_id = "CFD.DETECT_OPENINGS"
     menu_text = "Detect Openings"
-    icon_key = "checkgeo"
+    icon_key = "detectopenings"  # M7 D-B044-5: its own icon
     tool_tip = (
         "List the openings of the selected walls (free-edge loops) as proposed inlets and outlets, "
         "with the ones that need review marked. Read-only: nothing is capped, named or changed. "
@@ -227,12 +238,7 @@ class DetectOpenings(_SelectionCommand):
                 return
             payload = next((a.payload for a in getattr(result, "artifacts", ()) or ()
                             if a.kind == "opening_proposals"), {})
-            count = len(payload.get("proposals", ()))
-            show_result_in_inspect(
-                "Detect Openings", result,
-                "%d opening(s) proposed, %s need review. Nothing was capped or changed."
-                % (count, payload.get("needs_review", 0)),
-            )
+            show_result_in_inspect("Detect Openings", result, openings_summary(payload))
 
         from .options_host import show_options
 

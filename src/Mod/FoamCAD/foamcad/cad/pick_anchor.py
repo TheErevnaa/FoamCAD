@@ -108,6 +108,42 @@ def edge_normal_at(shape, edge, point):
     return across if across.dot(point - faces[0].CenterOfMass) >= 0 else across * -1
 
 
+def edge_handle_direction(shape, edge, point, view_direction=None, readable=0.5):
+    """M7 O2: the drag direction of an edge's round/chamfer handle as seen in ``view_direction``, or None.
+
+    The corner bisector (``edge_normal_at``) unless it reads poorly on screen: seen in the iso view, the bisector of
+    every edge at the near corner of a box projects exactly along the edge, so the arrow lay on the edge and a drag
+    across it did nothing. Then the outward normal of whichever face beside the edge stands most square to the
+    edge on screen is used: a drag out of that face, across the edge, as SpaceClaim's edge Pull arrow.
+    ``readable`` is the least share of the arrow, on screen, that must stand square to the edge.
+    """
+    bisector = edge_normal_at(shape, edge, point)
+    if bisector is None or view_direction is None:
+        return bisector
+    view = type(point)(view_direction)
+    if view.Length < 1e-12:
+        return bisector
+    view.normalize()
+
+    def flat(vector):
+        return vector - view * vector.dot(view)
+
+    tangent = flat(edge.tangentAt(edge.Curve.parameter(point)))
+    if tangent.Length < 1e-9:
+        return bisector  # the edge is seen end-on: every direction stands square to it
+    tangent.normalize()
+
+    def across(vector):
+        shown = flat(vector)
+        return (shown - tangent * shown.dot(tangent)).Length
+
+    if across(bisector) >= readable:
+        return bisector
+    faces = [face for face in shape.Faces if any(e.isSame(edge) for e in face.Edges)]
+    best = max((face_normal_at(face, point) for face in faces), key=across, default=None)
+    return best if best is not None and across(best) > across(bisector) else bisector
+
+
 def silhouette_point(face, point, view_direction, limit=0.7):
     """BUG-4631: ``(point, normal)`` where a round face's normal is square to the view, at the pick, or None.
 

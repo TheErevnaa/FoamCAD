@@ -490,7 +490,7 @@ def series(ctx) -> None:
             text_u = coords[b][0] if mode == "ordinate" else (coords[a][0] + coords[b][0]) / 2.0
             row = sign * (h / 2.0 * scale + FIRST_ROW_MM + extra)
             dim.X = text_u * scale
-            dim.Y = -row
+            dim.Y = row  # M7 D-B073-3: '-' below the part, '+' above, as the option says (it was the other way)
         else:
             text_v = coords[b][1] if mode == "ordinate" else (coords[a][1] + coords[b][1]) / 2.0
             col = sign * (w / 2.0 * scale + FIRST_ROW_MM + extra)
@@ -595,7 +595,7 @@ def auto_dimension(ctx) -> None:
 
     BUG-4086: a diameter goes on a view its circle faces. A round outline seen edge-on (the flange of a turned part
     in its side view) and the holes of a view that none faces are dimensioned on the sheet's view where they are
-    round, when there is one; each diameter label sits outside the part on the ray through its circle."""
+    round, when there is one; each diameter label sits just outside the part, level with its circle."""
     H = HD._h()
     HD._td()
     params = ctx.command.params
@@ -681,9 +681,10 @@ def auto_dimension(ctx) -> None:
 
 def _place_auto(doc, made, overall, facing):
     """Park the new dimensions outside the part: the width above it, the height to its right, a diameter of a
-    circle the view faces out on the ray through the circle (``X.round_label_spots``), and a round outline seen
-    edge-on beyond the overall size at its own height, so its diameter line runs along the outline (BUG-4086: it
-    was put on the height's spot, where its leader crossed the part and its text sat on the height's)."""
+    circle the view faces just beyond the left edge (or the bottom), level with the circle
+    (``X.round_label_spots``), and a round outline seen edge-on beyond the overall size at its own height, so its
+    diameter line runs along the outline (BUG-4086: it was put on the height's spot, where its leader crossed the
+    part and its text sat on the height's)."""
     by_view = {}
     for target, item in made:
         by_view.setdefault(target.Name, (target, []))[1].append(item)
@@ -707,8 +708,8 @@ def _place_auto(doc, made, overall, facing):
                     dim.X, dim.Y = centre[0] * scale, h / 2.0 * scale + 2.5 * FIRST_ROW_MM
                 else:
                     dim.X, dim.Y = w / 2.0 * scale + 2.5 * FIRST_ROW_MM, centre[1] * scale
-        reach = math.hypot(w, h) / 2.0 * scale + FIRST_ROW_MM
-        for dim, (x, y) in zip(round_dims, X.round_label_spots(centres, reach, 0.6 * FIRST_ROW_MM)):
+        half = (w / 2.0 * scale, h / 2.0 * scale)
+        for dim, (x, y) in zip(round_dims, X.round_label_spots(centres, half, FIRST_ROW_MM, FIRST_ROW_MM)):
             dim.X, dim.Y = x, y
 
 

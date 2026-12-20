@@ -399,6 +399,13 @@ class FillTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not both"):
             sp.fill(rows(boundaries=[("W", self.EDGE), ("S.Edge1", self.EDGE)]), self.VALUES)
 
+    def test_whole_curves_picked_in_the_tree_are_their_edges(self):
+        """M7 D-B040-2: four curve objects picked whole fill as their edges (a wire object of two edges too)."""
+        lists = rows(boundaries=[(name, self.EDGE) for name in ("A", "B", "C", "W")])
+        payload = sp.fill(lists, self.VALUES, {"A": 1, "B": 1, "C": 1, "W": 2}.get)
+        self.assertEqual(payload["boundaries"], ["A.Edge1", "B.Edge1", "C.Edge1", "W.Edge1", "W.Edge2"])
+        self.assertEqual(sp.fill(rows(boundaries=[("W", self.EDGE)]), self.VALUES, {"W": 2}.get), {"boundary": "W"})
+
 
 class EditTest(unittest.TestCase):
     def test_extend(self):
@@ -485,8 +492,12 @@ class AnalyseTest(unittest.TestCase):
         sent = {"samples": 64, "tolerance": q(0.001), "angle_tolerance": q(0.05, "deg"), "curvature_tolerance": 0.01}
         self.assertEqual(sp.curve_analysis([("C", "", None)], values), dict(sent, target="C"))
         self.assertEqual(sp.curve_analysis([("C", "Edge2", None)], values)["target"], "C.Edge2")
-        payload = sp.curve_analysis([("C", "Edge3", None), ("C", "Edge1", None), ("D", "Edge1", None)], values)
+        payload = sp.curve_analysis([("C", "Edge3", None), ("C", "Edge1", None)], values)
         self.assertEqual(payload, dict(sent, target="C", edges=[1, 3]))
+        # M7 D-B044-8: picks on several objects go together (joins between them), edges as Object.EdgeN
+        payload = sp.curve_analysis([("C", "Edge3", None), ("C", "Edge1", None), ("D", "Edge1", None),
+                                     ("E", "", None)], values)
+        self.assertEqual(payload, dict(sent, target=["C.Edge3", "C.Edge1", "D.Edge1", "E"]))
 
     def test_continuity_edge_or_two_faces(self):
         values = {"g0_tolerance": q(0.01), "g1_tolerance": q(0.5, "deg"), "stations": 33, "worst": 5,

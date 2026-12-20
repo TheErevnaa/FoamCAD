@@ -104,14 +104,18 @@ def occurrence_config_card(assembly, picked, on_apply):
                 index = choice.findData(current.pop())
                 if index >= 0:
                     choice.setCurrentIndex(index)
+        if names:  # M7 D-B055-4: say plainly which occurrences Apply changes
+            status.setText(tr("Applies to: {names}").format(names=", ".join(
+                by_name[n]["label"] or n for n in names)))
         if names and common is not None and not common:
             status.setText(tr("The selected occurrences have no configuration in common: define configurations in "
                            "the part's Parameters panel (Configurations) first."))
 
     table.itemSelectionChanged.connect(rebuild_choices)
+    flags = QtCore.QItemSelectionModel.Select | QtCore.QItemSelectionModel.Rows
     for index, row in enumerate(rows):
-        if row["occurrence"] in picked:
-            table.selectRow(index)
+        if row["occurrence"] in picked:  # M7 D-B055-4: add each row; selectRow replaced the earlier ones
+            table.selectionModel().select(table.model().index(index, 0), flags)
     rebuild_choices()
 
     def apply():

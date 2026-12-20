@@ -250,6 +250,39 @@ def default_deviation_mm() -> float:
 # ------------------------------------------------------------------ the report dock
 
 
+class _ReportFollower:  # pragma: no cover - GUI
+    """D-B087-7: the report belongs to the document it was exported from: another document in front, or that one
+    closed, hides it (the next export shows it again)."""
+
+    @staticmethod
+    def _dock():
+        window = FoamGui.getMainWindow()
+        try:
+            from PySide6 import QtWidgets  # noqa: PLC0415
+        except ImportError:  # pragma: no cover
+            from PySide import QtWidgets  # type: ignore  # noqa: PLC0415
+        return window.findChild(QtWidgets.QDockWidget, REPORT_DOCK) if window is not None else None
+
+    def slotActivateDocument(self, view_document):  # noqa: N802 - FoamCAD API
+        try:
+            dock = self._dock()
+            if dock is not None and getattr(dock, "_foamcad_document", None) != view_document.Document.Name:
+                dock.hide()
+        except (AttributeError, RuntimeError):
+            pass
+
+    def slotDeletedDocument(self, view_document):  # noqa: N802 - FoamCAD API
+        try:
+            dock = self._dock()
+            if dock is not None and getattr(dock, "_foamcad_document", None) == view_document.Document.Name:
+                dock.hide()
+        except (AttributeError, RuntimeError):
+            pass
+
+
+_FOLLOWER = []
+
+
 def show_ifc_report(report):  # pragma: no cover - requires a GUI session
     """Open (or refresh) the IFC Export Report dock for *report*."""
     try:
@@ -301,6 +334,10 @@ def show_ifc_report(report):  # pragma: no cover - requires a GUI session
             table.setItem(r, c, QtWidgets.QTableWidgetItem(text))
     dock.findChild(QtWidgets.QPlainTextEdit, "FoamCADIfcGlobalLosses").setPlainText(
         "\n".join(report.get("global_losses", [])))
+    dock._foamcad_document = getattr(FoamApp.ActiveDocument, "Name", None)
+    if not _FOLLOWER:
+        _FOLLOWER.append(_ReportFollower())
+        FoamGui.addDocumentObserver(_FOLLOWER[0])
     dock.show()
     dock.raise_()
     return dock

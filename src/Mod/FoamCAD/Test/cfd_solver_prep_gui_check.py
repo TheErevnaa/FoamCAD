@@ -8,6 +8,9 @@ driven through the Options card:
   * Preview is the facade dry run (the document and the revision do not change);
   * Esc closes the card and commits nothing;
   * Enter commits one command: ONE undo step takes the whole result (objects and regions) away.
+    D5 (BUG-4187/4221): in a card showing a value field, an Enter after choices only asks once (card open, nothing
+    committed, the first value field focused, "press Enter again"); the second Enter commits. A typed value + one
+    Enter commits at once (Enclosure, Baffle, Select touching).
 
 Tools: Cap All Openings (with extension), Create Enclosure (tagged faces), Refinement Volume
 (presets), Define Baffle (one-sided), Rotating Region (axis from a shaft face), CHT Contact (close
@@ -180,6 +183,63 @@ def commit(window, dock, label):
     check(card_closed(window), "%s: Enter commits and closes the card" % label)
 
 
+def first_value_field(dock):
+    """D5 (prompt_field): the first value field the card shows; the first untouched Enter focuses it."""
+    return next((name for name, (w, _u) in dock._foamcad_fields.items()
+                 if isinstance(w, QtWidgets.QAbstractSpinBox) and w.isEnabled() and w.isVisibleTo(dock)), None)
+
+
+def enter_asks(window, dock, doc, label):
+    """D5 / BUG-4187 / BUG-4221: in a card showing a value field, an Enter after choices only (or nothing) asks once:
+    the card stays open, nothing is committed, the first value field takes the focus and the hint says Enter again."""
+    undo, head, before = doc.UndoCount, session(doc).head, names(doc)
+    press(first_field(dock), QtCore.Qt.Key_Return)
+    still_open = not card_closed(window)
+    check(still_open and doc.UndoCount == undo and session(doc).head == head and names(doc) == before,
+          "%s: the first Enter (choices only) keeps the card open and commits nothing (undo %d -> %d)"
+          % (label, undo, doc.UndoCount))
+    if not still_open:
+        return
+    expected = first_value_field(dock)
+    focus = QtWidgets.QApplication.focusWidget()
+    box = dock._foamcad_fields[expected][0] if expected else None
+    check(box is not None and focus is not None and (focus is box or box.isAncestorOf(focus)),
+          "%s: the first Enter focuses the first value field (%s)" % (label, expected))
+    target = dock.findChild(QtWidgets.QLabel, "FoamCADOptionsTarget")
+    hint = target.text() if target is not None else ""
+    check("press Enter again" in hint, "%s: the card says to press Enter again (%r)" % (label, hint[:160]))
+
+
+def enter_again(window, dock, doc, label, undo_steps=1):
+    """D5: the second Enter applies the values shown: the card closes, *undo_steps* undo steps are added."""
+    undo = doc.UndoCount
+    if not card_closed(window):
+        press(QtWidgets.QApplication.focusWidget() or first_field(dock), QtCore.Qt.Key_Return)
+    check(card_closed(window) and doc.UndoCount == undo + undo_steps,
+          "%s: the second Enter commits %d undo step(s) and closes the card (undo %d -> %d)"
+          % (label, undo_steps, undo, doc.UndoCount))
+
+
+def type_value(dock, name, text):
+    """Types *text* into field *name* with real key clicks, as the user does (the text replaces the value)."""
+    box = dock._foamcad_fields[name][0]
+    box.setFocus(QtCore.Qt.MouseFocusReason)
+    pump(3)
+    QtTest.QTest.keyClick(box, QtCore.Qt.Key_A, QtCore.Qt.ControlModifier)
+    QtTest.QTest.keyClicks(box, text)
+    pump(5)
+    return box
+
+
+def typed_enter(window, dock, doc, name, text, label, undo_steps=1):
+    """A typed value + ONE Enter commits at once (D5: a typed value is the edit)."""
+    undo = doc.UndoCount
+    press(type_value(dock, name, text), QtCore.Qt.Key_Return)
+    check(card_closed(window) and doc.UndoCount == undo + undo_steps,
+          "%s: %s typed + one Enter commits %d undo step(s) and closes the card (undo %d -> %d)"
+          % (label, name, undo_steps, undo, doc.UndoCount))
+
+
 def fields_are(dock, expected, label):
     have = set(dock._foamcad_fields)
     check(expected <= have, "%s: options visible %s" % (label, sorted(expected - have) or "all of " + str(sorted(expected))))
@@ -250,11 +310,30 @@ def enclosure(window, images):
         set_field(dock, "tag_ground", "-z")
         set_field(dock, "tag_flow_ends", True)
         set_field(dock, "tag_rest", "Farfield")
-        commit(window, dock, "enclosure")
+        enter_asks(window, dock, doc, "enclosure")
+        enter_again(window, dock, doc, "enclosure")
         counts = {role: len(by_role(doc, role)) for role in ("ground", "inlet", "outlet", "farfield")}
         check(counts == {"ground": 1, "inlet": 1, "outlet": 1, "farfield": 1}, "regions named in one step: %s" % counts)
         images["enclosure_done"] = shot(window, "enclosure-tags-done.png")
         one_undo(doc, before, "enclosure", role="ground")
+
+        select(doc, "Car")
+        dock = open_tool(window, "FoamCAD_EnclosureBox")
+        set_field(dock, "tag_ground", "-z")
+        set_field(dock, "tag_rest", "Farfield")
+        typed_enter(window, dock, doc, "upstream", "3", "enclosure")
+        box = next((doc.getObject(n) for n in names(doc) - before
+                    if getattr(doc.getObject(n), "Shape", None) is not None and doc.getObject(n).Shape.Solids), None)
+        check(box is not None and abs(box.Shape.BoundBox.XMin + 3.0) < 1e-6,
+              "the typed upstream clearance is used: box starts at x %s (-3)" % (
+                  None if box is None else round(box.Shape.BoundBox.XMin, 3)))
+        check(len(by_role(doc, "ground")) == 1, "enclosure typed: the ground face is named in the same step")
+        one_undo(doc, before, "enclosure typed", role="ground")
+
+        select(doc, "Car")
+        dock = open_tool(window, "FoamCAD_EnclosureBox")
+        type_value(dock, "upstream", "3")
+        esc_commits_nothing(window, doc, dock, "enclosure typed")
     finally:
         FoamGui.Selection.clearSelection()
         FoamApp.closeDocument(doc.Name)
@@ -323,7 +402,8 @@ def baffle(window, images):
         select(doc, "Sheet")
         dock = open_tool(window, "FoamCAD_BaffleDefine")
         set_field(dock, "sides", "One-sided")
-        commit(window, dock, "baffle")
+        enter_asks(window, dock, doc, "baffle")
+        enter_again(window, dock, doc, "baffle")
         _facade, rows = regions(doc)
         one = next((r for r in rows if r.display_name == "Baffle"), None)
         check(one is not None and one.downstream_interpretation == "internal_wall",
@@ -331,6 +411,23 @@ def baffle(window, images):
                   getattr(one, "downstream_interpretation", None),
                   [(r.display_name, r.downstream_interpretation) for r in rows]))
         one_undo(doc, before, "baffle")
+        check(not regions(doc)[1], "baffle: the Undo leaves no baffle region")
+
+        select(doc, "Sheet")
+        dock = open_tool(window, "FoamCAD_BaffleDefine")
+        typed_enter(window, dock, doc, "thickness", "0.5", "baffle")
+        rows = regions(doc)[1]
+        thick = next((r for r in rows if r.display_name == "Baffle"), None)
+        check(thick is not None and thick.downstream_interpretation == "thickened_solid" and "0.5" in thick.description,
+              "the typed thickness is used: a 0.5 mm thin solid (%s)" % [
+                  (r.display_name, r.downstream_interpretation, r.description[:60]) for r in rows])
+        one_undo(doc, before, "baffle typed")
+        check(not regions(doc)[1], "baffle typed: the Undo leaves no baffle region")
+
+        select(doc, "Sheet")
+        dock = open_tool(window, "FoamCAD_BaffleDefine")
+        type_value(dock, "thickness", "0.5")
+        esc_commits_nothing(window, doc, dock, "baffle typed")
 
         select(doc, "Disk")
         dock = open_tool(window, "FoamCAD_FanSurface")
@@ -493,12 +590,32 @@ def adjacency_and_hints(window, images):
         if dock is None:
             return
         fields_are(dock, {"rings", "save_as"}, "select touching")
-        commit(window, dock, "select touching")
+        model = names(doc)
+        enter_asks(window, dock, doc, "select touching")
+        enter_again(window, dock, doc, "select touching", undo_steps=0)  # a selection: no model change
         QtTest.QTest.qWait(300)
         pump()
         picked = {"%s.%s" % (e.ObjectName, s) for e in FoamGui.Selection.getSelectionEx() for s in e.SubElementNames}
         check(picked == {"P.Face3", "P.Face4", "P.Face5", "P.Face6"},
               "the four faces touching Face1 are selected: %s" % sorted(picked))
+        check(names(doc) == model, "select touching adds no object to the model")
+
+        select(doc, "P.Face1")
+        dock = open_tool(window, "FoamCAD_SelectAdjacent")
+        typed_enter(window, dock, doc, "rings", "2", "select touching", undo_steps=0)
+        QtTest.QTest.qWait(300)
+        pump()
+        picked = {"%s.%s" % (e.ObjectName, s) for e in FoamGui.Selection.getSelectionEx() for s in e.SubElementNames}
+        check(picked == {"P.Face2", "P.Face3", "P.Face4", "P.Face5", "P.Face6"},
+              "the typed 2 rings reach the opposite face: %s" % sorted(picked))
+
+        select(doc, "P.Face1")
+        dock = open_tool(window, "FoamCAD_SelectAdjacent")
+        type_value(dock, "rings", "2")
+        esc_commits_nothing(window, doc, dock, "select touching typed")
+        pump()
+        picked = {"%s.%s" % (e.ObjectName, s) for e in FoamGui.Selection.getSelectionEx() for s in e.SubElementNames}
+        check(picked <= {"P.Face1"}, "select touching: Esc selects no touching face: %s" % sorted(picked))
 
         select(doc, "P.Face6")
         before = names(doc)

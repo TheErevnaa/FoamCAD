@@ -105,7 +105,9 @@ class _Env:
         self.in_edit = None
         gui_doc = types.SimpleNamespace(getInEdit=lambda: env.in_edit)
         self.gui = types.SimpleNamespace(Selection=selection, runCommand=self._run,
-                                         activeDocument=lambda: gui_doc if has_doc else None)
+                                         activeDocument=lambda: gui_doc if has_doc else None,
+                                         # M7 D-B088-5: Dependency Graph looks for its open tab (no MDI area here)
+                                         getMainWindow=lambda: types.SimpleNamespace(findChild=lambda *_: None))
 
     def _run(self, name, item=0):
         self.ran.append((name, item))
@@ -116,7 +118,11 @@ class _Env:
         self._patches = [patch.object(display, "FoamApp", self.app),
                          patch.object(display, "FoamGui", self.gui),
                          patch.object(display, "user_message", self.messages.append),
-                         patch.object(display, "user_warning", self.warnings.append)]
+                         patch.object(display, "user_warning", self.warnings.append),
+                         # M7 D-B068-2/-3: a toggle that turned nothing on releases its ribbon button (Qt), and the
+                         # overlay reads the GUI document's Modified flag through the module view_tools imports
+                         patch.object(display, "_show_unpressed", lambda _name: None),
+                         patch.object(sys.modules["FoamGui"], "getDocument", lambda _name: None, create=True)]
         for p in self._patches:
             p.start()
         return self

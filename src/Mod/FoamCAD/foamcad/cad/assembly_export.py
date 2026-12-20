@@ -30,9 +30,17 @@ def is_occurrence(obj):
     return getattr(obj, "TypeId", "") in ("App::Link", "Assembly::AssemblyLink")
 
 
+def document_name(doc) -> str:
+    """M7 D-B054-2: the Name of the user's document ``doc`` stands for. A routed export runs on a worker's scratch
+    copy (``base_<hex>``); the BOM and manifest name the user's document, as the agent route does."""
+    if doc is None:
+        return ""
+    from ..replica.header import document_name as standing  # noqa: PLC0415
+    return standing(doc)
+
+
 def identity(obj):
-    doc = getattr(obj, "Document", None)
-    return (getattr(doc, "Name", ""), getattr(obj, "Name", ""))
+    return (document_name(getattr(obj, "Document", None)), getattr(obj, "Name", ""))
 
 
 #: Part metadata written by CAD.PART.METADATA.SET: BOM column -> App property.
@@ -136,6 +144,7 @@ def occurrence_names(rows, key):
     for row in rows:
         once = (row.get("total_quantity", row.get("quantity", 1)) == 1
                 and row[key] == row.get("source_label", row[key])
+                and not row.get("part_number")  # the docstring's "unless a part number names the row"
                 and not re.fullmatch(re.escape(row[key]) + r"[_ ]?\d+", row["occurrence"] or ""))
         if row["occurrence"] and row["occurrence"] != row[key] and (len(parts[row[key]]) > 1 or once):
             row[key] = "%s (%s)" % (row[key], row["occurrence"])
@@ -210,7 +219,7 @@ def assembly_manifest(assembly, missing=None):
             if source is None and missing is not None:
                 missing.append("/".join(child_path))
                 rows.append({"path": "/".join(child_path), "metadata": {},
-                             "identity": {"document": child.Document.Name, "object": child.Name},
+                             "identity": {"document": document_name(child.Document), "object": child.Name},
                              "label": str(child.Label), "type": "occurrence", "leaf_part": True,
                              "unresolved": True,
                              "source": {"document": "", "object": child.Name, "label": str(child.Label)},
@@ -227,7 +236,7 @@ def assembly_manifest(assembly, missing=None):
                 "path": "/".join(child_path),
                 "metadata": part_metadata(source),
                 "material": part_material(source),
-                "identity": {"document": child.Document.Name, "object": child.Name},
+                "identity": {"document": document_name(child.Document), "object": child.Name},
                 "label": str(child.Label),
                 "type": ("occurrence" if is_occurrence(child) else
                          "subassembly" if is_assembly(child) else "direct_part"),
@@ -268,7 +277,7 @@ def assembly_manifest(assembly, missing=None):
     ]
     return {
         "schema": "foamcad.assembly-export.v1",
-        "scope": {"document": document.Name, "assembly": assembly.Name,
+        "scope": {"document": document_name(document), "assembly": assembly.Name,
                   "label": str(assembly.Label)},
         "units": "mm",
         "occurrence_count": sum(item["quantity"] for item in bom),

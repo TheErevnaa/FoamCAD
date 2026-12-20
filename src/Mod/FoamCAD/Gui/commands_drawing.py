@@ -157,7 +157,7 @@ class DrawingExportDxf(_FoamCADCommand):
 class DrawingMake(_FoamCADCommand):
     operation_id = 'DRAWING.MAKE'
     menu_text = 'Make Drawing'
-    tool_tip = 'One click: a sheet with front, top and side views plus an isometric, scaled to fit'
+    tool_tip = 'Make a sheet with front, top and right views plus an isometric view, scaled to fit'
     icon_key = 'drawmake'
 
     def Activated(self):  # pragma: no cover - GUI

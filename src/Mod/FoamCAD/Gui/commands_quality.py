@@ -115,7 +115,7 @@ class QualityReport(_FoamCADCommand):
         "check the B-Rep, and list every failure with its edge, parameter and 3D point. The report is saved "
         "in the document; click a row to find the spot. With nothing selected, reopen the saved report."
     )
-    icon_key = "faults"
+    icon_key = "qualityreport"  # M7 D-B044-5: its own icon
 
     @staticmethod
     def fields():

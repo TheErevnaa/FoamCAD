@@ -733,6 +733,26 @@ _ADVISORY_NOTICE = (
 )
 
 
+def _bind_to_document(dock, name):  # pragma: no cover - requires a GUI session
+    """D-B034-10: an advisory dock belongs to the document it was made for. Dismiss deletes it, and it closes
+    when another document comes to the front or its document closes."""
+    QtCore, _ = _qt()
+    doc = FoamApp.ActiveDocument
+    dock._foamcad_doc = doc.Name if doc is not None else ""
+    dock.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
+
+    def follow(open_dock):
+        active = FoamApp.ActiveDocument
+        if active is None or active.Name != getattr(open_dock, "_foamcad_doc", ""):
+            open_dock.close()
+
+    try:
+        from .panel import follow_document  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        from panel import follow_document  # type: ignore[no-redef]  # noqa: PLC0415
+    follow_document(name, follow)
+
+
 def show_suggestions_panel(payload):  # pragma: no cover - requires a GUI session
     """Render a `name_suggestions` artifact for review.
 
@@ -795,6 +815,7 @@ def show_suggestions_panel(payload):  # pragma: no cover - requires a GUI sessio
         accept.setCheckState(QtCore.Qt.Unchecked)  # 12.11: never pre-accepted
         table.setItem(index, len(_SUGGESTION_COLUMNS) - 1, accept)
     table.resizeColumnsToContents()
+    cap_long_columns(table, (_SUGGESTION_COLUMNS.index("Why"),))
     layout.addWidget(table)
 
     status = QtGui.QLabel(
@@ -825,8 +846,25 @@ def show_suggestions_panel(payload):  # pragma: no cover - requires a GUI sessio
     dock._foamcad_target = payload.get("target") or ""
     if window is not None:
         window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    _bind_to_document(dock, "FoamCADNameSuggestions")
     _SUGGESTIONS[0] = dock
     return dock
+
+
+#: D-B034-3: the widest a free-text column opens at, in px; its full text is the cell's tooltip.
+LONG_COLUMN_WIDTH = 160
+
+
+def cap_long_columns(table, columns, width=LONG_COLUMN_WIDTH):  # pragma: no cover - requires a GUI session
+    """D-B034-3: a reason column sized to its text pushed the Accept/Create tick column off the right of the
+    dock; it opens at *width* at most (still resizable) and each cell keeps its whole text as a tooltip."""
+    for column in columns:
+        if table.columnWidth(column) > width:
+            table.setColumnWidth(column, width)
+        for row in range(table.rowCount()):
+            item = table.item(row, column)
+            if item is not None:
+                item.setToolTip(item.text())
 
 
 def qualified_member(entity, target) -> str:
@@ -957,6 +995,7 @@ def show_group_suggestions_panel(payload):  # pragma: no cover - requires a GUI 
         create.setCheckState(QtCore.Qt.Unchecked)  # 12.11: never pre-accepted
         table.setItem(index, len(_GROUP_COLUMNS) - 1, create)
     table.resizeColumnsToContents()
+    cap_long_columns(table, (_GROUP_COLUMNS.index("Faces"), _GROUP_COLUMNS.index("Why")))
     layout.addWidget(table)
 
     def show_row(row, *_rest):
@@ -989,6 +1028,7 @@ def show_group_suggestions_panel(payload):  # pragma: no cover - requires a GUI 
     dock._foamcad_target = target
     if window is not None:
         window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    _bind_to_document(dock, "FoamCADGroupSuggestions")
     _GROUP_SUGGESTIONS[0] = dock
     return dock
 

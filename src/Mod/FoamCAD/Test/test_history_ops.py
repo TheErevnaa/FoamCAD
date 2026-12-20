@@ -150,6 +150,19 @@ class _Fixture(unittest.TestCase):
         return result.new_revision
 
 
+class VolumeExtractUndoName(unittest.TestCase):
+    def test_both_routes_name_the_step_alike(self):
+        """M7 D-B029-5: the panel's step read "Extract Prepared", the agent's "Extract Internal"."""
+        self.assertEqual(undo_label("CFD.EXTRACT_PREPARED"), "FoamCAD: Volume Extract")
+        self.assertEqual(undo_label("CFD.EXTRACT_INTERNAL"), "FoamCAD: Volume Extract")
+
+    def test_cfd_region_tools_use_their_ribbon_names(self):
+        """M7 D-B030-3: "Baffle Define", "Overset Region" and "Cht Split" in the undo list."""
+        self.assertEqual(undo_label("CFD.BAFFLE_DEFINE"), "FoamCAD: Baffle/Membrane")
+        self.assertEqual(undo_label("CFD.OVERSET_REGION"), "FoamCAD: Overset Volume")
+        self.assertEqual(undo_label("CFD.CHT_SPLIT"), "FoamCAD: CHT Contact")
+
+
 class UndoRedoTests(_Fixture):
     def test_three_edits_undo_two_redo_one(self):
         revs = [self._edit() for _ in range(3)]

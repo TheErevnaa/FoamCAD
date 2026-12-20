@@ -409,8 +409,10 @@ def main():
         kept = payload(read, "materials").get("domain_fluid")
         check("H1: CAD.MATERIAL.FLUID.SET sets the domain fluid while Material is hidden",
               response.ok and kept == fluid, (why(response), fluid, kept))
-        check("H1: the operations did not bring Drawing or Material back",
-              not {"Drawing", "Material"} & visible(), visible())
+        check("H1: the operations did not bring Material back", "Material" not in visible(), visible())
+        # M7 D-B072-1 (191fd9a7d1): the Drawing tab shows while the document holds a sheet; NEW_SHEET made one
+        check("H1: Drawing shows because the document now holds a sheet (D-B072-1)",
+              "Drawing" in visible(), visible())
     except Exception:
         traceback.print_exc()
         check("GUI fixture completes without exception", False)

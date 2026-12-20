@@ -163,9 +163,10 @@ class InterfacePanel:
             self._say(tr(fm.pairable_reason(row)) if row else tr("No conformal or non-conformal row to pair."))
             return None
 
-        def made(result):
-            self._say(tr("Pairs: {message}").format(message=fm.result_message(result)))
-            self.run()
+        def made(result, count=0):
+            # D-B030-2: the re-run report keeps this line; it used to replace it with "nothing was changed"
+            self.run(note=tr("{n} interface pair(s) made ({message}); one undo step.").format(
+                n=count, message=fm.result_message(result)))
             try:
                 from .panel_pairs import _find_dock, refresh  # noqa: PLC0415
             except ImportError:  # pragma: no cover
@@ -190,7 +191,8 @@ class InterfacePanel:
             if not confirm_pairs(tr("Create {n} interface pair(s)?").format(n=len(accept)), "\n".join(lines)):
                 self._say(tr("Cancelled; nothing was changed."))
                 return
-            call(self._invoke, fm.FROM_REPORT, made, rows=rows, dry_run=False, accept=accept)
+            call(self._invoke, fm.FROM_REPORT, lambda result: made(result, len(accept)), rows=rows, dry_run=False,
+                 accept=accept)
 
         try:
             call(self._invoke, fm.FROM_REPORT, previewed, mode=ExecutionMode.DRY_RUN, rows=rows, dry_run=True)
@@ -236,7 +238,7 @@ class InterfacePanel:
         if self.dock is not None:
             self.dock._foamcad_status.setText(text)
 
-    def run(self):
+    def run(self, note=""):
         from foamcad.facade import ExecutionMode  # noqa: PLC0415
 
         outcome = []
@@ -248,7 +250,7 @@ class InterfacePanel:
                 self._say(tr("The report returned nothing: {message}").format(
                               message=str(getattr(result, "message", "") or tr("no result"))))
                 return
-            self.show(payload)
+            self.show(payload, note)
 
         try:
             call(self._invoke, "CFD.INTERFACE_REPORT", done, mode=ExecutionMode.DRY_RUN,
@@ -260,7 +262,7 @@ class InterfacePanel:
         # The report is routed: the panel fills when it arrives. The result is returned only when it ran inline.
         return outcome[0] if outcome else None
 
-    def show(self, payload):
+    def show(self, payload, note=""):
         QtCore, QtGui, _w = _qt()
         self.rows = list(payload["pairs"])
         self.pairs.clear()
@@ -277,7 +279,7 @@ class InterfacePanel:
         if self.rows:
             self.pairs.setCurrentRow(0)
         self._gate_create()
-        self._say(tr("%d pair(s) classified; nothing was changed.") % len(self.rows))
+        self._say(note or tr("%d pair(s) classified; the report changed nothing.") % len(self.rows))
 
     def _select(self, item):
         self._gate_create()

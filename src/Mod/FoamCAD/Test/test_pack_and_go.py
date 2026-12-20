@@ -325,5 +325,23 @@ class SaveFirstWithAPendingReceipt(unittest.TestCase):
         self.assertEqual(self.run_save(None), ["the document could not be saved"])
 
 
+class LaneRDialogs(unittest.TestCase):
+    """M7 D-B024-5 / D-B024-7: pure halves of the Pack and Go / Missing References dialogs."""
+
+    def test_default_target_has_one_separator_style(self):
+        from Gui.pack_and_go_dialog import default_target
+        target = default_target("N:/work/B024/wpack/Top.foamcad")
+        self.assertTrue(target.endswith("Top_packed"))
+        self.assertFalse("/" in target and "\\" in target, target)
+
+    def test_dialogs_of_another_document_are_stale(self):
+        from types import SimpleNamespace
+        from Gui.pack_and_go_dialog import stale_dialogs
+        dialogs = {"missing": SimpleNamespace(document="Top"), "pack": SimpleNamespace(document="Temp_R")}
+        self.assertEqual(stale_dialogs(dialogs, "Temp_R"), ["missing"])
+        self.assertEqual(stale_dialogs(dialogs, ""), ["missing", "pack"])
+        self.assertEqual(stale_dialogs({"missing": SimpleNamespace(document="")}, "Top"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

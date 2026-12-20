@@ -272,6 +272,7 @@ void DlgParameterFind::accept()
         opt.match = ui->checkMatch->isChecked();
 
         QTreeWidgetItem* current = groupTree->currentItem();
+        QTreeWidgetItem* start = current;
         QTreeWidgetItem* next = findItem(current, opt);
         while (!next && current) {
             // go to the parent item and try again for each sibling after the current item
@@ -302,8 +303,16 @@ void DlgParameterFind::accept()
         if (next) {
             groupTree->setCurrentItem(next);
         }
+        else if (start && matches(start, opt)) {
+            // D-B089-4 (M7): the search starts after the selected group, which is the one that has it
+            QMessageBox::information(this,
+                                     tr("Find"),
+                                     tr("Only the selected group has the text: %1").arg(opt.text));
+        }
         else {
-            QMessageBox::warning(this, tr("Not found"), tr("Cannot find the text: %1").arg(opt.text));
+            QMessageBox::warning(this,
+                                 tr("Not found"),
+                                 tr("Cannot find the text after the selected group: %1").arg(opt.text));
         }
     }
 }

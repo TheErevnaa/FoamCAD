@@ -90,7 +90,8 @@ def main():
         ok, res, last = run([
             step("CAD.PRIMITIVE.CREATE", "b", kind="box", name="Box", length=q(10), width=q(10), height=q(10)),
             step("CAD.ASSEMBLY.CREATE", "a", name="Asm"),
-            step("CAD.ASSEMBLY.INSERT", "i", assembly="Asm", source="Box")])
+            # M7 OD-10: Insert now grounds the first part; this journey is about the link, not grounding
+            step("CAD.ASSEMBLY.INSERT", "i", assembly="Asm", source="Box", fix_first=False)])
         link = next((c.split(":", 1)[-1] for c in last.get("created") or [] if "Link" in c), None) or "BoxLink"
         lane.check(ok, "BUG-3462 fixture: Box inserted into assembly Asm", "link %s; %s" % (link, str(res)[:200]))
         lane.check("Box" in objects() and link in objects(), "BUG-3462: Box and its occurrence are both top level",

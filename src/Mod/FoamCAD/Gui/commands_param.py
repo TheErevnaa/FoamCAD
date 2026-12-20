@@ -767,6 +767,28 @@ def spreadsheet_chars(group) -> dict:
             "escape": group.GetString("ImportExportEscapeCharacter", "\\") or "\\"}
 
 
+_SEPARATORS = {"tab": "\t", "comma": ",", "semicolon": ";"}
+
+
+def file_delimiter(first_line: str, preferred: str) -> str:
+    """D-B061-3: the separator the file uses. The preference (stock default tab) wins when the file's first line
+    has it; else the most used of tab, comma and semicolon, so a comma file no longer lands whole in column A."""
+    mark = _SEPARATORS.get(str(preferred).lower(), "\t" if preferred == "\\t" else preferred)
+    if mark in first_line:
+        return preferred
+    counts = {name: first_line.count(char) for name, char in _SEPARATORS.items()}
+    best = max(counts, key=counts.get)
+    return best if counts[best] else preferred
+
+
+def _first_line(path) -> str:  # pragma: no cover - file access
+    try:
+        with open(path, encoding="utf-8-sig", errors="replace") as handle:
+            return handle.readline()
+    except OSError:
+        return ""
+
+
 def _csv_dialog(mode, caption, name=""):  # pragma: no cover - GUI
     try:
         from .options_host import file_dialog
@@ -784,8 +806,38 @@ def spreadsheet_import():  # pragma: no cover - GUI
     path = _csv_dialog("open", tr("Import file"))
     if not path:
         return None
-    return invoke("CAD.SPREADSHEET.IMPORT", path=str(path),
-                  **spreadsheet_chars(FoamApp.ParamGet(SPREADSHEET_PREFERENCES)))
+    chars = spreadsheet_chars(FoamApp.ParamGet(SPREADSHEET_PREFERENCES))
+    chars["delimiter"] = file_delimiter(_first_line(path), chars["delimiter"])
+    return invoke("CAD.SPREADSHEET.IMPORT", path=str(path), **chars)
+
+
+def spreadsheet_create():  # pragma: no cover - GUI
+    """D-B061-4: the ribbon's New Sheet as CAD.SPREADSHEET.CREATE (one "FoamCAD:" undo step, as the agent's)."""
+    if FoamApp.ActiveDocument is None:
+        user_warning(tr("[FoamCAD] New Sheet: open a document first\n"))
+        return None
+    return invoke("CAD.SPREADSHEET.CREATE")
+
+
+def spreadsheet_alias():  # pragma: no cover - GUI
+    """D-B061-4: the ribbon's Set Alias as CAD.SPREADSHEET.ALIAS for the one selected cell of the sheet in front."""
+    sheet = active_sheet()
+    if sheet is None:
+        user_warning(tr("[FoamCAD] Set Alias: open a spreadsheet first (double-click one in the tree)\n"))
+        return None
+    cells = list(FoamGui.activeView().selectedCells() or ())
+    if len(cells) != 1:
+        user_warning(tr("[FoamCAD] Set Alias: select one cell of the sheet first\n"))
+        return None
+    cell = str(cells[0])
+    from PySide import QtWidgets  # noqa: PLC0415
+
+    alias, accepted = QtWidgets.QInputDialog.getText(
+        FoamGui.getMainWindow(), tr("Set Alias"), tr("Alias of %s (empty clears it):") % cell,
+        QtWidgets.QLineEdit.Normal, sheet.getAlias(cell) or "")
+    if not accepted:
+        return None
+    return invoke("CAD.SPREADSHEET.ALIAS", sheet=sheet.Name, cell=cell, alias=alias.strip())
 
 
 def active_sheet():  # pragma: no cover - GUI

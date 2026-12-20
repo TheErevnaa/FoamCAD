@@ -83,10 +83,10 @@ LAYOUT = {
             ("Update references", "FoamCAD_ContextUpdate"),
             ("Context references", "FoamCAD_ContextPanel")]),
     ],
-    "Large assemblies": [
-        ("Large-assembly mode…", "FoamCAD_AssemblyLargeMode", False, [
-            ("Lightweight…", "FoamCAD_AssemblyLightweight"),
-            ("Suppress component…", "FoamCAD_AssemblySuppressComponent")]),
+    "Large assemblies": [  # M7 D-B054-9: three buttons, no menu
+        ("Large-assembly mode…", "FoamCAD_AssemblyLargeMode", False, []),
+        ("Lightweight…", "FoamCAD_AssemblyLightweight", False, []),
+        ("Suppress component…", "FoamCAD_AssemblySuppressComponent", False, []),
     ],
 }
 
@@ -120,10 +120,10 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(list(got), list(LAYOUT))
         self.assertEqual(got, LAYOUT)
 
-    def test_twenty_buttons_thirty_entries_and_four_off_the_ribbon_make_54(self):
+    def test_twenty_two_buttons_twenty_eight_entries_and_four_off_the_ribbon_make_54(self):
         buttons = [b for group in _tab().groups for b in group.buttons]
         entries = [m for b in buttons for m in b.menu]
-        self.assertEqual((len(buttons), len(entries)), (20, 30))
+        self.assertEqual((len(buttons), len(entries)), (22, 28))  # M7 D-B054-9: was 20 + 30
         on_ribbon = [item.action for item in _tab_entries()]
         self.assertEqual(len(set(on_ribbon)), 50, "no command is listed twice")
         everything = set(on_ribbon) | set(OFF_RIBBON)

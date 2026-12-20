@@ -443,6 +443,7 @@
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
         <location filename="../Gui/commands_direct.py"/>
+        <location filename="../Gui/draft_route.py"/>
         <source>Edit</source>
         <translation>Bearbeiten</translation>
     </message>
@@ -1137,6 +1138,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <source>Circle</source>
         <translation>Kreis</translation>
     </message>
@@ -1513,6 +1515,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands.py"/>
         <source>Surface</source>
         <translation>Fläche</translation>
     </message>
@@ -1908,6 +1911,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <location filename="../Gui/commands_surface.py"/>
         <location filename="../Gui/solid_options.py"/>
         <location filename="../Gui/gestures.py"/>
@@ -1928,6 +1932,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <location filename="../Gui/commands_surface.py"/>
         <location filename="../Gui/solid_options.py"/>
         <source>Left</source>
@@ -2093,6 +2098,12 @@
         <location filename="../Gui/surface_params.py"/>
         <source>Points</source>
         <translation>Punkte</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Point Size…</source>
+        <translation>Punktgröße…</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
@@ -2492,16 +2503,21 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_assembly.py"/>
+        <location filename="../Gui/assembly_tree.py"/>
         <source>Create joint</source>
         <translation>Gelenk erstellen</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_assembly.py"/>
+        <location filename="../Gui/assembly_tree.py"/>
         <source>Edit joint</source>
         <translation>Gelenk bearbeiten</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_assembly.py"/>
         <location filename="../Gui/assembly_tree.py"/>
         <source>Repair joint references…</source>
         <translation>Gelenkverweise reparieren…</translation>
@@ -2520,11 +2536,14 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_assembly.py"/>
+        <location filename="../Gui/assembly_tree.py"/>
         <source>Solve</source>
         <translation>Lösen</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_assembly_matereg.py"/>
         <source>Mate Reference…</source>
         <translation>Verbindungsreferenz…</translation>
     </message>
@@ -2536,6 +2555,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_assembly_matereg.py"/>
         <source>List mate references…</source>
         <translation>Verbindungsreferenzen auflisten…</translation>
     </message>
@@ -2730,8 +2750,8 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
-        <source>Units Calculator</source>
-        <translation>Einheitenrechner</translation>
+        <source>Units Converter</source>
+        <translation>Einheitenumrechner</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
@@ -3126,6 +3146,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/draft_route.py"/>
         <source>Clone</source>
         <translation>Klonen</translation>
     </message>
@@ -3136,6 +3157,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_drafting.py"/>
         <source>Path Array</source>
         <translation>Pfadmuster</translation>
     </message>
@@ -3151,6 +3173,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/draft_route.py"/>
         <source>Downgrade</source>
         <translation>Herabstufen</translation>
     </message>
@@ -3172,8 +3195,14 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <source>Annotation Style</source>
         <translation>Beschriftungsstil</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon_spec.py"/>
+        <source>Annotation Style Editor</source>
+        <translation>Beschriftungsstil-Editor</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
@@ -3251,6 +3280,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <source>Center</source>
         <translation>Zentrum</translation>
     </message>
@@ -3692,6 +3722,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands.py"/>
         <source>Baffle/Membrane</source>
         <translation>Leitblech/Membran</translation>
     </message>
@@ -4192,6 +4223,7 @@
     </message>
     <message>
         <location filename="../Gui/ribbon_spec.py"/>
+        <location filename="../Gui/commands_param.py"/>
         <source>Set Alias</source>
         <translation>Alias setzen</translation>
     </message>
@@ -5860,8 +5892,8 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Stitches the faces of the selected body into a closed shell.</source>
-        <translation>Vernäht die Flächen des gewählten Körpers zu einer geschlossenen Schale.</translation>
+        <source>Stitches the faces of the selected body along their gaps; closed faces become a solid.</source>
+        <translation>Vernäht die Flächen des gewählten Körpers entlang ihrer Spalte; geschlossene Flächen werden ein Volumenkörper.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -6380,13 +6412,13 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Turns real-time shadows from the sun and spot lights on or off.</source>
-        <translation>Schaltet Echtzeitschatten von Sonne und Spotlichtern ein oder aus.</translation>
+        <source>Turns real-time shadows on or off; a Sun it adds stays when shadows go off.</source>
+        <translation>Schaltet Echtzeitschatten ein oder aus; eine dabei hinzugefügte Sonne bleibt, wenn die Schatten ausgehen.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Shows a soft shadow of the model on an invisible ground at its lowest point.</source>
-        <translation>Zeigt einen weichen Schatten des Modells auf einem unsichtbaren Boden an seinem tiefsten Punkt.</translation>
+        <source>Shows a soft ground shadow of the model, also with Shadows off.</source>
+        <translation>Zeigt einen weichen Bodenschatten des Modells, auch bei ausgeschalteten Schatten.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -6420,18 +6452,18 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Adds key, fill and back lights placed for the current view.</source>
-        <translation>Fügt Führungs-, Aufhell- und Gegenlicht hinzu, passend zur aktuellen Ansicht.</translation>
+        <source>Replaces the scene's lights with key, fill and back lights placed for the current view.</source>
+        <translation>Ersetzt die Lichter der Szene durch Haupt-, Füll- und Gegenlicht, für die aktuelle Ansicht platziert.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Adds an even studio set of lights round the model.</source>
-        <translation>Fügt einen gleichmäßigen Studiosatz von Lichtern rund um das Modell hinzu.</translation>
+        <source>Replaces the scene's lights with an even studio set round the model.</source>
+        <translation>Ersetzt die Lichter der Szene durch ein gleichmäßiges Studio-Set rund um das Modell.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Adds a warm sun from the side and above that casts shadows.</source>
-        <translation>Fügt eine warme Sonne von der Seite und von oben hinzu, die Schatten wirft.</translation>
+        <source>Replaces the scene's lights with a warm sun from the side and above that casts shadows.</source>
+        <translation>Ersetzt die Lichter der Szene durch eine warme Sonne von der Seite und oben, die Schatten wirft.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -6477,6 +6509,11 @@
         <location filename="../Gui/tool_guidance.py"/>
         <source>Lists the hidden bodies and shows the ones you choose.</source>
         <translation>Listet die ausgeblendeten Körper auf und zeigt die von Ihnen gewählten an.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/tool_guidance.py"/>
+        <source>Sets the size of the vertex dots on the shown bodies, 1 to 10 pixels.</source>
+        <translation>Legt die Größe der Eckpunkte auf den gezeigten Körpern fest, 1 bis 10 Pixel.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -6600,8 +6637,8 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Puts every panel back in its default place.</source>
-        <translation>Setzt jedes Panel an seinen Standardplatz zurück.</translation>
+        <source>Docks every panel in its default place and hides the Report; others stay open.</source>
+        <translation>Dockt jedes Panel an seinem Standardplatz an und blendet den Bericht aus; andere bleiben offen.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -7135,8 +7172,8 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Draws a polyline through the points you click.</source>
-        <translation>Zeichnet eine Polylinie durch die angeklickten Punkte.</translation>
+        <source>Draws a polyline through the points you click; with only two points it is named Line.</source>
+        <translation>Zeichnet eine Polylinie durch die geklickten Punkte; mit nur zwei Punkten heißt sie Linie.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -7200,8 +7237,8 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Makes a parallel copy of the selected object at a distance.</source>
-        <translation>Erstellt eine parallele Kopie des gewählten Objekts in einem Abstand.</translation>
+        <source>Offsets the selected object: a parallel copy with Copy ticked, else the original moves.</source>
+        <translation>Versetzt das gewählte Objekt: eine parallele Kopie, wenn Kopieren angehakt ist, sonst wird das Original verschoben.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -7225,8 +7262,8 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Joins the selected lines and wires into one wire.</source>
-        <translation>Verbindet die gewählten Linien und Linienzüge zu einem Linienzug.</translation>
+        <source>Joins lines and wires into one wire; its Split menu also needs a wire selected.</source>
+        <translation>Verbindet Linien und Drähte zu einem Draht; sein Menü Teilen braucht ebenfalls einen gewählten Draht.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -7300,8 +7337,13 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Edits the styles that dimensions, texts and labels use.</source>
-        <translation>Bearbeitet die Stile, die Bemaßungen, Texte und Beschriftungen verwenden.</translation>
+        <source>Edits the dimension and text styles of this document; Export and Import carry them across.</source>
+        <translation>Bearbeitet die Bemaßungs- und Textstile dieses Dokuments; Exportieren und Importieren übertragen sie.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/tool_guidance.py"/>
+        <source>Sets the font, colour and alignment of texts and the arrows and units of dimensions.</source>
+        <translation>Legt Schrift, Farbe und Ausrichtung von Texten sowie Pfeile und Einheiten von Bemaßungen fest.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -7335,13 +7377,13 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Snaps to the imaginary extension of a line.</source>
-        <translation>Fängt die gedachte Verlängerung einer Linie.</translation>
+        <source>Snaps to the extension of a line; pass the pointer over the line first.</source>
+        <translation>Fängt auf der Verlängerung einer Linie; zuerst den Zeiger über die Linie führen.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Snaps to a line parallel to an existing edge.</source>
-        <translation>Fängt eine Linie parallel zu einer vorhandenen Kante.</translation>
+        <source>Snaps parallel to an edge; pass the pointer over that edge first.</source>
+        <translation>Fängt parallel zu einer Kante; zuerst den Zeiger über diese Kante führen.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -7375,8 +7417,8 @@
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
-        <source>Snaps to the point where two edges cross.</source>
-        <translation>Fängt den Punkt, an dem sich zwei Kanten kreuzen.</translation>
+        <source>Snaps where two edges cross; pass the pointer over both edges first.</source>
+        <translation>Fängt dort, wo sich zwei Kanten kreuzen; zuerst den Zeiger über beide Kanten führen.</translation>
     </message>
     <message>
         <location filename="../Gui/tool_guidance.py"/>
@@ -8281,8 +8323,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Keep the file's assembly structure (App::Part groups, links, colours, layers) instead of a flat import; ignored when merge is true.</source>
-        <translation>Die Baugruppenstruktur der Datei (App::Part-Gruppen, Links, Farben, Layer) statt eines flachen Imports beibehalten; wird ignoriert, wenn merge true ist.</translation>
+        <source>Keep the file's assembly structure (App::Part groups, links, colours, layers) instead of a flat import; ignored when merge is true. It also decides the body names: with it the bodies carry the file's names (as Import IGES in the GUI, which ticks it), without it they are named after the file.</source>
+        <translation>Die Baugruppenstruktur der Datei (App::Part-Gruppen, Links, Farben, Ebenen) statt eines flachen Imports behalten; ignoriert, wenn merge true ist. Sie bestimmt auch die Körpernamen: mit ihr tragen die Körper die Namen der Datei (wie IGES importieren in der GUI, das sie anhakt), ohne sie werden sie nach der Datei benannt.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -8452,6 +8494,7 @@
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
         <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <location filename="../Gui/commands_link_array.py"/>
         <location filename="../Gui/panel_publish.py"/>
         <source>None</source>
@@ -8461,11 +8504,6 @@
         <location filename="../foamcad/facade/param_spec.py"/>
         <source>User-meaningful label recorded on the revision checkpoint artifact.</source>
         <translation>Für den Benutzer aussagekräftige Bezeichnung, die im Artefakt des Revisions-Checkpoints vermerkt wird.</translation>
-    </message>
-    <message>
-        <location filename="../foamcad/facade/param_spec.py"/>
-        <source>'' (empty label)</source>
-        <translation>'' (leere Bezeichnung)</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -11789,6 +11827,46 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Constraint type to add.</source>
+        <translation>Hinzuzufügender Bedingungstyp.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>0-based index of the sketch geometry the constraint applies to.</source>
+        <translation>0-basierter Index der Skizzengeometrie, für die die Bedingung gilt.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Symmetric constraint: the line (or, with about_point, the geometry) the two points are mirrored about.</source>
+        <translation>Symmetrie-Bedingung: die Linie (oder, mit about_point, die Geometrie), an der die zwei Punkte gespiegelt werden.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Symmetric constraint: point on about_geometry to mirror about.</source>
+        <translation>Symmetrie-Bedingung: Punkt auf about_geometry, an dem gespiegelt wird.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>geometry is a B-spline: 0-based knot the constraint applies to (instead of point). For a spline interpolated through points, knot k is through point k, so distance_x / distance_y / lock / coincident hold a station of the profile, and PARAM.BIND.SKETCH can drive it (BUG-2731).</source>
+        <translation>geometry ist ein B-Spline: 0-basierter Knoten, für den die Bedingung gilt (statt point). Bei einem durch Punkte interpolierten Spline geht Knoten k durch Punkt k, sodass distance_x / distance_y / lock / coincident eine Station des Profils halten und PARAM.BIND.SKETCH sie steuern kann (BUG-2731).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Name given to the new constraint (renameConstraint).</source>
+        <translation>Name der neuen Bedingung (renameConstraint).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>None (unnamed)</source>
+        <translation>Keiner (unbenannt)</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>0-based index of the second geometry; for point_on_object -1 is the sketch's horizontal axis and -2 its vertical axis, for coincident -1 with other_point 1 is the sketch origin.</source>
+        <translation>0-basierter Index der zweiten Geometrie; bei point_on_object ist -1 die horizontale und -2 die vertikale Achse der Skizze, bei coincident ist -1 mit other_point 1 der Ursprung der Skizze.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
         <source>0-based index or name of the constraint(s) to change.</source>
         <translation>0-basierter Index oder Name der zu ändernden Randbedingung(en).</translation>
     </message>
@@ -12399,13 +12477,13 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Largest gap sewn (also the healing cap).</source>
-        <translation>Größte vernähte Lücke (auch die Obergrenze der Reparatur).</translation>
+        <source>Largest gap sewn (also the healing cap; OD-10: as the Sew panel opens).</source>
+        <translation>Größter vernähter Spalt (auch die Heilungsgrenze; OD-10: wie das Panel Vernähen öffnet).</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>1e-6 mm</source>
-        <translation>1e-6 mm</translation>
+        <source>1e-4 mm</source>
+        <translation>1e-4 mm</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -12474,8 +12552,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>BUG-930: when the fit misses its gap or continuity tolerance, retry with more poles (the ladder up to 60) and report the count used, instead of refusing.</source>
-        <translation>BUG-930: Verfehlt die Anpassung ihre Spalt- oder Stetigkeitstoleranz, mit mehr Polen erneut versuchen (stufenweise bis 60) und die verwendete Anzahl melden, statt abzulehnen.</translation>
+        <source>BUG-930: when the fit misses its gap or continuity tolerance, retry with more poles (the ladder up to 60) and report the count used, instead of refusing. OD-10: on by default, as the Boundary panel opens.</source>
+        <translation>BUG-930: Verfehlt die Anpassung ihre Spalt- oder Stetigkeitstoleranz, mit mehr Polen erneut versuchen (die Stufen bis 60) und die verwendete Anzahl melden, statt abzulehnen. OD-10: standardmäßig an, wie das Panel Begrenzung öffnet.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -12519,8 +12597,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Profile curve: object or edge 'Obj.EdgeN'.</source>
-        <translation>Profilkurve: Objekt oder Kante 'Obj.EdgeN'.</translation>
+        <source>Profile curve: object or edge 'Obj.EdgeN', or a list of edges that join into one curve.</source>
+        <translation>Profilkurve: Objekt oder Kante 'Obj.EdgeN' oder eine Liste von Kanten, die sich zu einer Kurve verbinden.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -13289,6 +13367,11 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
+        <source>the source face's (3 for a non-spline face)</source>
+        <translation>die der Quellfläche (3 bei einer Nicht-Spline-Fläche)</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
         <source>Degree in v (1-9).</source>
         <translation>Grad in v (1-9).</translation>
     </message>
@@ -13324,8 +13407,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Object whose edges are analysed, or one edge as 'Object.EdgeN'.</source>
-        <translation>Objekt, dessen Kanten analysiert werden, oder eine Kante als 'Object.EdgeN'.</translation>
+        <source>Object whose edges are analysed, or one edge as 'Object.EdgeN', or a list of both: the curves are analysed together, joins between them included, and each edge is reported as 'Object.EdgeN'.</source>
+        <translation>Objekt, dessen Kanten analysiert werden, oder eine Kante als 'Object.EdgeN' oder eine Liste aus beidem: die Kurven werden zusammen analysiert, Übergänge zwischen ihnen eingeschlossen, und jede Kante wird als 'Object.EdgeN' gemeldet.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -14114,8 +14197,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>When the top-level assembly holds no component yet, fix (ground) the first inserted one in the same undo step (PLAN-021 A5-04).</source>
-        <translation>Wenn die oberste Baugruppe noch keine Komponente enthält, die erste eingefügte im selben Rückgängig-Schritt fixieren (erden) (PLAN-021 A5-04).</translation>
+        <source>When the top-level assembly holds no component yet, fix (ground) the first inserted one in the same undo step (PLAN-021 A5-04; OD-10: on by default, as the Insert picker opens; pass false to place it free).</source>
+        <translation>Enthält die oberste Baugruppe noch keine Komponente, die erste eingefügte im selben Rückgängig-Schritt fixieren (verankern) (PLAN-021 A5-04; OD-10: standardmäßig an, wie die Einfügeauswahl öffnet; false platziert sie frei).</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -14304,8 +14387,13 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Instances including the original (linear/circular).</source>
-        <translation>Instanzen einschließlich des Originals (linear/circular).</translation>
+        <source>Instances including the original (linear/circular); OD-10: as the card opens.</source>
+        <translation>Instanzen einschließlich des Originals (linear/kreisförmig); OD-10: wie die Karte öffnet.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>3 (linear), 4 (circular)</source>
+        <translation>3 (linear), 4 (kreisförmig)</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -15599,6 +15687,11 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Hide the view that was broken, with its dimensions, so the broken view replaces it.</source>
+        <translation>Die unterbrochene Ansicht mit ihren Bemaßungen ausblenden, sodass die unterbrochene Ansicht sie ersetzt.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
         <source>'Broken'</source>
         <translation>'Broken'</translation>
     </message>
@@ -16206,6 +16299,211 @@
         <location filename="../foamcad/facade/param_spec.py"/>
         <source>Replace existing files instead of refusing.</source>
         <translation>Vorhandene Dateien ersetzen, statt abzulehnen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Points [x, y] or [x, y, z]: line 2, wire and B-spline 2 or more, arc 3 (start, through, end), dimension 2 (+ the dimension line position); one for the origin or centre of the rest.</source>
+        <translation>Punkte [x, y] oder [x, y, z]: Linie 2, Draht und B-Spline 2 oder mehr, Bogen 3 (Anfang, durch, Ende), Bemaßung 2 (+ die Lage der Maßlinie); einer für Ursprung oder Mittelpunkt der übrigen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Wire, B-spline or Bezier: join the last point back to the first.</source>
+        <translation>Draht, B-Spline oder Bezier: den letzten Punkt mit dem ersten verbinden.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Circle: where an arc of it ends, counter-clockwise from the x axis of its plane.</source>
+        <translation>Kreis: wo ein Bogen davon endet, gegen den Uhrzeigersinn von der x-Achse seiner Ebene.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>none: a full circle</source>
+        <translation>none: ein Vollkreis</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Rectangle, circle, arc, polygon, ellipse, or a closed wire or B-spline: fill it with a face.</source>
+        <translation>Rechteck, Kreis, Bogen, Polygon, Ellipse oder ein geschlossener Draht oder B-Spline: mit einer Fläche füllen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>the Draft "Make face" setting (on), as the Draft tools (BUG-3361)</source>
+        <translation>die Draft-Einstellung "Fläche erzeugen" (an), wie die Draft-Werkzeuge (BUG-3361)</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>shapestring: a .ttf/.otf path or a file in the Windows Fonts folder. The Shape from text panel starts with the system's arial.ttf; give font 'arial.ttf' for the same shape (M7 D-B081-4).</source>
+        <translation>shapestring: ein .ttf/.otf-Pfad oder eine Datei im Windows-Schriftordner. Das Panel Form aus Text beginnt mit der Systemschrift arial.ttf; font 'arial.ttf' angeben für dieselbe Form (M7 D-B081-4).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Rectangle height (y), or the shapestring letter size.</source>
+        <translation>Rechteckhöhe (y) oder die Buchstabengröße des Shapestrings.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>required for a rectangle or a shapestring</source>
+        <translation>erforderlich für ein Rechteck oder einen Shapestring</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>The Draft object to make.</source>
+        <translation>Das zu erzeugende Draft-Objekt.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'line'</source>
+        <translation>'line'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>label: what the label shows (Draft's label types; the Label tool remembers its last, Custom at first).</source>
+        <translation>label: was die Beschriftung zeigt (die Beschriftungstypen von Draft; das Werkzeug Beschriftung merkt sich den letzten, anfangs Custom).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'Custom' with text, 'Label' with a target, else 'Position' (BUG-3362)</source>
+        <translation>'Custom' mit Text, 'Label' mit einem Ziel, sonst 'Position' (BUG-3362)</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Draft objects to edit (fillet takes two, join two or more, offset one).</source>
+        <translation>Zu bearbeitende Draft-Objekte (Abrunden nimmt zwei, Verbinden zwei oder mehr, Versatz eines).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>The edit to make.</source>
+        <translation>Die auszuführende Bearbeitung.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'move'</source>
+        <translation>'move'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>array_path: 'off' keeps the base's orientation; 'original', 'frenet' or 'tangent' turn each copy with the path (Draft PathArray AlignMode).</source>
+        <translation>array_path: 'off' behält die Ausrichtung der Basis; 'original', 'frenet' oder 'tangent' drehen jede Kopie mit dem Pfad (Draft PathArray AlignMode).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'off'</source>
+        <translation>'off'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Rotate: the turn; polar array: the sweep.</source>
+        <translation>Drehen: die Drehung; polare Anordnung: der überstrichene Winkel.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>required for rotate, 360 deg for an array</source>
+        <translation>erforderlich für Drehen, 360 Grad für eine Anordnung</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>split: the point [x, y] the wire is split at (its nearest point on the wire).</source>
+        <translation>split: der Punkt [x, y], an dem der Draht geteilt wird (sein nächster Punkt auf dem Draht).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>required for split</source>
+        <translation>erforderlich für Teilen</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>trim_extend: the object whose edges the wire end is carried to (extended or trimmed).</source>
+        <translation>trim_extend: das Objekt, bis zu dessen Kanten das Drahtende geführt wird (verlängert oder gestutzt).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>None (give distance instead)</source>
+        <translation>Keines (stattdessen distance angeben)</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Centre [x, y] of a rotation, scaling or polar array.</source>
+        <translation>Mittelpunkt [x, y] einer Drehung, Skalierung oder polaren Anordnung.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Fillet: cut a straight chamfer instead of an arc.</source>
+        <translation>Abrunden: eine gerade Fase statt eines Bogens schneiden.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>0-based node index (insert: the new node takes this index; the node count appends).</source>
+        <translation>0-basierter Knotenindex (insert: der neue Knoten erhält diesen Index; die Knotenanzahl hängt an).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Draft wire, B-spline or Bezier curve whose nodes are edited.</source>
+        <translation>Draft-Draht, B-Spline- oder Bezier-Kurve, deren Knoten bearbeitet werden.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'move' node index to point, 'insert' point before node index, or 'delete' node index.</source>
+        <translation>'move' Knotenindex zum Punkt, 'insert' Punkt vor Knotenindex oder 'delete' Knotenindex.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>move, insert: the node position [x, y] or [x, y, z] in world coordinates.</source>
+        <translation>move, insert: die Knotenposition [x, y] oder [x, y, z] in Weltkoordinaten.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>required for move and insert</source>
+        <translation>erforderlich für move und insert</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Style name (the Annotation Styles editor's list).</source>
+        <translation>Stilname (die Liste des Beschriftungsstil-Editors).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'create', 'update', 'rename' or 'delete' a style saved in the document, or 'apply' it to annotations (a display property: GUI session only).</source>
+        <translation>Einen im Dokument gespeicherten Stil mit 'create', 'update', 'rename' oder 'delete' bearbeiten oder mit 'apply' auf Beschriftungen anwenden (eine Anzeigeeigenschaft: nur in einer GUI-Sitzung).</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'create'</source>
+        <translation>'create'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Arrow size at the end.</source>
+        <translation>Pfeilgröße am Ende.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Draft's preference</source>
+        <translation>Einstellung von Draft</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Arrow size at the start.</source>
+        <translation>Pfeilgröße am Anfang.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Arrow at the end.</source>
+        <translation>Pfeil am Ende.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Arrow at the start.</source>
+        <translation>Pfeil am Anfang.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Bold text, where the font has a bold face.</source>
+        <translation>Fetter Text, wo die Schrift einen fetten Schnitt hat.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Decimals shown in dimensions.</source>
+        <translation>In Bemaßungen gezeigte Dezimalstellen.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -17044,6 +17342,11 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
+        <source>1e-6 mm</source>
+        <translation>1e-6 mm</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
         <source>Names (a subset of walls) of closed surface walls whose bounded volume is itself the fluid (a capped duct skin).</source>
         <translation>Namen (eine Teilmenge von walls) geschlossener Flächenwände, deren umschlossenes Volumen selbst das Fluid ist (eine verschlossene Kanalhaut).</translation>
     </message>
@@ -17284,8 +17587,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Direction of the zone cylinder's axis (unitless).</source>
-        <translation>Richtung der Achse des Zonenzylinders (einheitenlos).</translation>
+        <source>Direction of the zone cylinder's axis as three plain numbers [x, y, z] (unitless): the panel's +z is [0, 0, 1], -x is [-1, 0, 0]. Radius, height and base are quantities with a unit, e.g. {'value': 50, 'unit': 'mm'}.</source>
+        <translation>Richtung der Achse des Zonenzylinders als drei einfache Zahlen [x, y, z] (ohne Einheit): +z des Panels ist [0, 0, 1], -x ist [-1, 0, 0]. Radius, Höhe und Basis sind Größen mit Einheit, z. B. {'value': 50, 'unit': 'mm'}.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -18249,8 +18552,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Pair kind: cyclic, cyclicNonConformal, slidingInterface, mapped or regionInterface; the legacy 'interface', 'periodic' and 'coupled' are still accepted.</source>
-        <translation>Paarart: cyclic, cyclicNonConformal, slidingInterface, mapped oder regionInterface; die veralteten 'interface', 'periodic' und 'coupled' werden weiterhin akzeptiert.</translation>
+        <source>Pair kind: cyclic, cyclicNonConformal, slidingInterface, mapped or regionInterface; the legacy 'interface', 'periodic' and 'coupled' are still accepted. The Interface Pair panel offers the three legacy kinds; the FoamMesh kinds are set in the Pairs panel.</source>
+        <translation>Paarart: cyclic, cyclicNonConformal, slidingInterface, mapped oder regionInterface; die alten 'interface', 'periodic' und 'coupled' werden weiter angenommen. Das Panel Schnittstellenpaar bietet die drei alten Arten; die FoamMesh-Arten werden im Panel Paare gesetzt.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -18399,8 +18702,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>Selection rule to preview: a SelectionRuleDefinition dict whose `predicate` is a predicate tree.</source>
-        <translation>Auswahlregel für die Vorschau: ein SelectionRuleDefinition-Dict, dessen `predicate` ein Prädikatbaum ist.</translation>
+        <source>Selection rule to preview: a SelectionRuleDefinition dict whose `predicate` is a predicate tree, or the predicate tree itself ({"predicate": "surface_type", "surface_type": "cylinder"}).</source>
+        <translation>Vorzuschauende Auswahlregel: ein SelectionRuleDefinition-Dict, dessen `predicate` ein Prädikatbaum ist, oder der Prädikatbaum selbst ({"predicate": "surface_type", "surface_type": "cylinder"}).</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -19153,6 +19456,91 @@
         <location filename="../foamcad/facade/param_spec.py"/>
         <source>the one candidate whose document uid matches</source>
         <translation>der eine Kandidat, dessen Dokument-UID übereinstimmt</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Aliases to set: {cell: alias}, e.g. {'B1': 'width'}.</source>
+        <translation>Zu setzende Aliase: {cell: alias}, z. B. {'B1': 'width'}.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Cell contents as typed into the sheet: {cell: content}, e.g. {'B1': '=40mm'}.</source>
+        <translation>Zellinhalte wie in die Tabelle getippt: {cell: content}, z. B. {'B1': '=40mm'}.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Label of the new spreadsheet.</source>
+        <translation>Beschriftung der neuen Tabelle.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'Spreadsheet'</source>
+        <translation>'Spreadsheet'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Alias for the cell (letters, digits, _); '' clears it.</source>
+        <translation>Alias der Zelle (Buchstaben, Ziffern, _); '' löscht ihn.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Cell address, e.g. 'B2'.</source>
+        <translation>Zelladresse, z. B. 'B2'.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Spreadsheet to edit.</source>
+        <translation>Zu bearbeitende Tabelle.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Delimited text file to read.</source>
+        <translation>Zu lesende Textdatei mit Trennzeichen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Field separator: 'tab', 'comma', 'semicolon' or one character.</source>
+        <translation>Feldtrenner: 'tab', 'comma', 'semicolon' oder ein Zeichen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'tab'</source>
+        <translation>'tab'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Escape character.</source>
+        <translation>Escape-Zeichen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'\\'</source>
+        <translation>'\\'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>the file name</source>
+        <translation>der Dateiname</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Quote character.</source>
+        <translation>Anführungszeichen.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>'"'</source>
+        <translation>'"'</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Output file.</source>
+        <translation>Ausgabedatei.</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/facade/param_spec.py"/>
+        <source>Spreadsheet to write.</source>
+        <translation>Zu schreibende Tabelle.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -20521,11 +20909,6 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>Define Baffle</source>
-        <translation>Leitblech definieren</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands.py"/>
         <source>Create Box</source>
         <translation>Quader erstellen</translation>
     </message>
@@ -21413,6 +21796,52 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <source>Height of the surface swept from the curve; negative pulls the other way</source>
+        <translation>Höhe der aus der Kurve gezogenen Fläche; negativ zieht in die andere Richtung</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>An open curve becomes a surface (a closed sketch loop pulls into a solid)</source>
+        <translation>Eine offene Kurve wird eine Fläche (eine geschlossene Skizzenschleife wird zu einem Volumenkörper gezogen)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Both sides (distance each way)</source>
+        <translation>Beide Seiten (Abstand je Richtung)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Sweep the distance to both sides of the curve</source>
+        <translation>Die Strecke zu beiden Seiten der Kurve ziehen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/commands_datum_analysis.py"/>
+        <location filename="../Gui/commands_direct.py"/>
+        <location filename="../Gui/commands_solid_features.py"/>
+        <location filename="../Gui/commands_surface.py"/>
+        <location filename="../Gui/commands_surface_b3.py"/>
+        <location filename="../Gui/drawing_panels.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <location filename="../Gui/solid_options.py"/>
+        <location filename="../Gui/commands_assembly_mates.py"/>
+        <location filename="../Gui/solid_feature_params.py"/>
+        <location filename="../Gui/style_session.py"/>
+        <source>Direction</source>
+        <translation>Richtung</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Curve normal: the sketch's plane (or the curve's own plane); or a world axis</source>
+        <translation>Kurvennormale: die Ebene der Skizze (oder die eigene Ebene der Kurve); oder eine Weltachse</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Sweep the other way along the direction</source>
+        <translation>In die andere Richtung entlang der Richtung ziehen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
         <source>Variant</source>
         <translation>Variante</translation>
     </message>
@@ -21455,8 +21884,8 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>A closed result always becomes a solid; ticked, Sew fails unless the result closes.</source>
-        <translation>Ein geschlossenes Ergebnis wird immer zum Volumenkörper; bei gesetztem Haken schlägt das Vernähen fehl, wenn das Ergebnis nicht geschlossen ist.</translation>
+        <source>A closed result always becomes a solid; ticked, Stitch fails unless the result closes.</source>
+        <translation>Ein geschlossenes Ergebnis wird immer ein Volumenkörper; angehakt schlägt Vernähen fehl, wenn sich das Ergebnis nicht schließt.</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -22567,11 +22996,6 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>Both sides (distance each way)</source>
-        <translation>Beide Seiten (Abstand je Richtung)</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands.py"/>
         <source>Pull the distance to both sides of the face (symmetric).</source>
         <translation>Den Abstand zu beiden Seiten der Fläche ziehen (symmetrisch).</translation>
     </message>
@@ -22634,22 +23058,6 @@
         <location filename="../Gui/commands.py"/>
         <source>Non-zero pulls only a wall of this thickness inside the face boundary.</source>
         <translation>Ungleich null zieht nur eine Wand dieser Stärke innerhalb der Flächenbegrenzung.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands.py"/>
-        <location filename="../Gui/commands_datum_analysis.py"/>
-        <location filename="../Gui/commands_direct.py"/>
-        <location filename="../Gui/commands_solid_features.py"/>
-        <location filename="../Gui/commands_surface.py"/>
-        <location filename="../Gui/commands_surface_b3.py"/>
-        <location filename="../Gui/drawing_panels.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <location filename="../Gui/solid_options.py"/>
-        <location filename="../Gui/commands_assembly_mates.py"/>
-        <location filename="../Gui/solid_feature_params.py"/>
-        <location filename="../Gui/style_session.py"/>
-        <source>Direction</source>
-        <translation>Richtung</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -22883,6 +23291,138 @@
         <translation>Bohrungen, die ganz durch den Körper gehen, bleiben erhalten: sie können Strömungswege sein.</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Style name</source>
+        <translation>Stilname</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>An existing style is changed, a new name makes a new style</source>
+        <translation>Ein vorhandener Stil wird geändert, ein neuer Name erzeugt einen neuen Stil</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Texts and dimensions</source>
+        <translation>Texte und Bemaßungen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/drafting_panels.py"/>
+        <source>Names separated by commas; the current selection is filled in</source>
+        <translation>Namen durch Kommas getrennt; die aktuelle Auswahl wird eingetragen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>All texts and dimensions in the model</source>
+        <translation>Alle Texte und Bemaßungen im Modell</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/drawing_panels.py"/>
+        <location filename="../Gui/draft_placement.py"/>
+        <location filename="../Gui/sketch_text_dialog.py"/>
+        <source>Font</source>
+        <translation>Schriftart</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_scene_display.py"/>
+        <location filename="../Gui/commands_solid_features.py"/>
+        <location filename="../Gui/commands_views.py"/>
+        <location filename="../Gui/draft_placement.py"/>
+        <location filename="../Gui/recovery_dialog.py"/>
+        <source>Size</source>
+        <translation>Größe</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Bold</source>
+        <translation>Fett</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Where the font has a bold face</source>
+        <translation>Wo die Schrift einen fetten Schnitt hat</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Italic</source>
+        <translation>Kursiv</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Where the font has an italic face</source>
+        <translation>Wo die Schrift einen kursiven Schnitt hat</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Alignment</source>
+        <translation>Ausrichtung</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Texts; a dimension keeps its text centred on its line</source>
+        <translation>Texte; eine Bemaßung behält ihren Text mittig auf ihrer Linie</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Text colour</source>
+        <translation>Textfarbe</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>#rrggbb</source>
+        <translation>#rrggbb</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Line spacing</source>
+        <translation>Zeilenabstand</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>A factor of the text size between the lines of a text</source>
+        <translation>Ein Faktor der Textgröße zwischen den Zeilen eines Textes</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Arrows</source>
+        <translation>Pfeile</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Arrow size</source>
+        <translation>Pfeilgröße</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Decimals</source>
+        <translation>Dezimalstellen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_publish_cfd.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <location filename="../Gui/dxf_export_dialog.py"/>
+        <location filename="../Gui/panel_document.py"/>
+        <source>Units</source>
+        <translation>Einheiten</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Show the unit</source>
+        <translation>Einheit zeigen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_drafting.py"/>
+        <location filename="../Gui/commands_scene_display.py"/>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Line colour</source>
+        <translation>Linienfarbe</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_assembly.py"/>
         <source>Make independent copy</source>
         <translation>Unabhängige Kopie erstellen</translation>
@@ -22909,8 +23449,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
-        <source>Name of the new occurrence; empty: &lt;occurrence&gt;Independent (one occurrence only)</source>
-        <translation>Name des neuen Vorkommens; leer: &lt;occurrence&gt;Independent (nur ein Vorkommen)</translation>
+        <source>Name of the new occurrence, also its label: letters, digits and _ (no spaces), not starting with a digit; empty: &lt;occurrence&gt;Independent (one occurrence only)</source>
+        <translation>Name des neuen Vorkommens, auch seine Beschriftung: Buchstaben, Ziffern und _ (keine Leerzeichen), nicht mit einer Ziffer beginnend; leer: &lt;Vorkommen&gt;Independent (nur ein Vorkommen)</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
@@ -22962,8 +23502,13 @@
     </message>
     <message>
         <location filename="../Gui/commands_assembly_config.py"/>
-        <source>Also store component colour and transparency</source>
-        <translation>Auch Farbe und Transparenz der Komponenten speichern</translation>
+        <source>Also store colours and transparency</source>
+        <translation>Auch Farben und Transparenz speichern</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_assembly_config.py"/>
+        <source>Each component's colour and transparency</source>
+        <translation>Farbe und Transparenz jeder Komponente</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_config.py"/>
@@ -23431,8 +23976,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_cfd_cuts.py"/>
-        <source>360 divided by it must be a whole number of at least 2 (180, 120, 90, 60 ...).</source>
-        <translation>360 geteilt durch diesen Wert muss eine ganze Zahl von mindestens 2 sein (180, 120, 90, 60 ...).</translation>
+        <source>360 divided by it must be a whole number (180, 120, 90, 60 ...). 180 needs a hole on the axis (a ring); a solid half model is a Symmetry Cut (D-B031-2).</source>
+        <translation>360 geteilt durch ihn muss eine ganze Zahl sein (180, 120, 90, 60 ...). 180 braucht eine Bohrung auf der Achse (einen Ring); ein volles Halbmodell ist ein Symmetrieschnitt (D-B031-2).</translation>
     </message>
     <message>
         <location filename="../Gui/commands_cfd_cuts.py"/>
@@ -23571,8 +24116,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_cfd_solver.py"/>
-        <source>Blank only selects; a name also stores a named selection.</source>
-        <translation>Leer wählt nur aus; ein Name speichert zusätzlich eine benannte Auswahl.</translation>
+        <source>Blank only selects; a name also stores a named selection, listed in the Groups tab of the Structure panel.</source>
+        <translation>Leer wählt nur aus; ein Name speichert auch eine benannte Auswahl, aufgeführt im Reiter Gruppen des Panels Struktur.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_cfd_solver.py"/>
@@ -24101,6 +24646,7 @@
     </message>
     <message>
         <location filename="../Gui/commands_direct.py"/>
+        <location filename="../Gui/commands_drafting.py"/>
         <source>Copies</source>
         <translation>Kopien</translation>
     </message>
@@ -24336,14 +24882,34 @@
         <translation>Die Materialkarte, die als ShapeMaterial der gewählten Objekte gesetzt wird</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Point Size</source>
+        <translation>Punktgröße</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Point size (px)</source>
+        <translation>Punktgröße (px)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Screen pixels of each vertex dot</source>
+        <translation>Bildschirmpixel jedes Eckpunkts</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_document.py"/>
         <source>Units correction</source>
         <translation>Einheitenkorrektur</translation>
     </message>
     <message>
         <location filename="../Gui/commands_document.py"/>
-        <source>Scale every imported shape about the origin, for a file whose numbers are not in the unit it was read in.</source>
-        <translation>Jede importierte Form um den Ursprung skalieren, für eine Datei, deren Zahlen nicht in der beim Lesen verwendeten Einheit vorliegen.</translation>
+        <source>Prepare after import</source>
+        <translation>Nach dem Import aufbereiten</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_document.py"/>
+        <source>Heal each imported body in the same step (sew gaps, drop tiny edges and faces) when that leaves it valid, no worse and within 0.1 mm; the import report lists what was done to each body.</source>
+        <translation>Jeden importierten Körper im selben Schritt heilen (Lücken vernähen, winzige Kanten und Flächen entfernen), wenn er dadurch gültig bleibt, nicht schlechter wird und innerhalb von 0,1 mm liegt; der Importbericht listet, was mit jedem Körper geschah.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_document.py"/>
@@ -24377,16 +24943,6 @@
     </message>
     <message>
         <location filename="../Gui/commands_document.py"/>
-        <source>Prepare after import</source>
-        <translation>Nach dem Import aufbereiten</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_document.py"/>
-        <source>Heal each imported body in the same step (sew gaps, drop tiny edges and faces) when that leaves it valid, no worse and within 0.1 mm; the import report lists what was done to each body.</source>
-        <translation>Jeden importierten Körper im selben Schritt heilen (Lücken vernähen, winzige Kanten und Flächen entfernen), wenn er dadurch gültig bleibt, nicht schlechter wird und innerhalb von 0,1 mm liegt; der Importbericht listet, was mit jedem Körper geschah.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_document.py"/>
         <source>Keep assembly structure</source>
         <translation>Baugruppenstruktur beibehalten</translation>
     </message>
@@ -24414,13 +24970,6 @@
         <location filename="../Gui/commands_drafting.py"/>
         <source>Line width</source>
         <translation>Linienbreite</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_drafting.py"/>
-        <location filename="../Gui/commands_scene_display.py"/>
-        <location filename="../Gui/commands_display.py"/>
-        <source>Line colour</source>
-        <translation>Linienfarbe</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
@@ -24478,6 +25027,26 @@
         <location filename="../Gui/commands_drafting.py"/>
         <source>Replace the two picked objects with their trimmed edges and the fillet. Off: they stay as they are, under it.</source>
         <translation>Ersetzt die beiden gewählten Objekte durch ihre gestutzten Kanten und die Verrundung. Aus: Sie bleiben unverändert darunter erhalten.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Copies along the path, the first at its start and the last at its end.</source>
+        <translation>Kopien entlang des Pfads, die erste an seinem Anfang und die letzte an seinem Ende.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Off keeps each copy turned as the base; the others turn it with the path (Draft AlignMode).</source>
+        <translation>Aus lässt jede Kopie wie die Basis gedreht; die anderen drehen sie mit dem Pfad (Draft AlignMode).</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Link array</source>
+        <translation>Link-Anordnung</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Copies are links to the base (lighter; they follow it) instead of one fused shape.</source>
+        <translation>Kopien sind Links auf die Basis (leichter; sie folgen ihr) statt einer verschmolzenen Form.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_export.py"/>
@@ -25044,14 +25613,6 @@
     </message>
     <message>
         <location filename="../Gui/commands_publish_cfd.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <location filename="../Gui/dxf_export_dialog.py"/>
-        <location filename="../Gui/panel_document.py"/>
-        <source>Units</source>
-        <translation>Einheiten</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_publish_cfd.py"/>
         <source>Length unit of the written coordinates</source>
         <translation>Längeneinheit der geschriebenen Koordinaten</translation>
     </message>
@@ -25197,6 +25758,7 @@
     </message>
     <message>
         <location filename="../Gui/commands_publish_ifc.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <location filename="../Gui/commands_cfd_solver.py"/>
         <location filename="../Gui/commands_publish_cfd.py"/>
         <location filename="../Gui/commands_reimport.py"/>
@@ -25503,15 +26065,6 @@
         <location filename="../Gui/commands_repair.py"/>
         <source>Merge coplanar triangles</source>
         <translation>Koplanare Dreiecke zusammenführen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_scene_display.py"/>
-        <location filename="../Gui/commands_solid_features.py"/>
-        <location filename="../Gui/commands_views.py"/>
-        <location filename="../Gui/draft_placement.py"/>
-        <location filename="../Gui/recovery_dialog.py"/>
-        <source>Size</source>
-        <translation>Größe</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene_display.py"/>
@@ -27899,18 +28452,13 @@
     </message>
     <message>
         <location filename="../Gui/context_edit.py"/>
-        <source>Update manual references too</source>
-        <translation>Auch manuelle Referenzen aktualisieren</translation>
+        <source>Update named frozen references too</source>
+        <translation>Auch benannte eingefrorene Referenzen aktualisieren</translation>
     </message>
     <message>
         <location filename="../Gui/context_edit.py"/>
-        <source>Off: only automatic references follow their siblings; frozen ones never change</source>
-        <translation>Aus: Nur automatische Referenzen folgen ihren Geschwistern; eingefrorene ändern sich nie</translation>
-    </message>
-    <message>
-        <location filename="../Gui/drafting_panels.py"/>
-        <source>Names separated by commas; the current selection is filled in</source>
-        <translation>Namen durch Kommas getrennt; die aktuelle Auswahl wird eingetragen</translation>
+        <source>On: a frozen reference named under References is updated too. Automatic ones, and manual ones you name, follow without it</source>
+        <translation>Ein: Eine unter Referenzen benannte eingefrorene Referenz wird ebenfalls aktualisiert. Automatische und von Ihnen benannte manuelle folgen auch ohne</translation>
     </message>
     <message>
         <location filename="../Gui/drafting_panels.py"/>
@@ -28146,13 +28694,6 @@
         <location filename="../Gui/drawing_panels.py"/>
         <source>Lower deviation, a positive length</source>
         <translation>Untere Abweichung, eine positive Länge</translation>
-    </message>
-    <message>
-        <location filename="../Gui/drawing_panels.py"/>
-        <location filename="../Gui/draft_placement.py"/>
-        <location filename="../Gui/sketch_text_dialog.py"/>
-        <source>Font</source>
-        <translation>Schriftart</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels.py"/>
@@ -28852,6 +29393,7 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <location filename="../Gui/commands_publish_cfd.py"/>
         <location filename="../Gui/commands_publish_ifc.py"/>
         <location filename="../Gui/commands_reimport.py"/>
@@ -29009,6 +29551,11 @@
         <location filename="../Gui/structure.py"/>
         <source>Same radius</source>
         <translation>Gleicher Radius</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Curve normal</source>
+        <translation>Kurvennormale</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -29441,6 +29988,65 @@
         <translation>through</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Dot</source>
+        <translation>Punkt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Arrow</source>
+        <translation>Pfeil</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Tick</source>
+        <translation>Strich</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Tick-2</source>
+        <translation>Strich-2</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_cfd_solver.py"/>
+        <location filename="../Gui/commands_publish_cfd.py"/>
+        <location filename="../Gui/commands_publish_ifc.py"/>
+        <location filename="../Gui/commands_reimport.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <source>cm</source>
+        <translation>cm</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_cfd_solver.py"/>
+        <location filename="../Gui/commands_publish_cfd.py"/>
+        <location filename="../Gui/commands_publish_ifc.py"/>
+        <location filename="../Gui/commands_reimport.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <source>m</source>
+        <translation>m</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_cfd_solver.py"/>
+        <location filename="../Gui/commands_publish_cfd.py"/>
+        <location filename="../Gui/commands_publish_ifc.py"/>
+        <location filename="../Gui/commands_reimport.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <source>in</source>
+        <translation>in</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <location filename="../Gui/commands_publish_cfd.py"/>
+        <location filename="../Gui/commands_publish_ifc.py"/>
+        <location filename="../Gui/commands_reimport.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <source>ft</source>
+        <translation>ft</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_assembly.py"/>
         <source>(root)</source>
         <translation>(Wurzel)</translation>
@@ -29622,33 +30228,6 @@
         <location filename="../Gui/commands_cfd_solver.py"/>
         <source>preset</source>
         <translation>preset</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_cfd_solver.py"/>
-        <location filename="../Gui/commands_publish_cfd.py"/>
-        <location filename="../Gui/commands_publish_ifc.py"/>
-        <location filename="../Gui/commands_reimport.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <source>cm</source>
-        <translation>cm</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_cfd_solver.py"/>
-        <location filename="../Gui/commands_publish_cfd.py"/>
-        <location filename="../Gui/commands_publish_ifc.py"/>
-        <location filename="../Gui/commands_reimport.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <source>m</source>
-        <translation>m</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_cfd_solver.py"/>
-        <location filename="../Gui/commands_publish_cfd.py"/>
-        <location filename="../Gui/commands_publish_ifc.py"/>
-        <location filename="../Gui/commands_reimport.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <source>in</source>
-        <translation>in</translation>
     </message>
     <message>
         <location filename="../Gui/commands_cfd_solver.py"/>
@@ -29904,14 +30483,6 @@
         <location filename="../Gui/commands_publish_cfd.py"/>
         <source>.ifc</source>
         <translation>.ifc</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_publish_cfd.py"/>
-        <location filename="../Gui/commands_publish_ifc.py"/>
-        <location filename="../Gui/commands_reimport.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <source>ft</source>
-        <translation>ft</translation>
     </message>
     <message>
         <location filename="../Gui/commands_publish_ifc.py"/>
@@ -30887,8 +31458,8 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>Stitch the selected body's faces into a closed shell</source>
-        <translation>Die Flächen des gewählten Körpers zu einer geschlossenen Schale vernähen</translation>
+        <source>Stitch the selected body's faces along edges closer than the gap: faces that close make a solid, faces that do not stay an open shell</source>
+        <translation>Die Flächen des gewählten Körpers entlang Kanten vernähen, die näher als der Spalt liegen: Flächen, die sich schließen, ergeben einen Volumenkörper, andere bleiben eine offene Schale</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -31046,6 +31617,11 @@
         <translation>Skizzenecken mit exaktem Radius verrunden: Radius eingeben, Ecken oder zwei Linien wählen, Eingabe drücken</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Font, size, bold, italic, alignment, colour and line spacing of texts, and the arrows, decimals and units of dimensions, saved as a named style</source>
+        <translation>Schrift, Größe, fett, kursiv, Ausrichtung, Farbe und Zeilenabstand von Texten sowie Pfeile, Dezimalstellen und Einheiten von Bemaßungen, als benannter Stil gespeichert</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_assembly.py"/>
         <source>Create a native root or nested assembly</source>
         <translation>Eine native Wurzel- oder verschachtelte Baugruppe erzeugen</translation>
@@ -31068,31 +31644,13 @@
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
-        <location filename="../Gui/assembly_tree.py"/>
-        <source>Solve assembly</source>
-        <translation>Baugruppe lösen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_assembly.py"/>
         <source>Run the native solver for a chosen assembly</source>
         <translation>Den nativen Löser für eine gewählte Baugruppe ausführen</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
-        <location filename="../Gui/assembly_tree.py"/>
-        <source>Create joint…</source>
-        <translation>Verbindung erstellen…</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_assembly.py"/>
         <source>Create a native joint with two connectors, type and offsets</source>
         <translation>Eine native Verbindung mit zwei Konnektoren, Typ und Versätzen erstellen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_assembly.py"/>
-        <location filename="../Gui/assembly_tree.py"/>
-        <source>Edit joint…</source>
-        <translation>Verbindung bearbeiten…</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
@@ -31109,11 +31667,6 @@
         <location filename="../Gui/commands_assembly.py"/>
         <source>Suppress the selected joints (or re-enable them when all are suppressed); one undo step</source>
         <translation>Die gewählten Verbindungen unterdrücken (oder wieder aktivieren, wenn alle unterdrückt sind); ein Rückgängig-Schritt</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_assembly.py"/>
-        <source>Repair joint connectors…</source>
-        <translation>Verbindungsanschlüsse reparieren…</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
@@ -31277,11 +31830,6 @@
     </message>
     <message>
         <location filename="../Gui/commands_assembly_matereg.py"/>
-        <source>Mate Reference...</source>
-        <translation>Verbindungsreferenz...</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_assembly_matereg.py"/>
         <source>Name the selected face, edge or point of a part as a mate reference. Parts that carry the same name mate on it when inserted. The reference follows the geometry if the face is renumbered.</source>
         <translation>Benennt die gewählte Fläche, Kante oder den Punkt eines Teils als Verbindungsreferenz. Teile mit gleichem Namen werden beim Einfügen daran verbunden. Die Referenz folgt der Geometrie, wenn die Fläche neu nummeriert wird.</translation>
     </message>
@@ -31289,11 +31837,6 @@
         <location filename="../Gui/commands_assembly_matereg.py"/>
         <source>Mate the selected component to the components that carry mate references of the same names. One undo step.</source>
         <translation>Verbindet die gewählte Komponente mit den Komponenten, die Verbindungsreferenzen gleichen Namens tragen. Ein Rückgängig-Schritt.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_assembly_matereg.py"/>
-        <source>Mate References...</source>
-        <translation>Verbindungsreferenzen...</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_matereg.py"/>
@@ -31898,6 +32441,11 @@
     </message>
     <message>
         <location filename="../Gui/commands_display.py"/>
+        <source>Set the size of the vertex dots (1 to 10 pixels) on the shown bodies; Points shows only them. Saved with the document's view settings. One undo step</source>
+        <translation>Die Größe der Eckpunkte (1 bis 10 Pixel) auf den gezeigten Körpern festlegen; Punkte zeigt nur sie. Mit den Ansichtseinstellungen des Dokuments gespeichert. Ein Rückgängig-Schritt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
         <source>Set the material (ShapeMaterial) of the selected objects</source>
         <translation>Das Material (ShapeMaterial) der gewählten Objekte setzen</translation>
     </message>
@@ -32117,8 +32665,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_drawing.py"/>
-        <source>One click: a sheet with front, top and side views plus an isometric, scaled to fit</source>
-        <translation>Ein Klick: ein Blatt mit Vorder-, Drauf- und Seitenansicht sowie einer Isometrie, passend skaliert</translation>
+        <source>Make a sheet with front, top and right views plus an isometric view, scaled to fit</source>
+        <translation>Ein Blatt mit Vorder-, Drauf- und rechter Seitenansicht und einer isometrischen Ansicht erstellen, passend skaliert</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drawing.py"/>
@@ -32273,8 +32821,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_focus.py"/>
-        <source>Show only the selected faces (on any number of parts) and hide every other face; clicks pass through to what lies behind. Shift+click adds a face, Ctrl+click removes one, Esc exits. Display only: nothing is saved and nothing is undoable</source>
-        <translation>Nur die gewählten Flächen (an beliebig vielen Teilen) zeigen und alle anderen Flächen ausblenden; Klicks gehen durch auf das Dahinterliegende. Umschalt+Klick fügt eine Fläche hinzu, Strg+Klick entfernt eine, Esc beendet. Nur Anzeige: nichts wird gespeichert und nichts ist rückgängig machbar</translation>
+        <source>Show only the selected faces (on any number of parts) and hide every other face; clicks pass through to what lies behind. Shift+click adds a face still shown (Focus (Ghost Others) keeps the others clickable), Ctrl+click removes one. Esc first clears the selection, a second Esc (or Exit focus on the status bar) exits. Display only: nothing is saved and nothing is undoable</source>
+        <translation>Nur die gewählten Flächen (auf beliebig vielen Teilen) zeigen und jede andere Fläche ausblenden; Klicks gehen zu dem, was dahinter liegt. Umschalt+Klick fügt eine noch gezeigte Fläche hinzu (Fokus (andere als Geist) lässt die anderen anklickbar), Strg+Klick entfernt eine. Das erste Esc leert die Auswahl, ein zweites Esc (oder Fokus beenden in der Statusleiste) beendet. Nur Anzeige: nichts wird gespeichert und nichts ist rückgängig zu machen</translation>
     </message>
     <message>
         <location filename="../Gui/commands_focus.py"/>
@@ -32336,8 +32884,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_gp7.py"/>
-        <source>Sample principal curvature at the parameter midpoint of selected faces, as numbers in Inspect. It draws nothing on the model: Curvature Map colours it</source>
-        <translation>Hauptkrümmung in der Parametermitte der gewählten Flächen abtasten, als Zahlen in Inspect. Am Modell wird nichts gezeichnet: die Krümmungskarte färbt es</translation>
+        <source>Sample principal curvature at the parameter midpoint of selected faces, as numbers in Inspect. It draws nothing on the model; Curvature Map colours the faces.</source>
+        <translation>Die Hauptkrümmung in der Parametermitte der gewählten Flächen abtasten, als Zahlen in Untersuchen. Es zeichnet nichts auf das Modell; Krümmungskarte färbt die Flächen.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_gp7.py"/>
@@ -32501,8 +33049,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_interface.py"/>
-        <source>Classify how the selected bodies meet: overlapping, conformal, non-conformal, gapped. Read-only (select two or more bodies)</source>
-        <translation>Klassifizieren, wie die gewählten Körper aufeinandertreffen: überlappend, konform, nicht konform, mit Spalt. Nur lesend (zwei oder mehr Körper wählen)</translation>
+        <source>Classify how the selected bodies meet: overlapping, conformal, non-conformal, gapped (select two or more bodies). The report is read-only; Create Pair in its panel makes interface pairs, one undo step</source>
+        <translation>Einordnen, wie sich die gewählten Körper treffen: überlappend, konform, nicht konform, mit Spalt (zwei oder mehr Körper wählen). Der Bericht ist schreibgeschützt; Paar erstellen in seinem Panel erzeugt Schnittstellenpaare, ein Rückgängig-Schritt</translation>
     </message>
     <message>
         <location filename="../Gui/commands_layout.py"/>
@@ -32850,8 +33398,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_publish.py"/>
-        <source>Save the document (its FoamMesh section is written with every save), check that it is ready for FoamMesh, and open it in FoamMesh. A blocking finding is shown and nothing is sent; the file stays saved.</source>
-        <translation>Das Dokument speichern (sein FoamMesh-Abschnitt wird bei jedem Speichern geschrieben), prüfen, ob es für FoamMesh bereit ist, und es in FoamMesh öffnen. Ein blockierender Befund wird angezeigt und nichts wird gesendet; die Datei bleibt gespeichert.</translation>
+        <source>Check that the document is ready for FoamMesh, save it (its FoamMesh section is written with every save) and open it in FoamMesh. A blocking finding is shown; nothing is saved or sent.</source>
+        <translation>Prüfen, dass das Dokument für FoamMesh bereit ist, es speichern (sein FoamMesh-Abschnitt wird mit jedem Speichern geschrieben) und in FoamMesh öffnen. Ein blockierender Befund wird gezeigt; nichts wird gespeichert oder gesendet.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_publish.py"/>
@@ -32870,8 +33418,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_publish.py"/>
-        <source>Build a far-field tube around the selection, aligned to the flow axis. One model length of clearance upstream and radially, two downstream; refine them through the operation record.</source>
-        <translation>Ein Fernfeldrohr um die Auswahl bauen, an der Strömungsachse ausgerichtet. Eine Modelllänge Abstand stromaufwärts und radial, zwei stromabwärts; über den Operationsdatensatz verfeinern.</translation>
+        <source>Build a far-field tube around the selection, aligned to the flow axis. One model length of clearance upstream and radially, two downstream; set them in the Upstream, Downstream and Radial fields of the options panel.</source>
+        <translation>Eine Fernfeldröhre um die Auswahl bauen, an der Strömungsachse ausgerichtet. Eine Modelllänge Abstand stromaufwärts und radial, zwei stromabwärts; in den Feldern Stromaufwärts, Stromabwärts und Radial des Optionspanels einstellen.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_publish.py"/>
@@ -33090,8 +33638,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_scene.py"/>
-        <source>Add a spot light: a cone from a point aimed at a target; drag its handles to aim it</source>
-        <translation>Ein Spotlicht hinzufügen: ein Kegel von einem Punkt auf ein Ziel; zum Ausrichten seine Griffe ziehen</translation>
+        <source>Add a spot light: a cone from a point aimed at a target; drag its handles to aim it. It casts no shadow until Casts shadows is ticked in its card</source>
+        <translation>Ein Spotlicht hinzufügen: ein Kegel von einem Punkt auf ein Ziel gerichtet; seine Griffe ziehen, um es auszurichten. Es wirft keinen Schatten, bis Wirft Schatten in seiner Karte angehakt ist</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene.py"/>
@@ -33100,18 +33648,18 @@
     </message>
     <message>
         <location filename="../Gui/commands_scene.py"/>
-        <source>Add key, fill and back lights placed for the current view</source>
-        <translation>Führungs-, Füll- und Gegenlicht hinzufügen, für die aktuelle Ansicht platziert</translation>
+        <source>Replace the scene's lights with key, fill and back lights placed for the current view</source>
+        <translation>Die Lichter der Szene durch Haupt-, Füll- und Gegenlicht ersetzen, für die aktuelle Ansicht platziert</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene.py"/>
-        <source>Add an even studio set of lights round the model, placed for the current view</source>
-        <translation>Eine gleichmäßige Studiobeleuchtung rund um das Modell hinzufügen, für die aktuelle Ansicht platziert</translation>
+        <source>Replace the scene's lights with an even studio set round the model, placed for the current view</source>
+        <translation>Die Lichter der Szene durch ein gleichmäßiges Studio-Set rund um das Modell ersetzen, für die aktuelle Ansicht platziert</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene.py"/>
-        <source>Add a warm sun set for the current view: from the side and above, casting shadows</source>
-        <translation>Eine warme Sonne für die aktuelle Ansicht hinzufügen: von der Seite und von oben, mit Schattenwurf</translation>
+        <source>Replace the scene's lights with a warm sun for the current view: from the side and above, casting shadows</source>
+        <translation>Die Lichter der Szene durch eine warme Sonne für die aktuelle Ansicht ersetzen: von der Seite und oben, mit Schatten</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene_display.py"/>
@@ -33130,13 +33678,13 @@
     </message>
     <message>
         <location filename="../Gui/commands_scenefx.py"/>
-        <source>Real-time shadows from the sun and spot lights that cast shadows (point lights cannot). Adds a Sun when no light casts. Pauses while you orbit. One undo step</source>
-        <translation>Echtzeitschatten von Sonnen- und Spotlichtern mit Schattenwurf (Punktlichter können das nicht). Fügt eine Sonne hinzu, wenn kein Licht Schatten wirft. Pausiert beim Umkreisen. Ein Rückgängig-Schritt</translation>
+        <source>Real-time shadows from the sun and spot lights that cast shadows (point lights cannot). Adds a Sun when no light casts; that Sun stays when Shadows goes off (M7 D-B067-4). Pauses while you orbit. One undo step</source>
+        <translation>Echtzeitschatten von der Sonne und Spotlichtern, die Schatten werfen (Punktlichter können es nicht). Fügt eine Sonne hinzu, wenn kein Licht Schatten wirft; diese Sonne bleibt, wenn Schatten ausgeht (M7 D-B067-4). Pausiert beim Drehen. Ein Rückgängig-Schritt</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scenefx.py"/>
-        <source>A soft shadow of the model on an invisible ground at its lowest point; no floor object needed. One undo step</source>
-        <translation>Ein weicher Schatten des Modells auf einem unsichtbaren Boden an seinem tiefsten Punkt; kein Bodenobjekt nötig. Ein Rückgängig-Schritt</translation>
+        <source>A soft shadow of the model on an invisible ground at its lowest point; no floor object needed. It works on its own, also with Shadows off (M7 D-B067-5). One undo step</source>
+        <translation>Ein weicher Schatten des Modells auf einem unsichtbaren Boden an seinem tiefsten Punkt; kein Bodenobjekt nötig. Er wirkt für sich, auch bei ausgeschalteten Schatten (M7 D-B067-5). Ein Rückgängig-Schritt</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scenefx.py"/>
@@ -33379,6 +33927,11 @@
         <translation>einen mit Spline (Pole) erstellten Spline wählen</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_style.py"/>
+        <source>Drag a pole, or choose an Action and set its values.</source>
+        <translation>Einen Pol ziehen oder eine Aktion wählen und ihre Werte setzen.</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_support.py"/>
         <source>Save fault.log, the Report view and version details to a zip you can send to support. Passwords, tokens, e-mail addresses and your user name are removed; crash dumps are listed, not included. Nothing is sent anywhere.</source>
         <translation>fault.log, die Berichtsansicht und Versionsdetails in ein ZIP speichern, das Sie an den Support senden können. Passwörter, Token, E-Mail-Adressen und Ihr Benutzername werden entfernt; Absturzabbilder werden aufgelistet, nicht eingeschlossen. Es wird nichts irgendwohin gesendet.</translation>
@@ -33565,8 +34118,8 @@
     </message>
     <message>
         <location filename="../Gui/commands_surface.py"/>
-        <source>Pick one boundary edge, then set how far it extends.</source>
-        <translation>Eine Randkante wählen, dann festlegen, wie weit sie verlängert wird.</translation>
+        <source>Pick one boundary edge (one face for Whole boundary), then set how far it extends.</source>
+        <translation>Eine Randkante wählen (eine Fläche für Ganzer Rand), dann einstellen, wie weit sie verlängert wird.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_surface.py"/>
@@ -33724,6 +34277,11 @@
         <translation>die zu prüfende Fläche wählen, dann die Referenz</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_surface.py"/>
+        <source>Pick the surface, then the reference; Done keeps the map, Cancel removes it.</source>
+        <translation>Die Fläche wählen, dann die Referenz; Fertig behält die Karte, Abbrechen entfernt sie.</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_surface_b3.py"/>
         <source>A patch bounded by two picked edges or a loop of three or more, each with its own G0 / G1 / G2 continuity</source>
         <translation>Ein Flächenstück, begrenzt von zwei gewählten Kanten oder einer Schleife aus drei oder mehr, jeweils mit eigener G0- / G1- / G2-Stetigkeit</translation>
@@ -33732,6 +34290,11 @@
         <location filename="../Gui/commands_surface_b3.py"/>
         <source>pick the boundary edges in order around the patch</source>
         <translation>die Randkanten in Reihenfolge um das Flächenstück wählen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_surface_b3.py"/>
+        <source>Pick the boundary edges in order around the patch.</source>
+        <translation>Die Randkanten der Reihe nach um das Flickstück wählen.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_surface_b3.py"/>
@@ -34596,6 +35159,61 @@
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
+        <source>surface finish</source>
+        <translation>Oberflächengüte</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>centre mark</source>
+        <translation>Mittelpunktkennzeichen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>centre line</source>
+        <translation>Mittellinie</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>cosmetic thread</source>
+        <translation>kosmetisches Gewinde</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>GD&amp;T frame</source>
+        <translation>GD&amp;T-Rahmen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>no material removal</source>
+        <translation>kein Materialabtrag</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>V groove</source>
+        <translation>V-Nut</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>Structural only (moves nothing)</source>
+        <translation>Nur strukturell (bewegt nichts)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>Kernel tolerance only</source>
+        <translation>Nur Kerntoleranz</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>Up to Maximum deviation</source>
+        <translation>Bis zur maximalen Abweichung</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>Unbounded (always reviewed)</source>
+        <translation>Unbegrenzt (immer geprüft)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
         <source>cylindrical</source>
         <translation>zylindrisch</translation>
     </message>
@@ -34842,12 +35460,12 @@ Datei &gt; Importieren verwenden (STEP, IGES, BREP oder STL). Der Bericht über 
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
-        <source>§14.4: this creates a FoamCAD parameter wrapped around a direct edit — not recovered CAD intent. STEP and STL do not normally carry the original design feature tree, so this drives the direct-edit record FoamCAD added on top of the imported model. It cannot know what the original designer meant by the face it moves.
+        <source>This creates a FoamCAD parameter wrapped around a direct edit — not recovered CAD intent. STEP and STL do not normally carry the original design feature tree, so this drives the direct-edit record FoamCAD added on top of the imported model. It cannot know what the original designer meant by the face it moves.
 
-This operation is review_required: certified for a human at a GUI, not for an unattended sweep.</source>
-        <translation>§14.4: Dies erstellt einen FoamCAD-Parameter um eine Direktbearbeitung herum — keine wiederhergestellte CAD-Absicht. STEP und STL tragen normalerweise nicht den ursprünglichen Feature-Baum des Entwurfs, daher steuert dies den Direktbearbeitungsdatensatz, den FoamCAD über dem importierten Modell hinzugefügt hat. Er kann nicht wissen, was der ursprüngliche Konstrukteur mit der verschobenen Fläche gemeint hat.
+Check each value it drives in the view: it is meant for use at the screen, not for an unattended sweep.</source>
+        <translation>Dies erzeugt einen FoamCAD-Parameter um eine direkte Bearbeitung – keine wiederhergestellte CAD-Absicht. STEP und STL tragen normalerweise nicht den ursprünglichen Feature-Baum, daher steuert dies den Direktbearbeitungs-Eintrag, den FoamCAD über das importierte Modell gelegt hat. Es kann nicht wissen, was der ursprüngliche Konstrukteur mit der verschobenen Fläche meinte.
 
-Diese Operation ist review_required: zertifiziert für einen Menschen an einer GUI, nicht für eine unbeaufsichtigte Variation.</translation>
+Jeden gesteuerten Wert in der Ansicht prüfen: es ist für die Arbeit am Bildschirm gedacht, nicht für einen unbeaufsichtigten Durchlauf.</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
@@ -34885,6 +35503,16 @@ Diese Operation ist review_required: zertifiziert für einen Menschen an einer G
         <location filename="../Gui/panel_rules.py"/>
         <source>Field</source>
         <translation>Feld</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_query.py"/>
+        <source>a fluid volume exists</source>
+        <translation>ein Fluidvolumen existiert</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_query.py"/>
+        <source>every face is in a region</source>
+        <translation>jede Fläche liegt in einer Region</translation>
     </message>
     <message>
         <location filename="../Gui/panel_regions.py"/>
@@ -35034,6 +35662,7 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/preferences_page.py"/>
+        <location filename="../Gui/commands_annotation.py"/>
         <source>Standard</source>
         <translation>Standard</translation>
     </message>
@@ -36384,51 +37013,6 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <translation>Alias</translation>
     </message>
     <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Steel</source>
-        <translation>Stahl</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Stainless steel</source>
-        <translation>Edelstahl</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Aluminium</source>
-        <translation>Aluminium</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Titanium</source>
-        <translation>Titan</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Copper</source>
-        <translation>Kupfer</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Brass</source>
-        <translation>Messing</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>ABS</source>
-        <translation>ABS</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Nylon (PA6)</source>
-        <translation>Nylon (PA6)</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_query.py"/>
-        <source>Water</source>
-        <translation>Wasser</translation>
-    </message>
-    <message>
         <location filename="../Gui/panel_regions.py"/>
         <source>Add a pair...</source>
         <translation>Paar hinzufügen...</translation>
@@ -36639,6 +37223,21 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/statusbar.py"/>
         <source>Paint</source>
         <translation>Malen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/statusbar.py"/>
+        <source>Box select: drag a rectangle in the 3D view to select what is inside it</source>
+        <translation>Rechteckauswahl: in der 3D-Ansicht ein Rechteck ziehen, um auszuwählen, was darin liegt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/statusbar.py"/>
+        <source>Lasso select: drag a closed outline in the 3D view to select what is inside it</source>
+        <translation>Lasso-Auswahl: in der 3D-Ansicht einen geschlossenen Umriss ziehen, um auszuwählen, was darin liegt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/statusbar.py"/>
+        <source>Paint select: drag over the model in the 3D view to select each face you cross</source>
+        <translation>Malauswahl: über das Modell in der 3D-Ansicht ziehen, um jede überstrichene Fläche auszuwählen</translation>
     </message>
     <message>
         <location filename="../Gui/structure.py"/>
@@ -37099,6 +37698,12 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <translation>COLOR_BY_REGION</translation>
     </message>
     <message>
+        <location filename="../Gui/result_text.py"/>
+        <location filename="../Gui/toolmode.py"/>
+        <source>FAILED</source>
+        <translation>FAILED</translation>
+    </message>
+    <message>
         <location filename="../Gui/ribbon.py"/>
         <source>Spreadsheet_CreateSheet</source>
         <translation>Spreadsheet_CreateSheet</translation>
@@ -37217,11 +37822,6 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/toolmode.py"/>
         <source>FoamCAD_Pull</source>
         <translation>FoamCAD_Pull</translation>
-    </message>
-    <message>
-        <location filename="../Gui/toolmode.py"/>
-        <source>FAILED</source>
-        <translation>FAILED</translation>
     </message>
     <message>
         <location filename="../Gui/toolmode.py"/>
@@ -37818,8 +38418,8 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/assembly_tree.py"/>
-        <source>visible</source>
-        <translation>sichtbar</translation>
+        <source>suppressed</source>
+        <translation>unterdrückt</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_tree.py"/>
@@ -37840,6 +38440,11 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/assembly_tree.py"/>
         <source>Assembly: {label}</source>
         <translation>Baugruppe: {label}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/assembly_tree.py"/>
+        <source>visible</source>
+        <translation>sichtbar</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_tree.py"/>
@@ -37968,23 +38573,23 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
-        <source>Keep a STEP file's assembly structure (insert as a nested sub-assembly)</source>
-        <translation>Baugruppenstruktur einer STEP-Datei beibehalten (als verschachtelte Unterbaugruppe einfügen)</translation>
+        <source>Keep a STEP file's assembly structure</source>
+        <translation>Die Baugruppenstruktur einer STEP-Datei behalten</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
-        <source>Off: a STEP file opens as flat bodies. On: its sub-assemblies, repeated parts and names are kept, and the top-level group is the source to place.</source>
-        <translation>Aus: Eine STEP-Datei wird als flache Körper geöffnet. Ein: Ihre Unterbaugruppen, wiederholten Teile und Namen bleiben erhalten, und die oberste Gruppe ist die zu platzierende Quelle.</translation>
+        <source>Off: a STEP file opens as flat bodies. On: it is inserted as a nested sub-assembly; its sub-assemblies, repeated parts and names are kept, and the top-level group is the source to place.</source>
+        <translation>Aus: eine STEP-Datei öffnet als flache Körper. An: sie wird als verschachtelte Unterbaugruppe eingefügt; ihre Unterbaugruppen, wiederholten Teile und Namen bleiben erhalten, und die oberste Gruppe ist die zu platzierende Quelle.</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
-        <source>Insert sub-assemblies as rigid (move as one body; off: flexible, joints inside stay live)</source>
-        <translation>Unterbaugruppen starr einfügen (bewegen sich als ein Körper; aus: flexibel, innere Gelenke bleiben aktiv)</translation>
+        <source>Insert sub-assemblies as rigid</source>
+        <translation>Unterbaugruppen starr einfügen</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
-        <source>Rigid: the nested assembly is solved on its own and placed as a single body. Flexible: its joints are solved together with this assembly.</source>
-        <translation>Starr: Die verschachtelte Baugruppe wird für sich gelöst und als ein einzelner Körper platziert. Flexibel: Ihre Gelenke werden zusammen mit dieser Baugruppe gelöst.</translation>
+        <source>Rigid: the nested assembly is solved on its own and placed as a single body (moves as one body). Off, flexible: its joints are solved together with this assembly (they stay live).</source>
+        <translation>Starr: die verschachtelte Baugruppe wird für sich gelöst und als ein Körper platziert (bewegt sich als ein Körper). Aus, flexibel: ihre Verbindungen werden zusammen mit dieser Baugruppe gelöst (sie bleiben aktiv).</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
@@ -38126,6 +38731,11 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
+        <source>{mate} (a {native} joint): {reason}</source>
+        <translation>{mate} (eine {native}-Verbindung): {reason}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/assembly_ui.py"/>
         <source>Joints</source>
         <translation>Gelenke</translation>
     </message>
@@ -38213,6 +38823,7 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/notices.py"/>
         <location filename="../Gui/pack_and_go_dialog.py"/>
         <location filename="../Gui/panel_param.py"/>
+        <location filename="../Gui/shortcuts.py"/>
         <location filename="../Gui/sketch_tool_settings.py"/>
         <source>Close</source>
         <translation>Schließen</translation>
@@ -38247,6 +38858,11 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/commands_assembly.py"/>
         <source>Connector {number}</source>
         <translation>Konnektor {number}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/assembly_ui.py"/>
+        <source>Distance along the joint axis (Z of the second reference's connector). The sign follows that axis: for a block seated on a plate face, +5 mm presses it 5 mm into the plate and -5 mm lifts it 5 mm.</source>
+        <translation>Abstand entlang der Verbindungsachse (Z des Konnektors der zweiten Referenz). Das Vorzeichen folgt dieser Achse: für einen auf einer Plattenfläche sitzenden Block drückt +5 mm ihn 5 mm in die Platte und -5 mm hebt ihn 5 mm an.</translation>
     </message>
     <message>
         <location filename="../Gui/assembly_ui.py"/>
@@ -38520,6 +39136,11 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/camera_panel.py"/>
         <source>line {number}: numbers only</source>
         <translation>Zeile {number}: nur Zahlen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/camera_panel.py"/>
+        <source>Add at least {needed} point/pixel pairs (now {count}).</source>
+        <translation>Mindestens {needed} Punkt/Pixel-Paare hinzufügen (jetzt {count}).</translation>
     </message>
     <message>
         <location filename="../Gui/capture.py"/>
@@ -38932,6 +39553,11 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <source>none, a new {kind}</source>
+        <translation>keines, ein neues {kind}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
         <source>Type the offset along the line; the view cuts there.</source>
         <translation>Den Versatz entlang der Linie eingeben; die Ansicht schneidet dort.</translation>
     </message>
@@ -38942,9 +39568,9 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>[FoamCAD] This document has no stored camera. Use Camera to store one.
+        <source>[FoamCAD] No stored camera: use Camera.
 </source>
-        <translation>[FoamCAD] Dieses Dokument hat keine gespeicherte Kamera. Mit Kamera eine speichern.
+        <translation>[FoamCAD] Keine gespeicherte Kamera: Kamera verwenden.
 </translation>
     </message>
     <message>
@@ -39101,6 +39727,11 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <location filename="../Gui/commands.py"/>
         <source>Drag or type a distance from the face.</source>
         <translation>Einen Abstand von der Fläche ziehen oder eingeben.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Drag or type the height of the surface.</source>
+        <translation>Die Höhe der Fläche ziehen oder eingeben.</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -39269,8 +39900,8 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>Press Enter to run every publication gate.</source>
-        <translation>Enter drücken, um jede Veröffentlichungsprüfung auszuführen.</translation>
+        <source>Press Enter to run the gates of the chosen Gate set.</source>
+        <translation>Eingabe drücken, um die Prüfungen des gewählten Prüfsatzes auszuführen.</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -39439,6 +40070,7 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/draft_route.py"/>
         <source>[FoamCAD] %s: %s
 </source>
         <translation>[FoamCAD] %s: %s
@@ -39568,6 +40200,12 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
 </source>
         <translation>[FoamCAD] {humanize}: erfordert Prüfung — {message}
 </translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/options_host.py"/>
+        <source>Target: {shown}{note}</source>
+        <translation>Ziel: {shown}{note}</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -39768,6 +40406,26 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
         <translation>%s ändern ebenfalls ihre Größe.</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>a colour as #rrggbb, for example #000000 for black</source>
+        <translation>eine Farbe als #rrggbb, zum Beispiel #000000 für Schwarz</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>a style needs a name</source>
+        <translation>ein Stil braucht einen Namen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>Set the style, then Apply.</source>
+        <translation>Den Stil einstellen, dann Anwenden.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_annotation.py"/>
+        <source>not a text or dimension: %s</source>
+        <translation>kein Text und keine Bemaßung: %s</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_assembly.py"/>
         <source>create an assembly first (New Assembly)</source>
         <translation>zuerst eine Baugruppe erstellen (Neue Baugruppe)</translation>
@@ -39819,8 +40477,8 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
-        <source>Name the copy, then Enter.</source>
-        <translation>Die Kopie benennen, dann Enter.</translation>
+        <source>Name the copy (letters, digits and _; no spaces), then Enter.</source>
+        <translation>Die Kopie benennen (Buchstaben, Ziffern und _; keine Leerzeichen), dann Eingabe.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly.py"/>
@@ -40394,6 +41052,7 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     <message>
         <location filename="../Gui/commands_assembly_matereg.py"/>
         <location filename="../Gui/commands_drafting.py"/>
+        <location filename="../Gui/draft_route.py"/>
         <location filename="../Gui/foammesh_model.py"/>
         <location filename="../Gui/param_sliders.py"/>
         <location filename="../Gui/sketch_attach.py"/>
@@ -40692,8 +41351,8 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
-        <source>Only the %d selected component(s)</source>
-        <translation>Nur die %d gewählte(n) Komponente(n)</translation>
+        <source>Only the selected component against the rest</source>
+        <translation>Nur die gewählte Komponente gegen den Rest</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
@@ -40703,8 +41362,10 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
-        <source>Common volume mm³</source>
-        <translation>Gemeinsames Volumen mm³</translation>
+        <source>Common
+volume mm³</source>
+        <translation>Gemeinsames
+Volumen mm³</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
@@ -40795,6 +41456,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
+        <source>Only the %d selected component(s)</source>
+        <translation>Nur die %d gewählte(n) Komponente(n)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_assembly_mates.py"/>
         <source>Interference check failed; see the report view.</source>
         <translation>Kollisionsprüfung fehlgeschlagen; siehe Berichtsansicht.</translation>
     </message>
@@ -40830,8 +41496,8 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
-        <source>Save an exploded view first (Explode…).</source>
-        <translation>Zuerst eine Explosionsansicht speichern (Explosion…).</translation>
+        <source>Save an exploded view first (Explode…): no configuration stores positions.</source>
+        <translation>Zuerst eine Explosionsansicht speichern (Explodieren…): keine Konfiguration speichert Positionen.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
@@ -40970,8 +41636,8 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
-        <source>below threshold</source>
-        <translation>unter dem Schwellenwert</translation>
+        <source>small overlap</source>
+        <translation>kleine Überlappung</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_mates.py"/>
@@ -41182,6 +41848,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_occurrence.py"/>
+        <source>Applies to: {names}</source>
+        <translation>Gilt für: {names}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_assembly_occurrence.py"/>
         <source>Configuration refused: {exc}</source>
         <translation>Konfiguration abgelehnt: {exc}</translation>
     </message>
@@ -41237,6 +41908,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_review.py"/>
+        <source>Each part counts in full: where parts overlap, the shared volume and its mass count in each. Assembly interference finds overlaps.</source>
+        <translation>Jedes Teil zählt voll: wo sich Teile überlappen, zählen das gemeinsame Volumen und seine Masse in jedem. Baugruppen-Kollision findet Überlappungen.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_assembly_review.py"/>
         <source>Recalculate</source>
         <translation>Neu berechnen</translation>
     </message>
@@ -41257,8 +41933,8 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_review.py"/>
-        <source>Drag %s in %s</source>
-        <translation>%s in %s ziehen</translation>
+        <source>Drag %s</source>
+        <translation>%s ziehen</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_review.py"/>
@@ -41409,6 +42085,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
         <location filename="../Gui/commands_assembly_scale.py"/>
         <source>Select the components of %s to suppress or unsuppress.</source>
         <translation>Die Komponenten von %s wählen, die unterdrückt oder wieder aktiviert werden sollen.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_assembly_scale.py"/>
+        <source>the whole assembly %s</source>
+        <translation>die ganze Baugruppe %s</translation>
     </message>
     <message>
         <location filename="../Gui/commands_assembly_scale.py"/>
@@ -41637,6 +42318,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_cfd_solver.py"/>
+        <source>choose the region the hint is for</source>
+        <translation>die Region wählen, für die der Hinweis gilt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_cfd_solver.py"/>
         <source>choose the output folder with Browse... (or type it)</source>
         <translation>den Ausgabeordner mit Durchsuchen... wählen (oder eingeben)</translation>
     </message>
@@ -41737,21 +42423,6 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
 </source>
         <translation>[FoamCAD] Solver-Export nach %s geschrieben
 </translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_datum_analysis.py"/>
-        <location filename="../Gui/commands_publish_cfd.py"/>
-        <location filename="../Gui/commands_publish_ifc.py"/>
-        <location filename="../Gui/commands_reimport.py"/>
-        <location filename="../Gui/commands_views.py"/>
-        <location filename="../Gui/dxf_export_dialog.py"/>
-        <location filename="../Gui/dxf_import_dialog.py"/>
-        <location filename="../Gui/pack_and_go_dialog.py"/>
-        <location filename="../Gui/panel_layout.py"/>
-        <location filename="../Gui/panel_param.py"/>
-        <location filename="../Gui/panel_publish.py"/>
-        <source>Browse...</source>
-        <translation>Durchsuchen...</translation>
     </message>
     <message>
         <location filename="../Gui/commands_datum_analysis.py"/>
@@ -42305,6 +42976,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_display.py"/>
+        <source>No shown body has vertex dots to size</source>
+        <translation>Kein gezeigter Körper hat Eckpunkte, deren Größe sich einstellen lässt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
         <source>%s is drawn on a drawing sheet.</source>
         <translation>%s wird auf einem Zeichenblatt gezeichnet.</translation>
     </message>
@@ -42383,6 +43059,18 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_display.py"/>
+        <source>[FoamCAD] Point Size: show a body first
+</source>
+        <translation>[FoamCAD] Punktgröße: zuerst einen Körper zeigen
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Choose the dot size, then Done.</source>
+        <translation>Die Punktgröße wählen, dann Fertig.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
         <source>[FoamCAD] Cut: %s has a face or edge selected, and Cut removes the whole body. Select the whole body to cut it, or use Pull/Combine to remove material. Nothing was copied or deleted.
 </source>
         <translation>[FoamCAD] Ausschneiden: Bei %s ist eine Fläche oder Kante gewählt, und Ausschneiden entfernt den ganzen Körper. Den ganzen Körper wählen, um ihn auszuschneiden, oder Ziehen/Kombinieren verwenden, um Material zu entfernen. Nichts wurde kopiert oder gelöscht.
@@ -42422,6 +43110,18 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
         <translation>Wählen Sie ein Material aus der Liste: {shown!r} ist keine Materialkarte.</translation>
     </message>
     <message>
+        <location filename="../Gui/commands_display.py"/>
+        <source>Point size must be {low} to {high} pixels</source>
+        <translation>Die Punktgröße muss {low} bis {high} Pixel sein</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_display.py"/>
+        <source>[FoamCAD] Delete: {part} was not deleted; {other} is built on it. Nothing was deleted.
+</source>
+        <translation>[FoamCAD] Löschen: {part} wurde nicht gelöscht; {other} baut darauf auf. Nichts wurde gelöscht.
+</translation>
+    </message>
+    <message>
         <location filename="../Gui/commands_document.py"/>
         <source>The operation produced no record to preview.</source>
         <translation>Die Operation lieferte keinen Datensatz für die Vorschau.</translation>
@@ -42433,8 +43133,8 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_document.py"/>
-        <source>Label for this checkpoint (recorded in the journal, 16.1):</source>
-        <translation>Bezeichnung für diesen Checkpoint (im Journal vermerkt, 16.1):</translation>
+        <source>Name of this revision:</source>
+        <translation>Name dieser Revision:</translation>
     </message>
     <message>
         <location filename="../Gui/commands_document.py"/>
@@ -42474,11 +43174,6 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
         <location filename="../Gui/commands_document.py"/>
         <source>Not available with Convert to solid.</source>
         <translation>Nicht verfügbar mit In Volumenkörper umwandeln.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands_document.py"/>
-        <source>Choose how the file is read, then Done.</source>
-        <translation>Wählen, wie die Datei gelesen wird, dann Fertig.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_document.py"/>
@@ -42549,6 +43244,23 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
+        <source>a path array needs at least 2 copies</source>
+        <translation>eine Pfadanordnung braucht mindestens 2 Kopien</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>[FoamCAD] Path Array: select the object to repeat, then the path (a wire or curve)
+</source>
+        <translation>[FoamCAD] Pfadanordnung: das zu wiederholende Objekt wählen, dann den Pfad (einen Draht oder eine Kurve)
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Set the copies and alignment, then Done.</source>
+        <translation>Die Kopien und die Ausrichtung einstellen, dann Fertig.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
         <source>[FoamCAD] %s is on locked layer %s; unlock the layer first (Layer Manager)
 </source>
         <translation>[FoamCAD] %s liegt auf der gesperrten Ebene %s; zuerst die Ebene entsperren (Ebenenverwaltung)
@@ -42556,8 +43268,9 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
-        <source>Set the options, then Apply.</source>
-        <translation>Die Optionen festlegen, dann Anwenden.</translation>
+        <location filename="../Gui/drawing_panels_ext.py"/>
+        <source>Set the options, then Done.</source>
+        <translation>Die Optionen festlegen, dann Fertig.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
@@ -42583,8 +43296,27 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
+        <source>ready: Done makes the path array (one undo step)</source>
+        <translation>bereit: Fertig erstellt die Pfadanordnung (ein Rückgängig-Schritt)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>[FoamCAD] Array: select the object to repeat first, then click OK
+</source>
+        <translation>[FoamCAD] Anordnung: zuerst das zu wiederholende Objekt wählen, dann OK klicken
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
         <source>%s must be a number; nothing was made</source>
         <translation>%s muss eine Zahl sein; es wurde nichts erstellt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>[FoamCAD] Stretch: no point of the selected objects is inside the rectangle (with Relative on, the opposite corner is measured from the first one); pick its first corner again
+</source>
+        <translation>[FoamCAD] Strecken: kein Punkt der gewählten Objekte liegt im Rechteck (mit Relativ an wird die gegenüberliegende Ecke von der ersten aus gemessen); seine erste Ecke erneut wählen
+</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
@@ -42592,6 +43324,11 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
 </source>
         <translation>[FoamCAD] Stutzen/Verlängern: %s
 </translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_drafting.py"/>
+        <source>Pick an edge on each of two lines, wires or arcs that meet at a corner.</source>
+        <translation>Je eine Kante auf zwei Linien, Drähten oder Bögen wählen, die sich an einer Ecke treffen.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_drafting.py"/>
@@ -42732,9 +43469,9 @@ Noch keine Teilenummer (mit Teileigenschaften setzen): {items}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_export.py"/>
-        <source>[FoamCAD] Exported %s (receipt %s.json)
+        <source>[FoamCAD] Exported %s to %s (receipt %s.json)
 </source>
-        <translation>[FoamCAD] %s exportiert (Beleg %s.json)
+        <translation>[FoamCAD] %s nach %s exportiert (Beleg %s.json)
 </translation>
     </message>
     <message>
@@ -43163,8 +43900,8 @@ Was ändern Sie?</translation>
     </message>
     <message>
         <location filename="../Gui/commands_interface.py"/>
-        <source>Review how the bodies meet, then Done records the report.</source>
-        <translation>Prüfen, wie die Körper aufeinandertreffen, dann zeichnet Fertig den Bericht auf.</translation>
+        <source>Review how the bodies meet; Done closes the report and changes nothing.</source>
+        <translation>Prüfen, wie sich die Körper treffen; Fertig schließt den Bericht und ändert nichts.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_interface.py"/>
@@ -43334,6 +44071,11 @@ Was ändern Sie?</translation>
     </message>
     <message>
         <location filename="../Gui/commands_material.py"/>
+        <source>{found} material.</source>
+        <translation>{found} Material.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_material.py"/>
         <source>{found} materials.</source>
         <translation>{found} Materialien.</translation>
     </message>
@@ -43408,6 +44150,32 @@ Was ändern Sie?</translation>
 </source>
         <translation>[FoamCAD] CSV importieren: Öffnen Sie zuerst ein Dokument
 </translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_param.py"/>
+        <source>[FoamCAD] New Sheet: open a document first
+</source>
+        <translation>[FoamCAD] Neues Blatt: zuerst ein Dokument öffnen
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_param.py"/>
+        <source>[FoamCAD] Set Alias: open a spreadsheet first (double-click one in the tree)
+</source>
+        <translation>[FoamCAD] Alias setzen: zuerst eine Tabelle öffnen (eine im Baum doppelklicken)
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_param.py"/>
+        <source>[FoamCAD] Set Alias: select one cell of the sheet first
+</source>
+        <translation>[FoamCAD] Alias setzen: zuerst eine Zelle der Tabelle wählen
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_param.py"/>
+        <source>Alias of %s (empty clears it):</source>
+        <translation>Alias von %s (leer löscht ihn):</translation>
     </message>
     <message>
         <location filename="../Gui/commands_param.py"/>
@@ -43489,6 +44257,7 @@ Was ändern Sie?</translation>
     <message>
         <location filename="../Gui/commands_param.py"/>
         <location filename="../Gui/panel.py"/>
+        <location filename="../Gui/panel_layout.py"/>
         <location filename="../Gui/panel_param.py"/>
         <source>see the report view</source>
         <translation>siehe Berichtsansicht</translation>
@@ -43629,6 +44398,11 @@ Was ändern Sie?</translation>
     </message>
     <message>
         <location filename="../Gui/commands_publish.py"/>
+        <source>Warning, does not block: {why}</source>
+        <translation>Warnung, blockiert nicht: {why}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_publish.py"/>
         <source>NOT CHECKED: required category evidence is absent for {categories}. This is not a pass (Contract E.4).</source>
         <translation>NICHT GEPRÜFT: für {categories} fehlen die erforderlichen Kategorienachweise. Das ist kein Bestehen (Contract E.4).</translation>
     </message>
@@ -43690,6 +44464,20 @@ Was ändern Sie?</translation>
         <location filename="../Gui/commands_publish_cfd.py"/>
         <source>where the set and cfd_geometry.json are written</source>
         <translation>wohin der Satz und cfd_geometry.json geschrieben werden</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_publish_cfd.py"/>
+        <location filename="../Gui/commands_publish_ifc.py"/>
+        <location filename="../Gui/commands_reimport.py"/>
+        <location filename="../Gui/commands_views.py"/>
+        <location filename="../Gui/dxf_export_dialog.py"/>
+        <location filename="../Gui/dxf_import_dialog.py"/>
+        <location filename="../Gui/pack_and_go_dialog.py"/>
+        <location filename="../Gui/panel_layout.py"/>
+        <location filename="../Gui/panel_param.py"/>
+        <location filename="../Gui/panel_publish.py"/>
+        <source>Browse...</source>
+        <translation>Durchsuchen...</translation>
     </message>
     <message>
         <location filename="../Gui/commands_publish_cfd.py"/>
@@ -43937,6 +44725,61 @@ Bericht: %s.report.json</translation>
     </message>
     <message>
         <location filename="../Gui/commands_regions.py"/>
+        <source>Apply a template</source>
+        <translation>Eine Vorlage anwenden</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Number each disconnected component</source>
+        <translation>Jede getrennte Komponente nummerieren</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Copy imported names</source>
+        <translation>Importierte Namen übernehmen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Find and replace</source>
+        <translation>Suchen und ersetzen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Name from component and role</source>
+        <translation>Name aus Komponente und Rolle</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Name from volume and surface role</source>
+        <translation>Name aus Volumen und Flächenrolle</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Generate export names</source>
+        <translation>Exportnamen erzeugen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Name interface pairs</source>
+        <translation>Schnittstellenpaare benennen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Make lower_snake_case</source>
+        <translation>In lower_snake_case umwandeln</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Number sequentially</source>
+        <translation>Fortlaufend nummerieren</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>Add a prefix or suffix</source>
+        <translation>Ein Präfix oder Suffix hinzufügen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
         <source>[FoamCAD] select exactly one object first (%d selected)
 </source>
         <translation>[FoamCAD] zuerst genau ein Objekt wählen (%d gewählt)
@@ -44033,6 +44876,11 @@ Bericht: %s.report.json</translation>
 </source>
         <translation>[FoamCAD] Massenumbenennung: Der Probelauf interface_pairs ergab keinen Plan -- %s
 </translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_regions.py"/>
+        <source>none found</source>
+        <translation>keine gefunden</translation>
     </message>
     <message>
         <location filename="../Gui/commands_regions.py"/>
@@ -44160,6 +45008,16 @@ Bericht: %s.report.json</translation>
         <location filename="../Gui/commands_reimport.py"/>
         <source>the update was refused</source>
         <translation>die Aktualisierung wurde abgelehnt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_reimport.py"/>
+        <source>set Solid in file to a number from 1 to {n}</source>
+        <translation>Volumenkörper in Datei auf eine Zahl von 1 bis {n} setzen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_reimport.py"/>
+        <source>Solid in file must be a number from 1 to {n}</source>
+        <translation>Volumenkörper in Datei muss eine Zahl von 1 bis {n} sein</translation>
     </message>
     <message>
         <location filename="../Gui/commands_reimport.py"/>
@@ -44372,8 +45230,8 @@ Bericht: %s.report.json</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene_display.py"/>
-        <source>The view shows the grid; nothing is stored until Done.</source>
-        <translation>Die Ansicht zeigt das Raster; bis Fertig wird nichts gespeichert.</translation>
+        <source>The view shows the grid; Enter or Done stores it.</source>
+        <translation>Die Ansicht zeigt das Raster; Eingabe oder Fertig speichert es.</translation>
     </message>
     <message>
         <location filename="../Gui/commands_scene_display.py"/>
@@ -44595,6 +45453,11 @@ Bericht: %s.report.json</translation>
 Colour map hidden.</source>
         <translation>
 Farbkarte ausgeblendet.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_surface.py"/>
+        <source>none needed, a new curve through the clicked or typed points</source>
+        <translation>keine nötig, eine neue Kurve durch die geklickten oder eingegebenen Punkte</translation>
     </message>
     <message>
         <location filename="../Gui/commands_surface.py"/>
@@ -44991,6 +45854,11 @@ Download: {url}</translation>
     </message>
     <message>
         <location filename="../Gui/commands_volume.py"/>
+        <source>{count} opening(s) proposed, {review} need review. Nothing was capped or changed.</source>
+        <translation>{count} Öffnung(en) vorgeschlagen, {review} brauchen eine Prüfung. Nichts wurde verschlossen oder geändert.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_volume.py"/>
         <source>Name caps from openings requires Cap every open loop first</source>
         <translation>Kappen aus Öffnungen benennen erfordert zuerst Jede offene Schleife verschließen</translation>
     </message>
@@ -45315,6 +46183,11 @@ Download: {url}</translation>
 </translation>
     </message>
     <message>
+        <location filename="../Gui/draft_route.py"/>
+        <source>Orthogonal Array</source>
+        <translation>Rechteckige Anordnung</translation>
+    </message>
+    <message>
         <location filename="../Gui/drafting_panels.py"/>
         <source>Working plane: the selection cannot define a plane (select 3 vertices, a planar face or one object); nothing changed. Clear the selection to open Working Plane Setup instead.</source>
         <translation>Arbeitsebene: Die Auswahl kann keine Ebene festlegen (3 Punkte, eine ebene Fläche oder ein Objekt wählen); nichts geändert. Leeren Sie die Auswahl, um stattdessen die Arbeitsebenen-Einrichtung zu öffnen.</translation>
@@ -45561,8 +46434,8 @@ Download: {url}</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels.py"/>
-        <source>Set the cutting plane, then click on empty sheet to place the section.</source>
-        <translation>Die Schnittebene festlegen, dann auf eine leere Stelle des Blatts klicken, um den Schnitt zu platzieren.</translation>
+        <source>Set the plane; Done or an empty-sheet click adds it beside the view.</source>
+        <translation>Die Ebene einstellen; Fertig oder ein Klick auf eine leere Blattstelle fügt sie neben der Ansicht ein.</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels.py"/>
@@ -45682,13 +46555,13 @@ Download: {url}</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels.py"/>
-        <source>Balloons added.</source>
-        <translation>Positionsnummern hinzugefügt.</translation>
+        <source>Balloons added (one undo step).</source>
+        <translation>Positionsnummern hinzugefügt (ein Rückgängig-Schritt).</translation>
     </message>
     <message>
-        <location filename="../Gui/drawing_panels_ext.py"/>
-        <source>Set the options, then Done.</source>
-        <translation>Die Optionen festlegen, dann Fertig.</translation>
+        <location filename="../Gui/drawing_panels.py"/>
+        <source>No balloon added.</source>
+        <translation>Keine Positionsnummer hinzugefügt.</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels_ext.py"/>
@@ -45782,8 +46655,8 @@ Download: {url}</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels_ext.py"/>
-        <source>Pick the vertices in order, then where the dimensions go.</source>
-        <translation>Die Eckpunkte der Reihe nach wählen, dann die Stelle für die Bemaßungen.</translation>
+        <source>Pick the vertices in order, set the side, then Done.</source>
+        <translation>Die Eckpunkte der Reihe nach wählen, die Seite einstellen, dann Fertig.</translation>
     </message>
     <message>
         <location filename="../Gui/drawing_panels_ext.py"/>
@@ -46192,8 +47065,8 @@ Download: {url}</translation>
     </message>
     <message>
         <location filename="../Gui/foammesh_handover.py"/>
-        <source>Not sent to FoamMesh, and not saved: {n} finding(s) block the hand-over. The file on disk is unchanged. Fix them (the Pairs panel lists failed or stale pairs) and publish again.</source>
-        <translation>Nicht an FoamMesh gesendet und nicht gespeichert: {n} Befund(e) blockieren die Übergabe. Die Datei auf dem Datenträger ist unverändert. Beheben Sie sie (das Paare-Panel listet fehlgeschlagene oder veraltete Paare auf) und veröffentlichen Sie erneut.</translation>
+        <source>Not sent to FoamMesh, and not saved: {n} finding(s) block the hand-over. The file on disk is unchanged. Fix them and publish again.</source>
+        <translation>Nicht an FoamMesh gesendet und nicht gespeichert: {n} Befund(e) blockieren die Übergabe. Die Datei auf der Festplatte ist unverändert. Sie beheben und erneut veröffentlichen.</translation>
     </message>
     <message>
         <location filename="../Gui/foammesh_model.py"/>
@@ -46207,6 +47080,7 @@ Download: {url}</translation>
     </message>
     <message>
         <location filename="../Gui/foammesh_model.py"/>
+        <location filename="../Gui/result_text.py"/>
         <source>passed</source>
         <translation>bestanden</translation>
     </message>
@@ -46558,11 +47432,6 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/interface_report_panel.py"/>
-        <source>%d pair(s) classified; nothing was changed.</source>
-        <translation>%d Paar(e) klassifiziert; nichts wurde geändert.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/interface_report_panel.py"/>
         <source>Select an overlapping or gapped pair to zoom to.</source>
         <translation>Ein überlappendes oder klaffendes Paar wählen, um darauf zu zoomen.</translation>
     </message>
@@ -46583,8 +47452,8 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/interface_report_panel.py"/>
-        <source>Pairs: {message}</source>
-        <translation>Paare: {message}</translation>
+        <source>%d pair(s) classified; the report changed nothing.</source>
+        <translation>%d Paar(e) eingeordnet; der Bericht hat nichts geändert.</translation>
     </message>
     <message>
         <location filename="../Gui/interface_report_panel.py"/>
@@ -46600,6 +47469,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/interface_report_panel.py"/>
         <source>Review the highlighted pairs before sharing topology.</source>
         <translation>Die hervorgehobenen Paare prüfen, bevor Topologie geteilt wird.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/interface_report_panel.py"/>
+        <source>{n} interface pair(s) made ({message}); one undo step.</source>
+        <translation>{n} Schnittstellenpaar(e) erstellt ({message}); ein Rückgängig-Schritt.</translation>
     </message>
     <message>
         <location filename="../Gui/interface_report_panel.py"/>
@@ -47115,6 +47989,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <translation>Beispiele (zum Öffnen doppelklicken):</translation>
     </message>
     <message>
+        <location filename="../Gui/onboarding.py"/>
+        <source>New in FoamCAD {version}:</source>
+        <translation>Neu in FoamCAD {version}:</translation>
+    </message>
+    <message>
         <location filename="../Gui/open_part.py"/>
         <source>Select an assembly component to open its part.</source>
         <translation>Eine Baugruppenkomponente wählen, um ihr Teil zu öffnen.</translation>
@@ -47220,6 +48099,12 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
+        <location filename="../Gui/result_text.py"/>
+        <source>No change: the model is as it was and no undo step was added.</source>
+        <translation>Keine Änderung: das Modell ist unverändert, und es wurde kein Rückgängig-Schritt hinzugefügt.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
         <source>not applied</source>
         <translation>nicht angewendet</translation>
     </message>
@@ -47280,7 +48165,6 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
-        <location filename="../Gui/panel_layout.py"/>
         <source>no such folder: %s</source>
         <translation>kein solcher Ordner: %s</translation>
     </message>
@@ -47412,11 +48296,6 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
-        <source>{value} — review required before publication</source>
-        <translation>{value} — Prüfung vor der Veröffentlichung erforderlich</translation>
-    </message>
-    <message>
-        <location filename="../Gui/options_host.py"/>
         <location filename="../Gui/result_text.py"/>
         <source>Not applied: {message}</source>
         <translation>Nicht angewendet: {message}</translation>
@@ -47426,6 +48305,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/result_text.py"/>
         <source>operation did not commit</source>
         <translation>Operation wurde nicht übernommen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>The preview shows no change: {message}</source>
+        <translation>Die Vorschau zeigt keine Änderung: {message}</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
@@ -47471,6 +48355,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
+        <source>Applied</source>
+        <translation>Angewendet</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
         <source>preview:</source>
         <translation>Vorschau:</translation>
     </message>
@@ -47491,13 +48380,15 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
-        <source>{what} for {field}</source>
-        <translation>{what} für {field}</translation>
+        <source>%s already exists.
+Do you want to replace it?</source>
+        <translation>%s existiert bereits.
+Möchten Sie sie ersetzen?</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
-        <source>completed</source>
-        <translation>abgeschlossen</translation>
+        <source>{what} for {field}</source>
+        <translation>{what} für {field}</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
@@ -47515,11 +48406,6 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
 </source>
         <translation>[FoamCAD] {shown_title}: kein Hauptfenster für die genaue Eingabe
 </translation>
-    </message>
-    <message>
-        <location filename="../Gui/options_host.py"/>
-        <source>Target: {shown}{note}</source>
-        <translation>Ziel: {shown}{note}</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
@@ -47559,6 +48445,16 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
+        <source>{value} — review required before publication</source>
+        <translation>{value} — Prüfung vor der Veröffentlichung erforderlich</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>{title}: set the options</source>
+        <translation>{title}: die Optionen einstellen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
         <source>Press Enter or Done to apply.</source>
         <translation>Enter oder Fertig drücken, um anzuwenden.</translation>
     </message>
@@ -47579,8 +48475,8 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
-        <source>the new pick is not a valid target here. Clear the selection to apply on this target, or reopen the tool on the new pick.</source>
-        <translation>die neue Auswahl ist hier kein gültiges Ziel. Auswahl aufheben, um auf dieses Ziel anzuwenden, oder das Werkzeug mit der neuen Auswahl erneut öffnen.</translation>
+        <source>completed</source>
+        <translation>abgeschlossen</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
@@ -47589,8 +48485,13 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
-        <source>kept (an empty click does not change the target).</source>
-        <translation>beibehalten (ein leerer Klick ändert das Ziel nicht).</translation>
+        <source>{title}: nothing changed since the last Done, so nothing was applied again; the tool closed. Enter applies the same values again.</source>
+        <translation>{title}: seit dem letzten Fertig hat sich nichts geändert, daher wurde nichts erneut angewendet; das Werkzeug wurde geschlossen. Eingabe wendet dieselben Werte erneut an.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>the new pick is not a valid target here. Clear the selection to apply on this target, or reopen the tool on the new pick.</source>
+        <translation>die neue Auswahl ist hier kein gültiges Ziel. Auswahl aufheben, um auf dieses Ziel anzuwenden, oder das Werkzeug mit der neuen Auswahl erneut öffnen.</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
@@ -47604,6 +48505,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/toolmode.py"/>
         <source>A commit is already running.</source>
         <translation>Ein Commit läuft bereits.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
+        <source>kept (an empty click does not change the target).</source>
+        <translation>beibehalten (ein leerer Klick ändert das Ziel nicht).</translation>
     </message>
     <message>
         <location filename="../Gui/pack_and_go_dialog.py"/>
@@ -48635,18 +49541,28 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
-        <source>Healing proposal (8.2 step 10) -- OFFERED, NOT APPLIED:</source>
-        <translation>Heilungsvorschlag (8.2 Schritt 10) -- ANGEBOTEN, NICHT ANGEWENDET:</translation>
+        <source>Healing proposal -- OFFERED, NOT APPLIED:</source>
+        <translation>Heilungsvorschlag -- ANGEBOTEN, NICHT ANGEWENDET:</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
-        <source>   &lt;-- NOT closed: this is not a watertight solid</source>
-        <translation>   &lt;-- NICHT geschlossen: Das ist kein wasserdichter Volumenkörper</translation>
+        <source>   &lt;-- closed shell(s), not a solid: no volume until Sew or Convert to solid makes one</source>
+        <translation>   &lt;-- geschlossene Schale(n), kein Volumenkörper: kein Volumen, bis Vernähen oder In Volumenkörper umwandeln einen erzeugt</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
         <source>FoamCAD Revision Comparison</source>
         <translation>FoamCAD Revisionsvergleich</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>current</source>
+        <translation>aktuell</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>no shape</source>
+        <translation>keine Form</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
@@ -48665,8 +49581,10 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
-        <source>Off: Rotate by sets the orientation about the axis in the chosen frame</source>
-        <translation>Aus: Drehen um setzt die Ausrichtung um die Achse im gewählten Bezugssystem</translation>
+        <source>On (the panel default): Rotate by turns the current orientation; it goes back to 0 after Done.
+Off: Rotate by sets the orientation about the axis in the chosen frame (the default of the operation's relative_rotation key for scripts and the agent).</source>
+        <translation>An (Standard des Panels): Drehen um dreht die aktuelle Ausrichtung; es geht nach Fertig auf 0 zurück.
+Aus: Drehen um setzt die Ausrichtung um die Achse im gewählten Bezugssystem (der Standard des Schlüssels relative_rotation der Operation für Skripte und den Agenten).</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
@@ -48835,6 +49753,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
+        <source>faces removed: %d of %d (measured)</source>
+        <translation>entfernte Flächen: %d von %d (gemessen)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
         <source>File: %s</source>
         <translation>Datei: %s</translation>
     </message>
@@ -48875,13 +49798,13 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
-        <source>      valid=%s  solids=%s  shells=%s  faces=%s  free edges=%s</source>
-        <translation>      gültig=%s  Volumenkörper=%s  Schalen=%s  Flächen=%s  freie Kanten=%s</translation>
+        <source>   &lt;-- NOT closed: this is not a watertight solid</source>
+        <translation>   &lt;-- NICHT geschlossen: Das ist kein wasserdichter Volumenkörper</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
-        <source>      volume=%s mm3   area=%s mm2</source>
-        <translation>      Volumen=%s mm3   Fläche=%s mm2</translation>
+        <source>      valid=%s  solids=%s  shells=%s  faces=%s  free edges=%s</source>
+        <translation>      gültig=%s  Volumenkörper=%s  Schalen=%s  Flächen=%s  freie Kanten=%s</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
@@ -48980,6 +49903,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
+        <source>; %d not in the table go with a matched feature (a blind hole takes its floor)</source>
+        <translation>; %d nicht in der Tabelle gehen mit einem passenden Feature (eine Sackbohrung nimmt ihren Boden)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
         <source>preview first: this operation deletes geometry</source>
         <translation>zuerst Vorschau: Diese Operation löscht Geometrie</translation>
     </message>
@@ -49015,8 +49943,33 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
+        <source>      volume=none (not a solid)   area=%s mm2</source>
+        <translation>      Volumen=keines (kein Volumenkörper)   Fläche=%s mm2</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>      volume=%s mm3   area=%s mm2</source>
+        <translation>      Volumen=%s mm3   Fläche=%s mm2</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
         <source>comparison refused: %s</source>
         <translation>Vergleich abgelehnt: %s</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>%s x %s x %s mm</source>
+        <translation>%s x %s x %s mm</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>volume %s mm³</source>
+        <translation>Volumen %s mm³</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>at (%s, %s, %s)</source>
+        <translation>bei (%s, %s, %s)</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
@@ -49032,6 +49985,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/panel_document.py"/>
         <source>select exactly one component to place (%d selected)</source>
         <translation>genau eine Komponente zum Platzieren wählen (%d gewählt)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_document.py"/>
+        <source>Choose a Reference object other than the component.</source>
+        <translation>Ein anderes Referenzobjekt als die Komponente wählen.</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
@@ -49062,11 +50020,6 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/panel_document.py"/>
         <source>select exactly one body to defeature (%d selected)</source>
         <translation>genau einen Körper zum Vereinfachen wählen (%d gewählt)</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_document.py"/>
-        <source>faces removed: %d of %d (measured)</source>
-        <translation>entfernte Flächen: %d von %d (gemessen)</translation>
     </message>
     <message>
         <location filename="../Gui/panel_document.py"/>
@@ -49212,6 +50165,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/panel_layout.py"/>
         <source>Master file</source>
         <translation>Master-Datei</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_layout.py"/>
+        <source>no such folder or file: %s</source>
+        <translation>kein solcher Ordner und keine solche Datei: %s</translation>
     </message>
     <message>
         <location filename="../Gui/panel_layout.py"/>
@@ -49441,6 +50399,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
     </message>
     <message>
         <location filename="../Gui/panel_layout.py"/>
+        <source>%d candidate(s) found and filled in Master file: press Done again to re-point the link</source>
+        <translation>%d Kandidat(en) gefunden und in Masterdatei eingetragen: erneut Fertig drücken, um den Link neu zu setzen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_layout.py"/>
         <source>Locate %s</source>
         <translation>%s suchen</translation>
     </message>
@@ -49664,6 +50627,11 @@ depth = 2*width + 10 mm [length]</translation>
         <location filename="../Gui/panel_param.py"/>
         <source>Register</source>
         <translation>Registrieren</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_param.py"/>
+        <source>select the parameter's row in the table, then run it again</source>
+        <translation>die Zeile des Parameters in der Tabelle wählen, dann erneut ausführen</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
@@ -49962,11 +50930,6 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
-        <source>%s: select the parameter's row in the table, then run it again</source>
-        <translation>%s: Die Zeile des Parameters in der Tabelle wählen und dann erneut ausführen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_param.py"/>
         <source>Edit parameter %s</source>
         <translation>Parameter %s bearbeiten</translation>
     </message>
@@ -50154,6 +51117,11 @@ depth = 2*width + 10 mm [length]</translation>
         <location filename="../Gui/panel_param.py"/>
         <source>study: tick at least one measure</source>
         <translation>Studie: mindestens eine Messgröße ankreuzen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_param.py"/>
+        <source>No configurations are defined, so the study ran on the model as it stands.</source>
+        <translation>Es sind keine Konfigurationen definiert, daher lief die Studie am Modell, wie es ist.</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
@@ -50401,11 +51369,6 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
-        <source>study: no configurations are defined; untick 'every configuration'</source>
-        <translation>Studie: Keine Konfigurationen definiert; 'jede Konfiguration' abwählen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/panel_param.py"/>
         <source>Cancelled: %d of %d points ran (%d ok, %d failed); the table keeps them. The model is as it was before the run.</source>
         <translation>Abgebrochen: %d von %d Punkten gelaufen (%d in Ordnung, %d fehlgeschlagen); die Tabelle behält sie. Das Modell ist wie vor dem Lauf.</translation>
     </message>
@@ -50556,8 +51519,8 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
-        <source>%s is not a Direct Edit Stack node. §14.4's binding drives a direct edit's own dimension; the Facade decides whether this target exists.</source>
-        <translation>%s ist kein Knoten des Direktbearbeitungsstapels. Die Bindung nach §14.4 steuert die eigene Bemaßung einer Direktbearbeitung; die Facade entscheidet, ob dieses Ziel existiert.</translation>
+        <source>%s is not a Direct Edit Stack node. This binding drives a direct edit's own dimension; the operation decides whether this target exists.</source>
+        <translation>%s ist kein Knoten des Direktbearbeitungsstapels. Diese Bindung steuert das eigene Maß einer direkten Bearbeitung; die Operation entscheidet, ob dieses Ziel existiert.</translation>
     </message>
     <message>
         <location filename="../Gui/panel_param.py"/>
@@ -50606,6 +51569,11 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_publish.py"/>
+        <source>Remembered: the folder Browse... last chose, kept for every model and the next session. Check it before writing a package for another model.</source>
+        <translation>Gemerkt: der Ordner, den Durchsuchen... zuletzt gewählt hat, gilt für jedes Modell und die nächste Sitzung. Vor dem Schreiben eines Pakets für ein anderes Modell prüfen.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_publish.py"/>
         <source>foamcad</source>
         <translation>foamcad</translation>
     </message>
@@ -50621,8 +51589,8 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_publish.py"/>
-        <source>On: validation and publication refuse a model without a fluid volume. Off: for external-boundary or surface-only packages.</source>
-        <translation>Ein: Validierung und Veröffentlichung lehnen ein Modell ohne Fluidvolumen ab. Aus: für Pakete mit Außenrand oder nur Flächen.</translation>
+        <source>On: validation and publication refuse a model without a fluid volume. Off: for external-boundary or surface-only packages. Kept, for every model, until you change it.</source>
+        <translation>An: Validierung und Veröffentlichung lehnen ein Modell ohne Fluidvolumen ab. Aus: für Pakete mit Außenrand oder nur Flächen. Bleibt für jedes Modell bestehen, bis Sie es ändern.</translation>
     </message>
     <message>
         <location filename="../Gui/panel_publish.py"/>
@@ -50673,8 +51641,8 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_publish.py"/>
-        <source>Package directory:</source>
-        <translation>Paketverzeichnis:</translation>
+        <source>Package directory (remembered):</source>
+        <translation>Paketverzeichnis (gemerkt):</translation>
     </message>
     <message>
         <location filename="../Gui/panel_publish.py"/>
@@ -51093,8 +52061,8 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_query.py"/>
-        <source>gates NOT run here: %s</source>
-        <translation>Gates hier NICHT ausgeführt: %s</translation>
+        <source>Not checked here (Publish &gt; Validate Package checks them): %s</source>
+        <translation>Hier nicht geprüft (Veröffentlichen &gt; Paket validieren prüft sie): %s</translation>
     </message>
     <message>
         <location filename="../Gui/panel_query.py"/>
@@ -51767,6 +52735,16 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/panel_wrap.py"/>
+        <source>Made as: a shell of triangles (a shape object)</source>
+        <translation>Erstellt als: eine Schale aus Dreiecken (ein Formobjekt)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_wrap.py"/>
+        <source>Made as: a Mesh object (more than 6000 triangles); it is not a body with a volume</source>
+        <translation>Erstellt als: ein Mesh-Objekt (mehr als 6000 Dreiecke); es ist kein Körper mit Volumen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/panel_wrap.py"/>
         <source>Preview wraps the selection and lists what the envelope is.</source>
         <translation>Die Vorschau umhüllt die Auswahl und listet auf, was die Hüllfläche ist.</translation>
     </message>
@@ -52137,16 +53115,6 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/preferences_page.py"/>
-        <source>Choose…</source>
-        <translation>Wählen…</translation>
-    </message>
-    <message>
-        <location filename="../Gui/preferences_page.py"/>
-        <source>Pick the folder of your texture pictures</source>
-        <translation>Den Ordner Ihrer Texturbilder wählen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/preferences_page.py"/>
         <source>Follow FoamCAD</source>
         <translation>FoamCAD folgen</translation>
     </message>
@@ -52224,6 +53192,16 @@ depth = 2*width + 10 mm [length]</translation>
         <location filename="../Gui/preferences_page.py"/>
         <source>Default scene of new documents</source>
         <translation>Standardszene neuer Dokumente</translation>
+    </message>
+    <message>
+        <location filename="../Gui/preferences_page.py"/>
+        <source>Choose…</source>
+        <translation>Wählen…</translation>
+    </message>
+    <message>
+        <location filename="../Gui/preferences_page.py"/>
+        <source>Pick the folder of your texture pictures</source>
+        <translation>Den Ordner Ihrer Texturbilder wählen</translation>
     </message>
     <message>
         <location filename="../Gui/preview.py"/>
@@ -52537,6 +53515,11 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/repair_check.py"/>
+        <source>select a body, then Check</source>
+        <translation>einen Körper wählen, dann Prüfen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/repair_check.py"/>
         <source>%d problem(s): use Next to visit them</source>
         <translation>%d Problem(e): Mit Weiter besuchen Sie sie</translation>
     </message>
@@ -52577,6 +53560,11 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/repair_check.py"/>
+        <source>%s: %d finding(s), %d problem(s)</source>
+        <translation>%s: %d Befund(e), %d Problem(e)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/repair_check.py"/>
         <source>Advanced (set)</source>
         <translation>Erweitert (gesetzt)</translation>
     </message>
@@ -52607,13 +53595,8 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/repair_check.py"/>
-        <source>select a body, then Check</source>
-        <translation>einen Körper wählen, dann Prüfen</translation>
-    </message>
-    <message>
-        <location filename="../Gui/repair_check.py"/>
-        <source>%s: %d finding(s), %d problem(s)</source>
-        <translation>%s: %d Befund(e), %d Problem(e)</translation>
+        <source>; Min feature %g mm (set in this panel; 0 is automatic)</source>
+        <translation>; Min. Feature %g mm (in diesem Panel eingestellt; 0 ist automatisch)</translation>
     </message>
     <message>
         <location filename="../Gui/repair_check.py"/>
@@ -52637,11 +53620,6 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
-        <source>No change: the model is as it was and no undo step was added.</source>
-        <translation>Keine Änderung: das Modell ist unverändert, und es wurde kein Rückgängig-Schritt hinzugefügt.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/result_text.py"/>
         <source>%d of %d pair(s) interfere, %d touch only</source>
         <translation>%d von %d Paar(en) kollidieren, %d berühren sich nur</translation>
     </message>
@@ -52657,6 +53635,46 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
+        <source>%s: %s - %d edges, largest tolerance %s mm, largest gap %s mm (limit %s mm)</source>
+        <translation>%s: %s - %d Kanten, größte Toleranz %s mm, größter Spalt %s mm (Grenze %s mm)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>edges over the limit</source>
+        <translation>Kanten über der Grenze</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>gaps over the limit</source>
+        <translation>Spalte über der Grenze</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>open seams over the limit</source>
+        <translation>offene Nähte über der Grenze</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>free edges</source>
+        <translation>freie Kanten</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>Straight: no radius</source>
+        <translation>Gerade: kein Radius</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>%d inflection(s)</source>
+        <translation>%d Wendepunkt(e)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>%s against %s: added %.5g mm3 (green), removed %.5g mm3 (red), common %.5g mm3</source>
+        <translation>%s gegen %s: hinzugefügt %.5g mm3 (grün), entfernt %.5g mm3 (rot), gemeinsam %.5g mm3</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
         <source>%s: done, but %s still fail to rebuild: %s. Repair them (Fix Feature, re-pick) or suppress them</source>
         <translation>%s: fertig, aber %s lassen sich weiterhin nicht neu aufbauen: %s. Sie reparieren (Feature korrigieren, neu wählen) oder unterdrücken</translation>
     </message>
@@ -52667,8 +53685,8 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
-        <source>{title} applied (one undo step); the tool stays open for the next one.</source>
-        <translation>{title} angewendet (ein Rückgängig-Schritt); das Werkzeug bleibt für den nächsten geöffnet.</translation>
+        <source>Wrote {n} file(s) in {folder} ({file} and {more} more); the model is as it was and no undo step was added.</source>
+        <translation>{n} Datei(en) in {folder} geschrieben ({file} und {more} weitere); das Modell ist wie zuvor und kein Rückgängig-Schritt wurde hinzugefügt.</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
@@ -52777,8 +53795,53 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
+        <source>Smallest radius %s mm on %s</source>
+        <translation>Kleinster Radius %s mm auf %s</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>%d join(s), weakest %s</source>
+        <translation>%d Übergang/Übergänge, schwächster %s</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>The bodies are identical within %.4g mm.</source>
+        <translation>Die Körper sind innerhalb von %.4g mm identisch.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>new body faces</source>
+        <translation>neue Körperflächen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>reference faces</source>
+        <translation>Referenzflächen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>Wrote {file} in {folder}; the model is as it was and no undo step was added.</source>
+        <translation>{file} in {folder} geschrieben; das Modell ist wie zuvor und kein Rückgängig-Schritt wurde hinzugefügt.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
         <source>Applied: the model changed and one undo step was added. Check the result; the operation reported: {reason}</source>
         <translation>Angewendet: das Modell wurde geändert und ein Rückgängig-Schritt hinzugefügt. Das Ergebnis prüfen; die Operation meldete: {reason}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>The tool stays open for the next one.</source>
+        <translation>Das Werkzeug bleibt für das nächste offen.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>{title}: removed (one undo step); the tool stays open for the next one.</source>
+        <translation>{title}: entfernt (ein Rückgängig-Schritt); das Werkzeug bleibt für das nächste offen.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>{title} applied (one undo step); the tool stays open for the next one.</source>
+        <translation>{title} angewendet (ein Rückgängig-Schritt); das Werkzeug bleibt für den nächsten geöffnet.</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
@@ -52792,8 +53855,33 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
+        <source>over the limit</source>
+        <translation>über der Grenze</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>Kept hidden to keep it editable: {names}</source>
+        <translation>Ausgeblendet gelassen, damit es bearbeitbar bleibt: {names}</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>Wrote {name}</source>
+        <translation>{name} geschrieben</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
         <source>%s / %s: contact area %s mm^2 (overlap %s mm^3 is below the %s mm^3 threshold)</source>
         <translation>%s / %s: Kontaktfläche %s mm^2 (Überlappung %s mm^3 liegt unter dem Schwellwert von %s mm^3)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>%s / %s: small overlap %s mm^3, under the %s mm^3 smallest volume reported</source>
+        <translation>%s / %s: kleine Überlappung %s mm^3, unter den kleinsten gemeldeten %s mm^3</translation>
+    </message>
+    <message>
+        <location filename="../Gui/result_text.py"/>
+        <source>Wrote {name} ({size} bytes) in {folder}</source>
+        <translation>{name} ({size} Bytes) in {folder} geschrieben</translation>
     </message>
     <message>
         <location filename="../Gui/result_text.py"/>
@@ -52859,6 +53947,13 @@ depth = 2*width + 10 mm [length]</translation>
         <location filename="../Gui/ribbon.py"/>
         <source>Start a local agent session for {Label}</source>
         <translation>Eine lokale Agentensitzung für {Label} starten</translation>
+    </message>
+    <message>
+        <location filename="../Gui/ribbon.py"/>
+        <source>[FoamCAD] Select something to zoom to.
+</source>
+        <translation>[FoamCAD] Etwas wählen, auf das gezoomt wird.
+</translation>
     </message>
     <message>
         <location filename="../Gui/ribbon.py"/>
@@ -54438,8 +55533,8 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Gui/surface_params.py"/>
-        <source>pick boundary edges, or one wire object, not both</source>
-        <translation>Randkanten oder ein Linienzugobjekt wählen, nicht beides</translation>
+        <source>pick boundary edges (or whole curves), or one wire object, not both</source>
+        <translation>Randkanten (oder ganze Kurven) wählen oder ein Drahtobjekt, nicht beides</translation>
     </message>
     <message>
         <location filename="../Gui/surface_params.py"/>
@@ -54455,6 +55550,11 @@ Geometrierevision: {revision}</translation>
         <location filename="../Gui/surface_params.py"/>
         <source>Whole boundary extends one picked face: pick just that face</source>
         <translation>Die gesamte Begrenzung verlängert eine gewählte Fläche: Wählen Sie nur diese Fläche</translation>
+    </message>
+    <message>
+        <location filename="../Gui/surface_params.py"/>
+        <source>pick the one boundary edge to extend across, or tick Whole boundary to extend every edge of the picked face</source>
+        <translation>die eine Randkante wählen, über die verlängert wird, oder Ganzer Rand anhaken, um jede Kante der gewählten Fläche zu verlängern</translation>
     </message>
     <message>
         <location filename="../Gui/surface_params.py"/>
@@ -55352,8 +56452,23 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Gui/workflow_panel.py"/>
+        <source>Run recipe</source>
+        <translation>Rezept ausführen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/workflow_panel.py"/>
+        <source>Not run: the model is unchanged.</source>
+        <translation>Nicht ausgeführt: das Modell ist unverändert.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/workflow_panel.py"/>
         <source>Portable model, history and checkpoints exported to {directory}</source>
         <translation>Portables Modell, Verlauf und Checkpoints nach {directory} exportiert</translation>
+    </message>
+    <message>
+        <location filename="../Gui/workflow_panel.py"/>
+        <source>Run anyway?</source>
+        <translation>Trotzdem ausführen?</translation>
     </message>
     <message>
         <location filename="../Gui/workflow_panel.py"/>
@@ -55369,6 +56484,394 @@ Geometrierevision: {revision}</translation>
         <location filename="../Gui/workflow_tree.py"/>
         <source>{label} (step {alias}, group {group})</source>
         <translation>{label} (Schritt {alias}, Gruppe {group})</translation>
+    </message>
+    <message>
+        <source>Units Calculator</source>
+        <translation type="vanished">Einheitenrechner</translation>
+    </message>
+    <message>
+        <source>Stitches the faces of the selected body into a closed shell.</source>
+        <translation type="vanished">Vernäht die Flächen des gewählten Körpers zu einer geschlossenen Schale.</translation>
+    </message>
+    <message>
+        <source>Turns real-time shadows from the sun and spot lights on or off.</source>
+        <translation type="vanished">Schaltet Echtzeitschatten von Sonne und Spotlichtern ein oder aus.</translation>
+    </message>
+    <message>
+        <source>Shows a soft shadow of the model on an invisible ground at its lowest point.</source>
+        <translation type="vanished">Zeigt einen weichen Schatten des Modells auf einem unsichtbaren Boden an seinem tiefsten Punkt.</translation>
+    </message>
+    <message>
+        <source>Adds key, fill and back lights placed for the current view.</source>
+        <translation type="vanished">Fügt Führungs-, Aufhell- und Gegenlicht hinzu, passend zur aktuellen Ansicht.</translation>
+    </message>
+    <message>
+        <source>Adds an even studio set of lights round the model.</source>
+        <translation type="vanished">Fügt einen gleichmäßigen Studiosatz von Lichtern rund um das Modell hinzu.</translation>
+    </message>
+    <message>
+        <source>Adds a warm sun from the side and above that casts shadows.</source>
+        <translation type="vanished">Fügt eine warme Sonne von der Seite und von oben hinzu, die Schatten wirft.</translation>
+    </message>
+    <message>
+        <source>Puts every panel back in its default place.</source>
+        <translation type="vanished">Setzt jedes Panel an seinen Standardplatz zurück.</translation>
+    </message>
+    <message>
+        <source>Draws a polyline through the points you click.</source>
+        <translation type="vanished">Zeichnet eine Polylinie durch die angeklickten Punkte.</translation>
+    </message>
+    <message>
+        <source>Makes a parallel copy of the selected object at a distance.</source>
+        <translation type="vanished">Erstellt eine parallele Kopie des gewählten Objekts in einem Abstand.</translation>
+    </message>
+    <message>
+        <source>Joins the selected lines and wires into one wire.</source>
+        <translation type="vanished">Verbindet die gewählten Linien und Linienzüge zu einem Linienzug.</translation>
+    </message>
+    <message>
+        <source>Edits the styles that dimensions, texts and labels use.</source>
+        <translation type="vanished">Bearbeitet die Stile, die Bemaßungen, Texte und Beschriftungen verwenden.</translation>
+    </message>
+    <message>
+        <source>Snaps to the imaginary extension of a line.</source>
+        <translation type="vanished">Fängt die gedachte Verlängerung einer Linie.</translation>
+    </message>
+    <message>
+        <source>Snaps to a line parallel to an existing edge.</source>
+        <translation type="vanished">Fängt eine Linie parallel zu einer vorhandenen Kante.</translation>
+    </message>
+    <message>
+        <source>Snaps to the point where two edges cross.</source>
+        <translation type="vanished">Fängt den Punkt, an dem sich zwei Kanten kreuzen.</translation>
+    </message>
+    <message>
+        <source>Keep the file's assembly structure (App::Part groups, links, colours, layers) instead of a flat import; ignored when merge is true.</source>
+        <translation type="vanished">Die Baugruppenstruktur der Datei (App::Part-Gruppen, Links, Farben, Layer) statt eines flachen Imports beibehalten; wird ignoriert, wenn merge true ist.</translation>
+    </message>
+    <message>
+        <source>'' (empty label)</source>
+        <translation type="vanished">'' (leere Bezeichnung)</translation>
+    </message>
+    <message>
+        <source>Largest gap sewn (also the healing cap).</source>
+        <translation type="vanished">Größte vernähte Lücke (auch die Obergrenze der Reparatur).</translation>
+    </message>
+    <message>
+        <source>BUG-930: when the fit misses its gap or continuity tolerance, retry with more poles (the ladder up to 60) and report the count used, instead of refusing.</source>
+        <translation type="vanished">BUG-930: Verfehlt die Anpassung ihre Spalt- oder Stetigkeitstoleranz, mit mehr Polen erneut versuchen (stufenweise bis 60) und die verwendete Anzahl melden, statt abzulehnen.</translation>
+    </message>
+    <message>
+        <source>Profile curve: object or edge 'Obj.EdgeN'.</source>
+        <translation type="vanished">Profilkurve: Objekt oder Kante 'Obj.EdgeN'.</translation>
+    </message>
+    <message>
+        <source>Object whose edges are analysed, or one edge as 'Object.EdgeN'.</source>
+        <translation type="vanished">Objekt, dessen Kanten analysiert werden, oder eine Kante als 'Object.EdgeN'.</translation>
+    </message>
+    <message>
+        <source>When the top-level assembly holds no component yet, fix (ground) the first inserted one in the same undo step (PLAN-021 A5-04).</source>
+        <translation type="vanished">Wenn die oberste Baugruppe noch keine Komponente enthält, die erste eingefügte im selben Rückgängig-Schritt fixieren (erden) (PLAN-021 A5-04).</translation>
+    </message>
+    <message>
+        <source>Instances including the original (linear/circular).</source>
+        <translation type="vanished">Instanzen einschließlich des Originals (linear/circular).</translation>
+    </message>
+    <message>
+        <source>Direction of the zone cylinder's axis (unitless).</source>
+        <translation type="vanished">Richtung der Achse des Zonenzylinders (einheitenlos).</translation>
+    </message>
+    <message>
+        <source>Pair kind: cyclic, cyclicNonConformal, slidingInterface, mapped or regionInterface; the legacy 'interface', 'periodic' and 'coupled' are still accepted.</source>
+        <translation type="vanished">Paarart: cyclic, cyclicNonConformal, slidingInterface, mapped oder regionInterface; die veralteten 'interface', 'periodic' und 'coupled' werden weiterhin akzeptiert.</translation>
+    </message>
+    <message>
+        <source>Selection rule to preview: a SelectionRuleDefinition dict whose `predicate` is a predicate tree.</source>
+        <translation type="vanished">Auswahlregel für die Vorschau: ein SelectionRuleDefinition-Dict, dessen `predicate` ein Prädikatbaum ist.</translation>
+    </message>
+    <message>
+        <source>Define Baffle</source>
+        <translation type="vanished">Leitblech definieren</translation>
+    </message>
+    <message>
+        <source>A closed result always becomes a solid; ticked, Sew fails unless the result closes.</source>
+        <translation type="vanished">Ein geschlossenes Ergebnis wird immer zum Volumenkörper; bei gesetztem Haken schlägt das Vernähen fehl, wenn das Ergebnis nicht geschlossen ist.</translation>
+    </message>
+    <message>
+        <source>Name of the new occurrence; empty: &lt;occurrence&gt;Independent (one occurrence only)</source>
+        <translation type="vanished">Name des neuen Vorkommens; leer: &lt;occurrence&gt;Independent (nur ein Vorkommen)</translation>
+    </message>
+    <message>
+        <source>Also store component colour and transparency</source>
+        <translation type="vanished">Auch Farbe und Transparenz der Komponenten speichern</translation>
+    </message>
+    <message>
+        <source>360 divided by it must be a whole number of at least 2 (180, 120, 90, 60 ...).</source>
+        <translation type="vanished">360 geteilt durch diesen Wert muss eine ganze Zahl von mindestens 2 sein (180, 120, 90, 60 ...).</translation>
+    </message>
+    <message>
+        <source>Blank only selects; a name also stores a named selection.</source>
+        <translation type="vanished">Leer wählt nur aus; ein Name speichert zusätzlich eine benannte Auswahl.</translation>
+    </message>
+    <message>
+        <source>Scale every imported shape about the origin, for a file whose numbers are not in the unit it was read in.</source>
+        <translation type="vanished">Jede importierte Form um den Ursprung skalieren, für eine Datei, deren Zahlen nicht in der beim Lesen verwendeten Einheit vorliegen.</translation>
+    </message>
+    <message>
+        <source>Stitch the selected body's faces into a closed shell</source>
+        <translation type="vanished">Die Flächen des gewählten Körpers zu einer geschlossenen Schale vernähen</translation>
+    </message>
+    <message>
+        <source>Solve assembly</source>
+        <translation type="vanished">Baugruppe lösen</translation>
+    </message>
+    <message>
+        <source>Create joint…</source>
+        <translation type="vanished">Verbindung erstellen…</translation>
+    </message>
+    <message>
+        <source>Edit joint…</source>
+        <translation type="vanished">Verbindung bearbeiten…</translation>
+    </message>
+    <message>
+        <source>Repair joint connectors…</source>
+        <translation type="vanished">Verbindungsanschlüsse reparieren…</translation>
+    </message>
+    <message>
+        <source>Mate Reference...</source>
+        <translation type="vanished">Verbindungsreferenz...</translation>
+    </message>
+    <message>
+        <source>Mate References...</source>
+        <translation type="vanished">Verbindungsreferenzen...</translation>
+    </message>
+    <message>
+        <source>One click: a sheet with front, top and side views plus an isometric, scaled to fit</source>
+        <translation type="vanished">Ein Klick: ein Blatt mit Vorder-, Drauf- und Seitenansicht sowie einer Isometrie, passend skaliert</translation>
+    </message>
+    <message>
+        <source>Show only the selected faces (on any number of parts) and hide every other face; clicks pass through to what lies behind. Shift+click adds a face, Ctrl+click removes one, Esc exits. Display only: nothing is saved and nothing is undoable</source>
+        <translation type="vanished">Nur die gewählten Flächen (an beliebig vielen Teilen) zeigen und alle anderen Flächen ausblenden; Klicks gehen durch auf das Dahinterliegende. Umschalt+Klick fügt eine Fläche hinzu, Strg+Klick entfernt eine, Esc beendet. Nur Anzeige: nichts wird gespeichert und nichts ist rückgängig machbar</translation>
+    </message>
+    <message>
+        <source>Sample principal curvature at the parameter midpoint of selected faces, as numbers in Inspect. It draws nothing on the model: Curvature Map colours it</source>
+        <translation type="vanished">Hauptkrümmung in der Parametermitte der gewählten Flächen abtasten, als Zahlen in Inspect. Am Modell wird nichts gezeichnet: die Krümmungskarte färbt es</translation>
+    </message>
+    <message>
+        <source>Classify how the selected bodies meet: overlapping, conformal, non-conformal, gapped. Read-only (select two or more bodies)</source>
+        <translation type="vanished">Klassifizieren, wie die gewählten Körper aufeinandertreffen: überlappend, konform, nicht konform, mit Spalt. Nur lesend (zwei oder mehr Körper wählen)</translation>
+    </message>
+    <message>
+        <source>Save the document (its FoamMesh section is written with every save), check that it is ready for FoamMesh, and open it in FoamMesh. A blocking finding is shown and nothing is sent; the file stays saved.</source>
+        <translation type="vanished">Das Dokument speichern (sein FoamMesh-Abschnitt wird bei jedem Speichern geschrieben), prüfen, ob es für FoamMesh bereit ist, und es in FoamMesh öffnen. Ein blockierender Befund wird angezeigt und nichts wird gesendet; die Datei bleibt gespeichert.</translation>
+    </message>
+    <message>
+        <source>Build a far-field tube around the selection, aligned to the flow axis. One model length of clearance upstream and radially, two downstream; refine them through the operation record.</source>
+        <translation type="vanished">Ein Fernfeldrohr um die Auswahl bauen, an der Strömungsachse ausgerichtet. Eine Modelllänge Abstand stromaufwärts und radial, zwei stromabwärts; über den Operationsdatensatz verfeinern.</translation>
+    </message>
+    <message>
+        <source>Add a spot light: a cone from a point aimed at a target; drag its handles to aim it</source>
+        <translation type="vanished">Ein Spotlicht hinzufügen: ein Kegel von einem Punkt auf ein Ziel; zum Ausrichten seine Griffe ziehen</translation>
+    </message>
+    <message>
+        <source>Add key, fill and back lights placed for the current view</source>
+        <translation type="vanished">Führungs-, Füll- und Gegenlicht hinzufügen, für die aktuelle Ansicht platziert</translation>
+    </message>
+    <message>
+        <source>Add an even studio set of lights round the model, placed for the current view</source>
+        <translation type="vanished">Eine gleichmäßige Studiobeleuchtung rund um das Modell hinzufügen, für die aktuelle Ansicht platziert</translation>
+    </message>
+    <message>
+        <source>Add a warm sun set for the current view: from the side and above, casting shadows</source>
+        <translation type="vanished">Eine warme Sonne für die aktuelle Ansicht hinzufügen: von der Seite und von oben, mit Schattenwurf</translation>
+    </message>
+    <message>
+        <source>Real-time shadows from the sun and spot lights that cast shadows (point lights cannot). Adds a Sun when no light casts. Pauses while you orbit. One undo step</source>
+        <translation type="vanished">Echtzeitschatten von Sonnen- und Spotlichtern mit Schattenwurf (Punktlichter können das nicht). Fügt eine Sonne hinzu, wenn kein Licht Schatten wirft. Pausiert beim Umkreisen. Ein Rückgängig-Schritt</translation>
+    </message>
+    <message>
+        <source>A soft shadow of the model on an invisible ground at its lowest point; no floor object needed. One undo step</source>
+        <translation type="vanished">Ein weicher Schatten des Modells auf einem unsichtbaren Boden an seinem tiefsten Punkt; kein Bodenobjekt nötig. Ein Rückgängig-Schritt</translation>
+    </message>
+    <message>
+        <source>Pick one boundary edge, then set how far it extends.</source>
+        <translation type="vanished">Eine Randkante wählen, dann festlegen, wie weit sie verlängert wird.</translation>
+    </message>
+    <message>
+        <source>§14.4: this creates a FoamCAD parameter wrapped around a direct edit — not recovered CAD intent. STEP and STL do not normally carry the original design feature tree, so this drives the direct-edit record FoamCAD added on top of the imported model. It cannot know what the original designer meant by the face it moves.
+
+This operation is review_required: certified for a human at a GUI, not for an unattended sweep.</source>
+        <translation type="vanished">§14.4: Dies erstellt einen FoamCAD-Parameter um eine Direktbearbeitung herum — keine wiederhergestellte CAD-Absicht. STEP und STL tragen normalerweise nicht den ursprünglichen Feature-Baum des Entwurfs, daher steuert dies den Direktbearbeitungsdatensatz, den FoamCAD über dem importierten Modell hinzugefügt hat. Er kann nicht wissen, was der ursprüngliche Konstrukteur mit der verschobenen Fläche gemeint hat.
+
+Diese Operation ist review_required: zertifiziert für einen Menschen an einer GUI, nicht für eine unbeaufsichtigte Variation.</translation>
+    </message>
+    <message>
+        <source>Steel</source>
+        <translation type="vanished">Stahl</translation>
+    </message>
+    <message>
+        <source>Stainless steel</source>
+        <translation type="vanished">Edelstahl</translation>
+    </message>
+    <message>
+        <source>Aluminium</source>
+        <translation type="vanished">Aluminium</translation>
+    </message>
+    <message>
+        <source>Titanium</source>
+        <translation type="vanished">Titan</translation>
+    </message>
+    <message>
+        <source>Copper</source>
+        <translation type="vanished">Kupfer</translation>
+    </message>
+    <message>
+        <source>Brass</source>
+        <translation type="vanished">Messing</translation>
+    </message>
+    <message>
+        <source>ABS</source>
+        <translation type="vanished">ABS</translation>
+    </message>
+    <message>
+        <source>Nylon (PA6)</source>
+        <translation type="vanished">Nylon (PA6)</translation>
+    </message>
+    <message>
+        <source>Water</source>
+        <translation type="vanished">Wasser</translation>
+    </message>
+    <message>
+        <source>Keep a STEP file's assembly structure (insert as a nested sub-assembly)</source>
+        <translation type="vanished">Baugruppenstruktur einer STEP-Datei beibehalten (als verschachtelte Unterbaugruppe einfügen)</translation>
+    </message>
+    <message>
+        <source>Off: a STEP file opens as flat bodies. On: its sub-assemblies, repeated parts and names are kept, and the top-level group is the source to place.</source>
+        <translation type="vanished">Aus: Eine STEP-Datei wird als flache Körper geöffnet. Ein: Ihre Unterbaugruppen, wiederholten Teile und Namen bleiben erhalten, und die oberste Gruppe ist die zu platzierende Quelle.</translation>
+    </message>
+    <message>
+        <source>Insert sub-assemblies as rigid (move as one body; off: flexible, joints inside stay live)</source>
+        <translation type="vanished">Unterbaugruppen starr einfügen (bewegen sich als ein Körper; aus: flexibel, innere Gelenke bleiben aktiv)</translation>
+    </message>
+    <message>
+        <source>Rigid: the nested assembly is solved on its own and placed as a single body. Flexible: its joints are solved together with this assembly.</source>
+        <translation type="vanished">Starr: Die verschachtelte Baugruppe wird für sich gelöst und als ein einzelner Körper platziert. Flexibel: Ihre Gelenke werden zusammen mit dieser Baugruppe gelöst.</translation>
+    </message>
+    <message>
+        <source>[FoamCAD] This document has no stored camera. Use Camera to store one.
+</source>
+        <translation type="vanished">[FoamCAD] Dieses Dokument hat keine gespeicherte Kamera. Mit Kamera eine speichern.
+</translation>
+    </message>
+    <message>
+        <source>Press Enter to run every publication gate.</source>
+        <translation type="vanished">Enter drücken, um jede Veröffentlichungsprüfung auszuführen.</translation>
+    </message>
+    <message>
+        <source>Name the copy, then Enter.</source>
+        <translation type="vanished">Die Kopie benennen, dann Enter.</translation>
+    </message>
+    <message>
+        <source>Common volume mm³</source>
+        <translation type="vanished">Gemeinsames Volumen mm³</translation>
+    </message>
+    <message>
+        <source>Save an exploded view first (Explode…).</source>
+        <translation type="vanished">Zuerst eine Explosionsansicht speichern (Explosion…).</translation>
+    </message>
+    <message>
+        <source>below threshold</source>
+        <translation type="vanished">unter dem Schwellenwert</translation>
+    </message>
+    <message>
+        <source>Drag %s in %s</source>
+        <translation type="vanished">%s in %s ziehen</translation>
+    </message>
+    <message>
+        <source>Label for this checkpoint (recorded in the journal, 16.1):</source>
+        <translation type="vanished">Bezeichnung für diesen Checkpoint (im Journal vermerkt, 16.1):</translation>
+    </message>
+    <message>
+        <source>Choose how the file is read, then Done.</source>
+        <translation type="vanished">Wählen, wie die Datei gelesen wird, dann Fertig.</translation>
+    </message>
+    <message>
+        <source>Set the options, then Apply.</source>
+        <translation type="vanished">Die Optionen festlegen, dann Anwenden.</translation>
+    </message>
+    <message>
+        <source>[FoamCAD] Exported %s (receipt %s.json)
+</source>
+        <translation type="vanished">[FoamCAD] %s exportiert (Beleg %s.json)
+</translation>
+    </message>
+    <message>
+        <source>Review how the bodies meet, then Done records the report.</source>
+        <translation type="vanished">Prüfen, wie die Körper aufeinandertreffen, dann zeichnet Fertig den Bericht auf.</translation>
+    </message>
+    <message>
+        <source>The view shows the grid; nothing is stored until Done.</source>
+        <translation type="vanished">Die Ansicht zeigt das Raster; bis Fertig wird nichts gespeichert.</translation>
+    </message>
+    <message>
+        <source>Set the cutting plane, then click on empty sheet to place the section.</source>
+        <translation type="vanished">Die Schnittebene festlegen, dann auf eine leere Stelle des Blatts klicken, um den Schnitt zu platzieren.</translation>
+    </message>
+    <message>
+        <source>Balloons added.</source>
+        <translation type="vanished">Positionsnummern hinzugefügt.</translation>
+    </message>
+    <message>
+        <source>Pick the vertices in order, then where the dimensions go.</source>
+        <translation type="vanished">Die Eckpunkte der Reihe nach wählen, dann die Stelle für die Bemaßungen.</translation>
+    </message>
+    <message>
+        <source>Not sent to FoamMesh, and not saved: {n} finding(s) block the hand-over. The file on disk is unchanged. Fix them (the Pairs panel lists failed or stale pairs) and publish again.</source>
+        <translation type="vanished">Nicht an FoamMesh gesendet und nicht gespeichert: {n} Befund(e) blockieren die Übergabe. Die Datei auf dem Datenträger ist unverändert. Beheben Sie sie (das Paare-Panel listet fehlgeschlagene oder veraltete Paare auf) und veröffentlichen Sie erneut.</translation>
+    </message>
+    <message>
+        <source>%d pair(s) classified; nothing was changed.</source>
+        <translation type="vanished">%d Paar(e) klassifiziert; nichts wurde geändert.</translation>
+    </message>
+    <message>
+        <source>Pairs: {message}</source>
+        <translation type="vanished">Paare: {message}</translation>
+    </message>
+    <message>
+        <source>Healing proposal (8.2 step 10) -- OFFERED, NOT APPLIED:</source>
+        <translation type="vanished">Heilungsvorschlag (8.2 Schritt 10) -- ANGEBOTEN, NICHT ANGEWENDET:</translation>
+    </message>
+    <message>
+        <source>Off: Rotate by sets the orientation about the axis in the chosen frame</source>
+        <translation type="vanished">Aus: Drehen um setzt die Ausrichtung um die Achse im gewählten Bezugssystem</translation>
+    </message>
+    <message>
+        <source>%s: select the parameter's row in the table, then run it again</source>
+        <translation type="vanished">%s: Die Zeile des Parameters in der Tabelle wählen und dann erneut ausführen</translation>
+    </message>
+    <message>
+        <source>study: no configurations are defined; untick 'every configuration'</source>
+        <translation type="vanished">Studie: Keine Konfigurationen definiert; 'jede Konfiguration' abwählen</translation>
+    </message>
+    <message>
+        <source>%s is not a Direct Edit Stack node. §14.4's binding drives a direct edit's own dimension; the Facade decides whether this target exists.</source>
+        <translation type="vanished">%s ist kein Knoten des Direktbearbeitungsstapels. Die Bindung nach §14.4 steuert die eigene Bemaßung einer Direktbearbeitung; die Facade entscheidet, ob dieses Ziel existiert.</translation>
+    </message>
+    <message>
+        <source>On: validation and publication refuse a model without a fluid volume. Off: for external-boundary or surface-only packages.</source>
+        <translation type="vanished">Ein: Validierung und Veröffentlichung lehnen ein Modell ohne Fluidvolumen ab. Aus: für Pakete mit Außenrand oder nur Flächen.</translation>
+    </message>
+    <message>
+        <source>Package directory:</source>
+        <translation type="vanished">Paketverzeichnis:</translation>
+    </message>
+    <message>
+        <source>gates NOT run here: %s</source>
+        <translation type="vanished">Gates hier NICHT ausgeführt: %s</translation>
+    </message>
+    <message>
+        <source>pick boundary edges, or one wire object, not both</source>
+        <translation type="vanished">Randkanten oder ein Linienzugobjekt wählen, nicht beides</translation>
     </message>
     <message>
         <source>Mate references</source>

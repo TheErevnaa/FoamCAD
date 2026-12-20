@@ -77,7 +77,9 @@ class TestOptionsHostWiring(unittest.TestCase):
         self.assertIn("commit_before[0] = _document_state(document)\n        result = run(apply)", source)
         self.assertEqual(source.count("_truthful(result, commit_before[0], document)"), 3)
         self.assertIn("_COMMIT_CARRY[0] = (tool_id, kept_open_text(shown_title, _truthful(", source)  # A2 BUG-3618
-        self.assertEqual(source.count("_carried(tool_id, text, new_state == lifecycle.PREVIEW_ERROR"), 2)
+        # M7 D-B038-4: the form's own carried() wraps _carried (and scrolls the report into view)
+        self.assertIn("shown = _carried(tool_id, text, refused, keep=keep, stamp=stamp)", source)
+        self.assertEqual(source.count("carried(preview_words(text), new_state == lifecycle.PREVIEW_ERROR"), 2)
 
 
 if __name__ == "__main__":

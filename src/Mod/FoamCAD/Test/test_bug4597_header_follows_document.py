@@ -66,5 +66,16 @@ class HeaderFollowsDocument(unittest.TestCase):
         self.assertIn("follow_active_document(FoamGui.getMainWindow(), pending, QtWidgets)", body)
 
 
+class EscapeInTheTree(unittest.TestCase):  # M7 D-B057-2: Esc in the tree did not leave the active assembly
+    def test_escape_leaves_an_active_assembly_without_a_task(self):
+        leaves = assembly_tree.escape_leaves_assembly
+        self.assertTrue(leaves("Assembly::AssemblyObject", None))
+        self.assertFalse(leaves("Assembly::AssemblyObject", object()))  # a task closes first
+        self.assertFalse(leaves("Assembly::AssemblyObject", None, False))  # LeaveEditWithEscape off
+        self.assertFalse(leaves("Sketcher::SketchObject", None))
+        self.assertFalse(leaves("", None))
+        self.assertIn("tree.installEventFilter(adapter)", SOURCE.read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -203,6 +203,23 @@ class TestSupportBundle(unittest.TestCase):
         self.assertIn("FCSB-test", text)
         self.assertNotIn("alice", text)
 
+    def test_the_manifest_counts_the_path_folders_removed(self):
+        """M7 D-B028-7: fault.log listed "redactions": [] although its paths were cut."""
+        _, manifest, info = self.make()
+        counted = sum(item["count"] for entry in manifest["entries"] for item in entry["redactions"]
+                      if item["code"] in ("PATH-FOLDERS", "USER-NAME"))
+        self.assertGreater(info["path_redactions"], 0)
+        self.assertEqual(counted, info["path_redactions"])
+
+    def test_the_preview_names_the_manifest_and_paths_lose_their_folders(self):
+        """M7 D-B028-5 (the fifth file was not listed) and D-B028-6 (a repr()'d argv path kept its folders)."""
+        _, manifest, info = self.make()
+        self.assertIn("support-manifest.json", bundle.preview_text(manifest, info))
+        logged = rb"argv=['C:\\N\\FoamCAD\\build\\bin\\FoamCAD.exe', '--write-log'] and D:\work\a.txt"
+        result, count = bundle.redact_paths(logged)
+        self.assertEqual(result, rb"argv=['[PATH]\FoamCAD.exe', '--write-log'] and [PATH]\a.txt")
+        self.assertEqual(count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

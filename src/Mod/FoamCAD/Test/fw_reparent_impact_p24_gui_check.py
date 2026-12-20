@@ -62,6 +62,9 @@ def scenario(live, lane):
                        "Esc closes the form in one press with no undo step")
             continue
         live.keys("Return", wait_ms=1500)
+        if live.active().get("options_tool") is not None and (live.undo() or 0) == undo0:
+            # D5 / BUG-4221: in a form nothing was changed in, the first Enter asks; the second applies the values shown
+            live.keys("Return", wait_ms=1500)
         end, after = time.monotonic() + 20.0, undo0
         while time.monotonic() < end and after < undo0 + 1:
             time.sleep(0.5)

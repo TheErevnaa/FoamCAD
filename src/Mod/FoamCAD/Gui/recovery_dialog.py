@@ -262,6 +262,7 @@ def _dialog_class():
                 FoamGui.activeDocument().activeView().viewAxonometric()
                 _fit_active()
                 _record_recovered(self.store, record, restored)
+                _recount_prompt(self.store)  # M7 D-B027-11
                 QtWidgets.QMessageBox.information(
                     self,
                     tr("Recovery complete"),
@@ -284,6 +285,25 @@ def _record_recovered(store, record, restored) -> None:
         store.mark_recovered(record, str(restored))
     except Exception as exc:  # noqa: BLE001 - the restored file is safe; at worst it is offered again
         FoamApp.Console.PrintWarning("[FoamCAD] could not retire recovered checkpoint: %s\n" % exc)
+
+
+def update_prompt(count) -> None:
+    """M7 D-B027-11: the status button shows what still waits, and goes when nothing does."""
+    if count:
+        _offer_recovery_button(count)
+    elif _PROMPT[0] is not None:
+        _PROMPT[0].hide()
+
+
+def _recount_prompt(store):  # pragma: no cover - real GUI integration
+    """After a restore, count again off the GUI thread: the button kept its start-up count."""
+    from PySide import QtCore
+
+    def deliver(catalog, error):
+        if error is None and catalog is not None:
+            update_prompt(len(catalog.records) + _native_deferred_count())
+
+    scan_in_background(store, deliver, QtCore.QTimer.singleShot)
 
 
 def _watermark() -> int:

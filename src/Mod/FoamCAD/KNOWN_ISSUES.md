@@ -3591,4 +3591,4 @@ kinds.
 - **BUG-4734, preview priming.** `prime_preview_check`: one owner-thread-turn row is flaky (33.5 ms against 38.8 ms
   for the whole snapshot).
 
-The owner chose to publish 1.1.5 with these open; the fixes follow in the next version.
+The owner chose to publish 1.1.5 with these open; the fixes follow in the next version. Still open in 1.1.6 (owner release decision 2026-12-20).

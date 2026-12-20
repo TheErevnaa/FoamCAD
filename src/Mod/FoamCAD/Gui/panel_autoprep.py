@@ -107,6 +107,7 @@ class AutoPrepPanel:  # pragma: no cover - requires a GUI session
         self.faces = list(picked_faces)
         self._request = request_preview
         self.widget = QtWidgets.QWidget(body)
+        self.widget._foamcad_open_at_top = True  # M7 D-B032-6: the form opens at this header, not scrolled past it
         layout = QtWidgets.QVBoxLayout(self.widget)
         layout.setContentsMargins(0, 0, 0, 0)
 

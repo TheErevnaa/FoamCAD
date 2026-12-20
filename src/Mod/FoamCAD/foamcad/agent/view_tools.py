@@ -136,7 +136,7 @@ TOOLS = [
       "align_to": {"type": "string", "description": f"Look square-on at {_PLANE_REF}, as Align to Selection / "
                                                     "View Sketch do; not with camera"},
       "rotate": {"type": "number", "description": "Spin the view about the screen normal by this many degrees, "
-                                                  "counter-clockwise positive (Spin turns 90), -360..360"},
+                                                  "counter-clockwise positive (the Spin button is -90), -360..360"},  # M7 D-B063-2
       "fit": {"type": "string", "enum": ["all", "selection", "objects"],
               "description": "Zoom extents (all), Zoom Selection (the user's selection) or fit the named objects"},
       "objects": {**_NAMES, "description": "Object names for fit=objects"},

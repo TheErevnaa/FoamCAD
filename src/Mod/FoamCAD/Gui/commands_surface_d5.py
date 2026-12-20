@@ -350,7 +350,7 @@ class SurfaceTolerance(_SurfaceTool):
     menu_text = "Edge Tolerances"
     tool_tip = ("Report the tolerance stored on every edge of a body or face and the measured gaps: the worst "
                 "edges, open seams between free edges and histograms")
-    icon_key = "checkgeo"
+    icon_key = "edgetolerance"  # M7 D-B044-5: its own icon
     pick_hint = "pick the body or face to report"
     read_only = True
     prompt = "Read only: lists the edge tolerances of the picked surface."

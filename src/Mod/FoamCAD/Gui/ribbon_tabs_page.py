@@ -128,7 +128,7 @@ def rows(entries, choice: TabChoice, operating_mode: str = "standard") -> tuple[
     """One row per ribbon tab: *entries* is (key, text) in ribbon order.
 
     A tick is what the settings show without help from the current tab, so it is the same answer the
-    More tools menu gives. Primary tabs are locked on; the Advanced tab is locked on in Advanced and
+    More tools menu gives. Primary tabs are locked on (not in the Simple preset); the Advanced tab is locked on in Advanced and
     Developer mode and is its own setting otherwise.
     """
     keys = [key for key, _text in entries]
@@ -143,7 +143,8 @@ def rows(entries, choice: TabChoice, operating_mode: str = "standard") -> tuple[
         if key == lc.DEVELOPER_TAB:
             ticked, locked = developer, forced
         else:
-            ticked, locked = key in visible, primary
+            # D-B092-2: the Simple preset shows its five tabs only, so no tab is locked on there
+            ticked, locked = key in visible, primary and choice.preset != "simple"
         result.append(Row(key, text, line, tip, ticked, locked, not key.startswith("ext:")))
     return tuple(result)
 

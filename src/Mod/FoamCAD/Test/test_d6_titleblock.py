@@ -58,6 +58,17 @@ class TestSheetSources(unittest.TestCase):
                       _Obj("Balloon"), _Obj("View001", [pin])]
         self.assertEqual([o.Name for o in TB.sheet_sources(page)], ["Base", "Pin"])
 
+    def test_the_scale_field_is_the_base_view_scale(self):
+        """M7 D-B047-2: the title block's Scale read 1 : 1 on every sheet; it is the base view's scale."""
+        top, base, iso = _Obj("Top", [_Obj("Plate")]), _Obj("Front", [_Obj("Plate")]), _Obj("Iso", [_Obj("Plate")])
+        top.Scale, base.Scale, iso.Scale, base.FcRole = 2.0, 2.0, 0.2, "base"
+        page = _Obj("Page")
+        page.Views = [_Obj("Balloon"), top, base, iso]
+        self.assertEqual(TB.sheet_scale(page), 2.0)
+        self.assertEqual((TB.scale_field(2.0), TB.scale_field(0.5), TB.scale_field(1.0)), ("2 : 1", "1 : 2", "1 : 1"))
+        page.Views = [_Obj("Balloon")]
+        self.assertIsNone(TB.sheet_scale(page))
+
 
 if __name__ == "__main__":
     unittest.main()

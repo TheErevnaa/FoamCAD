@@ -44,6 +44,31 @@ commands_scene.py,AddSunLight,CAD.SCENE.LIGHT.ADD,op_input,,,on,not_set_in_gui_c
 commands_scene.py,AddSunLight,CAD.SCENE.LIGHT.ADD,op_input,,,scene_box,set_by_command
 commands_scene.py,AddSunLight,CAD.SCENE.LIGHT.ADD,op_input,,,show_manipulator,set_by_command
 commands_scene.py,AddSunLight,CAD.SCENE.LIGHT.ADD,op_input,,,target,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,all,bool,gui: fills Objects with every text and dimension of the model (M7 OD-5); MCP lists them in objects,gui_only
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,arrow_size,length,arrow_size_end;arrow_size_start,renamed
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,arrow_type,choice,arrow_type_end;arrow_type_start,renamed
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,bold,bool,bold,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,decimals,int,decimals,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,font_name,choice,font_name,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,font_size,length,font_size,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,italic,bool,italic,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,justification,choice,justification,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,line_color,text,line_color,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,line_spacing,number,line_spacing,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,name,text,name,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,objects,text,objects,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,show_unit,bool,show_unit,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,text_color,text,text_color,same_name
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,gui_option,unit,choice,unit_override,renamed
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,action,set_by_command
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,dim_overshoot,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,ext_lines,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,ext_overshoot,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,line_width,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,new_name,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,scale_multiplier,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,show_line,not_set_in_gui_code
+commands_annotation.py,AnnotationStyle,DRAFT.ANNOTATION_STYLE,op_input,,,text_spacing,not_set_in_gui_code
 commands_display.py,Appearance,CAD.APPEARANCE.SET,op_input,,,color,set_by_command
 commands_display.py,Appearance,CAD.APPEARANCE.SET,op_input,,,default_look,set_by_command
 commands_display.py,Appearance,CAD.APPEARANCE.SET,op_input,,,display_mode,not_set_in_gui_code
@@ -994,13 +1019,16 @@ commands_datum_analysis.py,DraftAnalysis,CAD.ANALYZE.DRAFT,gui_option,samples,in
 commands_datum_analysis.py,DraftAnalysis,CAD.ANALYZE.DRAFT,gui_option,target_draft,angle,target_draft,same_name
 commands_datum_analysis.py,DraftAnalysis,CAD.ANALYZE.DRAFT,gui_option,undercuts,bool,undercuts,same_name
 commands_datum_analysis.py,DraftAnalysis,CAD.ANALYZE.DRAFT,op_input,,,target,set_by_command
+commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,align,choice,op:DRAFT.MODIFY,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,chamfer,bool,op:DRAFT.MODIFY,composite
+commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,count,int,op:DRAFT.MODIFY,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,current,bool,gui: makes the new layer current in the Draft toolbar (GUI state; MCP names the layer on each create),gui_only
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,delete,bool,delete,same_name
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,edges,pick,op:DRAFT.MODIFY,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,face_colour,choice,op:DRAFT.LAYER,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,line_colour,choice,op:DRAFT.LAYER,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,line_width,number,op:DRAFT.LAYER,composite
+commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,link,bool,op:DRAFT.MODIFY,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,name,text,name,same_name
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,gui_option,radius,length,op:DRAFT.MODIFY,composite
 commands_drafting.py,DraftToSketch,DRAFT.SKETCH.BRIDGE,op_input,,,autoconstraints,not_set_in_gui_code
@@ -1042,6 +1070,7 @@ commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,axis,not_set_in
 commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,base,not_set_in_gui_code
 commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,end,not_set_in_gui_code
 commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,gap,not_set_in_gui_code
+commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,hide_base,not_set_in_gui_code
 commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,name,not_set_in_gui_code
 commands_drawing.py,DrawingBroken,DRAWING.VIEW.BROKEN,op_input,,,start,not_set_in_gui_code
 commands_drawing.py,DrawingCallout,DRAWING.DIMENSION.CALLOUT,op_input,,,count,not_set_in_gui_code
@@ -2286,6 +2315,12 @@ commands.py,Pocket,CAD.POCKET,op_input,,,up_to_body,not_set_in_gui_code
 commands.py,Pocket,CAD.POCKET,op_input,,,up_to_face,not_set_in_gui_code
 commands.py,Pocket,CAD.POCKET,op_input,,,up_to_offset,not_set_in_gui_code
 commands.py,Pocket,CAD.POCKET,op_input,,,up_to_vertex,not_set_in_gui_code
+commands_display.py,PointSize,CAD.DISPLAY.SET,gui_option,point_size,int,point_size,same_name
+commands_display.py,PointSize,CAD.DISPLAY.SET,op_input,,,angular_deflection,not_set_in_gui_code
+commands_display.py,PointSize,CAD.DISPLAY.SET,op_input,,,deviation,not_set_in_gui_code
+commands_display.py,PointSize,CAD.DISPLAY.SET,op_input,,,display_mode,not_set_in_gui_code
+commands_display.py,PointSize,CAD.DISPLAY.SET,op_input,,,objects,set_by_command
+commands_display.py,PointSize,CAD.DISPLAY.SET,op_input,,,properties,not_set_in_gui_code
 commands_cfd_solver.py,PorousJump,CFD.POROUS_JUMP,gui_option,loss_coefficient,number,loss_coefficient,same_name
 commands_cfd_solver.py,PorousJump,CFD.POROUS_JUMP,gui_option,name,text,name,same_name
 commands_cfd_solver.py,PorousJump,CFD.POROUS_JUMP,op_input,,,faces,not_set_in_gui_code
@@ -3110,13 +3145,16 @@ commands_sketch.py,SketchText,CAD.SKETCH.TEXT,op_input,,,position,not_set_in_gui
 commands_sketch.py,SketchText,CAD.SKETCH.TEXT,op_input,,,sketch,not_set_in_gui_code
 commands_sketch.py,SketchText,CAD.SKETCH.TEXT,op_input,,,text,not_set_in_gui_code
 commands_sketch.py,SketchText,CAD.SKETCH.TEXT,op_input,,,tracking,not_set_in_gui_code
+commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,align,choice,op:DRAFT.MODIFY,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,chamfer,bool,op:DRAFT.MODIFY,composite
+commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,count,int,op:DRAFT.MODIFY,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,current,bool,gui: makes the new layer current in the Draft toolbar (GUI state; MCP names the layer on each create),gui_only
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,delete,bool,delete,same_name
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,edges,pick,op:DRAFT.MODIFY,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,face_colour,choice,op:DRAFT.LAYER,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,line_colour,choice,op:DRAFT.LAYER,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,line_width,number,op:DRAFT.LAYER,composite
+commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,link,bool,op:DRAFT.MODIFY,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,name,text,name,same_name
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,gui_option,radius,length,op:DRAFT.MODIFY,composite
 commands_drafting.py,SketchToDraft,DRAFT.SKETCH.BRIDGE,op_input,,,autoconstraints,not_set_in_gui_code

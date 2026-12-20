@@ -67,6 +67,18 @@ def fetch_url(url: str) -> str:  # pragma: no cover - network
         return response.read(65536).decode("utf-8", "replace")
 
 
+def _unreachable(exc) -> str:
+    """D-B027-8: why the feed was not read, in words: the system's error text carried a full local path."""
+    reason = getattr(exc, "reason", exc)  # urlopen wraps the cause in a URLError
+    if isinstance(reason, FileNotFoundError):
+        return "there is no file at the feed address"
+    if isinstance(reason, PermissionError):
+        return "the feed file cannot be read (no permission)"
+    if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+        return "the server did not answer in time"
+    return "the network or the server did not answer"
+
+
 def check(enabled: bool, url: str, current: str, fetch=fetch_url) -> dict:
     """{"status": disabled|no-feed|bad-feed|unreachable|current|newer, "message", ...}."""
     if not enabled:
@@ -84,7 +96,7 @@ def check(enabled: bool, url: str, current: str, fetch=fetch_url) -> dict:
         newest = str(data["version"])
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if isinstance(exc, OSError):
-            return {"status": "unreachable", "message": f"The update feed could not be reached ({exc}). "
+            return {"status": "unreachable", "message": f"The update feed could not be reached: {_unreachable(exc)}. "
                     "FoamCAD works offline; try again when the network is available."}
         return {"status": "bad-feed", "message": "The update feed is not valid JSON with a 'version' "
                 f"(for example {{\"version\": \"0.12.0\"}}): {exc}"}

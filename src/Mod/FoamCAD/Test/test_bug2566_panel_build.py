@@ -142,8 +142,11 @@ class PanelBuildTests(unittest.TestCase):
 
     def test_a_finished_background_commit_clears_working_from_a_form_that_stays_open(self):
         """BUG-3213: Done hands the command to a worker ("Working in the background..."); once it commits, a form
-        kept open (D9 C14) says what the commit did instead of still claiming to work."""
+        kept open (a double-clicked tool, OD-1) says what the commit did instead of still claiming to work."""
         QtWidgets = self.QtWidgets
+        stays = patch.object(options_host, '_STAYS_OPEN', [True])
+        stays.start()
+        self.addCleanup(stays.stop)
         receipt = types.SimpleNamespace(done=False, result=None, callbacks=[])
         receipt.add_done_callback = receipt.callbacks.append
         accepts = patch.object(options_host, 'card_accepts_input', lambda closed, _document: not closed)

@@ -121,7 +121,7 @@ _PLANE_2 = Enum(source='cad.surface_edit:PLANES', case_insensitive=True)
 _REFERENCE1 = AnyOf(STRING, Mapping({'object': OBJECT, 'subelement': STRING, 'vertex': STRING}, required=('object',)), ListOf(STRING, min_items=2))
 _RESULT_POLICY = Enum(source='direct.pull_result:POLICIES', extra=('modify',))
 _ROLE = Enum(source='semantic.region:SemanticRole')
-_RULE = Mapping({'predicate': MAPPING, 'entity_kind': STRING, 'name': STRING, 'description': TEXT_OPT, 'rule_id': SEMANTIC_ID})
+_RULE = Mapping({'predicate': AnyOf(MAPPING, STRING), 'entity_kind': STRING, 'name': STRING, 'description': TEXT_OPT, 'rule_id': SEMANTIC_ID})
 _SCHEMA = Refused('only DOC.EXPORT.STEP writes an application protocol')
 _VERIFY = Refused('only DOC.EXPORT.STEP can verify its file by reading it back')
 _MESH_ONLY = Refused('only the mesh formats (STL, OBJ, 3MF, PLY) scale or re-orient what they write')
@@ -553,8 +553,9 @@ SPEC: dict[str, dict[str, Param]] = {
                              'of the same names (CAD.ASSEMBLY.MATEREF.SET), BUG-1052 / BUG-1042 mate-on-drop.',
                              default='False'),
         'fix_first': P(BOOLEAN, 'When the top-level assembly holds no component yet, fix (ground) the first inserted '
-                       'one in the same undo step (PLAN-021 A5-04).',
-                       default='False'),
+                       'one in the same undo step (PLAN-021 A5-04; OD-10: on by default, as the Insert picker '
+                       'opens; pass false to place it free).',
+                       default='True'),
         'hide_source': P(BOOLEAN, 'Hide a source of the same document that no assembly holds once it is linked: its '
                          'occurrence takes its place on screen (BUG-4708).',
                          default='True'),
@@ -701,14 +702,14 @@ SPEC: dict[str, dict[str, Param]] = {
         'angle': P(ANGLE, 'Total angle a circular pattern spans.', default='360 deg'),
         'axis': P(AnyOf(STRING, Vector(NUMBER, 3)), 'Circular pattern axis: X, Y, Z (signed) or a vector.', default="'Z'"),
         'center': P(Vector(LENGTH, 3), 'Point the circular pattern turns about.', default='origin'),
-        'count': P(INTEGER, 'Instances including the original (linear/circular).', default='2'),
+        'count': P(INTEGER, 'Instances including the original (linear/circular); OD-10: as the card opens.', default='3 (linear), 4 (circular)'),
         'count2': P(INTEGER, 'Instances along the second linear direction.', default='1'),
         'direction': P(AnyOf(STRING, Vector(NUMBER, 3)), 'Linear direction: X, Y, Z (signed) or a vector.', default="'X'"),
         'direction2': P(AnyOf(STRING, Vector(NUMBER, 3)), 'Second linear direction (grid).', default='None'),
         'kind': P(Enum(source='cad.assembly_tools:PATTERN_KINDS'), 'Pattern kind.', required=True),
         'offset': P(LENGTH, 'Mirror plane offset along its normal.', default='0 mm'),
         'plane': P(STRING, "Mirror plane: XY, YZ, XZ or a planar face 'Occurrence.FaceN'.", default="'YZ'"),
-        'spacing': P(LENGTH, 'Linear spacing between instances.'),
+        'spacing': P(LENGTH, 'Linear spacing between instances (OD-10: as the card opens).', default='20 mm'),
         'spacing2': P(LENGTH, 'Spacing along the second direction.'),
         'target': P(OBJECT, 'Occurrence (link) to pattern.'),
         'targets': P(OBJECTS, 'Occurrences (links) to pattern.'),
@@ -978,8 +979,10 @@ SPEC: dict[str, dict[str, Param]] = {
                    'edges).',
                    default='None (all edges of target)'),
         'samples': P(Integer(8, 4096), 'Number of curvature samples per edge.', default='64'),
-        'target': P(AnyOf(OBJECT, DOTTED),
-                    "Object whose edges are analysed, or one edge as 'Object.EdgeN'.",
+        'target': P(AnyOf(AnyOf(OBJECT, DOTTED), ListOf(AnyOf(OBJECT, DOTTED), min_items=1)),
+                    "Object whose edges are analysed, or one edge as 'Object.EdgeN', or a list of both: "
+                    "the curves are analysed together, joins between them included, and each edge is "
+                    "reported as 'Object.EdgeN'.",
                     required=True),
         'tolerance': P(LENGTH,
                        'Gap tolerance (mm) above which two edge ends count as not touching.',
@@ -2636,7 +2639,10 @@ SPEC: dict[str, dict[str, Param]] = {
         'name': P(NAME,
                   'Name given to the new constraint (renameConstraint).',
                   default='None (unnamed)'),
-        'other_geometry': P(Integer(0, None), '0-based index of the second geometry.'),
+        'other_geometry': P(Integer(-2, None),
+                            '0-based index of the second geometry; for point_on_object -1 is the sketch\'s '
+                            'horizontal axis and -2 its vertical axis, for coincident -1 with other_point 1 is '
+                            'the sketch origin.'),
         'other_point': P(AnyOf(Integer(1, 2), Integer(1, 3)),
                          'Point on other_geometry: 1 start, 2 end (3 centre for distance_x/y).'),
         'other_knot': P(Integer(0, None),
@@ -3123,8 +3129,9 @@ SPEC: dict[str, dict[str, Param]] = {
                              default='1 deg'),
         'auto_poles': P(BOOLEAN,
                         'BUG-930: when the fit misses its gap or continuity tolerance, retry with more poles '
-                        '(the ladder up to 60) and report the count used, instead of refusing.',
-                        default='False'),
+                        '(the ladder up to 60) and report the count used, instead of refusing. OD-10: on by '
+                        'default, as the Boundary panel opens.',
+                        default='True'),
         'boundary': P(ListOf(AnyOf(DOTTED, Mapping({'edge': DOTTED, 'continuity': Enum(source='cad.surface_create:LEVELS', case_insensitive=True), 'support': AnyOf(DOTTED, SUBELEMENT), 'scale': NUMBER}, required=('edge',), extra=False)), min_items=2),
                    "Two boundary edges, or a loop of three or more (a loop of 3 or 5+ edges is filled n-sided, "
                    "BUG-930): 'Obj.EdgeN', each or {edge, continuity G0/G1/G2, support face, "
@@ -3349,7 +3356,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'tolerance_2d': P(Number(0, None, exclusive_min=True),
                           'Surface::Filling 2D (parametric) tolerance.',
                           default='1e-5'),
-        'tolerance_3d': P(LENGTH, 'Surface::Filling 3D tolerance.', default='1e-4 mm'),
+        'tolerance_3d': P(LENGTH, 'Surface::Filling 3D tolerance (OD-10: as the Fill panel opens).', default='0.01 mm'),
         'tolerance_g1': P(ANGLE,
                           'Surface::Filling G1 (angular) tolerance.',
                           default='0.01 rad (Surface::Filling default)'),
@@ -3425,7 +3432,7 @@ SPEC: dict[str, dict[str, Param]] = {
                         default='8'),
         'max_segments': P(COUNT, "fill_type 'constrained': maximum number of segments (as CAD.SURFACE.FILL).",
                           default='9'),
-        'tolerance_3d': P(LENGTH, "fill_type 'constrained': 3D tolerance (as CAD.SURFACE.FILL).", default='1e-4 mm'),
+        'tolerance_3d': P(LENGTH, "fill_type 'constrained': 3D tolerance (as CAD.SURFACE.FILL).", default='0.01 mm'),
         'tolerance_g1': P(ANGLE, "fill_type 'constrained': G1 (angular) tolerance (as CAD.SURFACE.FILL).",
                           default='0.01 rad'),
         'guide_tangents': P(_GUIDE_TANGENTS,
@@ -3488,7 +3495,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'length': P(LENGTH, 'extrude: distance.', default='required for extrude'),
         'name': P(NAME, 'Name for the created surface.', default="'ProfileSurface'"),
         'path': P(AnyOf(DOTTED, OBJECT), 'sweep: path curve.', default='required for sweep'),
-        'profile': P(AnyOf(DOTTED, OBJECT), "Profile curve: object or edge 'Obj.EdgeN'.", required=True),
+        'profile': P(ListOf(AnyOf(DOTTED, OBJECT), min_items=1, single_ok=True),
+                     "Profile curve: object or edge 'Obj.EdgeN', or a list of edges that join into one curve.",
+                     required=True),
         'symmetric': P(BOOLEAN, 'extrude / revolve: both sides of the profile.', default='False'),
     },
     'CAD.SURFACE.REBUILD': {
@@ -3501,9 +3510,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'source': P(AnyOf(DOTTED, OBJECT), "Untrimmed face 'Obj.FaceN' (or a one-face object) to rebuild.", required=True),
         'tolerance': P(LENGTH, 'Largest allowed deviation of the rebuilt surface; refused above it.',
                        default='None (deviation reported only)'),
-        'u_degree': P(COUNT, 'Degree in u (1-9).', default='3'),
+        'u_degree': P(COUNT, 'Degree in u (1-9).', default='the source face\'s (3 for a non-spline face)'),
         'u_poles': P(COUNT, 'Pole count in u.', required=True),
-        'v_degree': P(COUNT, 'Degree in v (1-9).', default='3'),
+        'v_degree': P(COUNT, 'Degree in v (1-9).', default='the source face\'s (3 for a non-spline face)'),
         'v_poles': P(COUNT, 'Pole count in v.', required=True),
     },
     'CAD.SURFACE.RULED': {
@@ -3526,7 +3535,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'sources': P(_SOURCES,
                      "Faces to sew: whole objects ('Obj') or single faces ('Obj.FaceN').",
                      required=True),
-        'tolerance': P(LENGTH, 'Largest gap sewn (also the healing cap).', default='1e-6 mm'),
+        'tolerance': P(LENGTH, 'Largest gap sewn (also the healing cap; OD-10: as the Sew panel opens).', default='1e-4 mm'),
     },
     'CAD.SURFACE.SYMMETRIC': {
         'continuity': P(_CONTINUITY,
@@ -4162,7 +4171,10 @@ SPEC: dict[str, dict[str, Param]] = {
                                   "(section 17.5); FoamCAD publishes the region's geometry and "
                                   'meshing intent only.'),
         'margins': P(_MARGINS,
-                     "Flow-named clearances of the region box around the body's bounding box.",
+                     "Flow-named clearances of the region box around the body's bounding box, keyed "
+                     "upstream, downstream, side, top and bottom (x, y and z are not keys). Unlike the "
+                     "panel, whose Envelope cushion starts at 1 mm on every side, the default here is "
+                     "no clearance.",  # M7 D-B030-4
                      default='all margins 0 mm'),
         'motion': P(_INTERPOLATION_ORDER,
                     'Not accepted by CFD.OVERSET_REGION: the solver decides it (section 17.5); '
@@ -4222,7 +4234,9 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'CFD.POROUS_REGION': {
         'axis': P(Vector(NUMBER, 3),
-                  "Direction of the zone cylinder's axis (unitless).",
+                  "Direction of the zone cylinder's axis as three plain numbers [x, y, z] (unitless): the "
+                  "panel's +z is [0, 0, 1], -x is [-1, 0, 0]. Radius, height and base are quantities with a "
+                  "unit, e.g. {'value': 50, 'unit': 'mm'}.",  # M7 D-B030-5
                   default='[0, 0, 1]'),
         'axis_from': P(FACE_DOTTED,
                        "A cylindrical face ('Object.FaceN', e.g. a shaft, hub or bore): the zone cylinder "
@@ -4300,7 +4314,9 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'CFD.ROTATING_REGION': {
         'axis': P(Vector(NUMBER, 3),
-                  "Direction of the zone cylinder's axis (unitless).",
+                  "Direction of the zone cylinder's axis as three plain numbers [x, y, z] (unitless): the "
+                  "panel's +z is [0, 0, 1], -x is [-1, 0, 0]. Radius, height and base are quantities with a "
+                  "unit, e.g. {'value': 50, 'unit': 'mm'}.",  # M7 D-B030-5
                   default='[0, 0, 1]'),
         'axis_from': P(FACE_DOTTED,
                        "A cylindrical face ('Object.FaceN', e.g. a shaft, hub or bore): the zone cylinder "
@@ -5821,7 +5837,9 @@ SPEC: dict[str, dict[str, Param]] = {
                  default='True'),
         'structure': P(BOOLEAN,
                        "Keep the file's assembly structure (App::Part groups, links, colours, "
-                       'layers) instead of a flat import; ignored when merge is true.',
+                       'layers) instead of a flat import; ignored when merge is true. It also decides '
+                       "the body names: with it the bodies carry the file's names (as Import IGES in "
+                       'the GUI, which ticks it), without it they are named after the file.',
                        default='False'),
     },
     'DOC.IMPORT.MESH': {
@@ -6021,9 +6039,11 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'DOC.REVISION.COMPARE': {},
     'DOC.REVISION.CREATE': {
-        'label': P(NAME,
+        # M7 D-B027-9: an empty label is refused, as Mark Revision refuses it
+        'label': P(String('a label of at most 255 characters with at least one letter, digit or sign', 255,
+                          pattern=r'^\s*\S'),
                    'User-meaningful label recorded on the revision checkpoint artifact.',
-                   default="'' (empty label)"),
+                   required=True),
     },
     'DOC.SAVE': {},
     'DOC.SAVE_AS': {
@@ -6142,6 +6162,8 @@ SPEC: dict[str, dict[str, Param]] = {
         'base': P(OBJECT, 'Drawing view to shorten.', required=True),
         'end': P(LENGTH, 'Where the removed span ends, measured from the left (or bottom) of the part.', required=True),
         'gap': P(LENGTH, 'Space left between the two closed-up ends.', default='10 mm'),
+        'hide_base': P(BOOLEAN, 'Hide the view that was broken, with its dimensions, so the broken view replaces it.',
+                       default='True'),
         'name': P(NAME, 'Name of the created view.', default="'Broken'"),
         'start': P(LENGTH, 'Where the removed span starts, measured from the left (or bottom) of the part.',
                    required=True),
@@ -6244,9 +6266,13 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'DRAFT.DRAW': {
         'closed': P(BOOLEAN, 'Wire, B-spline or Bezier: join the last point back to the first.', default='False'),
-        'face': P(BOOLEAN, 'Rectangle, circle, arc, polygon or ellipse: fill it with a face.',
+        'end_angle': P(ANGLE, 'Circle: where an arc of it ends, counter-clockwise from the x axis of its plane.',
+                       default='none: a full circle'),
+        'face': P(BOOLEAN, 'Rectangle, circle, arc, polygon, ellipse, or a closed wire or B-spline: fill it with a face.',
                   default='the Draft "Make face" setting (on), as the Draft tools (BUG-3361)'),
-        'font': P(STRING, 'shapestring: a .ttf/.otf path or a file in the Windows Fonts folder.',
+        'font': P(STRING, 'shapestring: a .ttf/.otf path or a file in the Windows Fonts folder. The Shape from '
+                          "text panel starts with the system's arial.ttf; give font 'arial.ttf' for the same shape "
+                          '(M7 D-B081-4).',
                   default='the bundled osifont'),
         'height': P(LENGTH, 'Rectangle height (y), or the shapestring letter size.',
                     default='required for a rectangle or a shapestring'),
@@ -6262,8 +6288,14 @@ SPEC: dict[str, dict[str, Param]] = {
                     'dimension 2 (+ the dimension line position); one for the origin or centre of the rest.',
                     required=True),
         'radius': P(LENGTH, 'Circle, polygon or ellipse (major) radius.', default='required for those kinds'),
-        'radius2': P(LENGTH, 'Ellipse minor radius.', default='required for an ellipse'),
+        'radius2': P(LENGTH, 'Ellipse radius along y (radius is along x); the larger one is the major axis.',
+                     default='required for an ellipse'),
+        'rotation': P(ListOf(NUMBER, 4, 4), 'Rotation of the drawing plane as a quaternion [x, y, z, w] (the Draft '
+                      'working plane the Drafting buttons draw on); points stay in world coordinates.',
+                      default="identity, or the plane's"),
         'sides': P(Integer(3, None), 'Polygon side count.', default='required for a polygon'),
+        'start_angle': P(ANGLE, 'Circle: where an arc of it starts, counter-clockwise from the x axis of its plane.',
+                         default='none: a full circle'),
         'target': P(OBJECT, 'label: the object the label names (its Label is shown).', default='none'),
         'text': P(STRING, 'Text kind: the string; a newline starts another line. shapestring: the string. label: '
                           'custom text.', default='required for text and shapestring'),
@@ -6271,6 +6303,9 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'DRAFT.MODIFY': {
         'action': P(Enum(source='cad.draft_2d:MODIFY_ACTIONS'), 'The edit to make.', default="'move'"),
+        'align': P(Enum(source='cad.draft_2d:PATH_ALIGN_MODES'),
+                   "array_path: 'off' keeps the base's orientation; 'original', 'frenet' or 'tangent' turn each copy "
+                   'with the path (Draft PathArray AlignMode).', default="'off'"),
         'angle': P(ANGLE, 'Rotate: the turn; polar array: the sweep.', default='required for rotate, 360 deg for an array'),
         'at': P(ListOf(LENGTH, 2, 3), 'split: the point [x, y] the wire is split at (its nearest point on the wire).',
                 default='required for split'),
@@ -6287,6 +6322,8 @@ SPEC: dict[str, dict[str, Param]] = {
         'distance': P(LENGTH, "Offset distance; positive is to the left of the first segment's direction (inward on a counter-clockwise outline), negative to the right. trim_extend: how far the end moves on (negative shortens).", default='required for offset'),
         'end': P(Enum(source='cad.draft_2d:WIRE_ENDS'), 'trim_extend: which end of the wire moves.', default="'end'"),
         'factor': P(NUMBER, 'Uniform scale factor.', default='required for scale'),
+        'fuse': P(BOOLEAN, 'array_ortho: fuse the copies that touch into one shape (the Ortho Array Fuse box).',
+                  default='False'),
         'layer': P(OBJECT, 'Draft layer to put new copies (copy, mirror, clone, array) on.', default='none'),
         'link': P(BOOLEAN, 'Arrays: make a link array (lighter; copies follow the base) instead of a plain one.',
                   default='orthogonal and polar: the Draft "Link array" setting (on), as their task panel; '
@@ -6305,6 +6342,8 @@ SPEC: dict[str, dict[str, Param]] = {
                     default='required for stretch'),
         'chamfer': P(BOOLEAN, 'Fillet: cut a straight chamfer instead of an arc.', default='False'),
         'rows': P(Integer(1, None), 'Orthogonal array rows.', default='1'),
+        'z_count': P(Integer(1, None), 'Orthogonal array layers along z.', default='1'),
+        'z_delta': P(ListOf(LENGTH, 2, 3), 'Orthogonal array layer step.', default='[0, 0, 10] mm'),
     },
     'DRAFT.SKETCH.BRIDGE': {
         'autoconstraints': P(BOOLEAN, 'to_sketch: add coincident, horizontal and vertical constraints.', default='True'),
@@ -7813,7 +7852,8 @@ SPEC: dict[str, dict[str, Param]] = {
                       default='None (no diff)'),
         'rule': P(_RULE,
                   'Selection rule to preview: a SelectionRuleDefinition dict whose `predicate` is '
-                  'a predicate tree.',
+                  'a predicate tree, or the predicate tree itself '
+                  '({"predicate": "surface_type", "surface_type": "cylinder"}).',
                   required=True),
         'target': P(OBJECT,
                     'Name of the document object whose faces the rule is evaluated over.',

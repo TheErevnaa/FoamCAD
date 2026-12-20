@@ -193,17 +193,66 @@ def preference_value() -> str:
     return FoamApp.ParamGet(PREF).GetString(PREF_KEY, "auto")
 
 
-def foamcad_language() -> str:
-    try:
-        import FoamGui
+GENERAL = "User parameter:BaseApp/Preferences/General"
+#: D-B092-3: FoamCAD's own language setting (Preferences > General > Language) as it was before FoamCAD's text was
+#: set to a language of its own. That switch also switches FoamCAD's stock text (BUG-1012), and the General page then
+#: shows and saves the switched language, so "Follow FoamCAD" read the switched language back.
+CORE_KEY = "CoreLanguage"
+CORE_SAVED_KEY = "CoreLanguageSaved"
 
-        return str(FoamGui.getLocale())
+
+def foamcad_language() -> str:
+    """The language FoamCAD itself is set to: Preferences > General > Language, else the system's language, as
+    FoamCAD reads it at start (not ``FoamGui.getLocale()``, which ``activate_stock_language`` changes)."""
+    try:
+        import FoamApp
+        from PySide6 import QtCore
+
+        system = QtCore.QLocale.languageToString(QtCore.QLocale().language())
+        return FoamApp.ParamGet(GENERAL).GetString("Language", system) or system
     except Exception:  # noqa: BLE001 - headless or not yet started
         return "English"
 
 
+def _keep_core_language() -> None:
+    """Before FoamCAD's text first takes a language of its own: keep FoamCAD's own language setting (once)."""
+    try:
+        import FoamApp
+
+        own = FoamApp.ParamGet(PREF)
+        if not own.GetBool(CORE_SAVED_KEY, False):
+            own.SetString(CORE_KEY, FoamApp.ParamGet(GENERAL).GetString("Language", ""))
+            own.SetBool(CORE_SAVED_KEY, True)
+    except Exception:  # noqa: BLE001 - headless or not yet started
+        pass
+
+
+def _restore_core_language() -> None:
+    """Back to "Follow FoamCAD": FoamCAD's own language setting is the one kept before the switch."""
+    try:
+        import FoamApp
+
+        own = FoamApp.ParamGet(PREF)
+        if own.GetBool(CORE_SAVED_KEY, False):
+            kept = own.GetString(CORE_KEY, "")
+            general = FoamApp.ParamGet(GENERAL)
+            if kept:
+                general.SetString("Language", kept)
+            else:
+                general.RemString("Language")
+            own.RemString(CORE_KEY)
+            own.RemBool(CORE_SAVED_KEY)
+    except Exception:  # noqa: BLE001 - headless or not yet started
+        pass
+
+
 def apply_preference() -> str:
     """Install the language the preference names; returns the code in force."""
-    code = resolve_language(preference_value(), foamcad_language())
+    setting = preference_value()
+    if setting == "auto":
+        _restore_core_language()
+    else:
+        _keep_core_language()
+    code = resolve_language(setting, foamcad_language())
     set_language(code)
     return _STATE["code"]

@@ -22,6 +22,10 @@ class MinibarKeepsClearOfATool(unittest.TestCase):
         self.assertTrue(minibar.hides_for_tool(True, ""))
         self.assertTrue(minibar.hides_for_tool(True, "Pull", summary=True))
 
+    def test_an_open_card_hides_it(self):  # M7 D-B053-2: it covered the Mate card's Swap references button
+        self.assertTrue(minibar.hides_for_tool(False, "", card=True))
+        self.assertTrue(minibar.hides_for_tool(False, "Select", summary=True, card=True))
+
     def test_no_tool_or_the_idle_summary_leaves_it(self):
         self.assertFalse(minibar.hides_for_tool(False, ""))
         self.assertFalse(minibar.hides_for_tool(False, "Select", summary=True))

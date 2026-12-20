@@ -534,6 +534,16 @@ void Document::changeSetPropertyRestored(PropertyContainer* owner, Property* pro
     }
 }
 
+void Document::changeSetPropertyAdded(PropertyContainer* owner, Property* prop)
+{
+    // FoamCAD (fix2): the add goes into the undo step before the restore records a value change for the new
+    // property, so undo removes the property instead of setting it back to its default
+    auto* obj = dynamic_cast<DocumentObject*>(owner);
+    if (obj && obj->getDocument() && obj->getDocument()->isApplyingChangeSet()) {
+        obj->getDocument()->addOrRemovePropertyOfObject(obj, prop, true);
+    }
+}
+
 void Document::journalProperty(const DocumentObject* Who, const Property* What)
 {
     auto& j = d->journal;

@@ -9,6 +9,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from _module_stubs import patch_modules  # noqa: E402 - Test/ is on the path
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from Gui.scene_fx import nodes, rig  # noqa: E402
@@ -108,6 +110,59 @@ class SceneSyncReads(unittest.TestCase):
         self.assertEqual(group.reads, 3)
         self.assertTrue(nodes.set_children(group, self.model[:2], current=[n.this for n in self.model[:3]]))
         self.assertEqual((group.reads, group.children), (3, self.model[:2]))
+
+
+class BatchSync(unittest.TestCase):
+    """M7 D-B079-8: with 76 open documents a sync of every document read the scene settings of every document once
+    per document (N x N) and held the GUI thread for seconds. A batch forgets closed views and updates the watch once."""
+
+    def test_a_sync_of_every_document_updates_the_watch_once(self):
+        docs = {"D%d" % i: mock.Mock(Name="D%d" % i) for i in range(5)}
+        app = mock.Mock(listDocuments=lambda: docs)
+        with patch_modules({"FoamApp": app}), \
+                mock.patch.object(rig, "settings_of"), mock.patch.object(rig, "lights_of", return_value=[]), \
+                mock.patch.object(nodes, "views_of", return_value=[]), \
+                mock.patch.object(rig, "_forget_closed_views") as forget, \
+                mock.patch.object(rig, "_update_watch") as watch:
+            rig.resync_all()
+            self.assertEqual((forget.call_count, watch.call_count), (1, 1))
+            rig.sync_document(docs["D0"])  # alone, it still does both
+            self.assertEqual((forget.call_count, watch.call_count), (2, 2))
+        self.assertFalse(rig._BATCH[0])
+
+
+class ActivationSyncsOneDocument(unittest.TestCase):
+    """OD-6 (D-B079-8/9): a view activation syncs the document in front only, never every open document."""
+
+    def test_only_the_front_document(self):
+        self.assertEqual(rig.activated_documents("D3", {"D1": 1, "D3": 3}), ["D3"])
+        self.assertEqual(rig.activated_documents("", {"D1": 1}), [])
+        self.assertEqual(rig.activated_documents("Gone", {"D1": 1}), [])
+
+    def test_no_document_schedules_nothing(self):
+        docs = {"D%d" % i: mock.Mock(Name="D%d" % i) for i in range(5)}
+        rig._PENDING.clear()
+        with patch_modules({"FoamApp": mock.Mock(listDocuments=lambda: docs)}), \
+                mock.patch.object(rig, "install"):
+            rig.schedule_sync(None, every=False)
+            self.assertEqual(rig._PENDING, set())
+            rig.schedule_sync(docs["D2"], every=False)
+            self.assertEqual(rig._PENDING, {"D2"})
+        rig._PENDING.clear()
+
+
+class NoCasterNoteNoBubble(unittest.TestCase):
+    """D-B025-7: "no light casts shadows" raised the notification bubble over the 3D view of every opened model."""
+
+    def test_developer_channel_once(self):
+        rig._WARNED.discard("t-nocaster")
+        with mock.patch.object(rig, "_console") as console:
+            rig._status_note_once("t-nocaster", "hint")
+            rig._status_note_once("t-nocaster", "hint")
+        console.assert_called_once_with("DeveloperWarning", "hint")
+        rig._WARNED.discard("t-nocaster")
+        source = Path(rig.__file__).read_text(encoding="utf-8")
+        self.assertIn('_status_note_once("nocaster"', source)
 
 
 if __name__ == "__main__":

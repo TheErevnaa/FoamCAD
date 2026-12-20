@@ -12,7 +12,7 @@ Through the Facade, on real FoamCAD geometry:
 - raise_degree keeps the shape; a lower degree is refused;
 - refusals: parameters of another action, a polyline, a helix, a spline
   through linked vertices, preserve on a closed curve;
-- an interpolated spline is converted to poles with a warning;
+- an interpolated spline is converted to poles with a note (M7 D-B041-4: not a warning);
 - a blend on the curve's start follows a start-pole move;
 - save, close, reopen: knots and multiplicities persist, the shape is the
   same, and the curve edits again.
@@ -216,8 +216,10 @@ def other_target_checks(doc, run):
     obj = doc.getObject("Interp")
     before = curve(obj).copy()
     r = ok(run("CAD.CURVE.EDIT", target="Interp", action="raise_degree", degree=4), "editing an interpolated spline")
-    check(f"... converts it to poles with a warning ({r.warnings})",
-          obj.Mode == "poles" and any("now defined by its" in w for w in r.warnings)
+    notes = [a.payload.get("note", "") for a in r.artifacts if isinstance(a.payload, dict)]
+    check(f"... converts it to poles with a note, not a warning ({notes}, {r.warnings})",
+          obj.Mode == "poles" and any("now defined by its" in n for n in notes)
+          and not any("now defined by its" in w for w in r.warnings)
           and deviation(before, curve(obj)) < 1e-6)
     ok(run("CAD.CURVE.CREATE", kind="polyline", name="Poly", points=pts((0, 0, 40), (10, 0, 40), (10, 10, 40))),
        "polyline")

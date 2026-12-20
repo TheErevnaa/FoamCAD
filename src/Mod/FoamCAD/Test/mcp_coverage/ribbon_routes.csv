@@ -206,23 +206,23 @@ Sketch,Modify,Text,FoamCAD_SketchText,wired,CAD.SKETCH.TEXT,facade op,typed_op,
 Sketch,Modify,Auto Constraints,FoamCAD_SketchAutoConstraints,wired,,FoamCAD GUI cmd (no op),equivalent_op,CAD.SKETCH.CONSTRAINT.AUTO (PLAN-024 4-D: the constraints the toggle adds)
 Sketch,Constrain,Dimension,Sketcher_Dimension,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
 Sketch,Constrain,Edit Dimension,FoamCAD_SketchEditDimension,wired,CAD.SKETCH.CONSTRAINT.SET,facade op,typed_op,
-Sketch,Constrain,Distance,Sketcher_ConstrainDistance,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
-Sketch,Constrain,Horizontal Dist.,Sketcher_ConstrainDistanceX,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
-Sketch,Constrain,Vertical Dist.,Sketcher_ConstrainDistanceY,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
-Sketch,Constrain,Radius,Sketcher_ConstrainRadius,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
-Sketch,Constrain,Diameter,Sketcher_ConstrainDiameter,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (PLAN-021 A3-06: diameter)
-Sketch,Constrain,Angle,Sketcher_ConstrainAngle,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
-Sketch,Constrain,Coincident,Sketcher_ConstrainCoincident,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Horizontal,Sketcher_ConstrainHorizontal,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Vertical,Sketcher_ConstrainVertical,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Parallel,Sketcher_ConstrainParallel,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Perpendicular,Sketcher_ConstrainPerpendicular,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Tangent,Sketcher_ConstrainTangent,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Equal,Sketcher_ConstrainEqual,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Symmetric,Sketcher_ConstrainSymmetric,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Point on Object,Sketcher_ConstrainPointOnObject,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Lock,Sketcher_ConstrainLock,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
-Sketch,Constrain,Block,Sketcher_ConstrainBlock,native,,native FoamCAD cmd,equivalent_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Distance,Sketcher_ConstrainDistance,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Horizontal Dist.,Sketcher_ConstrainDistanceX,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Vertical Dist.,Sketcher_ConstrainDistanceY,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Radius,Sketcher_ConstrainRadius,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Diameter,Sketcher_ConstrainDiameter,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (PLAN-021 A3-06: diameter)
+Sketch,Constrain,Angle,Sketcher_ConstrainAngle,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
+Sketch,Constrain,Coincident,Sketcher_ConstrainCoincident,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Horizontal,Sketcher_ConstrainHorizontal,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Vertical,Sketcher_ConstrainVertical,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Parallel,Sketcher_ConstrainParallel,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Perpendicular,Sketcher_ConstrainPerpendicular,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Tangent,Sketcher_ConstrainTangent,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Equal,Sketcher_ConstrainEqual,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Symmetric,Sketcher_ConstrainSymmetric,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Point on Object,Sketcher_ConstrainPointOnObject,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Lock,Sketcher_ConstrainLock,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (SK-1)
+Sketch,Constrain,Block,Sketcher_ConstrainBlock,native,CAD.SKETCH.CONSTRAINT.ADD,facade op,typed_op,CAD.SKETCH.CONSTRAINT.ADD (20261108: distance/distance_x/distance_y/radius/angle/block)
 Sketch,Constrain,Driving/Reference,Sketcher_ToggleDrivingConstraint,native,CAD.SKETCH.CONSTRAINT.DRIVING,facade op,typed_op,CAD.SKETCH.CONSTRAINT.DRIVING (PLAN-024 4-C: set or toggle)
 Surface,Curves,Spline,FoamCAD_CurveSpline,wired,CAD.CURVE.CREATE,facade op,typed_op,
 Surface,Curves,Polyline,FoamCAD_CurvePolyline,wired,CAD.CURVE.CREATE,facade op,typed_op,
@@ -314,6 +314,7 @@ Display,Style,Wireframe,Std_DrawStyleWireframe,native,,native FoamCAD cmd,view_t
 Display,Style,Hidden Line,Std_DrawStyleHiddenLine,native,,native FoamCAD cmd,view_tool,view_style (P4)
 Display,Style,No Shading,Std_DrawStyleNoShading,native,,native FoamCAD cmd,view_tool,view_style (P4)
 Display,Style,Points,Std_DrawStylePoints,native,,native FoamCAD cmd,view_tool,view_style (P4)
+Display,Style,Point Size…,FoamCAD_PointSize,wired,CAD.DISPLAY.SET,facade op,typed_op,
 Display,Style,As Is,Std_DrawStyleAsIs,native,,native FoamCAD cmd,view_tool,view_style (P4)
 Display,Style,Translucent,Std_ToggleTransparency,native,,native FoamCAD cmd,view_tool,view_style (P4)
 Display,Scene,Shadows,FoamCAD_SceneShadows,wired,CAD.SCENE.SET,facade op,typed_op,"view_style (PLAN-028 A3: shadows / shadow_catcher / ambient_occlusion, one CAD.SCENE.SET)"
@@ -414,7 +415,7 @@ Assembly,Large assemblies,Lightweight…,FoamCAD_AssemblyLightweight,wired,CAD.A
 Assembly,Large assemblies,Suppress component…,FoamCAD_AssemblySuppressComponent,wired,CAD.ASSEMBLY.SUPPRESS.COMPONENT,facade op,typed_op,
 Measure,Inspect,Measure,FoamCAD_Measure,wired,CAD.MEASURE,facade op,typed_op,
 Measure,Inspect,Mass Properties,FoamCAD_QueryGeometryProperties,wired,QUERY.GEOMETRY_PROPERTIES,query,query,
-Measure,Inspect,Units Calculator,Std_UnitsCalculator,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
+Measure,Inspect,Units Converter,Std_UnitsCalculator,native,,native FoamCAD cmd,excluded,§5 interaction state or utility with no model effect
 Measure,Quality,Check Geometry,FoamCAD_PrepAnalyze,wired,PREP.ANALYZE,facade op,typed_op,
 Measure,Quality,Faults,ui:analysis-faults,wired,,layout/workbench,layout,
 Measure,Quality,Interference,FoamCAD_Interference,wired,CAD.INTERFERENCE,facade op,typed_op,
@@ -465,17 +466,17 @@ Drawing,Output,Print to Scale,FoamCAD_DrawingPrint,wired,DRAWING.PRINT,facade op
 Drawing,Output,Export SVG,FoamCAD_DrawingExportSvg,wired,DRAWING.EXPORT.SVG,facade op,typed_op,
 Drawing,Output,Export DXF,FoamCAD_DrawingExportDxf,wired,DRAWING.EXPORT.DXF,facade op,typed_op,
 Drawing,Output,Export DWG,FoamCAD_DrawingExportDwg,wired,DRAWING.EXPORT.DWG,facade op,typed_op,
-Drafting,Draw,Line,Draft_Line,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Polyline,Draft_Wire,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Rectangle,Draft_Rectangle,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Circle,Draft_Circle,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Arc,Draft_Arc,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Arc by 3 Points,Draft_Arc_3Points,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Polygon,Draft_Polygon,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Ellipse,Draft_Ellipse,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,B-spline,Draft_BSpline,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
-Drafting,Draw,Bezier Curve,Draft_BezCurve,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (E2 BUG-991)
-Drafting,Draw,Point,Draft_Point,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Line,Draft_Line,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Polyline,Draft_Wire,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Rectangle,Draft_Rectangle,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Circle,Draft_Circle,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Arc,Draft_Arc,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Arc by 3 Points,Draft_Arc_3Points,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Polygon,Draft_Polygon,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Ellipse,Draft_Ellipse,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,B-spline,Draft_BSpline,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
+Drafting,Draw,Bezier Curve,Draft_BezCurve,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (E2 BUG-991)
+Drafting,Draw,Point,Draft_Point,native,DRAFT.DRAW,facade op,typed_op,DRAFT.DRAW (C1 DR-6)
 Drafting,Modify,Move,Draft_Move,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Rotate,Draft_Rotate,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Scale,Draft_Scale,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
@@ -483,23 +484,24 @@ Drafting,Modify,Offset,Draft_Offset,native,,native FoamCAD cmd,equivalent_op,DRA
 Drafting,Modify,Trim / Extend,Draft_Trimex,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
 Drafting,Modify,Mirror,Draft_Mirror,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Stretch,Draft_Stretch,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
-Drafting,Modify,Fillet,Draft_Fillet,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Fillet,Draft_Fillet,native,DRAFT.MODIFY,facade op,typed_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Join,Draft_Join,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Split,Draft_Split,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
-Drafting,Modify,Clone,Draft_Clone,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
-Drafting,Modify,Array,Draft_OrthoArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Clone,Draft_Clone,native,DRAFT.MODIFY,facade op,typed_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Array,Draft_OrthoArray,native,DRAFT.MODIFY,facade op,typed_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Polar Array,Draft_PolarArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
 Drafting,Modify,Path Array,Draft_PathArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
 Drafting,Modify,Point Array,Draft_PointArray,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (E2 BUG-990/991)
 Drafting,Modify,Upgrade,Draft_Upgrade,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
-Drafting,Modify,Downgrade,Draft_Downgrade,native,,native FoamCAD cmd,equivalent_op,DRAFT.MODIFY (C1 DR-6)
-Drafting,Modify,Edit Points,Draft_Edit,native,,native FoamCAD cmd,equivalent_op,DRAFT.EDIT (PLAN-024 4-D: node move / insert / delete)
+Drafting,Modify,Downgrade,Draft_Downgrade,native,DRAFT.MODIFY,facade op,typed_op,DRAFT.MODIFY (C1 DR-6)
+Drafting,Modify,Edit Points,Draft_Edit,native,DRAFT.EDIT,facade op,typed_op,DRAFT.EDIT (PLAN-024 4-D: node move / insert / delete)
 Drafting,Annotate,Dimension,Draft_Dimension,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
 Drafting,Annotate,Text,Draft_Text,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (C1 DR-6)
 Drafting,Annotate,Label,Draft_Label,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (E2 BUG-991)
 Drafting,Annotate,Shape from Text,Draft_ShapeString,native,,native FoamCAD cmd,equivalent_op,DRAFT.DRAW (E2 BUG-991)
 Drafting,Annotate,Hatch,Draft_Hatch,native,,native FoamCAD cmd,equivalent_op,DRAFT.HATCH (C1 DR-6)
-Drafting,Annotate,Annotation Style,Draft_AnnotationStyleEditor,native,,native FoamCAD cmd,equivalent_op,DRAFT.ANNOTATION_STYLE (PLAN-024 4-D: create / update / rename / delete / apply)
+Drafting,Annotate,Annotation Style,FoamCAD_AnnotationStyle,wired,DRAFT.ANNOTATION_STYLE,facade op,typed_op,
+Drafting,Annotate,Annotation Style Editor,Draft_AnnotationStyleEditor,native,,native FoamCAD cmd,equivalent_op,DRAFT.ANNOTATION_STYLE (PLAN-024 4-D: create / update / rename / delete / apply)
 Drafting,Layers,New Layer,Draft_Layer,native,,native FoamCAD cmd,equivalent_op,DRAFT.LAYER (C1 DR-6)
 Drafting,Layers,Layer Manager,Draft_LayerManager,native,,native FoamCAD cmd,equivalent_op,"DRAFT.LAYER (PLAN-024 4-D: the manager's create / add / lock; 4-D FU: its row (name, on/off, colours, width, draw style, transparency) is create and set)"
 Drafting,Layers,Add to Layer,Draft_AddToLayer,native,,native FoamCAD cmd,equivalent_op,DRAFT.LAYER (C1 DR-6)
@@ -651,10 +653,10 @@ Parameters,Master Layout,Update,FoamCAD_LayoutUpdate,wired,CAD.LAYOUT.UPDATE,fac
 Parameters,Master Layout,Update Mode...,FoamCAD_LayoutMode,wired,CAD.LAYOUT.UPDATE_MODE,facade op,typed_op,
 Parameters,Master Layout,Where Used,FoamCAD_LayoutWhereUsed,wired,CAD.LAYOUT.WHERE_USED,facade op,typed_op,
 Parameters,Master Layout,Repair...,FoamCAD_LayoutRepair,wired,CAD.LAYOUT.REPAIR,facade op,typed_op,
-Parameters,Spreadsheet,New Sheet,Spreadsheet_CreateSheet,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.CREATE (PLAN-024 4-D)
-Parameters,Spreadsheet,Set Alias,Spreadsheet_SetAlias,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.ALIAS (PLAN-024 4-D)
-Parameters,Spreadsheet,Import CSV,Spreadsheet_Import,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.IMPORT (PLAN-024 4-D)
-Parameters,Spreadsheet,Export CSV,Spreadsheet_Export,native,,native FoamCAD cmd,equivalent_op,CAD.SPREADSHEET.EXPORT (PLAN-024 4-D)
+Parameters,Spreadsheet,New Sheet,Spreadsheet_CreateSheet,native,CAD.SPREADSHEET.CREATE,facade op,typed_op,CAD.SPREADSHEET.CREATE (PLAN-024 4-D)
+Parameters,Spreadsheet,Set Alias,Spreadsheet_SetAlias,native,CAD.SPREADSHEET.ALIAS,facade op,typed_op,CAD.SPREADSHEET.ALIAS (PLAN-024 4-D)
+Parameters,Spreadsheet,Import CSV,Spreadsheet_Import,native,CAD.SPREADSHEET.IMPORT,facade op,typed_op,CAD.SPREADSHEET.IMPORT (PLAN-024 4-D)
+Parameters,Spreadsheet,Export CSV,Spreadsheet_Export,native,CAD.SPREADSHEET.EXPORT,facade op,typed_op,CAD.SPREADSHEET.EXPORT (PLAN-024 4-D)
 Publish,Validate,Validate Package,FoamCAD_ValidatePackage,wired,PUB.VALIDATE_PACKAGE,facade op,typed_op,
 Publish,Package,Revision Summary,FoamCAD_QueryRevisionComparison,wired,QUERY.REVISION_COMPARISON,query,query,
 Publish,Package,Exact Geometry,FoamCAD_GenerateExact,wired,PUB.GENERATE_EXACT,facade op,typed_op,

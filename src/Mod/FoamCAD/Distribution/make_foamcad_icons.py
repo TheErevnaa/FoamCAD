@@ -37,6 +37,7 @@ ASSEMBLY = AS + "/AssemblyWorkbench.svg"
 JOINTS = AS + "/Assembly_JointGroup.svg"
 LINK = G + "/LinkOverlay.svg"
 SUPPRESSED = G + "/feature_suppressed.svg"
+SKETCH = "src/Mod/Sketcher/Gui/Resources/icons/SketcherWorkbench.svg"
 #: badges drawn for a full-size layer over the base (the stock overlay icons)
 OVERLAYS = (LINK, SUPPRESSED)
 
@@ -76,6 +77,22 @@ VARIANTS: dict[str, tuple[str, str]] = {
     "FoamCAD_AssemblySuppressComponent.svg": (ASSEMBLY, SUPPRESSED),
     # BUG-4726: Parameters Register Several shared edit-paste with Design Paste; Register Parameter + paste corner
     "FoamCAD_ParamRegisterBatch.svg": (G + "/bound-expression.svg", G + "/edit-paste.svg"),
+    # M7 D-B044-5: Surface > Analyse tools that shared an icon with another tool; the base + a Measure corner
+    "FoamCAD_SurfaceTolerance.svg": ("src/Mod/Part/Gui/Resources/icons/booleans/Part_CheckGeometry.svg",
+                                     "src/Mod/Measure/Gui/Resources/icons/Measurement-Distance.svg"),
+    "FoamCAD_QualityReport.svg": ("src/Mod/Sketcher/Gui/Resources/icons/general/Sketcher_ValidateSketch.svg",
+                                  "src/Mod/Surface/Gui/Resources/icons/Surface_Workbench.svg"),
+    "FoamCAD_DraftAnalysis.svg": ("src/Mod/PartDesign/Gui/Resources/icons/PartDesign_Draft.svg",
+                                  "src/Mod/Measure/Gui/Resources/icons/Measurement-Angle.svg"),
+    # M7 D-B044-5: Detect Openings shared Check Geometry's icon; the check with an open-edge corner
+    "FoamCAD_DetectOpenings.svg": ("src/Mod/Part/Gui/Resources/icons/booleans/Part_CheckGeometry.svg",
+                                   G + "/edge-selection.svg"),
+    # M7 D-R11-1: the sketch clipboard buttons, apart from the model-level Copy, Cut and Paste
+    "FoamCAD_SketchCopy.svg": (G + "/edit-copy.svg", SKETCH),
+    "FoamCAD_SketchCut.svg": (G + "/edit-cut.svg", SKETCH),
+    "FoamCAD_SketchPaste.svg": (G + "/edit-paste.svg", SKETCH),
+    # M7 D-B076-1: Export PDF had the SVG export icon; Print to PDF owns Std_PrintPdf, so the sheet + the PDF mark
+    "FoamCAD_DrawingExportPdf.svg": ("src/Mod/TechDraw/Gui/Resources/icons/TechDraw_TreePage.svg", G + "/Std_PrintPdf.svg"),
 }
 
 _DROP = {"metadata", "title", "desc", "namedview"}

@@ -400,6 +400,10 @@ class CreateInterface(_RegionCommand):
             header=(lambda body: find_partner_header(body, state, rows, labels, ids, self.KINDS))
             if len(self.KINDS) > 1 else None,
         )
+        if state.dock is not None:
+            # D-B033-2: the Side A / Side B boxes are what the pair is made of; a face selection (Find Partner selects
+            # the seed and its partner) is no new target, so Enter and Done make the pair, not "Still targeting".
+            state.dock._foamcad_own_target = True
         panels.watch_edits(state.dock)
 
 
@@ -458,7 +462,8 @@ def find_partner_header(body, state, rows, labels, ids, kinds):  # pragma: no co
             combo = widgets["kind"][0]
             combo.setCurrentText(fm.kind_for_transform(state.transform, combo.currentText(), kinds))
         say(tr("Partner found: {a} and {b}; transform {t}. Review, then press Enter.").format(
-            a=labels[ids.index(side_a)], b=labels[ids.index(side_b)], t=fm.transform_text(state.transform)))
+            a=labels[ids.index(side_a)], b=labels[ids.index(side_b)],
+            t=fm.transform_text(state.transform) if state.transform else tr("none found")))  # M7 D-B033-3
 
     def find():
         refs = _selected_face_refs()
@@ -508,6 +513,24 @@ class RenameExport(_RegionCommand):
     def Activated(self):  # pragma: no cover - requires a GUI session
         # A6-09: typed in place in the region's Export cell; the handler's published-name warning follows it.
         _region_list().start_region_action("rename_export")
+
+
+def bulk_operation_labels() -> dict:
+    """M7 D-B034-8: the Operation list of Bulk Rename showed the engine's names (apply_template,
+    by_disconnected_component, ...); each is drawn as a readable name and still sent as the engine's."""
+    return {
+        "apply_template": tr("Apply a template"),
+        "by_disconnected_component": tr("Number each disconnected component"),
+        "copy_imported_names": tr("Copy imported names"),
+        "find_replace": tr("Find and replace"),
+        "from_component_and_role": tr("Name from component and role"),
+        "from_volume_and_surface_role": tr("Name from volume and surface role"),
+        "generate_export_names": tr("Generate export names"),
+        "interface_pairs": tr("Name interface pairs"),
+        "lower_snake_case": tr("Make lower_snake_case"),
+        "number_sequentially": tr("Number sequentially"),
+        "prefix_suffix": tr("Add a prefix or suffix"),
+    }
 
 
 class BulkRename(_RegionCommand):
@@ -599,7 +622,13 @@ class BulkRename(_RegionCommand):
         from foamcad.semantic.bulk import BULK_OPERATIONS, _SUBJECT_FIELDS  # noqa: PLC0415
 
         panels = _panels()
-        operations = sorted(set(BULK_OPERATIONS) - set(self._NOT_DRIVEN))
+        try:
+            from .options_host import CHOICE_SHOWN  # noqa: PLC0415
+        except ImportError:  # pragma: no cover - FoamCAD's flat module path
+            from options_host import CHOICE_SHOWN  # type: ignore[no-redef]  # noqa: PLC0415
+        # M7 D-B034-8: the list draws readable names, in their order; the value sent stays the engine's name
+        CHOICE_SHOWN.update(bulk_operation_labels())
+        operations = sorted(set(BULK_OPERATIONS) - set(self._NOT_DRIVEN), key=lambda name: CHOICE_SHOWN.get(name, name))
         for name, reason in sorted(self._NOT_DRIVEN.items()):
             FoamApp.Console.PrintMessage(
                 "[FoamCAD] Bulk Rename does not offer %r here: %s\n" % (name, reason)

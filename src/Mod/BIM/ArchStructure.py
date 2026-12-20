@@ -1047,8 +1047,11 @@ class _Structure(ArchComponent.Component):
             if hasattr(obj, "ArchSketchPropertySet"):
                 obj.setEditorMode("ArchSketchPropertySet", ["ReadOnly"])
 
+        # FoamCAD: a document that was not read from a file (a change-set replica) has no program version
+        version = obj.Document.getProgramVersion().split()
         if (
-            obj.Document.getProgramVersion().split()[0] < "1.1"
+            version
+            and version[0] < "1.1"
             and obj.Base is not None
             and obj.Base.isDerivedFrom("Sketcher::SketchObject")
             and obj.Normal.Length == 0  # Automatic normal.

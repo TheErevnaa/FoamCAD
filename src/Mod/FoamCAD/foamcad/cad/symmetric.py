@@ -229,7 +229,8 @@ def centreline(face, ref, plane, order, sign, locks):
     before = after = _grid(s)
     for side in sides:
         if (nu if side[0] == "u" else nv) < order + 1:
-            raise SymmetricError(f"{ref} has too few pole rows across {side} for {CONTINUITIES[order]}")
+            raise SymmetricError(f"{ref} has too few pole rows across {side} for {CONTINUITIES[order]}; "
+                                 f"Rebuild it (Surface > Rebuild) with more poles first")  # M7 D-B043-7
         after = constrain(after, side, nu, nv, plane, order, sign)
     moves = moved(before, after)
     conflicts = lock_conflicts(moves, locks, nu, nv)
@@ -386,10 +387,10 @@ def surface_symmetric(ctx: HandlerContext) -> None:
                            opts["solid"], opts["max_deformation"], opts["plane2"])
     for source, _ in half:  # BUG-2237: the App property, so a scheduled (headless worker) run hides it too
         source.Visibility = False
+    if not report["sew"]["closed"] and opts["solid"] is False:  # M7 D-B043-7: information, not a warning
+        report["note"] = (f"{obj.Label} is an open shell (a surface body): {report['sew']['free_edge_count']} "
+                          f"free edge(s) after sewing at {opts['tolerance']:g} mm")
     _finish(ctx, obj, OP, "symmetric_report", report)
-    if not report["sew"]["closed"] and opts["solid"] is False:
-        ctx.warnings.append(f"{obj.Name} is an open shell: {report['sew']['free_edge_count']} free edge(s) "
-                            f"after sewing at {opts['tolerance']:g} mm")
 
 
 SYMMETRIC_HANDLERS = {OP: surface_symmetric}

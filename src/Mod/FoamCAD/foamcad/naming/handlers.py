@@ -1935,14 +1935,22 @@ def suggest_names(ctx: HandlerContext) -> None:
     entities = _rule_entities(ctx, target) if target is not None else []
 
     flow = ctx.command.params.get("flow_direction")
+    # D-B034-1: the inlet/outlet suggestion needs the model bounds to find the faces at the ends of the flow; without
+    # them the extreme-face test was always false and the flow direction did nothing. Given only with a flow
+    # direction, so the suggestions made without one stay as they were.
+    from ..semantic.rules import RuleContext  # noqa: PLC0415
     context = SuggestionContext(
         flow_direction=tuple(float(v) for v in flow) if flow else None,
+        rules=RuleContext.from_entities(entities) if flow else RuleContext(),
     )
     advisor = NamingAdvisor()
     limit = max(1, int(ctx.command.params.get("limit", 5) or 5))
 
     suggestions = []
+    named = _assigned_subelements(ctx, target_name) if target_name else frozenset()
     for entity in entities:
+        if str(entity.reference).rsplit(".", 1)[-1] in named:
+            continue  # D-B034-10: a face a region already holds keeps its name (11.1)
         best = advisor.best(entity, context)
         if best is None:
             continue
@@ -1961,6 +1969,7 @@ def suggest_names(ctx: HandlerContext) -> None:
         )
 
     suggestions.sort(key=lambda item: (-item["confidence"], item["entity"]))
+    unique_suggested_names(suggestions)
     ctx.artifacts.append(
         OperationArtifact(
             kind="name_suggestions",
@@ -1974,6 +1983,19 @@ def suggest_names(ctx: HandlerContext) -> None:
             },
         )
     )
+
+
+def unique_suggested_names(suggestions: list) -> list:
+    """D-B034-2: suggestions that share a name are numbered in order (wall_Duct, wall_Duct_2, ...), display and export
+    name alike, so a batch that accepts several of them is not refused for a repeated export name."""
+    seen: dict[str, int] = {}
+    for item in suggestions:
+        key = str(item.get("export_name") or item.get("display_name") or "").lower()
+        seen[key] = seen.get(key, 0) + 1
+        if seen[key] > 1:
+            item["display_name"] = "%s_%d" % (item["display_name"], seen[key])
+            item["export_name"] = "%s_%d" % (item["export_name"], seen[key])
+    return suggestions
 
 
 def _assigned_subelements(ctx: HandlerContext, object_name: str) -> frozenset[str]:

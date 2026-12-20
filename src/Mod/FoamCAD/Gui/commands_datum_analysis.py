@@ -165,7 +165,10 @@ class CurveFromFile(_SurfaceTool):
     def fields(self, picks):
         from foamcad.cad import datum_analysis as da  # noqa: PLC0415
 
-        return (OptionField("path", "Points file", "text", "", help="Path of the .txt / .csv / .xyz file"),
+        # M7 D-B038-2: a path field, so Browse... sits beside the box (it was a lone row under Done)
+        return (OptionField("path", "Points file", "path", "", help="Path of the .txt / .csv / .xyz file",
+                            path_mode="open", filters="Points (*.txt *.csv *.xyz *.asc *.pts);;All files (*)",
+                            folder_key="points"),
                 OptionField("kind", "Curve", "choice", "spline", da.CURVE_FILE_KINDS),
                 OptionField("unit", "File unit", "choice", "mm", da.FILE_UNIT_NAMES),
                 OptionField("closed", "Closed", "bool", False),
@@ -186,25 +189,7 @@ class CurveFromFile(_SurfaceTool):
     def opened(self, dock, picks):  # pragma: no cover - GUI
         from PySide import QtWidgets  # noqa: PLC0415
 
-        field = dock._foamcad_fields["path"][0]
-        button = QtWidgets.QPushButton(tr("Browse..."), dock.widget())
-        button.setObjectName("FoamCADPointsFileBrowse")
-
-        def browse():
-            try:
-                from .options_host import file_dialog  # noqa: PLC0415
-            except ImportError:  # pragma: no cover - flat import path
-                from options_host import file_dialog  # type: ignore[no-redef]  # noqa: PLC0415
-            chosen = file_dialog("open", dock.widget(), tr("Points file"),
-                                 "Points (*.txt *.csv *.xyz *.asc *.pts);;All files (*)", key="points")
-            if chosen:
-                field.setText(chosen)
-
-        button.clicked.connect(browse)
-        layout = dock.widget().layout()
-        at = layout.indexOf(dock._foamcad_status)
-        layout.insertWidget(at if at >= 0 else layout.count(), button)
-        dock._foamcad_browse_points = button
+        dock._foamcad_browse_points = dock.findChild(QtWidgets.QToolButton, "FoamCADPathBrowse_path")
 
 
 # --------------------------------------------------------- read-only analyses
@@ -338,7 +323,7 @@ class DraftAnalysis(_OverlayTool):
     menu_text = "Draft Analysis"
     tool_tip = ("Colour each face by its draft angle against a pull direction, find undercuts and preview "
                 "the parting line (analysis only)")
-    icon_key = "draftangle"
+    icon_key = "draftanalysis"  # M7 D-B044-5: its own icon
     pick_kinds = ("Face", "Body")  # BUG-4235: a body, or a planar face whose normal is the pull
     prompt = "Pick a body, or a planar face to set the pull direction."
     instructions = ("Pick a body (or a planar face: its normal becomes the pull). Red faces are undercuts "
@@ -419,7 +404,26 @@ class DraftAnalysis(_OverlayTool):
             text += "; side action " + ", ".join("%s %s" % (s["face"], s["release"]) for s in sides)
         if payload["parting_edges"]:
             text += "; parting line %.4g mm (magenta)" % payload["parting_length_mm"]
-        return text if not shown.empty else text + " (the body has no face display to paint)"
+        if not shown.empty:
+            return text
+        return text + " (%s)" % _not_painted(obj)
+
+
+def _not_painted(obj):  # pragma: no cover - GUI
+    """M7 D-B044-6: why the colours are not seen, and what to pick instead. A hidden body (a Cut's base, a feature
+    inside a Body) was analysed: name the shown body that uses it."""
+    if getattr(getattr(obj, "ViewObject", None), "Visibility", True):
+        return "the body has no face display to paint"
+    seen, users = set(), list(getattr(obj, "InList", ()))
+    while users:
+        user = users.pop(0)
+        if user.Name in seen:
+            continue
+        seen.add(user.Name)
+        if getattr(getattr(user, "ViewObject", None), "Visibility", False) and hasattr(user, "Shape"):
+            return "%s is hidden, so nothing is coloured; select the shown body %s instead" % (obj.Label, user.Label)
+        users.extend(getattr(user, "InList", ()))
+    return "%s is hidden, so nothing is coloured; show it or select a shown body" % obj.Label
 
 
 class CompareBodies(_OverlayTool):
@@ -455,14 +459,17 @@ class CompareBodies(_OverlayTool):
                 "samples": int(values["samples"])}
 
     def paint(self, document, picks, payload):  # pragma: no cover - GUI
-        overlay.show_compare(document, document.getObject(payload["target"]),
-                             document.getObject(payload["reference"]), payload)
+        reference = document.getObject(payload["reference"])
+        overlay.show_compare(document, document.getObject(payload["target"]), reference, payload)
         v = payload["volume"]
         if payload["identical"]:
             return "The bodies are identical within %.4g mm." % payload["tolerance_mm"]
+        hidden = not getattr(getattr(reference, "ViewObject", None), "Visibility", True)
         return ("Added %.5g mm3 (green), removed %.5g mm3 (red), common %.5g mm3; target faces %s, "
-                "reference faces %s" % (v["added"], v["removed"], v["common"],
-                                        payload["status_counts"]["target"], payload["status_counts"]["reference"]))
+                "reference faces %s%s" % (v["added"], v["removed"], v["common"],
+                                          payload["status_counts"]["target"], payload["status_counts"]["reference"],
+                                          "; the red faces are on %s, which is hidden (Space shows it)"
+                                          % reference.Label if hidden else ""))
 
 
 # ---------------------------------------------------------------- relations (BUG-2498)

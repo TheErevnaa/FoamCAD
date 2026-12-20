@@ -341,8 +341,10 @@ def print_form(job, what: str, on_done=None):  # pragma: no cover - GUI host
         user_message("[FoamCAD] %s\n" % said)
         if on_done is not None:
             on_done(True, "")
-        return SimpleNamespace(status="COMMITTED", succeeded=True, needs_review=False, message=said, artifacts=(),
-                               warnings=())
+        # D-B025-4: the written file is an artifact, so the panel names it instead of "No change"
+        return SimpleNamespace(status="COMMITTED", succeeded=True, needs_review=False, message=said,
+                               artifacts=tuple(SimpleNamespace(kind="file", path=output, payload={}) for _ in [output]
+                                               if output), warnings=())
 
     fields = (OptionField("printer", "Printer", "choice", default, choices=tuple(printers),
                           help="The printer to print on"),
@@ -378,8 +380,10 @@ def pdf_form(job, what: str):  # pragma: no cover - GUI host
                                    artifacts=())
         said = tr("Wrote {what} to {path}").format(what=what, path=output)
         user_message("[FoamCAD] %s\n" % said)
-        return SimpleNamespace(status="COMMITTED", succeeded=True, needs_review=False, message=said, artifacts=(),
-                               warnings=())
+        # D-B025-4: the written file is an artifact, so the panel names it instead of "No change"
+        return SimpleNamespace(status="COMMITTED", succeeded=True, needs_review=False, message=said,
+                               artifacts=tuple(SimpleNamespace(kind="file", path=output, payload={}) for _ in [output]
+                                               if output), warnings=())
 
     fields = (OptionField("output", "PDF file", "path", "", path_mode="save", filters="PDF (*.pdf)",
                           folder_key="Print", remember=False,
@@ -737,9 +741,14 @@ def build_views_dialog(window=None):  # pragma: no cover - GUI host
     buttons["Rename"].clicked.connect(on_rename)
     buttons["Delete"].clicked.connect(on_delete)
     close.clicked.connect(dialog.accept)
+    opened_on = doc()
+
     def follow():
         """BUG-3217: views saved, renamed or deleted elsewhere (Save View, Structure, MCP, Undo) show while open."""
         if not dialog.isVisible():
+            return
+        if opened_on is not None and opened_on not in FoamApp.listDocuments().values():
+            dialog.reject()  # M7 D-B065-5: the dialog closes with the document it was opened on
             return
         shown = [listing.item(i).text() for i in range(listing.count())]
         if shown != view_names(doc()):
@@ -858,6 +867,8 @@ def build_capture_dialog(window=None, turntable: bool = False):  # pragma: no co
     else:
         path.setPlaceholderText(tr("image.png (PNG for a transparent background)"))
         form.addRow(tr("File"), path_row)
+        for widget in (frames, video, fps):  # M7 D-B068-4: turntable-only controls, outside the layout here
+            widget.hide()
     form.addRow(message)
     form.addRow(buttons)
 

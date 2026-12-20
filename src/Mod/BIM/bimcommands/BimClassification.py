@@ -95,7 +95,8 @@ class BIM_Classification:
         # set help line
         self.form.labelDownload.setText(
             self.form.labelDownload.text().replace(
-                "%s", os.path.join(FoamApp.getUserAppDataDir(), "BIM", "Classification")
+                # D-B087-5: shown under the user data folder, without the account's own path
+                "%s", os.path.join(translate("BIM", "[user data folder]"), "BIM", "Classification")
             )
         )
 

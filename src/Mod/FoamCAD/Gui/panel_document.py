@@ -26,6 +26,7 @@ import FoamApp
 import FoamGui
 
 from foamcad.facade import LifecycleState, Quantity
+from foamcad.facade.dispatch import undo_label
 
 try:
     from .commands import invoke, session
@@ -36,7 +37,7 @@ try:
         describe_operation_record,
         preview,
     )
-    from .panel import _dock, _find_dock, _qt
+    from .panel import _dock, _find_dock, _qt, follow_document
 except ImportError:  # pragma: no cover - depends on FoamCAD's sys.path
     from commands import invoke, session
     from commands_document import (
@@ -46,7 +47,7 @@ except ImportError:  # pragma: no cover - depends on FoamCAD's sys.path
         describe_operation_record,
         preview,
     )
-    from panel import _dock, _find_dock, _qt
+    from panel import _dock, _find_dock, _qt, follow_document
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
     from . import tool_guidance
@@ -103,7 +104,11 @@ def show_import_report(operation_id, path, result):  # pragma: no cover - GUI se
         if dock is None or not dock.isVisible():
             return dock
     else:
+        shown = _find_dock("FoamCADImportReport")
+        shown = shown is not None and shown.isVisible()
         dock = _import_report_dock()
+        if not shown:  # D-B025-5: opened by the import; it closes when the next tool opens (options_host)
+            dock._foamcad_opened_by_import = True
     dock._foamcad_text.setPlainText(text)
     dock._foamcad_document = getattr(FoamApp.ActiveDocument, "Name", None)
     return dock
@@ -170,6 +175,7 @@ def toggle_import_report():  # pragma: no cover - requires a GUI session
         existing.hide()
         return existing
     dock = _import_report_dock()
+    dock._foamcad_opened_by_import = False  # D-B025-5: the user's own report stays open
     if name is not None and getattr(dock, "_foamcad_document", None) != name:
         # L5-016: a saved document reads the record its import saved.
         dock._foamcad_text.setPlainText(document_import_report_text(doc))
@@ -300,7 +306,7 @@ def import_report_text(operation_id, path, result) -> str:
         ]
 
     proposal = payload.get("healing_proposal") or []
-    lines += ["", tr("Healing proposal (8.2 step 10) -- OFFERED, NOT APPLIED:")]
+    lines += ["", tr("Healing proposal -- OFFERED, NOT APPLIED:")]
     if proposal:
         lines += ["  %s" % finding for finding in proposal]
         lines.append(tr(
@@ -324,7 +330,10 @@ def inventory_lines(entry: dict) -> list:
     import being mistaken for a watertight part four workflow steps later.
     """
     box_note = ""
-    if not entry.get("is_closed"):
+    closed_shell = not entry.get("solids") and entry.get("faces") and entry.get("free_edges") == 0
+    if closed_shell:  # D-B026-3: no free edge, so not "NOT closed"; it is a shell, and a shell holds no volume
+        box_note = tr("   <-- closed shell(s), not a solid: no volume until Sew or Convert to solid makes one")
+    elif not entry.get("is_closed"):
         box_note = tr("   <-- NOT closed: this is not a watertight solid")
 
     lines = [
@@ -337,8 +346,8 @@ def inventory_lines(entry: dict) -> list:
             entry.get("faces"),
             entry.get("free_edges"),
         ),
-        tr("      volume=%s mm3   area=%s mm2")
-        % (entry.get("volume_mm3"), entry.get("area_mm2")),
+        (tr("      volume=none (not a solid)   area=%s mm2") % entry.get("area_mm2") if closed_shell else
+         tr("      volume=%s mm3   area=%s mm2") % (entry.get("volume_mm3"), entry.get("area_mm2"))),
     ]
     for finding in entry.get("findings", []):
         if finding.get("severity") in ("warning", "blocking_error"):
@@ -426,7 +435,22 @@ def show_revision_compare_panel():  # pragma: no cover - requires a GUI session
 
     _install_panel_observer()
     _load_revisions(dock)
+    follow_document("FoamCADRevisionCompare", _follow_revision_dock)  # D-B027-4
     return dock
+
+
+def _follow_revision_dock(dock):  # pragma: no cover - requires a GUI session
+    """D-B027-4: another document in front: its revisions are listed and the earlier document's result goes."""
+    shown_for = getattr(dock, "_foamcad_doc_name", None)
+    if _sync_revision_dock(dock):
+        dock._foamcad_tree.clear()
+        dock._foamcad_last_diff = None
+        if shown_for and shown_for in FoamApp.listDocuments():  # its colours go with the result
+            try:
+                from . import analysis_overlay  # noqa: PLC0415
+            except ImportError:
+                import analysis_overlay  # type: ignore[no-redef]  # noqa: PLC0415
+            analysis_overlay.clear(shown_for, "revision")
 
 
 def _sync_revision_dock(dock):  # pragma: no cover - requires a GUI session
@@ -460,7 +484,8 @@ def revision_choices(facade) -> list:
         rev = str(entry.revision)
         if rev in seen:
             continue
-        label = entry.command_id
+        # M7 D-B027-2: the step's words ("Revision Create: baseline"), not its operation id and ULID
+        label = undo_label(entry.command_id).replace("FoamCAD: ", "", 1)
         note = entry.params.get("label") if isinstance(entry.params, dict) else None
         if note:
             label = "%s: %s" % (label, note)
@@ -470,8 +495,8 @@ def revision_choices(facade) -> list:
     head = str(facade.head)
     if head not in seen:
         order.append(head)
-        seen[head] = "head"
-    return [(rev, "%s  (%s)" % (rev, seen[rev])) for rev in order]
+        seen[head] = tr("current")
+    return [(rev, "%d. %s" % (number, seen[rev])) for number, rev in enumerate(order, 1)]
 
 
 def _load_revisions(dock):  # pragma: no cover - requires a GUI session
@@ -542,10 +567,13 @@ def _compare_revisions(dock):  # pragma: no cover - requires a GUI session
     _show_revision_colours(dock, dock._foamcad_colour.isChecked())
 
     relationship = payload.get("relationship", {})
+    ancestor = relationship.get("common_ancestor")
+    found = dock._foamcad_baseline.findData(ancestor) if ancestor else -1
     dock._foamcad_status.setText(
         tr("common ancestor %s; %s")
         % (
-            relationship.get("common_ancestor") or tr("none"),
+            # M7 D-B027-3: the revision's name in the lists, not its identifier
+            dock._foamcad_baseline.itemText(found) if found >= 0 else (ancestor or tr("none")),
             tr("the same revision -- nothing to diff")
             if payload.get("identical_revision")
             else tr("%d body change(s), %d measurement change(s)")
@@ -607,6 +635,32 @@ def revision_diff(facade, left, right):
     return answer.payload, answer.message
 
 
+def _number(value) -> str:
+    return "%g" % round(float(value), 3)
+
+
+def value_text(value) -> str:
+    """D-B027-3: a compared value in words and units, not a dictionary's text.
+
+    A body's record (label, type, placement, bounding box, volume) reads "Plate: 60 x 40 x 10 mm, volume
+    24000 mm³, at (0, 0, 0)"; any other value is shown as it is.
+    """
+    if not isinstance(value, dict):
+        return value if isinstance(value, str) else str(value)
+    parts = []
+    box = value.get("bbox")
+    if isinstance(box, (list, tuple)) and len(box) == 6:
+        parts.append(tr("%s x %s x %s mm") % tuple(_number(box[i + 3] - box[i]) for i in range(3)))
+    if value.get("volume") is not None:
+        parts.append(tr("volume %s mm³") % _number(value["volume"]))
+    placement = value.get("placement")
+    if isinstance(placement, (list, tuple)) and len(placement) >= 3:
+        parts.append(tr("at (%s, %s, %s)") % tuple(_number(v) for v in placement[:3]))
+    label = str(value.get("label") or "")
+    text = ", ".join(parts) or tr("no shape")
+    return "%s: %s" % (label, text) if label else text
+
+
 def diff_rows(payload: dict) -> list:
     """Group the comparison payload into (section, [(what, before, after)]).
 
@@ -622,11 +676,11 @@ def diff_rows(payload: dict) -> list:
         block = payload.get(key, {}) or {}
         rows = []
         for name, value in (block.get("added") or {}).items():
-            rows.append((name, "—", str(value)))
+            rows.append((name, "—", value_text(value)))
         for name, value in (block.get("removed") or {}).items():
-            rows.append((name, str(value), "—"))
+            rows.append((name, value_text(value), "—"))
         for change in block.get("changed") or []:
-            rows.append((change["name"], str(change["before"]), str(change["after"])))
+            rows.append((change["name"], value_text(change["before"]), value_text(change["after"])))
         sections.append((("%s (%d)" % (title, len(rows))), rows))
 
     operations = payload.get("operations", {}) or {}
@@ -688,6 +742,7 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
     _install_panel_observer()
     if not is_new:
         tool_guidance.renew_note(dock._foamcad_note)  # BUG-4718: built once, so follow the setting now
+        _reset_place_panel(dock)  # M7 D-B052-1: a reopened tool starts from the component as it is now
         _sync_place_panel(dock)
         _focus_place(dock)
         return dock
@@ -716,7 +771,12 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
     relative = QtGui.QCheckBox(tr("Add to the current rotation"), body)
     relative.setObjectName("FoamCADPlace_relative_rotation")
     relative.setChecked(True)
-    relative.setToolTip(tr("Off: Rotate by sets the orientation about the axis in the chosen frame"))
+    # M7 D-B052-3: on by default here (Rotate by goes back to 0 after Done, so Done never re-turns), while the
+    # operation's relative_rotation key defaults to off; the tooltip names the difference
+    relative.setToolTip(tr("On (the panel default): Rotate by turns the current orientation; it goes back to 0 "
+                           "after Done.\nOff: Rotate by sets the orientation about the axis in the chosen "
+                           "frame (the default of the operation's relative_rotation key for scripts and the "
+                           "agent)."))
     form.addRow(tr("Rotation"), relative)
 
     angle_unit = QtGui.QComboBox(body)
@@ -860,6 +920,22 @@ def _refresh_place_references(dock):  # pragma: no cover - GUI session
         combo.blockSignals(False)
 
 
+def _reset_place_panel(dock):  # pragma: no cover - GUI session
+    """M7 D-B052-1: forget the last use: rotation and anchor offset 0, the first frame, no reference, no status,
+    and no loaded target, so `_sync_place_panel` loads the component's present position."""
+    for spin in (dock._foamcad_rotation, *dock._foamcad_anchor.values()):
+        spin.blockSignals(True)
+        spin.setValue(0.0)
+        spin.blockSignals(False)
+    for combo in (dock._foamcad_frame, dock._foamcad_reference):
+        combo.blockSignals(True)
+        combo.setCurrentIndex(0)
+        combo.blockSignals(False)
+    dock._foamcad_status.setText("")
+    dock._foamcad_target = object()  # matches no selection: the next sync loads
+    dock._foamcad_edited = False
+
+
 def _sync_place_panel(dock):  # pragma: no cover - GUI session
     """Start from the current document and selection (TD-L4-007, V2-N5).
 
@@ -874,7 +950,10 @@ def _sync_place_panel(dock):  # pragma: no cover - GUI session
     target = selection[0].Name if len(selection) == 1 else None
     new_document = name != getattr(dock, "_foamcad_doc_name", None)
     if not new_document and target == getattr(dock, "_foamcad_target", None):
-        return False
+        # M7 D-B052-1: an undo or redo moved the component and nothing was typed since: load it again
+        if target is None or getattr(dock, "_foamcad_edited", False) or not getattr(dock, "_foamcad_reload", False):
+            return False
+    dock._foamcad_reload = False
     dock._foamcad_doc_name = name
     dock._foamcad_target = target
     dock._foamcad_status.setProperty("foamcadState", "")  # a new component: the old reason is done
@@ -892,6 +971,9 @@ def _sync_place_panel(dock):  # pragma: no cover - GUI session
         dock._foamcad_status.setText(tr("select a component in the 3D view")
                                      if document is not None else tr("no active document"))
         return True
+    dock._foamcad_rotation.blockSignals(True)
+    dock._foamcad_rotation.setValue(0.0)  # M7 D-B052-1: "Rotate by" turns from the place just loaded
+    dock._foamcad_rotation.blockSignals(False)
     _use_current_anchor(dock)
     _schedule_place_preview(dock)
     dock._foamcad_edited = False  # loading the anchor is not the user's edit
@@ -942,6 +1024,14 @@ class _PanelObserver:  # pragma: no cover - GUI session
 
     addSelection = removeSelection = setSelection = clearSelection = _later
     slotActivateDocument = slotDeletedDocument = _later  # noqa: N815 - FoamCAD API
+    def _undone(self, *_args):
+        """M7 D-B052-1: an undo or redo moves the component; the Place panel loads it again unless values were typed."""
+        place = _find_dock("FoamCADAssemblyPlace")
+        if place is not None:
+            place._foamcad_reload = True
+        self._later()
+
+    slotUndoDocument = slotRedoDocument = _undone  # noqa: N815 - FoamCAD API
 
 
 _PANEL_OBSERVER = [None]
@@ -1046,6 +1136,10 @@ def _placement_request(dock):  # pragma: no cover - GUI session
     )
     if params["frame"] == "Reference":
         params["reference"] = dock._foamcad_reference.currentText()
+        if not params["reference"] or params["reference"] == selection[0].Name:
+            # M7 D-B052-4: a choice still to make, said in plain words (not a refusal with the operation id)
+            dock._foamcad_status.setText(tr("Choose a Reference object other than the component."))
+            return None
     return selection[0], params
 
 
@@ -1136,6 +1230,10 @@ def _place_component(dock):  # pragma: no cover - requires a GUI session
         if quiet:
             dock._foamcad_status.setText(quiet)
         elif result.succeeded:
+            # M7 D-B052-2: the turn is applied: Rotate by goes back to 0 so a second Done does not turn it again
+            dock._foamcad_rotation.blockSignals(True)
+            dock._foamcad_rotation.setValue(0.0)
+            dock._foamcad_rotation.blockSignals(False)
             dock._foamcad_status.setText(
                 tr("placed %s at (%s) %s")
                 % (
@@ -1307,11 +1405,25 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     """Open (or focus) the rule-driven defeaturing dock."""
     QtCore, QtGui = _qt()
 
+    prior = _find_dock("FoamCADDefeatureRule")
+    reopened = prior is not None and not prior.isVisible()
     dock, body, is_new = _dock("FoamCADDefeatureRule", tr("FoamCAD Defeature by Rule"))
     _install_panel_observer()  # BUG-2875: the count follows the selection, not only the rule widgets
     if not is_new:
         tool_guidance.renew_note(dock._foamcad_note)  # BUG-4718: built once, so follow the setting now
+        if reopened:  # D-B032-5: a closed panel opened again starts from its defaults, not the last run's ticks
+            _reset_defeature_panel(dock)
         return dock
+
+    # D-B032-2: the form is taller than an 800 px screen; unscrolled, its minimum height grew the main window
+    # (800 to 1035 px, 1163 after a run) and held it there. It scrolls inside the dock instead.
+    scroll = QtGui.QScrollArea(dock)
+    scroll.setObjectName("FoamCADDefeatureRuleScroll")
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QtGui.QFrame.NoFrame)
+    scroll.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+    scroll.setWidget(body)
+    dock.setWidget(scroll)
 
     layout = QtGui.QVBoxLayout(body)
     form = QtGui.QFormLayout()
@@ -1468,6 +1580,9 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     dock._foamcad_candidates, dock._foamcad_kept = candidates, set()
     dock._foamcad_result_name, dock._foamcad_policy, dock._foamcad_max_deviation = result_name, policy, max_deviation
     dock._foamcad_tolerance = tolerance
+    dock._foamcad_defaults = remember_defaults(
+        [holes_on, hole_diameter, unit, area_on, face_area, sense, keep_through, hole_type, size_on, size_spin,
+         result_name, policy, max_deviation, tolerance] + [w for check, spin, _k in extra.values() for w in (check, spin)])
 
     # CF-3: the live "faces removed: n" -- a plan_only dry run, debounced, so dragging a threshold
     # re-counts without a boolean per tick and without ever touching the model.
@@ -1659,8 +1774,7 @@ def _preview_defeature(dock):  # pragma: no cover - requires a GUI session
     )
     measured = artifact(result, "defeature_features")
     if measured and measured.get("faces_removed") is not None:
-        dock._foamcad_count.setText(tr("faces removed: %d of %d (measured)") % (
-            measured["faces_removed"], measured.get("faces_before", 0)))
+        dock._foamcad_count.setText(measured_count_text(measured, total))
         failed = measured.get("failed") or []
         if failed:
             dock._foamcad_status.setText(dock._foamcad_status.text() + tr(" %d group(s) cannot be removed: %s") % (
@@ -1669,6 +1783,51 @@ def _preview_defeature(dock):  # pragma: no cover - requires a GUI session
         dock._foamcad_apply.setEnabled(True)
         dock._foamcad_previewed = (target, params)
     return result
+
+
+def measured_count_text(measured: dict, listed: int) -> str:
+    """The measured "faces removed" line. M7 D-B032-7: the table lists the matched faces; when more go (a blind
+    hole's floor goes with its wall), the line says so instead of leaving the extra face unexplained."""
+    removed = int(measured.get("faces_removed") or 0)
+    text = tr("faces removed: %d of %d (measured)") % (removed, measured.get("faces_before", 0))
+    if removed > listed:
+        text += tr("; %d not in the table go with a matched feature (a blind hole takes its floor)") % (
+            removed - listed)
+    return text
+
+
+#: (getter, setter) pairs by which `remember_defaults` reads a widget's state; the first one a widget has wins.
+_STATE_ACCESSORS = (("isChecked", "setChecked"), ("value", "setValue"), ("currentIndex", "setCurrentIndex"),
+                    ("text", "setText"))
+
+
+def remember_defaults(widgets) -> list:
+    """M7 D-B032-5: each widget's starting state (check, number, choice or text), for `restore_defaults`."""
+    saved = []
+    for widget in widgets:
+        for get, put in _STATE_ACCESSORS:
+            if hasattr(widget, get) and hasattr(widget, put):
+                saved.append((widget, put, getattr(widget, get)()))
+                break
+    return saved
+
+
+def restore_defaults(saved) -> None:
+    for widget, put, value in saved:
+        getattr(widget, put)(value)
+
+
+def _reset_defeature_panel(dock):  # pragma: no cover - requires a GUI session
+    """M7 D-B032-5: the reopened Defeature panel shows its defaults and no earlier plan or result."""
+    restore_defaults(getattr(dock, "_foamcad_defaults", ()))
+    dock._foamcad_table.setRowCount(0)
+    dock._foamcad_candidates.clear()
+    dock._foamcad_kept = set()
+    dock._foamcad_previewed = None
+    dock._foamcad_selected = None  # the next selection re-counts
+    dock._foamcad_apply.setEnabled(False)
+    dock._foamcad_status.setText(tr("select a body, then Preview"))
+    dock._foamcad_timer.start()
 
 
 def render_plan(table, plan: dict):  # pragma: no cover - requires a GUI session

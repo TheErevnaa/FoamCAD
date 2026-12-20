@@ -139,6 +139,7 @@ def job_status(models: ReadModels, query: Query) -> dict:
 #: and an agent attached to that session are answered (PLAN-024 BUG-2825) and
 #: anything headless -- a study, a worker -- is refused NO_PROVIDER. The actor
 #: set below is the fallback for a runtime without the matrix row.
+# D-B048-8: summaries are shown in the Inspect panel's list, so they carry no specification section marks
 SPECS: tuple[QuerySpec, ...] = (
     QuerySpec(
         query_id="QUERY.DOCUMENT_INVENTORY",
@@ -167,27 +168,27 @@ SPECS: tuple[QuerySpec, ...] = (
     QuerySpec(
         query_id="QUERY.SEMANTIC_REGIONS",
         model="semantic_regions",
-        summary="Semantic regions and their membership for one revision (§12.18)",
+        summary="Semantic regions and their membership for one revision",
         handler=semantic_regions,
         params=(("revision", False),),
     ),
     QuerySpec(
         query_id="QUERY.DEPENDENCIES",
         model="dependencies_and_stale_state",
-        summary="The §3.11 artifact chain, its status, and the evidence behind it",
+        summary="The chain of derived files, its status, and the evidence behind it",
         handler=dependencies,
     ),
     QuerySpec(
         query_id="QUERY.VALIDATION",
         model="validation",
-        summary="The §12.16 publication gates for one revision",
+        summary="The publication gates for one revision",
         handler=validation,
         params=(("revision", False),),
     ),
     QuerySpec(
         query_id="QUERY.CAPABILITIES",
         model="capability_discovery",
-        summary="What this runtime exposes and on what terms (§15.6, §3.10)",
+        summary="What this runtime exposes and on what terms",
         handler=capabilities,
         requires_graph=False,
         requires_capabilities=True,
@@ -209,7 +210,7 @@ SPECS: tuple[QuerySpec, ...] = (
     QuerySpec(
         query_id="QUERY.JOB_STATUS",
         model="job_status",
-        summary="Unattended job outcomes and the journal behind them (§15.7, §21.1)",
+        summary="Unattended job outcomes and the journal behind them",
         handler=job_status,
     ),
 )
@@ -261,6 +262,8 @@ def query_facade(
     """
     from .dispatch import QueryFacade as _QueryFacade  # noqa: PLC0415
 
+    if policy is None:  # D-B090-4: the facade's mode (Standard / Advanced / Developer), not the default Standard
+        policy = getattr(facade, "_policy", None)
     capabilities_registry = None
     getter = getattr(facade, "capabilities", None)
     if callable(getter):

@@ -45,7 +45,8 @@ SPEC_FMH_A: dict = {
     'SEM.INTERFACE.CREATE': {
         'kind': P(_KIND,
                   "Pair kind: cyclic, cyclicNonConformal, slidingInterface, mapped or regionInterface; the "
-                  "legacy 'interface', 'periodic' and 'coupled' are still accepted.",
+                  "legacy 'interface', 'periodic' and 'coupled' are still accepted. The Interface Pair panel "
+                  "offers the three legacy kinds; the FoamMesh kinds are set in the Pairs panel.",
                   default="'interface'"),
         'transform': P(MAPPING, _TRANSFORM + ' Found by the match check when absent.', default='None'),
         'match_tolerance': P(_TOLERANCE, 'Match tolerance of the pair check.',

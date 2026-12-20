@@ -176,7 +176,7 @@ def main():
     # P3 Define Baffle
     FoamGui.Selection.clearSelection()
     pick(doc, "Sheet")
-    dock = start("FoamCAD_BaffleDefine", "Define Baffle")
+    dock = start("FoamCAD_BaffleDefine", "Baffle/Membrane")
     check(dock is not None, "P3 Define Baffle opens on the sheet")
     if dock is not None:
         arm(dock, "faces")

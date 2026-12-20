@@ -161,7 +161,7 @@ def fill(dock, result):  # pragma: no cover - requires a GUI session
     setup, unit, to_model = model.pick_setup(payload)
     dock._foamcad_to_model = to_model
     count = 0
-    for group, entities in model.cfd_rows(setup):
+    for group, entities in model.cfd_rows(setup, _region_names()):
         top = QtGui.QTreeWidgetItem(tree, [tr(group), str(len(entities))])
         for entity in entities:
             item = QtGui.QTreeWidgetItem(top, [entity["label"], ""])
@@ -175,6 +175,16 @@ def fill(dock, result):  # pragma: no cover - requires a GUI session
     dock._foamcad_status.setText(tr("{n} item(s); lengths in {unit}, as sent. Select a row to see it in the 3D "
                                     "view.").format(n=count, unit=unit))
     _gate_buttons(dock, facade())
+
+
+def _region_names() -> dict:  # pragma: no cover - requires a GUI session
+    """D-B034-7: stable id -> display name of the active document's named regions, for the row labels."""
+    fac = facade()
+    try:
+        rows = fac.named_regions() if fac is not None else ()
+    except Exception:  # noqa: BLE001 - no regions to read: the rows keep their ids
+        rows = ()
+    return {str(row["sem_id"]): row["display_name"] for row in rows}
 
 
 def _entity(dock):  # pragma: no cover - requires a GUI session

@@ -69,6 +69,7 @@ class PreviewFramingTests(unittest.TestCase):
         coin = types.SimpleNamespace(
             SoSeparator=_Node,
             SoPickStyle=_PickStyle,
+            SoPolygonOffset=types.SimpleNamespace,  # M7 D-B043-6: the overlay's depth offset
             SoMaterial=_Material,
             SoInput=_Input,
             SoDB=types.SimpleNamespace(readAll=lambda _source: object()),

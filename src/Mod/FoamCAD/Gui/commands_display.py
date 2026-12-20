@@ -242,7 +242,7 @@ def occurrence_delete_steps(objects):
         deletes.append(("CAD.ASSEMBLY.DELETE.OCCURRENCE", {"assembly": assembly.Name, "target": obj.Name}))
     items = joints + deletes
     if len(items) > 1:
-        items = [("CAD.BATCH", {"steps": [{"id": "s%d" % number, "operation": op, "params": params}
+        items = [("CAD.BATCH", {"steps": [{"id": "s%d" % number, "operation": op, "params": params}  # i18n-ok: op ids
                                           for number, (op, params) in enumerate(items, 1)]})]
     return items, rest, ""
 
@@ -414,9 +414,13 @@ class Copy(_DisplayCommand):
         return FoamApp.ActiveDocument is not None  # enabled, so the hint below is reachable
 
     def Activated(self):  # noqa: N802 - FoamCAD API
-        count = len(selected_objects())
+        picked = selected_objects()
+        count = len(picked)
         if not count:
             user_warning(tr("[FoamCAD] Copy: select what to copy first\n"))
+            return
+        if _occurrences_only(picked):  # M7 D-B051-1: the tree menu's Copy fills what Paste linked reads
+            _copy_from_shortcut()
             return
         copy_with_dependencies()
         user_message(tr("[FoamCAD] Copied %d object(s)\n") % count)
@@ -885,7 +889,54 @@ class DependencyGraph(_DisplayCommand):
         if not graphviz_available():
             user_warning(tr("[FoamCAD] Dependency Graph: %s\n") % tr(GRAPHVIZ_MISSING))
             return
+        # D-B088-5: the stock command opens one more tab per click; bring this document's open graph forward
+        from PySide6 import QtWidgets  # noqa: PLC0415
+
+        doc = FoamApp.ActiveDocument.Name
+        area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)  # BUG-4311: never QMdiSubWindow.mdiArea()
+        open_tab = _GRAPH_TABS.get(doc)
+        if area is not None and open_tab is not None and any(w is open_tab for w in area.subWindowList()):
+            area.setActiveSubWindow(open_tab)
+            return
+        before = set(area.subWindowList()) if area is not None else set()
         FoamGui.runCommand("Std_DependencyGraph")
+        if area is not None and area.activeSubWindow() is not None:
+            _GRAPH_TABS[doc] = area.activeSubWindow()
+        if area is not None:  # D-B088-3: the graph is of this document and closes with it
+            _GRAPHS.extend((doc, sub) for sub in area.subWindowList() if sub not in before)
+            _watch_graph_documents()
+
+
+#: D-B088-5: document name -> the tab its Dependency Graph opened in (reused while it is open).
+_GRAPH_TABS = {}
+
+#: D-B088-3: (document name, graph sub-window) of each open Dependency Graph; the stock view outlived its document
+_GRAPHS = []
+_GRAPH_WATCH = [None]
+
+
+def graphs_to_close(graphs, document):
+    """The sub-windows of *graphs* ((document, window) pairs) drawn from *document* (pure)."""
+    return [window for name, window in graphs if name == document]
+
+
+def _watch_graph_documents():  # pragma: no cover - GUI
+    if _GRAPH_WATCH[0] is not None:
+        return
+
+    class _Watch:
+        def slotDeletedDocument(self, doc):  # noqa: N802 - FoamCAD observer slot name
+            name = doc.Name
+            for window in graphs_to_close(_GRAPHS, name):
+                try:
+                    window.close()
+                except RuntimeError:  # already gone with its view
+                    pass
+            _GRAPHS[:] = [(n, w) for n, w in _GRAPHS if n != name]
+            _GRAPH_TABS.pop(name, None)
+
+    _GRAPH_WATCH[0] = _Watch()
+    FoamApp.addDocumentObserver(_GRAPH_WATCH[0])
 
 
 def _view_overlay(document, args):
@@ -936,9 +987,19 @@ class BoundingBox(_DisplayCommand):
                  if "BoundingBox" in getattr(getattr(obj, "ViewObject", None), "PropertiesList", ())]
         if not names:
             user_message(tr("[FoamCAD] Bounding Box: select an object to see its box, then press it again\n"))
+            _show_unpressed("FoamCAD_BoundingBox")
             return
         _view_overlay(doc, {"bounding_box": True, "objects": names})
         user_message(tr("[FoamCAD] Bounding Box: on (%s)\n") % ", ".join(names))
+
+
+def _show_unpressed(name):  # pragma: no cover - GUI
+    """M7 D-B068-2: a toggle that turned nothing on shows released now, not at the ribbon's next refresh tick."""
+    from PySide import QtWidgets  # noqa: PLC0415
+
+    for button in FoamGui.getMainWindow().findChildren(QtWidgets.QAbstractButton):
+        if getattr(button, "_foamcad_action_name", "") == name and button.isChecked():
+            button.setChecked(False)
 
 
 class _Visibility(_DisplayCommand):
@@ -947,10 +1008,19 @@ class _Visibility(_DisplayCommand):
     needs = "select the objects to show or hide first"
 
     def Activated(self):  # noqa: N802 - FoamCAD API
-        objects = selected_objects()
+        objects = model_first(selected_objects())
         if objects:
             _invoke("CAD.VISIBILITY.SET", objects=[obj.Name for obj in objects],
                     visible=self.visible)
+
+
+def model_first(objects):
+    """D-B069-1: a selection that holds model objects leaves out the scene's grid, lights and scene object (Select
+    Visible picks them too, and Hide then blanked the scene); a selection of scene objects alone is kept."""
+    from foamcad.scene.model import is_scene_object  # noqa: PLC0415
+
+    model = [obj for obj in objects if not is_scene_object(obj)]
+    return model or list(objects)
 
 
 _WHOLE_BODY = ("A face, edge or vertex acts on its whole body: faces are not hidden or "
@@ -959,7 +1029,8 @@ _WHOLE_BODY = ("A face, edge or vertex acts on its whole body: faces are not hid
 
 class ShowSelection(_Visibility):
     menu_text = "Show"
-    tool_tip = "Show the selection; a boolean's consumed operands stay hidden. " + _WHOLE_BODY
+    tool_tip = ("Show the selection; an operand of a boolean is shown, but the merged body may still cover "
+                "it. " + _WHOLE_BODY)  # M7 D-B069-2
     icon_key = "showsel"
 
 
@@ -1946,6 +2017,14 @@ class Appearance(_DisplayCommand):
                   for view in views]
         document = getattr(objects[0], "Document", None)
         document_name = getattr(document, "Name", None)
+        get_gui = getattr(FoamGui, "getDocument", None)  # absent from the unit tests' stand-in
+        gui_document = get_gui(document_name) if document_name and get_gui else None
+        was_modified = getattr(gui_document, "Modified", True)
+
+        def unmodified():
+            """M7 D-B068-9: the preview is display only; the document is marked as changed by OK, not a swatch."""
+            if not was_modified and not gone() and getattr(gui_document, "Modified", False):
+                gui_document.Modified = False
 
         def gone():
             """BUG-4614: the form is modeless; its document may close (and a new one take its name) while it is
@@ -1961,6 +2040,7 @@ class Appearance(_DisplayCommand):
                     if appearance is not None:
                         view.ShapeAppearance = appearance
                     preview_faces(view, len(objects[0].Shape.Faces), _PICKED_FACES, rgb, transparency)
+                unmodified()
                 return
             for view in views:
                 view.ShapeColor, view.Transparency = rgb, transparency
@@ -1968,6 +2048,7 @@ class Appearance(_DisplayCommand):
                 if count > 1:  # per-face materials: Transparency follows Face1 only
                     from foamcad.cad import appearance_style as style
                     style.apply_face_colours(view, style.face_colours(view), [transparency] * count)
+            unmodified()
 
         _EXTRAS.clear()
         _PREVIEW_VIEWS[:] = views  # PLAN-028 PB: the view-style rows preview on them
@@ -1992,6 +2073,7 @@ class Appearance(_DisplayCommand):
                 view.ShapeColor, view.Transparency = shape_color, transparency
                 if appearance is not None:
                     view.ShapeAppearance = appearance
+            unmodified()
 
         def finish(answer):  # A4-15: the form is modeless; its answer arrives here when it closes
             closed = gone()
@@ -2165,6 +2247,70 @@ def _material_form(objects, current):  # pragma: no cover - GUI form
     show_options("SetMaterial", "Material", fields, apply,
                  instructions="Done sets the material on the selected objects (one undo step). Esc closes.",
                  prompt=tr("Choose the material, then Done."))
+
+
+#: M7 OD-3 (D-B066-3): the Point Size form's range, in screen pixels.
+POINT_SIZE_RANGE = (1, 10)
+
+
+def point_size_params(values, objects):
+    """The Point Size form -> CAD.DISPLAY.SET objects / point_size (pure)."""
+    size = int(values.get("point_size") or 0)
+    low, high = POINT_SIZE_RANGE
+    if not low <= size <= high:
+        raise ValueError(tr("Point size must be {low} to {high} pixels").format(low=low, high=high))
+    if not objects:
+        raise ValueError(tr("No shown body has vertex dots to size"))
+    return {"objects": list(objects), "point_size": float(size)}
+
+
+def _shown_point_bodies(doc):  # pragma: no cover - reads the live document
+    return [obj.Name for obj in doc.Objects
+            if getattr(obj, "ViewObject", None) is not None and obj.ViewObject.Visibility
+            and "PointSize" in obj.ViewObject.PropertiesList]
+
+
+class PointSize(_DisplayCommand):
+    """M7 OD-3 (D-B066-3): the Points style drew 2 px dots; this form sets PointSize on the shown bodies."""
+
+    operation_id = "CAD.DISPLAY.SET"
+    menu_text = "Point Size…"
+    tool_tip = ("Set the size of the vertex dots (1 to 10 pixels) on the shown bodies; Points shows only them. "
+                "Saved with the document's view settings. One undo step")
+    icon_key = "pointsize"
+    needs = "open a document first"
+
+    def IsActive(self):  # noqa: N802 - FoamCAD API
+        return FoamApp.ActiveDocument is not None
+
+    def Activated(self):  # noqa: N802 - FoamCAD API  # pragma: no cover - GUI form
+        from types import SimpleNamespace  # noqa: PLC0415
+        try:
+            from .options_host import OptionField, show_options  # noqa: PLC0415
+        except ImportError:
+            from options_host import OptionField, show_options  # type: ignore[no-redef]  # noqa: PLC0415
+
+        doc = FoamApp.ActiveDocument
+        names = _shown_point_bodies(doc)
+        if not names:
+            user_message(tr("[FoamCAD] Point Size: show a body first\n"))
+            return
+        low, high = POINT_SIZE_RANGE
+        current = int(round(doc.getObject(names[0]).ViewObject.PointSize))
+
+        def apply(values):
+            try:
+                params = point_size_params(values, _shown_point_bodies(doc))
+            except ValueError as exc:
+                return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc),
+                                       artifacts=())
+            return _invoke(self.operation_id, **params)
+
+        fields = (OptionField("point_size", "Point size (px)", "int", min(max(current, low), high), minimum=low,
+                              maximum=high, remember=False, help="Screen pixels of each vertex dot"),)
+        show_options("PointSize", "Point Size", fields, apply,
+                     instructions="Done sets the dot size on every shown body (one undo step). Esc closes.",
+                     prompt=tr("Choose the dot size, then Done."))
 
 
 class SetMaterial(_DisplayCommand):
@@ -2372,6 +2518,9 @@ class _TreeMenu:
                 # menu shows (drop_stock_appearance), since its manipulator may run after this one
                 {"insert": "FoamCAD_SetMaterial", "menuItem": "Std_RandomColor"},
                 {"remove": "Std_SetMaterial"},
+                # M7 D-B051-1: FoamCAD Copy (no Object selection dialog; occurrences copied for Paste linked)
+                {"insert": "FoamCAD_Copy", "menuItem": "Std_Copy"},
+                {"remove": "Std_Copy"},
                 {"insert": "FoamCAD_OpenPart", "menuItem": "Std_Cut"},  # PLAN-027 D17
                 {"insert": "FoamCAD_MakeComponent", "menuItem": "Std_Cut"},
                 # BUG-2878: the viewport's body operations in the tree too
@@ -2672,6 +2821,7 @@ COMMANDS = {
     "FoamCAD_ToggleVisibility": ToggleVisibility,
     "FoamCAD_ToggleSelectability": ToggleSelectability,
     "FoamCAD_InvertVisibility": InvertVisibility,
+    "FoamCAD_PointSize": PointSize,
     "FoamCAD_ShowHidden": ShowHidden,
     "FoamCAD_Appearance": Appearance,
     "FoamCAD_MakeComponent": MakeComponent,

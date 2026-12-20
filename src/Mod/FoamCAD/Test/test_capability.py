@@ -342,6 +342,14 @@ class TestModePolicy(unittest.TestCase):
         self.assertFalse(policy.python_console)
 
 
+class TestOfferedModes(unittest.TestCase):  # D-B093-3
+    def test_each_profile_offers_only_the_modes_it_can_run(self):
+        from foamcad.capability.modes import BuildProfile, OperatingMode, offered_modes
+        self.assertEqual(offered_modes(BuildProfile.STANDARD), (OperatingMode.STANDARD, OperatingMode.ADVANCED))
+        self.assertEqual(offered_modes(BuildProfile.FULL), tuple(OperatingMode))
+        self.assertEqual(offered_modes(BuildProfile.WORKER), (OperatingMode.STANDARD,))
+
+
 class TestExtensionGovernance(unittest.TestCase):
     """21.4: extension and plugin governance."""
 

@@ -173,14 +173,19 @@ def main():
             def grounded():
                 return [o for o in doc.Objects if getattr(o, "ObjectToGround", None) is not None]
 
+            # OD-10: Insert grounds the first part, so the pick below is the second (free) one;
+            # Fix / Float on the first would float it (toggle).
+            check("OD-10: Insert grounded the first occurrence only (%r)"
+                  % [o.ObjectToGround.Name for o in grounded()],
+                  [o.ObjectToGround for o in grounded()] == [link_x])
             before = len(grounded())
             # viewport pick: the assembly with a sub-path to the occurrence
-            select(doc, (asm.Name, link_x.Name + "."))
+            select(doc, (asm.Name, link_y.Name + "."))
             press("FoamCAD_AssemblyGround")
             check("BUG-354: Ground resolves a viewport pick (assembly + sub-path) "
                   "(warned %r)" % warned[-1:], not warned)
             check("BUG-354: Ground created a grounding for the picked occurrence",
-                  len(grounded()) > before)
+                  len(grounded()) > before and link_y in [o.ObjectToGround for o in grounded()])
             warned.clear()
             select(doc, (link_x.Name,), (link_y.Name,))
             press("FoamCAD_AssemblyGround")

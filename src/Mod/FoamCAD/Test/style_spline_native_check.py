@@ -356,7 +356,8 @@ def target_checks(doc, run):
        "an interpolated spline")
     r = ok(run("CAD.CURVE.STYLE", target="Through", action="end_tangent", end="start", length=mm(4)),
            "style an interpolated spline")
-    check(f"... it is converted to poles with a warning ({r.warnings})", any("interpolated" in w for w in r.warnings)
+    notes = [a.payload.get("note", "") for a in r.artifacts if isinstance(a.payload, dict)]  # M7 D-B041-4
+    check(f"... it is converted to poles with a note ({notes})", any("interpolated" in n for n in notes)
           and doc.getObject("Through").Mode == "poles")
     ok(run("CAD.CURVE.CREATE", kind="spline", name="Loop", closed=True, degree=3, poles=pts(
         (0, 0, 60), (20, 0, 60), (20, 20, 60), (0, 20, 60), (-10, 10, 60))), "a closed spline")

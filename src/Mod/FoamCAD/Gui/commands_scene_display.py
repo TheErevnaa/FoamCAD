@@ -245,7 +245,7 @@ def grid_panel(command, doc, target=None):  # pragma: no cover - GUI (Test/p28_p
                 values = {**values, **state["dock"]._foamcad_values()}
         grid_view.preview(doc, panel_fields(values, to_mm, placement), target or None)
         return SimpleNamespace(status="COMMITTED", succeeded=True, needs_review=False, artifacts=(),
-                               message=tr("The view shows the grid; nothing is stored until Done."))
+                               message=tr("The view shows the grid; Enter or Done stores it."))  # M7 D-B066-6: Enter stores too
 
     def apply(values):
         done[0] = True

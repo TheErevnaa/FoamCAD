@@ -73,7 +73,7 @@ def main():
             run("CAD.PRIMITIVE.CREATE", kind="box", name=name, **size)
         asm = run("CAD.ASSEMBLY.CREATE", name="Asm").created[0].identifier
         links = [c.identifier for c in run(
-            "CAD.ASSEMBLY.INSERT", assembly=asm,
+            "CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm,
             sources=[{"object": "Base", "name": "L_Base"}, {"object": "Arm", "name": "L_Arm"},
                      {"object": "Obstacle", "name": "L_Obstacle"}]).created]
         base, arm, obstacle = (doc.getObject(n) for n in links)
@@ -94,8 +94,13 @@ def main():
             return [j for j in group.Group if getattr(j, "ObjectToGround", None) is base]
 
         check("ground (fix) creates one GroundedJoint", len(grounded()) == 1)
-        again = run("CAD.ASSEMBLY.GROUND", ok=False, assembly=asm, target=base.Name)
-        check("fixing an already grounded component is refused", not again.succeeded)
+        undo_before = list(doc.UndoNames)
+        again = run("CAD.ASSEMBLY.GROUND", assembly=asm, target=base.Name)
+        # OD-10: Insert grounds the first part, so grounding it again is a no-op note, not a refusal
+        check("fixing an already grounded component is a no-op (no joint, no undo step)",
+              "already grounded" in again.message and len(grounded()) == 1
+              and list(doc.UndoNames) == undo_before
+              and any(a.kind == "no_change" for a in again.artifacts))
         floated = run("CAD.ASSEMBLY.GROUND", assembly=asm, target=base.Name, mode="float")
         check("mode=float removes the GroundedJoint (%s)" % floated.status.value, not grounded())
         check("floating the only grounded part warns", any("no component is grounded" in w
@@ -203,8 +208,8 @@ def main():
         # --- flexible sub-assembly (R3-m18) ----------------------------------------
         sub = run("CAD.ASSEMBLY.CREATE", name="Sub").created[0].identifier
         run("CAD.PRIMITIVE.CREATE", kind="box", name="Inner", length=mm(3), width=mm(3), height=mm(3))
-        run("CAD.ASSEMBLY.INSERT", assembly=sub, source="Inner", name="L_Inner")
-        sub_link = doc.getObject(run("CAD.ASSEMBLY.INSERT", assembly=asm, source=sub,
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=sub, source="Inner", name="L_Inner")
+        sub_link = doc.getObject(run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, source=sub,
                                      name="L_Sub").created[0].identifier)
         check("a sub-assembly occurrence starts rigid", sub_link.Rigid is True)
         run("CAD.ASSEMBLY.FLEXIBLE", assembly=asm, target=sub_link.Name)
@@ -278,9 +283,9 @@ def main():
         host_part = part_with_box("CtxHost", (10, 10, 10))
         sib_part = part_with_box("CtxSib", (20, 20, 10))
         casm = doc.getObject(run("CAD.ASSEMBLY.CREATE", name="CtxAsm").created[0].identifier)
-        host = doc.getObject(run("CAD.ASSEMBLY.INSERT", assembly=casm.Name, source=host_part.Name,
+        host = doc.getObject(run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=casm.Name, source=host_part.Name,
                                  name="CH").created[0].identifier)
-        sib = doc.getObject(run("CAD.ASSEMBLY.INSERT", assembly=casm.Name, source=sib_part.Name,
+        sib = doc.getObject(run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=casm.Name, source=sib_part.Name,
                                 name="CS").created[0].identifier)
         casm.Placement = FoamApp.Placement(FoamApp.Vector(100, 50, 20), rotation((0, 0, 1), 40))
         host.Placement = FoamApp.Placement(FoamApp.Vector(5, 0, 0), rotation((0, 1, 0), 90))

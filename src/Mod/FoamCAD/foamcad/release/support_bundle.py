@@ -41,7 +41,8 @@ GEOMETRY_SIGNATURES = (
     b"PK\x03\x04", b"AC10", b"AutoCAD Binary DXF")
 
 #: Absolute paths other than the user-profile ones: the directories go, the file name stays.
-_DRIVE_PATH = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:[^\\/:*?\"<>|\r\n]+[\\/])*([^\\/:*?\"<>|\s]*)")
+#: M7 D-B028-6: a separator may be doubled, as in a repr()'d path ('C:\\N\\bin\\FoamCAD.exe' in a logged argv).
+_DRIVE_PATH = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?:[^\\/:*?\"<>|\r\n]+[\\/]+)*([^\\/:*?\"<>|\s]*)")
 _UNIX_PATH = re.compile(rb"(?<![A-Za-z0-9.])/(?:home|Users|mnt|media|opt|var|tmp|srv)/(?:[^/\s\"'<>|]+/)*([^/\s\"'<>|]*)")
 
 
@@ -53,6 +54,8 @@ class DiagnosticInput:
     required: bool = True
     redact_text: bool = True
     maximum_bytes: int = 16 * 1024 * 1024
+    #: M7 D-B028-7: replacements made while the file was staged (path folders, user names), for the manifest.
+    staged: tuple = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source", relative_path(self.source))
@@ -149,6 +152,7 @@ def assemble(
         redactions = ()
         if item.redact_text:
             content, redactions = redact(content)
+        redactions = tuple(item.staged) + tuple(redactions)
         payloads.append((item.destination, content))
         entries.append({
             "path": item.destination,
@@ -239,10 +243,12 @@ def stage_local_inputs(diagnostics: Path, report_text: str, system_text: str, st
     path_redactions = [0]
 
     def add(name, text, required=True):
-        cleaned, count = redact_paths(text.encode("utf-8"), user_names)
-        path_redactions[0] += count
+        cleaned, folders = redact_paths(text.encode("utf-8"))
+        cleaned, users = redact_paths(cleaned, user_names)
+        path_redactions[0] += folders + users
         (stage / name).write_bytes(cleaned)
-        inputs.append(DiagnosticInput(name, name, "text/plain", required=required))
+        staged = tuple(Redaction(code, count) for code, count in (("PATH-FOLDERS", folders), ("USER-NAME", users)) if count)
+        inputs.append(DiagnosticInput(name, name, "text/plain", required=required, staged=staged))
 
     diagnostics = Path(diagnostics)
     fault = diagnostics / "fault.log"
@@ -262,9 +268,10 @@ def preview_text(manifest: dict, info: dict) -> str:
     """What the user is shown BEFORE the bundle is saved: every file, its size and what was removed."""
     lines = ["This support bundle will contain these files (nothing is uploaded; you decide where it goes):", ""]
     for entry in manifest["entries"]:
-        removed = sum(item["count"] for item in entry["redactions"])
+        removed = sum(item["count"] for item in entry["redactions"] if item["code"] != "PATH-FOLDERS")
         note = f", {removed} secret/e-mail/user item(s) removed" if removed else ""
         lines.append(f"  {entry['path']}  ({entry['size']} bytes{note})")
+    lines.append("  support-manifest.json  (the list above with each file's checksum)")  # M7 D-B028-5
     lines += [
         "",
         f"Folders removed from {info.get('path_redactions', 0)} file path(s); only file names remain.",

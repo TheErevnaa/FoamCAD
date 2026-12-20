@@ -13,7 +13,6 @@ def install(window):  # pragma: no cover - GUI integration
     from .native_tasks import run_command
     if hasattr(window, '_foamcad_start_page_timer'):
         return window._foamcad_start_page_timer
-    import os
     try:
         from . import onboarding
     except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -69,7 +68,7 @@ def install(window):  # pragma: no cover - GUI integration
             row = QtWidgets.QHBoxLayout()
             row.addWidget(QtWidgets.QLabel(tr('Samples:'), page))
             for path in found:
-                button = QtWidgets.QPushButton(os.path.basename(path), page)
+                button = QtWidgets.QPushButton(tr(onboarding.sample_title(path)), page)
                 button.setFlat(True)
                 button.clicked.connect(lambda _checked=False, p=path: onboarding.open_sample(p))
                 row.addWidget(button)

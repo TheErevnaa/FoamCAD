@@ -420,31 +420,23 @@ def auto_pick(vertices, circles, limit_circles=8, profiles=()):
     return out
 
 
-def round_label_spots(centres, reach, step, clear=20.0):
-    """BUG-4086: sheet offsets (x, y) from the view centre of the labels of diameter dimensions on circles centred at
-    ``centres`` (sheet mm from the view centre, +y up).
+def round_label_spots(centres, half, out, step, apart=10.0):
+    """BUG-4086 / M7 D-B073-5: sheet offsets (x, y) from the view centre of the labels of diameter dimensions on
+    circles centred at ``centres`` (sheet mm from the view centre, +y up) in a view of half size ``half`` (w/2, h/2).
 
-    Each label sits ``reach`` mm out on the ray from the view centre through its circle, so the leader runs out of the
-    part instead of across it; the ray keeps ``clear`` degrees off the axes, where the overall width and height sit,
-    and a label whose ray is within 25 degrees of an earlier one steps ``step`` mm further out. A circle on the view
-    centre takes the free diagonals in turn.
+    Each label sits ``out`` mm beyond the left edge of the part, level with its circle, so the leader leaves the part
+    by a short straight way (the top and the right carry the overall width and height; below a view is often the
+    title block); a circle much nearer the bottom edge goes below instead. Labels within ``apart`` mm of an earlier
+    one on its side take turns ``step`` mm either way along the edge, so their leaders fan out instead of overlapping.
     """
-    spots, angles, centred = [], [], 0
+    spots, placed = [], []  # placed: (side, along)
     for cu, cv in centres:
-        if math.hypot(cu, cv) < 1e-6:
-            angle = 45.0 + 90.0 * (centred % 4)
-            centred += 1
-        else:
-            angle = math.degrees(math.atan2(cv, cu)) % 360.0
-            within = angle % 90.0
-            if within < clear:
-                angle += clear - within
-            elif within > 90.0 - clear:
-                angle -= within - (90.0 - clear)
-        near = sum(1 for a in angles if abs((a - angle + 180.0) % 360.0 - 180.0) < 25.0)
-        angles.append(angle)
-        r = reach + step * near
-        spots.append((r * math.cos(math.radians(angle)), r * math.sin(math.radians(angle))))
+        side = "bottom" if cv + half[1] < 0.5 * (cu + half[0]) else "left"
+        along = cv if side == "left" else cu
+        near = sum(1 for other, a in placed if other == side and abs(a - along) < apart)
+        shift = step * ((near + 1) // 2) * (1 if near % 2 else -1)
+        placed.append((side, along))
+        spots.append((-half[0] - out, cv - shift) if side == "left" else (cu - shift, -half[1] - out))
     return spots
 
 

@@ -136,6 +136,12 @@ def _pb_settings():
     )
 
 
+#: D-B092-4: the page's headings, each above the row it names (one long page had one heading)
+_HEADINGS = {"OperatingMode": "Interface", "Preset": "Ribbon and panels", "AccessibilityMode": "General",
+             "AutosaveEnabled": "Recovery copies", "BackgroundPreview": "Performance",
+             "AgentSessionsAutomatic": "Agents and crash dumps", "FloatingLightCard": "Scene lights",
+             "SpaceMouseOrbitSelection": "SpaceMouse", "AutoScene": "New documents and scene panels"}
+
 #: FontScale and PanelAnimMs ranges: (minimum, maximum, decimals, step)
 _PB_RANGES = {"FontScale": (0.8, 1.4, 2, 0.05), "PanelAnimMs": (0, 2000, 0, 50)}
 
@@ -183,6 +189,36 @@ def _choose_folder(parent, edit):  # pragma: no cover - GUI
         edit.setText(folder)
 
 
+def _heading(layout, parent, text):  # pragma: no cover - GUI
+    """A bold heading row, as "Default scene of new documents" is drawn."""
+    from PySide import QtWidgets
+
+    layout.addRow(QtWidgets.QLabel("<b>%s</b>" % i18n.tr(text), parent))
+
+
+def _wheel_scrolls_page(form):  # pragma: no cover - GUI
+    """D-B092-4: a wheel turn over a list or number box the user has not clicked scrolls the page and leaves the
+    value alone (one Transparency value was changed in passing), as the Options panel does (BUG-2997)."""
+    from PySide import QtCore, QtWidgets
+
+    from .options_host import _event_filter
+
+    def wheel(watched, event):
+        if event.type() != QtCore.QEvent.Wheel or watched.hasFocus():
+            return False
+        parent = watched.parentWidget()
+        while parent is not None and not isinstance(parent, QtWidgets.QAbstractScrollArea):
+            parent = parent.parentWidget()
+        if parent is not None:
+            QtWidgets.QApplication.sendEvent(parent.verticalScrollBar(), event)
+        return True
+
+    form._foamcad_wheel_guard = _event_filter(wheel, form)
+    for widget in form.findChildren(QtWidgets.QAbstractSpinBox) + form.findChildren(QtWidgets.QComboBox):
+        widget.setFocusPolicy(QtCore.Qt.StrongFocus)
+        widget.installEventFilter(form._foamcad_wheel_guard)
+
+
 def diagnostics_dir():
     """The folder Init.py and FoamCAD.exe write fault.log and crash dumps to."""
     import os
@@ -206,19 +242,26 @@ class PreferencesPage:
             widget = _widget(loader, kind, label, self.form)
             widget.setObjectName("FoamCADPref_" + key)
             widget.setToolTip(i18n.tr(tip))
+            if key in _HEADINGS:
+                _heading(layout, self.form, _HEADINGS[key])
             if kind is bool:
                 widget.setText(i18n.tr(label))
                 layout.addRow(widget)
+            elif key == "UserTextureDir":
+                # PLAN-028 PC (TX19): Choose… beside Your texture folder (upstream browse:UserTextureDir);
+                # D-B092-4: on the field's own line, not on a line of its own further down
+                choose = QtWidgets.QPushButton(i18n.tr("Choose…"), self.form)
+                choose.setObjectName("FoamCADPref_UserTextureDirChoose")
+                choose.setToolTip(i18n.tr("Pick the folder of your texture pictures"))
+                choose.clicked.connect(lambda _=False, edit=widget: _choose_folder(self.form, edit))
+                row = QtWidgets.QHBoxLayout()
+                row.addWidget(widget, 1)
+                row.addWidget(choose)
+                layout.addRow(i18n.tr(label), row)
             else:
                 layout.addRow(i18n.tr(label), widget)
             self.widgets[key] = (group, kind, default, widget)
-        # PLAN-028 PC (TX19): Choose… beside Your texture folder (upstream browse:UserTextureDir)
-        folder_edit = self.widgets["UserTextureDir"][3]
-        choose = QtWidgets.QPushButton(i18n.tr("Choose…"), self.form)
-        choose.setObjectName("FoamCADPref_UserTextureDirChoose")
-        choose.setToolTip(i18n.tr("Pick the folder of your texture pictures"))
-        choose.clicked.connect(lambda: _choose_folder(self.form, folder_edit))
-        layout.addRow("", choose)
+        _heading(layout, self.form, "Viewport quality")
         # D8 (R5-m67): viewport quality, FoamCAD's own View parameters.
         from . import viewport_quality as quality
 
@@ -231,6 +274,7 @@ class PreferencesPage:
             layout.addRow(i18n.tr(knob.label), combo)
             self.viewport[knob.stock_key] = combo
         # UX-6: the interface language. Follow FoamCAD's, English, or a shipped catalogue.
+        _heading(layout, self.form, "Language and diagnostics")
         self.language = QtWidgets.QComboBox(self.form)
         self.language.setObjectName("FoamCADPref_Language")
         self.language.addItem(i18n.tr("Follow FoamCAD"), "auto")
@@ -246,6 +290,7 @@ class PreferencesPage:
         layout.addRow(i18n.tr("Crash dumps folder"), folder)
         self._scene_defaults(layout)
         self._pb_rows(layout)
+        _wheel_scrolls_page(self.form)
 
     def _pb_rows(self, layout):
         """PLAN-028 PB (PF08, PF34, PF41): the ranges of the PB rows, Export settings... and Reset all."""

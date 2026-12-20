@@ -122,6 +122,12 @@ def _follow_faces(ctx, old, old_shape, new, skip) -> None:
             ).append(str(TopologicalEntityRef(new.Name, f"Face{j}", doc)))
 
 
+def _helper_note(tool: str, result: str) -> str:
+    """M7 D-B031-4: the cut leaves its hidden cutting body in the document, because the result is built from it."""
+    return (f"{result} is cut by the hidden helper body {tool}; it stays in the document because {result} is "
+            f"built from it (deleting it breaks {result}).")
+
+
 def _hide(*objects) -> None:
     for obj in objects:
         try:
@@ -212,6 +218,7 @@ def symmetry_cut(ctx: HandlerContext) -> None:
 
     _record(ctx, tool)
     _record(ctx, result)
+    ctx.warnings.append(_helper_note(tool.Name, result.Name))  # M7 D-B031-4
     ctx.modified.append(EntityRef("object", obj.Name))
     _hide(obj)
     _follow_faces(ctx, obj, shape, result, set(cut))
@@ -227,7 +234,7 @@ def symmetry_cut(ctx: HandlerContext) -> None:
         "verified": bool(verify),
     }))
     ctx.warnings.append(
-        f"{len(cut)} face(s) on {axis}={offset:.6g} mm are tagged symmetry. FoamCAD "
+        f"{len(cut)} face(s) on {axis} = {offset:.6g} mm are tagged symmetry. FoamCAD "  # M7 D-B031-3: spaced, kept in the GUI
         + (f"checked the geometry is mirror-symmetric (asymmetry {asymmetry:.3g} mm3); "
            if verify else "did NOT check the geometry is symmetric (verify_symmetry=False); ")
         + "that the flow is symmetric is the analyst's call.")
@@ -317,6 +324,7 @@ def _symmetry_cut_custom(ctx, obj, shape, keep, offset, verify) -> None:
 
     _record(ctx, tool)
     _record(ctx, result)
+    ctx.warnings.append(_helper_note(tool.Name, result.Name))  # M7 D-B031-4
     ctx.modified.append(EntityRef("object", obj.Name))
     _hide(obj)
     _follow_faces(ctx, obj, shape, result, set(cut))
@@ -384,7 +392,7 @@ def periodic_sector(ctx: HandlerContext) -> None:
     if not (0.0 < angle < 360.0) or abs(n - round(n)) > 1e-6 or round(n) < 2:
         raise GeometryError(
             f"{ctx.command.command_id}: a {angle:.6g} degree sector cannot repeat to a full turn; "
-            f"360/angle must be a whole number of at least 2 (for example 180, 120, 90, 60).")
+            f"360/angle must be a whole number of at least 2 (for example 120, 90, 60).")
     n = int(round(n))
     axis = _axis_vector(ctx)
     base = FoamApp.Vector(*[to_mm(v) for v in params.get("base") or (0, 0, 0)]) \
@@ -448,6 +456,12 @@ def periodic_sector(ctx: HandlerContext) -> None:
     _closed_solids(ctx, result)
     new = result.Shape
     sides = side_faces(new)
+    if n == 2 and (not sides["A"] or not sides["B"]):
+        # D-B031-2: a domain through the axis gets one cut face across the diameter; a ring keeps two (M7 integration)
+        raise GeometryError(
+            f"{ctx.command.command_id}: a 180 degree sector puts both cut faces in one plane through the axis, "
+            f"one face that cannot be split into a periodic pair. Use 120, 90, 60... degrees, or Symmetry Cut "
+            f"for a half model.")
     if not sides["A"] or not sides["B"]:
         raise GeometryError(
             f"{ctx.command.command_id}: the sector left no cut face on "
@@ -455,6 +469,7 @@ def periodic_sector(ctx: HandlerContext) -> None:
 
     _record(ctx, tool)
     _record(ctx, result)
+    ctx.warnings.append(_helper_note(tool.Name, result.Name))  # M7 D-B031-4
     ctx.modified.append(EntityRef("object", obj.Name))
     _hide(obj)
     _follow_faces(ctx, obj, shape, result, set(sides["A"]) | set(sides["B"]))
@@ -569,7 +584,7 @@ def midsurface(ctx: HandlerContext) -> None:
             f"{obj.Name} ({len(planar)} planar and {curved} non-planar face(s)). Midsurface "
             f"extraction here covers planar walls (flat plates, ribs, boxed sheets); curved walls "
             f"such as tubes and shells are a declared limit"
-            + (f", and max_thickness={cap:.6g} mm may be too small." if cap is not None else "."))
+            + (f", and the largest thin wall ({cap:.6g} mm) may be too small." if cap is not None else "."))  # M7 D-B031-6
 
     strips = _close_junctions(shape, pairs)
     patches = [f for p in pairs for f in p["faces"]]
@@ -624,10 +639,15 @@ def midsurface(ctx: HandlerContext) -> None:
         "unpaired_faces": unpaired, "junction_note": note, "junctions_closed": strips,
         "thin_ratio": THIN_RATIO, "max_thickness_mm": cap,
     }))
-    ctx.warnings.append(
-        f"{len(pairs)} mid-plane patch(es) from {obj.Name}; {len(unpaired)} face(s) not covered "
-        f"({uncovered:.6g} mm2 of skin). Tagged thin_wall: it needs an explicit interpretation "
-        f"before publishing (12.16).")
+    ctx.warnings.append(_midsurface_summary(obj.Name, len(pairs), len(unpaired), uncovered))
+
+
+def _midsurface_summary(source: str, patches: int, unpaired: int, uncovered: float) -> str:
+    """The Midsurface result line (M7 D-B031-10); M7 D-B031-9: the patches lie inside the solid, so it says how to
+    see them."""
+    return (f"{patches} mid-plane patch(es) from {source}; {unpaired} face(s) not covered "
+            f"({uncovered:.6g} mm2 of skin). The patches lie inside {source}: hide it to see them. "
+            f"Tagged thin_wall: it needs an explicit interpretation before publishing.")
 
 
 def _close_junctions(shape, pairs) -> int:

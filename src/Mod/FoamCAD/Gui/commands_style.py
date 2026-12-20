@@ -37,6 +37,8 @@ class _Sketch3DTool(_SurfaceTool):
 
     needs_picks = False
     _session = None
+    #: M7 D-B038-1 / D-B041-3: the facade has no preview for 3D sketches; the session draws the points itself
+    facade_preview = False
     #: The panel field a click writes to; "points" appends, "to" replaces.
     click_field = "points"
 
@@ -267,6 +269,7 @@ class StyleSpline(_PoleTool):
     icon_key = "stylespline"
     pick_hint = "select a spline made with Spline (poles)"
     session_class = ss.StyleSession
+    prompt = "Drag a pole, or choose an Action and set its values."  # M7 D-B042-4: the instructions are the tip
     instructions = ("Drag a pole (Shift-click adds poles). Drag mode Tangent moves pole 2 or the last-but-one "
                     "along the end tangent; Curvature moves pole 3 or the last-but-two along the end's normal. "
                     "The comb shows curvature live. Done is one undo step.")
@@ -339,7 +342,8 @@ class StyleSpline(_PoleTool):
             return
         for artifact in getattr(result, "artifacts", ()):
             if artifact.kind == "style_spline":
-                session.set_preview_comb((artifact.payload.get("comb") or {}).get("samples"))
+                session.set_preview_comb((artifact.payload.get("comb") or {}).get("samples"),
+                                         artifact.payload.get("polygon"))
 
     def opened(self, dock, picks):  # pragma: no cover - GUI
         every = tuple(n for names in ss.STYLE_FIELDS.values() for n in names)

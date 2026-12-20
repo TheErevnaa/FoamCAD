@@ -304,6 +304,14 @@ private:
                 if (TransitionMode == TRANSITION_MODE_Free) {
                     seekAndRenderAutoConstraint(sugConstr2, onSketchPos, onSketchPos - EditCurve[0]);
                 }
+                else if (!sugConstr2.empty()) {
+                    // FoamCAD M7 D-R09-1: a tangent/perpendicular segment (M) is not sought, so
+                    // the suggestions of the last free-mode position (Horizontal/Vertical from a
+                    // near-zero direction, point on an axis) were kept and placeSegment() put
+                    // them on this segment, turning the first segment. Drop them.
+                    sugConstr2.clear();
+                    applyCursor();
+                }
             }
             else if (SegmentMode == SEGMENT_MODE_Arc) {
 
@@ -428,6 +436,7 @@ private:
         firstPosId = Sketcher::PointPos::none;
         previousPosId = Sketcher::PointPos::none;
         firstsegment = true;
+        hasSegmentPress = false;
         sugConstr1.clear();
         sugConstr2.clear();
         virtualsugConstr1.clear();
@@ -561,6 +570,12 @@ private:
             }
         }
         double scale = std::max({1.0, std::abs(EditCurve[0].x), std::abs(EditCurve[0].y)});
+        if (hasSegmentPress && (onSketchPos - segmentPress).Length() <= 1e-6 * scale) {
+            // FoamCAD M7 D-R09-1: a press where the last segment was placed (the second press of
+            // a double click) ends the polyline too. A perpendicular/tangent segment ends at the
+            // projection of that press, not at it, so the vertex test above misses it.
+            return true;
+        }
         return (onSketchPos - EditCurve[0]).Length() <= 1e-6 * scale;
     }
 
@@ -836,6 +851,9 @@ private:
         SnapMode = SNAP_MODE_Free;
         EditCurve[1] = EditCurve[0];
 
+        segmentPress = onSketchPos;  // FoamCAD M7 D-R09-1, see onLastPoint()
+        hasSegmentPress = true;
+
         // FoamCAD (BUG-3488): fresh on-view parameters for the next segment.
         toolWidgetManager.resetControls();
         auto snapHandle = std::make_unique<SnapManager::SnapHandle>(nullptr, onSketchPos);
@@ -881,6 +899,9 @@ protected:
     bool polylineOpen = false;
     // FoamCAD (BUG-3488): last position drawn (the enforced one), used by typed values.
     Base::Vector2d lastPosition;
+    // FoamCAD M7 D-R09-1: the press that placed the last segment (onLastPoint()).
+    Base::Vector2d segmentPress;
+    bool hasSegmentPress = false;
 
     void updateTransitionData(int GeoId, Sketcher::PointPos PosId)
     {

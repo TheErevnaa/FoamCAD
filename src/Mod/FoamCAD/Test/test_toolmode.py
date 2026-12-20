@@ -535,7 +535,7 @@ class TestP3CoverageIsStatedNotAssumed(unittest.TestCase):
         armed = source[source.index("def arm(command"):source.index("def disarm(")]
         self.assertIn("    if show_options:", armed.splitlines())
         self.assertNotIn("has_options(", armed)
-        self.assertIn("show_context_summary(mode.tool_id)", armed)
+        self.assertIn("show_context_summary(mode.tool_id, toolmode_title(mode), ask=armed_ask(mode.prompt))", armed)  # M7 MD-A0272, D-B048-11
 
     def test_modal_tools_are_the_distinct_tool_ids(self):
         self.assertEqual(

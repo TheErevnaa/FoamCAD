@@ -194,6 +194,12 @@ class TestTopologyDelta(unittest.TestCase):
         )
         self.assertFalse(delta.changed)
 
+    def test_describe_names_only_what_changed(self):
+        """D-B050-3: Sew of six loose faces read "6 -> 6 faces"; the edges were what changed."""
+        delta = TopologyDelta(faces_before=6, faces_after=6, edges_before=24, edges_after=12,
+                              solids_before=0, solids_after=1)
+        self.assertEqual(delta.describe(), "edges 24 -> 12, solids 0 -> 1")
+
 
 class TestPrepRegistration(unittest.TestCase):
     def setUp(self):

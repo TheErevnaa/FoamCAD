@@ -120,6 +120,8 @@ def fill_sheet(page, sources, first_only: bool, today: str | None = None) -> lis
 
     if first_only and getattr(page, "FcTitleBlock", ""):
         return []
+    if not sources:
+        return []  # M7 D-B072-6: a sheet that draws no part has nothing to fill from; its title block stays as it is
 
     template = getattr(page, "Template", None)
     if template is None or not hasattr(template, "EditableTexts"):
@@ -134,6 +136,9 @@ def fill_sheet(page, sources, first_only: bool, today: str | None = None) -> lis
     # "Body" back over a title the user had typed.
     label = parts[0].Label if len(parts) == 1 and first_fill else ""
     wanted = title_fields(shared(rows), label, today)
+    scale = sheet_scale(page)
+    if scale:  # M7 D-B047-2: the template's Scale field read 1 : 1 whatever the views were drawn at
+        wanted["scale"] = scale_field(scale)
     if first_fill:
         # BUG-3658: a field no property fills loses the template's stock text ("Stainless steel Mat.No.
         # 1.4301", "DN"), which read as if it were the part's own.
@@ -150,6 +155,20 @@ def fill_sheet(page, sources, first_only: bool, today: str | None = None) -> lis
         page.addProperty("App::PropertyString", "FcTitleBlock", "FoamCAD", "Title block filled from part properties")
         page.FcTitleBlock = "filled"
     return changed
+
+
+def sheet_scale(page):
+    """The scale of the sheet's base view (the first part view when none is marked base), or None."""
+    views = [v for v in getattr(page, "Views", None) or [] if getattr(v, "Source", None) and hasattr(v, "Scale")]
+    base = next((v for v in views if getattr(v, "FcRole", "") == "base"), views[0] if views else None)
+    return float(base.Scale) if base is not None and float(base.Scale) > 0 else None
+
+
+def scale_field(scale) -> str:
+    """The title block's Scale text, spaced as the stock template writes it: ``2 : 1``, ``1 : 2``."""
+    from .model import scale_text  # noqa: PLC0415
+
+    return scale_text(scale).replace(":", " : ")
 
 
 def sheet_sources(page) -> list:

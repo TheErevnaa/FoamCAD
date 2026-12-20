@@ -81,6 +81,7 @@
 #include "ExpressionBindingPy.h"
 #include "FileDialog.h"
 #include "GuiApplication.h"
+#include "HostedStartup.h"
 #include "GuiInitScript.h"
 #include "InputHintPy.h"
 #include "LinkViewPy.h"
@@ -2623,8 +2624,9 @@ void Application::runApplication()
 
     Instance->d->startingUp = false;
 
-    // gets called once we start the event loop
-    QTimer::singleShot(0, &mw, SLOT(delayedStartup()));
+    // gets called once we start the event loop; hosted (M7), a second later, so the first document's view is
+    // built after the host has taken the shown window into its tab, not while the host waits for it
+    QTimer::singleShot(HostedStartup::isHosted() ? 1000 : 0, &mw, SLOT(delayedStartup()));
 
     // run the Application event loop
     Base::Console().log("Init: Entering event loop\n");

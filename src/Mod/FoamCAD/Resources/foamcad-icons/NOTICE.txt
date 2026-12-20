@@ -48,8 +48,16 @@ prefixed; the drawing itself is unchanged.
   FoamCAD_OpenPart.svg                     document-open + LinkOverlay
   FoamCAD_PartProperties.svg               document-properties + AssemblyWorkbench
   FoamCAD_ParamRegisterBatch.svg           bound-expression + edit-paste (BUG-4726)
+  FoamCAD_SurfaceTolerance.svg             Part_CheckGeometry + Measurement-Distance (M7 D-B044-5)
+  FoamCAD_QualityReport.svg                Sketcher_ValidateSketch + Surface_Workbench (M7 D-B044-5)
+  FoamCAD_DraftAnalysis.svg                PartDesign_Draft + Measurement-Angle (M7 D-B044-5)
+  FoamCAD_DetectOpenings.svg               Part_CheckGeometry + edge-selection (M7 D-B044-5)
+  FoamCAD_SketchCopy.svg                   edit-copy + SketcherWorkbench (M7 D-R11-1)
+  FoamCAD_SketchCut.svg                    edit-cut + SketcherWorkbench (M7 D-R11-1)
+  FoamCAD_SketchPaste.svg                  edit-paste + SketcherWorkbench (M7 D-R11-1)
+  FoamCAD_DrawingExportPdf.svg             TechDraw_TreePage + Std_PrintPdf (M7 D-B076-1)
 
 The stock icons are part of this source tree and are distributed under the
 same licence as the files they come from (LGPL-2.1-or-later for the FoamCAD
-core, Assembly, Draft, Part, Measure and Sketcher, PartDesign icon sets); see their
+core, Assembly, Draft, Part, Measure and Sketcher, PartDesign, TechDraw icon sets); see their
 directories and LICENSES/. Resolved by Gui/icon_map.py (root FC).

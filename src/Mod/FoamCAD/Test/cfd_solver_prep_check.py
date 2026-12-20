@@ -469,6 +469,18 @@ def export_solver() -> None:
     check("the manifest carries the size hint of Inlet and none for the others",
           rows.get("inlet", {}).get("size_hint_mm") == 0.5 and "size_hint_mm" not in rows.get("outlet", {}),
           str({k: v.get("size_hint_mm") for k, v in rows.items()}))
+    # D-B036-8: the summary lists the set's files; package.json lists only files in its own folder
+    full = os.path.join(out, "full")
+    r = run("PUB.EXPORT_FOR_SOLVER", output_dir=full, require_fluid_volume=False)
+    with open(os.path.join(full, "export_for_solver.json"), encoding="utf-8") as handle:
+        files = json.load(handle)["geometry_set"]["files"]
+    check("the summary lists every file of the geometry set, relative to it",
+          r.succeeded and bool(files) and all(os.path.isfile(os.path.join(full, f)) for f in files), str(files))
+    with open(os.path.join(full, "foamcad_package", "package.json"), encoding="utf-8") as handle:
+        listed = json.load(handle)["files"]
+    check("package.json lists only files that sit beside it",
+          "cfd_geometry" not in listed
+          and all(os.path.isfile(os.path.join(full, "foamcad_package", f)) for f in listed.values()), str(listed))
     FoamApp.closeDocument(doc.Name)
     doc, run = session()
     add(doc, "Duct", Part.makeBox(40, 10, 10))

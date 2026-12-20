@@ -74,6 +74,19 @@ class MacroRecorder:
         return True
 
 
+def stock_line(command_id, params) -> str:
+    """D-B089-1: the runnable line the stock macro recorder keeps for a committed Facade call (it kept only the
+    selection, so a recorded macro changed nothing). The line runs the call through `Gui.commands_macro.run_step`."""
+    text = json.dumps({"op": command_id, "params": encode(_copy(dict(params)))}, separators=(",", ":"))
+    return "import Gui.commands_macro\nGui.commands_macro.run_step(%r)" % text
+
+
+def step(text) -> tuple:
+    """(operation id, parameters) of a `stock_line` step."""
+    row = json.loads(text)
+    return row["op"], decode(row["params"])
+
+
 def dump(steps, name="Macro") -> str:
     rows = [{"op": step["op"], "params": encode(step["params"])} for step in steps]
     return json.dumps({"format": FORMAT, "name": name, "steps": rows}, indent=2)

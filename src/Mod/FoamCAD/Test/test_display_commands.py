@@ -114,6 +114,13 @@ class _Env:
             p.stop()
 
 
+class GraphClosesWithDocument(unittest.TestCase):  # D-B088-3
+    def test_only_the_closed_documents_graphs(self):
+        graphs = [("plate", "g1"), ("duct", "g2"), ("plate", "g3")]
+        self.assertEqual(display.graphs_to_close(graphs, "plate"), ["g1", "g3"])
+        self.assertEqual(display.graphs_to_close(graphs, "other"), [])
+
+
 class CutTests(unittest.TestCase):
     """BUG-352: Std_Cut is dead in the 3D view; Cut is copy, then CAD.DELETE."""
 
@@ -488,11 +495,12 @@ class ReachabilityTests(unittest.TestCase):
                                    "Std_HideSelection", "Std_Cut", "Std_SetAppearance", "Std_Paste",
                                    "Std_TreeSelectAllInstances", "Std_SetMaterial",  # BUG-3251
                                    "Std_ToggleVisibility", "Std_ToggleSelectability",  # BUG-2950/2951
-                                   "Std_ToggleFreeze"})  # BUG-2956
+                                   "Std_ToggleFreeze",  # BUG-2956
+                                   "Std_Copy"})  # M7 D-B051-1: FoamCAD Copy, no dependency dialog
         self.assertLessEqual({"FoamCAD_Delete", "FoamCAD_ShowSelection", "FoamCAD_HideSelection",
                               "FoamCAD_IsolateSelection", "FoamCAD_Appearance",
                               "FoamCAD_MakeComponent", "FoamCAD_ShowAll",
-                              "FoamCAD_ToggleVisibility", "FoamCAD_ToggleSelectability"}, inserted)
+                              "FoamCAD_ToggleVisibility", "FoamCAD_ToggleSelectability", "FoamCAD_Copy"}, inserted)
         # every insert lands before an item that is removed after it, not after
         order = [e.get("insert") or e.get("remove") for e in entries]
         for entry in entries:
@@ -894,8 +902,9 @@ class PasteTurnTests(unittest.TestCase):
 
     def test_the_form_takes_the_model_only_with_nothing_edited(self):
         text = (MODULE / "Gui" / "options_host.py").read_text(encoding="utf-8")
-        body = text[text.index("    def rebase():"):text.index("    dock._foamcad_rebase = rebase")]
-        self.assertIn("not committing[0] and not changed_fields() and not listed_picks(dock)", body)
+        body = text[text.index("    def rebase(own=False):"):text.index("    dock._foamcad_rebase = rebase")]
+        # M7 D-B075-8: ``own`` (a commit the form's own header button made) is the one exception
+        self.assertIn("not committing[0] and (own or (not changed_fields() and not listed_picks(dock)))", body)
         self.assertIn("baseline_stamp = model_stamp(document)", body)
 
 

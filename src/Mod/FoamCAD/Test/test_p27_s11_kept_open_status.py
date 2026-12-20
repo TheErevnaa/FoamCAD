@@ -34,6 +34,20 @@ class KeptOpenStatusTests(unittest.TestCase):
         for report in ("Not applied: the face would vanish", "No change: the model is as it was"):
             self.assertEqual(commit_status("Offset Face", report, "", True), report)
 
+    def test_a_file_write_names_its_files_and_folder(self):
+        """D-B036-6: CFD Geometry wrote its set and the panel only said the model was unchanged."""
+        import types  # noqa: PLC0415
+        from Gui.result_text import written_line  # noqa: PLC0415
+        manifest = types.SimpleNamespace(path="C:/out/cfd_geometry.json", payload={
+            "regions": {"inlet": {"file": "inlet.stl"}, "walls": {"file": "walls.stl"}}, "combined": None})
+        line = written_line([types.SimpleNamespace(kind="cfd_geometry", path="", payload={}), manifest])
+        self.assertTrue(line.startswith("Wrote 3 file(s) in C:/out"), line)
+        self.assertEqual(written_line([types.SimpleNamespace(kind="x", path="", payload={})]), "")
+        one = written_line([types.SimpleNamespace(kind="export", path="C:/out/out.step", payload={})])
+        self.assertTrue(one.startswith("Wrote out.step in C:/out"), one)  # D-B025-4 / D-B026-6
+        # no "applied (one undo step)"; D-B075-2 (lane d): a written file's line says the tool stays open
+        self.assertEqual(commit_status("CFD Geometry", line, "", True), line + "\nThe tool stays open for the next one.")
+
     def test_which_commits_stay_open(self):
         self.assertTrue(stays_open_after_commit(None, None, True))  # Keep tool open
         self.assertTrue(stays_open_after_commit(None, {"length": 1}, False))  # a loop tool
@@ -54,7 +68,8 @@ class KeptOpenStatusTests(unittest.TestCase):
         "Polyline applied (one undo step)" over its own preview. Cancel, Close and Esc drop the report."""
         source = _HOST.read_text(encoding="utf-8").replace("\r\n", "\n")
         start = source.index("    def closed_by_user(")
-        self.assertIn("_COMMIT_CARRY[0] = None\n        close_options()", source[start:start + 500])
+        self.assertIn("_COMMIT_CARRY[0] = None\n        _STAYS_OPEN[0] = False", source[start:start + 500])  # OD-1
+        self.assertIn("\n        close_options()", source[start:start + 500])
         self.assertIn("close_button.clicked.connect(closed_by_user)", source)
         self.assertIn("dock._foamcad_close = closed_by_user", source)
         escape = source[source.index("    def escape():"):]

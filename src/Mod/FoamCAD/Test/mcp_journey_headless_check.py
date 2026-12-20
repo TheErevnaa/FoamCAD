@@ -509,7 +509,8 @@ def trust_headless(folder):
         lane.check(not error, 'workflow_restore after the failed step', restored)
         lane.check(not J.fingerprint_diff(stable, J.fingerprint(inspect(client))), 'the restored branch equals the pre-failure geometry', J.fingerprint_diff(stable, J.fingerprint(inspect(client)))[:4])
         unknown, error = client.tool('workflow_restore', checkpoint_id='00000000-0000-0000-0000-000000000000')
-        lane.check(error and 'Unknown checkpoint' in json.dumps(unknown), 'restoring an unknown checkpoint is refused', unknown)
+        lane.check(error and 'is not with the model' in json.dumps(unknown),  # M7 D-B093-2 wording
+                   'restoring an unknown checkpoint is refused', unknown)
         lane.check(client.alive(), 'the server survived every refusal')
 
         # two servers on one checkpoint directory
@@ -793,8 +794,8 @@ def j23_assembly_model(folder):
             return result, [J.artifact(result, kind) for kind in ('assembly_operation',)][0]
         run('parts', [box('Base', 40, 40, 10), box('Pin', 4, 4, 20)])
         run('assembly', [step('CAD.ASSEMBLY.CREATE', 'Asm', name='Asm')])
-        run('insert', [step('CAD.ASSEMBLY.INSERT', 'I1', assembly='Asm', source='Base', name='BaseLink', position=pos(0, 0, 0)),
-                       step('CAD.ASSEMBLY.INSERT', 'I2', assembly='Asm', source='Pin', name='PinLink', position=pos(0, 0, 10))])
+        run('insert', [step('CAD.ASSEMBLY.INSERT', 'I1', fix_first=False, assembly='Asm', source='Base', name='BaseLink', position=pos(0, 0, 0)),
+                       step('CAD.ASSEMBLY.INSERT', 'I2', fix_first=False, assembly='Asm', source='Pin', name='PinLink', position=pos(0, 0, 10))])
         _, pattern = run('pattern', [step('CAD.ASSEMBLY.PATTERN', 'P', assembly='Asm', kind='linear', target='PinLink', count=4, spacing=mm(8), direction='X')])
         lane.check(pattern and pattern.get('created') == ['PinLink_lin1', 'PinLink_lin2', 'PinLink_lin3'],
                    'linear pattern, count 4 with the original: 3 new occurrences', pattern and pattern.get('created'))
@@ -818,7 +819,7 @@ def j23_assembly_model(folder):
         bom = J.run_recipe(client, 'bom', [step('CAD.ASSEMBLY.BOM', 'B', assembly='Asm', mode='flat')])[0]
         rows = {r['source_object']: r['quantity'] for r in (J.artifact(bom, 'assembly_operation') or {}).get('rows', [])}
         lane.check(rows == {'Base': 1, 'Pin': 3, 'Pin2': 1}, 'flat BOM quantities Base 1, Pin 3, Pin2 1', rows)
-        run('buried', [step('CAD.ASSEMBLY.INSERT', 'I3', assembly='Asm', source='Pin', name='Buried', position=pos(10, 10, 0))])
+        run('buried', [step('CAD.ASSEMBLY.INSERT', 'I3', fix_first=False, assembly='Asm', source='Pin', name='Buried', position=pos(10, 10, 0))])
         report = J.artifact(J.run_recipe(client, 'interference', [step('CAD.ASSEMBLY.INTERFERENCE', 'X', assembly='Asm')])[0], 'interference_report') or {}
         pairs = {(p['left'], p['right']): p for p in report.get('pairs', [])}
         buried = pairs.get(('BaseLink', 'Buried')) or pairs.get(('Buried', 'BaseLink')) or {}

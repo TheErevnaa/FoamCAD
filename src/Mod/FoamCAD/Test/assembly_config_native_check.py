@@ -103,7 +103,7 @@ def main():
             run("CAD.PRIMITIVE.CREATE", kind=kind, name=name, **size)
         asm = doc.getObject(run("CAD.ASSEMBLY.CREATE", name="Asm").created[0].identifier)
         links = [doc.getObject(c.identifier) for c in run(
-            "CAD.ASSEMBLY.INSERT", assembly=asm.Name,
+            "CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm.Name,
             sources=[{"object": "Base", "name": "L_Base"}, {"object": "Arm", "name": "L_Arm"},
                      {"object": "Rotor", "name": "L_Rotor"}]).created]
         base, arm, rotor = links

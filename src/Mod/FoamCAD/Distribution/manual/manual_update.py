@@ -51,6 +51,17 @@ def main():
         if os.path.exists(fp):
             e = json.load(open(fp, encoding='utf-8'))
             if e['spec_hash'] == sh and e['state'] != 'Retired': continue
+            # the entry's own spec slice, written by agents (option shown_in/text) or before plain defaults (BUG-4731)
+            own = {k: e.get(k) for k in sp}
+            own['options'] = [dict({k: o.get(k) for k in ('name', 'unit', 'required', 'description')},
+                                   default=plain_default(o.get('default'))) for o in e.get('options') or []]
+            kept = {o['name']: o for o in e.get('options') or []}
+            for o in sp['options']:  # keep what an agent wrote for an option that is still there
+                o.update({k: kept[o['name']][k] for k in ('shown_in', 'text') if k in kept.get(o['name'], {})})
+            if h(own) == sh and e['state'] != 'Retired':
+                e['spec_hash'] = sh; e['options'] = sp['options']
+                json.dump(e, open(fp, 'w', encoding='utf-8', newline='\n'), indent=1, ensure_ascii=False)
+                M['entries'][sl] = dict(state=e['state'], hash=sh, cls=e['class']); continue
             e.update(sp); e['spec_hash'] = sh; e['class'] = e.get('class') or pclass(c, S['params'])
             if e['state'] == 'Retired': e['state'] = 'Pending'
             elif e['state'] in ('Published', 'Needs update'): e['state'] = 'Needs update'
@@ -65,6 +76,7 @@ def main():
         if sl not in seen and M['entries'][sl]['state'] != 'Retired':
             fp = os.path.join(repo, 'tools', sl + '.json'); e = json.load(open(fp, encoding='utf-8'))
             if e.get('kind') == 'page': continue  # preference pages are not ribbon tools (PLAN-034 R6)
+            if any(w.get('tab') == 'Model tree' for w in e.get('where') or []): continue  # tree-menu tools (PLAN-035 A1)
             e['state'] = 'Retired'; e['history'].append(dict(revision=rev, date=today, event='removed from the ribbon'))
             json.dump(e, open(fp, 'w', encoding='utf-8', newline='\n'), indent=1, ensure_ascii=False)
             M['entries'][sl]['state'] = 'Retired'; removed.append(sl)

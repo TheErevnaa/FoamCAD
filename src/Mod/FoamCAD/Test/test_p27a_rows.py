@@ -188,7 +188,7 @@ class TestProjectNearSide(unittest.TestCase):
     def test_new_projections_keep_the_near_side(self):
         from foamcad.cad import curves  # noqa: PLC0415
         source = open(curves.__file__, encoding="utf-8").read()
-        self.assertIn("project(shape, faces, mode, direction, near_only=True)", source)
+        self.assertIn("project(shape, faces, mode, direction, near_only=True, one_way=True)", source)
         self.assertIn('getattr(obj, "NearSideOnly", False)', source)
 
 

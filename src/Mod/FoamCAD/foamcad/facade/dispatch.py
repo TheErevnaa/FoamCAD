@@ -713,7 +713,7 @@ def given_tolerance(params) -> float:
     return given
 
 
-def tolerance_refusal(command_id, label, fault, given) -> str:
+def tolerance_refusal(command_id, label, fault, given, carried=0.0) -> str:
     """The BUG-2474 refusal of *label*'s tolerance *fault*. BUG-3721: a Combine with a Merge gap (*given* mm) whose
     fused result carries a tolerance past the rule is said as a gap too large for the bodies, not as the tolerance
     numbers and a repair operation the user never ran."""
@@ -723,6 +723,15 @@ def tolerance_refusal(command_id, label, fault, given) -> str:
                 f"clean solid. A Merge gap only "
                 f"closes small gaps between faces that nearly touch: move the bodies so they touch or overlap, or "
                 f"use a smaller gap; nothing was committed.")
+    if given > 0.0 and carried > given and command_id.startswith("PREP."):
+        # D-B049-2: a repair whose result carries more than its Working tolerance: name the field and a value that
+        # passes (the carried tolerance rounded up at its second figure: 0.0200001 -> 0.021)
+        import math  # noqa: PLC0415
+
+        step = 10.0 ** (math.floor(math.log10(carried)) - 1)
+        enough = round(math.floor(carried / step + 1.0) * step, 12)
+        return (f"{command_id}: {label} {fault}; nothing was committed. Raise Working tolerance to {enough:g} mm "
+                f"(it is {given:g} mm) and run it again.")
     return f"{command_id}: {label} {fault}; nothing was committed."
 
 
@@ -986,6 +995,16 @@ READ_ONLY_OPERATIONS = frozenset({
     "CAD.MATERIAL.LIST",
     # BUG-4719: writes a material file in the user's own folder, outside the model
     "CAD.MATERIAL.USER.SET",
+    # M7 D-B045-4/D-B046-1/D-B044-3: reports that change nothing (one that makes a body still commits)
+    "CAD.INTERFERENCE", "CAD.CLEARANCE", "CAD.WALL_THICKNESS", "CAD.SURFACE.TOLERANCE",
+    # D-B027-4: a comparison of revisions is a read; it added a revision of its own, so every Compare lengthened
+    # the revision lists it compares
+    "DOC.REVISION.COMPARE",
+    # D-B036-1: the publish gate's report; every run moved the head to a new revision and marked the model changed
+    "PUB.VALIDATE_PACKAGE",
+    # D-B037-3: hands the saved file to FoamMesh; it committed a revision right after the save, so the document
+    # just saved was marked changed again
+    "PUB.FOAMMESH_HANDOVER",
 })
 
 #: Read-only operations that write an external file: journaled with their idempotency key (BUG-1570, BUG-2872).
@@ -1008,6 +1027,15 @@ _UNDO_LABELS = {
     "CAD.SKETCH.REGION.SYNC": "Sketch Regions",
     "CAD.SKETCH.DISCARD_EMPTY": "Discard Empty Sketch",
     "WORKFLOW.RUN": "Workflow",
+    "PREP.SEW": "Stitch",  # D-B050-2: the Repair tool is Stitch; Sew is the Surface tool (CAD.SURFACE.SEW)
+    "DOC.REVISION.CREATE": "Mark Revision",  # M7 D-B027-2: the tool's name in the Compare Revisions lists
+    # M7 D-B029-5: one result, one name: the panel runs EXTRACT_PREPARED, an agent EXTRACT_INTERNAL
+    "CFD.EXTRACT_PREPARED": "Volume Extract",
+    "CFD.EXTRACT_INTERNAL": "Volume Extract",
+    # M7 D-B030-3: the ribbon's names, as the panels read
+    "CFD.BAFFLE_DEFINE": "Baffle/Membrane",
+    "CFD.OVERSET_REGION": "Overset Volume",
+    "CFD.CHT_SPLIT": "CHT Contact",
 }
 
 
@@ -1031,6 +1059,33 @@ class _NamesBefore:
         """The live objects the command created, in document order (as a scan of Document.Objects lists them)."""
         found = [document.getObject(name) for name in self.created]
         return sorted((o for o in found if o is not None), key=lambda o: o.ID)
+
+
+#: Batch steps that only tidy around the step a batch is for (a re-edit deletes the old result and renames the new).
+_BATCH_HELPERS = frozenset({"CAD.DELETE", "CAD.OBJECT.RENAME"})
+
+
+def batch_named_after(operations) -> str:
+    """M7 D-B051-2: the operation a CAD.BATCH is named after in Undo and the status line: its last step other than a
+    delete/rename helper (Insert part's first placement, CREATE + INSERT, reads "Assembly Insert", not "Batch")."""
+    operations = [str(o) for o in operations or () if o]
+    main = [o for o in operations if o not in _BATCH_HELPERS]
+    return (main or operations or ["CAD.BATCH"])[-1]
+
+
+#: M7 D-B054-10: a toggle operation whose "off" call is named apart in Undo: id -> (flag, its name when False).
+_UNDO_OFF_LABELS = {
+    "CAD.ASSEMBLY.SUPPRESS.COMPONENT": ("suppressed", "Assembly Restore Component"),
+}
+
+
+def undo_label_for(command_id: str, params=None) -> str:
+    """`undo_label`, with a toggle's "off" call named apart: Suppress component with ``suppressed: false`` reads
+    "FoamCAD: Assembly Restore Component", not the same "Assembly Suppress Component" as hiding (pure)."""
+    off = _UNDO_OFF_LABELS.get(command_id)
+    if off is not None and (params or {}).get(off[0], True) is False:
+        return f"FoamCAD: {off[1]}"
+    return undo_label(command_id)
 
 
 def undo_label(command_id: str) -> str:
@@ -2075,7 +2130,9 @@ class Facade:
     #: Under a heal prefix but not computing on the body: FIX_INEXACT_EDGES is the repair itself; PROTECT only
     #: writes the protected-set property (BUG-2644: it ran the 0.3 s pavilion scan on the GUI thread, and a protect
     #: must not rewrite the body it protects).
-    HEAL_EXEMPT = frozenset({"PREP.FIX_INEXACT_EDGES", "PREP.PROTECT"})
+    #: D-B049-4: PREP.ANALYZE is a check (it must not rewrite the body it checks) and PREP.HEAL makes a new body
+    #: linked to its source (the source stays as it was; the heal repairs tolerances in the new body).
+    HEAL_EXEMPT = frozenset({"PREP.FIX_INEXACT_EDGES", "PREP.PROTECT", "PREP.ANALYZE", "PREP.HEAL"})
 
     def _heal_inherited(self, ctx: HandlerContext) -> None:
         """BUG-2473: a body named by an edit that carries inherited tolerance damage (`tolerance_health.damaged`:
@@ -2352,7 +2409,8 @@ class Facade:
             if ctx.command.command_id in CREATE_ONLY:
                 ctx.warnings.append(message)
             else:
-                raise HandlerError(tolerance_refusal(ctx.command.command_id, obj.Label, fault, given))
+                raise HandlerError(tolerance_refusal(ctx.command.command_id, obj.Label, fault, given,
+                                                     max_tolerance(shape)))
 
     def _refresh_extractions(self, ctx: HandlerContext) -> None:
         """Extract again every fluid whose walls this command changed (BUG-009).
@@ -2521,7 +2579,12 @@ class Facade:
                 document.UndoMode = 1
                 _apply_undo_depth(document)
             self._stale_before = _stale_names(document)
-            self._open_label = undo_label(command.command_id)
+            named = command.command_id
+            params = getattr(command, "params", None)  # an undo group opens with a label only (begin_undo_group)
+            if named == "CAD.BATCH":  # M7 D-B051-2
+                steps = (params or {}).get("steps") or ()
+                named = batch_named_after(s.get("operation") for s in steps if isinstance(s, dict))
+            self._open_label = undo_label_for(named, params if named == command.command_id else None)
             opener(self._open_label)
             # BUG-1441/378: FoamCAD would park an empty "-> label" step on the active document.
             from .history import park_active_document  # noqa: PLC0415

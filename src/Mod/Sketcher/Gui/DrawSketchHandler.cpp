@@ -142,6 +142,11 @@ inline int ViewProviderSketchDrawSketchHandlerAttorney::getPreselectCross(const 
     return vp.getPreselectCross();
 }
 
+inline bool ViewProviderSketchDrawSketchHandlerAttorney::isPreselectionBlocked(const ViewProviderSketch& vp)
+{
+    return vp.isPreselectionBlocked();
+}
+
 inline void ViewProviderSketchDrawSketchHandlerAttorney::setAngleSnapping(
     ViewProviderSketch& vp,
     bool enable,
@@ -1131,6 +1136,11 @@ int DrawSketchHandler::getPreselectCurve() const
 int DrawSketchHandler::getPreselectCross() const
 {
     return ViewProviderSketchDrawSketchHandlerAttorney::getPreselectCross(*sketchgui);
+}
+
+bool DrawSketchHandler::isPreselectionBlocked() const
+{
+    return ViewProviderSketchDrawSketchHandlerAttorney::isPreselectionBlocked(*sketchgui);
 }
 
 Sketcher::SketchObject* DrawSketchHandler::getSketchObject()

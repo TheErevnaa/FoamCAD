@@ -851,9 +851,17 @@ def _constraint(row, what):
     return spec
 
 
-def fill(rows, values):
-    """CAD.SURFACE.FILL: the legacy fill of one object, or a constrained Surface::Filling."""
+def fill(rows, values, edges_of=None):
+    """CAD.SURFACE.FILL: the legacy fill of one object, or a constrained Surface::Filling.
+
+    M7 D-B040-2: several whole curve objects picked (in the tree) are taken as their edges, as the sibling
+    surface tools take them; ``edges_of(name)`` gives an object's edge count."""
     boundaries = rows.get("boundaries") or ()
+    if edges_of is not None and len(boundaries) > 1 and any("." not in row["ref"] for row in boundaries):
+        rows = dict(rows, boundaries=[dict(row, ref=ref) for row in boundaries for ref in (
+            [row["ref"]] if "." in row["ref"] else
+            ["%s.Edge%d" % (row["ref"], i) for i in range(1, int(edges_of(row["ref"]) or 0) + 1)])])
+        boundaries = rows["boundaries"]
     if not boundaries:
         raise ValueError(tr("pick the boundary edges in order around the hole, or one wire or open body"))
     if fill_mode(rows) == "legacy":
@@ -867,7 +875,7 @@ def fill(rows, values):
     whole = [row["ref"] for row in boundaries if "." not in row["ref"]]
     if whole:
         if len(boundaries) != 1:
-            raise ValueError(tr("pick boundary edges, or one wire object, not both"))
+            raise ValueError(tr("pick boundary edges (or whole curves), or one wire object, not both"))
         payload.update(boundary=whole[0], wire=int(values["wire"]))
     else:
         payload["boundaries"] = [_constraint(row, tr("boundary")) for row in boundaries]
@@ -925,6 +933,9 @@ def extend(picks, values):
         return {"face": faces[0], "length": values["length"], "whole_boundary": True, "mode": mode}
     edges = refs(picks, ("Edge",), objects=False)
     if len(edges) != 1:
+        if not edges and len(faces) == 1:  # M7 D-B041-7: a face picked says how a face is extended
+            raise ValueError(tr("pick the one boundary edge to extend across, or tick Whole boundary to extend "
+                                "every edge of the picked face"))
         raise ValueError(tr("pick the one boundary edge to extend across"))
     payload = {"edge": edges[0], "mode": mode}
     until = values.get("until", "Length")
@@ -1294,10 +1305,14 @@ def curve_analysis(picks, values):
         raise ValueError(tr("pick a curve, its edges, or a body"))
     name = picks[0][0]
     edges = [int(sub[4:]) for n, sub, _ in picks if n == name and _is(sub, ("Edge",))]
+    names = list(dict.fromkeys(n for n, _, _ in picks))
     payload = {"target": name, "samples": int(values["samples"]), "tolerance": values["tolerance"],
                "angle_tolerance": values["angle_tolerance"],
                "curvature_tolerance": float(values["curvature_tolerance"])}
-    if len(edges) == 1:
+    if len(names) > 1:  # M7 D-B044-8: several curves are analysed together, the joins between them too
+        payload["target"] = [ref for n in names for ref in (
+            [f"{n}.{sub}" for m, sub, _ in picks if m == n and _is(sub, ("Edge",))] or [n])]
+    elif len(edges) == 1:
         payload["target"] = f"{name}.Edge{edges[0]}"
     elif edges:
         payload["edges"] = sorted(set(edges))

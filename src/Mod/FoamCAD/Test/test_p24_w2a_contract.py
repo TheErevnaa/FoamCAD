@@ -369,11 +369,21 @@ class ViewActivationTests(unittest.TestCase):
 
 
 class KeepOpenTests(unittest.TestCase):
-    def test_every_tool_starts_kept_open(self):  # D9 C14: the tool stays armed after a commit, as Pull does
-        self.assertTrue(options_host.keep_open_default("FoamCAD_PrepFillFaces", False))
-        self.assertTrue(options_host.keep_open_default("FoamCAD_Camera", True))
-        body = _body(_source('options_host.py'), 'def keep_open_default(', 'def remember_keep_open(')
-        self.assertIn('GetBool(str(tool_id), True)', body)
+    def test_a_tool_stays_open_only_when_double_clicked(self):  # OD-1 (owner 2026-12-19) replaces D9 C14
+        try:
+            for stays in (False, True):
+                options_host._STAYS_OPEN[0] = stays
+                self.assertEqual(options_host.keep_open_default("FoamCAD_PrepFillFaces", False), stays)
+                self.assertEqual(options_host.keep_open_default("FoamCAD_Camera", True), stays)
+            options_host.remember_keep_open(False)  # the box changed by hand holds for the reopened form
+            self.assertFalse(options_host.keep_open_default("FoamCAD_Pull", False))
+        finally:
+            options_host._STAYS_OPEN[0] = False
+        ribbon = _source('ribbon.py')
+        self.assertIn('return _launch(name, False)', ribbon)
+        self.assertIn('QtCore.QEvent.MouseButtonDblClick', ribbon)
+        self.assertIn('_launch(name, True)', ribbon)
+        self.assertIn("_STAYS_OPEN[0] = False  # OD-1: Esc", _source('options_host.py'))
 
 
 class ToolDockTests(unittest.TestCase):

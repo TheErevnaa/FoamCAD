@@ -174,6 +174,11 @@ class BIM_Views:
             # restore saved settings
             vm.tree.setColumnWidth(0, PARAMS.GetInt("ViewManagerColumnWidth", 100))
             vm.setFloating(PARAMS.GetBool("ViewManagerFloating", False))
+            if not vm.isFloating() and not tabs:
+                # D-B085-5: docked under the Structure panel it opened as a ~70 px strip (two rows); give it room
+                # for the levels of a small building
+                vm.tree.setMinimumHeight(120)  # about five level rows before the views list takes the rest
+                mw.resizeDocks([vm], [320], QtCore.Qt.Vertical)
 
             # check the status bar button
             if bimviewsbutton:
@@ -481,11 +486,21 @@ class BIM_Views:
         "renames or edit height of the actual object"
 
         obj = FoamApp.ActiveDocument.getObject(item.toolTip(0))
-        if obj:
+        if obj and column in (0, 1):
+            # FoamCAD D-B085-3: each edit is one undo step (it changed the model with none); a refill of the
+            # tree (after an undo) sets the same text again and adds none
             if column == 0:
+                if obj.Label == item.text(column):
+                    return
+                FoamApp.ActiveDocument.openTransaction("Rename")
                 obj.Label = item.text(column)
-            if column == 1:
-                obj.Placement.Base.z = FoamApp.Units.parseQuantity(item.text(column))
+            else:
+                z = FoamApp.Units.parseQuantity(item.text(column))
+                if abs(float(obj.Placement.Base.z) - float(z)) < 1e-9:
+                    return
+                FoamApp.ActiveDocument.openTransaction("Level elevation")
+                obj.Placement.Base.z = z
+            FoamApp.ActiveDocument.commitTransaction()
 
     def toggle(self):
         "toggle selected item on/off"

@@ -58,15 +58,16 @@ class BrokerRoutes(unittest.TestCase):
         self.assertEqual((self.called, self.ran), (["import", "export"], []))
 
     def test_other_spreadsheet_commands_stay_stock(self):
-        nt.run_command("Spreadsheet_CreateSheet")
-        self.assertEqual((self.called, self.ran), ([], ["Spreadsheet_CreateSheet"]))
+        nt.run_command("Spreadsheet_MergeCells")  # M7 D-B061-4: New Sheet and Set Alias have facade ops now
+        self.assertEqual((self.called, self.ran), ([], ["Spreadsheet_MergeCells"]))
 
     def test_whats_this_runs_the_stock_mode_and_says_how_to_use_it(self):
         later = []
         nt._schedule = lambda ms, fn: later.append((ms, fn))
         self.assertIsNone(nt.run_command("Std_WhatsThis"))
         # entered after the triggering key press is handled (Enter in Find Command left the mode at once)
-        self.assertEqual((self.ran, [ms for ms, _fn in later]), ([], [0]))
+        # M7 D-B090-2: the second call starts the watch that shows a tooltip as the What's This text
+        self.assertEqual((self.ran, [ms for ms, _fn in later]), ([], [0, 0]))
         later[0][1]()
         self.assertEqual(self.ran, ["Std_WhatsThis"])
         self.assertEqual(len(self.messages), 1)
@@ -87,6 +88,13 @@ class SpreadsheetChars(unittest.TestCase):
         self.assertEqual(cp.spreadsheet_chars(Group({"ImportExportDelimiter": ";", "ImportExportQuoteCharacter": "'"})),
                          {"delimiter": ";", "quote": "'", "escape": "\\"})
         self.assertEqual(cp.CSV_FILTER, "CSV (*.csv *.CSV);;All (*)")
+
+    def test_the_file_separator_wins_over_a_missing_preference(self):  # D-B061-3
+        self.assertEqual(cp.file_delimiter("name,width,depth\n", "tab"), "comma")
+        self.assertEqual(cp.file_delimiter("name;width;depth\n", "tab"), "semicolon")
+        self.assertEqual(cp.file_delimiter("name\twidth,x\n", "tab"), "tab")
+        self.assertEqual(cp.file_delimiter("a;b,c;d\n", ";"), ";")
+        self.assertEqual(cp.file_delimiter("single\n", "tab"), "tab")
 
 
 class SimulatedPointer(unittest.TestCase):

@@ -347,12 +347,33 @@ class AssemblyCreate(_AssemblyCommand):
             OptionField("parent", "Nest in", "choice", parent.Name if parent else ROOT, (ROOT, *owners),
                         remember=False, help="(root): a top-level assembly"),
         )
+        def create(params):
+            result = _execute(self.operation_id, **params)
+            when_done(result, lambda done: _next_assembly(document) if done is not None else None)
+            return result
+
         show_options("AssemblyCreate", "New Assembly", fields,
-                     lambda values: form_run(create_params, values,
-                                             lambda params: _execute(self.operation_id, **params)),
+                     lambda values: form_run(create_params, values, create),
                      instructions="Name the assembly and choose where it nests. Enter creates it (one undo "
                                   "step). Esc closes.",
                      prompt=tr("Name the assembly and choose where it nests, then Enter."))
+
+
+def _next_assembly(document):  # pragma: no cover - GUI form
+    """M7 D-B051-3: a New Assembly form kept open offers the assembly just made under Nest in and an empty Name
+    for the next one (it kept the list it opened with, and the last name). Runs before the form re-reads its
+    values for the next commit."""
+    from .options_host import _find  # noqa: PLC0415
+
+    dock = _find()
+    widgets = getattr(dock, "_foamcad_fields", None) or {}
+    if getattr(dock, "_foamcad_tool_id", "") != "AssemblyCreate" or "parent" not in widgets:
+        return
+    combo = widgets["parent"][0]
+    shown = {combo.itemText(i) for i in range(combo.count())}
+    combo.addItems([obj.Name for obj in getattr(document, "Objects", ()) if is_assembly(obj) and obj.Name not in shown])
+    if "name" in widgets:
+        widgets["name"][0].setText("")
 
 
 def insert_names(base, count, taken):
@@ -520,7 +541,7 @@ class AssemblyGround(_AssemblyCommand):
 
 class AssemblySolve(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.SOLVE"
-    menu_text = "Solve assembly"
+    menu_text = "Solve"
     tool_tip = "Run the native solver for a chosen assembly"
 
     def Activated(self):
@@ -567,7 +588,7 @@ def _joint_assembly(picks):
 
 class AssemblyJointCreate(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.JOINT.CREATE"
-    menu_text = "Create joint…"
+    menu_text = "Create joint"
     tool_tip = "Create a native joint with two connectors, type and offsets"
 
     def Activated(self):
@@ -588,7 +609,7 @@ class AssemblyJointCreate(_AssemblyCommand):
 
 class AssemblyJointEdit(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.JOINT.EDIT"
-    menu_text = "Edit joint…"
+    menu_text = "Edit joint"
     tool_tip = "Edit native joint connectors, type and offsets"
 
     def Activated(self):
@@ -694,7 +715,7 @@ class AssemblyJointSuppress(_AssemblyCommand):
 
 class AssemblyJointRepair(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.JOINT.REPAIR"
-    menu_text = "Repair joint connectors…"
+    menu_text = "Repair joint references…"
     tool_tip = "Inspect recorded connector identities and repair broken native references"
 
     def Activated(self):
@@ -709,7 +730,8 @@ class AssemblyJointRepair(_AssemblyCommand):
         _QtCore, QtWidgets = assembly_ui.qt()
         dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
         dialog.setObjectName("FoamCADAssemblyJointRepairCard")
-        dialog.setWindowTitle(tr("Repair joint in {display_name}").format(display_name=display_name(assembly)))
+        dialog.setWindowTitle(tr("Repair joint in {display_name}").format(  # M7: label only
+            display_name=getattr(assembly, "Label", "") or display_name(assembly)))
         form = QtWidgets.QFormLayout(dialog)
         form.addRow(tr("Joint"), QtWidgets.QLabel(display_name(joint), dialog))
         edits = []
@@ -1077,11 +1099,12 @@ class AssemblyIndependentCopy(_OccurrenceCommand):
 def _ask_independent(assembly, targets, message, run):  # pragma: no cover - GUI form (checks replace this seam)
     OptionField, show_options = _options()
     fields = (OptionField("name", "Name", "text", "", remember=False, reset=True,
-                          help="Name of the new occurrence; empty: <occurrence>Independent (one occurrence only)"),)
+                          help="Name of the new occurrence, also its label: letters, digits and _ (no spaces), not "
+                               "starting with a digit; empty: <occurrence>Independent (one occurrence only)"),)
     show_options("AssemblyIndependentCopy", "Make independent copy", fields,
                  lambda values: form_run(lambda v: name_params(v, len(targets)), values, run),
                  instructions=message + " " + tr("Enter copies (one undo step). Esc closes."),
-                 prompt=tr("Name the copy, then Enter."))
+                 prompt=tr("Name the copy (letters, digits and _; no spaces), then Enter."))  # M7 D-B051-7
 
 
 class AssemblyCopy(_OccurrenceCommand, _LocalAssemblyCommand):
@@ -1202,8 +1225,8 @@ def _ask_move_loose(document, part, run):  # pragma: no cover - GUI form (checks
         return
     OptionField, show_options = _options()
     fields = (OptionField("destination", "Move into", "choice", choices[0], tuple(choices), remember=False),)
-    show_options("AssemblyReparent", tr("Move {display_name} to assembly").format(
-                     display_name=display_name(part)), fields,
+    show_options("AssemblyReparent", tr("Move {display_name} to assembly").format(  # M7 D-B052-9: label only
+                     display_name=getattr(part, "Label", "") or display_name(part)), fields,
                  lambda values: run(values["destination"]),
                  instructions="The part joins the assembly as a component where it stands; the original is hidden. "
                               "Enter moves it (one undo step). Esc closes.",
@@ -1223,8 +1246,8 @@ def _ask_reparent(document, assembly, target, run, impact=""):  # pragma: no cov
         OptionField("preserve_world", "Keep world position", "bool", True, remember=False,
                     help="Off: the component keeps its local placement in the new assembly"),
     )
-    show_options("AssemblyReparent", tr("Move {display_name} to assembly").format(
-                     display_name=display_name(target)), fields,
+    show_options("AssemblyReparent", tr("Move {display_name} to assembly").format(  # M7 D-B052-9: label only
+                     display_name=getattr(target, "Label", "") or display_name(target)), fields,
                  lambda values: form_run(reparent_params, values, run),
                  instructions=((impact + " ") if impact else "")
                  + "Constrained components are refused with a reason. Enter moves it (one undo step). Esc closes.",
@@ -1372,6 +1395,12 @@ class AssemblyExitIsolation(_LocalAssemblyCommand):
                 _set_look(obj.ViewObject, looks.get(name))
 
 
+def replace_question_needed(step_exists, sidecars_exist) -> bool:
+    """M7 D-B054-12: whether Export STEP / BOM asks "Replace assembly export?" (pure). The save dialog already asked
+    about an existing STEP file, so only a BOM or manifest left without its STEP is asked about here."""
+    return bool(sidecars_exist) and not step_exists
+
+
 class AssemblyExport(_AssemblyCommand):
     operation_id = "CAD.ASSEMBLY.EXPORT"
     menu_text = "Export assembly STEP + BOM…"
@@ -1399,9 +1428,9 @@ class AssemblyExport(_AssemblyCommand):
         from pathlib import Path
 
         step = Path(path)
-        overwrite = any(item.exists() for item in (
-            step, step.with_suffix(".assembly.json"), step.with_suffix(".bom.csv")))
-        if overwrite:
+        sidecars = (step.with_suffix(".assembly.json"), step.with_suffix(".bom.csv"))
+        overwrite = step.exists() or any(item.exists() for item in sidecars)
+        if replace_question_needed(step.exists(), any(item.exists() for item in sidecars)):
             answer = QtWidgets.QMessageBox.question(
                 FoamGui.getMainWindow(), tr("Replace assembly export?"),
                 tr("Replace the existing STEP, BOM, and placement manifest at this path?"),

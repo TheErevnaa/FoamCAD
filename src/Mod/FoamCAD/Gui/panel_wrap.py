@@ -50,6 +50,11 @@ def summary_rows(report: dict | None) -> list[str]:
     mesh = report.get("mesh") or {}
     dev = report.get("deviation") or {}
     rows = [tr("Result: faceted envelope, NOT an analytic B-Rep (tessellated)")]
+    # M7 D-B032-9: name the kind of object made; a Mesh object is not listed among the bodies with a volume
+    kind = {"shell": tr("Made as: a shell of triangles (a shape object)"),
+            "mesh": tr("Made as: a Mesh object (more than 6000 triangles); it is not a body with a volume")}
+    if report.get("representation") in kind:
+        rows.append(kind[report["representation"]])
     if "triangles" in report:
         rows.append(tr("Triangles: %d, resolution %.4g mm, effective gap close %.4g mm")
                     % (report["triangles"], report["resolution_mm"], report["effective_gap_close_mm"]))
@@ -105,6 +110,7 @@ class WrapPanel:  # pragma: no cover - requires a GUI session
         self._request = request_preview
         self.entries: list = []  # (name, (x, y, z), half)
         self.widget = QtWidgets.QWidget(body)
+        self.widget._foamcad_open_at_top = True  # M7 D-B032-9: the form opens at this header, not scrolled past it
         layout = QtWidgets.QVBoxLayout(self.widget)
         layout.setContentsMargins(0, 0, 0, 0)
 

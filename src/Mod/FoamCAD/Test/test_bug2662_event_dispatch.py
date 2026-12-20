@@ -298,7 +298,7 @@ SITES = (
     ('Gui/commands_assembly_review.py', '_EscFilter', 'self.esc_filter', {'ShortcutOverride', 'KeyPress'}),
     ('Gui/commands_display.py', '_Filter', '_MENU_FILTER[0]', {'Show'}),
     ('Gui/context_edit.py', 'EscapeFilter', 'flt', {'KeyPress'}),
-    ('Gui/command_help.py', 'F1Filter', 'window._foamcad_help_filter', {'KeyPress'}),
+    ('Gui/command_help.py', 'F1Filter', 'window._foamcad_help_filter', {'KeyPress', 'WhatsThis'}),  # D-B090-1
     ('Gui/usability_session.py', 'Session', 'self', {'MouseMove', 'MouseButtonPress', 'MouseButtonRelease'}),
     ('Gui/toolmode.py', 'ToolKeyFilter', 'key_filter', {'ShortcutOverride', 'KeyPress'}),
     ('Gui/toolguides.py', 'cycle', 'cycle_filter', {'KeyPress'}),
@@ -540,7 +540,7 @@ class MigratedFilterBehaviour(_StubbedGui):
         shown = []
         flt = command_help.install(self.window)
         self.addCleanup(setattr, self.window, '_foamcad_help_filter', None)
-        self.assertEqual(self.registered(flt), {'KeyPress'})
+        self.assertEqual(self.registered(flt), {'KeyPress', 'WhatsThis'})  # D-B090-1: What's This clicks
         Q = self.QtCore
 
         def scenario():

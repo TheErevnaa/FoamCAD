@@ -44,5 +44,21 @@ class ExtractPreparedStageParams(unittest.TestCase):
             self.assertNotIn(key, seen)
 
 
+class NoCavityRefusal(unittest.TestCase):
+    def test_the_refusal_is_one_short_sentence(self):
+        """M7 D-B029-3: the notes were joined in, a run of fragments of about 450 characters."""
+        from pathlib import Path  # noqa: PLC0415
+        from foamcad.facade.messages import user_text  # noqa: PLC0415
+        source = (Path(__file__).resolve().parents[1] / "foamcad" / "cfd" / "handlers.py").read_text(encoding="utf-8")
+        start = source.index('f"{ctx.command.command_id}: no enclosed cavity.')
+        block = source[start:source.index(")", source.index("seed=", start))]
+        self.assertNotIn("result.notes", block)
+        message = "".join(part.split('f"', 1)[1].rsplit('"', 1)[0] for part in block.splitlines() if 'f"' in part)
+        message = message.replace("{ctx.command.command_id}", "CFD.EXTRACT_PREPARED").replace("{{", "{").replace("}}", "}")
+        text = user_text(message)
+        self.assertLess(len(text), 130, text)
+        self.assertIn("accept a cap for each", text)
+
+
 if __name__ == "__main__":
     unittest.main()

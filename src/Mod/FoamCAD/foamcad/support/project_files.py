@@ -17,6 +17,9 @@ SCOPES = ("project", "all", "samples")
 #: FoamCAD's own example files, in the order a new user should meet them.
 SAMPLES = ("Schenkel.stp", "PartDesignExample.FCStd", "AssemblyExample.FCStd", "EngineBlock.FCStd")
 SHOWN = 10  # entries of a list in the File tab
+#: D-B027-1: what the Quick Start and the start page call each sample (the files keep their names).
+SAMPLE_TITLES = {"Schenkel.stp": "Bracket arm (STEP)", "PartDesignExample.FCStd": "Feature-built part",
+                 "AssemblyExample.FCStd": "Assembly", "EngineBlock.FCStd": "Engine block"}
 
 
 def models_folder() -> str:
@@ -101,9 +104,28 @@ def samples(directory: str) -> list[str]:
     return [path for path in (os.path.join(directory, name) for name in SAMPLES) if os.path.isfile(path)]
 
 
+def sample_title(path: str) -> str:
+    """D-B027-1: a sample's name as FoamCAD shows it; its file name when it has none."""
+    name = os.path.basename(path)
+    return SAMPLE_TITLES.get(name, name)
+
+
+#: M7 D-B028-9: a file document_open refuses is opened with its import operation (Schenkel.stp, a sample).
+IMPORT_OPERATIONS = {".step": "DOC.IMPORT.STEP", ".stp": "DOC.IMPORT.STEP", ".iges": "DOC.IMPORT.IGES",
+                     ".igs": "DOC.IMPORT.IGES", ".brep": "DOC.IMPORT.BREP", ".brp": "DOC.IMPORT.BREP",
+                     ".stl": "DOC.IMPORT.STL"}
+
+
+def opened_with(path: str) -> "str | None":
+    """``document_open`` for a FoamCAD model, else the import operation that reads the file (None: neither)."""
+    suffix = os.path.splitext(path)[1].lower()
+    return "document_open" if suffix in MODEL_SUFFIXES else IMPORT_OPERATIONS.get(suffix)
+
+
 def entry(path: str, open_paths=()) -> dict:
     """What a list says of one file."""
-    row = {"path": path, "name": os.path.basename(path), "changed": None, "size": None, "exists": False,
+    row = {"path": path, "name": os.path.basename(path), "opened_with": opened_with(path),
+           "changed": None, "size": None, "exists": False,
            "open": os.path.normcase(os.path.abspath(path)) in {os.path.normcase(os.path.abspath(p))
                                                               for p in open_paths if p}}
     try:
@@ -136,5 +158,5 @@ def where() -> dict:
     return {"project": project_folder() or None, "folder": models_folder() or None}
 
 
-__all__ = ["PROJECT_ENV", "SAMPLES", "SCOPES", "SHOWN", "design_file", "entry", "inside_project", "listing", "models_folder",
+__all__ = ["IMPORT_OPERATIONS", "opened_with", "PROJECT_ENV", "SAMPLES", "SCOPES", "SHOWN", "design_file", "entry", "inside_project", "listing", "models_folder",
            "paths", "project_folder", "project_models", "recent_files", "samples", "set_project", "start", "where"]

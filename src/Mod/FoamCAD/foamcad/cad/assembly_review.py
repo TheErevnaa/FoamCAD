@@ -139,6 +139,8 @@ def _collisions(assembly, target_names: set, tolerance: float) -> list[dict]:
 
 def drag_solve(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.DRAG: move an occurrence, re-solve, and say what it hits."""
+    import FoamApp
+
     from ..prep.policy import DEFAULT_TOLERANCE_MM
     _GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     AO, cfg = _AO(), _cfg()
@@ -166,7 +168,10 @@ def drag_solve(ctx: HandlerContext) -> None:
     def pose(fraction: float):
         """Put the target at ``fraction`` of the move, solve, return (code, collisions)."""
         cfg._apply_placements(assembly, start_placements)
-        target.Placement = _delta(ctx, fraction) * start
+        # M7 D-B052-7: the rotation turns the occurrence about its own origin (the axis passes through it, as the
+        # parameter says), not about the assembly origin; the translation moves it in assembly coordinates
+        delta = _delta(ctx, fraction)
+        target.Placement = FoamApp.Placement(start.Base + delta.Base, delta.Rotation.multiply(start.Rotation))
         code = int(solve(False))
         if code not in (0, -6):
             raise _fail(ctx, f"the native solver returned {code} ({AO.solver_meaning(code)}); "

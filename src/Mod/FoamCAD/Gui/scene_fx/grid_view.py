@@ -92,6 +92,19 @@ def _named(node, name):
 
 
 # ------------------------------------------------------------------ the nodes
+def _fit_group(c):
+    """D-B063-1: the grid's ground and lines in a skip-bounding group left in INCLUDE_BBOX: the clipping planes
+    still see them, while View3DInventorViewer::viewAll (Zoom Extents) switches every such group to EXCLUDE_BBOX
+    for its fit, so the fit frames the model, not the grid."""
+    from .nodes import new_node, set_field  # noqa: PLC0415
+
+    node = new_node("SoSkipBoundingGroup")
+    if node is None:
+        return _named(c.SoGroup(), NODE_NAME + "Fit")
+    set_field(node, "mode", "INCLUDE_BBOX")
+    return _named(node, NODE_NAME + "Fit")
+
+
 def _color(value, default):
     try:
         return tuple(float(c) for c in tuple(value)[:3])
@@ -136,7 +149,9 @@ def build(fields: dict, key: str = NEW_KEY):
     for node in (offset, hints, material, normal, binding, coords, face):
         ground.addChild(node)
     ground_switch.addChild(ground)
-    root.addChild(ground_switch)
+    fit = _fit_group(c)
+    fit.addChild(ground_switch)
+    root.addChild(fit)
     lines = c.SoSeparator()
     light_model = c.SoLightModel()
     light_model.model = c.SoLightModel.BASE_COLOR  # the lines keep their colour whatever the lighting
@@ -170,7 +185,7 @@ def build(fields: dict, key: str = NEW_KEY):
             axis_line.numVertices.setValue(2)
             for node in (axis_color, axis_coords, axis_line):
                 lines.addChild(node)
-    root.addChild(lines)
+    fit.addChild(lines)
     info = _named(c.SoInfo(), NODE_NAME + "Info")
     info.string = _geometry_key(fields)
     root.insertChild(info, 0)
@@ -404,7 +419,7 @@ def state(doc) -> dict:
             grids[key] = {
                 "at": tuple(place.translation.getValue().getValue()),
                 "rotation": tuple(place.rotation.getValue().getValue()),
-                "ground_plane": _child(node, NODE_NAME + "GroundSwitch").whichChild.getValue() == c.SO_SWITCH_ALL,
+                "ground_plane": _child(_child(node, NODE_NAME + "Fit"), NODE_NAME + "GroundSwitch").whichChild.getValue() == c.SO_SWITCH_ALL,
                 "pickable": _child(node, NODE_NAME + "Pick").style.getValue() != c.SoPickStyle.UNPICKABLE,
                 "letters": _letters(node)}
         first = grids[next(iter(items))]

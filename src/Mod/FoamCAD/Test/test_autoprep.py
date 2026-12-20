@@ -67,6 +67,31 @@ class TestReadiness(unittest.TestCase):
         self.assertIn("PROTECTED", why[0])
 
 
+class TestReviewMaterialMoved(unittest.TestCase):  # D-B049-3
+    def test_topology_only_is_replaced_when_the_volume_moved(self):
+        from foamcad.prep.review import material_moved
+        topology = [{"id": "F1", "kind": "topology_only", "deviation_mm": 0.0, "volume_change_mm3": 0.0}]
+        moved = material_moved(topology, 0.3, 24180.0, 24240.0)
+        self.assertEqual(moved, [{"id": "F1", "kind": "material_added", "deviation_mm": 0.3,
+                                  "volume_change_mm3": 60.0}])
+        self.assertEqual(material_moved(topology, 0.0, 24180.0, 24180.0), topology)
+        self.assertEqual(material_moved([], 0.0, 24180.0, 24240.0), [])
+
+    def test_build_reports_the_volume_change(self):
+        # M7 integration: the merge of D-B049-3 left build() naming `change` without setting it (NameError on
+        # every same-domain merge)
+        from unittest import mock
+        from foamcad.prep import review
+
+        class Shape:
+            Solids = []
+        with mock.patch.object(review, "unresolved", return_value=[]):
+            payload = review.build(operation="PREP.MERGE_FACES", target="Plate", before=Shape(), after=Shape(),
+                                   deviation_mm=0.0, budget_mm=None, topology_changed=True,
+                                   findings=[{"id": "F1", "kind": "topology_only"}])
+        self.assertIsNone(payload["volume_change_mm3"])
+
+
 class TestRegistration(unittest.TestCase):
     def test_ops_have_param_specs_and_review_before_apply(self):
         from foamcad.facade import param_spec, preview
@@ -135,6 +160,21 @@ class TestPanelWording(unittest.TestCase):
     def test_advanced_zero_means_preset(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         self.assertEqual(self.panel.step_rows(None), [])
+
+    def test_wrap_names_the_kind_of_object_made(self):
+        """M7 D-B032-9: at 0.4 mm the wrap made a Mesh object and the panel did not say so."""
+        import panel_wrap
+        base = {"triangles": 14652, "resolution_mm": 0.4, "effective_gap_close_mm": 0.8, "memory_budget_mb": 1024}
+        self.assertIn("Made as: a Mesh object", panel_wrap.summary_rows(dict(base, representation="mesh"))[1])
+        self.assertIn("Made as: a shell", panel_wrap.summary_rows(dict(base, representation="shell"))[1])
+
+    def test_report_headers_open_the_form_at_the_top(self):
+        """M7 D-B032-6/9: Auto-Prep and Wrap opened scrolled past their steps / passages lists."""
+        gui = Path(__file__).resolve().parents[1] / "Gui"
+        for name in ("panel_autoprep.py", "panel_wrap.py"):
+            self.assertIn("self.widget._foamcad_open_at_top = True", (gui / name).read_text(encoding="utf-8"))
+        self.assertIn('getattr(header_widget, "_foamcad_open_at_top", False)',
+                      (gui / "options_host.py").read_text(encoding="utf-8"))
 
 
 class TestProtectFacesForm(unittest.TestCase):

@@ -77,7 +77,7 @@ class Settings(unittest.TestCase):
     def test_defaults(self):
         out = filling.constrained_settings({})
         self.assertEqual((out["max_degree"], out["max_segments"]), (8, 9))
-        self.assertAlmostEqual(out["tolerance_3d_mm"], 1e-4)
+        self.assertAlmostEqual(out["tolerance_3d_mm"], filling.DEFAULT_TOLERANCE_3D_MM)  # M7 OD-10: 0.01 mm, as the panel
         self.assertAlmostEqual(out["tolerance_g1_rad"], 1e-2)
 
     def test_values_and_refusals(self):

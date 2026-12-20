@@ -158,7 +158,7 @@ def bowed_corners():
     doc, graph, run = session("FillingCorners")
     try:
         loop = bowed_edges(doc, 0.26)
-        result = run("CAD.SURFACE.FILL", method="filling", name="Corners", boundaries=loop)
+        result = run("CAD.SURFACE.FILL", method="filling", name="Corners", boundaries=loop, tolerance_3d=mm(1e-4))  # OD-10 opens at 0.01; BUG-209 is judged at 1e-4
         rep = report_of(result)
         fill = doc.getObject("Corners") if result.succeeded else None
         gaps = strict_gaps(doc, fill, loop) if fill is not None else [None, None]
@@ -198,7 +198,7 @@ def bowed_loop():
     doc, graph, run = session("FillingBowed")
     try:
         loop = bowed_edges(doc, 1)
-        result = run("CAD.SURFACE.FILL", method="filling", name="Bowed", boundaries=loop)
+        result = run("CAD.SURFACE.FILL", method="filling", name="Bowed", boundaries=loop, tolerance_3d=mm(1e-4))  # OD-10, as above
         rep = report_of(result)
         over = rep.get("overshoot_mm", [None, None])
         print("  bowed default: settings %s overshoot %s area %s" % (rep.get("settings"), over, rep.get("area_mm2")),
@@ -224,7 +224,7 @@ def bowed_loop():
               (bowed.MaximumSegments, bowed.MaximumDegree) == (9, 8)
               and (rep["settings"]["max_segments"], rep["settings"]["max_degree"]) == (9, 8)
               and "no budget" in rep["settings"]["degree_source"])
-        asked = run("CAD.SURFACE.FILL", method="filling", name="BowedD3", boundaries=loop, degree=3)
+        asked = run("CAD.SURFACE.FILL", method="filling", name="BowedD3", boundaries=loop, degree=3, tolerance_3d=mm(1e-4))  # OD-10, as above
         arep = report_of(asked)
         print("  bowed degree=3: overshoot %s area %s warnings %s"
               % (arep.get("overshoot_mm"), arep.get("area_mm2"), asked.warnings), flush=True)

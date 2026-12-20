@@ -192,6 +192,7 @@ void DisplayApplyQueue::request(const std::shared_ptr<DisplayJob>& job)
         preview->vp = job->vp;
         preview->alive = job->alive;
         preview->shape = job->shape;
+        preview->source = job->source;  // FoamCAD (D-B083-1)
         preview->params = coarseParams(job->params);
         preview->deepCopy = job->deepCopy;
         preview->preview = true;
@@ -219,6 +220,7 @@ std::shared_ptr<DisplayJob> DisplayApplyQueue::requestMoving(const std::shared_p
     job->vp = fine->vp;
     job->alive = fine->alive;
     job->shape = fine->shape;
+    job->source = fine->source;  // FoamCAD (D-B083-1)
     job->params = movingParams(fine->params);
     job->deepCopy = fine->deepCopy;
     job->moving = true;

@@ -33,6 +33,7 @@
 # include <GL/gl.h>
 #endif
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <Inventor/SoPickedPoint.h>
 #include <Inventor/SoPrimitiveVertex.h>
@@ -52,6 +53,7 @@
 #include <Inventor/elements/SoMaterialBindingElement.h>
 #include <Inventor/elements/SoMultiTextureEnabledElement.h>
 #include <Inventor/elements/SoNormalElement.h>
+#include <Inventor/elements/SoOverrideElement.h>
 #include <Inventor/errors/SoDebugError.h>
 #include <Inventor/misc/SoNotification.h>
 #include <Inventor/misc/SoState.h>
@@ -344,6 +346,11 @@ void SoBrepEdgeSet::GLRender(SoGLRenderAction* action)
 
         state->pop();
     }
+    else if (hiddenLineContrast(state)) {
+        // FoamCAD M7 D-B065-4: the colour set by hiddenLineContrast() is on the pushed state
+        inherited::GLRender(action);
+        state->pop();
+    }
     else if (!indexFresh || !drawFreshStrips(action)) {
         inherited::GLRender(action);
     }
@@ -360,6 +367,39 @@ void SoBrepEdgeSet::GLRender(SoGLRenderAction* action)
         renderHighlight(action, ctx);
     }
     // #endif
+}
+
+// FoamCAD M7 D-B065-4: Hidden Line draws the lines on the plain clear colour, not on the background
+// the line colour was chosen for (Gui/theme_lines.py: white on the dark gradient), so white edges
+// vanished on the light paper. In that pass (a LINES draw-style override) a line colour too close to
+// the clear colour is replaced by black or white, whichever stands out more. Returns true with the
+// state pushed and the colour set; the caller renders and pops.
+bool SoBrepEdgeSet::hiddenLineContrast(SoState* state)
+{
+    if (!SoOverrideElement::getDrawStyleOverride(state)
+        || SoDrawStyleElement::get(state) != SoDrawStyleElement::LINES) {
+        return false;
+    }
+    auto luminance = [](float r, float g, float b) {
+        auto lin = [](float c) {
+            return c <= 0.03928F ? c / 12.92F : std::pow((c + 0.055F) / 1.055F, 2.4F);
+        };
+        return 0.2126F * lin(r) + 0.7152F * lin(g) + 0.0722F * lin(b);
+    };
+    auto contrast = [](float a, float b) {
+        return (std::max(a, b) + 0.05F) / (std::min(a, b) + 0.05F);
+    };
+    GLfloat clear[4] = {0.0F, 0.0F, 0.0F, 0.0F};
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, clear);
+    const float back = luminance(clear[0], clear[1], clear[2]);
+    const SbColor& line = SoLazyElement::getDiffuse(state, 0);
+    if (contrast(luminance(line[0], line[1], line[2]), back) >= 3.0F) {
+        return false;
+    }
+    contrastColor = contrast(1.0F, back) > contrast(0.0F, back) ? 0xFFFFFFFFU : 0x000000FFU;
+    state->push();
+    SoLazyElement::setPacked(state, this, 1, &contrastColor, false);
+    return true;
 }
 
 void SoBrepEdgeSet::notify(SoNotList* list)

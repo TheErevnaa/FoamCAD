@@ -242,6 +242,30 @@ def target_line(targets) -> str:
     return shown + (tr(' → … (+{count} more)').format(count=more) if more > 0 else '')
 
 
+def name_target(dock, text):  # pragma: no cover - GUI
+    """M7 D-B039-2/D-B054-7: a tool that needs no pick names what it acts on on the Target line, not "Pick a
+    target" (as `primitive_frame` does for a new solid, BUG-4632)."""
+    dock._foamcad_target = text
+    label = dock.findChild(_qt()[2].QLabel, "FoamCADOptionsTarget")
+    if label is not None:
+        label.setText(tr("Target: {shown}{note}").format(shown=text, note=""))
+def _close_opened_report(window, QtWidgets) -> None:  # pragma: no cover - GUI
+    """D-B025-5: an Import Report that an import opened by itself closes when the next tool opens, so it does
+    not stay beside the view for the next import; one opened from Repair > Import Report stays."""
+    report = window.findChild(QtWidgets.QDockWidget, "FoamCADImportReport")
+    if report is not None and report.isVisible() and closes_with_next_tool(report):
+        report.hide()
+
+
+def closes_with_next_tool(report) -> bool:
+    """D-B025-5 (pure): whether the Import Report *report* was opened by an import, not by the user."""
+    return bool(getattr(report, "_foamcad_opened_by_import", False))
+
+
+#: D-B025-3: tools that take no target (they read or write a file); their panel has no Target line.
+NO_TARGET_TOOLS = frozenset({"Import", "Print", "Print to PDF"})
+
+
 def target_subs(names) -> str:
     """The picked sub-elements of one target on the Target line (pure), capped like the targets (BUG-4115)."""
     names = list(names)
@@ -258,7 +282,7 @@ def retarget_note(refusal, title) -> str:
 
 
 def selection_response(captured, current, last_seen, *, follows_selection=False,
-                       can_retarget=False, places_clicks=False, own_target=False) -> str:
+                       can_retarget=False, places_clicks=False, own_target=False, commanded=None) -> str:
     """How an open tool reacts to a selection change (P1 #10).
 
     ``same``: nothing new to react to. ``keep``: an empty click; the tool stays
@@ -272,6 +296,8 @@ def selection_response(captured, current, last_seen, *, follows_selection=False,
     is a point, not an empty click that applies the form (BUG-4658).
     ``own_target``: the form's fields name what it acts on (a drawing panel's Sheet and View), so a pick in the
     view is never another target: a view clicked or dragged on the sheet is not answered "not a valid target".
+    ``commanded``: the selection a selection command made (BUG-2596 mark). A tool that cannot follow it holds its
+    target without calling it a new pick (M7 D-B031-8: Select Touching Faces' own result drew that hint).
     """
     if follows_selection or current == captured or current == last_seen or (places_clicks and not current):
         return "same"
@@ -280,7 +306,7 @@ def selection_response(captured, current, last_seen, *, follows_selection=False,
     if not current:
         return "keep"
     if not can_retarget:
-        return "hold"
+        return "same" if commanded is not None and current == commanded else "hold"
     old, new = set(stamp_refs(captured)), set(stamp_refs(current))
     return "extend" if old and old < new else "retarget"
 
@@ -572,22 +598,33 @@ def operation_for(command) -> str:
     return _OPERATIONS.get(str(command or ""), "")
 
 
-def keep_open_default(tool_id, auto_apply) -> bool:  # pragma: no cover - reads preferences
-    """"Keep tool open" as the user last left it for this tool. Every tool starts ticked: D9 (owner, 2026-11-19)
-    C14, after a commit the tool stays armed for the next pick, as Pull does. ``auto_apply`` no longer sets it."""
-    try:
-        group = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD/KeepToolOpen")
-        return bool(group.GetBool(str(tool_id), True))
-    except Exception:  # noqa: BLE001 - no preference store (tests): the policy default
-        return True
+#: OD-1 (owner 2026-12-19, replaces D9 "every tool starts ticked"): how the tool on screen was started. A single
+#: click on its button closes it after Done / Enter; a double click keeps it open after each Done, until Esc or
+#: another tool. The "Keep tool open" box shows this and can still be changed by hand. Same for every tool.
+_STAYS_OPEN = [False]
 
 
-def remember_keep_open(tool_id, value):  # pragma: no cover - writes preferences
+def keep_open_default(tool_id, auto_apply) -> bool:
+    """"Keep tool open" for a form that opens now: ticked only for a tool started by a double click (OD-1)."""
+    return _STAYS_OPEN[0]
+
+
+def launched(stays_open):  # pragma: no cover - GUI
+    """OD-1: a ribbon click (False) or double click (True) starts a tool. The double click's second click lands
+    after the first one opened the tool, so a form already on screen is ticked here."""
+    _STAYS_OPEN[0] = bool(stays_open)
     try:
-        FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD/KeepToolOpen").SetBool(
-            str(tool_id), bool(value))
-    except Exception:  # noqa: BLE001
-        pass
+        dock = _find()
+    except ImportError:  # plain CPython (ribbon tests): no Qt, so no form on screen
+        dock = None
+    box = getattr(dock, '_foamcad_keep_box', None) if dock is not None else None
+    if box is not None:
+        box.setChecked(_STAYS_OPEN[0])
+
+
+def remember_keep_open(value):
+    """The box changed by hand: the form the tool reopens after Done keeps that choice (OD-1)."""
+    _STAYS_OPEN[0] = bool(value)
 
 
 # ---- 2C.5: typed expressions, remembered options, remembered folders -------
@@ -1046,6 +1083,11 @@ def with_filter_suffix(path, selected_filter, filters="") -> str:
     chosen = filter_patterns(selected_filter)
     if not path or not chosen:
         return path
+    import re
+    # D-B089-3: a two-part ending (*.foamcadmacro.json) is added whole, once; PullTen got .foamcadmacro only
+    whole = tuple("." + e.lower().rstrip(".") for e in re.findall(r"\*\.([A-Za-z0-9_.]+)", str(selected_filter)))
+    if whole and whole[0].count(".") > 1:
+        return path if path.lower().endswith(whole[0]) else path + whole[0]
     ext = os.path.splitext(os.path.basename(path))[1].lower()
     if ext and ext in (filter_patterns(filters) + chosen):
         return path
@@ -1178,7 +1220,9 @@ def file_dialog(mode, parent, caption, filters="", key="default", name="", *,
     import os
     _, _, QtWidgets = _qt()
     start = dialog_folder(key) or default_dialog_folder()  # BUG-4440: never the working directory
-    if name:
+    if name and os.path.isabs(name) and os.path.isdir(os.path.dirname(name)):
+        start = name  # M7 D-B076-3: a full path (the panel's File box) opens in its own folder
+    elif name:
         start = os.path.join(start, name) if start else name
     dialog = QtWidgets.QFileDialog
     selected = typed = ""
@@ -1205,6 +1249,14 @@ def file_dialog(mode, parent, caption, filters="", key="default", name="", *,
                                                           "one of %s") % (os.path.basename(typed),
                                                                           ", ".join(filter_patterns(filters))))
         return file_dialog(mode, parent, caption, filters, key, typed, with_filter=with_filter, known_only=True)
+    if mode == "save" and chosen and chosen != typed and os.path.isfile(chosen):
+        # M7 D-B024-2: the dialog asked about the typed name ("plate"); the extension added after it names a file
+        # that exists, so the replace question the dialog would have asked is asked here.
+        Box = QtWidgets.QMessageBox
+        if Box.question(parent, caption, tr("%s already exists.\nDo you want to replace it?")
+                        % os.path.basename(chosen), Box.Yes | Box.No, Box.No) != Box.Yes:
+            return file_dialog(mode, parent, caption, filters, key, chosen,
+                               with_filter=with_filter, known_only=known_only)
     first = chosen[0] if isinstance(chosen, list) and chosen else chosen
     if first:
         remember_folder(key, first)
@@ -1557,6 +1609,9 @@ class OptionField:
     # picked in the same form). BUG-2487 item 3: the frame the facade op reads the numbers in -- its target's,
     # never the picked reference's (`target_frame`). None: the field's numbers are world coordinates.
     pick_frame: Any = None
+    # D-B087-4: a "pick" box that draws each picked object by its label, as Structure shows it (the element,
+    # Face6, as it is); the value read from it stays the object names.
+    show_labels: bool = False
 
 
 def target_frame(targets):
@@ -1652,6 +1707,50 @@ def pick_refs(text) -> tuple:
 
 def pick_text(refs) -> str:
     return ", ".join(str(ref) for ref in refs)
+
+
+def _is_element(part) -> bool:
+    return any(part.startswith(k) and part[len(k):].isdigit() for k in ("Face", "Edge", "Vertex"))
+
+
+def pick_shown(refs, document) -> str:
+    """D-B087-4: the text a ``show_labels`` pick box draws for *refs*: each object name as its label."""
+    def shown(ref):
+        parts = str(ref).split(".")
+        return ".".join(part if _is_element(part) or document is None or document.getObject(part) is None
+                        else str(document.getObject(part).Label or part) for part in parts)
+    return pick_text(shown(ref) for ref in refs)
+
+
+def pick_named(ref, document) -> str:
+    """D-B087-4: a reference typed by labels into a ``show_labels`` box, by object names (a part that names no
+    object and no single label stays as typed, for `ref_problem` to refuse)."""
+    def named(part):
+        if _is_element(part) or document is None or document.getObject(part) is not None:
+            return part
+        found = document.getObjectsByLabel(part)
+        return found[0].Name if len(found) == 1 else part
+    return ".".join(named(part) for part in str(ref).split("."))
+
+
+def pick_box_refs(field, box) -> tuple:
+    """The references a pick box holds: the names behind the labels it draws, else what it shows."""
+    held = getattr(box, "_foamcad_names", None)
+    if getattr(field, "show_labels", False) and held is not None and box.text() == held[1]:
+        return held[0]
+    return pick_refs(box.text())
+
+
+def set_pick_box(field, box, refs, document=None) -> None:
+    """Show *refs* in a pick box: by label for a ``show_labels`` field (D-B087-4), else as they are."""
+    refs = tuple(refs)
+    if getattr(field, "show_labels", False):
+        document = document if document is not None else FoamApp.ActiveDocument
+        text = pick_shown(refs, document)
+        box._foamcad_names = (refs, text)
+    else:
+        text = pick_text(refs)
+    box.setText(text)
 
 
 def pick_value(field, refs):
@@ -1824,6 +1923,15 @@ def pick_prompt(model) -> str:
         what, tr(slot.label), room)
 
 
+def loop_status(report, prompt) -> str:
+    """M7 D-B033-6: a loop tool's status once its fields reset: the commit's report, then the next pick's prompt
+    (Name Surface showed only "Pick a face in the view for Faces" after Done, the report gone)."""
+    report, prompt = str(report or "").strip(), str(prompt or "").strip()
+    if not report or report == prompt or report in prompt:
+        return prompt
+    return "%s\n%s" % (report, prompt) if prompt else report
+
+
 # ---- point and direction fields (PLAN-021 A4-08, A4-09) ---------------------
 POINT_PICK_KINDS = ("Vertex", "Edge", "Face")
 DIRECTION_PICK_KINDS = ("Edge", "Face")
@@ -1940,6 +2048,39 @@ def _qt():
     return QtCore, QtGui, QtWidgets
 
 
+_WRAPPED_CLASS = [None]
+
+
+def _wrapped_label(parent):  # pragma: no cover - requires a GUI session
+    """A word-wrapped QLabel whose minimum height follows its text at its width (D-B050-1, D-B029-6).
+
+    The options body lays out at its minimum size (SetMinimumSize), and a wrapped label's minimum ignores its
+    height for the width it gets, so a report of four or five lines was cut at the bottom of the panel and the
+    scroll area had nothing to scroll to.
+    """
+    if _WRAPPED_CLASS[0] is None:
+        _, _, QtWidgets = _qt()
+
+        class _Wrapped(QtWidgets.QLabel):
+            def setText(self, text):
+                super().setText(text)
+                self._fit()
+
+            def resizeEvent(self, event):
+                super().resizeEvent(event)
+                self._fit()
+
+            def _fit(self):
+                need = self.heightForWidth(max(self.width(), 1)) if self.text() else 0
+                if need >= 0 and need != self.minimumHeight():
+                    self.setMinimumHeight(need)
+
+        _WRAPPED_CLASS[0] = _Wrapped
+    label = _WRAPPED_CLASS[0]("", parent)
+    label.setWordWrap(True)
+    return label
+
+
 _FILTER_CLASS = [None]
 
 
@@ -1974,6 +2115,31 @@ def _event_filter(handler, parent):  # pragma: no cover - GUI
 
 
 _CHOICE_CLASS = [None]
+#: D-B085-1: value -> the text a choice combo draws for it, where a value is an object name (a BIM level or
+#: building) the user knows by its label; the value sent stays the name. Set by the tool that fills the choices.
+CHOICE_SHOWN = {}
+
+
+def choice_shown(value) -> str:
+    """The text a choice combo draws for *value*: its registered label, else its words (``choice_label``)."""
+    return CHOICE_SHOWN.get(value) or choice_label(value)
+
+
+#: M7 D-B075-5: the words a choice field draws for a value that is an id ("v_groove"), lower case like the plain
+#: values beside them; the value stays the data.
+CHOICE_LABELS = {
+    "surface_finish": "surface finish", "centre_mark": "centre mark", "centre_line": "centre line",
+    "cosmetic_thread": "cosmetic thread", "gdt_frame": "GD&T frame", "no_removal": "no material removal",
+    "v_groove": "V groove",
+    # D-B048-14: the Repair policy values (prep.policy.RepairPolicy) in words, in every repair panel
+    "structural_only": "Structural only (moves nothing)", "kernel_tolerance": "Kernel tolerance only",
+    "declared_tolerance": "Up to Maximum deviation", "unbounded": "Unbounded (always reviewed)",
+}
+
+
+def choice_label(value):
+    """M7 D-B075-5: the translated words drawn for a choice value."""
+    return tr(CHOICE_LABELS.get(value, value))
 
 
 def choice_combo(parent=None):  # pragma: no cover - GUI
@@ -1988,7 +2154,7 @@ def choice_combo(parent=None):  # pragma: no cover - GUI
         class ChoiceCombo(QtWidgets.QComboBox):
             def addItem(self, *args):  # noqa: N802 - Qt API
                 if len(args) == 1 and isinstance(args[0], str):
-                    return super().addItem(tr(args[0]), args[0])
+                    return super().addItem(choice_shown(args[0]), args[0])
                 return super().addItem(*args)
 
             def addItems(self, texts):  # noqa: N802 - Qt API
@@ -1997,7 +2163,7 @@ def choice_combo(parent=None):  # pragma: no cover - GUI
 
             def insertItem(self, index, *args):  # noqa: N802 - Qt API
                 if len(args) == 1 and isinstance(args[0], str):
-                    return super().insertItem(index, tr(args[0]), args[0])
+                    return super().insertItem(index, choice_shown(args[0]), args[0])
                 return super().insertItem(index, *args)
 
             def currentText(self):  # noqa: N802 - Qt API
@@ -2289,6 +2455,18 @@ def options_min_height(slot, structure_min, separator, wanted=OPTIONS_MIN_HEIGHT
     return max(0, min(wanted, slot - structure_min - separator))
 
 
+def _dock_under_structure(window, structure, dock):  # pragma: no cover - GUI
+    """The Options dock goes under the Structure dock, in its own slot; True when Structure is there.
+
+    M7 D-R02-1/D-R09-3: Tasks is a tab of the Structure dock (BUG-4636), and Qt's splitDockWidget adds a dock
+    beside a tabbed one as another tab (also when the other tab is hidden), so Options covered the tree in most
+    runs and sat under it in others. Added to the left area top to bottom, it goes under the Structure dock or
+    its tab group."""
+    QtCore = _qt()[0]
+    window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock, QtCore.Qt.Vertical)
+    return structure is not None
+
+
 def _structure_slot(window, structure):  # pragma: no cover - GUI
     """(slot height, Structure's minimum height, splitter extent) for `options_min_height`; slot 0 when the
     Structure dock is missing, hidden or floating."""
@@ -2324,7 +2502,13 @@ def host_widget(tool_id, title, widget, *, on_close=None):  # pragma: no cover -
     dock = QtWidgets.QDockWidget(tr("Options — {title}").format(title=title), window)
     dock.setObjectName(DOCK_NAME)
     hosted = HostedItem(tool_id, widget, on_close)
-    dock.setWidget(widget)
+    # M7 D-B081-1: a wide dialog (Layer Manager, ~880 px) scrolls inside the dock instead of widening the dock and
+    # the window to its minimum width
+    area = QtWidgets.QScrollArea(dock)
+    area.setFrameShape(QtWidgets.QFrame.NoFrame)
+    area.setWidgetResizable(True)
+    area.setWidget(widget)
+    dock.setWidget(area)
     widget.show()
     dock._foamcad_tool_id = str(tool_id)
     dock._foamcad_hosted = hosted
@@ -2344,11 +2528,8 @@ def host_widget(tool_id, title, widget, *, on_close=None):  # pragma: no cover -
     dock._foamcad_lifetime = _event_filter(lifetime, dock)
     dock.installEventFilter(dock._foamcad_lifetime)
     dock.setMinimumWidth(260)
-    window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
     try:
-        structure = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
-        if structure is not None:
-            window.splitDockWidget(structure, dock, QtCore.Qt.Vertical)
+        _dock_under_structure(window, window.findChild(QtWidgets.QDockWidget, "FoamCADStructure"), dock)
     except Exception:  # noqa: BLE001 - docking can be restored by the user
         pass
     dock.show()
@@ -2536,8 +2717,9 @@ def _result_text(result) -> str:
     if label == "COMMITTED":
         # BUG-2473: what the commit did besides the edit (a repair's before/after numbers, a refine kept off)
         # shows under it, as Inspect's header does (result_text.header_lines)
-        from .result_text import no_change_line, plain_message  # noqa: PLC0415
+        from .result_text import no_change_line, note_lines, plain_message  # noqa: PLC0415
         warnings = [plain_message(w) for w in getattr(result, "warnings", None) or ()]
+        warnings += note_lines(result)  # M7 D-B040-8, D-B041-4
         # D20: a Move or Pull that changed nothing is a plain note, not the facade's coded text
         return "\n".join([no_change_line(result) or message or tr("committed"), *warnings])
     if label == "PLANNED" and any(
@@ -2549,7 +2731,12 @@ def _result_text(result) -> str:
         if is_analysis(result):
             return report_line(result)
     if label == "REQUIRES_REVIEW":
-        return tr("{value} — review required before publication").format(value=message or tr("completed"))
+        # D-B033-1: a step kept for review shows its warnings too ("the periodic match check failed: ..."); only
+        # the status bar showed them, cut short, so a pair of unmatched sides read as made without a word.
+        from .result_text import plain_message  # noqa: PLC0415
+        warnings = [plain_message(w) for w in getattr(result, "warnings", None) or ()]
+        return "\n".join([tr("{value} — review required before publication").format(
+            value=message or tr("completed")), *warnings])
     from .result_text import facade_text, status_word, user_words  # noqa: PLC0415 - BUG-2459: fixed refusals translated
     # PLAN-027 RW (BUG-3928/3782): the reason in the user's words, under one prefix, never the status code
     from foamcad.facade.messages import result_user_text  # noqa: PLC0415
@@ -2565,6 +2752,15 @@ def _result_text(result) -> str:
                                            message=text or tr("operation did not commit"))
 
 
+def preview_words(text: str) -> str:
+    """D-B048-13: a preview whose result would equal the model says that the preview shows no change; "Not applied"
+    is the word for Done, and nothing was applied or refused by opening the tool."""
+    lead = tr("Not applied: {message}").split("{message}")[0]
+    if text.startswith(lead) and "nothing to change" in text.lower():
+        return tr("The preview shows no change: {message}").format(message=text[len(lead):])
+    return text
+
+
 def _document_state(document):
     """PLAN-027 FS: ``(model stamp, undo count)`` of *document*, what a commit's status is checked against."""
     try:
@@ -2575,8 +2771,13 @@ def _document_state(document):
 
 def _truthful(result, before, document) -> str:
     """``_result_text`` checked against the document after the step (PLAN-027 FS, systemic item 4)."""
-    from .result_text import truthful_text  # noqa: PLC0415
-    return truthful_text(_result_text(result), getattr(result, "status", None), before, _document_state(document))
+    from .result_text import truthful_text, written_line, written_lines  # noqa: PLC0415
+    text = truthful_text(_result_text(result), getattr(result, "status", None), before, _document_state(document),
+                         written_lines(result))
+    if text == tr("No change: the model is as it was and no undo step was added."):
+        # D-B036-6: a step that wrote files outside the model says where, not only that the model is unchanged
+        return written_line(getattr(result, "artifacts", ()) or ()) or text
+    return text
 
 
 #: PLAN-027 FS: ``(tool id, commit report, time)`` of the last commit whose tool reopened on its result.
@@ -2984,7 +3185,6 @@ def _direction_widget(field, parent):  # pragma: no cover - GUI
     flip = QtWidgets.QToolButton(box)
     flip.setObjectName("FoamCADDirectionFlip_" + field.name)
     flip.setText(tr("Flip"))
-    flip.setCheckable(True)
     flip.setToolTip(tr("Reverse the direction"))
     row.addWidget(combo, 1)
     row.addWidget(flip)
@@ -2998,7 +3198,18 @@ def _direction_widget(field, parent):  # pragma: no cover - GUI
     else:
         combo.setCurrentText(source)
     combo.currentIndexChanged.connect(lambda *_: box.valueChanged.emit())
-    flip.toggled.connect(lambda *_: box.valueChanged.emit())
+
+    def reverse():
+        """OD-2 (D-B039-5): Flip reverses the direction on show (-Z becomes +Z, a picked one turns round); a
+        checked state beside an unchanged -Z read as nothing done."""
+        text = combo.currentText()
+        if text in AXES:
+            combo.setCurrentText(("-" if text.startswith("+") else "+") + text[1:])
+        elif box._foamcad_vector is not None:
+            box._foamcad_vector = tuple(-c for c in box._foamcad_vector)
+            box.valueChanged.emit()
+
+    flip.clicked.connect(lambda *_: reverse())
     return box, _pick_tools(field, parent)
 
 
@@ -3062,6 +3273,8 @@ def _widget_for(field: OptionField, parent):  # pragma: no cover - GUI
         widget.setPlaceholderText(tr("Nothing picked"))
         widget.setText(pick_text(field.default) if isinstance(field.default, (tuple, list))
                        else str(field.default or ""))
+        if field.show_labels:
+            set_pick_box(field, widget, pick_refs(widget.text()))
         return widget, _pick_tools(field, parent)
     if field.kind == "bool":
         widget = _check_class()(parent)
@@ -3146,6 +3359,8 @@ def _expression_spin_box(kind):  # pragma: no cover - GUI
         _foamcad_rows = None
 
         def _plain(self, text):
+            if text and text == self.specialValueText():  # D-B066-4: 'Auto' at the minimum is the minimum
+                return True
             state = base.validate(self, text, len(text))
             return (state[0] if isinstance(state, (tuple, list)) else state) == Validator.Acceptable
 
@@ -3156,6 +3371,8 @@ def _expression_spin_box(kind):  # pragma: no cover - GUI
             return entry_value(text, kind, unit, self._foamcad_rows or ())
 
         def validate(self, text, pos):  # noqa: N802 - Qt API
+            if text and text == self.specialValueText():
+                return (Validator.Acceptable, text, pos)
             if self._plain(text):
                 return base.validate(self, text, pos)
             try:
@@ -3167,6 +3384,8 @@ def _expression_spin_box(kind):  # pragma: no cover - GUI
             return (state, text, pos)
 
         def valueFromText(self, text):  # noqa: N802 - Qt API
+            if text and text == self.specialValueText():
+                return self.minimum()
             if self._plain(text):
                 return base.valueFromText(self, text)
             try:
@@ -3233,7 +3452,7 @@ def _value(field: OptionField, pair):  # pragma: no cover - GUI
         return direction_value(widget._foamcad_combo.currentText(), widget._foamcad_vector,
                                widget._foamcad_flip.isChecked())
     if field.kind == "pick":
-        return pick_value(field, pick_refs(widget.text()))
+        return pick_value(field, pick_box_refs(field, widget))
     if field.kind == "bool":
         return bool(widget.isChecked())
     if field.kind == "choice":
@@ -3259,7 +3478,7 @@ def _raw(field: OptionField, pair):  # pragma: no cover - GUI
         return (widget._foamcad_combo.currentText(), widget._foamcad_vector,
                 bool(widget._foamcad_flip.isChecked()), tuple(widget._foamcad_refs))
     if field.kind == "pick":
-        return pick_refs(widget.text())
+        return pick_box_refs(field, widget)
     if field.kind == "bool":
         return bool(widget.isChecked())
     if field.kind == "choice":
@@ -3286,7 +3505,7 @@ def _set_raw(field: OptionField, pair, raw):  # pragma: no cover - GUI
             widget._foamcad_combo.setCurrentText(source)
         widget._foamcad_flip.setChecked(bool(flip))
     elif field.kind == "pick":
-        widget.setText(pick_text(raw))
+        set_pick_box(field, widget, raw)
     elif field.kind == "bool":
         widget.setChecked(raw)
     elif field.kind == "choice":
@@ -3408,6 +3627,7 @@ def show_options(
         user_error(tr("[FoamCAD] {shown_title}: no main window for exact entry\n").format(shown_title=shown_title))
         return None
 
+    _close_opened_report(window, QtWidgets)
     switched = _dispose_existing()
     if switched is not None and switched[0] != "open" and _OPENING[0]:
         # The old tool applied its value after this command read the selection: its face names may be gone.
@@ -3450,7 +3670,8 @@ def show_options(
     try:
         from .statusbar import set_tool_context
 
-        set_tool_context(tool_id, instructions)
+        # M7 D-B040-7: no instructions names the tool by its title (not its class id), short enough for the bar
+        set_tool_context(tool_id, instructions or tr("{title}: set the options").format(title=shown_title))
     except Exception:  # noqa: BLE001 - status furniture is supplementary
         pass
 
@@ -3492,12 +3713,20 @@ def show_options(
     target_label.setObjectName('FoamCADOptionsTarget')
     target_label.setWordWrap(True)
     layout.addWidget(target_label)
+    untargeted = tool_id in NO_TARGET_TOOLS
+    target_label.setVisible(not untargeted)
 
     def show_target(note="", follow=None):
         """Target line plus an optional hint. Hints live here, never in the status
         line that carries the preview or commit result (BUG-1212)."""
         # BUG-4632: a tool that makes a new solid names that, not an unrelated selection (primitive_frame)
-        shown = getattr(dock, '_foamcad_target', None) or (captured_target if follow is None else follow)
+        named = getattr(dock, '_foamcad_target', None)
+        named = None if callable(named) else named  # D-B029-4 (found): the form's own getter printed as "<function ...>"
+        shown = named or (captured_target if follow is None else follow)
+        if untargeted:  # D-B025-3: only a hint, when there is one
+            target_label.setText(note)
+            target_label.setVisible(bool(note))
+            return
         target_label.setText(tr("Target: {shown}{note}").format(shown=shown, note='  —  ' + note if note else ''))
     if instructions:
         note = QtWidgets.QLabel(instructions, body)
@@ -3530,6 +3759,7 @@ def show_options(
     #: C2-host: the preview sub-state (toolmode.PREVIEW_*) and the last preview
     #: message, which Done quotes when it refuses to commit a failed preview.
     preview_state = [lifecycle.PREVIEW_NONE]
+    refusal_shown = [""]  # M7 D-B076-4: the failed commit's text, lifted when a value changes
     preview_detail = [""]
     #: BUG-1630: a preview-less tool's own refusal; a tool with a preview keeps it in ``preview_state``.
     invalid_flag = [False]
@@ -3610,6 +3840,13 @@ def show_options(
         finish_apply(result, after)
         return result
 
+    def show_status_end():
+        """D-B026-5: a commit's report below the fold is scrolled to, once laid out, never sideways."""
+        def scroll_down():
+            if not closed[0]:
+                scroll.ensureVisible(0, status.mapTo(scroll.widget(), status.rect().bottomLeft()).y(), 0, 8)
+        QtCore.QTimer.singleShot(0, scroll_down)
+
     def finish_apply(result, after=None, receipt=None):
         nonlocal baseline_stamp
         if result is not None and (result.succeeded or result.needs_review):
@@ -3620,6 +3857,7 @@ def show_options(
                     shown_title, _truthful(result, commit_before[0], document),
                     getattr(result, "command_id", "") or "",
                     stays_open_after_commit(after, loop[0], repeat.isChecked())))
+                show_status_end()
             try:  # 2C.5: the next use of this tool starts from these options (only while recall is on)
                 raws = {field.name: _raw(field, widgets[field.name]) for field in fields}
                 changed = {name for name in raws if raws[name] != opened_defaults.get(name)}
@@ -3639,9 +3877,12 @@ def show_options(
             if after is not None or repeat.isChecked():
                 # PLAN-027 FS (BUG-3571/3562): the reopened tool's first preview keeps this commit's report
                 from .result_text import kept_open_text  # noqa: PLC0415 - PLAN-027 A2 (BUG-3618)
+                payloads = [getattr(a, "payload", None) for a in getattr(result, "artifacts", None) or ()]
+                removed = any(isinstance(p, dict) and p.get("action") == "remove" for p in payloads)  # M7 D-B074-3
                 _COMMIT_CARRY[0] = (tool_id, kept_open_text(shown_title, _truthful(result, commit_before[0], document),
-                                                             getattr(result, "command_id", "") or ""),
-                                    time.monotonic(), baseline_stamp)  # BUG-4190: the model the report is about
+                                                             getattr(result, "command_id", "") or "", removed=removed),
+                                    time.monotonic(), baseline_stamp,  # BUG-4190: the model the report is about
+                                    shown_title)  # M7 D-B040-4: the re-armed targeting form is named by the title
                 # 2B.4: stay in the tool on the result. Deferred: the commit may have run inside this
                 # form's own key or mouse handler, and the re-open retires this form.
                 committing[0] = True
@@ -3652,6 +3893,8 @@ def show_options(
         text = _truthful(result, commit_before[0], document) if result is not None else _receipt_text(receipt)
         if text:
             status.setText(text)  # a failed commit keeps the tool open with its values (2B table)
+            refusal_shown[0] = text
+            show_status_end()
         anchored = field_error(result, widgets)  # A2-30: a refusal naming a parameter marks its field
         if anchored is not None and not closed[0]:
             mark_field_error(*anchored)
@@ -3729,7 +3972,7 @@ def show_options(
             enter_primed[0] = True
             name = prompt_field(fields, shown)
             widgets[name][0].setFocus(QtCore.Qt.ShortcutFocusReason)  # its text is selected: typing replaces it
-            scroll.ensureWidgetVisible(widgets[name][0])
+            scroll.ensureWidgetVisible(widgets[name][0], 0)  # D-B029-1: never scrolls sideways
             show_target(tr("nothing typed yet. Type a value, or press Enter again to apply the values shown.")
                         if shows_value_field(fields, shown) else
                         tr("nothing changed yet. Set the options, or press Enter again to apply the values shown."))
@@ -3891,6 +4134,7 @@ def show_options(
         """A loop tool after a commit: the reset fields go back, the first reset pick field takes the next pick."""
         if closed[0]:
             return
+        report = status.text()  # M7 D-B033-6: the commit's report stays above the next pick's prompt
         stop_picking(restore=False)
         for name, raw in loop[0].items():
             field = next(f for f in fields if f.name == name)
@@ -3902,6 +4146,7 @@ def show_options(
         first = next((f.name for f in pick_fields if f.name in loop[0]), "")
         if first:
             start_picking(first)
+        status.setText(loop_status(report, status.text()))
         typed = next((f.name for f in fields if f.name in loop[0] and f.kind == "text"), "")
         if typed:
             widgets[typed][0].setFocus(QtCore.Qt.ShortcutFocusReason)
@@ -3911,7 +4156,7 @@ def show_options(
         alone showed no panel and the tool looked closed; they keep the targeting panel as the others do."""
         lifecycle.arm(mode)
         if _find() is None and lifecycle.armed() is not None:
-            show_context_summary(mode.tool_id)
+            show_context_summary(mode.tool_id, toolmode_title(mode))
 
     def stay_on_result(result, after):
         """2B.4: after a commit the tool is open again on the result, not on the stale face numbers.
@@ -4229,7 +4474,9 @@ def show_options(
         for control in (widget, units) + tuple(getattr(widget, '_foamcad_parts', ())):  # A4-08/09 parts
             if control is not None:  # BUG-2566: sized (and so polished) once it is in its row
                 control.setMinimumHeight(control.sizeHint().height())
-                control.setFocusPolicy(QtCore.Qt.StrongFocus)
+                # D-B086-8: Tab goes from value to value; a unit list is chosen with the mouse (typed digits in it
+                # reached the handle's value box)
+                control.setFocusPolicy(QtCore.Qt.ClickFocus if control is units else QtCore.Qt.StrongFocus)
                 control.installEventFilter(interaction_filter)
                 _track_user_edits(control, field.name, edited,
                                   lambda: _handle_is_driving(dock))
@@ -4239,8 +4486,7 @@ def show_options(
         layout.addWidget(toggle)
         layout.addWidget(content)
 
-    status = QtWidgets.QLabel("", body)
-    status.setWordWrap(True)
+    status = _wrapped_label(body)
     status.setObjectName("FoamCADOptionsStatus")
     status_icon = QtWidgets.QLabel(body)  # the preview state as a stock icon, never colour alone (N9-11a)
     status_icon.setObjectName("FoamCADOptionsStatusIcon")
@@ -4261,9 +4507,8 @@ def show_options(
         preview_button = None
     repeat = QtWidgets.QCheckBox(tr("Keep tool open"), container)
     repeat.setToolTip(tr("Apply this operation and keep its settings for another operation"))
-    # PLAN-021 2B.4: remembered per tool; a tool that applies on leaving starts ticked.
-    repeat.setChecked(keep_open_default(tool_id, auto))
-    repeat.clicked.connect(lambda checked: remember_keep_open(tool_id, checked))
+    repeat.setChecked(keep_open_default(tool_id, auto))  # OD-1: a double-clicked tool starts ticked
+    repeat.clicked.connect(remember_keep_open)
 
     def repeat_enter(_watched, event):
         # P24-W4CELLS-002 (D9): Tab out of the last field lands here; Enter commits the form as in a field
@@ -4307,10 +4552,10 @@ def show_options(
                 continue
             box = widgets[field.name][0]
             if field.kind == "pick" and not is_point_field(field):
-                text = pick_text(model.refs(field.name))
-                if box.text() != text:
+                refs = tuple(model.refs(field.name))
+                if pick_box_refs(field, box) != refs:
                     typed_dirty.discard(field.name)
-                    box.setText(text)
+                    set_pick_box(field, box, refs, document)
                     pick_changed(field.name)
             else:  # A4-08/09: the pick becomes a point or a direction
                 refs = tuple(model.refs(field.name))
@@ -4430,9 +4675,13 @@ def show_options(
             mark_field_error(name, problem, focus=False, typed=True)
             return
         typed_dirty.discard(name)
-        text = pick_text(refs)
-        if box.text() != text:
-            box.setText(text)
+        if field.show_labels:  # D-B087-4: typed labels are held as the names they stand for
+            refs = tuple(pick_named(ref, document) for ref in refs)
+            if pick_box_refs(field, box) != refs or box.text() != pick_shown(refs, document):
+                set_pick_box(field, box, refs, document)
+                pick_changed(name)
+        elif box.text() != pick_text(refs):
+            box.setText(pick_text(refs))
             pick_changed(name)
         if picking[0] is not None and picking[0][0] == name:
             start_picking(name)  # the armed list follows the typed refs
@@ -4514,6 +4763,7 @@ def show_options(
     if first_pick:  # 2C.1: arm-then-pick inside the form; the first empty pick field takes the view
         QtCore.QTimer.singleShot(0, lambda: start_picking(first_pick))
     running = [False]
+    refused_notice = [None]  # M7 D-B038-3: the status bar refusal a preview raised; a working preview withdraws it
     handle = [None]
     closed = [False]
     dirty = [False]
@@ -4553,6 +4803,38 @@ def show_options(
             status_icon.setVisible(True)
         except Exception:  # noqa: BLE001 - the icon is a redundant cue; the status words still carry the state
             status_icon.setVisible(False)
+
+    def carried(text, refused, keep=False, stamp=None):
+        """`_carried` for this form; a commit report it shows is scrolled into view (M7 D-B038-4: a tall form kept
+        it under Keep tool open, below the fold)."""
+        shown = _carried(tool_id, text, refused, keep=keep, stamp=stamp)
+        if shown and shown != text:
+            QtCore.QTimer.singleShot(0, show_status)
+            show_applied_icon()
+        return shown
+
+    def show_applied_icon():
+        """M7 D-R05-2: the commit's report stands in for the reopened tool's first preview; the icon beside it is
+        the tick of a finished edit, not the warning of that preview (Split Body, Split Face, Pad...)."""
+        try:
+            from . import panel  # noqa: PLC0415
+            status_icon.setPixmap(panel.state_pixmap('ready', 16))
+            status_icon.setToolTip(tr("Applied"))
+            status_icon.setVisible(True)
+        except Exception:  # noqa: BLE001 - the icon is a redundant cue; the report's words carry it
+            status_icon.setVisible(False)
+
+    def show_status():
+        if closed[0]:
+            return
+        status.parentWidget().layout().activate()  # the new text's height first, then the scroll
+        scroll.ensureWidgetVisible(status)
+
+    def withdraw_refusal():
+        if refused_notice[0] is not None:
+            from .statusbar import withdraw_notice  # noqa: PLC0415 - lazy, like the other bar calls here
+            withdraw_notice(refused_notice[0])
+            refused_notice[0] = None
 
     def request_preview():
         if closed[0] or preview is None:
@@ -4660,9 +4942,11 @@ def show_options(
                             # A value typed since this job started owns the state (pending).
                             set_state(lifecycle.PREVIEW_PENDING if dirty[0] else new_state,
                                       text if new_state == lifecycle.PREVIEW_ERROR else "")
-                            shown = _carried(tool_id, text, new_state == lifecycle.PREVIEW_ERROR,
+                            shown = carried(preview_words(text), new_state == lifecycle.PREVIEW_ERROR,
                                              stamp=model_stamp(document))
                             status.setText(noted(shown) if new_state == lifecycle.PREVIEW_ERROR else shown)
+                            if new_state != lifecycle.PREVIEW_ERROR:
+                                withdraw_refusal()
                             done = getattr(dock, '_foamcad_preview_done', None)
                             if done is not None:  # a background preview's result reaches the tool here
                                 done(outcome)
@@ -4715,10 +4999,12 @@ def show_options(
                 new_state = lifecycle.preview_state_for(preview_status)
                 text = _result_text(result)
                 set_state(new_state, text if new_state == lifecycle.PREVIEW_ERROR else "")
-                text = _carried(tool_id, text, new_state == lifecycle.PREVIEW_ERROR,
+                text = carried(preview_words(text), new_state == lifecycle.PREVIEW_ERROR,
                                 keep=new_state == lifecycle.PREVIEW_PENDING, stamp=model_stamp(document))
                 if new_state == lifecycle.PREVIEW_ERROR:
                     text = noted(text)  # BUG-4322
+                else:
+                    withdraw_refusal()
             else:
                 text = _result_text(result)
             status.setText((prefix + " " if prefix else "") + text)
@@ -4732,7 +5018,7 @@ def show_options(
             if callback is preview and isinstance(exc, NotReady):  # BUG-4658: a tool just opened has no fault yet
                 clear_preview()
                 set_state(lifecycle.PREVIEW_NONE)
-                status.setText(_carried(tool_id, str(exc)[:1].upper() + str(exc)[1:] + ".", True,
+                status.setText(carried(str(exc)[:1].upper() + str(exc)[1:] + ".", True,
                                         stamp=model_stamp(document)))
                 return None
             text = tr("Not applied: {exc}").format(exc=user_words(str(exc)))
@@ -4743,7 +5029,7 @@ def show_options(
                 # BUG-4330 (R12-B4): the tool reopened on a Part hole's result has no face picked (the drilled
                 # object was consumed), so its first preview refused "pick the face to drill" over the commit's
                 # report, as if the commit had failed. A refused first preview keeps the report (BUG-3571).
-                report = _carried(tool_id, text, True, stamp=model_stamp(document))
+                report = carried(text, True, stamp=model_stamp(document))
             status.setText(report)
             if callback is preview:  # BUG-4322: the selection-filter note stays after a refused preview
                 status.setText(noted(report))
@@ -4752,6 +5038,8 @@ def show_options(
                 mark_field_error(*anchored, focus=callback is not preview)
             if report == text:
                 user_error(f"[FoamCAD] {shown_title}: {exc}\n")
+                if callback is preview:
+                    refused_notice[0] = f"[FoamCAD] {shown_title}: {exc}\n"
             return None
         finally:
             running[0] = False
@@ -4760,12 +5048,17 @@ def show_options(
                 request_preview()
 
     def apply_by_hand():
+        dock._foamcad_done = True  # M7 D-B044-7: a colour map the tool drew stays after Done (Deviation reads it)
         if done_closes_empty(dock):  # BUG-4255: Done with nothing picked has nothing to commit: it closes, as Cancel
             close_options()
             return
         if (after_commit[0] is not None and not closed[0] and not committing[0] and flush_input()
                 and done_closes_unedited(after_commit[0], commit_picks(), touched_since_open())):
             close_options()  # BUG-4197 (ruling Q5): nothing edited since the last commit; Enter still commits
+            # M7 D-B076-6: said, so a second Done that writes nothing (an export) is not silent
+            from .statusbar import user_message  # noqa: PLC0415
+            user_message(tr("{title}: nothing changed since the last Done, so nothing was applied again; the tool "
+                            "closed. Enter applies the same values again.").format(title=shown_title) + "\n")
             return
         apply_values()
         if keeps_commit_on_close("done", committing[0]):
@@ -4808,6 +5101,7 @@ def show_options(
         """Cancel, Close or Esc: the last commit's report belongs to the form the tool reopens by itself, so a tool
         the user closed and opened again does not start on "applied (one undo step)"."""
         _COMMIT_CARRY[0] = None
+        _STAYS_OPEN[0] = False  # OD-1: Esc ends a double-clicked tool's run
         close_options()
 
     close_button.clicked.connect(closed_by_user)
@@ -4841,12 +5135,16 @@ def show_options(
     ctrl_enter2 = shortcut_type(QtGui.QKeySequence(QtCore.Qt.CTRL | QtCore.Qt.Key_Enter), dock)
     ctrl_enter2.activated.connect(apply_values)
 
-    def rebase():
+    def rebase(own=False):
         """BUG-3282: the change its own opener was still making (the recompute of the Paste that opened this Move)
-        is the form's model too: with nothing edited it is not a reason to open the form again (BUG-3237)."""
+        is the form's model too: with nothing edited it is not a reason to open the form again (BUG-3237).
+        M7 D-B075-8: ``own`` - a commit the form's own header button made (Balloon all parts) is the form's model
+        too, edits or not; a stale state it raised meanwhile is cleared."""
         nonlocal baseline_stamp
-        if not closed[0] and not committing[0] and not changed_fields() and not listed_picks(dock):
+        if not closed[0] and not committing[0] and (own or (not changed_fields() and not listed_picks(dock))):
             baseline_stamp = model_stamp(document)
+            if own and preview_state[0] == lifecycle.PREVIEW_STALE:
+                set_state(lifecycle.PREVIEW_PENDING)
 
     dock._foamcad_rebase = rebase
 
@@ -4911,6 +5209,7 @@ def show_options(
             can_retarget=bool(opening),
             places_clicks=getattr(dock, '_foamcad_places_clicks', bool)(),
             own_target=own_target(),
+            commanded=_COMMAND_SELECTION[0],
         )
         last_seen[0] = current
         if response == "retarget":
@@ -4921,6 +5220,8 @@ def show_options(
             # Owner 2026-11-22: a Ctrl+click that only adds to the target extends it; the typed values carry over
             # to the re-opened form and nothing is applied yet.
             QtCore.QTimer.singleShot(0, extend)
+        elif response == "hold" and getattr(dock, "_foamcad_context_summary", False):
+            show_target(follow=target_text())  # M7 D-B038-5: an armed tool's picks are its own, not a stray pick
         elif response == "hold":
             show_target(tr('the new pick is not a valid target here. Clear the selection '
                         'to apply on this target, or reopen the tool on the new pick.'))
@@ -4953,8 +5254,9 @@ def show_options(
             for ref in text:
                 model.add_to(name, ref)
             show_picks(model)
-            label = next(f.label for f in pick_fields if f.name == name)
-            status.setText("%s: %s." % (label, pick_text(text)))
+            filled = next(f for f in pick_fields if f.name == name)
+            status.setText("%s: %s." % (filled.label, pick_shown(text, document) if filled.show_labels
+                                         else pick_text(text)))
         else:
             status.setText(text + ".")
         if route == "fill" and not selection_stamp:
@@ -5174,6 +5476,15 @@ def show_options(
                                         _OPTIONS_MARGIN, _OPTIONS_MARGIN)
     container_layout.setSpacing(_OPTIONS_SPACING)
     container_layout.addWidget(scroll, 1)
+    # D-B025-2: a form taller than the panel ended in a field cut by the viewport right above "Keep tool open", which
+    # read as the field drawn over that row. While the form scrolls, a rule marks where the scrolled part ends.
+    fold = QtWidgets.QFrame(container)
+    fold.setObjectName("FoamCADOptionsFold")
+    fold.setFrameShape(QtWidgets.QFrame.HLine)
+    fold.setFrameShadow(QtWidgets.QFrame.Sunken)
+    fold.setVisible(False)
+    scroll.verticalScrollBar().rangeChanged.connect(lambda _low, high: fold.setVisible(high > 0))
+    container_layout.addWidget(fold)
     container_layout.addWidget(repeat)
     container_layout.addLayout(buttons)
     dock.setWidget(container)
@@ -5222,6 +5533,10 @@ def show_options(
     dock._foamcad_apply = apply_values
     dock._foamcad_enter = enter_values  # D5: Enter asks once before it applies untouched defaults
     dock._foamcad_preview = (lambda: run(preview, tr("preview:"))) if preview else None
+    if not preview:  # M7 D-B041-3: a tool reopened on its result with no preview shows the commit's report at once
+        opening_report = carried("", False, stamp=model_stamp(document))
+        if opening_report:
+            status.setText(opening_report)
     dock._foamcad_preview_timer = preview_timer
     dock._foamcad_request_preview = request_preview
     dock._foamcad_close = closed_by_user
@@ -5242,7 +5557,9 @@ def show_options(
     dock._foamcad_hint = show_target
     dock._foamcad_picking = lambda: picking[0] is not None
     dock._foamcad_keep_open = repeat.isChecked
+    dock._foamcad_keep_box = repeat  # OD-1: a double click on the ribbon ticks it
     dock._foamcad_target = lambda: captured_target
+    dock._foamcad_own_target = False  # D-B033-2: set again by a form whose fields are its target; never left over
 
     def set_invalid(text):
         """A tool's own validation failed: explain it beside the form and block Done."""
@@ -5254,6 +5571,9 @@ def show_options(
         invalid_flag[0] = False
         if preview_state[0] == lifecycle.PREVIEW_ERROR:
             set_state(lifecycle.PREVIEW_PENDING if preview is not None else lifecycle.PREVIEW_NONE)
+        if refusal_shown[0] and status.text() == refusal_shown[0]:  # M7 D-B076-4: its cause may have changed
+            status.setText("")
+        refusal_shown[0] = ""
 
     dock._foamcad_set_invalid = set_invalid
     dock._foamcad_clear_invalid = clear_invalid
@@ -5265,10 +5585,8 @@ def show_options(
     dock.setMinimumWidth(260)
     structure = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
     dock.setMinimumHeight(options_min_height(*_structure_slot(window, structure)))  # BUG-4416
-    window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
     try:
-        if structure is not None:
-            window.splitDockWidget(structure, dock, QtCore.Qt.Vertical)
+        if _dock_under_structure(window, structure, dock):
             window.resizeDocks([structure, dock], [250, 480], QtCore.Qt.Vertical)
     except Exception:  # noqa: BLE001 - docking can be restored by the user
         pass
@@ -5284,12 +5602,15 @@ def show_options(
         first.setFocus(QtCore.Qt.OtherFocusReason)
         _select_untyped(first)
         pick_first = getattr(header_widget, "_foamcad_picking", None)
-        if callable(pick_first) and pick_first():
+        # M7 D-B032-6/9: a header that is the tool's report (Auto-Prep's steps, Wrap's passages) asks to open at the top
+        if (callable(pick_first) and pick_first()) or getattr(header_widget, "_foamcad_open_at_top", False):
             # BUG-3607: a pick-first tool (Sweep, Loft...) whose list still waits for its pick opens at the top, the
             # pick lists in view; the value box keeps the focus for typing
             scroll.verticalScrollBar().setValue(0)
         else:
-            scroll.ensureWidgetVisible(first)  # BUG-3336: the value box below the fold comes into view
+            scroll.ensureWidgetVisible(first, 0)  # BUG-3336: the value box below the fold comes into view
+            # D-B029-1: with no x margin; the default 50 px scrolled a full-width box's body sideways, cutting labels
+            scroll.horizontalScrollBar().setValue(0)
         # BUG-2179: a tool that opens with a live preview and a selection of several objects
         # (Sweep Pull on a curved face) had its focus taken back by the view in the turns after
         # show(), so Esc/Enter went to the viewport. Re-assert once, only from "nobody" or the
@@ -5334,7 +5655,8 @@ def show_options(
             for control in (widget, units):
                 if control is None:
                     continue
-                for signal_name in ('valueChanged', 'currentIndexChanged', 'textEdited', 'toggled'):
+                # M7 D-B076-4: textChanged - a path a Save as button writes is a change too
+                for signal_name in ('valueChanged', 'currentIndexChanged', 'textChanged', 'toggled'):
                     signal = getattr(control, signal_name, None)
                     if signal is not None:
                         signal.connect(lambda *_: clear_invalid())
@@ -5470,11 +5792,14 @@ def _install_escape_filter():  # pragma: no cover - GUI
     event_dispatch.install(app, _ESCAPE_FILTER[0], key_events)  # BUG-2662
 
 
-def show_context_summary(tool_id: str):  # pragma: no cover - GUI
-    """Show plan-defined contextual affordances when no exact form is active."""
+def show_context_summary(tool_id: str, title: str = "", ask: str = ""):  # pragma: no cover - GUI
+    """Show plan-defined contextual affordances when no exact form is active (*title*: the armed command's own
+    name; D-B048-11: Fix All armed with nothing selected was titled by its family, "Options — Repair"). ``ask``:
+    what the armed tool waits for ("Pick a face"), shown on the Target line in place of the generic "Pick a
+    target" (M7 D-B038-6)."""
     dock = show_options(
         tool_id,
-        tool_id,
+        title or tool_id,
         (),
         lambda _values: None,
         # BUG-4191: no value is named; Combine, Draft... have none, and their options open on the pick
@@ -5484,12 +5809,19 @@ def show_context_summary(tool_id: str):  # pragma: no cover - GUI
     if dock is not None:
         dock._foamcad_context_summary = True
         dock._foamcad_apply_button.setEnabled(False)
+        if ask:
+            name_target(dock, ask)
         # BUG-3597/4177: a kept-open tool re-armed for a new pick after its commit (Pocket, Mirror...) keeps the
         # commit's report and its warnings (a void sealed inside the material); the bare prompt dropped them.
         report = _carried(tool_id, "", False)
         if report:
             dock._foamcad_status.setText(report)
     return dock
+
+
+def toolmode_title(mode) -> str:
+    """The armed mode's own name: its prompt's head ("Fix All" of "Fix All — pick the body to repair")."""
+    return str(getattr(mode, "prompt", "") or "").split(" — ")[0].strip()
 
 
 def _complete_armed_tool():  # pragma: no cover - GUI
@@ -5543,7 +5875,7 @@ def lifecycle_snapshot() -> dict:  # pragma: no cover - requires a GUI session
         'can_commit': bool(can_commit()) if can_commit else False,
         'keep_open': bool(keep()) if keep else False,
         'status': status.text() if status is not None else '',
-        'target': target() if target else '',
+        'target': target() if callable(target) else str(target or ''),  # BUG-4632 tools set a fixed name
     }
 
 

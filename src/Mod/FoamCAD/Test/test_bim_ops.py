@@ -350,6 +350,12 @@ class HandlerTests(unittest.TestCase):
         ctx = self.run_op("CAD.BIM.STRUCTURE", kind="slab", position=[0, 0, 0], ifc_type="Covering")
         self.assertEqual(ctx.artifacts[-1].payload["ifc_type"], "Covering")
 
+    def test_a_structure_is_labelled_by_its_kind(self):  # D-B086-3: Arch called a flat slab "Beam"
+        ctx = self.run_op("CAD.BIM.STRUCTURE", kind="slab", position=[0, 0, 0])
+        self.assertEqual(ctx.artifacts[-1].payload["label"], "Slab")
+        ctx = self.run_op("CAD.BIM.STRUCTURE", kind="slab", position=[0, 0, 0], label="Deck")
+        self.assertEqual(ctx.artifacts[-1].payload["label"], "Deck")
+
     def test_opening_hosts_on_the_wall(self):
         wall = Obj("Wall", Length=types.SimpleNamespace(Value=5000.0), Width=types.SimpleNamespace(Value=200.0))
         self.doc.objects[wall.Name] = wall
@@ -404,6 +410,15 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual([c[1]["num"] for c in self.arch.calls if c[0] == "Axis"], [4, 3])
         self.assertEqual(len(ctx.created), 2)
 
+    def test_grid_lines_span_the_grid_and_both_sets_join_the_level(self):  # D-B085-2, D-B085-4
+        level = Obj("Floor")
+        self.doc.objects[level.Name] = level
+        self.run_op("CAD.BIM.GRID", x_count=4, x_spacing=5000, y_count=2, y_spacing=4000, level=level.Name)
+        x_axes, y_axes = self.arch.made[-2:]
+        self.assertEqual((x_axes.Length, y_axes.Length), (8000.0, 20000.0))
+        self.assertEqual(y_axes.Placement.Base.as_tuple(), (20000.0, 0.0, 0.0))  # its lines run back to X 0
+        self.assertEqual(level.members, [x_axes, y_axes])
+
     def test_hierarchy_kinds(self):
         for kind in ("project", "site", "building"):
             ctx = self.run_op("CAD.BIM.HIERARCHY", kind=kind)
@@ -412,7 +427,23 @@ class HandlerTests(unittest.TestCase):
             self.run_op("CAD.BIM.HIERARCHY", kind="campus")
 
 
+class FacingFace(unittest.TestCase):  # D-B087-3
+    def test_the_inner_side_of_a_wall_is_taken(self):
+        # a wall along X at y 0..200 around a room centred at y 2000: its +Y side looks in, -Y looks out
+        faces = [(1.0e6, (500, 0, 1000), (0, -1, 0)), (1.0e6, (500, 200, 1000), (0, 1, 0)),
+                 (2.0e5, (0, 100, 1000), (-1, 0, 0)), (1.0e5, (500, 100, 2000), (0, 0, 1))]
+        self.assertEqual(bim_ops.facing_face(faces, (500, 2000, 1000)), 1)
+
+    def test_no_face_looks_in(self):
+        with self.assertRaises(GeometryError):
+            bim_ops.facing_face([(1.0, (0, 0, 0), (0, -1, 0))], (0, 5, 0))
+
+
 class Wiring(unittest.TestCase):
+    def test_the_section_plane_runs_in_the_gui_process(self):  # D-B087-1: its size is on its view provider
+        from foamcad.sched.scheduler import GUI_PROCESS  # noqa: PLC0415
+        self.assertIn("CAD.BIM.SECTION_PLANE", GUI_PROCESS)
+
     def test_every_handler_has_a_spec_and_declared_keys(self):
         for op in bim_ops.BIM_HANDLERS:
             self.assertIn(op, param_spec.SPEC, op)

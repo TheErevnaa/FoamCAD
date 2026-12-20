@@ -266,6 +266,23 @@ class TestSpecTable(unittest.TestCase):
         self.assertEqual(stale, [])
 
 
+class TestRegionAxisForm(unittest.TestCase):
+    def test_tool_list_says_how_the_panel_axis_is_written(self):
+        """M7 D-B030-5: the panel offers +z; the op refused "+z" and the tool list did not say the form."""
+        for op in ("CFD.ROTATING_REGION", "CFD.POROUS_REGION"):
+            text = declared_parameters(op)["input_schema"]["properties"]["axis"]["description"]
+            self.assertIn("[0, 0, 1]", text, op)
+            self.assertIn("+z", text, op)
+
+
+class TestOversetMarginsEntry(unittest.TestCase):
+    def test_entry_says_the_default_differs_from_the_panel_and_names_the_keys(self):
+        """M7 D-B030-4: no margins made 20 x 10 x 10 (the panel's 1 mm cushion 22 x 12 x 12); x/y/z refused."""
+        text = declared_parameters("CFD.OVERSET_REGION")["input_schema"]["properties"]["margins"]["description"]
+        for part in ("Envelope cushion", "1 mm", "upstream", "x, y and z are not keys"):
+            self.assertIn(part, text)
+
+
 class TestSpecEnforced(unittest.TestCase):
     """Every typed key refuses a wrong-typed value before the handler runs."""
 
@@ -366,6 +383,18 @@ class TestNestedOpaqueTyped(unittest.TestCase):
         choices = params.spec_of("PARAM.REGISTER", "choices").type
         self.assertTrue(choices.accepts([1, 2.5, "red", True]))
         self.assertFalse(choices.accepts([{"a": 1}]))
+
+    def test_iges_structure_says_it_names_the_bodies(self):
+        """D-B025-1: the agent route named the body after the file, the panel after the file's product."""
+        text = params.spec_of("DOC.IMPORT.IGES", "structure").description
+        self.assertIn("body names", text)
+
+    def test_a_revision_mark_needs_a_label(self):
+        """D-B027-9: DOC.REVISION.CREATE with label "" committed; Mark Revision refuses it."""
+        for bad in ({"label": ""}, {"label": "   "}, {}):
+            with self.assertRaises(ValueError):
+                params.check("DOC.REVISION.CREATE", bad)
+        params.check("DOC.REVISION.CREATE", {"label": "baseline"})
 
 
 if __name__ == "__main__":

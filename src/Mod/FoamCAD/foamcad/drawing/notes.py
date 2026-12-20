@@ -449,6 +449,41 @@ def _cosmetics(view):
     return {c.Tag: c for c in view.CosmeticEdges}
 
 
+def _edge_sig(edge):
+    """Where a cosmetic edge lies on the view (F-B074-1): TechDraw does not save a cosmetic edge's tag, so after the
+    document is saved and opened again, or moved between the worker and the GUI process, the edge has a new tag;
+    its start and end points survive and find it again."""
+    try:
+        return [float(v) for p in (edge.Start, edge.End) for v in (p.x, p.y, p.z)]
+    except Exception:  # noqa: BLE001 - an edge without end points cannot be matched
+        return None
+
+
+def _sig_match(a, b):
+    return a is not None and b is not None and len(a) == len(b) and all(
+        abs(x - y) <= 1e-3 + 1e-5 * abs(x) for x, y in zip(a, b))
+
+
+def _sigs(view, tags):
+    present = _cosmetics(view)
+    return [_edge_sig(present[t]) if t in present else None for t in tags]
+
+
+def _adopt(entry, present, claimed):
+    """New tags for a mark whose saved tags are all gone but whose edges are still on the view, else None."""
+    sigs = entry.get("sigs") or []
+    if len(sigs) != len(entry["tags"]) or None in sigs:
+        return None
+    found = []
+    for sig in sigs:
+        tag = next((t for t, e in present.items() if t not in claimed and t not in found
+                    and _sig_match(sig, _edge_sig(e))), None)
+        if tag is None:
+            return None
+        found.append(tag)
+    return found
+
+
 def make_cosmetics(view, items, kind):
     """Create the items on ``view``; returns the TechDraw tags."""
     import FoamApp  # noqa: PLC0415
@@ -474,8 +509,22 @@ def _marks(view):
     return json.loads(text) if text else []
 
 
+#: App::Prop_Output | Prop_NoRecompute: the record of the marks is bookkeeping; writing it never touches the view, so a
+#: refresh inside an export does not recompute the view (F-B074-1: that recompute crashed TechDraw's redraw of a hatch).
+_RECORD_ONLY = 8 | 16
+
+
 def _store_marks(view, marks):
-    HD._set_prop(view, "FcMarks", json.dumps(marks))
+    if "FcMarks" not in view.PropertiesList:
+        view.addProperty("App::PropertyString", "FcMarks", "FoamCAD", "FcMarks", _RECORD_ONLY)
+    else:
+        try:  # a view marked before F-B074-1 has a plain property
+            view.setPropertyStatus("FcMarks", ["Output", "NoRecompute"])
+        except Exception:  # noqa: BLE001 - an older FoamApp without setPropertyStatus: the write still lands
+            pass
+    text = json.dumps(marks)
+    if view.FcMarks != text:
+        view.FcMarks = text
 
 
 def _round_items(items):
@@ -497,7 +546,7 @@ def mark(ctx, page, view, kind):
         raise HD._fail("%s: %s" % (OP_ANNOTATE, exc)) from None
     tags = make_cosmetics(view, items, kind)
     entry = {"id": "m%s" % uuid.uuid4().hex[:8], "kind": kind, "refs": records, "ext": ext, "tags": tags,
-             "geo": _round_items(items), "status": M.STATUS_OK, "reason": ""}
+             "sigs": _sigs(view, tags), "geo": _round_items(items), "status": M.STATUS_OK, "reason": ""}
     marks = _marks(view)
     marks.append(entry)
     _store_marks(view, marks)
@@ -511,17 +560,28 @@ def mark(ctx, page, view, kind):
 def refresh_marks(doc, view):
     """Re-derive every cosmetic mark of ``view`` from its model references; returns status rows."""
     rows = []
-    present = set(_cosmetics(view))
+    present = _cosmetics(view)
     marks = []
-    changed_any = False
-    for entry in _marks(view):
+    changed_any = False  # FcMarks must be stored again
+    redraw = False  # cosmetic edges were made or removed: the view is recomputed
+    entries = _marks(view)
+    claimed = {t for e in entries for t in e["tags"] if t in present}
+    for entry in entries:
         if entry["tags"] and not any(tag in present for tag in entry["tags"]):
-            # BUG-892: every edge of the mark was deleted on the sheet (TechDraw's own cosmetic delete): the mark
-            # is gone for good, so it is forgotten and never redrawn.
-            rows.append({"view": view.Name, "mark": entry["id"], "status": "removed",
-                         "reason": "its cosmetic edges were deleted from the view", "changed": True})
-            changed_any = True
-            continue
+            adopted = _adopt(entry, present, claimed)
+            if adopted is not None:
+                # F-B074-1: the edges are there under new tags (the document was saved and opened, or came from the
+                # worker process); the mark keeps them.  Only the record changes, so the view is not recomputed.
+                entry["tags"] = adopted
+                claimed.update(adopted)
+                changed_any = True
+            else:
+                # BUG-892: every edge of the mark was deleted on the sheet (TechDraw's own cosmetic delete): the
+                # mark is gone for good, so it is forgotten and never redrawn.
+                rows.append({"view": view.Name, "mark": entry["id"], "status": "removed",
+                             "reason": "its cosmetic edges were deleted from the view", "changed": True})
+                changed_any = True
+                continue
         marks.append(entry)
     for entry in marks:
         infos = [HD._resolve_record(doc, r) for r in entry["refs"]]
@@ -558,14 +618,17 @@ def refresh_marks(doc, view):
                     except Exception:  # noqa: BLE001 - already gone
                         pass
                 entry["tags"] = make_cosmetics(view, items, entry["kind"])
+                entry["sigs"] = _sigs(view, entry["tags"])
                 entry["geo"] = fresh
                 entry["status"], entry["reason"] = M.STATUS_OK, ""
                 changed = True
+                redraw = True
         changed_any = changed_any or changed
         rows.append({"view": view.Name, "mark": entry["id"], "status": entry["status"], "reason": entry["reason"],
                      "changed": changed})
     if changed_any:
         _store_marks(view, marks)
+    if redraw:
         try:
             view.recompute()
         except Exception:  # noqa: BLE001 - the next document recompute settles it
@@ -621,6 +684,17 @@ def revision(ctx, page, view):
     for addr, text in cells.items():
         if data.getContents(addr) != text:
             data.set(addr, text)
+    # M7 D-B075-4: size the cells to the text (as the BOM does, BUG-1822); at the default 100-unit columns the drawn
+    # table was about 106 mm wide against the 70 mm it was placed for, and ran past the sheet border
+    from . import layout as LY  # noqa: PLC0415
+
+    widths, row_mm = X.revision_layout(rows)
+    for col, width in zip(X.REVISION_CELLS, widths):
+        if data.getColumnWidth(col) != LY.column_px(width):
+            data.setColumnWidth(col, LY.column_px(width))
+    for number in range(1, len(rows) + 2):
+        if data.getRowHeight(str(number)) != LY.column_px(row_mm):
+            data.setRowHeight(str(number), LY.column_px(row_mm))
     doc.recompute()
     start, end = X.revision_range(rows)
     table.CellStart, table.CellEnd = start, end
@@ -632,6 +706,15 @@ def revision(ctx, page, view):
     else:
         width, height = HD._sheet_size(page)
         cx, cy = width - SHEET_EDGE_MM - w / 2.0, height - SHEET_EDGE_MM - h / 2.0
+        block = AH.title_block_rect(page)
+        if block is not None:  # M7 D-B075-4: above the title block, clear of the views, as standard drawings do
+            from . import layout as LY  # noqa: PLC0415
+
+            obstacles = AH.page_rects(page, skip=(table.Name,)) + [block]
+            spot = LY.free_slot((width, height), (w, h), (width - LY.MARGIN_MM - w / 2.0, block[3] + LY.GAP_MM + h / 2.0),
+                                obstacles)
+            if spot is not None:
+                cx, cy = spot
     table.X, table.Y = cx, cy
     H._recompute(ctx, table)
     HD._record(ctx, data)

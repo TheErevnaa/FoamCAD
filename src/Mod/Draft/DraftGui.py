@@ -407,6 +407,8 @@ class DraftToolBar:
         self.labelRadius = self._label("labelRadius", rl)
         self.radiusValue = self._inputfield("radiusValue", rl)
         self.radiusValue.setText(FoamApp.Units.Quantity(0, FoamApp.Units.Length).UserString)
+        # FoamCAD M7 D-B077-6: Tab from Polygon's radius reaches its number of sides (Qt selects it on Tab)
+        QtWidgets.QWidget.setTabOrder(self.radiusValue, self.numFaces)
         bl = QtWidgets.QHBoxLayout()
         self.layout.addLayout(bl)
         self.undoButton = self._pushbutton("undoButton", bl, icon="Draft_Rotate")
@@ -978,7 +980,8 @@ class DraftToolBar:
     def radiusUi(self):
         self.hideXYZ()
         self.labelRadius.setText(translate("draft", "Radius"))
-        self.radiusValue.setToolTip(translate("draft", "Radius of Circle"))
+        # FoamCAD M7 D-B077-5: Arc and Polygon use this box too; "Radius of Circle" named the wrong shape
+        self.radiusValue.setToolTip(translate("draft", "Radius"))
         self.labelRadius.show()
         self.radiusValue.setText(FoamApp.Units.Quantity(0, FoamApp.Units.Length).UserString)
         self.radiusValue.show()
@@ -1260,6 +1263,9 @@ class DraftToolBar:
                     else:
                         self.new_point = self.get_new_point(delta)
                         self.sourceCmd.numericInput(*self.new_point)
+                    # FoamCAD M7 D-B081-5/D-B079-1: the next point starts in X, not in the Y box just left
+                    if self.isTaskOn and self.labelx.isVisible() and self.xValue.isEnabled():
+                        self.setFocus()
             elif self.textValue.isVisible():
                 return False
             else:

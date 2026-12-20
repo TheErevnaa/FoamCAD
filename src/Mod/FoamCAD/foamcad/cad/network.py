@@ -704,6 +704,7 @@ class CubicCopy:
 
 def _cubic_copy(ctx, name, obj, sub):
     copy = _doc(ctx).addObject("Part::FeaturePython", f"{name}Boundary")
+    copy.Label = f"{name} cubic {obj.Label} {sub}"  # M7 D-B040-8: says what it is where it is listed
     CubicCopy.setup(copy, obj, sub)
     if getattr(copy, "ViewObject", None) is not None:
         copy.ViewObject.Proxy = 0
@@ -735,7 +736,9 @@ def _fill(ctx, name) -> None:
             _record(ctx, o)  # after the fill, so created[0] stays the fill
     ctx.artifacts.append(OperationArtifact(kind="network_report", payload={
         "method": "geomfill", "feature": obj.Name, "fill_type": kind,
-        "boundaries": [f"{o.Name}.{s}" for o, s in links]}))
+        "boundaries": [f"{o.Name}.{s}" for o, s in links],
+        # M7 D-B040-8: the cubic copies Coons needs stay as hidden objects; the panel names them
+        "hidden_helpers": [o.Label for o, _s in links if isinstance(getattr(o, "Proxy", None), CubicCopy)]}))
 
 
 def surface_network(ctx: HandlerContext) -> None:

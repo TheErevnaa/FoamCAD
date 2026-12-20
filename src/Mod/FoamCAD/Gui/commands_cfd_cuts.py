@@ -269,9 +269,9 @@ class PeriodicSector(_SelectionCommand):
             OptionField("axis_from", "Axis from pick", "pick", "", kinds=("Face", "Edge"), limit=1,
                         help="Pick a cylindrical face, a circular edge or a straight edge: the axis and its "
                              "point come from it. Empty uses the axis and the axis point here."),
-            OptionField("angle", "Sector angle", "angle", 90.0, minimum=0.001, maximum=359.999,
-                        help="360 divided by it must be a whole number of at least 2 "
-                             "(180, 120, 90, 60 ...)."),
+            OptionField("angle", "Sector angle", "angle", 90.0, minimum=0.001, maximum=180.0,
+                        help="360 divided by it must be a whole number (180, 120, 90, 60 ...). 180 needs a "
+                             "hole on the axis (a ring); a solid half model is a Symmetry Cut (D-B031-2)."),
             OptionField("start", "Start angle", "angle", 0.0, minimum=-360.0, maximum=360.0,
                         help="Angle of the first cut plane about the axis (for Z: from +X)."),
             OptionField("region_name", "Periodic side name", "text", "Periodic",

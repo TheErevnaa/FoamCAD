@@ -129,6 +129,23 @@ class PanelValueTests(unittest.TestCase):
             {"max_thickness": Quantity(3, "mm"), "name": "", "region_name": ""}, "P"))
 
 
+class MidsurfaceSummaryTests(unittest.TestCase):
+    def test_says_the_patches_are_inside_the_solid(self):
+        """M7 D-B031-9: the new surface lay inside the plate and could not be seen until the plate was hidden."""
+        text = cuts._midsurface_summary("Plate", 1, 4, 1200.0)
+        self.assertIn("The patches lie inside Plate: hide it to see them.", text)
+        self.assertTrue(text.startswith("1 mid-plane patch(es) from Plate; 4 face(s) not covered"))
+
+
+class HelperBodyNoteTests(unittest.TestCase):
+    def test_names_the_hidden_cutting_body(self):
+        """M7 D-B031-4: Domain_Sector / Domain_XZPlane were left hidden in the document with no word about them."""
+        text = cuts._helper_note("Domain_Sector", "PeriodicSector")
+        self.assertIn("hidden helper body Domain_Sector", text)
+        self.assertIn("deleting it breaks PeriodicSector", text)
+        self.assertEqual((Path(cuts.__file__).read_text(encoding="utf-8")).count("_helper_note(tool.Name, result.Name)"), 3)
+
+
 class AngleTests(unittest.TestCase):
     def test_wrap_folds_into_half_open_interval(self):
         self.assertAlmostEqual(cuts._wrap(190.0), -170.0)

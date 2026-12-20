@@ -194,15 +194,32 @@ def faces_anchor(members):  # pragma: no cover - requires a GUI session
 
 
 def dock_beside_regions(dock):  # pragma: no cover - requires a GUI session
-    """Add ``dock`` to the main window, tabbed with the Named Regions panel when that is open."""
+    """Add ``dock`` to the main window, tabbed with the Named Regions panel when that is open (or, D-B033-5, with
+    the Pairs or CFD Data panel: side by side at the bottom their minimum widths add up and widened the window to
+    1776 px)."""
     QtCore, QtGui = _qt()
     window = FoamGui.getMainWindow()
     window.addDockWidget(QtCore.Qt.BottomDockWidgetArea, dock)
-    regions = window.findChild(QtGui.QDockWidget, REGIONS_DOCK)
-    if regions is not None and regions is not dock:
-        window.tabifyDockWidget(regions, dock)
+    partner = bottom_partner(window, dock)
+    if partner is not None:
+        window.tabifyDockWidget(partner, dock)
     dock.show()
     dock.raise_()
+
+
+#: D-B033-5: the wide bottom panels that share one tabbed place rather than sit side by side.
+BOTTOM_TABBED = (REGIONS_DOCK, "FoamCADPairs", "FoamCADCfdData")
+
+
+def bottom_partner(window, dock):  # pragma: no cover - requires a GUI session
+    """The first other open, docked bottom panel of ``BOTTOM_TABBED`` that ``dock`` tabs with, or None."""
+    QtCore, QtGui = _qt()
+    for name in BOTTOM_TABBED:
+        other = window.findChild(QtGui.QDockWidget, name)
+        if (other is not None and other is not dock and other.isVisible() and not other.isFloating()
+                and window.dockWidgetArea(other) == QtCore.Qt.BottomDockWidgetArea):
+            return other
+    return None
 
 
 def gate(button, fac, operation_id, needs_row=True, has_row=True):  # pragma: no cover - GUI
@@ -346,6 +363,7 @@ def refresh(dock):  # pragma: no cover - requires a GUI session
         table.selectRow(reselect)
     else:
         dock._foamcad_marks.clear()
+        dock._foamcad_status.setText("")  # D-B035-3: no row chosen, no pair line
     _gate_buttons(dock, fac)
 
 
@@ -379,6 +397,7 @@ def show_row(dock, row):  # pragma: no cover - requires a GUI session
     """Side A and side B in two colours, and the transform."""
     if row is None:
         dock._foamcad_marks.clear()
+        dock._foamcad_status.setText("")
         return
     anchor, size = faces_anchor(row["faces_a"])
     dock._foamcad_marks.show(

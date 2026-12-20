@@ -953,6 +953,8 @@ def import_dxf(ctx) -> None:
     sketch = _object(ctx, ctx.created[before].identifier)
 
     populate_sketch(ctx, sketch, plan)
+    from ..publish.reimport import remember_source  # noqa: PLC0415
+    remember_source(sketch, path)  # D-B027-7: Update from File starts from the file this sketch came from
     _recompute(ctx, sketch)
     _record(ctx, sketch, created=False)
     ctx.modified.append(EntityRef("object", sketch.Name))

@@ -342,7 +342,8 @@ def create_structure(ctx: HandlerContext) -> None:
         offset = tuple(o - m for o, m in zip(plan["centre_offset"], (lo.XMin, lo.YMin, lo.ZMin)))
         _place(app, element, plan["origin"], plan["yaw"], plan["pitch"], offset)
         extra = {"length_mm": plan["length"], "width_mm": plan["width"], "height_mm": plan["height"]}
-    _finish(ctx, element, kind, _opt(ctx, "label"), _named(ctx, "level"), extra)
+    # D-B086-3: Arch names a block by its proportions (a flat slab came out "Beam"); the kind names it
+    _finish(ctx, element, kind, _opt(ctx, "label") or kind.capitalize(), _named(ctx, "level"), extra)
 
 
 def create_opening(ctx: HandlerContext) -> None:
@@ -422,6 +423,39 @@ def _make_opening(Arch, kind: str, width: float, height: float, placement):
     return opening
 
 
+def _centre(objects):
+    """The centre of the bounding box of *objects*' shapes, as (x, y, z)."""
+    box = None
+    for obj in objects:
+        bb = obj.Shape.BoundBox
+        box = [bb.XMin, bb.YMin, bb.ZMin, bb.XMax, bb.YMax, bb.ZMax] if box is None else [
+            min(box[0], bb.XMin), min(box[1], bb.YMin), min(box[2], bb.ZMin),
+            max(box[3], bb.XMax), max(box[4], bb.YMax), max(box[5], bb.ZMax)]
+    return tuple((box[i] + box[i + 3]) / 2 for i in range(3))
+
+
+def facing_face(faces, centre) -> int:
+    """Index of the largest face whose normal points toward *centre* (pure). *faces*: (area, centre, normal)."""
+    best, index = -1.0, None
+    for i, (area, at, normal) in enumerate(faces):
+        toward = sum(n * (c - a) for n, c, a in zip(normal, centre, at))
+        if toward > 1e-9 and area > best:
+            best, index = area, i
+    if index is None:
+        raise GeometryError("CAD.BIM.SPACE: a boundary has no face that looks into the room")
+    return index
+
+
+def _facing_face(obj, centre) -> str:
+    faces = []
+    for face in obj.Shape.Faces:
+        at = face.CenterOfMass
+        u, v = face.Surface.parameter(at)
+        normal = face.normalAt(u, v)
+        faces.append((face.Area, (at.x, at.y, at.z), (normal.x, normal.y, normal.z)))
+    return "Face%d" % (facing_face(faces, centre) + 1)
+
+
 def create_space(ctx: HandlerContext) -> None:
     """CAD.BIM.SPACE: a room volume bounded by walls/slabs, or on a base face."""
     app, doc, Arch = _arch(ctx)
@@ -435,9 +469,12 @@ def create_space(ctx: HandlerContext) -> None:
     base = _named(ctx, "base")
     if base is None and not boundaries:
         raise GeometryError("CAD.BIM.SPACE needs boundaries or a base")
-    space = Arch.makeSpace(boundaries or None, base)
-    if hasattr(space, "Boundaries") and boundaries:
-        space.Boundaries = [(b, "") for b in boundaries]
+    if boundaries:
+        # D-B087-3: Arch bounds a space by faces; given whole objects it took the first wall as the space's base
+        # (a copy of that wall). Each boundary gives the face that looks into the room.
+        space = Arch.makeSpace([(b, [_facing_face(b, _centre(boundaries))]) for b in boundaries], base)
+    else:
+        space = Arch.makeSpace(None, base)
     _finish(ctx, space, "space", _opt(ctx, "label"), _named(ctx, "level"), {"boundaries": [b.Name for b in boundaries]})
 
 
@@ -497,9 +534,12 @@ def create_section_plane(ctx: HandlerContext) -> None:
     rot = {"Z": app.Rotation(), "Y": app.Rotation(app.Vector(1, 0, 0), 90),
            "X": app.Rotation(app.Vector(0, 1, 0), 90)}[axis]
     plane.Placement = app.Placement(app.Vector(*origin), rot)
-    for key, prop in (("size_x", "Width"), ("size_y", "Height")):
-        if key in ctx.command.params and hasattr(plane, prop):
-            setattr(plane, prop, _positive(_mm(ctx.command.params[key]), key))
+    # D-B087-1: Arch's section plane takes its size from its view provider (DisplayLength / DisplayHeight); it
+    # has no Width / Height of its own, so the typed sizes were dropped
+    view = getattr(plane, "ViewObject", None) if getattr(app, "GuiUp", False) else None
+    for key, prop in (("size_x", "DisplayLength"), ("size_y", "DisplayHeight")):
+        if key in ctx.command.params and view is not None and hasattr(view, prop):
+            setattr(view, prop, _positive(_mm(ctx.command.params[key]), key))
     _finish(ctx, plane, "section_plane", _opt(ctx, "label"), None, {"axis": axis, "objects": list(names)})
 
 
@@ -583,6 +623,9 @@ def create_grid(ctx: HandlerContext) -> None:
                      int(_opt(ctx, "y_count", 0)), _mm(_opt(ctx, "y_spacing", 6000.0)))
     origin = _point(_opt(ctx, "origin", [0, 0, 0]), "origin")
     created = []
+    level = _named(ctx, "level")
+    # D-B085-4: each line spans the other set's extent, so the two sets cross at the grid points
+    extent = {"X": plan["y"][-1] if plan["y"] else 0.0, "Y": plan["x"][-1] if plan["x"] else 0.0}
     # Arch axes: makeAxis(num, size) lays `num` parallel axes; X-axes run along Y, Y-axes along X.
     for label, positions in (("X", plan["x"]), ("Y", plan["y"])):
         if not positions:
@@ -590,15 +633,21 @@ def create_grid(ctx: HandlerContext) -> None:
         spacing = positions[1] - positions[0] if len(positions) > 1 else 0.0
         axes = Arch.makeAxis(len(positions), spacing)
         axes.Label = f"{_opt(ctx, 'label', 'Grid')} {label}"
+        if extent[label] > 0:
+            axes.Length = extent[label]
         if label == "X":
             axes.Placement = app.Placement(app.Vector(*origin), app.Rotation())
-        else:
-            axes.Placement = app.Placement(app.Vector(*origin), app.Rotation(app.Vector(0, 0, 1), 90))
+        else:  # turned a quarter: its lines run toward -X, so it starts at the far end and ends at the origin
+            length = float(getattr(axes.Length, "Value", axes.Length))
+            axes.Placement = app.Placement(app.Vector(origin[0] + length, origin[1], origin[2]),
+                                           app.Rotation(app.Vector(0, 0, 1), 90))
         created.append(axes)
     for axes in created[:-1]:
+        if level is not None:  # D-B085-2: every axis set of the grid is filed in the level, not only the last
+            level.addObject(axes)
         doc.recompute()
         _record(ctx, axes)
-    _finish(ctx, created[-1], "grid", None, _named(ctx, "level"),
+    _finish(ctx, created[-1], "grid", None, level,
             {"x_positions_mm": plan["x"], "y_positions_mm": plan["y"],
              "axes": [a.Name for a in created]})
 

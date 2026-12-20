@@ -57,8 +57,9 @@ JOIN_MM = 1e-4
 # ------------------------------------------------------------------ curve helpers
 
 
-def curve_of(links):
-    """One shape (edge or wire) from the (object, subs) links of one curve reference."""
+def curve_of(links, pieces=False):
+    """One shape (edge or wire) from the (object, subs) links of one curve reference. M7 O1: with ``pieces`` (an
+    extrude) curves that do not join (two separate lines of one sketch) are a compound of their wires."""
     _, Part = _foamcad()
     edges = []
     for obj, subs in links:
@@ -69,6 +70,8 @@ def curve_of(links):
     if len(edges) == 1:
         return edges[0]
     groups = Part.sortEdges(edges)
+    if len(groups) != 1 and pieces:
+        return Part.Compound([Part.Wire(group) for group in groups])
     if len(groups) != 1:
         raise SurfaceUtilityError(f"the {len(edges)} edges do not form one connected curve "
                                   f"({len(groups)} pieces)")
@@ -93,10 +96,8 @@ def ruled(a, b, align="auto"):
     b0, b1 = _ends(b)
     straight, crossed = a0.distanceToPoint(b0) + a1.distanceToPoint(b1), a0.distanceToPoint(b1) + a1.distanceToPoint(b0)
     flipped = align == "reverse" or (align == "auto" and crossed < straight)
-    if flipped:
-        b.reverse()
-    try:
-        face = Part.makeRuledSurface(a, b)
+    try:  # M7 D-B040-1: 1 keeps, 2 reverses; without it makeRuledSurface aligns the curves itself
+        face = Part.makeRuledSurface(a, b, 2 if flipped else 1)
     except Exception as exc:  # noqa: BLE001 - OCCT message is the reason
         raise SurfaceUtilityError(f"the ruled surface could not be built ({exc})") from None
     if face.Area <= 1e-9 or not face.isValid():
@@ -795,7 +796,7 @@ class SurfaceProfileFeature(_Feature):
 
         data = json.loads(obj.Data)
         path = curve_of(_group(obj.Path)) if len(obj.Path) else None
-        shape, _ = profile_surface(curve_of(_group(obj.Profile)), obj.Kind, path=path, **data)
+        shape, _ = profile_surface(curve_of(_group(obj.Profile), obj.Kind == "extrude"), obj.Kind, path=path, **data)
         obj.Shape = shape
 
 
@@ -938,11 +939,14 @@ def surface_profile(ctx: HandlerContext) -> None:
     given = [k for k in stray if params.get(k) is not None]
     if given:
         raise input_error(GeometryError(f"{op}: {', '.join(given)} do not apply to kind={kind}"))
-    (links, ref), = _curve_refs(ctx, "profile", op, 1)
+    # M7 O1: several edges of one curve (Pull on a picked chain of sketch lines) make one profile.
+    refs = _curve_refs(ctx, "profile", op)
+    links = [link for found, _ in refs for link in found]
+    ref = refs[0][1] if len(refs) == 1 else [r for _, r in refs]
     symmetric = bool(params.get("symmetric", False))
     data, path_links, path_ref = {"symmetric": symmetric}, [], None
     try:
-        wire = curve_of(links)
+        wire = curve_of(links, kind == "extrude")
         if kind == "extrude":
             if "length" not in params:
                 raise GeometryError(f"{op}: length is required for kind=extrude")
@@ -1032,7 +1036,7 @@ def surface_boundary(ctx: HandlerContext) -> None:
             poles = -1
         if not 4 <= poles <= 60:
             raise input_error(GeometryError(f"{op}: poles must be 4..60; got {params.get('poles')!r}"))
-    auto_poles = bool(params.get("auto_poles", False))
+    auto_poles = bool(params.get("auto_poles", True))  # OD-10: as the Boundary panel opens
     edge_links, shapes, levels, supports, scales, refs = [], [], [], [], [], []
     for item in raw:
         spec = item if isinstance(item, dict) else {"edge": item}

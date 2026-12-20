@@ -722,6 +722,8 @@ set(FoamCAD_Gui_SRCS
     Gui/pack_and_go_dialog.py
     Gui/commands_drawing.py
     Gui/commands_drafting.py
+    Gui/commands_annotation.py
+    Gui/draft_route.py
     Gui/drafting_panels.py
     Gui/drawing_panels.py
     Gui/drawing_panels_ext.py
@@ -1181,6 +1183,18 @@ set(FoamCAD_Test_SRCS
     Test/test_hole_spec.py
     Test/test_status_notice.py
     Test/test_pull_target_inference.py
+    Test/test_m7_annotation_style.py
+    Test/test_m7_draft_route.py
+    Test/test_m7_branch_file.py
+    Test/test_m7_prefs_headings.py
+    Test/test_m7_dock_keys.py
+    Test/test_m7_follow_language.py
+    Test/test_m7_macro_path.py
+    Test/test_m7_material_pin.py
+    Test/test_m7_query_mode.py
+    Test/test_m7_closing.py
+    Test/test_m7_fix2_native.py
+    Test/m7_fix2_bim_combine_gui_check.py
     Test/test_datum_panel.py
     Test/test_ribbon_trigger_dispatch.py
     Test/test_ribbon_action_lookup.py
@@ -1194,6 +1208,12 @@ set(FoamCAD_Test_SRCS
     Test/test_move_triad.py
     Test/test_move_triad_native.py
     Test/test_pick_anchor_native.py
+    Test/test_m7_curve_pull_native.py
+    Test/test_m7_density_presets.py
+    Test/test_m7_inspect_lines.py
+    Test/test_m7_ruled_native.py
+    Test/test_m7_trim_hide.py
+    Test/test_m7_sketch_axes_native.py
     Test/test_manipulator_render_state.py
     Test/test_manipulator_directions.py
     Test/test_manipulator_datum.py
@@ -1480,6 +1500,9 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4592_libomp_staged.py
     Test/test_bug4595_init_prefers_own_runtime.py
     Test/test_mcp_launcher.py
+    Test/test_mcp_hosted_window.py
+    Test/test_m7_drawing_marks.py
+    Test/test_m7_lane_d.py
     Test/test_p27_par_concurrent_sessions.py
     Test/test_mcp_supervisor.py
     Test/test_adopted_hunks_a4.py
@@ -3458,6 +3481,14 @@ set(FoamCAD_FoamCADIcon_SRCS
     Resources/foamcad-icons/FoamCAD_OpenPart.svg
     Resources/foamcad-icons/FoamCAD_PartProperties.svg
     Resources/foamcad-icons/FoamCAD_ParamRegisterBatch.svg
+    Resources/foamcad-icons/FoamCAD_SurfaceTolerance.svg
+    Resources/foamcad-icons/FoamCAD_QualityReport.svg
+    Resources/foamcad-icons/FoamCAD_DraftAnalysis.svg
+    Resources/foamcad-icons/FoamCAD_DetectOpenings.svg
+    Resources/foamcad-icons/FoamCAD_SketchCopy.svg
+    Resources/foamcad-icons/FoamCAD_SketchCut.svg
+    Resources/foamcad-icons/FoamCAD_SketchPaste.svg
+    Resources/foamcad-icons/FoamCAD_DrawingExportPdf.svg
     Resources/foamcad-icons/NOTICE.txt
 )
 

@@ -41,6 +41,26 @@ def journal_effect(entry):
     return "planned" if entry.status == "PLANNED" else "refused"
 
 
+def bodies_present(steps, held) -> list:
+    """OD-8 (D-B093-1): the result names the recipe *steps* give (a step's ``name`` parameter) that the model
+    already holds (*held*: object names and labels), in step order. A run would add a second set beside them. Pure."""
+    found = []
+    for row in steps:
+        params = (row.get("params") if isinstance(row, dict) else getattr(row, "params", None)) or {}
+        if isinstance(params, dict) and params.get("$type") == "mapping":  # a stored step's encoded parameters
+            params = params.get("items") or {}
+        value = params.get("name") if isinstance(params, dict) else None
+        if isinstance(value, str) and value in held and value not in found:
+            found.append(value)
+    return found
+
+
+def second_set_warning(present) -> str:
+    """OD-8: the warning a run on a model that already holds the recipe's bodies gives (plain text)."""
+    return ("This model already holds %s, which this recipe builds; running it adds a second set of bodies beside "
+            "them. Run it on an empty model, or restore a checkpoint, to rebuild instead." % ", ".join(present))
+
+
 class WorkflowConflict(ValueError):
     """A recipe write held a workflow_version that is no longer current."""
 
@@ -335,6 +355,18 @@ def checkpoint_folders(document):
         except ImportError:
             pass
     return list({_norm(folder): folder for folder in folders}.values())
+
+
+def branch_file(folder, label):
+    """D-B093-5: the file a restored checkpoint or an opened bundle is copied to, named after its label ("Housing —
+    restored", then "Housing — restored 2", ...): the document opens with that label and a name made from it,
+    unchanged. A generated identifier named the document (a43627e5_233c_...), and setting the label afterwards marked
+    it changed. Characters a file name cannot hold become "_"."""
+    stem = "".join("_" if ch in '<>:"/\\|?*' or ord(ch) < 32 else ch for ch in str(label))[:60].strip(" .") or "Branch"
+    candidate, number = folder / (stem + ".foamcad"), 2
+    while candidate.exists():
+        candidate, number = folder / f"{stem} {number}.foamcad", number + 1
+    return candidate
 
 
 def _record_checkpoint_folder(document, directory, payload=None):
@@ -882,7 +914,10 @@ class WorkflowService:
                      for extension in (".foamcad", ".FCStd")
                      if (folder / (identifier + extension)).is_file()), None)
         if path is None:
-            raise ValueError("Unknown checkpoint " + identifier + "; searched " + "; ".join(map(str, folders)))
+            # D-B093-2: plain words, no folders or ids: a model copied without its .workflow folder lands here
+            raise ValueError("The saved checkpoint this needs (%s) is not with the model: the model was probably "
+                             "copied without its .workflow folder. Copy that folder next to the model file, or make "
+                             "a new recipe on the current model (workflow_put)" % identifier[:8])
         metadata = path.with_suffix('.json')
         if metadata.is_file():
             record = json.loads(metadata.read_text(encoding='utf-8'))
@@ -929,10 +964,9 @@ class WorkflowService:
         # restores must also work when an earlier restored branch is open.
         branch_directory = path.parent / "branches"
         branch_directory.mkdir(exist_ok=True)
-        branch_path = branch_directory / (str(uuid.uuid4()) + ".foamcad")
+        branch_path = branch_file(branch_directory, label)
         shutil.copy2(path, branch_path)
-        document = FoamApp.openDocument(str(branch_path))
-        document.Label = label
+        document = FoamApp.openDocument(str(branch_path))  # its label is the file's name
         graph, journal = load_from_document(document)
         if graph is None:
             raise ValueError("Checkpoint has no workflow history")
@@ -963,7 +997,12 @@ class WorkflowService:
     def run(self, name, expected_revision, preview=False, undo_group=False, dry_run=False, values=None):
         recipe = self.recipe(name)
         if recipe["base_revision"] != expected_revision or str(self.facade.head) != expected_revision:
-            raise StaleRevision("Recipe base revision changed; explicitly update the recipe before running",
+            # D-B093-2: say which side moved; the revision sent can equal the model's while the recipe is older
+            why = ("This recipe was saved on an earlier state of the model and runs only on that state. Save it "
+                   "again on the current model (Save changes, workflow_edit) or make a new recipe from it "
+                   "(workflow_put), then run it" if str(self.facade.head) == expected_revision
+                   else "Recipe base revision changed; explicitly update the recipe before running")
+            raise StaleRevision(why,
                                 expected_revision=expected_revision, current_revision=str(self.facade.head),
                                 recipe_base_revision=recipe["base_revision"])
         if dry_run or values is not None:
@@ -997,6 +1036,7 @@ class WorkflowService:
                 started = time.perf_counter()
                 records.append(self.checkpoint(f"Before step {index}/{total}: {command}"))
                 checkpoint_s[index] = time.perf_counter() - started
+        present = self.existing_bodies(name)  # OD-8 (D-B093-1): measured before the steps add theirs
         result = JobManager(self.facade).run(steps, job_id=job_id, expected_revision=expected_revision,
                                              on_progress=checkpoint_step, undo_group=bool(undo_group))
         started = time.perf_counter()
@@ -1016,4 +1056,13 @@ class WorkflowService:
                              final_checkpoint_s=round(final_checkpoint_s, 4),
                              record_s=round(time.perf_counter() - started, 4),
                              call_s=round(time.perf_counter() - called, 4))
-        return result.to_dict()
+        out = result.to_dict()
+        if present:
+            out.setdefault("warnings", []).append(second_set_warning(present))
+        return out
+
+    def existing_bodies(self, name) -> list:
+        """OD-8 (D-B093-1): the bodies recipe *name* builds that the model already holds (`bodies_present`)."""
+        objects = getattr(self.facade.document, "Objects", None) or ()
+        held = {str(getattr(o, attr, "")) for o in objects for attr in ("Name", "Label")}
+        return bodies_present(self.recipe(name)["steps"], held)

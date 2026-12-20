@@ -88,6 +88,7 @@ class PickableHideTests(unittest.TestCase):
         gui = types.ModuleType('FoamGui')
         gui.activeDocument = lambda: types.SimpleNamespace(activeView=lambda: view)
         coin = types.SimpleNamespace(SoSeparator=Node, SoPickStyle=Pick, SoMaterial=Material, SoInput=Input,
+                                     SoPolygonOffset=types.SimpleNamespace,  # M7 D-B043-6
                                      SoDrawStyle=Style, SoDB=types.SimpleNamespace(readAll=lambda _: Node()))
         pivy = types.ModuleType('pivy')
         pivy.coin = coin
@@ -122,6 +123,17 @@ class PickableHideTests(unittest.TestCase):
         preview._remove_overlay()
         self.assertEqual(body_root.children, [])
         self.assertEqual(group_switch.whichChild.getValue(), 0)
+
+    def test_r116_a_refused_result_installs_no_overlay(self):
+        # the pick style and the M7 D-B043-6 polygon offset are not geometry: a refusal (no geometry-preview
+        # artifact) put an empty overlay on screen that hid the model (Thicken at offsets 0)
+        shape = types.SimpleNamespace(isNull=lambda: False)
+        body_root = Node()
+        body = types.SimpleNamespace(Name='Box', Shape=shape, InList=[], ViewObject=types.SimpleNamespace(
+            RootNode=body_root, SwitchNode=Switch(0)))
+        self.display([body], [types.SimpleNamespace(kind='report', payload={})])
+        self.assertIsNone(preview._OVERLAY[0])
+        self.assertEqual(body_root.children, [])  # the body is drawn as before
 
     def test_a_save_keeps_a_preview_that_turned_no_switch_off(self):
         shape = types.SimpleNamespace(isNull=lambda: False)

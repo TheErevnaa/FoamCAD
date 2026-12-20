@@ -90,8 +90,8 @@ def two_boxes(name, b_length=10.0, place_b=(40, 0, 0)):
     m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartA", length=mm(10), width=mm(10), height=mm(10))
     m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartB", length=mm(b_length), width=mm(10), height=mm(10))
     m.must("CAD.ASSEMBLY.CREATE", name="Asm")
-    m.must("CAD.ASSEMBLY.INSERT", assembly="Asm", source="PartA", name="LA")
-    m.must("CAD.ASSEMBLY.INSERT", assembly="Asm", source="PartB", name="LB")
+    m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="PartA", name="LA")
+    m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="PartB", name="LB")
     m.must("CAD.ASSEMBLY.GROUND", assembly="Asm", target="LA")
     m.must("CAD.ASSEMBLY.PLACE", target="LB", position=[mm(v) for v in place_b])
     return m
@@ -136,11 +136,11 @@ def insert_rigid():
     try:
         m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartA", length=mm(10), width=mm(10), height=mm(10))
         m.must("CAD.ASSEMBLY.CREATE", name="SubDef")
-        m.must("CAD.ASSEMBLY.INSERT", assembly="SubDef", source="PartA", name="SA")
+        m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="SubDef", source="PartA", name="SA")
         m.must("CAD.ASSEMBLY.CREATE", name="Asm")
         values = {}
         for name, rigid in (("SR", True), ("SF", False)):
-            m.must("CAD.ASSEMBLY.INSERT", assembly="Asm", source="SubDef", name=name, rigid=rigid)
+            m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="SubDef", name=name, rigid=rigid)
             link = m.get(name)
             values[name] = getattr(link, "Rigid", None)
         check("INSERT rigid=True / False sets the sub-assembly link's Rigid", values == {"SR": True, "SF": False},
@@ -243,7 +243,7 @@ def move_frame():
             m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartB", length=mm(10), width=mm(10), height=mm(10))
             m.must("CAD.ASSEMBLY.CREATE", name="Asm")
             m.must("CAD.ASSEMBLY.CREATE", name="Sub", parent="Asm")
-            m.must("CAD.ASSEMBLY.INSERT", assembly="Sub", source="PartB", name="LB")
+            m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Sub", source="PartB", name="LB")
             m.get("Sub").Placement = FoamApp.Placement(FoamApp.Vector(100, 0, 0), FoamApp.Rotation())
             m.doc.recompute()
             m.must("DIRECT.MOVE.COMPONENT", base="LB", position=[mm(0), mm(0), mm(0)], frame=frame)
@@ -311,8 +311,8 @@ def context_object():
                 part.addObject(feature)
         doc.recompute()
         m.must("CAD.ASSEMBLY.CREATE", name="Asm")
-        m.must("CAD.ASSEMBLY.INSERT", assembly="Asm", source="PartA", name="LA")
-        m.must("CAD.ASSEMBLY.INSERT", assembly="Asm", source="PartT", name="LT")
+        m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="PartA", name="LA")
+        m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="PartT", name="LT")
         bare = m.run("CAD.CONTEXT.REFERENCE", assembly="Asm", host="LA", sibling="LT", kind="face_plane",
                      subelement="Face6", name="Bare")
         check("CONTEXT.REFERENCE without object on a two-shape part is refused, listing them",

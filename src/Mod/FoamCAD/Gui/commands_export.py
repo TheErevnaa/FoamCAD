@@ -362,7 +362,9 @@ def export_outcome_text(path, result) -> tuple:
     if result is None:
         return "", False
     if getattr(result, "succeeded", False):
-        return tr("[FoamCAD] Exported %s (receipt %s.json)\n") % (path, os.path.basename(path)), False
+        # D-B026-6: the file name leads, so a status bar that cuts the line keeps it
+        return tr("[FoamCAD] Exported %s to %s (receipt %s.json)\n") % (
+            os.path.basename(path), os.path.dirname(path) or path, os.path.basename(path)), False
     from foamcad.facade.messages import result_user_text  # noqa: PLC0415
 
     reason = result_user_text(result) or tr("the file was not written")

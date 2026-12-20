@@ -117,7 +117,13 @@ _PARAM_WORDS = {
     "target": "select the target",
     "tool_face": "the tool face",
     "tool": "select the tool body",
+    "keep_through": "tick Keep through holes",  # M7 D-B032-3: the box's name in Remove Holes (and Defeature Rule)
 }
+
+#: M7 D-B042-2: parameter names a refusal names as advice ("raise max_distortion"), said as the panel's labels.
+_LABEL_WORDS = {"max_distortion": "Max distortion", "max_deformation": "Max deformation", "auto_seams": "Auto seams"}
+_LABEL_NAME = re.compile(r"\b(" + "|".join(_LABEL_WORDS) + r")\b(?!=)")
+_SEAMS_ASIDE = re.compile(r"\(seams, Auto seams\)")
 
 #: Lint patterns: none may appear in a user-visible text.
 LEAK_PATTERNS: tuple = (
@@ -144,8 +150,15 @@ def leaks(text) -> list:
     return [name for name, pattern in LEAK_PATTERNS if pattern.search(text)]
 
 
+#: Operations whose tool has another name than its id's tail.
+_TOOL_NAMES = {"PREP.SEW": "Stitch",  # D-B050-2: the Repair tool; Sew is the Surface tool
+               "CAD.MATERIAL.LIST": "Material Library"}  # D-B091-4: the ribbon tool, not "Material list"
+
+
 def humanize(command_id) -> str:
     """``DIRECT.PULL.PLANAR`` -> ``Pull planar``; ``CAD.FILLET`` -> ``Fillet``."""
+    if str(command_id) in _TOOL_NAMES:
+        return _TOOL_NAMES[str(command_id)]
     parts = str(command_id or "").split(".")
     tail = " ".join(parts[1:] if len(parts) > 1 else parts)
     return tail.replace("_", " ").lower().capitalize()
@@ -236,6 +249,8 @@ def user_text(message, error_code="", domain_code="", sentence=True, command_id=
     text = _PASS_PARAM.sub(_param, text)
     text = _BARE_PARAM.sub(lambda m: m.group(1).replace("_", " "), text)
     text = re.sub(r"\btool_face\b", "tool face", text)
+    text = _LABEL_NAME.sub(lambda m: _LABEL_WORDS[m.group(1)], text)  # M7 D-B042-2
+    text = _SEAMS_ASIDE.sub("(Seams, Auto seams)", text)
     text = _OP_ID.sub(lambda m: humanize(m.group(0)), text)
     text = text.replace("The previous revision is preserved.", "The model is unchanged.")
     text = _RECOMPUTE.sub(_recompute_text, text, count=1)  # BUG-4171

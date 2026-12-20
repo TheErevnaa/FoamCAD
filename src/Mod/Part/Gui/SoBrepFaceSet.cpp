@@ -50,6 +50,7 @@
 #include <Inventor/bundles/SoTextureCoordinateBundle.h>
 #include <Inventor/elements/SoLazyElement.h>
 #include <Inventor/elements/SoOverrideElement.h>
+#include <Inventor/elements/SoDrawStyleElement.h>
 #include <Inventor/elements/SoCoordinateElement.h>
 #include <Inventor/elements/SoGLCoordinateElement.h>
 #include <Inventor/elements/SoGLCacheContextElement.h>
@@ -742,6 +743,15 @@ void SoBrepFaceSet::GLRender(SoGLRenderAction* action)
     // SoBase::staticDataUnlock();
 
     if (this->coordIndex.getNum() < 3) {
+        return;
+    }
+
+    // FoamCAD M7 D-B065-4: Hidden Line (SoRenderManager::HIDDEN_LINE and the image capture in
+    // View3DInventorViewer) draws the scene a second time under a LINES draw-style override, so the
+    // faces drew the triangles of their display mesh as diagonal lines. The edges come from
+    // SoBrepEdgeSet; a face set adds nothing to that pass (its depth came from the first one).
+    if (SoOverrideElement::getDrawStyleOverride(action->getState())
+        && SoDrawStyleElement::get(action->getState()) == SoDrawStyleElement::LINES) {
         return;
     }
 

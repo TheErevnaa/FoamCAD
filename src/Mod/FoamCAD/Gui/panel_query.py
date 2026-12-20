@@ -95,12 +95,13 @@ MEASURED_QUERIES = frozenset({"QUERY.DOCUMENT_INVENTORY", "QUERY.GEOMETRY_PROPER
 #: ... and how many answers in a row may land before a still-changing model is left for the user to ask again.
 MEASURE_TRIES = 2
 
-#: PLAN-021 A4-14: the Density field's material choices (nominal densities, with the unit the handler reads).
-DENSITY_PRESETS = (  # i18n-ok: the name is shown through tr(name)
-    ("Steel", "7850 kg/m3"), ("Stainless steel", "8000 kg/m3"), ("Aluminium", "2700 kg/m3"),
-    ("Titanium", "4430 kg/m3"), ("Copper", "8960 kg/m3"), ("Brass", "8500 kg/m3"),
-    ("ABS", "1050 kg/m3"), ("Nylon (PA6)", "1140 kg/m3"), ("Water", "1000 kg/m3"),
-)
+def density_presets():
+    """PLAN-021 A4-14: the Density field's material choices, with the unit the handler reads. D-B045-1: the
+    names and densities of Measure's Material list (the material library), so one name has one density."""
+    from foamcad.cad import materials  # noqa: PLC0415
+
+    found = ((name, materials.density_of(name)) for name in materials.names())
+    return tuple((name, "%g kg/m3" % density) for name, density in found if density)
 
 #: How long Inspect waits after a selection change before it measures again (ms).
 _FOLLOW_DELAY_MS = 300
@@ -176,11 +177,11 @@ def show_query_panel(query_id=""):  # pragma: no cover - requires a GUI session
         return dock
     if dock is None:
         dock = _build(window)
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        _place(window, dock)
 
     dock.show()
     dock.raise_()
-    dock._foamcad_selector.setEnabled(True)
+    _query_mode(dock, True)
 
     if query_id == "QUERY.GEOMETRY_PROPERTIES":
         targets = selection_targets()
@@ -201,6 +202,35 @@ def show_query_panel(query_id=""):  # pragma: no cover - requires a GUI session
     return dock
 
 
+def _query_mode(dock, on):  # pragma: no cover - GUI
+    """M7 D-B045-3/D-B046-2: a tool's report in Inspect hides the query box, its fields and Ask, which belong to
+    the last query (another body's Target and Density, a query Ask would run over the report); choosing a query
+    again (Inspect Dock, a Measure query button) brings them back."""
+    dock._foamcad_selector.setEnabled(on)
+    dock._foamcad_selector.setVisible(on)
+    if getattr(dock, '_foamcad_ask', None) is not None:
+        dock._foamcad_ask.setVisible(on)
+    if on:
+        _show_fields(dock)
+        return
+    for label, widget in dock._foamcad_fields.values():
+        label.setVisible(False)
+        widget.setVisible(False)
+
+
+def _place(window, dock):  # pragma: no cover - GUI
+    """D-B048-7: Inspect opens as a tab beside an open Check panel; stacked under it, its findings list was about
+    two rows high."""
+    QtCore, QtGui = _qt()
+    window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    for name in ("FoamCADRepairCheck", "FoamCADChecks"):
+        checks = window.findChild(QtGui.QDockWidget, name)
+        if (checks is not None and checks.isVisible() and not checks.isFloating()
+                and window.dockWidgetArea(checks) == QtCore.Qt.RightDockWidgetArea):
+            window.tabifyDockWidget(checks, dock)
+            return
+
+
 def show_inspect_payload(title, payload, summary=""):  # pragma: no cover - GUI
     """Render an operation artifact in the shared Inspect dock.
 
@@ -218,10 +248,10 @@ def show_inspect_payload(title, payload, summary=""):  # pragma: no cover - GUI
     dock = window.findChild(QtGui.QDockWidget, DOCK_NAME)
     if dock is None:
         dock = _build(window)
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        _place(window, dock)
     dock.show()
     dock.raise_()
-    dock._foamcad_selector.setEnabled(False)
+    _query_mode(dock, False)
     measure_zone._use_user_units()  # noqa: SLF001 - BUG-3650: the report follows the unit system in force
     dock._foamcad_header.setText("\n".join(header_lines(title, payload, summary)))
     tree = dock._foamcad_tree
@@ -236,6 +266,11 @@ def show_inspect_payload(title, payload, summary=""):  # pragma: no cover - GUI
     # to copy (TD-L5-014).
     dock._foamcad_payload = payload
     dock._foamcad_payload_title = title
+    # M7 D-B043-1: the payload answers the model as it is now (a check that stores its verdict changed it on the
+    # way), so the change watcher must not wipe it as stale on its next tick.
+    if hasattr(dock, '_foamcad_generation'):
+        dock._foamcad_document = FoamApp.ActiveDocument
+        dock._foamcad_answer_generation = dock._foamcad_generation
     return dock
 
 
@@ -359,7 +394,14 @@ def _select_finding(item):  # pragma: no cover - requires a GUI session
         FoamGui.Selection.addSelection(document.Name, entity, sub)
 
 
-def analysis_summary(kind, found, checked, unchecked) -> str:
+#: M7 D-B046-7: the publication gates the Validation query leaves out, in words
+_GATE_WORDS = {
+    "VOLUME.NO_FLUID_VOLUME": "a fluid volume exists",
+    "PARTITION.UNASSIGNED_FACE": "every face is in a region",
+}
+
+
+def analysis_summary(kind, found, checked, unchecked, total=None) -> str:
     """The one-line result of an analysis view (STALE-TOOLS row 35).
 
     An empty Free Edges view says what was checked, so "nothing" cannot be read
@@ -373,6 +415,9 @@ def analysis_summary(kind, found, checked, unchecked) -> str:
         return "No free edges: %s checked, shells closed" % bodies
     summary = "%d finding(s) on %d checked bod%s" % (
         found, checked, "y" if checked == 1 else "ies")
+    other = (total or 0) - found
+    if other > 0:  # M7 D-B045-6: the view shows one class; say what it left out and where it is
+        summary += "; %d other finding(s) not shown here (Check Geometry lists all)" % other
     if unchecked:
         summary += "; NOT CHECKED: " + "; ".join(unchecked)
     if found:
@@ -419,7 +464,7 @@ def show_analysis_view(kind):  # pragma: no cover - requires a GUI session
             total += len(_findings_of(payload))
             findings.extend(filter_findings(payload, wanted))
         checked = len(objects) - len(unchecked)
-        summary = analysis_summary(kind, len(findings), checked, unchecked)
+        summary = analysis_summary(kind, len(findings), checked, unchecked, total)
         show_inspect_payload(
             title,
             {
@@ -472,8 +517,10 @@ def _build(window):  # pragma: no cover - requires a GUI session
     details.toggled.connect(tree.setVisible)
     layout.addWidget(details)
     tree.hide()
-    layout.addWidget(tree)
+    layout.addWidget(tree, 1)  # D-B090-8: the shown table takes the free height
     layout.addStretch(1)
+    spacer = layout.count() - 1
+    details.toggled.connect(lambda shown: layout.setStretch(spacer, 0 if shown else 1))
 
     buttons = QtGui.QHBoxLayout()
     ask_button = QtGui.QPushButton(tr("Ask"), body)
@@ -484,6 +531,7 @@ def _build(window):  # pragma: no cover - requires a GUI session
 
     dock.setWidget(body)
     dock._foamcad_selector = selector
+    dock._foamcad_ask = ask_button
     dock._foamcad_fields = fields
     dock._foamcad_body = body
     dock._foamcad_form = form
@@ -532,6 +580,12 @@ def _build(window):  # pragma: no cover - requires a GUI session
         tree.clear()
         header.setText(tr("Model changed. Click Ask to refresh this inspection.") if same_document
                        else tr("Document changed. Select an inspection and click Ask to update."))
+        if not same_document:  # M7 D-B046-5: the revision boxes list the new document's revisions
+            for key in ("left", "right", "revision"):
+                if key in dock._foamcad_fields:
+                    dock._foamcad_fields[key][1].setEditText("")
+            if current is not None and dock._foamcad_selector.isEnabled():
+                _fill_revisions(dock)
 
     timer = QtCore.QTimer(dock)
     timer.timeout.connect(invalidate_other_document)
@@ -604,7 +658,7 @@ def _density_rows(dock):  # pragma: no cover - requires a GUI session
     preset = QtGui.QComboBox(body)
     preset.setObjectName("FoamCADDensityPreset")
     preset.addItem(tr("Choose a material..."), "")
-    for name, value in DENSITY_PRESETS:
+    for name, value in density_presets():
         preset.addItem("%s (%s)" % (tr(name), value), value)  # i18n-ok: layout
     _add_row(dock, "density_from_preset", tr("Material"), preset, tr("Fill Density with a common material's density"))
 
@@ -632,6 +686,8 @@ def _release_class_row(dock):  # pragma: no cover - requires a GUI session
     release_class = QtGui.QComboBox(dock._foamcad_body)
     _add_row(dock, "release_class", tr("Release class"), release_class, tr("Blank lists every row."))
     _fill_release_classes(release_class)
+    # D-B090-3: the counts follow the chosen class (they stayed on the previous answer until Ask)
+    release_class.currentIndexChanged.connect(lambda *_: refresh_query_panel(dock))
 
 
 _ANCESTRY_TIP = ("The list is the head's ancestry, which is what the read side "  # i18n-ok: tr() in _revision_row
@@ -711,6 +767,7 @@ def _fill_revisions(dock):  # pragma: no cover - requires a GUI session
     and reading it here would be one line -- and it would be a second, unversioned
     view of revision history living in a dock widget.
     """
+    dock._foamcad_revisions_of = _active_document_name()
     result = ask("QUERY.DEPENDENCIES")
     if result is None or not result.answered:
         return
@@ -729,12 +786,20 @@ def _fill_revisions(dock):  # pragma: no cover - requires a GUI session
         if key == "revision":
             combo.addItem("")  # blank means "the head", per the read models
         combo.addItems(ancestry)
-        if previous:
+        # M7 D-B046-5 / D-B036-9: a revision of another document (the model shown before) is not kept
+        if previous and previous in ancestry:
             combo.setEditText(previous)
         elif key == "left" and len(ancestry) > 1:
             combo.setCurrentIndex(1)  # the head's parent, the usual comparison
         elif key == "right" and ancestry:
             combo.setCurrentIndex(0)
+
+
+def _active_document_name() -> str:  # pragma: no cover - requires a GUI session
+    import FoamApp  # noqa: PLC0415
+
+    document = FoamApp.ActiveDocument
+    return document.Name if document is not None else ""
 
 
 def _fill_from_selection(dock, followed=False):  # pragma: no cover - requires a GUI session
@@ -792,6 +857,11 @@ def refresh_query_panel(dock=None, followed=False):  # pragma: no cover - requir
             return None
 
     query_id = _current_query(dock)
+    # D-B036-9: the revision lists were filled for the model open when the query was chosen; the ribbon button and
+    # Ask on another model now read that model's revisions first
+    if (("left" in dock._foamcad_fields or "revision" in dock._foamcad_fields)
+            and getattr(dock, "_foamcad_revisions_of", None) != _active_document_name()):
+        _fill_revisions(dock)
     tree = dock._foamcad_tree
     tree.clear()
     dock._foamcad_result = None
@@ -1030,8 +1100,10 @@ def _headlines(query_id, payload):
         )
         not_run = payload.get("gates_not_run", []) or []
         if not_run:
-            # A clear panel must not read as "everything was checked".
-            lines.append(tr("gates NOT run here: %s") % ", ".join(not_run))
+            # A clear panel must not read as "everything was checked". M7 D-B046-7: said as checks this panel
+            # leaves to Validate Package, not as finding ids
+            lines.append(tr("Not checked here (Publish > Validate Package checks them): %s")
+                         % ", ".join(tr(_GATE_WORDS.get(gate, gate)) for gate in not_run))
     elif query_id == "QUERY.CAPABILITIES":
         lines.append(
             tr("%s operation(s): %s available here, %s certified")

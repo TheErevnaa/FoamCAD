@@ -96,9 +96,9 @@ def main():
             mate_type="Coincident")
 
         asm = run("CAD.ASSEMBLY.CREATE", name="Asm").created[0].identifier
-        run("CAD.ASSEMBLY.INSERT", assembly=asm, source=plate.Name, name="PlateL")
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, source=plate.Name, name="PlateL")
         run("CAD.ASSEMBLY.GROUND", assembly=asm, target="PlateL")
-        result = run("CAD.ASSEMBLY.INSERT", assembly=asm, source=block.Name, name="BlockL",
+        result = run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, source=block.Name, name="BlockL",
                      position=[Quantity(300, "mm"), Quantity(300, "mm"), Quantity(300, "mm")],
                      mate_references=True)
         mates = [a.payload for a in result.artifacts if a.payload.get("operation") == "insert_mates"]
@@ -113,7 +113,7 @@ def main():
         run("CAD.ASSEMBLY.MATEREF.DELETE", part=block.Name, name="seat")
         run("CAD.ASSEMBLY.MATEREF.APPLY", ok=False, assembly=asm, target="BlockL")
         count = len(doc.Objects)
-        run("CAD.ASSEMBLY.INSERT", assembly=asm, source=block.Name, name="Spare", mate_references=True)
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, source=block.Name, name="Spare", mate_references=True)
         doc.undo()
         check("insert is one undo step", len(doc.Objects) == count, f"{len(doc.Objects)} vs {count}")
     finally:

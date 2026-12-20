@@ -462,7 +462,8 @@ class Arc(gui_base_original.Creator):
                 self.ui.radiusValue.setToolTip(translate("draft", "Start angle"))
                 self.linetrack.p1(self.center)
                 self.linetrack.on()
-                self.ui.radiusValue.setText("")
+                # FoamCAD M7 D-B077-5: the typed-radius path left the angle box empty, with no unit
+                self.ui.radiusValue.setText(U.Quantity(0, U.Angle).UserString)
                 self.ui.radiusValue.setFocus()
                 _toolmsg(translate("draft", "Pick start angle"))
         elif self.step == 2:
@@ -472,7 +473,7 @@ class Arc(gui_base_original.Creator):
             ang_offset = DraftVecUtils.angle(self.wp.u, self.arctrack.getDeviation(), self.wp.axis)
             self.arctrack.setStartAngle(self.firstangle - ang_offset)
             self.step = 3
-            self.ui.radiusValue.setText("")
+            self.ui.radiusValue.setText(U.Quantity(0, U.Angle).UserString)  # FoamCAD M7 D-B077-5: show the unit
             self.ui.radiusValue.setFocus()
             _toolmsg(translate("draft", "Pick aperture angle"))
         else:

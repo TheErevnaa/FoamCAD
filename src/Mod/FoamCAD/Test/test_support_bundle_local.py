@@ -59,5 +59,18 @@ class TestLocalBundle(unittest.TestCase):
         self.assertNotIn("fault.log", {e["path"] for e in manifest["entries"]})
 
 
+class TestBundleStatusLine(unittest.TestCase):
+    def test_the_saved_and_cancelled_lines_get_the_room_to_show_whole(self):
+        """M7 D-B028-8: "support bundle saved: C:/U..." lost the file name at 1280 x 800."""
+        root = Path(__file__).resolve().parents[1] / "Gui"
+        support = (root / "commands_support.py").read_text(encoding="utf-8")
+        self.assertEqual(support.count('nothing was saved\\n"), whole=True)'), 2)
+        self.assertIn("whole=True)  # M7 D-B028-8", support)
+        status = (root / "statusbar.py").read_text(encoding="utf-8")
+        self.assertIn("def user_message(text, whole=False):", status)
+        # merged with lane d (D-B052-5): every notice with text gets room, so whole=True ones do
+        self.assertIn("        if text:\n            try:\n                _make_room(", status)
+
+
 if __name__ == "__main__":
     unittest.main()

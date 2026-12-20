@@ -180,7 +180,7 @@ def _thin_surface(ctx: HandlerContext, role: SemanticRole, interpretation: str, 
         "interpretation": interpretation, "area_mm2": round(sum(
             shape.Faces[int(r[4:]) - 1].Area for r in references), 6), **extra}))
     ctx.warnings.append(
-        f"a {role.value} is a critical region (12.15): it is not remapped automatically across an "
+        f"a {role.value.replace('_', ' ')} is a critical region: it is not remapped automatically across an "  # M7 D-B031-10
         f"edit and publication waits for its review. The numbers entered are intent for the solver, "
         f"not a boundary condition FoamCAD sets."
     )
@@ -383,6 +383,7 @@ def cht_with_gap_close(ctx: HandlerContext) -> None:
     solid = _object(ctx, str(_require(ctx, "solid")))
     tolerance = to_mm(params.get("tolerance", _mm(0.001)))
     gap = float(fluid.Shape.distToShape(solid.Shape)[0])
+    before = _volumes((fluid, solid))
     closed = None
     changes: dict = {"close_gap": None}
     if tolerance < gap <= close:
@@ -398,9 +399,9 @@ def cht_with_gap_close(ctx: HandlerContext) -> None:
     if closed is not None:
         ctx.warnings.append(
             f"a {closed:.6g} mm gap between {fluid.Name} and {solid.Name} was closed (limit "
-            f"{close:.6g} mm) before pairing; the interface is conformal at the closed position, but the "
-            f"bodies themselves were imprinted, not moved."
+            f"{close:.6g} mm) before pairing; the interface is conformal at the closed position."
         )
+        ctx.warnings.extend(volume_changes((fluid, solid), before))
     elif gap > close:
         ctx.warnings.append(
             f"the nearest distance between {fluid.Name} and {solid.Name} is {gap:.6g} mm, above close_gap "
@@ -462,6 +463,10 @@ def share_topology_auto(ctx: HandlerContext) -> None:
                                f"the bodies, or raise the tolerance / use auto_tolerance")
         changes["bodies"] = names
     objs = [_object(ctx, str(n)) for n in names]
+    for obj in objs:  # fix2: a body without a shape (a Scene) is refused by name before any shape is read
+        if getattr(obj, "Shape", None) is None or not obj.Shape.Solids:
+            raise _refuse(ctx, f"{obj.Label} is not a solid body; share topology joins solid bodies only, so "
+                               f"take it out of the list")
     if auto_tol:
         box = objs[0].Shape.BoundBox
         for o in objs[1:]:
@@ -474,6 +479,7 @@ def share_topology_auto(ctx: HandlerContext) -> None:
             raise _refuse(ctx, str(exc)) from None
         changes["tolerance"] = _mm(tolerance)
         ctx.warnings.append(f"tolerance estimated at {tolerance:.6g} mm: {basis}")
+    before = _volumes(objs)
     moved = []
     if owner != "refuse":
         for i in range(len(objs)):
@@ -504,6 +510,23 @@ def share_topology_auto(ctx: HandlerContext) -> None:
             f"overlap of {item['overlap_mm3']:.6g} mm^3 kept in {item['keeper']} and cut from {item['cut']} "
             f"(overlap_owner={owner}); that is an ownership decision, check it is the one you meant."
         )
+    ctx.warnings.extend(volume_changes(objs, before))
+
+
+def _volumes(objs) -> dict:
+    return {o.Name: sum(s.Volume for s in o.Shape.Solids) for o in objs}
+
+
+def volume_changes(objs, before: dict, rel: float = 1e-6) -> list[str]:
+    """D-B030-6: one line per body whose volume a gap close or tolerance fuse changed (a face moved to meet its
+    neighbour), so the change is said, not only measured afterwards."""
+    lines = []
+    for o in objs:
+        old, new = before.get(o.Name), sum(s.Volume for s in o.Shape.Solids)
+        if old is not None and abs(new - old) > rel * max(abs(old), 1.0):
+            lines.append(f"{o.Name}: a face moved to meet its neighbour; its volume went from {old:.6g} to "
+                         f"{new:.6g} mm^3 ({new - old:+.6g} mm^3).")
+    return lines
 
 
 # ------------------------------------------------------------ subtract obstacle naming (R4-B11)
@@ -928,8 +951,10 @@ def export_for_solver(ctx: HandlerContext) -> None:
         "schema": "foamcad.export_for_solver/1",
         "revision": str(ctx.revision.rev_id),
         "validation": {"publishable": verdict["publishable"], "summary": verdict["summary"]},
+        # D-B036-8: the files of the set, relative to this summary (the manifest carries no "files" list)
         "geometry_set": {"manifest": os.path.join(out, "cfd_geometry.json"),
-                         "files": geometry.payload.get("files")},
+                         "files": [row["file"] for row in geometry.payload.get("regions", {}).values()]
+                         + ([geometry.payload["combined"]["file"]] if geometry.payload.get("combined") else [])},
         "package": None if package is None else {"directory": package_dir, "index": package.path},
         "note": "geometry and intent only; meshing and solver setup are downstream",
     }

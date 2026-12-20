@@ -94,6 +94,7 @@
 #include "DownloadManager.h"
 #include "FileDialog.h"
 #include "GuiApplication.h"
+#include "HostedStartup.h"
 #include "InputHintWidget.h"
 #include "MenuManager.h"
 #include "ModuleIO.h"
@@ -1958,6 +1959,17 @@ void MainWindow::loadWindowSettings()
         windowState = QByteArray::fromBase64(wstate.c_str());
     }
 
+    // Hosted (M7): shown normal at the host's tab, never at the saved geometry or maximised; the frame size
+    // is known once the native window exists
+    if (const auto hosted = HostedStartup::mainWindowFrame(QSize(1800, 1000))) {
+        setWindowFlags(HostedStartup::windowFlags(windowFlags()));
+        winId();
+        frameSizeDiff = frameSize() - size();
+        winPos = hosted->topLeft();
+        winSize = hosted->size() - frameSizeDiff;
+        max = false;
+    }
+
     winSize = winSize.expandedTo(minimumSize());
 
     // Check that no part of window outside all screens
@@ -2070,14 +2082,17 @@ void MainWindow::saveWindowSettings(bool canDelay)
     }
 
     Base::ConnectionBlocker block(d->connParam);
-    d->hGrp->SetBool("Maximized", this->isMaximized());
     d->hGrp->SetBool("StatusBar", this->statusBar()->isVisible());
     d->hGrp->SetASCII("MainWindowState", this->saveState().toBase64().constData());
 
-    std::ostringstream ss;
-    QRect rect(this->pos(), this->size());
-    ss << rect.left() << " " << rect.top() << " " << rect.width() << " " << rect.height();
-    d->hGrp->SetASCII("Geometry", ss.str().c_str());
+    // Hosted (M7): the host places the window; keep the place a run on its own was left at
+    if (!HostedStartup::isHosted()) {
+        d->hGrp->SetBool("Maximized", this->isMaximized());
+        std::ostringstream ss;
+        QRect rect(this->pos(), this->size());
+        ss << rect.left() << " " << rect.top() << " " << rect.width() << " " << rect.height();
+        d->hGrp->SetASCII("Geometry", ss.str().c_str());
+    }
 
     DockWindowManager::instance()->saveState();
     OverlayManager::instance()->save();
@@ -2103,7 +2118,13 @@ void MainWindow::startSplasher()
                 d->splashscreen->setShowMessages(false);
             }
 
-            d->splashscreen->show();
+            if (HostedStartup::isHosted()) {
+                // centred on the host's tab before it is first shown, never shown and then moved
+                HostedStartup::showCentredOnHost(d->splashscreen);
+            }
+            else {
+                d->splashscreen->show();
+            }
         }
         else {
             d->splashscreen = nullptr;
@@ -2488,6 +2509,10 @@ void MainWindow::changeEvent(QEvent* e)
         }
     }
     else {
+        if (e->type() == QEvent::WindowStateChange && isMinimized() && HostedStartup::isHosted()) {
+            // Hosted (M7): minimise means nothing inside the host's tab, from any shortcut, menu or script
+            QTimer::singleShot(0, this, [this] { setWindowState(windowState() & ~Qt::WindowMinimized); });
+        }
         QMainWindow::changeEvent(e);
     }
 }

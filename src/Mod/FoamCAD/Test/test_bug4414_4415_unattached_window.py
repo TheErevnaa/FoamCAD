@@ -113,6 +113,7 @@ class _Setup(unittest.TestCase):
         server = mcp.Server.__new__(mcp.Server)
         server.live, server.pending, server.bound_pid = None, None, bound
         server.initialized, server.launch, server.unavailable, server.inflight = True, None, None, None
+        server.resolve, server.hand_detached = None, False  # the Erevnaa.AI host's chooser (8651f39ddd): not hosted
         # a headless server's own document: the path the unattached close wrongly fell to (BUG-4414)
         server.service = types.SimpleNamespace(facade=types.SimpleNamespace(
             document=types.SimpleNamespace(Name="Unnamed", Label="Unnamed", FileName="")))
@@ -188,6 +189,42 @@ class UiStateUnattachedTests(_Setup):
         refused = self.call(self.server(None), "ui_state")
         self.assertTrue(refused["isError"])
         self.assertIn("session_attach", json.dumps(refused))
+
+
+class FollowTheWindowTests(_Setup):
+    """D-B025-6: the attached document went in the window (replaced by a model opened from a ribbon list, or
+    closed there); the window stays, and the next tool follows its document in front instead of finding no
+    session until FoamCAD restarts."""
+
+    def gone_in_the_window(self, server, name):
+        del self.window.docs[name]
+        self.window.active = next(iter(self.window.docs), None)
+        alive = mock.patch("foamcad.agent.session.pipe_alive", side_effect=lambda pipe: pipe != "p-s-" + name)
+        nap = mock.patch.object(mcp.time, "sleep")
+        for patch in (alive, nap):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_next_tool_attaches_to_the_document_in_front(self):
+        server = self.server(WINDOW)
+        self.ok(self.call(server, "session_attach", session_id="s-sk5"))
+        self.gone_in_the_window(server, "sk5")
+        self.ok(self.call(server, "input_keys", keys=["Escape"]))
+        self.assertEqual(server.live.session_id, "s-sk")
+
+    def test_after_document_close_the_window_is_followed(self):
+        server = self.server(None)
+        self.ok(self.call(server, "session_attach", session_id="s-sk5", pid=WINDOW))
+        self.ok(self.call(server, "document_close", discard_unsaved=True))
+        self.ok(self.call(server, "input_keys", keys=["Escape"]))
+        self.assertEqual(server.live.session_id, "s-sk")
+
+    def test_session_detach_is_not_followed(self):
+        server = self.server(WINDOW)
+        self.ok(self.call(server, "session_attach", session_id="s-sk5"))
+        self.ok(self.call(server, "session_detach"))
+        self.assertTrue(self.call(server, "input_keys", keys=["Escape"])["isError"])
+        self.assertIsNone(server.live)
 
 
 class EmptyWindowTests(_Setup):

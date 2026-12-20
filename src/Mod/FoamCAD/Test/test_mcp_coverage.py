@@ -550,6 +550,7 @@ COMPOSITES = {
     # chamfer; the New Layer card (A3-22, new_layer_params) runs DRAFT.LAYER create: line_width. Its `current`
     # sets no input (Draft's current layer is draftToolBar GUI state): see GUI_ONLY.
     **{("DRAFT.SKETCH.BRIDGE", key): "op:DRAFT.MODIFY" for key in ("edges", "radius", "chamfer")},
+    **{("DRAFT.SKETCH.BRIDGE", key): "op:DRAFT.MODIFY" for key in ("count", "align", "link")},  # M7 OD-7: Path Array card
     ("DRAFT.SKETCH.BRIDGE", "line_width"): "op:DRAFT.LAYER",
     # BUG-3365 (W7-X3): the New Layer card's colour choices run DRAFT.LAYER create: line_color, shape_color
     **{("DRAFT.SKETCH.BRIDGE", key): "op:DRAFT.LAYER" for key in ("line_colour", "face_colour")},
@@ -681,6 +682,8 @@ GUI_ONLY = {
     ("DIRECT.SELECT", "save_selection"): "opens the save-selection GUI tool on the result",
     ("DRAFT.SKETCH.BRIDGE", "current"): "makes the new layer current in the Draft toolbar (GUI state; MCP names "
                                         "the layer on each create)",
+    ("DRAFT.ANNOTATION_STYLE", "all"): "fills Objects with every text and dimension of the model (M7 OD-5); MCP "
+                                       "lists them in objects",
     ("CFD.EXTRACT_INTERNAL", "classify_fluid"): "a disabled read-only row: the op always creates governed "
                                                 "fluid-volume intent",
 }

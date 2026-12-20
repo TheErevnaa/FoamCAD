@@ -182,6 +182,12 @@ class TopologyDelta:
             or self.solids_before != self.solids_after
         )
 
+    def describe(self) -> str:
+        """D-B050-3: the counts that changed, "edges 24 -> 12" (a face count that stayed is not named)."""
+        pairs = (("faces", self.faces_before, self.faces_after), ("edges", self.edges_before, self.edges_after),
+                 ("solids", self.solids_before, self.solids_after))
+        return ", ".join(f"{name} {before} -> {after}" for name, before, after in pairs if before != after)
+
     def to_dict(self) -> dict:
         return {
             "faces": [self.faces_before, self.faces_after],

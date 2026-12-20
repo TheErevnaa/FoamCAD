@@ -206,5 +206,25 @@ class SourcePath(unittest.TestCase):  # PLAN-024 W4-F: CONTEXT.REFERENCE object 
         self.assertEqual(E._path(part, part, "Edge3"), "Edge3")
 
 
+
+class ContextBarStays(unittest.TestCase):  # M7 D-B056-3: Standard mode's toolbar hiding took the bar away
+    def test_the_ribbon_keeps_the_context_bar(self):
+        gui = Path(__file__).resolve().parents[1] / "Gui"
+        bar = next(line for line in (gui / "context_edit.py").read_text(encoding="utf-8").splitlines()
+                   if line.startswith("BAR_NAME = "))
+        ribbon = (gui / "ribbon.py").read_text(encoding="utf-8")
+        self.assertIn(bar.split("=", 1)[1].strip(), ribbon[ribbon.index("KEPT_TOOLBARS = "):][:120])
+        self.assertIn("toolbar.objectName() in KEPT_TOOLBARS", ribbon)
+
+
+class PanelFollowsDocument(unittest.TestCase):  # M7 D-B056-5: rows of the document used before stayed
+    def test_the_panel_re_reads_on_activation(self):
+        source = (Path(__file__).resolve().parents[1] / "Gui" / "context_edit.py").read_text(encoding="utf-8")
+        body = source[source.index("class _PanelFollowsDocument"):source.index("def _follow_active_document")]
+        self.assertIn("def slotActivateDocument", body)
+        self.assertIn("singleShot(0, refresh)", body)
+        self.assertIn("_follow_active_document()", source[source.index("def show_panel"):])
+
+
 if __name__ == "__main__":
     unittest.main()

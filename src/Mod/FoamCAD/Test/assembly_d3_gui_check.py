@@ -205,7 +205,7 @@ def main():
         run("CAD.ASSEMBLY.JOINT.EDIT", assembly=asm.Name, joint=j2, suppressed=True)
         run("CAD.APPEARANCE.SET", objects=[lp.Name], color=[1.0, 0.0, 0.0])
         select(asm)
-        press("FoamCAD_AssemblyConfigSave")
+        press("FoamCAD_AssemblyConfigSave", menu=True)  # PLAN-035 A1: under Apply configuration
         check("Save configuration with states stored them (%s)"
               % assembly_configs.configuration_names(asm),
               "Stated" in assembly_configs.configuration_names(asm))

@@ -104,7 +104,7 @@ class Ribbon:
     def tool_button(self):
         return self.page.findChild(QtWidgets.QToolButton, 'FoamCADRibbon_FoamCAD_SurfaceThicken')
 
-    def open(self, picks):
+    def open(self, picks, double=False):
         # C-3: a committed Thicken remembers its values for the next one (OptionField remember); every scenario
         # here starts from the defaults it asserts, so forget them first
         from Gui import options_host
@@ -114,8 +114,14 @@ class Ribbon:
             Gui.Selection.addSelection(self.doc.Name, name, sub)
         settle()
         button = self.tool_button()
-        if button is not None:
-            button.click()
+        if button is not None and double:
+            # OD-1 (owner 2026-12-19): a double click keeps the tool open after each Done. A person's double click
+            # presses first; Qt 6's QTest.mouseDClick sends the DblClick event alone (as regions_list_gui_check).
+            QtTest.QTest.mouseClick(button, QtCore.Qt.LeftButton)
+            settle(100)
+            QtTest.QTest.mouseDClick(button, QtCore.Qt.LeftButton)
+        elif button is not None:
+            button.click()  # OD-1: a single click closes the tool after Done / Enter
         else:
             action = self.page.findChild(QtGui.QAction, 'FoamCADRibbonMenu_FoamCAD_SurfaceThicken')
             if action is None:
@@ -720,16 +726,18 @@ def scenario(doc):
         check(False, 'Thicken opens on the strip with Face2 picked first')
 
     # ---- commits: Enter and Done, one undo step each, native oracles ---------------------------
-    # (label, picks, (offset1, offset2, reverse) or ('Symmetric', total), fixture, Enter?)
+    # (label, picks, (offset1, offset2, reverse) or ('Symmetric', total), fixture, Enter?, double click?)
+    # OD-1 (owner 2026-12-19, replaces D9's kept tool): a tool started by a single click closes after Done / Enter;
+    # one started by a double click stays open, armed for the next pick. Both are covered for Done and Enter.
     cases = (
-        ('flat plate, 2 / 1 reversed, Done', [('Plate', 'Face1')], (2.0, 1.0, True), N.fx_plane(), False),
-        ('curved cylinder patch, Symmetric preset of 2, Enter', [('CylP', 'Face1')], ('Symmetric', 2.0), N.fx_cylinder(False), True),
-        ('curved cylinder patch, 1.5 / 0.5, Done', [('CylP', 'Face1')], (1.5, 0.5, False), N.fx_cylinder(False), False),
-        ('mixed strip, One side, Enter', strip, (1.0, 0.0, False), N.fx_strip_mixed(), True),
-        ('mixed strip, Reverse via the button, Done', strip, (1.0, 0.0, True), N.fx_strip_mixed(), False),
+        ('flat plate, 2 / 1 reversed, Done', [('Plate', 'Face1')], (2.0, 1.0, True), N.fx_plane(), False, False),
+        ('curved cylinder patch, Symmetric preset of 2, Enter', [('CylP', 'Face1')], ('Symmetric', 2.0), N.fx_cylinder(False), True, True),
+        ('curved cylinder patch, 1.5 / 0.5, Done', [('CylP', 'Face1')], (1.5, 0.5, False), N.fx_cylinder(False), False, True),
+        ('mixed strip, One side, Enter', strip, (1.0, 0.0, False), N.fx_strip_mixed(), True, False),
+        ('mixed strip, Reverse via the button, Done', strip, (1.0, 0.0, True), N.fx_strip_mixed(), False, False),
     )
-    for label_, picks, how, fx, use_enter in cases:
-        dock = ribbon.open(picks)
+    for label_, picks, how, fx, use_enter, double in cases:
+        dock = ribbon.open(picks, double=double)
         if dock is None:
             check(False, '%s: the panel opens' % label_)
             continue
@@ -768,12 +776,17 @@ def scenario(doc):
         check(len(new) == 1 and doc.UndoCount == undo0 + 1,
               '%s: commits exactly one object and one undo step (%s, undo %d -> %d)'
               % (label_, [o.Name for o in new], undo0, doc.UndoCount))
-        # D9 (owner, 2026-11-19): every tool starts with "Keep tool open" ticked and stays open after its commit;
-        # Thicken stays open armed for the next pick (D9 C14, BUG-3955/4108)
+        # OD-1: a double-clicked tool starts with "Keep tool open" ticked and stays open after its commit, armed for
+        # the next pick (D9 C14, BUG-3955/4108); a single-clicked one starts unticked and closes
         kept = kept_armed()
-        check(keep and 'Thicken' in str(kept or ''),
-              '%s: D9: Keep tool open is ticked (%s) and Thicken is armed for the next pick after the commit (%s)'
-              % (label_, keep, kept))
+        if double:
+            check(keep and 'Thicken' in str(kept or ''),
+                  '%s: OD-1 double click: Keep tool open is ticked (%s) and Thicken is armed for the next pick after '
+                  'the commit (%s)' % (label_, keep, kept))
+        else:
+            check(not keep and kept is None and tool_dock() is None and find_arrow() is None,
+                  '%s: OD-1 single click: Keep tool open is unticked (%s) and the commit closes the tool (armed %s, '
+                  'panel %s, arrow %s)' % (label_, keep, kept, tool_dock() is not None, find_arrow() is not None))
         undo1, names1 = doc.UndoCount, {o.Name for o in doc.Objects}
         end_tool()
         check(tool_dock() is None and find_arrow() is None and doc.UndoCount == undo1
@@ -1139,8 +1152,10 @@ def scenario_t2(doc):
     new = [o for o in doc.Objects if o.Name not in names0]
     check(len(new) == 1 and doc.UndoCount == undo0 + 1,
           'Enter: one object, one undo step (%s, undo %d -> %d)' % ([o.Name for o in new], undo0, doc.UndoCount))
-    check('Thicken' in str(kept_armed() or ''),
-          'D9: Thicken is armed for the next pick after the Enter commit (%s)' % (kept_armed(),))
+    # OD-1: the tool was started by a single click (Ribbon.open), so Enter commits and closes it
+    check(kept_armed() is None and tool_dock() is None and find_arrow() is None,
+          'OD-1: the single-clicked Thicken closes after the Enter commit (armed %s, panel %s, arrow %s)'
+          % (kept_armed(), tool_dock() is not None, find_arrow() is not None))
     end_tool()  # Esc on the kept tool: nothing more, and the arrow goes with it
     check(find_arrow() is None and tool_dock() is None and len([o for o in doc.Objects if o.Name not in names0]) == 1
           and doc.UndoCount == undo0 + 1, 'closing the kept tool adds nothing and removes the arrow')

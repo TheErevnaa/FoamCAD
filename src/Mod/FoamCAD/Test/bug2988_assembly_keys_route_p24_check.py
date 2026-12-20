@@ -80,10 +80,10 @@ try:
     for name, z in (("PartA", 10), ("PartB", 10), ("PartC", 5), ("PartD", 4), ("PartE", 6)):
         run("CAD.PRIMITIVE.CREATE", kind="box", name=name, length=mm(10), width=mm(10), height=mm(z))
     setup = [("CAD.ASSEMBLY.CREATE", dict(name="Asm")),
-             ("CAD.ASSEMBLY.INSERT", dict(assembly="Asm", source="PartA", name="LA")),
-             ("CAD.ASSEMBLY.INSERT", dict(assembly="Asm", source="PartB", name="LB", position=[mm(30), mm(0), mm(0)])),
-             ("CAD.ASSEMBLY.INSERT", dict(assembly="Asm", source="PartC", name="LC", position=[mm(60), mm(0), mm(0)])),
-             ("CAD.ASSEMBLY.INSERT", dict(assembly="Asm", source="PartE", name="LE", position=[mm(0), mm(40), mm(0)])),
+             ("CAD.ASSEMBLY.INSERT", dict(fix_first=False, assembly="Asm", source="PartA", name="LA")),
+             ("CAD.ASSEMBLY.INSERT", dict(fix_first=False, assembly="Asm", source="PartB", name="LB", position=[mm(30), mm(0), mm(0)])),
+             ("CAD.ASSEMBLY.INSERT", dict(fix_first=False, assembly="Asm", source="PartC", name="LC", position=[mm(60), mm(0), mm(0)])),
+             ("CAD.ASSEMBLY.INSERT", dict(fix_first=False, assembly="Asm", source="PartE", name="LE", position=[mm(0), mm(40), mm(0)])),
              ("CAD.ASSEMBLY.GROUND", dict(assembly="Asm", target="LA", mode="fix")),
              ("CAD.ASSEMBLY.JOINT.CREATE", dict(assembly="Asm", joint_type="Revolute", reference1="LA",
                                                 reference2="LB.Face1", name="J1", keep_position=True)),

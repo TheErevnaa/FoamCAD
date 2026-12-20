@@ -219,6 +219,18 @@ class ModePolicy:
         }
 
 
+def offered_modes(profile) -> tuple:
+    """D-B093-3: the operating modes *profile* can run, in menu order (the UI Mode window lists only these)."""
+    offered = []
+    for mode in OperatingMode:
+        try:
+            resolve(profile, mode)
+        except ValueError:
+            continue
+        offered.append(mode)
+    return tuple(offered)
+
+
 def resolve(profile: BuildProfile, mode: OperatingMode) -> ModePolicy:
     """Build the policy for a profile + mode pair (15.8, 19.5).
 

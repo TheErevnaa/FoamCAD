@@ -19,13 +19,13 @@ try:
     from .commands import invoke
     from .commands_document import artifact
     from .family_async import call
-    from .panel import _dock, _qt
+    from .panel import _dock, _qt, follow_document
     from . import surface_keys_params as kp  # BUG-2777: PREP.ANALYZE's other keys (Advanced)
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from commands import invoke  # type: ignore[no-redef]
     from family_async import call  # type: ignore[no-redef]
     from commands_document import artifact  # type: ignore[no-redef]
-    from panel import _dock, _qt  # type: ignore[no-redef]
+    from panel import _dock, _qt, follow_document  # type: ignore[no-redef]
     import surface_keys_params as kp  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -33,7 +33,8 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
 
 DOCK_NAME = "FoamCADRepairCheck"
-FINDING_COLUMNS = ("Severity", "Finding", "What it means", "")
+#: D-B048-4: the Fix button is the first column, so it is in view at the dock's default width.
+FINDING_COLUMNS = ("", "Severity", "Finding", "What it means")
 SCORE_MARK = {"pass": "OK", "info": "OK", "warn": "Check", "fail": "Fix"}
 SEVERITY_ORDER = {"blocking_error": 0, "warning": 1, "recommendation": 2, "information": 3}
 #: The severity filter's choices: label -> `checkfix.filter_severity` level.
@@ -245,14 +246,32 @@ def show_check_panel():  # pragma: no cover - requires a GUI session
         for name, widget in extra.items():
             signal = widget.valueChanged if hasattr(widget, "valueChanged") else widget.textChanged
             signal.connect(lambda *_: _mark_advanced(dock))
+        follow_document(DOCK_NAME, _follow_document)
     run_check(dock)
     return dock
 
 
+def _active_name() -> str:  # pragma: no cover - requires a GUI session
+    document = FoamApp.ActiveDocument
+    return document.Name if document is not None else ""
+
+
+def _follow_document(dock):  # pragma: no cover - requires a GUI session
+    """D-B048-3: another model: the body checked before is not this model's, so the panel clears and asks."""
+    if getattr(dock, "_foamcad_target_doc", None) in (None, _active_name()):
+        return
+    dock._foamcad_target, dock._foamcad_target_doc = None, None
+    dock._foamcad_excluded = set()
+    render(dock, {}, {})
+    dock._foamcad_status.setText(tr("select a body, then Check"))
+
+
 def _target_name(dock):  # pragma: no cover - requires a GUI session
+    _follow_document(dock)
     selection = FoamGui.Selection.getSelection()
     if len(selection) == 1:
         dock._foamcad_target = selection[0].Name
+        dock._foamcad_target_doc = _active_name()
     elif len(selection) > 1:
         dock._foamcad_status.setText(tr("select one body to check (%d selected)") % len(selection))
         return None
@@ -274,8 +293,17 @@ def run_check(dock):  # pragma: no cover - requires a GUI session
         card = artifact(result, "export_scorecard")
         dock._foamcad_excluded = set()  # a new Check starts with every problem in the list
         render(dock, payload, card)
-        dock._foamcad_status.setText(tr("%s: %d finding(s), %d problem(s)")
-                                     % (name, len(payload.get("findings", [])), len(dock._foamcad_instances)))
+        # D-B048-1: the body by its tree label; D-B048-2: a Min feature typed earlier (it outlives a document
+        # change) is said on the line, so a result on its thresholds does not read as the automatic one
+        doc = FoamApp.ActiveDocument
+        body = doc.getObject(name) if doc is not None else None
+        text = tr("%s: %d finding(s), %d problem(s)") % (getattr(body, "Label", name) if body else name,
+                                                          len(payload.get("findings", [])),
+                                                          len(dock._foamcad_instances))
+        minimum = float(dock._foamcad_min_feature.value())
+        if minimum > 0.0:
+            text += tr("; Min feature %g mm (set in this panel; 0 is automatic)") % minimum
+        dock._foamcad_status.setText(text)
 
     try:
         params = _analyze_params(dock)
@@ -482,14 +510,14 @@ def render(dock, payload: dict, card: dict):  # pragma: no cover - requires a GU
     table = dock._foamcad_table
     table.setRowCount(len(items))
     for i, row in enumerate(items):
-        for j, value in enumerate((row["severity"], row["id"], row["text"])):
+        for j, value in enumerate((row["severity"], row["id"], row["text"]), start=1):
             table.setItem(i, j, QtWidgets.QTableWidgetItem(value))
         button = QtWidgets.QPushButton(tr("Fix") if row["fixable"] else tr("No auto fix"), table)
         button.setObjectName("FoamCADRepairFix_" + row["id"])
         button.setEnabled(row["fixable"])
         button.setToolTip(row["action"])
         button.clicked.connect(lambda _c=False, fid=row["id"]: run_fix(dock, [fid]))
-        table.setCellWidget(i, 3, button)
+        table.setCellWidget(i, 0, button)
     table.resizeColumnsToContents()
     dock._foamcad_fix_all.setEnabled(any(r["fixable"] for r in items))
     _refresh_instances(dock)

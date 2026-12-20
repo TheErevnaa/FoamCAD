@@ -361,6 +361,22 @@ class ShortcutConflictTests(unittest.TestCase):
         self.assertEqual(shortcuts._claimed_keys(window), {"Std_Copy": "Ctrl+C"})
         self.assertEqual(shortcuts._claimed_keys(None), {})
 
+    def test_only_commands_foamcad_offers_are_listed(self):
+        """D-B028-1: after Customize loaded every workbench, Arch and BIM keys filled the sheet and its conflicts."""
+        from Gui import shortcuts
+
+        self.assertTrue(shortcuts.in_foamcad("FoamCAD_Pull"))
+        self.assertTrue(shortcuts.in_foamcad("Std_Save"))
+        self.assertTrue(shortcuts.in_foamcad("Sketcher_CreateLine"))  # on the Sketch tab
+        self.assertFalse(shortcuts.in_foamcad("Arch_Wall"))
+        self.assertFalse(shortcuts.in_foamcad("BIM_Wall"))
+        # a Sketcher key lives only in sketch edit: it clashes with another Sketcher key, not with a tool key
+        rows = [("3D view (single key)", "P", "Pull", "FoamCAD_Pull"),
+                ("Sketcher", "P", "Parallel Constraint", "Sketcher_ConstrainParallel"),
+                ("Sketcher", "G, R", "Toggle Grid", "Sketcher_ToggleGrid"),
+                ("Sketcher", "G, R", "Rectangle", "Sketcher_CreateRectangle")]
+        self.assertEqual(list(shortcuts.find_conflicts(rows)), ["G, R"])
+
     def test_check_assignment_excludes_the_command_itself(self):
         from Gui import shortcuts
 
@@ -525,6 +541,20 @@ class UpdateCheckTests(unittest.TestCase):
         self.assertEqual(result["status"], "unreachable")
         self.assertIn("offline", result["message"].lower())
         self.assertEqual(uc.check(True, "ftp://x/f", "1", fetch=lambda u: "")["status"], "bad-feed")
+
+    def test_a_missing_feed_file_is_said_in_words_without_its_path(self):
+        """D-B027-8: the message carried "<urlopen error [WinError 2] ...: 'C:\\Users\\...\\feed-missing.json'>"."""
+        from urllib.error import URLError
+
+        from Gui import update_check as uc
+
+        def missing(url):
+            raise URLError(FileNotFoundError(2, "The system cannot find the file specified", r"C:\x\feed.json"))
+
+        message = uc.check(True, "file:///C:/x/feed.json", "1.0", fetch=missing)["message"]
+        self.assertIn("there is no file at the feed address", message)
+        self.assertNotIn("feed.json", message)
+        self.assertNotIn("WinError", message)
 
 
 class InstallerScriptTests(unittest.TestCase):

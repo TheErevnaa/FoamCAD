@@ -35,6 +35,16 @@ def _dialog_text(save, caption):  # pragma: no cover - replaced by GUI checks
     return file_dialog("save" if save else "open", FoamGui.getMainWindow(), caption, flt, key="macro")
 
 
+def macro_path(path):
+    """D-B089-3: the file a typed save name lands in. The save window may already have added the first part of the
+    filter's ending (PullTen -> PullTen.foamcadmacro); only the rest is added. Pure."""
+    if path.lower().endswith(".json"):
+        return path
+    if path.lower().endswith(".foamcadmacro"):
+        return path + ".json"  # i18n-ok: a file name, not display text
+    return path + ".foamcadmacro.json"
+
+
 class MacroRecord(_FoamCADCommand):
     menu_text = "Record Operations"
     tool_tip = ("Start recording the model operations you run; click again to stop and save them as a "
@@ -61,8 +71,7 @@ class MacroRecord(_FoamCADCommand):
         if not path:
             user_message(tr("[FoamCAD] macro discarded: no file chosen (%d steps)\n") % len(steps))
             return
-        if not path.endswith(".json"):
-            path += ".foamcadmacro.json"
+        path = macro_path(path)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(macro.dump(steps, FoamApp.ActiveDocument.Label))
         user_message(tr("[FoamCAD] macro saved: %d steps -> %s\n") % (len(steps), path))
@@ -93,8 +102,25 @@ class MacroPlay(_FoamCADCommand):
             return None
         with macro.recorder().paused():
             report = macro.replay(steps, invoke)
-        (user_message if report.ok else user_error)("[FoamCAD] %s\n" % report.message)
+        if report.ok or "the operation did not run" in report.message:
+            (user_message if report.ok else user_error)("[FoamCAD] %s\n" % report.message)
+        else:  # D-B089-7: the operation's own notice already says why; the Report view says where the macro stopped
+            FoamApp.Console.PrintError("[FoamCAD] %s\n" % report.message)
         return report
+
+
+def run_step(text):
+    """Run one Facade call that the stock macro recorder kept (D-B089-1), at once and like a replayed step."""
+    from foamcad.agent import macro
+
+    from .commands import invoke
+
+    op, params = macro.step(text)
+    with macro.recorder().paused():
+        result = invoke(op, **params)
+    if result is None or not (getattr(result, "succeeded", False) or getattr(result, "needs_review", False)):
+        raise RuntimeError("%s did not run: %s" % (op, getattr(result, "message", "") or "no result"))  # i18n-ok: a macro error raised into the Python console
+    return result
 
 
 COMMANDS = {

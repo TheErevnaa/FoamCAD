@@ -177,10 +177,19 @@ class ZebraDisplay:
         self.group.addChild(_program(self.options))
         self.sites = []
         self.objects = []
+        self.styles = []
         for obj in objects:
             parent, face_set = _face_branch(obj.ViewObject.RootNode)
             if parent is None:
                 continue
+            # M7 D-B044-4: the picked body stays selected while the panel is open; its whole-body highlight
+            # covered the stripes. The scene node draws a box instead (not the SelectionStyle property, which
+            # would modify the document); `remove` puts it back.
+            getter = getattr(obj.ViewObject.RootNode, "getField", None)
+            field = getter("selectionStyle") if getter is not None else None
+            if field is not None:
+                self.styles.append((field, field.get()))
+                field.set("Box")
             # BUG-2576: path nodes carry no reference of their own; hold them while the display points at them
             self.sites.append((_ds.hold(parent), _ds.hold(face_set)))
             self.objects.append(obj.Name)
@@ -240,6 +249,12 @@ class ZebraDisplay:
 
     def remove(self):
         self.detach()
+        for field, old in getattr(self, "styles", ()):
+            try:
+                field.set(old)
+            except Exception:  # noqa: BLE001 - the view provider is gone with its document
+                pass
+        self.styles = []
         sites, self.sites = self.sites, []
         for parent, face_set in sites:
             _ds.release(parent, face_set)

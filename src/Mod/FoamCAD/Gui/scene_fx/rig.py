@@ -71,18 +71,36 @@ def warn_once(key: str, text: str) -> None:
         _console("Warning", text)
 
 
-def _user_warning_once(key: str, text: str) -> None:
-    """A status-bar warning (and its Report view line), once per ``key``."""
+def _user_warning_once(key: str, text: str, message: bool = False) -> None:
+    """A status-bar warning (and its Report view line), once per ``key``. With *message*, a plain status-bar
+    message: FoamCAD M7 D-B070-2, a warning pops a notification over the window that swallows the next click
+    under it (the Clipping panel's Close button), and a section turning shadows off is no fault."""
     if key in _WARNED:
         return
     _WARNED.add(key)
     try:
         from ..i18n import tr  # noqa: PLC0415
-        from ..statusbar import user_warning  # noqa: PLC0415
+        from ..statusbar import user_message, user_warning  # noqa: PLC0415
 
-        user_warning("[FoamCAD] " + tr(text) + "\n")
+        (user_message if message else user_warning)("[FoamCAD] " + tr(text) + "\n")
     except Exception:  # noqa: BLE001 - a notice must never break the display
-        _console("Warning", text)
+        _console("Message" if message else "Warning", text)
+
+
+def _status_note_once(key: str, text: str) -> None:
+    """D-B025-7: a scene hint for the status bar and the Notices history, once per ``key``; its Report view line
+    goes to the developer channel, which raises no notification bubble over the 3D view."""
+    if key in _WARNED:
+        return
+    _WARNED.add(key)
+    _console("DeveloperWarning", text)
+    try:
+        from ..i18n import tr  # noqa: PLC0415
+        from ..statusbar import notify  # noqa: PLC0415
+
+        notify("[FoamCAD] " + tr(text), "warning")
+    except Exception:  # noqa: BLE001 - a notice must never break the display
+        pass
 
 
 def dropped_of(doc_name: str) -> list:
@@ -371,7 +389,7 @@ def sync_view(view, doc, settings=None, light_list=None) -> dict:
         warn_once("shadows:" + reason, reason)
     elif settings.shadows and section[0]:
         _user_warning_once("section-shadows", "Real-time shadows are off while the section view is on (they "
-                                              "cannot follow the cut); they return when the section is cleared")
+                                              "cannot follow the cut); they return when the section is cleared", message=True)
     elif not section[0]:
         _WARNED.discard("section-shadows")  # said again at the next section
     kept, dropped = fx.light_budget(light_list, view_light_count(view))
@@ -382,7 +400,7 @@ def sync_view(view, doc, settings=None, light_list=None) -> dict:
                               ", ".join(light.label for light in dropped)))
     plain, casting = lights.build(view, kept, use_shadows)
     if use_shadows and not casting:
-        warn_once("nocaster", "Shadows are on but no sun or spot light casts shadows; add one, or switch "
+        _status_note_once("nocaster", "Shadows are on but no sun or spot light casts shadows; add one, or switch "
                               "Cast Shadows on for a light")
     box = scene_bounds(doc, parts) if settings.any else None  # measured off the GUI thread
     mirrors = mirrors_of(view, parts, doc, section, box)
@@ -415,9 +433,28 @@ def sync_document(doc) -> list:
             _console("Error", "scene effects: view update failed: %s" % exc)
     dropped = {name for result in results for name in result.get("dropped", ())}
     _DROPPED[doc.Name] = [light.name for light in light_list if light.name in dropped]
+    if not _BATCH[0]:  # D-B079-8: a batch does these once at its end, not once per document (N x N reads)
+        _forget_closed_views()
+        _update_watch()
+    return results
+
+
+#: D-B079-8: [True while `_run_pending` / `resync_all` sync many documents in one turn]
+_BATCH = [False]
+
+
+def _batch(docs, sync) -> None:
+    """Sync each of `docs`, then forget closed views and update the watch once: per document they read every open
+    document, so a sync of all 76 open documents (each new window) read the scene settings 76 x 76 times and held the
+    GUI thread for seconds."""
+    _BATCH[0] = True
+    try:
+        for doc in docs:
+            sync(doc)
+    finally:
+        _BATCH[0] = False
     _forget_closed_views()
     _update_watch()
-    return results
 
 
 def _forget_closed_views() -> None:
@@ -436,9 +473,12 @@ def _forget_closed_views() -> None:
         _MIRRORS.pop(key).release()
 
 
-def schedule_sync(doc=None) -> None:
-    """Sync ``doc`` (default every open document) shortly, once, on the GUI thread; safe from anywhere."""
+def schedule_sync(doc=None, every=True) -> None:
+    """Sync ``doc`` (default every open document; none with ``every=False``) shortly, once, on the GUI thread;
+    safe from anywhere."""
     install()
+    if doc is None and not every:
+        return
     try:
         import FoamApp  # noqa: PLC0415
 
@@ -459,16 +499,13 @@ def _run_pending() -> None:
     names = list(_PENDING)
     _PENDING.clear()
     documents = FoamApp.listDocuments()
-    for name in names:
-        if name in documents:
-            sync_now(documents[name])
+    _batch([documents[name] for name in names if name in documents], sync_now)
 
 
 def resync_all() -> None:
     import FoamApp  # noqa: PLC0415
 
-    for doc in list(FoamApp.listDocuments().values()):
-        sync_document(doc)
+    _batch(list(FoamApp.listDocuments().values()), sync_document)
 
 
 # ------------------------------------------------------------------ hooks
@@ -515,7 +552,28 @@ def install() -> None:
     _HOOKS.update(bridge=bridge, timer=timer, watch=watch, edits=edits)
     mdi = window.findChild(QtWidgets.QMdiArea) if window is not None else None
     if mdi is not None:  # a view opened later (New View, split) gets the effects too
-        mdi.subWindowActivated.connect(lambda *_args: schedule_sync())
+        # OD-6 (D-B079-8/9): only the document whose view came to the front; every document per activation made
+        # opening the Nth model sync N documents
+        mdi.subWindowActivated.connect(lambda *_args: schedule_sync(_front_document(), every=False))
+
+
+def activated_documents(front, open_names) -> list:
+    """OD-6: the names a view activation syncs: the document in front, when it is open; none otherwise (a window
+    with no document, such as a dependency graph). Pure."""
+    return [front] if front and front in open_names else []
+
+
+def _front_document():  # pragma: no cover - GUI
+    """The App document of the view in front, or None (nothing is synced then)."""
+    try:
+        import FoamApp  # noqa: PLC0415
+        import FoamGui  # noqa: PLC0415
+
+        front = FoamGui.activeDocument()
+        names = activated_documents(front.Document.Name if front is not None else "", FoamApp.listDocuments())
+        return FoamApp.getDocument(names[0]) if names else None
+    except Exception:  # noqa: BLE001 - a document closing while its view goes
+        return None
 
 
 def _effect_documents() -> list:

@@ -77,6 +77,20 @@ class TestFile(unittest.TestCase):
                 macro.load(text)
 
 
+class TestStockLine(unittest.TestCase):  # D-B089-1
+    def test_the_stock_recorder_line_runs_the_call(self):
+        line = macro.stock_line("DIRECT.PULL.PLANAR", {"target": "Plate", "face": "Face6",
+                                                       "distance": Quantity(10.0, "mm")})
+        first, second = line.split("\n")
+        self.assertEqual(first, "import Gui.commands_macro")
+        self.assertTrue(second.startswith("Gui.commands_macro.run_step("))
+        text = eval(second[len("Gui.commands_macro.run_step("):-1])  # noqa: S307 - the line's own literal
+        op, params = macro.step(text)
+        self.assertEqual(op, "DIRECT.PULL.PLANAR")
+        self.assertEqual(params["face"], "Face6")
+        self.assertEqual(params["distance"], Quantity(10.0, "mm"))
+
+
 class TestReplay(unittest.TestCase):
     STEPS = [{"op": "A", "params": {"x": 1}}, {"op": "B", "params": {"y": 2}}, {"op": "C", "params": {}}]
 

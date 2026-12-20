@@ -110,6 +110,14 @@ class TestRefusalExplainsItself(unittest.TestCase):
         self.assertEqual(rows[0]["entity"], "surfreg:1")
         self.assertIn("unresolved mapping", rows[0]["explanation"])
 
+    def test_warnings_are_listed_and_say_they_do_not_block(self):
+        """D-B036-2: "publishable with 2 warnings" lists the two warnings."""
+        rows = publish.warning_rows({"warnings": [
+            {"id": "SEMANTIC.CRITICAL_UNREVIEWED", "entity": "Inlet", "why": "critical region not reviewed"}]})
+        self.assertEqual([r["finding_id"] for r in rows], ["SEMANTIC.CRITICAL_UNREVIEWED"])
+        self.assertIn("does not block", rows[0]["explanation"])
+        self.assertEqual(publish.warning_rows({}), [])
+
     def test_unresolved_review_points_at_the_reviewer(self):
         """12.16 blocks until a reviewer decides, so the step is a person's."""
         step = publish.next_step("SEMANTIC.UNRESOLVED_REVIEW")
@@ -330,6 +338,11 @@ class TestOneExportPath(unittest.TestCase):
                                                   artifact(path="/x/geometry.stl")])
         self.assertEqual(panel_publish.written_paths(result), ["/x/geometry.step", "/x/geometry.stl"])
         self.assertEqual(panel_publish.written_paths(None), [])
+        # D-B036-5: per-region and feature-edge files are listed with the main file
+        tess = artifact(path="/x/geometry.stl", payload={"extra_files": {
+            "patch:inlet": "/x/geometry_inlet.stl", "feature_edges": "/x/geometry_features.obj"}})
+        self.assertEqual(panel_publish.written_paths(types.SimpleNamespace(artifacts=[tess])),
+                         ["/x/geometry.stl", "/x/geometry_inlet.stl", "/x/geometry_features.obj"])
 
 
 class TestNoSecondPublicationPath(unittest.TestCase):

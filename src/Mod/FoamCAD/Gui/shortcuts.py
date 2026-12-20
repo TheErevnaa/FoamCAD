@@ -39,14 +39,36 @@ def rows():
                    for key, name in sorted(key_table(include_select=True).items())]
     claimed = _claimed_keys(FoamGui.getMainWindow())
     for name in sorted(FoamGui.Command.listAll()):
+        if not in_foamcad(name):
+            continue
         try:
             shortcut = str(FoamGui.Command.get(name).getInfo().get("shortcut", "") or "") or claimed.get(name, "")
         except Exception:  # noqa: BLE001
             continue
+        if name.startswith("FoamCAD_") and name not in claimed and shortcut in claimed.values():
+            continue  # D-B028-1: the key is the window action's, listed once under the stock command it stands for
         if shortcut:
             section = "FoamCAD" if name.startswith("FoamCAD_") else name.split("_", 1)[0]
             result.append((section, shortcut, _menu_text(name), name))
     return result
+
+
+_RIBBON_ACTIONS = []
+
+
+def in_foamcad(name: str) -> bool:
+    """D-B028-1: a command FoamCAD's own window offers: FoamCAD's, the stock Std ones, or one on the ribbon. The
+    stock Customize dialog loads every workbench, whose commands (Arch, BIM...) and keys then filled the sheet and
+    its Conflicts line, though no FoamCAD control runs them."""
+    if name.startswith(("FoamCAD_", "Std_")):
+        return True
+    if not _RIBBON_ACTIONS:
+        try:
+            from .ribbon_spec import iter_buttons
+        except ImportError:  # pragma: no cover - flat path
+            from ribbon_spec import iter_buttons  # type: ignore[no-redef]
+        _RIBBON_ACTIONS.append(frozenset(button.action for _tab, _group, button in iter_buttons()))
+    return name in _RIBBON_ACTIONS[0]
 
 
 def _claimed_keys(window) -> dict:
@@ -121,7 +143,14 @@ def find_conflicts(shortcut_rows) -> dict[str, list[tuple[str, str]]]:
             claims.setdefault(normalize(keys), {})[name] = label
     return {keys: sorted(((label, name) for name, label in owners.items()), key=lambda item: item[1])
             for keys, owners in sorted(claims.items())
-            if len(owners) > 1 and frozenset(owners) not in DISJOINT}
+            if len(owners) > 1 and frozenset(owners) not in DISJOINT and _same_context(owners)}
+
+
+def _same_context(owners) -> bool:
+    """D-B028-1: a Sketcher key acts only while a sketch is edited, where the single-key tools and the window's
+    own keys step aside (toolmode.TOOL_KEYS); it clashes only with another Sketcher key."""
+    sketch = [name for name in owners if name.startswith("Sketcher_")]
+    return len(sketch) > 1 or len(owners) - len(sketch) > 1
 
 
 def conflicts_text(clashes) -> str:
@@ -262,6 +291,16 @@ CUSTOMIZE_CLASS = "Gui::Dialog::DlgCustomizeImp"
 CUSTOMIZE_CLOSE = "FoamCADCustomizeClose"
 
 
+def close_index(texts) -> int:
+    """M7 D-B028-2: which of the Customize dialog's own buttons (Help, Close) is Close: by its text, in English or
+    the interface language, else the last one."""
+    words = {"close", str(tr("Close")).lower()}
+    for index, text in enumerate(texts):
+        if str(text).replace("&", "").strip().lower() in words:
+            return index
+    return len(texts) - 1
+
+
 def open_stock_customize():  # pragma: no cover - GUI
     """BUG-3487: open the stock Customize dialog as a dialog that takes the keys. Std_DlgCustomize shows it
     non-modal and leaves the focus where it was, so Esc went to the 3D view and the dialog stayed; it is made
@@ -277,15 +316,43 @@ def open_stock_customize():  # pragma: no cover - GUI
             top.hide()  # modality is read when the window is shown
             top.setWindowModality(QtCore.Qt.ApplicationModal)
             top.show()
-        own = [b for b in top.findChildren(QtWidgets.QPushButton) if b.parent() is top]  # Close, Help
+        own = [b for b in top.findChildren(QtWidgets.QPushButton) if b.parent() is top]  # Help, Close
         if own:
-            own[0].setObjectName(CUSTOMIZE_CLOSE)
-            own[0].setDefault(True)
-            own[0].setFocus()
+            close = own[close_index([b.text() for b in own])]  # M7 D-B028-2: the name went to Help
+            close.setObjectName(CUSTOMIZE_CLOSE)
+            close.setDefault(True)
+            close.setFocus()
+        _tidy_keyboard_page(top)
         top.raise_()
         top.activateWindow()
         return top
     return None
+
+
+def _tidy_keyboard_page(top):  # pragma: no cover - GUI
+    """D-B090-5: the Current shortcut field only shows the keys (the .ui's readOnly never reaches the
+    QKeySequenceEdit), so it takes no focus and no keys; New shortcut is the field for Assign.
+    D-B090-7: the Command column shows whole names."""
+    from PySide import QtCore, QtWidgets
+    current = top.findChild(QtWidgets.QWidget, "accelLineEditShortcut")
+    if current is not None:
+        for widget in [current, *current.findChildren(QtWidgets.QWidget)]:
+            widget.setFocusPolicy(QtCore.Qt.NoFocus)
+        for edit in current.findChildren(QtWidgets.QLineEdit):
+            edit.setReadOnly(True)
+            edit.setClearButtonEnabled(False)
+
+        class KeyBlock(QtCore.QObject):  # keys sent to the field change nothing
+            def eventFilter(self, _obj, event):
+                return event.type() in (QtCore.QEvent.KeyPress, QtCore.QEvent.ShortcutOverride)
+
+        if current.findChild(QtCore.QObject, "FoamCADKeyBlock") is None:  # the dialog is kept between opens
+            block = KeyBlock(current)
+            block.setObjectName("FoamCADKeyBlock")
+            current.installEventFilter(block)
+    for tree in top.findChildren(QtWidgets.QTreeWidget, "commandTreeWidget"):  # the Keyboard and Toolbars pages
+        if tree.columnCount() > 1:
+            tree.header().setSectionResizeMode(1, QtWidgets.QHeaderView.ResizeToContents)
 
 
 def show_dialog(window=None):  # pragma: no cover - GUI

@@ -165,6 +165,33 @@ def _place(obj, position) -> None:
 # ------------------------------------------------------------- enclosures
 
 
+#: M7 D-B029-9: how see-through a new enclosure is drawn (percent), so the model and a cavity cut in it show.
+ENCLOSURE_TRANSPARENCY = 70
+
+
+def _see_through(obj) -> None:
+    """Draw a new enclosure see-through, kept as its stored appearance (saved with the file; a Subtract Obstacle
+    result made from it carries it, BUG-3550), in the colour a new body gets. In the commit worker there is no view:
+    the stored values are shown when the result is merged into the GUI document (sched.executors)."""
+    try:
+        from ..cad.assembly_operations import (  # noqa: PLC0415
+            _OUTPUT_NO_RECOMPUTE, COLOR_PROPERTY, TRANSPARENCY_PROPERTY, _default_shape_color, apply_appearance)
+
+        vobj = getattr(obj, "ViewObject", None)
+        colour = tuple(vobj.ShapeColor)[:3] if hasattr(vobj, "ShapeColor") else _default_shape_color()
+
+        if not hasattr(obj, COLOR_PROPERTY):
+            obj.addProperty("App::PropertyColor", COLOR_PROPERTY, "FoamCAD",
+                            "Display colour set by CAD.APPEARANCE.SET", _OUTPUT_NO_RECOMPUTE)
+            obj.addProperty("App::PropertyPercent", TRANSPARENCY_PROPERTY, "FoamCAD",
+                            "Display transparency set by CAD.APPEARANCE.SET", _OUTPUT_NO_RECOMPUTE)
+            setattr(obj, COLOR_PROPERTY, tuple(colour))
+        setattr(obj, TRANSPARENCY_PROPERTY, ENCLOSURE_TRANSPARENCY)
+        apply_appearance([obj], force=True)
+    except Exception:  # noqa: BLE001 - display state never fails an edit
+        pass
+
+
 def _subtract_obstacles(ctx: HandlerContext, enclosure) -> None:
     """`subtract_obstacles=True` (IB-13): cut the `around` bodies out of the new
     enclosure in this same command, so the GUI's Done is one undo step."""
@@ -248,6 +275,7 @@ def enclosure_box(ctx: HandlerContext) -> None:
 
     _recompute(ctx, obj)
     _record(ctx, obj)
+    _see_through(obj)  # M7 D-B029-9
     ctx.artifacts.append(
         OperationArtifact(
             kind="enclosure",
@@ -290,6 +318,7 @@ def enclosure_cylinder(ctx: HandlerContext) -> None:
 
     _recompute(ctx, obj)
     _record(ctx, obj)
+    _see_through(obj)  # M7 D-B029-9
     ctx.artifacts.append(
         OperationArtifact(
             kind="enclosure",
@@ -329,6 +358,7 @@ def enclosure_sphere(ctx: HandlerContext) -> None:
 
     _recompute(ctx, obj)
     _record(ctx, obj)
+    _see_through(obj)  # M7 D-B029-9
     ctx.artifacts.append(
         OperationArtifact(
             kind="enclosure",
@@ -495,6 +525,7 @@ def enclosure_custom(ctx: HandlerContext) -> None:
         )
 
     _record(ctx, obj)
+    _see_through(obj)  # M7 D-B029-9
     if source is not None:
         ctx.artifacts.append(
             OperationArtifact(
@@ -2117,6 +2148,13 @@ class SharedTopologyFeature:
         pass
 
 
+def _no_shared_topology(command_id: str, names, tolerance: float) -> str:
+    """M7 D-B030-9: the Share Topology refusal, with the body names as words and the tolerance rounded (it printed
+    the list brackets and 17 digits)."""
+    return (f"{command_id}: no two of {', '.join(str(n) for n in names)} touch within {tolerance:.3g} mm, "
+            "so there is no topology to share.")
+
+
 def share_topology(ctx: HandlerContext) -> None:
     """PREP.SHARE_TOPOLOGY (IB-02): make touching bodies conformal, name it.
 
@@ -2180,10 +2218,7 @@ def share_topology(ctx: HandlerContext) -> None:
                 "area_mm2": round(sum(shapes[i].Faces[k - 1].Area for k, _ in shared), 6),
             })
     if not interfaces:
-        raise GeometryError(
-            f"{ctx.command.command_id}: no two of {names} touch within "
-            f"{tolerance} mm, so there is no topology to share."
-        )
+        raise GeometryError(_no_shared_topology(ctx.command.command_id, names, tolerance))
 
     contact = {obj.Name: set() for obj in objs}
     if ctx.command.params.get("name_interfaces", True):
@@ -2768,10 +2803,10 @@ def extract_internal(ctx: HandlerContext) -> None:
         )
     )
     ctx.warnings.append(
-        f"{len(result.cavities)} cavity(ies) extracted by {result.method}. "
-        f"Artifact 1 marks this review_required: extraction being exact does "
-        f"not make it the volume you meant. RG4 certifies enclosed cavities "
-        f"and, with supplied openings, ducts -- and nothing else (ADR-RG4-001)."
+        # M7 D-B031-10: plain words; no method id, artifact number or decision record
+        f"{len(result.cavities)} cavity(ies) extracted ({result.method.replace('_', ' ')}). "
+        f"Review it: extraction being exact does not make it the volume you meant. FoamCAD vouches "
+        f"for enclosed cavities and, with the openings you capped, ducts -- and nothing else."
     )
 
 
@@ -3128,11 +3163,11 @@ def _require_cavities(ctx: HandlerContext, result) -> None:
 
     if not result.cavities:
         raise GeometryError(
-            f"{ctx.command.command_id}: no enclosed cavity. "
-            f"{' '.join(result.notes)} If this is a duct, pass caps=[{{centre, "
-            f"normal, radius}}, ...] for each opening: RG4 certifies open ducts "
-            f"through the guided workflow only (§21.5), and the openings are "
-            f"not inferred."
+            # M7 D-B029-3: one short sentence (it read as a run of fragments with the notes joined in); the
+            # openings are still not inferred: a cap per opening, or a seed point to locate the leak
+            f"{ctx.command.command_id}: no enclosed cavity. Detect the duct's openings and accept a cap for "
+            f"each (caps=[{{centre, normal, radius}}, ...]); to locate a leak instead, pass "
+            f"seed=<a point in the fluid>."
         )
 
 

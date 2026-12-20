@@ -59,6 +59,15 @@ class ReimportCardHelpers(unittest.TestCase):
         self.assertIn("never re-attached by guess", text)
         self.assertTrue(self.m.summary_text(report, False).startswith("Updated"))
 
+    def test_a_refusal_reads_in_the_cards_words(self):
+        """D-B027-6: the refusal carried the operation id and "pass solid=1..2"."""
+        text = self.m.plain_refusal("DOC.REIMPORT.STEP: two-blocks-taller.step holds 2 solids but the object has 1; "
+                                    "pass solid=1..2 to choose the one this object comes from. Nothing was changed")
+        self.assertEqual(text, "two-blocks-taller.step holds 2 solids but the object has 1; set Solid in file to a "
+                               "number from 1 to 2 to choose the one this object comes from. Nothing was changed")
+        self.assertIn("Solid in file must be a number from 1 to 3",
+                      self.m.plain_refusal("DOC.REIMPORT.STEP: solid must be 1..3 (a.step holds 3 solid(s))"))
+
     def test_params_by_operation(self):
         values = {"unmapped": "suspend", "tolerance": 0.01, "solid": 0, "units": "mm", "anchor": "origin",
                   "open_chains": "construction", "scale": 1.0, "origin": None, "layers": [], "sync_regions": True}
@@ -70,6 +79,14 @@ class ReimportCardHelpers(unittest.TestCase):
 
     def test_no_region_artifact_is_said_plainly(self):
         self.assertEqual(self.m.region_lines([]), ["Regions: no named regions are affected."])
+
+    def test_with_nothing_picked_the_last_import_is_the_target(self):
+        """D-B027-7: the card chose the first body (Base) over the one just imported from a file."""
+        items = [("Base", "Base", False, ""), ("Part", "Part", False, "C:/a.step"),
+                 ("Lid", "Lid", False, "C:/b.step"), ("Box", "Box", False, "")]
+        self.assertEqual(self.m.default_target(items), 2)
+        self.assertEqual(self.m.default_target([("Base", "Base", False, "")]), 0)
+        self.assertEqual(self.m.default_target([]), 0)
 
 
 if __name__ == "__main__":

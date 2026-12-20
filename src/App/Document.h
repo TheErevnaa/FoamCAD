@@ -524,6 +524,8 @@ public:
     static void changeSetBeforeChange(PropertyContainer* owner, Property* prop);
     /// PropertyContainer::Restore(): `prop` has been read from the set
     static void changeSetPropertyRestored(PropertyContainer* owner, Property* prop);
+    /// DynamicProperty::restore(): the set added dynamic property `prop` to `owner`; records the add for undo
+    static void changeSetPropertyAdded(PropertyContainer* owner, Property* prop);
     //@}
     void exportGraphviz(std::ostream&) const;
     std::vector<DocumentObject*> importObjects(Base::XMLReader& reader);

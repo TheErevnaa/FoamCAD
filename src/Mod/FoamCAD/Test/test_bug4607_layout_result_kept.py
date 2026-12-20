@@ -47,6 +47,9 @@ class _Table:
     def currentRow(self):
         return -1
 
+    def resizeColumnsToContents(self):
+        pass
+
 
 class _Result:
     message = "refused: Master.FCStd -> Part.FCStd -> Master.FCStd would form a cycle"
@@ -84,6 +87,16 @@ class ResultKept(unittest.TestCase):
         panel_layout._status("select a link first")
         panel_layout.refresh()
         self.assertIn("select a link first", self.dock._foamcad_status.text)
+
+
+class AnswerColumnsFirst(unittest.TestCase):  # D-B061-1
+    def test_mode_state_and_used_by_come_first(self):
+        links = panel_layout.shown_order(panel_layout._LINK_COLUMNS, panel_layout._LINK_SHOWN)
+        self.assertEqual([panel_layout._LINK_COLUMNS[i] for i in links[:3]], ["Link", "Mode", "State"])
+        self.assertEqual(sorted(links), list(range(len(panel_layout._LINK_COLUMNS))))
+        published = panel_layout.shown_order(panel_layout._PUBLISHED_COLUMNS, panel_layout._PUBLISHED_SHOWN)
+        self.assertEqual([panel_layout._PUBLISHED_COLUMNS[i] for i in published[:2]], ["Interface", "Used by"])
+        self.assertEqual(sorted(published), list(range(len(panel_layout._PUBLISHED_COLUMNS))))
 
 
 if __name__ == "__main__":

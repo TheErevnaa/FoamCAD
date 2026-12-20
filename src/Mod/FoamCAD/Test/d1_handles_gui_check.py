@@ -5,7 +5,8 @@ A 20 mm radius, 40 mm tall cylinder in the isometric view, each tool opened from
 selection with a pick point, as a click stores it:
 
 * BUG-4629 Fillet and Chamfer on the top rim, picked on its near side: the arrow sits at the pick (not the far side
-  of the circle), points out of the corner along the bisector of the top and the wall, and the Fillet chip does not
+  of the circle), points out of the corner along the bisector of the top and the wall (or, M7 O2, along the normal
+  of the top or the wall when the bisector reads poorly on screen), and the Fillet chip does not
   name its value twice ("R: R:").
 * BUG-4630 Pull on the wall: the selection mini toolbar is shown for the pick before the tool opens, and is hidden
   (or clear of the grip) once the tool is open; Create Cylinder shows none.
@@ -164,10 +165,15 @@ def edge_handle(doc, cyl, command, label):
     direction.normalize()
     outward = V(radial.x, radial.y, 1.0)
     outward.normalize()
-    check(direction.dot(outward) > 0.85,
-          "BUG-4629 %s: the arrow points out of the corner along the faces' bisector (direction %s, bisector %s, "
-          "cos %.2f)" % (label, tuple(round(c, 2) for c in direction), tuple(round(c, 2) for c in outward),
-                         direction.dot(outward)))
+    # M7 O2 (d76a77dc33, owner item): where the bisector reads poorly on screen (the iso view), the arrow takes the
+    # outward normal of a face beside the edge (the top's +Z or the wall's radial), across the edge.
+    face_normals = (V(0, 0, 1), V(radial.x, radial.y, 0))
+    along = direction.dot(outward) > 0.85 or any(direction.dot(n) > 0.99 for n in face_normals)
+    check(along and direction.dot(outward) > 0.5,
+          "BUG-4629 / M7 O2 %s: the arrow points out of the corner along the faces' bisector or a face normal "
+          "beside the edge (direction %s, bisector %s, cos %.2f)"
+          % (label, tuple(round(c, 2) for c in direction), tuple(round(c, 2) for c in outward),
+             direction.dot(outward)))
     chips = [f for f in canvas().parentWidget().findChildren(QtWidgets.QFrame, "FoamCADChip") if f.isVisible()] \
         + [f for f in canvas().findChildren(QtWidgets.QFrame, "FoamCADChip") if f.isVisible()]
     for chip in chips:

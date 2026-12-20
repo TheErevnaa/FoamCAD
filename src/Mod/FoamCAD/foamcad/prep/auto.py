@@ -175,9 +175,11 @@ def protect_set(ctx: HandlerContext) -> None:
 # ------------------------------------------------------------------ PREP.AUTO
 
 #: BUG-2775: the tool that closes a finding Fix All's stages leave open, named in its refusal.
-_FILL_HOLES = "Repair > Fill All Holes (PREP.FILL_HOLES) closes the openings."
+#: D-B048-10: the path is the ribbon's (both tools sit in the Repair tab's Advanced menu).
+_FILL_HOLES = "Repair > Advanced > Fill All Holes (PREP.FILL_HOLES) closes the openings."
 NEXT_TOOL = {"GEOM.FREE_EDGES": _FILL_HOLES, "GEOM.OPEN_SHELL": _FILL_HOLES, "GEOM.NO_SOLID": _FILL_HOLES,
-             "GEOM.THIN_GAP": "Repair > Fix Topology with mode gap (PREP.FIX_TOPOLOGY) closes a thin gap."}
+             "GEOM.THIN_GAP": "Repair > Advanced > Fix Topology with mode gap (PREP.FIX_TOPOLOGY) closes a thin "
+                              "gap."}
 
 #: Stage outcomes that mean "ran, changed nothing, nothing wrong".
 _QUIET = {"nothing_to_do", "skipped"}

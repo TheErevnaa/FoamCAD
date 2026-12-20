@@ -594,6 +594,9 @@ class AssemblyGuiTests(unittest.TestCase):
         self.assertIn("Destination:BoltLink", description)
         self.assertIn("SourceDoc:Bolt", description)
         self.assertIn("hidden", description)
+        self.link.FoamCADSuppressed = '{"joints": []}'  # M7 D-B054-10: a suppressed component says so
+        self.addCleanup(vars(self.link).pop, "FoamCADSuppressed", None)
+        self.assertIn("suppressed", self.tree.describe_selection([self.link]))
 
     def test_tree_drop_intent_preserves_native_reorder_and_names_copy_modes(self):
         qt = types.SimpleNamespace(ControlModifier=1, ShiftModifier=2)
@@ -736,7 +739,7 @@ class AssemblyGuiTests(unittest.TestCase):
             self.assertEqual(later, [])
             end(ok=True, artifacts=[types.SimpleNamespace(payload=payload)])
         from foamcad.cad.assembly_mates import NATIVE_TYPE
-        self.assertEqual(later, [(NATIVE_TYPE["Coincident"], "Coincident: two planes")])
+        self.assertEqual(later, [(NATIVE_TYPE["Coincident"], "Coincident (a Distance joint): two planes")])  # M7 D-B053-5
 
     def test_flexible_second_press_sees_the_first_press(self):  # BUG-2422
         review = importlib.import_module("Gui.commands_assembly_review")
@@ -846,11 +849,16 @@ class AssemblyGuiTests(unittest.TestCase):
         try:
             self.assertEqual(mates.scope_exclude(['A', 'B', 'C', 'D'], ['B', 'D']), ['A', 'C'])
             self.assertEqual(mates.scope_exclude(['A', 'B'], []), [])  # nothing picked: the whole assembly
+            # M7 D-B054-4: one picked component is checked against the rest, not against nothing
+            self.assertEqual(mates.scope_ignore(['A', 'B', 'C', 'D'], ['B']), [['A', 'C'], ['A', 'D'], ['C', 'D']])
+            self.assertEqual(mates.scope_ignore(['A', 'B', 'C'], ['A', 'B']), [])
             source = Path(mates.__file__).read_text(encoding='utf-8')
             card = source[source.index('def interference_card('):source.index('def bom_dialog(')]
             self.assertIn('FoamCADInterferenceSelectedOnly', card)
             self.assertIn('.common(', card)                  # the clash volume of the picked row
             self.assertIn('show_ghosts(', card)
+            self.assertIn('_show(dialog, outside=True)', card)  # M7 D-B054-3: left of the view, headings whole
+            self.assertIn('ResizeToContents', card)
             self.assertNotIn('interference_card(assembly, [], run)', source)  # the selection reaches the card
         finally:
             sys.modules.pop('Gui.commands_assembly_mates', None)
@@ -972,6 +980,31 @@ class AssemblyGuiTests(unittest.TestCase):
                        '"reference1": refs[0], "reference2": refs[1]'):
             self.assertIn(needle, card)
 
+    def test_m7_export_asks_to_replace_once(self):  # D-B054-12: the save dialog asked about the STEP already
+        self.assertFalse(self.adapter.replace_question_needed(True, True))
+        self.assertFalse(self.adapter.replace_question_needed(True, False))
+        self.assertTrue(self.adapter.replace_question_needed(False, True))
+        self.assertFalse(self.adapter.replace_question_needed(False, False))
+
+    def test_m7_joint_suggestion_names_the_card_type(self):  # D-B053-5: type Distance, hint said only Coincident
+        self.assertEqual(self.ui.suggestion_text("Coincident", "Distance", "two planar faces"),
+                         "Coincident (a Distance joint): two planar faces")
+        self.assertEqual(self.ui.suggestion_text("Parallel", "Parallel", "two planes"), "Parallel: two planes")
+
+    def test_m7_cards_open_beside_the_view(self):  # D-B052-6 / D-B055-1: a card does not cover the model
+        self.assertEqual(self.ui.side_position((100, 50, 1000, 600), (400, 300)), (112, 62))
+        self.assertIsNone(self.ui.side_position((0, 0, 300, 600), (400, 300)))  # too narrow: Qt places it
+        # D-B051-4: the Insert part picker opens left of the view (over the panels), else at its top left
+        self.assertEqual(self.ui.left_of_view_position((500, 50, 800, 600), (460, 300), 0), (40, 62))
+        self.assertEqual(self.ui.left_of_view_position((300, 50, 1000, 600), (460, 300), 0), (312, 62))
+        ui_text = Path(self.ui.__file__).read_text(encoding="utf-8")
+        self.assertIn("beside_view(dialog, outside=True)", ui_text[ui_text.index("def insert_picker("):])
+        gui = Path(self.ui.__file__).resolve().parent
+        ui = (gui / "assembly_ui.py").read_text(encoding="utf-8")
+        self.assertIn("beside_view(dialog)", ui[ui.index("def _exec("):ui.index("def front(")])
+        mates = (gui / "commands_assembly_mates.py").read_text(encoding="utf-8")
+        self.assertIn("assembly_ui.beside_view(dialog, outside)", mates[mates.index("def _show("):mates.index("MATE_FIELDS")])
+
     def test_w3e_cards_take_the_keyboard(self):  # D9: one Esc closes a card a menu opened, Enter commits it
         gui = Path(self.ui.__file__).resolve().parent
         ui = (gui / "assembly_ui.py").read_text(encoding="utf-8")
@@ -1042,8 +1075,16 @@ class AssemblyGuiTests(unittest.TestCase):
             matereg = importlib.import_module("Gui.commands_assembly_matereg")
         try:
             self.assertEqual(matereg.split_ref("Shaft.Face3"), ("Shaft", "Face3"))
-            self.assertEqual(matereg.split_ref("Asm.Shaft.Edge2"), ("Asm", "Edge2"))
+            # M7 D-B053-3: a pick through an assembly names the component that owns the element
+            self.assertEqual(matereg.split_ref("Asm.Shaft.Edge2"), ("Shaft", "Edge2"))
+            self.assertEqual(matereg.split_ref("Asm.Shaft.;#14:1;:G0;XTR;:Hf89:8,F.Face6"), ("Shaft", "Face6"))
+            self.assertEqual(matereg.split_ref("Asm.Shaft."), ("Shaft", ""))
             self.assertEqual(matereg.split_ref(""), ("", ""))
+            # M7 D-B053-4: List mate references reads the component behind a face or tree row, not the assembly
+            self.assertEqual(matereg.picked_part("Assembly", ["BaseLink.Face6"]), "BaseLink")
+            self.assertEqual(matereg.picked_part("Assembly", ["BaseLink."]), "BaseLink")
+            self.assertEqual(matereg.picked_part("Base", []), "Base")
+            self.assertEqual(matereg.picked_part("Base", ["Face6"]), "Base")
             params = matereg.form_params({"element": "Shaft.Face3", "name": " seat ", "role": "secondary",
                                           "mate_type": "Concentric"})
             self.assertEqual(params, {"part": "Shaft", "name": "seat", "element": "Face3", "role": "secondary",
@@ -1169,6 +1210,7 @@ class AssemblyGuiTests(unittest.TestCase):
             source = inspect.getsource(review.mass_card)
             self.assertIn('params["densities"]', source)
             self.assertNotIn("NoEditTriggers", source)
+            self.assertIn("FoamCADMassOverlapNote", source)  # M7 D-B054-11: overlaps count in each part
         finally:
             sys.modules.pop("Gui.commands_assembly_review", None)
             sys.modules.pop("Gui.commands_assembly_mates", None)

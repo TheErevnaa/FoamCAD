@@ -954,6 +954,13 @@ class TestSerialization(unittest.TestCase):
         self.assertEqual(reloaded, rule)
         self.assertEqual(str(reloaded.rule_id), str(rule.rule_id))
 
+    def test_a_bare_predicate_tree_is_a_rule(self):
+        """D-B034-9: one level of predicate is enough."""
+        bare = SelectionRuleDefinition.from_dict({"predicate": "surface_type", "surface_type": "cylinder"})
+        nested = SelectionRuleDefinition.from_dict(
+            {"predicate": {"predicate": "surface_type", "surface_type": "cylinder"}})
+        self.assertEqual(bare.predicate, nested.predicate)
+
     def test_a_rule_id_is_a_selrule_id(self):
         rule = SelectionRuleDefinition.create(predicate=Always())
         self.assertEqual(rule.rule_id.kind.value, "selrule")

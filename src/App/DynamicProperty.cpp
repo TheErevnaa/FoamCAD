@@ -31,6 +31,7 @@
 
 #include "DynamicProperty.h"
 #include "Application.h"
+#include "Document.h"
 #include "Property.h"
 #include "PropertyContainer.h"
 
@@ -382,7 +383,11 @@ Property* DynamicProperty::restore(PropertyContainer& pc,
     if (auto existing = pc.getPropertyByName(PropName); existing && existing->getContainer() == &pc) {
         return existing;
     }
-    return addDynamicProperty(pc, TypeName, PropName, group, doc, attribute, readonly, hidden);
+    Property* prop = addDynamicProperty(pc, TypeName, PropName, group, doc, attribute, readonly, hidden);
+    if (prop && Document::anyApplyingChangeSet()) {
+        Document::changeSetPropertyAdded(&pc, prop);  // FoamCAD (fix2): undo of the apply removes it
+    }
+    return prop;
 }
 
 DynamicProperty::PropData DynamicProperty::getDynamicPropertyData(const Property* prop) const

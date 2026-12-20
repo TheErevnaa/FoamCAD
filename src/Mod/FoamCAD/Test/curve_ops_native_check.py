@@ -375,6 +375,17 @@ def analyze_checks(doc, run, facade):
     rep = artifact(r, "curve_analysis")
     check("bridge analysis returns a comb sample per sample point",
           rep is not None and len(rep["edges"][0]["comb"]) == 64 and len(rep["edges"][0]["comb"][0]) == 6)
+    # M7 D-B044-8: several curves in one call; the join between two objects is reported, edges by name
+    made(doc, ok(run("CAD.CURVE.CREATE", kind="polyline", name="LegA", points=pts((0, 0, 80), (10, 0, 80))), "leg A"))
+    made(doc, ok(run("CAD.CURVE.CREATE", kind="polyline", name="LegB", points=pts((10, 0, 80), (10, 10, 80))), "leg B"))
+    r = ok(run("CAD.CURVE.ANALYZE", target=["LegA", "LegB.Edge1"]), "analyze two curves together")
+    rep = artifact(r, "curve_analysis")
+    check(f"two curves: one 90 deg join between LegA.Edge1 and LegB.Edge1 ({rep and rep['joins']})",
+          rep is not None and len(rep["joins"]) == 1 and abs(rep["joins"][0]["angle_deg"] - 90) < 1e-6
+          and sorted(rep["joins"][0]["edges"]) == ["LegA.Edge1", "LegB.Edge1"]
+          and [e["edge"] for e in rep["edges"]] == ["LegA.Edge1", "LegB.Edge1"]
+          and rep["target"] == ["LegA", "LegB.Edge1"])
+    refused(run("CAD.CURVE.ANALYZE", target=["LegA", "LegB"], edges=[1]), "edges with a target list", "edges")
     refused(run("CAD.CURVE.ANALYZE", target="Square", edges=[9]), "a missing edge index", "no edge")
     refused(run("CAD.CURVE.ANALYZE", target="Square.Face1"), "a face reference", "Edge")
     refused(run("CAD.CURVE.ANALYZE", target="Square", samples=2), "two samples", "samples")

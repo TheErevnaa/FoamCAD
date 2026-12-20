@@ -185,10 +185,26 @@ def _material_deviation(before, after) -> float | None:
     except Exception:  # noqa: BLE001 - no difference, no measurement
         return None
     if not changed:
-        return 0.0
-    reference = Part.makeCompound(list(before.Faces))
+        # D-B049-3: a wall tilted by a fraction of a millimetre (two near-coplanar faces merged onto one plane)
+        # leaves slivers the booleans do not return; when the volume moved, measure the new surface against the
+        # old one and the old against the new instead of reporting 0.
+        try:
+            moved = abs(abs(after.Volume) - abs(before.Volume)) > 1e-9 * max(1.0, abs(before.Volume)) + 1e-7
+        except Exception:  # noqa: BLE001
+            moved = False
+        if not moved:
+            return 0.0
+        return round(max(_worst_distance(after.Faces, Part.makeCompound(list(before.Faces))),
+                         _worst_distance(before.Faces, Part.makeCompound(list(after.Faces)))), 9)
+    return round(_worst_distance(changed, Part.makeCompound(list(before.Faces))), 9)
+
+
+def _worst_distance(faces, reference) -> float:
+    """The largest distance from sample points of *faces* (vertices, tessellation, a UV grid) to *reference*."""
+    import Part  # noqa: PLC0415
+
     worst = 0.0
-    for face in changed:
+    for face in faces:
         points = [v.Point for v in face.Vertexes]
         try:
             deflection = max(face.BoundBox.DiagonalLength * 0.1, 1e-3)
@@ -212,6 +228,49 @@ def _material_deviation(before, after) -> float | None:
                 worst = max(worst, reference.distToShape(Part.Vertex(point))[0])
             except Exception:  # noqa: BLE001
                 continue
+    return worst
+
+
+def _surface_deviation(before, after) -> float:
+    """How far the faces a merge replaced lie from the faces that replace them, in mm (D-B049-3).
+
+    A merge within an angle and a distance snaps nearby faces onto one surface. The result carries face
+    tolerances as wide as that distance, so the booleans of `_material_deviation` see the thin wedge as
+    coincident and measure nothing, and no vertex need move. Sample each face that is in only one of the
+    two shapes (vertices, its tessellation and a UV grid) against the other shape's faces; the worst
+    distance either way is how far the wall moved.
+    """
+    import Part  # noqa: PLC0415
+
+    def only_in(a, b):
+        return [f for f in a.Faces if not any(f.isSame(g) for g in b.Faces)]
+
+    worst = 0.0
+    for faces, other in ((only_in(before, after), after), (only_in(after, before), before)):
+        if not faces:
+            continue
+        reference = Part.makeCompound(list(other.Faces))
+        for face in faces:
+            points = [v.Point for v in face.Vertexes]
+            try:
+                mesh = list(face.tessellate(max(face.BoundBox.DiagonalLength * 0.1, 1e-3))[0])
+                points += mesh[:: max(1, len(mesh) // 64)]
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                u0, u1, v0, v1 = face.ParameterRange
+                for i in range(1, 8):
+                    for j in range(1, 8):
+                        u, v = u0 + (u1 - u0) * i / 8.0, v0 + (v1 - v0) * j / 8.0
+                        if face.isPartOfDomain(u, v):
+                            points.append(face.valueAt(u, v))
+            except Exception:  # noqa: BLE001
+                pass
+            for point in points:
+                try:
+                    worst = max(worst, reference.distToShape(Part.Vertex(point))[0])
+                except Exception:  # noqa: BLE001
+                    continue
     return round(worst, 9)
 
 
@@ -433,8 +492,7 @@ def _governed(
 
     if record.topology.changed:
         record.warnings.append(
-            f"{operation} changed the topology: "
-            f"{record.topology.faces_before} -> {record.topology.faces_after} faces. "
+            f"{operation} changed the topology: {record.topology.describe()}. "  # D-B050-3: what changed
             f"Any named region on the affected faces needs review."  # BUG-4182: no spec clause
         )
 
@@ -505,27 +563,23 @@ _MESH_FORMATS = {"DOC.IMPORT.STL", "DOC.IMPORT.OBJ", "DOC.IMPORT.GLTF", "DOC.IMP
 _FORMAT_WARNINGS = {
     "DOC.IMPORT.STL": (
         "STL is tessellated, not exact: the import is a triangle mesh with no "
-        "analytic surfaces. 3.7 keeps exact geometry as the authoring "
-        "authority, so an STL cannot be the basis of a published package.",
+        "analytic surfaces, so an STL cannot be the basis of a published package.",
     ),
     "DOC.IMPORT.OBJ": (
         "OBJ is tessellated, not exact: the import is a triangle mesh with no "
-        "analytic surfaces, so it is a shell and not a solid. 3.7 keeps exact "
-        "geometry as the authoring authority, so an OBJ cannot be the basis of "
-        "a published package.",
+        "analytic surfaces, so it is a shell and not a solid, and an OBJ cannot "
+        "be the basis of a published package.",
         "OBJ material, group and object records (usemtl / g / o) and any "
         "companion .mtl are not read: they carry no geometry, and an imported "
         "string is not a semantic region.",
     ),
     "DOC.IMPORT.GLTF": (
         "glTF is tessellated, not exact: the import is a triangle mesh with no "
-        "analytic surfaces. 3.7 keeps exact geometry as the authoring "
-        "authority, so a glTF cannot be the basis of a published package.",
+        "analytic surfaces, so a glTF cannot be the basis of a published package.",
     ),
     "DOC.IMPORT.MESH": (
         "PLY and 3MF are tessellated, not exact: the import is a triangle mesh "
-        "with no analytic surfaces. 3.7 keeps exact geometry as the authoring "
-        "authority, so a PLY or 3MF cannot be the basis of a published package.",
+        "with no analytic surfaces, so a PLY or 3MF cannot be the basis of a published package.",
         "Colours, materials and 3MF build items beyond the triangles are not read.",
     ),
 }
@@ -623,7 +677,8 @@ def _insert_gltf(doc, path: Path, operation_id: str) -> dict:
                 continue
             shape = shape.copy()
             shape.Placement = leaf.getGlobalPlacement()
-            obj = doc.addObject("Part::Feature", "ImportedMesh")
+            # D-B026-4: named after its node, as Import STEP names a body after its product
+            obj = doc.addObject("Part::Feature", leaf.Label or path.stem or "ImportedMesh")
             obj.Shape = shape
             obj.Label = leaf.Label or path.stem
             notes["bodies"] += 1
@@ -1565,6 +1620,11 @@ def _import(ctx: HandlerContext) -> None:
     # L5-016: the report travels with the document, so Import Report can show
     # it for a reopened document. On the first imported body, inside this
     # transaction, so a rollback or Undo removes it with the geometry.
+    if ctx.command.command_id == "DOC.IMPORT.STEP":
+        from foamcad.publish.reimport import remember_source  # noqa: PLC0415
+        for obj in imported:  # D-B027-7: Update from File starts from the file each body came from
+            if getattr(obj, "TypeId", "") == "Part::Feature":
+                remember_source(obj, path)
     if imported:
         import_record.attach(imported[0], {
             "operation_id": ctx.command.command_id,
@@ -1869,8 +1929,11 @@ def _heal_result(shape, tolerance: Tolerance):
     `deviation` is the wall measure `_governed` should use, None to let it
     estimate one.
     """
+    from ..cad.tolerance_health import repair  # noqa: PLC0415
+
     try:
-        healed = _heal_shape(shape.copy(), tolerance)
+        # D-B049-4: inherited tolerance damage is repaired in the healed copy, not in the source (HEAL_EXEMPT).
+        healed = _heal_shape(repair(shape)[0].copy(), tolerance)
     except Exception as exc:
         raise GeometryError(f"PREP.HEAL: {exc}") from exc
 
@@ -2192,6 +2255,7 @@ def _same_domain_repair(
         # deviation must stay within `max_deviation` (default: the distance, 0.01 mm).
         from . import repair_extra  # noqa: PLC0415
 
+        description = "merge faces within the angle and distance given onto one surface (a wall can move)"
         tolerance = tolerance_from_params(params)
         if tolerance.policy is RepairPolicy.DECLARED_TOLERANCE and tolerance.maximum_mm is None:
             tolerance = Tolerance(policy=tolerance.policy, working_mm=tolerance.working_mm,
@@ -2222,8 +2286,12 @@ def _same_domain_repair(
             },
         )
     )
-    measured = (_material_deviation(base.Shape, result)
-                if tolerance.policy is not RepairPolicy.STRUCTURAL_ONLY else None)
+    measured = None
+    if tolerance.policy is not RepairPolicy.STRUCTURAL_ONLY:
+        # D-B049-3: the booleans miss a wall a merge moved by less than the result's own tolerance.
+        material, surface = _material_deviation(base.Shape, result), _surface_deviation(base.Shape, result)
+        measured = surface if material is None and surface > 0.0 else (
+            None if material is None else max(material, surface))
     _governed(ctx, base, result, tolerance, operation, name=name, deviation=measured)
 
 

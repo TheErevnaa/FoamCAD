@@ -334,9 +334,37 @@ class HeldButtonTests(unittest.TestCase):
             mates._keep_whole(label)
             label.setText("Inferred: Coincident. A reason long enough to wrap.")
             self.assertEqual((label.minimum, len(later)), (0, 1), "held: the height waits")
+            self.assertEqual(label.shown, "", "r116: held: the text waits too (its size hint moved Done a pixel)")
+            label.setText("Inferred: Coincident.")
+            self.assertEqual((label.shown, len(later)), ("", 1), "held: one wait, for the newest text")
             button.down = False
             later.pop()()
             self.assertEqual((label.minimum, later), (40, []), "released: the line is as tall as its text")
+            self.assertEqual(label.shown, "Inferred: Coincident.", "released: the newest text is shown")
+
+    def test_r116_the_inference_waits_for_the_release(self):
+        # the inference landing while Done is held switches the type and shows or hides its rows: it waits
+        import test_p34_e1a_assembly_note as e1a  # noqa: PLC0415
+
+        mates = e1a._gui_module("commands_assembly_mates")
+        later, ran, button = [], [], types.SimpleNamespace(down=True)
+        button.isDown = lambda: button.down
+        hint = types.SimpleNamespace(window=lambda: types.SimpleNamespace(findChildren=lambda _kind: [button]))
+        qt = (types.SimpleNamespace(QTimer=types.SimpleNamespace(singleShot=lambda _ms, fn: later.append(fn))),
+              types.SimpleNamespace(QAbstractButton=object))
+        with patch.object(mates.assembly_ui, "qt", lambda: qt):
+            mates._after_release(hint, lambda: ran.append(1))
+            self.assertEqual((ran, len(later)), ([], 1), "held: the inferred type waits")
+            later.pop()()
+            self.assertEqual((ran, len(later)), ([], 1), "still held: it waits again")
+            button.down = False
+            later.pop()()
+            self.assertEqual((ran, later), ([1], []), "released: shown")
+
+            def closed():
+                raise RuntimeError("Internal C++ object already deleted.")
+            mates._after_release(types.SimpleNamespace(window=closed), lambda: ran.append(2))
+            self.assertEqual(ran, [1], "a card closed meanwhile is left alone")
 
 if __name__ == "__main__":
     unittest.main()

@@ -363,8 +363,9 @@ class Model:
         for owner, others in sorted(overlaps.items()):
             self.findings.append(finding(
                 "FACE_IN_TWO_SURFACES", "blocking",
-                f"surface {self.name_of(owner)!r} shares faces with {', '.join(sorted(map(self.name_of, others)))}; "
-                "a face belongs to one surface only", [owner, *sorted(others)]))
+                f"surface {self.shown_name(owner)!r} shares faces with "
+                f"{', '.join(sorted(map(self.shown_name, others)))}; a face belongs to one surface only",
+                [owner, *sorted(others)]))
 
     def _refs(self, region):
         membership = self.regions.memberships.get((region.sem_id, self.rev))
@@ -374,6 +375,13 @@ class Model:
         for region in self.surfaces + self.volumes + self.interfaces:
             if str(region.sem_id) == sem_id:
                 return region.export_name
+        return sem_id
+
+    def shown_name(self, sem_id: str) -> str:
+        """The name the Regions panel shows (D-B037-5: findings read in the GUI named the export names)."""
+        for region in self.surfaces + self.volumes + self.interfaces:
+            if str(region.sem_id) == sem_id:
+                return getattr(region, "display_name", "") or region.export_name
         return sem_id
 
     def body_of(self, sid: str) -> str | None:
@@ -430,10 +438,12 @@ class Model:
             count = sum(1 for i in range(1, len(shape.Faces) + 1) if (name, f"Face{i}") not in self.face_owner)
             if count:
                 body = next((r for r in self.volumes if name in self.volume_objects[str(r.sem_id)]), None)
-                label = body.export_name if body is not None else safe_text(getattr(obj, "Label", name))
+                label = (self.shown_name(str(body.sem_id)) if body is not None
+                         else safe_text(getattr(obj, "Label", name)))
                 out.append(finding("UNNAMED_FACES", "blocking",
                                    f"{count} face(s) of body {label!r} belong to no surface; name them "
-                                   "(Named Regions > Find Unassigned)", [body.sem_id] if body is not None else []))
+                                   "(Regions tab > Check > Find Unassigned)",
+                                   [body.sem_id] if body is not None else []))
         return out
 
 

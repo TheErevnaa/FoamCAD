@@ -567,7 +567,7 @@ def main() -> int:
             f"extraction runs on the governed path ({result.status.value})",
         )
         check(
-            any("review" in w for w in result.warnings),
+            any("review" in w.lower() for w in result.warnings),
             "and says a human must confirm the volume: exact is not intended",
         )
 

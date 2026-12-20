@@ -44,7 +44,7 @@ class PreviewRoleTests(unittest.TestCase):
         gui = types.ModuleType('FoamGui')
         gui.activeDocument = lambda: types.SimpleNamespace(activeView=lambda: view)
         coin = types.SimpleNamespace(
-            SoSeparator=Node, SoPickStyle=Pick, SoMaterial=Material,
+            SoSeparator=Node, SoPickStyle=Pick, SoMaterial=Material, SoPolygonOffset=types.SimpleNamespace,  # M7 D-B043-6
             SoInput=Input, SoDB=types.SimpleNamespace(readAll=lambda _: Node()))
         pivy = types.ModuleType('pivy')
         pivy.coin = coin
@@ -66,7 +66,7 @@ class PreviewRoleTests(unittest.TestCase):
             preview.display(document, types.SimpleNamespace(artifacts=[
                 artifact('original'), artifact('added'), artifact('removed'), artifact()]))
             overlay = root.children[0]
-            materials = [instance.children[0] for instance in overlay.children[1:]]
+            materials = [instance.children[0] for instance in overlay.children[2:]]  # after pick style, offset
             self.assertEqual([m.diffuseColor for m in materials], [
                 (0.67, 0.70, 0.73), (0.10, 0.82, 1.0),
                 (1.0, 0.35, 0.20), (0.15, 0.8, 1.0)])

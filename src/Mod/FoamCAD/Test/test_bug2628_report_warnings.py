@@ -56,7 +56,7 @@ def _run(fn_name, texts, between=None):
         timer = types.SimpleNamespace(singleShot=lambda _ms, fn: queued.append(fn))
         bar._qt = lambda: (types.SimpleNamespace(QTimer=timer), None, None)
 
-        def notify(text, level="message"):  # the real one records the notice, then updates the prompt
+        def notify(text, level="message", whole=False):  # the real one records the notice, then updates the prompt
             sys.modules["notices"].record(text, level)
             rec.prompt.append((text, level))
 

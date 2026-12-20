@@ -192,6 +192,34 @@ def _native_tree_panel(window, QtWidgets):  # pragma: no cover - GUI
     return model, panel, tree
 
 
+def _keep_model_dock_hidden(window, model, QtCore, QtWidgets):  # pragma: no cover - GUI
+    """M7 D-B074-6: Preferences OK stores the tree-view mode of the General page; in a new profile that changes the
+    stored value, and the main window then shows its dock windows again (or rebuilds the Model dock), which brought
+    back the emptied Model dock beside Structure. The Model dock, and any new one, is hidden again when it shows."""
+
+    class _Guard(QtCore.QObject):
+        def eventFilter(self, _watched, event):  # noqa: N802 - Qt API
+            # ChildPolished: sent once a new child is fully made, before it first shows (ChildAdded comes from its
+            # constructor, before it is a dock or has its name)
+            child = event.child() if event.type() == QtCore.QEvent.ChildPolished else None
+            if isinstance(child, QtWidgets.QDockWidget) and child.objectName() == NATIVE_MODEL_DOCK_NAME:
+                self.watch(child)
+                QtCore.QTimer.singleShot(0, self.hide_model)
+            return False
+
+        def watch(self, dock):
+            dock.visibilityChanged.connect(lambda shown: shown and QtCore.QTimer.singleShot(0, self.hide_model))
+
+        def hide_model(self):
+            for dock in window.findChildren(QtWidgets.QDockWidget, NATIVE_MODEL_DOCK_NAME):
+                dock.hide()
+
+    guard = _Guard(window)
+    guard.watch(model)
+    window.installEventFilter(guard)
+    return guard
+
+
 def _structure_page(tabs, native_panel, native_tree, QtWidgets):  # pragma: no cover - GUI
     page = QtWidgets.QWidget(tabs)
     layout = QtWidgets.QVBoxLayout(page)
@@ -278,6 +306,8 @@ def install_structure():  # pragma: no cover - requires GUI
     window.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
     dock.setMinimumWidth(275)
     native_model.hide()
+    # M7 D-B074-6 / D-B092-1: OK in Preferences showed the emptied Model dock again; it is hidden when it shows
+    dock._foamcad_model_guard = _keep_model_dock_hidden(window, native_model, QtCore, QtWidgets)
     # Raise, don't merely add.  Qt tabifies docks that share an area, and a
     # tabbed dock that is not the current tab reports `isVisible() == False`.
     # That is not cosmetic here: FoamCAD's TreeWidget attaches its selection

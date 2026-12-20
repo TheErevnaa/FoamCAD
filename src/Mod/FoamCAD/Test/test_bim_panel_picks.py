@@ -139,5 +139,44 @@ class TestBimPoints(unittest.TestCase):
         self.assertFalse(bim_points.clicks_by_default("Door"))
 
 
+class TestM7BimRows(unittest.TestCase):
+    def test_level_list_shows_labels_and_sends_names(self):  # D-B086-2
+        shown = bim_panel.shown_names([("BuildingPart", "Level 1"), ("BuildingPart001", "Level 2")])
+        self.assertEqual(shown, {"Level 1": "BuildingPart", "Level 2": "BuildingPart001"})
+        twins = bim_panel.shown_names([("A", "Level"), ("B", "Level")])
+        self.assertEqual(twins, {"Level (A)": "A", "Level (B)": "B"})
+        bim_panel._SHOWN_NAME.clear()
+        bim_panel._SHOWN_NAME.update(shown)
+        try:
+            column = {k: f["default"] for k, f in ((f["name"], f) for f in bim_panel.TOOLS["Column"]["fields"])}
+            self.assertEqual(bim_panel.bim_params("Column", dict(column, level="Level 2"))["level"], "BuildingPart001")
+        finally:
+            bim_panel._SHOWN_NAME.clear()
+
+    def test_esc_closes_unless_a_segment_is_half_clicked(self):  # D-B086-4
+        self.assertFalse(bim_points.esc_stops_clicking(("start", "end"), set()))
+        self.assertTrue(bim_points.esc_stops_clicking(("start", "end"), {"start"}))
+        self.assertFalse(bim_points.esc_stops_clicking(("position",), set()))
+        self.assertFalse(bim_points.esc_stops_clicking(("position",), {"position"}))
+
+    def test_edit_form_uses_the_tool_words(self):  # D-B086-5
+        self.assertEqual(bim_panel.edit_label("Column", "Length"), "Width")
+        self.assertEqual(bim_panel.edit_label("Column", "Width"), "Depth")
+        self.assertEqual(bim_panel.edit_label("Beam", "Height"), "Depth")
+        self.assertEqual(bim_panel.edit_label("Slab", "Height"), "Thickness")
+        self.assertEqual(bim_panel.edit_label("Wall", "Width"), "Thickness")
+        self.assertEqual(bim_panel.edit_label("Wall", "Offset"), "Offset")
+
+
+class TestShownNames(unittest.TestCase):  # D-B085-1 (lane r), kept on lane d's D-B086-2 map: shown text -> name
+    def test_the_lists_show_labels(self):
+        self.assertEqual(bim_panel.shown_names([("BuildingPart002", "House"), ("BuildingPart001", "First")]),
+                         {"House": "BuildingPart002", "First": "BuildingPart001"})
+
+    def test_a_shared_label_names_the_object(self):
+        self.assertEqual(bim_panel.shown_names([("BuildingPart", "Level"), ("BuildingPart001", "Level")]),
+                         {"Level (BuildingPart)": "BuildingPart", "Level (BuildingPart001)": "BuildingPart001"})
+
+
 if __name__ == "__main__":
     unittest.main()

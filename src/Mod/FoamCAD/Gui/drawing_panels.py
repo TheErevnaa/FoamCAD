@@ -54,27 +54,17 @@ def select_ribbon_tab(tabs, label):
     return False
 
 
-#: PLAN-021 A5-29: the last template / projection a sheet form committed with (this session).
-LAST_SHEET = {}
-
-
 def sheet_default(key):
-    """Default of a sheet form's ``template`` or ``projection``: the last choice, else the title-block template and
-    the projection the template implies."""
-    return LAST_SHEET.get(key, {"template": M.FORM_TEMPLATE, "projection": M.BY_TEMPLATE}[key])
-
-
-def remember_sheet(values):
-    for key in ("template", "projection"):
-        if values.get(key):
-            LAST_SHEET[key] = values[key]
+    """Default of a sheet form's ``template`` or ``projection``: the title-block template and the projection the
+    template implies. M7 D-B047-1: the last choice is remembered as every other option is (the form's options
+    memory, PLAN-021 A5-29), so Reset puts these back too; it used to be the default itself."""
+    return {"template": M.FORM_TEMPLATE, "projection": M.BY_TEMPLATE}[key]
 
 
 def sheet_params(values):
     params = {"template": values["template"]}
     if values["projection"] != M.BY_TEMPLATE:
         params["projection"] = values["projection"]
-    remember_sheet(values)
     name = str(values.get("name") or "").strip()
     if name:
         params["name"] = name
@@ -495,7 +485,7 @@ def save_header(ext, field="path"):  # pragma: no cover - GUI
                 return
             widget = dock._foamcad_fields[field][0]
             path = file_dialog("save", dock, tr("Export drawing"), save_filter(ext), key="drawing",
-                               name=os.path.basename(widget.text()))
+                               name=widget.text())  # M7 D-B076-3: the File box's folder, not the last one
             if path:
                 widget.setText(path)
 
@@ -642,7 +632,8 @@ def _raise_drawing_tab():  # pragma: no cover - GUI
 def open_new_sheet():  # pragma: no cover - GUI
     from .options_host import OptionField  # noqa: PLC0415
 
-    if _document(tr("New Drawing Sheet")) is None:
+    document = _document(tr("New Drawing Sheet"))
+    if document is None:
         return None
     _raise_drawing_tab()
     fields = (
@@ -653,9 +644,13 @@ def open_new_sheet():  # pragma: no cover - GUI
                     help="by template: third angle on an ASME sheet, first angle (ISO) otherwise"),
         OptionField("name", "Name", "text", "Drawing"),
     )
+    def after(result):  # D-B072-2: the new sheet opens in its tab, as Make Drawing's does (BUG-3703)
+        if getattr(result, "succeeded", False):
+            _ext().show_made_sheet(document, result)
+
     return _panel("DrawingSheet", tr("New Drawing Sheet"), fields, OP_SHEET, sheet_params,
                   "Adds a drawing sheet. Done adds one undo step, Esc cancels.",
-                  prompt=tr("Choose the template, then Done."))
+                  prompt=tr("Choose the template, then Done."), after=after)
 
 
 #: BUG-3393: the Title Block panel's sheet chooser (a key no template field uses: they are upper case)
@@ -832,7 +827,7 @@ def open_projected_view():  # pragma: no cover - GUI
     if not _need(views, tr("drawing view"), tr("Projected View")):
         return None
     fields = (
-        OptionField("base", "From view", "choice", _selected_view(views) or views[-1], tuple(views),
+        OptionField("base", "From view", "choice", _default_view(document, views), tuple(views),
                     remember=False),  # A5-21
         OptionField("direction", "Direction", "choice", M.PROJECTED_VIEWS[0], tuple(M.PROJECTED_VIEWS),
                     help="Which neighbour; the sheet projection angle decides the side it is drawn on", remember=False),
@@ -893,16 +888,20 @@ def _raise_sheet_window(sheet_window):  # pragma: no cover - GUI
         pass
 
 
-def dimension_default_view(views, direction_of):
-    """BUG-4214: the view the Dimension panel opens on when none is selected: the newest view that looks along an
-    axis. The newest view of a Make Drawing sheet is its isometric view, where dimensions measure foreshortened
-    edges and their leaders run as long diagonals across the picture. ``direction_of(view)`` gives its
-    (x, y, z) view direction, None when unknown."""
-    for view in reversed(views):
+def default_view(views, direction_of):
+    """The view a drawing panel opens on when none is selected. BUG-4214: one that looks along an axis, not the
+    isometric view (foreshortened edges, holes as ellipses). M7 D-B072-5 / D-B073-4 / D-B074-4: the first such
+    view, the front view of a Make Drawing sheet, in every panel (it was the newest: Right, or Iso where no axis was
+    tried). ``direction_of(view)`` gives its (x, y, z) view direction, None when unknown; unknown: the first view."""
+    for view in views:
         d = direction_of(view)
         if d is not None and sum(1 for c in d if abs(float(c)) > 1e-9) == 1:
             return view
-    return views[-1]
+    return views[0]
+
+
+def _default_view(document, views):  # pragma: no cover - GUI
+    return _selected_view(views) or default_view(views, lambda v: getattr(document.getObject(v), "Direction", None))
 
 
 def open_dimension():  # pragma: no cover - GUI
@@ -923,8 +922,7 @@ def open_dimension():  # pragma: no cover - GUI
 
     default_font, default_size = _dimension_font_defaults()
     fields = (
-        OptionField("view", "In view", "choice", _selected_view(views) or dimension_default_view(
-                        views, lambda v: getattr(document.getObject(v), "Direction", None)), tuple(views),
+        OptionField("view", "In view", "choice", _default_view(document, views), tuple(views),
                     help="Set by an edge picked on the sheet", remember=False),
         OptionField("edge", "Edge", "pick", _selected_edge(), kinds=("Edge",), limit=1,
                     help="Pick the edge on the sheet or in the model"),
@@ -1017,7 +1015,28 @@ def open_dimension():  # pragma: no cover - GUI
     if dock is not None:
         clicks.start()
         dock.destroyed.connect(lambda *_a: clicks.stop())
+        _follow_edge_view(dock, fields, document)
     return dock
+
+
+def _follow_edge_view(dock, fields, document):  # pragma: no cover - GUI
+    """M7 D-B073-6: In view shows the view of the edge picked on the sheet (the dimension goes there anyway)."""
+    entry = (getattr(dock, "_foamcad_fields", None) or {}).get("edge")
+    widget = entry[0] if isinstance(entry, (tuple, list)) else entry
+    signal = getattr(widget, "textChanged", None)
+    if signal is None:
+        return
+
+    def follow(*_args):
+        try:
+            values = dock._foamcad_values()
+        except RuntimeError:  # the panel closed
+            return
+        picked = _view_of(document, values.get("edge") or "")
+        if picked and picked != values.get("view"):
+            _set_fields(dock, fields, {"view": picked})
+
+    signal.connect(follow)
 
 
 def _documents_folder() -> str:  # pragma: no cover - Qt
@@ -1082,14 +1101,14 @@ def open_section():  # pragma: no cover - GUI
     if not _need(views, tr("drawing view"), tr("Section View")):
         return None
     fields = (
-        OptionField("base", "From view", "choice", _selected_view(views) or views[-1], tuple(views),
+        OptionField("base", "From view", "choice", _default_view(document, views), tuple(views),
                     remember=False),  # A5-21
         OptionField("kind", "Section", "choice", "planar", ("planar", "offset", "half", "aligned"),
                     help="planar: one plane; offset / aligned: a stepped cutting line (points); half: one half cut"),
         OptionField("half", "Half (half section)", "choice", "right", ("left", "right"), remember=False),
         OptionField("points", "Cutting line (offset / aligned)", "text", "",
                     help="Model points x:y:z in mm the cutting line bends through, e.g. 10:0:5, 10:30:5, 40:30:5"),
-        OptionField("axis", "Cut perpendicular to", "choice", "z", ("x", "y", "z"), remember=False),
+        OptionField("axis", "Cut perpendicular to", "choice", "x", ("x", "y", "z"), remember=False),  # M7 D-B073-4: as the op
         OptionField("side", "Look from", "choice", "+", ("+", "-"),
                     help="+ looks from the positive side; the material between you and the plane is removed",
                     remember=False),
@@ -1154,7 +1173,8 @@ def open_section():  # pragma: no cover - GUI
                   lambda v: section_params(v, v["base"]),
                   "Cuts the view with a plane. For an offset or aligned section click the cutting line's bends on "
                   "the view. Done or a click on empty sheet adds one undo step, Esc cancels.",
-                  prompt=tr("Set the cutting plane, then click on empty sheet to place the section."), after=after)
+                  prompt=tr("Set the plane; Done or an empty-sheet click adds it beside the view."),
+                  after=after)  # M7 D-B073-2: the click does not set the place
     state["dock"] = dock
     if dock is not None:
         clicks.start()
@@ -1174,7 +1194,7 @@ def open_detail():  # pragma: no cover - GUI
     if not _need(views, tr("drawing view"), tr("Detail View")):
         return None
     fields = (
-        OptionField("base", "From view", "choice", _selected_view(views) or views[-1], tuple(views),
+        OptionField("base", "From view", "choice", _default_view(document, views), tuple(views),
                     remember=False),  # A5-21
         OptionField("at_x", "Centre X", "length", 0.0, minimum=-100000.0, maximum=100000.0),
         OptionField("at_y", "Centre Y", "length", 0.0, minimum=-100000.0, maximum=100000.0),
@@ -1282,7 +1302,7 @@ def open_balloon():  # pragma: no cover - GUI
     part = picked_part([o.Name for o in FoamGui.Selection.getSelection()], parts)  # A5-25: a picked part
     fields = (
         OptionField("bom", "BOM", "choice", boms[-1], tuple(boms), remember=False),
-        OptionField("view", "In view", "choice", views[-1], tuple(views), remember=False),
+        OptionField("view", "In view", "choice", _default_view(document, views), tuple(views), remember=False),
         OptionField("part", "Part", "text", part, help="Part name or label (the part selected in the tree when "
                                                        "the tool opened); the balloon follows the part"),
         OptionField("item", "Or item number", "int", 0, minimum=0, maximum=9999,
@@ -1321,7 +1341,11 @@ def auto_balloon_header():  # pragma: no cover - GUI
             def done(result):
                 try:
                     button.setEnabled(True)
-                    dock._foamcad_status.setText(getattr(result, "message", "") or tr("Balloons added."))
+                    ok = bool(getattr(result, "succeeded", False))
+                    if ok and callable(getattr(dock, "_foamcad_rebase", None)):
+                        dock._foamcad_rebase(own=True)  # M7 D-B075-8: its own commit is not "the model changed"
+                    dock._foamcad_status.setText(tr("Balloons added (one undo step).") if ok
+                                                 else getattr(result, "message", "") or tr("No balloon added."))
                 except RuntimeError:  # the form closed meanwhile
                     pass
 
@@ -1459,5 +1483,52 @@ def register_edits():  # pragma: no cover - GUI
     register_editor(ext.OPS["annotate"], ext.WELD_EDIT, panel=ext.open_weld_edit, matches=_is_weld)
     try:
         ext.watch_sheet_double_click()
+        watch_removed_sheets()
     except ImportError:  # a session without Qt (the unit tests import the commands)
         pass
+
+
+#: M7 D-B047-3: the document observer that closes a removed sheet's tab.
+_SHEET_CLOSER: list = []
+
+
+def sheet_windows_of(page, windows, sub_windows) -> list:
+    """The MDI sub-windows showing *page* (pure): *windows* are the main window's views (``getWindows()``, the MDI
+    area's sub-windows in order), *sub_windows* those sub-windows (``subWindowList()`` holding a view); a pair
+    counts only when the sub-window's object name is the page's Name too."""
+    out = []
+    for view, sub in zip(windows, sub_windows):
+        try:
+            shown = view.getPage()
+        except Exception:  # noqa: BLE001 - not a drawing page window
+            continue
+        if (shown is not None and shown.Name == page.Name and shown.Document.Name == page.Document.Name
+                and sub.widget().objectName() == page.Name):
+            out.append(sub)
+    return out
+
+
+def watch_removed_sheets():  # pragma: no cover - GUI
+    """M7 D-B047-3: Undo of Make Drawing / New Drawing Sheet removed the page but left its tab open (an undo keeps
+    the view provider for redo, so the tab it owns never closes); a page that leaves its document closes its tab.
+    (Delete closes it already, in the view provider; then no tab is left to find.)"""
+    if _SHEET_CLOSER:
+        return
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+    from PySide6 import QtCore, QtWidgets  # noqa: PLC0415
+
+    class _SheetCloser:
+        def slotDeletedObject(self, obj):  # noqa: N802 - FoamCAD observer slot name
+            if not obj.isDerivedFrom("TechDraw::DrawPage"):
+                return
+            window = FoamGui.getMainWindow()
+            area = window.findChild(QtWidgets.QMdiArea)
+            if area is None:
+                return
+            subs = [s for s in area.subWindowList() if s.widget() is not None and s.widget().inherits("Gui::MDIView")]
+            for sub in sheet_windows_of(obj, window.getWindows(), subs):
+                QtCore.QTimer.singleShot(0, sub.close)  # after the undo step, not inside it
+
+    _SHEET_CLOSER.append(_SheetCloser())
+    FoamApp.addDocumentObserver(_SHEET_CLOSER[0])

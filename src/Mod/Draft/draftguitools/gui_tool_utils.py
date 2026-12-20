@@ -176,6 +176,9 @@ def select_object(arg):
             App.activeDraftCommand.finish()
             # TODO: this part raises a coin3D warning about scene traversal.
             # It needs to be fixed.
+        elif (arg["Key"] in ("RETURN", "ENTER", "PAD_ENTER") and arg.get("State") == "DOWN"
+              and Gui.Selection.hasSelection()):
+            App.activeDraftCommand.proceed()  # FoamCAD M7 D-B078-8: Enter confirms the picked objects
     elif not arg["CtrlDown"] and Gui.Selection.hasSelection():
         App.activeDraftCommand.proceed()
 

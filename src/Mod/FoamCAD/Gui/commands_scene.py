@@ -156,11 +156,12 @@ class AddSunLight(_SceneCommand):
 class AddSpotLight(_SceneCommand):
     operation_id = "CAD.SCENE.LIGHT.ADD"
     menu_text = "Spot"
-    tool_tip = "Add a spot light: a cone from a point aimed at a target; drag its handles to aim it"
+    tool_tip = ("Add a spot light: a cone from a point aimed at a target; drag its handles to aim it. It casts no "
+                "shadow until Casts shadows is ticked in its card")  # M7 D-B067-7
     icon_key = "scenespot"
 
     def Activated(self):  # noqa: N802 - FoamCAD API
-        add_light(m.KIND_SPOT, "Spot")
+        add_light(m.KIND_SPOT)  # M7 D-B067-6: "Spot light", as CAD.SCENE.LIGHT.ADD names it
 
 
 class AddPointLight(_SceneCommand):
@@ -170,13 +171,13 @@ class AddPointLight(_SceneCommand):
     icon_key = "scenepoint"
 
     def Activated(self):  # noqa: N802 - FoamCAD API
-        add_light(m.KIND_POINT, "Point")
+        add_light(m.KIND_POINT)  # M7 D-B067-6: "Point light", as CAD.SCENE.LIGHT.ADD names it
 
 
 class RigThreePoint(_SceneCommand):
     operation_id = "CAD.SCENE.RIG"
     menu_text = "Three-point rig"
-    tool_tip = "Add key, fill and back lights placed for the current view"
+    tool_tip = "Replace the scene's lights with key, fill and back lights placed for the current view"
     icon_key = "scenerig"
 
     def Activated(self):  # noqa: N802 - FoamCAD API
@@ -186,7 +187,7 @@ class RigThreePoint(_SceneCommand):
 class RigStudio(_SceneCommand):
     operation_id = "CAD.SCENE.RIG"
     menu_text = "Studio rig"
-    tool_tip = "Add an even studio set of lights round the model, placed for the current view"
+    tool_tip = "Replace the scene's lights with an even studio set round the model, placed for the current view"
     icon_key = "scenestudio"
 
     def Activated(self):  # noqa: N802 - FoamCAD API
@@ -196,7 +197,7 @@ class RigStudio(_SceneCommand):
 class RigSun(_SceneCommand):
     operation_id = "CAD.SCENE.RIG"
     menu_text = "Sun rig"
-    tool_tip = "Add a warm sun set for the current view: from the side and above, casting shadows"
+    tool_tip = "Replace the scene's lights with a warm sun for the current view: from the side and above, casting shadows"
     icon_key = "scenesunrig"
 
     def Activated(self):  # noqa: N802 - FoamCAD API

@@ -55,5 +55,19 @@ class NewDocumentCamera(unittest.TestCase):
         self.assertIn("scale_start_camera(", body)
 
 
+class WhatsNewWording(unittest.TestCase):
+    def test_no_line_names_the_tools_menu(self):
+        """D-B028-3: the ribbon has no Tools menu; Customize is in Keyboard Shortcuts and Advanced > Governance."""
+        for line in onboarding.WHATS_NEW:
+            self.assertNotIn("Tools ▸", line)
+
+    def test_the_box_names_its_version(self):
+        """M7 D-B028-4: no version number and none of the 1.1.5 changes."""
+        text = onboarding.whats_new_text("1.1.6")
+        self.assertTrue(text.startswith("New in FoamCAD 1.1.6:"))
+        self.assertIn("Ctrl+C and Ctrl+V", text)
+        self.assertFalse(onboarding.whats_new_text("").startswith("New in"))
+
+
 if __name__ == "__main__":
     unittest.main()

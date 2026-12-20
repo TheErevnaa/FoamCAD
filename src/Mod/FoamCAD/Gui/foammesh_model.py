@@ -104,9 +104,9 @@ def warning_findings(validation) -> list:
 
 
 def finding_line(finding) -> str:
-    ids = ", ".join(str(i) for i in finding.get("ids") or ())
-    text = "%s: %s" % (finding.get("code", "?"), finding.get("message", ""))
-    return text + (" (%s)" % ids if ids else "")
+    """One finding as the user reads it: its message, without the code or the region ids (D-B037-5)."""
+    message = str(finding.get("message") or finding.get("code") or "?")
+    return message[:1].upper() + message[1:]
 
 
 def publish_decision(validation) -> tuple:
@@ -536,9 +536,11 @@ def _fields(record, skip=()) -> list:
     return [(key, _value_text(value)) for key, value in record.items() if key not in skip]
 
 
-def cfd_rows(setup) -> list:
-    """F24's tree: [(group, [entity])]; entity = {label, kind, record, fields[(key, text)], pick}."""
-    names = {}
+def cfd_rows(setup, names=None) -> list:
+    """F24's tree: [(group, [entity])]; entity = {label, kind, record, fields[(key, text)], pick}. *names* maps a
+    region's stable id to its display name (D-B034-7: rows showed 'surfreg_01M9...' where the Regions dock says
+    'Inlet'); an id it does not hold is shown as it is."""
+    names = {str(k): str(v) for k, v in (names or {}).items()}
     groups = []
     rotating = []
     for part in setup.get("rotatingParts") or ():
@@ -557,13 +559,15 @@ def cfd_rows(setup) -> list:
         domain.append({"label": "Symmetry %s" % names.get(sym.get("surface"), sym.get("surface", "")),
                        "kind": "symmetry", "record": sym, "fields": _fields(sym), "pick": None})
     groups.append((tr("Domain"), domain))
-    surfaces = [{"label": str(s.get("surface", "surface")), "kind": "surface", "record": s,
-                 "fields": _fields(s, ("surface",)), "pick": None} for s in setup.get("surfaces") or ()]
-    surfaces += [{"label": "%s (%s)" % (s.get("surface", "surface"), s.get("kind", "jump")), "kind": "surface",
+    surfaces = [{"label": names.get(str(s.get("surface")), str(s.get("surface", "surface"))), "kind": "surface",
+                 "record": s, "fields": _fields(s, ("surface",)), "pick": None} for s in setup.get("surfaces") or ()]
+    surfaces += [{"label": "%s (%s)" % (names.get(str(s.get("surface")), s.get("surface", "surface")),
+                                        s.get("kind", "jump")), "kind": "surface",
                   "record": s, "fields": _fields(s, ("surface",)), "pick": None}
                  for s in setup.get("jumpSurfaces") or ()]
     groups.append((tr("Surfaces"), surfaces))
-    groups.append((tr("Regions"), [{"label": str(r.get("region", "region")), "kind": "region", "record": r,
+    groups.append((tr("Regions"), [{"label": names.get(str(r.get("region")), str(r.get("region", "region"))),
+                                "kind": "region", "record": r,
                                 "fields": _fields(r, ("region",)), "pick": None} for r in setup.get("regions") or ()]))
     groups.append((tr("Datums"), [{"label": str(d.get("name") or d.get("id") or "datum"), "kind": "datum", "record": d,
                                "fields": _fields(d, ("name",)), "pick": None} for d in setup.get("datums") or ()]))

@@ -36,6 +36,7 @@ class SurfaceBoundary(_ListTool):
                     "edge follows the face it lies on (type Supports where more than one face contains it). "
                     "The measured gap, tangent angle and curvature are reported; a patch outside the "
                     "tolerances is refused with the edge named.")
+    prompt = "Pick the boundary edges in order around the patch."  # M7 D-B040-9: the instructions are the tip
 
     slots = (pl.Slot("edges", "Boundary edges", ("Edge",)),)
 

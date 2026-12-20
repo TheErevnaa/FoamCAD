@@ -305,7 +305,7 @@ def surface_of(face, label):
     s = s.copy()
     if s.isURational() or s.isVRational():
         raise MatchError(f"{label} is a rational surface (weights); only non-rational B-splines "
-                         f"can be matched")
+                         f"can be matched (Surface > Rebuild makes one)")  # M7 D-B043-7
     if s.isUPeriodic() or s.isVPeriodic():
         raise MatchError(f"{label} is periodic; split it so the seam is an open boundary")
     if abs(s.toShape().Area - face.Area) > 1e-6 * max(face.Area, 1.0):

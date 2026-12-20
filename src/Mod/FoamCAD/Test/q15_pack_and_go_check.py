@@ -125,7 +125,7 @@ def build_sources(root):
             ("B_1", "PartB", "BoxB"), ("B_2", "PartB", "BoxB"), ("C_1", "PartC", "BoxC")]
     links = {}
     for number, (occurrence, document, obj) in enumerate(plan):
-        made = session.run("CAD.ASSEMBLY.INSERT", assembly=asm, source=obj, source_document=document, name=occurrence)
+        made = session.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, source=obj, source_document=document, name=occurrence)
         link = top.getObject(made.created[0].identifier)
         link.Placement = FoamApp.Placement(FoamApp.Vector(60.0 * number, 0, 0), FoamApp.Rotation())
         links[occurrence] = link.Name
@@ -247,8 +247,8 @@ def main():
     fb = FoamApp.openDocument(str(flat_src / "y" / "Same.FCStd"))
     fs = Session(ftop, "flat")
     fasm = fs.run("CAD.ASSEMBLY.CREATE", name="FlatAsm").created[0].identifier
-    fs.run("CAD.ASSEMBLY.INSERT", assembly=fasm, source="BoxA", source_document=fa.Name, name="FromX")
-    fs.run("CAD.ASSEMBLY.INSERT", assembly=fasm, source="BoxB", source_document=fb.Name, name="FromY")
+    fs.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=fasm, source="BoxA", source_document=fa.Name, name="FromX")
+    fs.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=fasm, source="BoxB", source_document=fb.Name, name="FromY")
     ftop.save()
     fm = fs.payload(fs.run("DOC.PACK_AND_GO", target=str(root / "flatpack"), flatten=True, prefix="job_", suffix="_r2"),
                     "pack_and_go")

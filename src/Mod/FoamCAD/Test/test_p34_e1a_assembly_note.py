@@ -109,6 +109,7 @@ class InsertHidesItsSourceTests(_FoamAppCase):
     """BUG-4708 part 1: the body an occurrence was made of does not stay shown over it."""
 
     def insert(self, **params):
+        params.setdefault("fix_first", False)  # OD-10: grounding is not what these tests look at
         ctx = context(self.doc, "CAD.ASSEMBLY.INSERT", assembly="Assembly", **params)
         AO.insert_component(ctx)
         return ctx

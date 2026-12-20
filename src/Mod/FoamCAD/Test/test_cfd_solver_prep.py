@@ -130,5 +130,22 @@ class ShareTolerance(unittest.TestCase):
             sh.overlap_owner_index("refuse", 0, 1)
 
 
+class GapCloseDisclosure(unittest.TestCase):
+    def test_a_body_whose_volume_changed_is_named(self):
+        """D-B030-6: closing a 0.5 mm gap moved a face (16000 -> 16133.3 mm^3) and no message said so."""
+        from types import SimpleNamespace as NS
+
+        from foamcad.cfd.solver_prep import volume_changes
+
+        def body(name, *volumes):
+            return NS(Name=name, Shape=NS(Solids=[NS(Volume=v) for v in volumes]))
+
+        fluid, solid = body("Fluid", 24000.0), body("Solid", 16133.333)
+        lines = volume_changes((fluid, solid), {"Fluid": 24000.0, "Solid": 16000.0})
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("Solid: a face moved"))
+        self.assertIn("+133.333 mm^3", lines[0])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -40,7 +40,12 @@ STYLE_KEYS = {
     "show_line": ("ShowLine", "bool"), "show_unit": ("ShowUnit", "bool"),
     "text_color": ("TextColor", "color"), "text_spacing": ("TextSpacing", "length"),
     "unit_override": ("UnitOverride", "str"),
+    # M7 OD-5 (D-B080-5): FoamCAD's additions, kept in the same style JSON (Draft's editor ignores them); applied to
+    # the annotations' FontName (Coin's "Family:Bold Italic") and the texts' Justification.
+    "bold": ("FontBold", "bool"), "italic": ("FontItalic", "bool"), "justification": ("Justification", "justify"),
 }
+#: Text alignment (Draft Text's Justification).
+JUSTIFICATIONS = ("Left", "Center", "Right")
 
 
 def _params(ctx):
@@ -147,6 +152,10 @@ def _style_value(key, kind, value):
         return value
     if kind == "str":
         return str(value)
+    if kind == "justify":
+        if value not in JUSTIFICATIONS:
+            raise input_error(GeometryError(f"{key} must be one of {', '.join(JUSTIFICATIONS)}"))
+        return value
     if kind == "arrow":
         if value not in ARROW_TYPES:
             raise input_error(GeometryError(f"{key} must be one of {', '.join(ARROW_TYPES)}"))
@@ -157,6 +166,23 @@ def _style_value(key, kind, value):
         raise input_error(GeometryError(f"{key} must be [r, g, b], each 0 to 1"))
     r, g, b = (int(round(c * 255)) for c in value)
     return (r << 24) | (g << 16) | (b << 8) | 0xFF
+
+
+def font_face(name, bold=False, italic=False) -> str:
+    """M7 OD-5: the font name Coin draws with: "Arial:Bold Italic", or the plain family when neither (a font
+    without that face draws its regular one). Pure."""
+    family = str(name or "").split(":")[0]
+    face = " ".join(word for word, on in (("Bold", bold), ("Italic", italic)) if on)
+    return f"{family}:{face}" if face else family
+
+
+def _style_extras(vobj, style) -> None:
+    """M7 OD-5: what Draft's own style propagation leaves out: bold / italic and a text's alignment."""
+    props = getattr(vobj, "PropertiesList", ())
+    if ("FontBold" in style or "FontItalic" in style) and "FontName" in props:
+        vobj.FontName = font_face(style.get("FontName", vobj.FontName), style.get("FontBold"), style.get("FontItalic"))
+    if "Justification" in style and "Justification" in props:
+        vobj.Justification = style["Justification"]
 
 
 def _annotations(doc, names=None):
@@ -200,6 +226,9 @@ def annotation_style(ctx: HandlerContext) -> None:
     meta = dict(doc.Meta or {})
     users = [o for o in _annotations(doc) if getattr(o.ViewObject, "AnnotationStyle", "") == name]
     payload = {"action": action, "style": name}
+    if action in ("create", "update") and params.get("objects"):  # M7 OD-5: make or change it and apply, one step
+        extra = _targets(ctx, doc, params.get("objects"))
+        users += [o for o in extra if o not in users]
     if action in ("create", "update"):
         style = _default_style() if action == "create" else json.loads(styles[name])
         for key, value in given.items():
@@ -218,18 +247,9 @@ def annotation_style(ctx: HandlerContext) -> None:
     elif action == "delete":
         del meta[_META + name]
     else:  # apply
-        names = params.get("objects")
-        names = [names] if isinstance(names, str) else list(names or ())
-        if not names:
+        if not params.get("objects"):
             raise input_error(GeometryError("apply needs 'objects' (annotations)"))
-        targets = [_object(ctx, str(n)) for n in names]
-        if any(getattr(o, "ViewObject", None) is None for o in targets):
-            raise GeometryError("an annotation style is a display property of the annotation (its view object): "
-                                "apply works in a GUI session only; create, update, rename and delete work headless")
-        wrong = [o.Name for o in targets if o not in _annotations(doc, set(names))]
-        if wrong:
-            raise GeometryError(f"not annotations (no AnnotationStyle): {', '.join(wrong)}")
-        users = targets
+        users = _targets(ctx, doc, params.get("objects"))
     if action != "apply":
         doc.Meta = meta
     choices = [""] + sorted(_styles(doc))
@@ -238,12 +258,30 @@ def annotation_style(ctx: HandlerContext) -> None:
         target = {"rename": payload.get("new_name"), "delete": ""}.get(action, name)
         vobj.AnnotationStyle = choices
         vobj.AnnotationStyle = target
+        if target:
+            _style_extras(vobj, json.loads((doc.Meta or {}).get(_META + target, "{}")))
     payload["objects"] = [o.Name for o in users]
     from ..facade.envelope import EntityRef, OperationArtifact  # noqa: PLC0415
 
     for obj in users:
         ctx.modified.append(EntityRef("object", obj.Name))
     ctx.artifacts.append(OperationArtifact(kind="draft_annotation_style", payload=payload))
+
+
+def _targets(ctx, doc, names):
+    names = [names] if isinstance(names, str) else list(names or ())
+    from .display_properties import view_provider  # noqa: PLC0415
+
+    targets = [_object(ctx, str(n)) for n in names]
+    missing = [why for why in (view_provider(o)[1] for o in targets) if why]
+    if missing:
+        raise GeometryError("an annotation style is a display property of the annotation (its view object): "
+                            "apply works in a GUI session only; create, update, rename and delete work headless"
+                            f" ({missing[0]})")
+    wrong = [o.Name for o in targets if o not in _annotations(doc, set(names))]
+    if wrong:
+        raise GeometryError(f"not annotations (no AnnotationStyle): {', '.join(wrong)}")
+    return targets
 
 
 DRAFT_NATIVE_HANDLERS = {

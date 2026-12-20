@@ -820,6 +820,11 @@ private:
     int getPreselectPoint() const;
     int getPreselectCurve() const;
     int getPreselectCross() const;
+    /// FoamCAD M7 MD-A0014: the element under the cursor was refused by the selection gate
+    bool isPreselectionBlocked() const
+    {
+        return preselection.blockedPreselection;
+    }
     void setPreselectPoint(int PreselectPoint);
     void setPreselectRootPoint();
     void resetPreselectPoint();

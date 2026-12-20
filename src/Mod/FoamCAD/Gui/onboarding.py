@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from foamcad.support.project_files import SAMPLES, samples
+from foamcad.support.project_files import SAMPLES, sample_title, samples
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -55,6 +55,22 @@ TOUR = (
 )
 
 WHATS_NEW = (
+    # 1.1.6: the M7 fix round
+    "Single click on a tool: Done applies and closes it. Double click: the tool stays open for the next use "
+    "until Esc or another tool.",
+    "Pulling an open line, curve or sketch makes a surface up to the pulled height; clicking a box edge shows "
+    "the fillet arrow.",
+    "Drafting tools work through the same operations as the rest of FoamCAD; Annotation styles set font, size, "
+    "colour, arrows and units for texts and dimensions.",
+    "Display: a point size control for the Points style. Path Array has a panel for copies and alignment.",
+    "Sew, Fill, Boundary, Insert part and Component pattern use the values their panels show.",
+    "Inside Erevnaa.AI FoamCAD starts in its tab and has no minimise button.",
+    "Over 400 fixes found while writing the manual.",
+    # M7 D-B028-4: the changes the 1.1.5 manual batch found
+    "Every tool has one icon of its own, the same in the ribbon, the menus and the panels.",
+    "Assembly: Ctrl+C and Ctrl+V copy and paste occurrences; Del on an occurrence removes it with its joints.",
+    "Select All in the Structure tree selects the bodies, not the datum planes and axes inside them.",
+    "The Fillet chip in the 3D view shows its whole title and value.",
     "A tool's purpose is in the hover tip of its ribbon button and panel header; F1 opens its manual entry.",
     "Preferences ▸ FoamCAD ▸ Ribbon tabs chooses the tabs shown (Drafting and BIM are hidden by default); "
     "Add-ons installs, enables and removes add-ons.",
@@ -72,7 +88,7 @@ WHATS_NEW = (
     "Right-click the 3D view for Pull/Move/Fill/Combine, Hide, Isolate, Show all, "
     "views and Repeat last tool.",
     "File ▸ Help: Quick Start tour, samples and a keyboard cheat sheet "
-    "(edit keys in Tools ▸ Customize).",
+    "(edit keys with Customize... in Keyboard Shortcuts, or Advanced ▸ Governance ▸ Customize).",
     "Models saved with everything hidden now open showing their shapes.",
 )
 
@@ -133,6 +149,20 @@ def _has_visible_shape(doc) -> bool:  # pragma: no cover - GUI
     return False
 
 
+def saved_with_view_state(path) -> bool:
+    """M7 D-B070-7: True when the file at *path* holds a GuiDocument.xml, i.e. it was saved from the GUI with each
+    object's shown/hidden state. D-06 reveals only files saved without one (headless saves)."""
+    import zipfile
+
+    from foamcad.publish.foammesh_container import FoamCadFileError, open_document_zip  # noqa: PLC0415 - F10
+
+    try:
+        with open_document_zip(path) as archive:  # an encrypted .foamcad or a plain zip
+            return "GuiDocument.xml" in archive.namelist()
+    except (OSError, ValueError, zipfile.BadZipFile, FoamCadFileError):
+        return False
+
+
 def reveal_if_blank(doc) -> list[str]:  # pragma: no cover - GUI
     """D-06: show the result shapes of a document that opened fully hidden."""
     import FoamApp
@@ -147,6 +177,8 @@ def reveal_if_blank(doc) -> list[str]:  # pragma: no cover - GUI
     # for 1,000 occurrences. A document that already shows a shape needs none of it.
     if _has_visible_shape(doc):
         return []
+    if saved_with_view_state(getattr(doc, "FileName", "") or ""):
+        return []  # M7 D-B070-7: hidden in the GUI and saved so; the file's view state is kept
     names = objects_to_show(_records(doc))
     if not names:
         return names
@@ -295,7 +327,10 @@ def install(window=None):  # pragma: no cover - GUI
         _OBSERVER.append(_OpenObserver())
         FoamApp.addDocumentObserver(_OBSERVER[0])
     group = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD")
-    if window is not None and not group.GetBool("FirstRunDone", False):
+    # M7: shown in another program's tab (EREVNAA_HOSTED), the host sizes the window: never maximise it there,
+    # and leave the first run on its own to maximise
+    hosted = bool(os.environ.get("EREVNAA_HOSTED", "").strip())
+    if window is not None and not hosted and not group.GetBool("FirstRunDone", False):
         group.SetBool("FirstRunDone", True)
         window.showMaximized()
 
@@ -328,7 +363,25 @@ def show_whats_new(window=None):  # pragma: no cover - GUI
     import FoamGui
     QtWidgets.QMessageBox.information(
         window or FoamGui.getMainWindow(), tr("What's new in FoamCAD"),
-        "\n\n".join("• " + tr(line) for line in WHATS_NEW))
+        whats_new_text(_version()))
+
+
+def _version():  # pragma: no cover - GUI
+    import FoamApp
+    try:
+        from .update_check import installed_version  # noqa: PLC0415
+    except ImportError:
+        from update_check import installed_version  # type: ignore[no-redef]  # noqa: PLC0415
+    try:
+        return installed_version(FoamApp.ConfigGet)
+    except Exception:  # noqa: BLE001 - no version: the list without its heading
+        return ""
+
+
+def whats_new_text(version) -> str:
+    """M7 D-B028-4: the box names the version it describes."""
+    lines = "\n\n".join("• " + tr(line) for line in WHATS_NEW)
+    return (tr("New in FoamCAD {version}:").format(version=version) + "\n\n" + lines) if version else lines
 
 
 def show_tour(window=None):  # pragma: no cover - GUI
@@ -350,7 +403,7 @@ def show_tour(window=None):  # pragma: no cover - GUI
     try_it = QtWidgets.QPushButton(tr("Try it"), dialog)
     sample_list = QtWidgets.QListWidget(dialog)
     for path in samples(examples_dir()):
-        item = QtWidgets.QListWidgetItem(os.path.basename(path), sample_list)
+        item = QtWidgets.QListWidgetItem(tr(sample_title(path)), sample_list)
         item.setData(QtCore.Qt.UserRole, path)
     buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Close, dialog)
     keys = buttons.addButton(tr("Keyboard shortcuts…"), QtWidgets.QDialogButtonBox.ActionRole)
@@ -391,5 +444,5 @@ def show_tour(window=None):  # pragma: no cover - GUI
     return dialog
 
 
-__all__ = ["TOUR", "SAMPLES", "WHATS_NEW", "samples", "objects_to_show",
+__all__ = ["TOUR", "SAMPLES", "WHATS_NEW", "samples", "sample_title", "objects_to_show",
            "reveal_if_blank", "install", "show_tour", "show_whats_new", "open_sample"]

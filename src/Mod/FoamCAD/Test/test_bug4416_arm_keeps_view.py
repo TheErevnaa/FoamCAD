@@ -146,5 +146,24 @@ class OptionsDockKeepsTheView(unittest.TestCase):
         self.assertEqual(self.size(), before)
 
 
+
+class OptionsUnderStructure(unittest.TestCase):
+    """M7 D-R02-1/D-R09-3: with Tasks a tab of Structure, a split made Options another tab over the tree."""
+
+    def place(self, structure):
+        from unittest.mock import MagicMock  # noqa: PLC0415
+        window, qt = MagicMock(), types.SimpleNamespace(Qt=types.SimpleNamespace(
+            LeftDockWidgetArea="left", Vertical="vertical"))
+        with patch.object(options_host, "_qt", return_value=(qt, None, None)):
+            placed = options_host._dock_under_structure(window, structure, "options")
+        window.addDockWidget.assert_called_once_with("left", "options", "vertical")
+        window.splitDockWidget.assert_not_called()  # a split beside a tabbed Structure makes another tab
+        return placed
+
+    def test_options_go_under_structure_never_into_its_tabs(self):
+        self.assertTrue(self.place("structure"))
+        self.assertFalse(self.place(None))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1350,13 +1350,14 @@ class TestBug4214DimensionOpensOnAnAxisView(unittest.TestCase):
         with _STUBS:
             from Gui import drawing_panels as D
         dirs = {"Front": (0, -1, 0), "Top": (0, 0, 1), "Right": (1, 0, 0), "Iso": (1.0, -1.0, 1.0)}
-        self.assertEqual(D.dimension_default_view(["Front", "Top", "Right", "Iso"], dirs.get), "Right")
-        self.assertEqual(D.dimension_default_view(["Front", "Iso", "Top"], dirs.get), "Top")
-        self.assertEqual(D.dimension_default_view(["Iso"], dirs.get), "Iso")  # only an iso view: still that one
-        self.assertEqual(D.dimension_default_view(["A", "B"], lambda v: None), "B")  # unknown: the newest, as before
+        # M7 D-B073-4: the first axis view (the front view of a Make Drawing sheet), in every drawing panel
+        self.assertEqual(D.default_view(["Front", "Top", "Right", "Iso"], dirs.get), "Front")
+        self.assertEqual(D.default_view(["Iso", "Top", "Front"], dirs.get), "Top")
+        self.assertEqual(D.default_view(["Iso"], dirs.get), "Iso")  # only an iso view: still that one
+        self.assertEqual(D.default_view(["A", "B"], lambda v: None), "A")  # unknown: the first
 
     def test_wired(self):
-        self.assertIn("dimension_default_view(", _source("Gui", "drawing_panels.py").split("def open_dimension")[1])
+        self.assertIn("_default_view(", _source("Gui", "drawing_panels.py").split("def open_dimension")[1])
 
 
 class TestBug4261CalloutTextHasSheetSize(unittest.TestCase):
@@ -1709,7 +1710,8 @@ class TestBug4282MoveBodyOnAMirrorCopy(unittest.TestCase):
         self.assertEqual(rt.commit_title("Move Face", "DIRECT.MOVE.FACE"), "Move Face")
         line = rt.kept_open_text("Move Face", "committed", "DIRECT.MOVE.BODY")
         self.assertIn("Move Body applied (one undo step)", line)
-        self.assertIn('getattr(result, "command_id", "") or ""),', _source("Gui", "options_host.py"))
+        self.assertIn('getattr(result, "command_id", "") or "", removed=removed),',  # M7 D-B074-3
+                      _source("Gui", "options_host.py"))
 
 
 class TestBug4286MoveBodyOnAPatternCopy(unittest.TestCase):
@@ -2164,7 +2166,7 @@ class TestR12b3Bug4330RefusedFirstPreviewKeepsTheCommitReport(unittest.TestCase)
         source = _source("Gui", "options_host.py")
         branch = source.split("except Exception as exc:  # noqa: BLE001 - keep the form open for correction", 1)[1]
         branch = branch.split("finally:", 1)[0]
-        self.assertIn("report = _carried(tool_id, text, True, stamp=model_stamp(document))", branch)
+        self.assertIn("report = carried(text, True, stamp=model_stamp(document))", branch)  # M7 D-B040-4: local wrapper
         self.assertIn("status.setText(report)", branch)
         self.assertIn("if report == text:\n                user_error(", branch)
 

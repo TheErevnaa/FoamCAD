@@ -2263,6 +2263,11 @@ def _boolean(ctx: HandlerContext, type_id: str, label: str) -> None:
     else:
         tools = [_object(ctx, str(_require(ctx, "tool")))]
     base, *tools = (_body_operand(ctx, o) for o in (base, *tools))
+    for obj in (base, *tools):  # fix2: an object without a shape (the Scene, a light) was an internal error
+        if getattr(obj, "Shape", None) is None:
+            raise input_error(GeometryError(
+                f"{ctx.command.command_id}: {obj.Label} has no shape, so it cannot be combined: Combine merges, "
+                f"subtracts and intersects solids. Take it out of the selection and combine again."))
     refine = ctx.command.params["refine"] if "refine" in ctx.command.params else None
     if type_id == "Part::Common" and ctx.command.params.get("regions") is not None:
         from . import boolean_regions  # noqa: PLC0415 - FT-14 region-pick Intersect
@@ -3474,8 +3479,8 @@ def _report_material_moved(
     )
     if topology.changed:
         record.warnings.append(
-            f"{operation} changed the topology: {topology.faces_before} -> "
-            f"{topology.faces_after} faces. Any named region on the affected "
+            f"{operation} changed the topology: {topology.describe()}. "  # D-B050-3: what changed
+            f"Any named region on the affected "
             f"faces needs review."
         )
 
@@ -4739,7 +4744,10 @@ def interference(ctx: HandlerContext) -> None:
                 "interferes": interferes,
                 "common_volume_mm3": round(volume, 9),
                 "common_area_mm2": round(area, 9),
-                "contact_only": not interferes and area > 1.0e-9,
+                # M7 D-B054-5: a contact is a touch (overlap within the touch tolerance); an overlap a larger
+                # Smallest volume lets through is a small overlap (below_threshold), not a contact
+                "contact_only": (not interferes and area > 1.0e-9
+                                 and volume <= interference_threshold(area, tolerance)),
                 "threshold_mm3": round(threshold, 12),
                 "penetration_mm": round(2.0 * volume / area, 9) if area > 1.0e-9 else 0.0,
                 "below_threshold": 1.0e-9 < volume <= threshold,

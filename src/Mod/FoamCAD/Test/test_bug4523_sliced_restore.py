@@ -220,6 +220,31 @@ class GuiRestore(unittest.TestCase):
                          _state(*persistence.load_from_document(self.doc)))
         self.assertIs(facade.document, self.doc)
 
+    def test_a_session_asked_for_while_the_file_is_read_is_not_kept(self):
+        """M7 D-B058-1: a panel that followed the new, still empty document of a stepped open kept a session built
+        on nothing, and the reopened model had no parameters for good."""
+        self.doc.Restoring = True
+        early = commands.session(self.doc)
+        self.assertNotIn("Doc", commands._SESSIONS)
+        self.doc.Restoring = False
+        later = commands.session(self.doc)
+        self.assertIsNot(later, early)
+        self.assertIs(commands._SESSIONS["Doc"], later)
+
+    def test_a_queued_restore_is_not_finished_on_a_document_still_being_read(self):
+        """M7 D-B027-5: with a restore queued (`session_if_ready`), a docked panel asking `session` while the file was
+        read finished the restore on the empty document and kept it: the reopened model lost its revision history."""
+        self.doc.Restoring = True
+        commands.session_if_ready(self.doc)
+        early = commands.session(self.doc)
+        self.assertNotIn("Doc", commands._SESSIONS)
+        self.assertIn("Doc", commands._RESTORES, "the queued restore waits for the file")
+        self.doc.Restoring = False
+        with patch_modules({"PySide": mock.MagicMock()}):
+            later = commands.session(self.doc)
+        self.assertIsNot(later, early)
+        self.assertIs(commands._SESSIONS["Doc"], later)
+
     def test_a_caller_that_needs_the_session_waits_with_the_event_loop_turning(self):
         commands.session_if_ready(self.doc)
         pumped = []

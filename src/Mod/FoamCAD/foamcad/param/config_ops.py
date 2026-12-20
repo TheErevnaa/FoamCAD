@@ -259,7 +259,8 @@ def delete(ctx) -> None:
     name = _name(ctx)
     row = _existing(ctx, registry, name)
     if registry.active_configuration == name and len(registry.configurations) > 1:
-        raise _fail(ctx, f"{name!r} is the active configuration; activate another one first")
+        # D-B060-2: short enough for the status bar ("Config delete: Not applied: ..." was cut before the action)
+        raise _fail(ctx, f"{name!r} is active; activate another first")
     registry.configurations.remove(row)
     if registry.active_configuration == name:
         registry.active_configuration = ""

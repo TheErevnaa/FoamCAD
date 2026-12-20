@@ -333,3 +333,24 @@ class QtFileDialogTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class PreviewWordsTests(unittest.TestCase):
+    """D-B048-13: opening a tool whose preview would change nothing does not say "Not applied"."""
+
+    def test_an_unchanged_preview_says_the_preview_shows_no_change(self):
+        text = options_host.preview_words("Not applied: Nothing to change -- the result would be identical to Plate")
+        self.assertEqual(text, "The preview shows no change: Nothing to change -- the result would be identical "
+                               "to Plate")
+
+    def test_other_refusals_keep_their_words(self):
+        self.assertEqual(options_host.preview_words("Not applied: the face is not planar"),
+                         "Not applied: the face is not planar")
+
+
+class ToolmodeTitleTests(unittest.TestCase):
+    """D-B048-11: the targeting panel of an armed tool carries the tool's own name, not its family."""
+
+    def test_the_title_is_the_prompt_head(self):
+        mode = types.SimpleNamespace(tool_id="Repair", prompt="Fix All — pick the body to repair")
+        self.assertEqual(options_host.toolmode_title(mode), "Fix All")

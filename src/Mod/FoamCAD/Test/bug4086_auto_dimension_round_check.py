@@ -126,10 +126,11 @@ def case_top_view_carries_the_diameters():
     check("the warning names the view the holes face", "Top" in warnings and "no round hole faces Front" in warnings,
           warnings)
     top = doc.getObject("Top")
-    reach, _w, _h = half_diagonal(top)
+    _reach, w, h = half_diagonal(top)
+    half = (w / 2.0 * num(top.Scale), h / 2.0 * num(top.Scale))
     spots = [(num(doc.getObject(r[0]).X), num(doc.getObject(r[0]).Y)) for r in on_top]
-    check("every diameter label on the top view is off the part", all(math.hypot(*s) > reach for s in spots),
-          "reach %.2f, spots %s" % (reach, spots))
+    check("every diameter label on the top view is off the part (M7 D-B073-5: just past its left edge)",
+          all(abs(s[0]) > half[0] or abs(s[1]) > half[1] for s in spots), "half %s, spots %s" % (half, spots))
     gaps = [math.hypot(a[0] - b[0], a[1] - b[1]) for i, a in enumerate(spots) for b in spots[i + 1:]]
     check("the top view's labels are apart (5 mm or more)", all(g >= 5.0 for g in gaps), str(gaps))
     for name, _kind, _view, _value in rows:

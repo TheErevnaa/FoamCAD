@@ -170,11 +170,11 @@ class SupportBundle(_FoamCADCommand):
                 if output is None:
                     ask = confirm or _confirm_preview
                     if not ask(support_bundle.preview_text(manifest, info)):
-                        user_message(tr("[FoamCAD] support bundle cancelled: nothing was saved\n"))
+                        user_message(tr("[FoamCAD] support bundle cancelled: nothing was saved\n"), whole=True)
                         return None
                     output = _choose_output(_support_output_default(f"FoamCAD-support-{stamp}.zip"))
                     if not output:
-                        user_message(tr("[FoamCAD] support bundle cancelled: nothing was saved\n"))
+                        user_message(tr("[FoamCAD] support bundle cancelled: nothing was saved\n"), whole=True)
                         return None
                 Path(output).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(built, output)
@@ -183,8 +183,9 @@ class SupportBundle(_FoamCADCommand):
                        "writable and try again.\n") % exc)
             return None
         user_message(tr("[FoamCAD] support bundle saved: {path} ({files} files, {dumps} listed, none copied)\n")
-                     .format(path=output, files=len(manifest["entries"]),
-                             dumps=trn("%d crash dump", "%d crash dumps", info["dumps"]) % info["dumps"]))
+                     .format(path=output, files=len(manifest["entries"]) + 1,  # and support-manifest.json (D-B028-5)
+                             dumps=trn("%d crash dump", "%d crash dumps", info["dumps"]) % info["dumps"]),
+                     whole=True)  # M7 D-B028-8: the file name was cut off at 1280 px
         return manifest
 
 

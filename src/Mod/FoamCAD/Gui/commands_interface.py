@@ -55,8 +55,8 @@ def open_interface_report(selection):  # pragma: no cover - GUI
         "Interface Report", "Interface Report", fields, run, header=panel.header,
         instructions=("Report lists how each pair of bodies meets. It never imprints, merges "
                       "or names anything; Share Topology and CHT Contact act on what it shows. "
-                      "Done records the report, Esc closes."),
-        prompt=tr("Review how the bodies meet, then Done records the report."),
+                      "Done or Esc closes it; the model is not changed."),  # M7 D-B030-8
+        prompt=tr("Review how the bodies meet; Done closes the report and changes nothing."),
     )
     if dock is not None:
         holder["dock"] = dock
@@ -70,7 +70,8 @@ class InterfaceReport(_SelectionCommand):
     menu_text = "Interface Report"
     tool_tip = (
         "Classify how the selected bodies meet: overlapping, conformal, non-conformal, "
-        "gapped. Read-only (select two or more bodies)"
+        "gapped (select two or more bodies). The report is read-only; Create Pair in its panel makes interface "
+        "pairs, one undo step"
     )
     required_selection = None
 

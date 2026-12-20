@@ -364,9 +364,9 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
               B("Sketch Circular Pattern", "FoamCAD_SketchCircularPattern", "skcircpattern"),)),
           # PLAN-021 A3-06: mirror and the clipboard.
           B("Mirror", "Sketcher_Symmetry", "sksymmetry", status="native"),
-          B("Copy", "Sketcher_CopyClipboard", "copy", status="native", menu=(
-              B("Cut", "Sketcher_Cut", "cutc", status="native"),
-              B("Paste", "Sketcher_Paste", "paste", status="native"),)),
+          B("Copy", "Sketcher_CopyClipboard", "skcopy", status="native", menu=(  # M7 D-R11-1: own icons
+              B("Cut", "Sketcher_Cut", "skcut", status="native"),
+              B("Paste", "Sketcher_Paste", "skpaste", status="native"),)),
           B("Text", "FoamCAD_SketchText", "sktext", facade="CAD.SKETCH.TEXT"),
           # PLAN-021 A3-11: the auto-constraint switch (view state).
           B("Auto Constraints", "FoamCAD_SketchAutoConstraints", "skautoconstraints")),
@@ -379,25 +379,25 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
               # D7 (R1-B39, R5-m8): type or drag the value of a dimension already in the sketch.
               B("Edit Dimension", "FoamCAD_SketchEditDimension", "skeditdim", facade="CAD.SKETCH.CONSTRAINT.SET"),)),
           # BUG-144: the axis distances are in Distance's menu.
-          B("Distance", "Sketcher_ConstrainDistance", "cdist", status="native", menu=(
-              B("Horizontal Dist.", "Sketcher_ConstrainDistanceX", "cdistx", status="native"),
-              B("Vertical Dist.", "Sketcher_ConstrainDistanceY", "cdisty", status="native"))),
-          B("Radius", "Sketcher_ConstrainRadius", "cradius", status="native", menu=(
-              B("Diameter", "Sketcher_ConstrainDiameter", "cdiameter", status="native"),)),  # PLAN-021 A3-06
-          B("Angle", "Sketcher_ConstrainAngle", "cangle", status="native"),
-          B("Coincident", "Sketcher_ConstrainCoincident", "ccoincident", status="native"),
-          B("Horizontal", "Sketcher_ConstrainHorizontal", "choriz", status="native"),
-          B("Vertical", "Sketcher_ConstrainVertical", "cvert", status="native"),
-          B("Parallel", "Sketcher_ConstrainParallel", "cparallel", status="native"),
-          B("Perpendicular", "Sketcher_ConstrainPerpendicular", "cperp", status="native"),
-          B("Tangent", "Sketcher_ConstrainTangent", "tangentc", status="native"),
-          B("Equal", "Sketcher_ConstrainEqual", "cequal", status="native"),
+          B("Distance", "Sketcher_ConstrainDistance", "cdist", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD", menu=(
+              B("Horizontal Dist.", "Sketcher_ConstrainDistanceX", "cdistx", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+              B("Vertical Dist.", "Sketcher_ConstrainDistanceY", "cdisty", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"))),
+          B("Radius", "Sketcher_ConstrainRadius", "cradius", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD", menu=(
+              B("Diameter", "Sketcher_ConstrainDiameter", "cdiameter", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),)),  # PLAN-021 A3-06
+          B("Angle", "Sketcher_ConstrainAngle", "cangle", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Coincident", "Sketcher_ConstrainCoincident", "ccoincident", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Horizontal", "Sketcher_ConstrainHorizontal", "choriz", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Vertical", "Sketcher_ConstrainVertical", "cvert", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Parallel", "Sketcher_ConstrainParallel", "cparallel", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Perpendicular", "Sketcher_ConstrainPerpendicular", "cperp", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Tangent", "Sketcher_ConstrainTangent", "tangentc", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
+          B("Equal", "Sketcher_ConstrainEqual", "cequal", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),
           # SK-1: the Sketcher's own Point on Object sat outside the ribbon.
-          B("Symmetric", "Sketcher_ConstrainSymmetric", "csymmetric", status="native", menu=(
-              B("Point on Object", "Sketcher_ConstrainPointOnObject", "cpointonobj", status="native"),)),
+          B("Symmetric", "Sketcher_ConstrainSymmetric", "csymmetric", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD", menu=(
+              B("Point on Object", "Sketcher_ConstrainPointOnObject", "cpointonobj", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),)),
           # D7 (R1-m21): Fix is Lock; the Block constraint sits in its menu.
-          B("Lock", "Sketcher_ConstrainLock", "clock", status="native", menu=(
-              B("Block", "Sketcher_ConstrainBlock", "cblock", status="native"),)),
+          B("Lock", "Sketcher_ConstrainLock", "clock", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD", menu=(
+              B("Block", "Sketcher_ConstrainBlock", "cblock", status="native", facade="CAD.SKETCH.CONSTRAINT.ADD"),)),
           B("Driving/Reference", "Sketcher_ToggleDrivingConstraint", "skdriving", status="native", facade="CAD.SKETCH.CONSTRAINT.DRIVING")),
     )),
     # SM-46: curves, surfaces, surface edits and surface analysis in one tab.
@@ -457,13 +457,13 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Curve Analysis", "FoamCAD_CurveAnalysis", "curveanalysis", facade="CAD.CURVE.ANALYZE"),
           B("Curvature", "FoamCAD_Curvature", "curvature", facade="CAD.CURVATURE"),
           B("Continuity", "FoamCAD_SurfaceContinuity", "continuity", facade="CAD.SURFACE.CONTINUITY"),
-          B("Quality Report", "FoamCAD_QualityReport", "faults", facade="CAD.ANALYZE.CONTINUITY"),
+          B("Quality Report", "FoamCAD_QualityReport", "qualityreport", facade="CAD.ANALYZE.CONTINUITY"),
           B("Check Self-Intersection", "FoamCAD_CheckGeometry", "overlap", facade="CAD.CHECK.GEOMETRY"),
           B("Deviation", "FoamCAD_SurfaceDeviation", "deviation", facade="CAD.SURFACE.DEVIATION"),
-          B("Edge Tolerances", "FoamCAD_SurfaceTolerance", "checkgeo", facade="CAD.SURFACE.TOLERANCE"),
+          B("Edge Tolerances", "FoamCAD_SurfaceTolerance", "edgetolerance", facade="CAD.SURFACE.TOLERANCE"),
           B("Zebra Stripes", "FoamCAD_Zebra", "zebra"),
           B("Curvature Map", "FoamCAD_CurvatureMap", "curvaturemap"),
-          B("Draft Analysis", "FoamCAD_DraftAnalysis", "draftangle", facade="CAD.ANALYZE.DRAFT"),
+          B("Draft Analysis", "FoamCAD_DraftAnalysis", "draftanalysis", facade="CAD.ANALYZE.DRAFT"),
           B("Compare Bodies", "FoamCAD_CompareBodies", "comparerev", facade="CAD.COMPARE.BODIES")),
     )),
     RibbonTab("Display", "FoamCADModel", (
@@ -515,7 +515,9 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Wireframe", "Std_DrawStyleWireframe", "dstylewire", status="native"),
           B("Hidden Line", "Std_DrawStyleHiddenLine", "dstylehidden", status="native"),
           B("No Shading", "Std_DrawStyleNoShading", "dstylenoshade", status="native"),
-          B("Points", "Std_DrawStylePoints", "dstylepoints", status="native"),
+          B("Points", "Std_DrawStylePoints", "dstylepoints", status="native", menu=(
+              # M7 OD-3 (D-B066-3): the size of the dots Points draws, on the shown bodies.
+              B("Point Size…", "FoamCAD_PointSize", "pointsize", facade="CAD.DISPLAY.SET"),)),
           B("As Is", "Std_DrawStyleAsIs", "dstyleasis", status="native"),
           B("Translucent", "Std_ToggleTransparency", "translucent", status="native")),
         # PLAN-028: one Scene group -- effects (SR-2), scene settings and lights (SR-1), grid and live turntable (SR-3).
@@ -635,10 +637,10 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Reference sibling face…", "FoamCAD_ContextReference", "ctxref", facade="CAD.CONTEXT.REFERENCE", menu=(
               B("Update references", "FoamCAD_ContextUpdate", "ctxupdate", facade="CAD.CONTEXT.UPDATE"),
               B("Context references", "FoamCAD_ContextPanel", "ctxpanel", facade="CAD.CONTEXT.WHERE_USED")))),
-        G("Large assemblies",
-          B("Large-assembly mode…", "FoamCAD_AssemblyLargeMode", "asmlargemode", facade="CAD.ASSEMBLY.LARGE_MODE", menu=(
-              B("Lightweight…", "FoamCAD_AssemblyLightweight", "asmlightweight", facade="CAD.ASSEMBLY.LIGHTWEIGHT"),
-              B("Suppress component…", "FoamCAD_AssemblySuppressComponent", "asmsuppress", facade="CAD.ASSEMBLY.SUPPRESS.COMPONENT")))),
+        G("Large assemblies",  # M7 D-B054-9: the three tools on the ribbon, not two hidden under an arrow
+          B("Large-assembly mode…", "FoamCAD_AssemblyLargeMode", "asmlargemode", facade="CAD.ASSEMBLY.LARGE_MODE"),
+          B("Lightweight…", "FoamCAD_AssemblyLightweight", "asmlightweight", facade="CAD.ASSEMBLY.LIGHTWEIGHT"),
+          B("Suppress component…", "FoamCAD_AssemblySuppressComponent", "asmsuppress", facade="CAD.ASSEMBLY.SUPPRESS.COMPONENT")),
         # The native Joints group (Fixed ... Gears and Belt, Anchor, Solve) is
         # gone: every button stayed disabled in every state the ribbon audit
         # tried (STALE-TOOLS rows 27-28).  "Create joint" in Connect
@@ -648,7 +650,7 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
         G("Inspect",
           B("Measure", "FoamCAD_Measure", "measure", facade="CAD.MEASURE", large=True),
           B("Mass Properties", "FoamCAD_QueryGeometryProperties", "mass", facade="QUERY.GEOMETRY_PROPERTIES"),
-          B("Units Calculator", "Std_UnitsCalculator", "unitscalc", status="native")),
+          B("Units Converter", "Std_UnitsCalculator", "unitscalc", status="native")),
         # "Faults" used to dispatch PREP.ANALYZE, exactly as "Check Geometry"
         # does, so the two buttons were indistinguishable in effect.  It is now
         # a presentation control that opens the same diagnosis filtered to
@@ -734,17 +736,17 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
     # after a conversion.
     RibbonTab("Drafting", "FoamCADModel", (
         G("Draw",
-          B("Line", "Draft_Line", "dfline", status="native", large=True),
-          B("Polyline", "Draft_Wire", "dfwire", status="native"),
-          B("Rectangle", "Draft_Rectangle", "dfrect", status="native"),
-          B("Circle", "Draft_Circle", "dfcircle", status="native"),
-          B("Arc", "Draft_Arc", "dfarc", status="native", menu=(
-              B("Arc by 3 Points", "Draft_Arc_3Points", "dfarc3", status="native"),)),
-          B("Polygon", "Draft_Polygon", "dfpolygon", status="native"),
-          B("Ellipse", "Draft_Ellipse", "dfellipse", status="native"),
-          B("B-spline", "Draft_BSpline", "dfbspline", status="native", menu=(
-              B("Bezier Curve", "Draft_BezCurve", "dfbezier", status="native"),)),  # BUG-991
-          B("Point", "Draft_Point", "dfpoint", status="native")),
+          B("Line", "Draft_Line", "dfline", status="native", facade="DRAFT.DRAW", large=True),
+          B("Polyline", "Draft_Wire", "dfwire", status="native", facade="DRAFT.DRAW"),
+          B("Rectangle", "Draft_Rectangle", "dfrect", status="native", facade="DRAFT.DRAW"),
+          B("Circle", "Draft_Circle", "dfcircle", status="native", facade="DRAFT.DRAW"),
+          B("Arc", "Draft_Arc", "dfarc", status="native", facade="DRAFT.DRAW", menu=(
+              B("Arc by 3 Points", "Draft_Arc_3Points", "dfarc3", status="native", facade="DRAFT.DRAW"),)),
+          B("Polygon", "Draft_Polygon", "dfpolygon", status="native", facade="DRAFT.DRAW"),
+          B("Ellipse", "Draft_Ellipse", "dfellipse", status="native", facade="DRAFT.DRAW"),
+          B("B-spline", "Draft_BSpline", "dfbspline", status="native", facade="DRAFT.DRAW", menu=(
+              B("Bezier Curve", "Draft_BezCurve", "dfbezier", status="native", facade="DRAFT.DRAW"),)),  # BUG-991
+          B("Point", "Draft_Point", "dfpoint", status="native", facade="DRAFT.DRAW")),
         G("Modify",
           B("Move", "Draft_Move", "dfmove", status="native", large=True),
           B("Rotate", "Draft_Rotate", "dfrotate", status="native"),
@@ -753,24 +755,26 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
           B("Trim / Extend", "Draft_Trimex", "dftrimex", status="native"),
           B("Mirror", "Draft_Mirror", "dfmirror", status="native"),
           B("Stretch", "Draft_Stretch", "dfstretch", status="native"),
-          B("Fillet", "Draft_Fillet", "dffillet", status="native"),
+          B("Fillet", "Draft_Fillet", "dffillet", status="native", facade="DRAFT.MODIFY"),
           B("Join", "Draft_Join", "dfjoin", status="native", menu=(
               B("Split", "Draft_Split", "dfsplit", status="native"),)),  # BUG-991
-          B("Clone", "Draft_Clone", "dfclone", status="native"),
-          B("Array", "Draft_OrthoArray", "dfarray", status="native", menu=(
+          B("Clone", "Draft_Clone", "dfclone", status="native", facade="DRAFT.MODIFY"),
+          B("Array", "Draft_OrthoArray", "dfarray", status="native", facade="DRAFT.MODIFY", menu=(
               B("Polar Array", "Draft_PolarArray", "dfpolararray", status="native"),
               B("Path Array", "Draft_PathArray", "dfpatharray", status="native"),  # BUG-991
               B("Point Array", "Draft_PointArray", "dfpointarray", status="native"),)),
           B("Upgrade", "Draft_Upgrade", "dfupgrade", status="native"),
-          B("Downgrade", "Draft_Downgrade", "dfdowngrade", status="native"),
-          B("Edit Points", "Draft_Edit", "dfedit", status="native")),
+          B("Downgrade", "Draft_Downgrade", "dfdowngrade", status="native", facade="DRAFT.MODIFY"),
+          B("Edit Points", "Draft_Edit", "dfedit", status="native", facade="DRAFT.EDIT")),
         G("Annotate",
           B("Dimension", "Draft_Dimension", "dfdim", status="native", large=True),
           B("Text", "Draft_Text", "dftext", status="native", menu=(
               B("Label", "Draft_Label", "dflabel", status="native"),  # BUG-991
               B("Shape from Text", "Draft_ShapeString", "dfshapestring", status="native"),)),
           B("Hatch", "Draft_Hatch", "dfhatch", status="native"),
-          B("Annotation Style", "Draft_AnnotationStyleEditor", "dfstyle", status="native")),
+          # M7 OD-5 (D-B080-5): FoamCAD's style panel; Draft's editor (rename, delete) stays under its arrow
+          B("Annotation Style", "FoamCAD_AnnotationStyle", "dfstyleapply", facade="DRAFT.ANNOTATION_STYLE", menu=(
+              B("Annotation Style Editor", "Draft_AnnotationStyleEditor", "dfstyle", status="native"),))),
         G("Layers",
           B("New Layer", "Draft_Layer", "dflayer", status="native", large=True),
           B("Layer Manager", "Draft_LayerManager", "dflayermgr", status="native"),
@@ -863,7 +867,7 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
               B("Box (Rectangular) Enclosure", "FoamCAD_EnclosureBox", "enclosure", "exact-entry", "CFD.ENCLOSURE.BOX"),
               B("Cylindrical Enclosure", "FoamCAD_EnclosureCylinder", "cylinder", facade="CFD.ENCLOSURE.CYLINDER"),
               B("Spherical Enclosure", "FoamCAD_EnclosureSphere", "enclsphere", facade="CFD.ENCLOSURE.SPHERE"),
-              B("Custom Enclosure", "FoamCAD_EnclosureCustom", "enclcustom", facade="CFD.ENCLOSURE.CUSTOM"))), B("Detect Openings", "FoamCAD_DetectOpenings", "checkgeo", facade="CFD.DETECT_OPENINGS"), B("Cap Openings", "FoamCAD_PrepCapOpening", "cap", facade="PREP.CAP_OPENING", large=True), B("Subtract Obstacle", "FoamCAD_SubtractObstacle", "subtract", facade="CFD.SUBTRACT_OBSTACLE", large=True)),
+              B("Custom Enclosure", "FoamCAD_EnclosureCustom", "enclcustom", facade="CFD.ENCLOSURE.CUSTOM"))), B("Detect Openings", "FoamCAD_DetectOpenings", "detectopenings", facade="CFD.DETECT_OPENINGS"), B("Cap Openings", "FoamCAD_PrepCapOpening", "cap", facade="PREP.CAP_OPENING", large=True), B("Subtract Obstacle", "FoamCAD_SubtractObstacle", "subtract", facade="CFD.SUBTRACT_OBSTACLE", large=True)),
         G("CFD Regions", B("Rotating Region", "FoamCAD_RotatingRegion", "rotating", "exact-entry", "CFD.ROTATING_REGION"), B("Porous Region", "FoamCAD_PorousRegion", "porous", "exact-entry", "CFD.POROUS_REGION"), B("Refinement Volume", "FoamCAD_RefinementVolume", "refinement", facade="CFD.REFINEMENT_VOLUME"), B("CHT Contact", "FoamCAD_ChtSplit", "chtsplit", facade="CFD.CHT_SPLIT", menu=(B("Interface Report...", "FoamCAD_InterfaceReport", "report", facade="CFD.INTERFACE_REPORT"),)), B("Share Topology", "FoamCAD_ShareTopology", "sharetopo", facade="PREP.SHARE_TOPOLOGY"), B("Baffle/Membrane", "FoamCAD_BaffleDefine", "baffle", facade="CFD.BAFFLE_DEFINE"), B("Overset Volume", "FoamCAD_OversetRegion", "overset", "exact-entry", "CFD.OVERSET_REGION"), foamcad=True),
         G("Domain Cuts", B("Symmetry Cut", "FoamCAD_SymmetryCut", "mirror", facade="CFD.SYMMETRY_CUT"), B("Periodic Sector", "FoamCAD_PeriodicSector", "revolve", facade="CFD.PERIODIC_SECTOR"), B("Midsurface", "FoamCAD_Midsurface", "splitface", facade="CFD.MIDSURFACE"), foamcad=True),
         G("Solver Prep", B("Cap All Openings", "FoamCAD_CapAllOpenings", "capall", facade="CFD.CAP_ALL_OPENINGS", large=True), B("Fan Surface", "FoamCAD_FanSurface", "fansurface", facade="CFD.FAN_SURFACE"), B("Porous Jump", "FoamCAD_PorousJump", "porousjump", facade="CFD.POROUS_JUMP"), B("Select Touching Faces", "FoamCAD_SelectAdjacent", "seltouch", facade="SEM.SELECT_ADJACENT"), B("Size Hint", "FoamCAD_SizeHint", "sizehint", facade="CFD.SIZE_HINT"), B("Proximity Hints", "FoamCAD_ProximityHints", "proximity", facade="CFD.PROXIMITY_HINTS"), foamcad=True),
@@ -906,10 +910,10 @@ RIBBON_SPEC: tuple[RibbonTab, ...] = (
         # defect R3 found with sketch constraints, in a different family. The
         # binding shipped; the thing to bind did not.
         G("Spreadsheet",
-          B("New Sheet", "Spreadsheet_CreateSheet", "sheetnew", status="native"),
-          B("Set Alias", "Spreadsheet_SetAlias", "sheetalias", status="native"),
-          B("Import CSV", "Spreadsheet_Import", "sheetimport", status="native"),
-          B("Export CSV", "Spreadsheet_Export", "sheetexport", status="native")),
+          B("New Sheet", "Spreadsheet_CreateSheet", "sheetnew", status="native", facade="CAD.SPREADSHEET.CREATE"),
+          B("Set Alias", "Spreadsheet_SetAlias", "sheetalias", status="native", facade="CAD.SPREADSHEET.ALIAS"),
+          B("Import CSV", "Spreadsheet_Import", "sheetimport", status="native", facade="CAD.SPREADSHEET.IMPORT"),
+          B("Export CSV", "Spreadsheet_Export", "sheetexport", status="native", facade="CAD.SPREADSHEET.EXPORT")),
     )),
     RibbonTab("Publish", "FoamCADValidatePublish", (
         G("Validate", B("Validate Package", "FoamCAD_ValidatePackage", "validate", facade="PUB.VALIDATE_PACKAGE", large=True)),

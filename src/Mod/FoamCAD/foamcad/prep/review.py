@@ -137,6 +137,21 @@ def unresolved(shape, entity: str, *, interference: bool = True) -> list[dict]:
     return out
 
 
+def material_moved(findings, deviation_mm, v_before, v_after) -> list:
+    """D-B049-3: a "topology only" finding is wrong when the volume changed (booleans can miss a sliver) or the
+    wall moved (a thin wedge within the result's tolerance): it becomes one finding with the measured deviation and
+    the whole-body volume change (pure)."""
+    if [f.get("kind") for f in findings] != ["topology_only"]:
+        return findings
+    change = None if v_before is None or v_after is None else v_after - v_before
+    by_volume = change is not None and abs(change) > 1e-9 * max(1.0, abs(v_before)) + 1e-7
+    if not by_volume and (deviation_mm or 0.0) <= 1e-7:
+        return findings
+    kind = ("material_added" if change > 0 else "material_removed") if by_volume else "material_changed"
+    return [{"id": "F1", "kind": kind, "deviation_mm": _round(deviation_mm or 0.0),
+             "volume_change_mm3": _round(change or 0.0)}]
+
+
 def build(*, operation: str, target: str, before, after, deviation_mm: float,
           budget_mm: float | None, topology_changed: bool,
           findings: list[dict] | None = None, notes: list[str] | None = None) -> dict:
@@ -151,6 +166,8 @@ def build(*, operation: str, target: str, before, after, deviation_mm: float,
         v_after = sum(abs(report_volume(x)) for x in after.Solids) if after.Solids else None
     except Exception:  # noqa: BLE001
         v_before = v_after = None
+    change = None if v_before is None or v_after is None else _round(v_after - v_before)
+    findings = material_moved(findings, deviation_mm, v_before, v_after)
     return {
         "schema": SCHEMA,
         "operation": operation,
@@ -159,7 +176,7 @@ def build(*, operation: str, target: str, before, after, deviation_mm: float,
         "budget_mm": budget_mm,
         "volume_before_mm3": None if v_before is None else _round(v_before),
         "volume_after_mm3": None if v_after is None else _round(v_after),
-        "volume_change_mm3": None if v_before is None or v_after is None else _round(v_after - v_before),
+        "volume_change_mm3": change,
         "findings": findings,
         "unresolved": unresolved(after, target),
         "notes": list(notes or []),

@@ -299,8 +299,19 @@ def broken_view(ctx) -> None:
     HD._check_view(ctx, view)
     HD._record(ctx, view)
     HD._record(ctx, line)
-    ctx.warnings.append("%s: the broken view is drawn over view %s at the same place; delete or move the original "
-                        "(its dimensions measure the model, not the shortened drawing)" % (OP_BROKEN, base.Name))
+    if params.get("hide_base", True):
+        # M7 D-B072-4: the broken view replaces its base view; the base and the dimensions on it are hidden
+        hidden = [base] + [o for o in page.Views if o is not base and base in
+                           [r[0] for r in (getattr(o, "References2D", None) or [])]]
+        for obj in hidden:
+            obj.Visibility = False
+        extra = " with its dimensions %s" % ", ".join(o.Name for o in hidden[1:]) if hidden[1:] else ""
+        ctx.warnings.append("%s: view %s%s is hidden; the broken view replaces it (show it again from the Structure "
+                            "tree)" % (OP_BROKEN, base.Name, extra))
+    else:
+        ctx.warnings.append("%s: the broken view is drawn over view %s at the same place; delete or move the "
+                            "original" % (OP_BROKEN, base.Name))
+    ctx.warnings.append("%s: dimensions on the broken view measure the model, not the shortened drawing" % OP_BROKEN)
     ctx.artifacts.append(HD._artifact("drawing_view", {
         "view": view.Name, "sheet": page.Name, "role": "broken", "base": base.Name, "break": line.Name,
         "removed_mm": abs(end - start), "gap_mm": gap, "scale": HD._num(view.Scale),
@@ -366,11 +377,21 @@ def auxiliary_view(ctx) -> None:
             HD._num(base.X) + dx + width / 2.0, HD._num(base.Y) + dy + height / 2.0)
     rect = AH._free(page, rect, (math.copysign(1.0, sx) if abs(sx) >= abs(sy) else 0.0,
                                  math.copysign(1.0, sy) if abs(sy) > abs(sx) else 0.0), skip=(view.Name,))
-    view.X, view.Y = AH._centre(rect)
     sheet = HD._sheet_size(page)
     if rect[0] < 0 or rect[1] < 0 or rect[2] > sheet[0] or rect[3] > sheet[1]:
-        ctx.warnings.append("%s: the auxiliary view runs off the %g x %g mm sheet; use a smaller scale or a larger "
-                            "sheet" % (OP_AUXILIARY, sheet[0], sheet[1]))
+        # M7 D-B072-7: off the paper in line with the base view; free paper elsewhere on the sheet is used instead
+        from . import layout as LY  # noqa: PLC0415
+
+        spot = LY.free_slot(sheet, (width, height), AH._centre(rect), AH.page_rects(page, skip=(view.Name,)))
+        if spot is not None:
+            rect = (spot[0] - width / 2.0, spot[1] - height / 2.0, spot[0] + width / 2.0, spot[1] + height / 2.0)
+            ctx.warnings.append("%s: there is no room for the auxiliary view in line with %s; it is placed on free "
+                                "paper at %.0f, %.0f mm, move it if you want it in line"
+                                % (OP_AUXILIARY, base.Name, spot[0], spot[1]))
+        else:
+            ctx.warnings.append("%s: the auxiliary view runs off the %g x %g mm sheet; use a smaller scale or a larger "
+                                "sheet" % (OP_AUXILIARY, sheet[0], sheet[1]))
+    view.X, view.Y = AH._centre(rect)
     HD._record(ctx, view)
     ctx.artifacts.append(HD._artifact("drawing_view", {
         "view": view.Name, "sheet": page.Name, "role": "auxiliary", "base": base.Name,
@@ -522,14 +543,15 @@ def delete_drawing_objects(ctx) -> None:
     for helper in extra:
         if helper not in doomed and all(user in doomed for user in helper.InList):
             doomed.append(helper)
+    requested = [t.Name for t in targets]  # M7 D-B072-3: read before removal; a removed object's handle has no Name
     removed = []
     for name in [obj.Name for obj in doomed]:  # names first: removing an object invalidates its dependents' handles
         if doc.getObject(name) is not None:
             doc.removeObject(name)
             ctx.deleted.append(EntityRef("object", name))
             removed.append(name)
-    ctx.artifacts.append(HD._artifact("drawing_deleted", {"requested": [t.Name for t in targets], "removed": removed}))
-    extras = [n for n in removed if n not in [t.Name for t in targets]]
+    ctx.artifacts.append(HD._artifact("drawing_deleted", {"requested": requested, "removed": removed}))
+    extras = [n for n in removed if n not in requested]
     if extras:
         ctx.warnings.append("%s: also removed what depends on them: %s" % (OP_DELETE, ", ".join(extras)))
 

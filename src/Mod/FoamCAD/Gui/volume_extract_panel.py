@@ -325,6 +325,9 @@ class VolumePanel:
         for widget in (self.openings, self.leak_list):
             widget.installEventFilter(self._keys(widget))
             widget.viewport().installEventFilter(self._leave(widget))
+        # D-B029-2: the openings, caps and result lines are the panel's work, so it opens at its top (as a pick-first
+        # tool, BUG-3607) rather than scrolled down to Sew tolerance, which keeps the focus for typing
+        box._foamcad_picking = lambda: True
         return box
 
     def _keys(self, owner):

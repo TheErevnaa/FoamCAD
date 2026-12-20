@@ -52,6 +52,16 @@ class SelectionResponseTests(unittest.TestCase):
         self.assertEqual(options_host.selection_response(_CAPTURED, (), _CAPTURED, can_retarget=True,
                                                          places_clicks=True), 'same')
 
+    def test_a_selection_a_command_made_is_not_called_a_new_pick(self):
+        """M7 D-B031-8: Select Touching Faces selects its result while its panel stays open; the panel said
+        "the new pick is not a valid target here"."""
+        self.assertEqual(options_host.selection_response(_CAPTURED, _OTHER, _CAPTURED), 'hold')
+        self.assertEqual(options_host.selection_response(_CAPTURED, _OTHER, _CAPTURED, commanded=_OTHER), 'same')
+        source = (Path(options_host.__file__).parent / "commands_cfd_solver.py").read_text(encoding="utf-8")
+        self.assertIn("with command_selection():  # M7 D-B031-8", source)
+        # M7 D-B031-11: the Save selection as help says where the saved selection is listed
+        self.assertIn("Groups tab of the Structure panel", source)
+
     def test_new_pick_retargets_a_form_only_command(self):
         self.assertEqual(options_host.selection_response(_CAPTURED, _OTHER, _CAPTURED,
                                                          can_retarget=True), 'retarget')
@@ -404,6 +414,23 @@ class TargetDefaultTests(unittest.TestCase):
         same = {'distance': (5.0, 'mm')}
         self.assertEqual(options_host.carried_values(carry, fields, same, same),
                          {'distance': (7.0, 'mm')})
+
+    def test_file_tools_have_no_target_line(self):
+        """D-B025-3: Print to PDF and the imports showed "Target: Pick a target" though they take none."""
+        self.assertTrue({'Import', 'Print', 'Print to PDF'} <= options_host.NO_TARGET_TOOLS)
+        self.assertNotIn('Pull', options_host.NO_TARGET_TOOLS)
+
+    def test_a_commit_report_is_scrolled_to(self):
+        """D-B026-5: the message under the boxes was cut at the bottom of the panel and read only after scrolling."""
+        source = Path(options_host.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("    show_status_end()\n"), 2)  # the two status writes of a commit
+        self.assertIn("scroll.ensureVisible(0, status.mapTo(", source)
+
+    def test_an_import_opened_report_closes_with_the_next_tool(self):
+        """D-B025-5: the report an import opened stays beside the view for the next import; the user's does not."""
+        self.assertTrue(options_host.closes_with_next_tool(types.SimpleNamespace(_foamcad_opened_by_import=True)))
+        self.assertFalse(options_host.closes_with_next_tool(types.SimpleNamespace(_foamcad_opened_by_import=False)))
+        self.assertFalse(options_host.closes_with_next_tool(types.SimpleNamespace()))
 
 
 class ChoiceEscapeTests(unittest.TestCase):
@@ -765,6 +792,10 @@ class PanelOptionTests(unittest.TestCase):
         source = _class_source('EnclosureBox')
         self.assertNotIn('choose Apply', source)
         self.assertIn('before choosing Done', source)
+
+    def test_a_kept_open_enclosure_waits_for_a_new_pick(self):
+        """M7 D-B029-8: it reopened on the model with a default-size preview over the enclosure just made."""
+        self.assertIn('dock._foamcad_rearm_after_commit = True', _class_source('EnclosureBox'))
 
 
 if __name__ == '__main__':

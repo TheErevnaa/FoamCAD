@@ -759,7 +759,16 @@ class Edit(gui_base_original.Modifier):
 
     def evaluate_menu_action(self, action):
         callback = action.data()
-        callback()
+        # FoamCAD M7 D-B078-5: Add/Delete Point, Open/Close and Reverse change the object: one undo step each
+        doc = App.ActiveDocument
+        if doc is None:
+            callback()
+            return
+        doc.openTransaction(action.text().replace("&", "") or "Edit")
+        try:
+            callback()
+        finally:
+            doc.commitTransaction()
 
     # -------------------------------------------------------------------------
     # EDIT OBJECT TOOLS

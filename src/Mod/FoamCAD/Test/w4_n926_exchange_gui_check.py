@@ -3,9 +3,12 @@
 
 Run: bash Plan/artifacts/plan015-W4-20261024/run.sh N9-26 gui Test/w4_n926_exchange_gui_check.py gui-1
 
-The step under test is real GUI input: File > Export (FoamCAD_Export options dock), File > Import STEP
+The step under test is real GUI input: File > Export with Options (FoamCAD_ExportWithOptions options dock; plain
+File > Export writes with the last-used options and opens no dock, A6-23), File > Import STEP
 (FoamCAD_ImportStep options dock), Export DXF dialog (FoamCAD_ExportDxf), Import DXF panel (FoamCAD_ImportDxf),
-Replace component card (FoamCAD_AssemblyReplace). The OS file dialogs are replaced by stubs that return the path
+Replace component card (FoamCAD_AssemblyReplace, committed with its Done button). A new document gets its scene
+(CAD.SCENE.ENSURE, PLAN-028) one event turn after it is made, as one undo step; every document here is let settle
+before its tool opens, as a person's would, and undo depths and object lists are taken after that. The OS file dialogs are replaced by stubs that return the path
 (as step_gui_check / e8_export_gui_check do); everything after the path is the real command. Fixtures are built by
 script (setup, declared in ORACLE.md). Read-back is in-process on the live document: the foamcad MCP server failed to
 connect in this session, so NO MCP read-back is claimed. Files are judged by the independent readers
@@ -34,6 +37,33 @@ import w4_n926_lib as L  # noqa: E402
 from Gui import options_host  # noqa: E402
 
 J = L.Journey("gui")
+
+
+def _off_gui_thread(reader):
+    """The independent readers (a python -I process, a FoamCADCmd process) run off the GUI thread while events
+    are pumped, so the check itself does not block the GUI thread and leave hang dumps (the readers are unchanged)."""
+    import threading
+
+    def run(*args, **kwargs):
+        box = {}
+
+        def work():
+            try:
+                box["value"] = reader(*args, **kwargs)
+            except BaseException as exc:  # handed back to the caller below
+                box["error"] = exc
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        while worker.is_alive():
+            QtWidgets.QApplication.processEvents()
+            worker.join(0.02)
+        if "error" in box:
+            raise box["error"]
+        return box["value"]
+    return run
+
+
+L.read_text, L.read_occt = _off_gui_thread(L.read_text), _off_gui_thread(L.read_occt)  # judge_step uses them too
 WORK = L.OUT / ("work-gui-%s" % os.getpid())
 WORK.mkdir(parents=True, exist_ok=True)
 ROUTE = "GUI real input + in-process read-back (no MCP)"
@@ -49,6 +79,14 @@ def settle():
     QtWidgets.QApplication.processEvents()
     wait_idle()
     Gui.updateGui()
+
+
+def new_doc(name):
+    """A new active document after its scene has been made (CAD.SCENE.ENSURE runs one event turn later)."""
+    doc = App.newDocument(name)
+    App.setActiveDocument(doc.Name)
+    wait(300)
+    return doc
 
 
 def objs(doc):
@@ -87,11 +125,13 @@ for _m in list(sys.modules.values()):
 
 _save_path = [""]
 QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (_save_path[0], ""))
+# the import commands ask through options_host.file_dialog (PLAN-021), which calls the static open dialog
+QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (_OpenDialog.path, ""))
 
 
 def gui_export(path, unit="mm", schema=None, verify=False):
     _save_path[0] = str(path)
-    Gui.runCommand("FoamCAD_Export")
+    Gui.runCommand("FoamCAD_ExportWithOptions")
     wait(800)
     dock = option_dock()
     if dock is None:
@@ -108,8 +148,12 @@ def gui_export(path, unit="mm", schema=None, verify=False):
     return dock, result
 
 
+_before_import = {}  # document name -> its objects (the new-document scene) before File > Import STEP
+
+
 def gui_import_step(path, doc_name, structure=None):
-    doc = App.newDocument(doc_name)
+    doc = new_doc(doc_name)
+    _before_import[doc.Name] = objs(doc)
     _OpenDialog.path = str(path)
     Gui.runCommand("FoamCAD_ImportStep")
     wait(400)
@@ -135,15 +179,14 @@ def payload(result, kind):
 # ======================================================================== 1 STEP: export through File > Export
 def step1():
     step = "G1 STEP GUI export"
-    doc = App.newDocument("W4GuiA")
-    App.setActiveDocument(doc.Name)
+    doc = new_doc("W4GuiA")
     L.build_machine(doc, material=True)
     Gui.Selection.clearSelection()
     out = {}
     for unit, verify in (("inch", True), ("mm", False)):
         path = WORK / ("machine_gui_%s.step" % unit)
         dock, result = gui_export(path, unit=unit.lower() if unit != "inch" else "inch", verify=verify)
-        J.check(step + " " + unit, ROUTE, "File > Export opens the options dock", dock is not None)
+        J.check(step + " " + unit, ROUTE, "File > Export with Options opens the options dock", dock is not None)
         ok = result is not None and result.succeeded and path.is_file()
         J.check(step + " " + unit, ROUTE, "Done writes the file (%s)" % (result.message[:120] if result is not None else None), ok)
         if not ok:
@@ -159,6 +202,13 @@ def step1():
                     "Material" in carried or "custom" in said or "material" in said or "property" in said,
                     "carried=%s warnings=%s losses=%s" % (carried, list(result.warnings), rt.get("losses")))
         L.judge_step(J, step + " " + unit, ROUTE, path, unit_key=unit.upper(), expect_loss_material=(unit == "mm"))
+    # plain File > Export: Save in the file dialog writes at once with the last-used options (A6-23), no dock
+    quick = WORK / "machine_gui_quick.step"
+    _save_path[0] = str(quick)
+    Gui.runCommand("FoamCAD_Export")
+    wait(2500)
+    J.check(step + " quick", ROUTE, "File > Export writes the file from the file dialog without an options dock",
+            quick.is_file() and option_dock() is None, "file=%s dock=%s" % (quick.is_file(), option_dock() is not None))
     shot("step-export")
     return doc, out
 
@@ -201,7 +251,7 @@ def step2(src_doc, files):
     App.setActiveDocument(doc.Name)
     again = WORK / "machine_gui_again.step"
     dock, r2 = gui_export(again, unit="mm")
-    J.check(step, ROUTE, "re-export of the imported document through File > Export", r2 is not None and r2.succeeded and again.is_file(),
+    J.check(step, ROUTE, "re-export of the imported document through File > Export with Options", r2 is not None and r2.succeeded and again.is_file(),
             r2.message[:160] if r2 is not None else "no dock")
     first = files.get("mm")
     if first and again.is_file():  # (first is the file that was imported)
@@ -234,7 +284,8 @@ def step2(src_doc, files):
     doc2, r3 = gui_import_step(cut, "W4GuiC")
     J.check(step + " negative", ROUTE, "truncated STEP through File > Import STEP is refused", r3 is not None and not r3.succeeded,
             r3.message[:200] if r3 is not None else "no result (dock missing or still open)")
-    J.check(step + " negative", ROUTE, "refusal leaves the document empty", len(doc2.Objects) == 0, str(objs(doc2)))
+    J.check(step + " negative", ROUTE, "refusal leaves the document as it was (only its new-document scene)",
+            objs(doc2) == _before_import[doc2.Name], "before %s after %s" % (_before_import[doc2.Name], objs(doc2)))
     if r3 is not None and not r3.succeeded:
         J.check(step + " negative", ROUTE, "the message names the file", cut.name.lower() in r3.message.lower(), r3.message[:200])
     dock = option_dock()
@@ -272,9 +323,9 @@ def step3():
     step = "G3 DXF GUI"
     from Gui import dxf_import_dialog
 
-    doc = App.newDocument("W4GuiD")
-    App.setActiveDocument(doc.Name)
+    doc = new_doc("W4GuiD")
     sk = L.sketch_plate(doc)
+    undo_sketch = doc.UndoCount
     written = {}
     for units, release, tag, ins in (("in", "R2000", "AC1015", 1), ("mm", "R12", "AC1009", 4)):
         path = WORK / ("plate_gui_%s_%s.dxf" % (release, units))
@@ -293,13 +344,13 @@ def step3():
                 d.get("entities") == exp["entities"] and d.get("extents") is not None
                 and all(abs(a - b) < 2e-3 / scale for a, b in zip(d["extents"], exp["extents"])), "%s %s" % (d.get("entities"), d.get("extents")))
     doc.UndoMode = 1
-    J.check(step, ROUTE, "export changed nothing in the document (no undo step)", doc.UndoCount == 0, "UndoCount=%d" % doc.UndoCount)
+    J.check(step, ROUTE, "export changed nothing in the document (no undo step)", doc.UndoCount == undo_sketch,
+            "UndoCount=%d (%d before the exports)" % (doc.UndoCount, undo_sketch))
     App.closeDocument(doc.Name)
 
     # import each through the Import DXF panel: summary, extrude, one undo step, volume
     for (units, release), path in written.items():
-        d2 = App.newDocument("W4GuiD2")
-        App.setActiveDocument(d2.Name)
+        d2 = new_doc("W4GuiD2")
         d2.UndoMode = 1
         undo0 = d2.UndoCount
         dock = dxf_import_dialog.open_dialog(str(path))
@@ -333,8 +384,7 @@ def step3():
     for version in ("AC1009", "AC1032"):
         path = WORK / ("ver_gui_%s.dxf" % version)
         path.write_text(L.plate_dxf_text(version), encoding="ascii")
-        d3 = App.newDocument("W4GuiV")
-        App.setActiveDocument(d3.Name)
+        d3 = new_doc("W4GuiV")
         dock = dxf_import_dialog.open_dialog(str(path))
         settle()
         summary = window.findChild(QtWidgets.QLabel, "FoamCADDxfSummary")
@@ -349,8 +399,7 @@ def step3():
     # a .dwg in the panel: refusal visible in the panel, nothing imported
     fake = WORK / "fake_gui.dwg"
     fake.write_bytes(b"AC1032" + b"\x00" * 300)
-    d4 = App.newDocument("W4GuiW")
-    App.setActiveDocument(d4.Name)
+    d4 = new_doc("W4GuiW")
     before = objs(d4)
     try:
         dock = dxf_import_dialog.open_dialog(str(fake))
@@ -457,7 +506,10 @@ def step4():
         J.check(step, ROUTE, "Preview changed nothing: objects, link, mate, undo depth",
                 objs(doc) == before and rb.LinkedObject.Name == "Old" and doc.UndoCount == undo0
                 and not any(getattr(j, "Suppressed", False) for j in joints))
-        ok_button = [b for b in card.findChildren(QtWidgets.QPushButton) if b.text().lower().startswith("replace")]
+        # the card's commit button reads Done (uniform response), objectName FoamCADCardOk
+        ok_button = [b for b in card.findChildren(QtWidgets.QPushButton) if b.objectName() == "FoamCADCardOk"]
+        J.check(step, ROUTE, "the card has its Done (commit) button", len(ok_button) == 1,
+                str([b.text() for b in card.findChildren(QtWidgets.QPushButton)]))
         if ok_button:
             ok_button[0].click()
             wait(900)

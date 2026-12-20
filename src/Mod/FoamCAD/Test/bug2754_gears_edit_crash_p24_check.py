@@ -35,9 +35,9 @@ STEPS = [
     S("CAD.PRIMITIVE.CREATE", "PC", kind="box", name="PartC", length=mm(10), width=mm(10), height=mm(20)),
     S("CAD.PRIMITIVE.CREATE", "PD", kind="cylinder", name="PartD", radius=mm(3), height=mm(10)),
     S("CAD.ASSEMBLY.CREATE", "A" + t, name=A),
-    S("CAD.ASSEMBLY.INSERT", "LA" + t, assembly=A, source="PartA", name="LA" + t),
-    S("CAD.ASSEMBLY.INSERT", "LB" + t, assembly=A, source="PartB", name="LB" + t),
-    S("CAD.ASSEMBLY.INSERT", "LD" + t, assembly=A, source="PartD", name="LD" + t),
+    S("CAD.ASSEMBLY.INSERT", "LA" + t, fix_first=False, assembly=A, source="PartA", name="LA" + t),
+    S("CAD.ASSEMBLY.INSERT", "LB" + t, fix_first=False, assembly=A, source="PartB", name="LB" + t),
+    S("CAD.ASSEMBLY.INSERT", "LD" + t, fix_first=False, assembly=A, source="PartD", name="LD" + t),
     S("CAD.ASSEMBLY.PLACE", "PlB" + t, target="LB" + t, position=[mm(37), mm(12), mm(4)]),
     S("CAD.ASSEMBLY.PLACE", "PlD" + t, target="LD" + t, position=[mm(-20), mm(0), mm(0)]),
     S("CAD.ASSEMBLY.GROUND", "G" + t, assembly=A, target="LA" + t),
@@ -56,8 +56,8 @@ EDIT = S("CAD.ASSEMBLY.JOINT.EDIT", "E" + t, assembly=A, suppressed=False, joint
 # LE turns on a second grounded base.
 SEPARATE = [
     S("CAD.PRIMITIVE.CREATE", "PE", kind="cylinder", name="PartE", radius=mm(4), height=mm(10)),
-    S("CAD.ASSEMBLY.INSERT", "LC" + t, assembly=A, source="PartC", name="LC" + t),
-    S("CAD.ASSEMBLY.INSERT", "LE" + t, assembly=A, source="PartE", name="LE" + t),
+    S("CAD.ASSEMBLY.INSERT", "LC" + t, fix_first=False, assembly=A, source="PartC", name="LC" + t),
+    S("CAD.ASSEMBLY.INSERT", "LE" + t, fix_first=False, assembly=A, source="PartE", name="LE" + t),
     S("CAD.ASSEMBLY.PLACE", "PlC" + t, target="LC" + t, position=[mm(30), mm(-20), mm(0)]),
     S("CAD.ASSEMBLY.PLACE", "PlE" + t, target="LE" + t, position=[mm(-20), mm(20), mm(0)]),
     S("CAD.ASSEMBLY.GROUND", "GC" + t, assembly=A, target="LC" + t),

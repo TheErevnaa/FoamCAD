@@ -405,6 +405,104 @@ def active_session(client: Any) -> dict[str, Any] | None:
     return next((d for d in client.call("list")["documents"] if d["active"] and d["session_id"]), None)
 
 
+#: Erevnaa.AI hosting (Handover_for_FoamCAD 2026-12-18): set when the agent runs under a host that shows FoamCAD
+#: in a tab of its own. Under the host the launcher never starts a FoamCAD window.
+HOSTED_ENV = "FOAMCAD_HOSTED"
+#: A JSON file the host keeps current: ``{"pid": <FoamCAD.exe it started, or null>, "project": ..., "updated": ...}``.
+HOST_WINDOW_FILE_ENV = "FOAMCAD_HOST_WINDOW_FILE"
+HOSTED_REFUSAL = ("FoamCAD is not open in Erevnaa.AI. Open the FoamCAD tab (the `open_app` tool, app `foamcad`) "
+                  "and call this tool again.")
+
+
+def hosted() -> bool:
+    return os.environ.get(HOSTED_ENV) == "1"
+
+
+def host_window_pid() -> int | None:
+    """The process the host started for its FoamCAD tab; None when no file, no pid or an unreadable file."""
+    path = os.environ.get(HOST_WINDOW_FILE_ENV)
+    if not path:
+        return None
+    try:
+        pid = json.loads(Path(path).read_text(encoding="utf-8-sig")).get("pid")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 else None
+
+
+def process_tree(pid: int) -> set[int]:
+    """*pid* and every process descended from it; empty when *pid* is not running."""
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            return {pid}
+        except OSError:
+            return set()
+        return {pid}
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if snapshot in (None, wintypes.HANDLE(-1).value):
+        return {pid}  # cannot list processes: the named one only
+    parents: dict[int, int] = {}
+    try:
+        entry = Entry()
+        entry.dwSize = ctypes.sizeof(Entry)
+        more = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while more:
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+            more = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    if pid not in parents:
+        return set()
+    tree, grown = {pid}, True
+    while grown:
+        grown = False
+        for child, parent in parents.items():
+            if parent in tree and child not in tree and child != parent:
+                tree.add(child)
+                grown = True
+    return tree
+
+
+def _host_choice(document: str | None, running: bool, pid: int | None) -> dict[str, Any] | None:
+    """Erevnaa.AI hosting: the host's window only, and never a start under the host (None: no host rule applies)."""
+    if pid is not None or not os.environ.get(HOST_WINDOW_FILE_ENV):
+        return None  # -ProcessId names the window itself; without the file nothing changes
+    host = host_window_pid()
+    if host is None:  # the FoamCAD tab is closed
+        return {"action": "refuse", "hosted": True, "message": HOSTED_REFUSAL} if hosted() else None
+    tree = process_tree(host)
+    if not tree:  # the host's window has died
+        return {"action": "refuse", "hosted": True, "message": HOSTED_REFUSAL} if hosted() else None
+    endpoints = [m for m in find_app_endpoints() if m.get("pid") in tree]
+    if len(endpoints) == 1:
+        return launcher_choice(document, running=running, pid=endpoints[0]["pid"])
+    if len(endpoints) > 1:
+        return _ambiguous([m.get("pid") for m in endpoints])
+    owners = {s.get("pid") for s in list_active_sessions() if s.get("pid") in tree}
+    if len(owners) == 1:
+        return launcher_choice(document, running=True, pid=owners.pop())
+    if len(owners) > 1:
+        return _ambiguous(list(owners))
+    return {"action": "refuse", "hosted": True, "retryable": True, "message": (
+        f"The FoamCAD in the Erevnaa.AI tab (process {host}) has no agent endpoint yet: it is still starting "
+        "(call this tool again), or Edit > Preferences > FoamCAD > Allow agent sessions automatically is off "
+        "in it.")}
+
+
 def launcher_choice(document: str | None = None, *, running: bool = False,
                     pid: int | None = None) -> dict[str, Any]:
     """What ``Launch-FoamCAD-MCP.ps1 -Gui`` does: attach, start FoamCAD, or refuse.
@@ -417,7 +515,13 @@ def launcher_choice(document: str | None = None, *, running: bool = False,
     person started by hand can be used, and only when no document was named.
     With several FoamCAD windows the launcher never guesses (BUG-072): ``pid``
     names the window, otherwise the choice is refused.
+
+    Under Erevnaa.AI (``FOAMCAD_HOST_WINDOW_FILE``, ``FOAMCAD_HOSTED``) the host's window wins over any other, and
+    a choice that would start FoamCAD is refused instead.
     """
+    host = _host_choice(document, running, pid)
+    if host is not None:
+        return host
     endpoints = [m for m in find_app_endpoints() if pid is None or m.get("pid") == pid]
     if len(endpoints) > 1:
         return _ambiguous([m.get("pid") for m in endpoints])
@@ -436,7 +540,7 @@ def launcher_choice(document: str | None = None, *, running: bool = False,
             client.close()
         return {"action": "attach", "session_id": chosen["session_id"], "document": chosen["document"]}
     if not running:
-        return {"action": "start"}
+        return {"action": "refuse", "hosted": True, "message": HOSTED_REFUSAL} if hosted() else {"action": "start"}
     sessions = sorted((s for s in list_active_sessions() if pid is None or s.get("pid") == pid),
                       key=lambda s: s.get("started_at", 0))
     if len({s.get("pid") for s in sessions}) > 1:
@@ -513,5 +617,6 @@ def main(argv: list[str] | None = None) -> None:
     print(json.dumps(choose_with_timeout(args.document, args.running, args.pid, args.timeout)))
 
 
-__all__ = ["METHODS", "AppClient", "AppEndpoint", "AppEndpointServer", "active_session", "app_discovery_dir",
-           "choose_with_timeout", "find_app_endpoint", "find_app_endpoints", "launcher_choice", "main"]
+__all__ = ["HOSTED_ENV", "HOSTED_REFUSAL", "HOST_WINDOW_FILE_ENV", "METHODS", "AppClient", "AppEndpoint",
+           "AppEndpointServer", "active_session", "app_discovery_dir", "choose_with_timeout", "find_app_endpoint",
+           "find_app_endpoints", "host_window_pid", "hosted", "launcher_choice", "main", "process_tree"]

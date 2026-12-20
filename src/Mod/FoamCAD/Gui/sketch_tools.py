@@ -528,11 +528,47 @@ def _unchanged(label):
                            created=(), modified=(), deleted=())
 
 
-def show_dimension(sketch):  # pragma: no cover - GUI
+#: M7 D-B023-5: (sketch, constraint index, dock) of the open Edit Dimension form; an undo or redo reopens it
+_DIMENSION_FORM = [None]
+_DIMENSION_WATCH = []
+
+
+class _DimensionFollowsUndo:  # pragma: no cover - GUI
+    """M7 D-B023-5: Ctrl+Z / redo with Edit Dimension open loads the dimension as it is now (the form showed the
+    undone value and asked to reopen the tool)."""
+
+    def _changed(self, doc):
+        form = _DIMENSION_FORM[0]
+        if form is None or form[0].Document is not doc:
+            return
+        from PySide import QtCore
+
+        QtCore.QTimer.singleShot(0, _reload_dimension)
+
+    slotUndoDocument = slotRedoDocument = _changed  # noqa: N815 - FoamCAD API
+
+
+def _reload_dimension():  # pragma: no cover - GUI
+    form = _DIMENSION_FORM[0]
+    if form is None:
+        return
+    sketch, index, dock = form
+    try:
+        alive = dock.isVisible()
+    except RuntimeError:  # the form was closed and deleted
+        alive = False
+    if not alive or sketch_in_edit() is not sketch or index >= sketch.ConstraintCount:
+        _DIMENSION_FORM[0] = None
+        return
+    show_dimension(sketch, index)
+
+
+def show_dimension(sketch, index=None):  # pragma: no cover - GUI
     from .commands import invoke, preview
     from .options_host import OptionField, show_options
 
-    index = picked_dimension(sketch)
+    if index is None or index >= sketch.ConstraintCount or sketch.Constraints[index].Type not in _DIMENSIONS:
+        index = picked_dimension(sketch)
     if index is None:
         _report(tr("[FoamCAD] Edit Dimension: pick a sketch dimension first (click its label), "
                 "or leave a sketch with exactly one"))
@@ -581,6 +617,11 @@ def show_dimension(sketch):  # pragma: no cover - GUI
             handle = getattr(dock, "_foamcad_handle", None)
             if handle is not None:
                 handle.rebuild()
+    if dock is not None:
+        _DIMENSION_FORM[0] = (sketch, index, dock)
+        if not _DIMENSION_WATCH:
+            _DIMENSION_WATCH.append(_DimensionFollowsUndo())
+            FoamApp.addDocumentObserver(_DIMENSION_WATCH[0])
     return dock
 
 

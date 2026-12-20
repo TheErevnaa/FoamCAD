@@ -52,6 +52,7 @@
 #include "Dialogs/DlgCheckableMessageBox.h"
 #include "FileDialog.h"
 #include "GuiApplication.h"
+#include "HostedStartup.h"
 #include "MainWindow.h"
 #include "Language/Translator.h"
 #include "Dialogs/DlgVersionMigrator.h"
@@ -356,6 +357,10 @@ void StartupPostProcess::checkOpenGL()
 {
     QWindow window;
     window.setSurfaceType(QWindow::OpenGLSurface);
+    if (HostedStartup::isHosted()) {
+        // M7: the host looks for FoamCAD's windows; this probe is no captioned window on a screen
+        HostedStartup::hideHelperWindow(&window);
+    }
     window.create();
 
     QOpenGLContext context;
@@ -477,6 +482,11 @@ void StartupPostProcess::showMainWindow()
         throw;
     }
 
+    // Hosted (M7): the splash stays up until the main window is shown, so the host's tab is never empty
+    if (HostedStartup::isHosted()) {
+        return;
+    }
+
     // stop splash screen and set immediately the active window that may be of interest
     // for scripts using Python binding for Qt
     mainWindow->stopSplasher();
@@ -521,10 +531,22 @@ void StartupPostProcess::activateWorkbench()
     // 2. the layout of the toolbars is completely broken
     guiApp.activateWorkbench(start.c_str());
 
+    if (HostedStartup::isHosted() && !Application::hiddenMainWindow()) {
+        // Hosted (M7): the start-up widget pass (ribbon, docks: about a second of the GUI thread, set ready by
+        // Mod/FoamCAD/InitGui.py) runs behind the splash, so the shown window answers the host at once
+        HostedStartup::waitForProperty(mainWindow, "foamcadShellReady", 5000);
+    }
+
     // show the main window
     if (!Application::hiddenMainWindow()) {
         Base::Console().log("Init: Showing main window\n");
         mainWindow->loadWindowSettings();
+    }
+    if (HostedStartup::isHosted()) {
+        // the splash closes once the main window has laid out and painted behind it, with no gap in between
+        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+        mainWindow->stopSplasher();
+        mainWindow->activateWindow();
     }
 
     // initialize spaceball.

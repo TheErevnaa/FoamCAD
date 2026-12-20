@@ -816,8 +816,9 @@ def curve_style(ctx) -> None:
     if after.length() < 1e-6:
         raise GeometryError("CAD.CURVE.STYLE: the edit would collapse the curve; the curve is unchanged")
     if obj.Mode != "poles":
-        ctx.warnings.append(f"CAD.CURVE.STYLE: {obj.Name} was interpolated through points; it is now "
-                            f"defined by its {after.NbPoles} poles")
+        # M7 D-B041-4: an information line (the panel's commit report), not a warning: the edit converts it
+        payload["note"] = (f"{obj.Label} was interpolated through points; it is now defined by its "
+                           f"{after.NbPoles} poles")
     for prop, kind, tip in (("Knots", "App::PropertyFloatList", "Knot values of a pole spline"),
                             ("Mults", "App::PropertyIntegerList", "Knot multiplicities of a pole spline")):
         if not hasattr(obj, prop):
@@ -849,6 +850,8 @@ def curve_style(ctx) -> None:
                                 f"{achieved['class']} (gap {achieved['gap_mm']} mm, angle "
                                 f"{achieved['angle_deg']} deg, curvature jump {achieved['curvature_jump']})")
     payload["comb"] = _comb(after, comb_samples, comb_scale)
+    # M7 D-B042-5: the result's control polygon, drawn while an action other than Move poles is previewed
+    payload["polygon"] = [[round(c, 9) for c in _t(p)] for p in after.getPoles()]
     ctx.artifacts.append(OperationArtifact(kind="style_spline", payload=payload))
 
 

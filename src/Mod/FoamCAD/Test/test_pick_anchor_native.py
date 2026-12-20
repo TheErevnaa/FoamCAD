@@ -133,6 +133,25 @@ class PickAnchorTests(unittest.TestCase):
         self.assertAlmostEqual(n.x, 1.0, places=6)  # off the open sheet, across its edge
         self.assertIsNone(edge_normal_at(box, sheet.Edges[0], V(0, 0, 0)))
 
+    def test_edge_handle_stands_across_the_edge_in_the_iso_view(self):
+        """M7 O2: in the iso view a box edge's bisector projects along the edge; the handle takes a face normal."""
+        from foamcad.cad.pick_anchor import edge_handle_direction
+        V = FoamApp.Vector
+        box = self.Part.makeBox(30, 20, 20)
+        top_front = next(e for e in box.Edges
+                         if abs(e.CenterOfMass.z - 20) < 1e-9 and abs(e.CenterOfMass.y) < 1e-9)
+        at = top_front.CenterOfMass
+        iso = V(-1, 1, -1)  # camera looking from (1, -1, 1)
+        n = edge_handle_direction(box, top_front, at, iso)
+        self.assertAlmostEqual(n.Length, 1.0, places=6)
+        self.assertAlmostEqual(abs(n.x), 0.0, places=6)
+        self.assertTrue(abs(abs(n.y) - 1) < 1e-6 or abs(abs(n.z) - 1) < 1e-6)  # -Y or +Z, out of a side face
+        self.assertGreaterEqual(n.dot(V(0, -1, 1)), 0.0)  # still out of the corner
+        front = edge_handle_direction(box, top_front, at, V(0, 1, 0))  # seen from the front: the bisector reads
+        self.assertAlmostEqual(front.y, -(2 ** -0.5), places=6)
+        self.assertAlmostEqual(front.z, 2 ** -0.5, places=6)
+        self.assertAlmostEqual(edge_handle_direction(box, top_front, at, None).z, 2 ** -0.5, places=6)
+
     def test_a_round_face_seen_head_on_slides_to_its_silhouette(self):
         """BUG-4631: a cylinder wall picked at its front, seen from the front, anchors where the radius reads."""
         from foamcad.cad.pick_anchor import silhouette_point

@@ -159,8 +159,7 @@ def _validate(doc):  # pragma: no cover - requires a GUI session
         if decision == "block":
             _finish("blocked", "warning",
                     tr("Not sent to FoamMesh, and not saved: {n} finding(s) block the hand-over. The file on disk "
-                       "is unchanged. Fix them (the Pairs panel lists failed or stale pairs) and publish "
-                       "again.").format(n=len(lines)),
+                       "is unchanged. Fix them and publish again.").format(n=len(lines)),
                     "\n".join(lines))
             return
         _save_then(doc, lambda: _handover(str(doc.FileName), lines))

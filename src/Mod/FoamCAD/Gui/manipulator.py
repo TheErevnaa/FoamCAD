@@ -676,6 +676,7 @@ def dimensions(fields):
     """
     return tuple(f for f in fields if f.enabled and 'tolerance' not in f.name
                  and f.name not in ('deflection', 'merge_gap')  # BUG-3573: a fuzzy gap has no place in the canvas
+                 and f.name not in ('sensor_height', 'scale_bar_length')  # M7 D-B063-8: not a model distance
                  and (f.kind in ('length', 'angle')
                       or (f.kind == 'number' and getattr(f, 'handle_scale', 0) > 0)))
 
@@ -940,7 +941,7 @@ def handle_sides(tool, values):
         if end == 'Symmetric' or (end == 'Dimension' and values.get('symmetric')):
             return ((size, 1, .5), (size, -1, .5))
         return ()
-    if tool == 'Pull' and values.get('symmetric') and str(values.get('mode') or 'Planar') == 'Planar':
+    if tool == 'Pull' and values.get('symmetric') and str(values.get('mode') or 'Planar') in ('Planar', 'Surface'):
         return (('distance', 1, 1.0), ('distance', -1, 1.0))
     return ()
 
@@ -1452,6 +1453,11 @@ class FloatingDimensionPill:
             self.line_edit = QtWidgets.QLineEdit(self.widget)
             self.line_edit.setObjectName("FoamCADFloatingPillValue")
             self.label.setBuddy(self.line_edit)  # screen readers announce the dimension name (Q22)
+            # M7 D-B023-6: a press on a pill button (Done, Cancel...) gives click focus along its parents; with
+            # the view taking it the box lost focus, took its text and redrew the pill under the press, so the
+            # click never reached Done. The pill passes such focus to its own box, which keeps it.
+            self.widget.setFocusPolicy(QtCore.Qt.ClickFocus)
+            self.widget.setFocusProxy(self.line_edit)
             self.units_label = QtWidgets.QLabel("", self.widget)
             self.units_label.setObjectName("FoamCADPillUnits")
 
@@ -2670,9 +2676,13 @@ class ParameterHandle:
                     self.support_axes = face_attachment_axes(sub)
                     self.normal = face_normal_at(sub, self.position)
                 elif sub.ShapeType == 'Edge':
-                    # BUG-4629: out of the corner along the faces' bisector, the way a round or chamfer grows.
-                    from foamcad.cad.pick_anchor import edge_normal_at
-                    self.normal = edge_normal_at(shape, sub, self.position) or self.normal
+                    # BUG-4629: out of the corner along the faces' bisector, the way a round or chamfer grows;
+                    # M7 O2: a face's normal when the bisector would lie along the edge on screen (iso view).
+                    from foamcad.cad.pick_anchor import edge_handle_direction
+                    view = self._view_direction()
+                    if view is not None:
+                        view = parent.inverse().Rotation.multVec(view)
+                    self.normal = edge_handle_direction(shape, sub, self.position, view) or self.normal
             self.position = parent.multVec(self.position)
             self._shape_parent = parent  # BUG-4263: a typed Hole centre is in this Shape frame
             if sub is not None and sub.ShapeType == 'Face':
@@ -3172,6 +3182,9 @@ class ParameterHandle:
             return None if vector is None else FoamApp.Vector(*vector)
         if getattr(self.dock, '_foamcad_tool_id', '') != 'Pull':
             return None
+        curve = getattr(self.dock, '_foamcad_pull_vector', None)
+        if curve is not None:  # M7 O1: an open curve's Pull drags along its sweep direction, signed as applied
+            return FoamApp.Vector(*curve())
         text = choice_box(pair[0]).currentText()
         if text in ('X', 'Y', 'Z'):
             vector = FoamApp.Vector(*_AXIS[text])

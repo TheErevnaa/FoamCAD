@@ -537,6 +537,17 @@ def _index(value: Any, *, name: str, count: int) -> int:
     return value
 
 
+#: M7 D-B023-4: the sketch's own references a constraint may name as other_geometry.
+H_AXIS, V_AXIS = -1, -2
+
+
+def _other(value: Any, *, count: int, axes: tuple = ()) -> int:
+    """other_geometry: a geometry index, or one of *axes* (H_AXIS, V_AXIS)."""
+    if value in axes and not isinstance(value, bool):
+        return value
+    return _index(value, name="other_geometry", count=count)
+
+
 def _endpoint(value: Any, name: str, *, centre: bool = False) -> int:
     allowed = (1, 2, 3) if centre else (1, 2)
     if isinstance(value, bool) or not isinstance(value, int) or value not in allowed:
@@ -603,10 +614,12 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
     axis = None
     if kind in _GEOMETRIC:
         if kind == "coincident":
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(_require(ctx, "other_geometry"), count=count, axes=(H_AXIS,))
             # BUG-2911: a centre (3) is a point too -- a circle's centre, or a B-spline pole (`pole`)
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             other_point = _endpoint(_require(ctx, "other_point"), "other_point", centre=True)
+            if other == H_AXIS and other_point != 1:
+                raise GeometryError("coincident with other_geometry -1 is the sketch origin: other_point must be 1")
             constraint = Sketcher.Constraint("Coincident", geometry, point, other, other_point)
         elif kind in {"horizontal", "vertical", "block"}:
             constraint = Sketcher.Constraint(_GEOMETRIC[kind], geometry)
@@ -620,7 +633,7 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
                     raise GeometryError(f"collinear applies to two lines; geometry {number} is not a line")
             constraint = Sketcher.Constraint("Tangent", geometry, other)
         elif kind == "point_on_object":
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(_require(ctx, "other_geometry"), count=count, axes=(H_AXIS, V_AXIS))
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             constraint = Sketcher.Constraint("PointOnObject", geometry, point, other)
         elif kind == "midpoint":

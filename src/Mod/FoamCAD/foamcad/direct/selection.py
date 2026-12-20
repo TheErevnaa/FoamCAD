@@ -333,6 +333,15 @@ def transform_match(seed: FaceInfo, candidates: list[FaceInfo], transform=None,
     return sorted(matched, key=lambda r: int(r[4:]))
 
 
+def match_transform(seed: FaceInfo, partner: FaceInfo):
+    """M7 D-B033-3: the transform `transform_match` inferred from `seed` onto `partner` (a pair transform dict),
+    or None. Pure."""
+    from ..semantic.pair_search import Candidate, face_transform  # noqa: PLC0415
+
+    return face_transform(Candidate(seed.reference, seed.object_name, _signature(seed)),
+                          Candidate(partner.reference, partner.object_name, _signature(partner)))
+
+
 _PREDICATES = {
     SelectionIntent.COPLANAR: coplanar,
     SelectionIntent.SAME_RADIUS: same_radius,

@@ -45,7 +45,8 @@ class EnclosureMenu(unittest.TestCase):
 
 class ConflictsLine(unittest.TestCase):
     def test_keys_pressed_in_turn_read_then(self):
-        rows = [("Sketch", "G, A", "Arc", "Sketcher_Arc"), ("Assembly", "G,A", "Align", "Assembly_Align"),
+        # M7 D-B028-1: a Sketcher key clashes only with another Sketcher key, so the pair here is Draft's
+        rows = [("Draft", "G, A", "Arc", "Draft_Arc"), ("Assembly", "G,A", "Align", "Assembly_Align"),
                 ("Std", "Ctrl+P", "Print", "Std_Print"), ("Std", "Ctrl+P", "Palette", "Std_Palette")]
         text = shortcuts.conflicts_text(shortcuts.find_conflicts(rows))
         self.assertIn("G then A = Align, Arc", text)

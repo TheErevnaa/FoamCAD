@@ -91,8 +91,8 @@ def boundary(picks, values):
     payload = {"boundary": entries, "poles": int(values.get("poles", 12)), "tolerance": mm(values["tolerance"])}
     if "angle_tolerance" in values:
         payload["angle_tolerance"] = values["angle_tolerance"]
-    if values.get("auto_poles"):
-        payload["auto_poles"] = True  # BUG-930: raise the pole count until the fit meets its tolerances
+    # BUG-930: raise the pole count until the fit meets its tolerances; OD-10: sent either way, the op default is on
+    payload["auto_poles"] = bool(values.get("auto_poles"))
     return payload
 
 

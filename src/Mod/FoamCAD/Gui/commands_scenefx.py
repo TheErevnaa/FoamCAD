@@ -108,15 +108,16 @@ class SceneShadows(_SceneToggle):
     key = "shadows"
     menu_text = "Shadows"
     tool_tip = ("Real-time shadows from the sun and spot lights that cast shadows (point lights cannot). "
-                "Adds a Sun when no light casts. Pauses while you orbit. One undo step")
+                "Adds a Sun when no light casts; that Sun stays when Shadows goes off (M7 D-B067-4). Pauses while you orbit. "
+                "One undo step")
     icon_key = "sceneshadows"
 
 
 class SceneShadowCatcher(_SceneToggle):
     key = "shadow_catcher"
     menu_text = "Shadow Catcher"
-    tool_tip = ("A soft shadow of the model on an invisible ground at its lowest point; no floor object needed. "
-                "One undo step")
+    tool_tip = ("A soft shadow of the model on an invisible ground at its lowest point; no floor object needed. It works on "
+                "its own, also with Shadows off (M7 D-B067-5). One undo step")
     icon_key = "scenecatcher"
 
 

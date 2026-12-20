@@ -569,6 +569,12 @@ def validate_package(ctx: HandlerContext) -> None:
                     }
                     for f in report.blocking
                 ],
+                # D-B036-2: the warnings the summary counts, listed so the panel can show them
+                "warnings": [
+                    {"id": f.finding_id, "category": finding_category(f.finding_id), "entity": f.entity,
+                     "why": f.explanation}
+                    for f in report.warnings
+                ],
             },
         )
     )
@@ -1855,10 +1861,13 @@ def publish_package(ctx: HandlerContext) -> None:
     report, faces, categories = _validate(ctx)
     _refuse_if_unpublishable(ctx, report, faces, categories)
 
+    first = len(ctx.artifacts)
     for step in (generate_exact, generate_tessellation, generate_manifest):
         step(ctx)
 
-    written = {a.kind: a.path for a in ctx.artifacts if a.path}
+    # D-B036-8: only the files this package wrote; Export for Solver runs it after the CFD geometry set, whose
+    # cfd_geometry.json sits one folder up and was listed here by its bare name
+    written = {a.kind: a.path for a in ctx.artifacts[first:] if a.path}
     index = {
         "package_version": PACKAGE_VERSION,
         "schema_version": SCHEMA_VERSION,

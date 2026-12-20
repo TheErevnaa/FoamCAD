@@ -210,6 +210,10 @@ class IssueListWidget:  # pragma: no cover - GUI
         self.rows = QtWidgets.QListWidget(self.widget)
         self.rows.setObjectName("FoamCADIssueRows")
         self.rows.setUniformItemSizes(True)  # BUG-2628: one-line rows, one icon size; no per-row measuring
+        # D-B035-5: the chosen row in full, wrapped; a narrow dock cut the one-line rows mid-sentence
+        self.detail = QtWidgets.QLabel(self.widget)
+        self.detail.setObjectName("FoamCADIssueDetail")
+        self.detail.setWordWrap(True)
         buttons = QtWidgets.QHBoxLayout()
         self.previous = QtWidgets.QPushButton(tr("Previous"), self.widget)
         self.previous.setObjectName("FoamCADIssuePrevious")
@@ -221,6 +225,7 @@ class IssueListWidget:  # pragma: no cover - GUI
             buttons.addWidget(button)
         layout.addWidget(self.summary)
         layout.addWidget(self.rows, 1)
+        layout.addWidget(self.detail)
         layout.addLayout(buttons)
         self.rows.currentRowChanged.connect(self._chosen)
         self.previous.clicked.connect(lambda: self._step(-1))
@@ -250,7 +255,8 @@ class IssueListWidget:  # pragma: no cover - GUI
         try:
             self.rows.clear()
             for issue in self.model.issues:
-                QtWidgets.QListWidgetItem(self._icon(issue), row_text(issue), self.rows)
+                item = QtWidgets.QListWidgetItem(self._icon(issue), row_text(issue), self.rows)
+                item.setToolTip(row_text(issue))  # D-B035-5
             if self.model.current >= 0:
                 self.rows.setCurrentRow(self.model.current)
         finally:
@@ -261,6 +267,7 @@ class IssueListWidget:  # pragma: no cover - GUI
     def _update(self):
         issue = self.model.issues[self.model.current] if self.model.current >= 0 else None
         self.summary.setText("%s  ·  %s" % (self.model.summary(), self.model.position()))
+        self.detail.setText(row_text(issue) if issue is not None else "")
         self.fix.setText(issue.fix_label if issue is not None and issue.fix_label else tr("Fix"))
         self.fix.setEnabled(issue is not None and issue.fix is not None and issue.state != "fixed")
         self.previous.setEnabled(len(self.model) > 1)
@@ -287,6 +294,7 @@ class IssueListWidget:  # pragma: no cover - GUI
         if item is not None:
             issue = self.model.issues[index]
             item.setText(row_text(issue))
+            item.setToolTip(row_text(issue))
             item.setIcon(self._icon(issue))
         self._update()  # a refused fix may be tried again; a fixed row may not
         self.summary.setText(text)

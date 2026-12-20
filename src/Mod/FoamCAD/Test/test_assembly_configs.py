@@ -326,5 +326,15 @@ class ExplodeParamsTests(unittest.TestCase):
             gui.explode_params({**values, "metadata": "revision B"}, ["Rotor"])
 
 
+
+class PositionedNamesTests(unittest.TestCase):  # M7 D-B055-3: Explode lines lists only what can draw
+    def test_only_configurations_with_positions(self):
+        data = {"configurations": [{"name": "Plate only", "placements": None},
+                                   {"name": "Exploded", "placements": {"Rotor": [0, 0, 5]}}]}
+        assembly = types.SimpleNamespace(**{configs.PROPERTY: json.dumps(data)})
+        self.assertEqual(configs.configuration_names(assembly), ["Plate only", "Exploded"])
+        self.assertEqual(configs.positioned_names(assembly), ["Exploded"])
+
+
 if __name__ == "__main__":
     unittest.main()

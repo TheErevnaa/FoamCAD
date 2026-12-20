@@ -1223,6 +1223,14 @@ void ViewProviderPartExt::requestDisplayMesh(const TopoDS_Shape& shape)
     job->vp = this;
     job->alive = meshAlive;
     job->shape = shape;
+    // FoamCAD (D-B083-1): Part::Feature::getSubObject copies a placed shape whose only edge is a circle (an OCC
+    // workaround), so the rendered shape is a new one at every call and never matched the job's: a Draft circle
+    // opened from a file was never drawn. Such a job is matched by the Shape property it came from.
+    if (!getRenderedShape().getShape().IsPartner(shape)) {
+        if (auto feature = dynamic_cast<const Part::Feature*>(getObject())) {
+            job->source = feature->Shape.getShape().getShape();
+        }
+    }
     job->params = params;
     ParameterGrp::handle hGrp = App::GetApplication().GetParameterGroupByPath(
         "User parameter:BaseApp/Preferences/Mod/Part"
@@ -1273,7 +1281,7 @@ bool ViewProviderPartExt::applyDisplayJob(const std::shared_ptr<DisplayJob>& job
     if (preview) {
         // FoamCAD (BUG-3061): the fine job stays in flight and the object stays stale; lastRenderedShape and
         // VisualTouched are left to the fine mesh. A shape changed meanwhile is the fine job's business too.
-        if (!getRenderedShape().getShape().IsPartner(job->shape)) {
+        if (!showsShapeOf(*job)) {
             return false;
         }
         fillNodes(*job->built, coords, faceset, norm, lineset, nodeset);
@@ -1288,7 +1296,7 @@ bool ViewProviderPartExt::applyDisplayJob(const std::shared_ptr<DisplayJob>& job
     }
     displayJob.reset();
     setStale(false);
-    if (!getRenderedShape().getShape().IsPartner(job->shape)) {
+    if (!showsShapeOf(*job)) {
         // The shape changed again while the object was hidden (updateData only marks it touched then): the next
         // updateVisual draws the new one.
         VisualTouched = true;
@@ -1351,12 +1359,21 @@ bool ViewProviderPartExt::applyMovingMesh(const std::shared_ptr<DisplayJob>& job
         return false;  // replaced or cancelled meanwhile; fillNodes cleared the face set for the new arrays
     }
     movingJob.reset();
-    if (!job->built || !getRenderedShape().getShape().IsPartner(job->shape)) {
+    if (!job->built || !showsShapeOf(*job)) {
         faceset->setMovingMesh(nullptr);
         return false;
     }
     faceset->setMovingMesh(job->built, true);
     return true;
+}
+
+bool ViewProviderPartExt::showsShapeOf(const DisplayJob& job) const
+{
+    if (!job.source.IsNull()) {
+        auto feature = dynamic_cast<const Part::Feature*>(getObject());
+        return feature && feature->Shape.getShape().getShape().IsPartner(job.source);
+    }
+    return getRenderedShape().getShape().IsPartner(job.shape);
 }
 
 void ViewProviderPartExt::failDisplayJob(const std::shared_ptr<DisplayJob>& job)

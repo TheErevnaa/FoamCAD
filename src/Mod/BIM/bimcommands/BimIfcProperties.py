@@ -125,7 +125,8 @@ class BIM_IfcProperties:
             + " "
             + translate("BIM", "Custom property sets can be defined in")
             + " "
-            + custompath
+            # D-B087-5: shown under the user data folder, without the account's own path
+            + os.path.join(translate("BIM", "[user data folder]"), "BIM", "CustomPsets.csv")
         )
 
         # set combos
@@ -779,6 +780,9 @@ if FoamApp.GuiUp:
                 elif ("Boolean" in ptype) or ("Logical" in ptype):
                     editor = QtGui.QComboBox(parent)
                     editor.addItems(["True", "False"])
+                    # D-B087-8: an entry chosen with the keyboard (arrows, or the popup and Enter) is the value at
+                    # once; it was lost when the editor closed before the delegate read it
+                    editor.activated.connect(lambda *_a, e=editor: self.commitData.emit(e))
                 elif "Measure" in ptype:
                     editor = FoamGui.UiLoader().createWidget("Gui::InputField")
                     editor.setParent(parent)

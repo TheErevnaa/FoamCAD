@@ -66,11 +66,13 @@ def main() -> int:
         assembly_name = created.created[0].identifier
         inserted = _run(
             facade, graph, counter, "CAD.ASSEMBLY.INSERT",
+            fix_first=False,
             assembly=assembly_name, source=source.Name, name="SourceLink",
         )
         link_name = inserted.created[0].identifier
         inserted_second = _run(
             facade, graph, counter, "CAD.ASSEMBLY.INSERT",
+            fix_first=False,
             assembly=assembly_name, source=second.Name, name="SecondLink",
         )
         second_link_name = inserted_second.created[0].identifier
@@ -127,7 +129,7 @@ def main() -> int:
                 source=Source.API,
                 expected_revision=graph.head,
                 idempotency_key=f"assembly-native-{counter[0]}",
-                params={"assembly": assembly_name, "source": "Missing"},
+                params={"assembly": assembly_name, "source": "Missing", "fix_first": False},
             )
         )
         if rejected.succeeded or len(doc.Objects) != before:

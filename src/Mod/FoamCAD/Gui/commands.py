@@ -80,9 +80,13 @@ def session(doc) -> Facade:
     if cached is None:
         pending = _RESTORES.get(doc.Name)
         if pending is not None:
-            if pending.doc is doc:
+            if pending.doc is not doc:
+                pending.drop()
+            elif not getattr(doc, "Restoring", False):
                 return pending.finish()  # BUG-4523: needed now, so the rest of its restore runs in this turn
-            pending.drop()
+            # M7 D-B027-5: still being read, `finish` would build on the empty document and keep it for good (a
+            # docked panel following the new document asked here, and the reopened model lost its revision history);
+            # the restore stays queued and the build below is not kept
         from foamcad.agent.persistence import SchemaVersionError, load_from_document, run_steps
         _watch_property_writes()
         try:
@@ -92,7 +96,13 @@ def session(doc) -> Facade:
             # in-memory history; persistence.save_to_document never overwrites the stored one.
             FoamApp.Console.PrintWarning("FoamCAD: %s\n" % exc)
             restored_graph = restored_journal = None
-        _SESSIONS[doc.Name] = run_steps(_build_steps(doc, restored_graph, restored_journal))
+        built = run_steps(_build_steps(doc, restored_graph, restored_journal))
+        if getattr(doc, "Restoring", False):
+            # M7 D-B058-1: the file is still being read, so its history, names and parameters are not there yet.
+            # Keeping this Facade would govern the document on an empty registry for good; the next call builds
+            # it again from the restored document.
+            return built
+        _SESSIONS[doc.Name] = built
     return _SESSIONS[doc.Name]
 
 
@@ -390,9 +400,9 @@ def _report(result) -> None:
     status bar echoes the line (TD-L5-010, TD-L4-008).
     """
     try:
-        from .result_text import humanize, report_line
+        from .result_text import humanize, named_operation, report_line
     except ImportError:  # pragma: no cover - flat import path
-        from result_text import humanize, report_line  # type: ignore[no-redef]
+        from result_text import humanize, named_operation, report_line  # type: ignore[no-redef]
     if result.succeeded:
         user_message(f"[FoamCAD] {report_line(result)}\n")
     elif result.needs_review:
@@ -403,7 +413,7 @@ def _report(result) -> None:
     else:
         # BUG-4117: "<Name>: rolled back — CAD.X: ..." gave the status code and the raw message; the line reads
         # as the panel's does ("<Name>: Not applied: <reason in the user's words>").
-        name, line = humanize(result.command_id), report_line(result)
+        name, line = humanize(named_operation(result)), report_line(result)
         user_error(f"[FoamCAD] {line if line.startswith(name) else name + ': ' + line}\n")
     user_warnings(f"[FoamCAD]   {warning}\n" for warning in result.warnings)  # BUG-2628: one write for all
     from .ribbon import after_command
@@ -436,7 +446,13 @@ def _decorate_direct_edits(result):
     for entity in result.created:
         obj = doc.getObject(entity.identifier)
         # W7-X32 (BUG-123): a section curve (CAD.CURVE.INTERSECT of two whole bodies) does not consume its bodies
-        if obj is not None and getattr(obj, 'TypeId', '') != 'Part::Section':
+        if obj is not None and getattr(obj, 'TypeId', '') == 'Part::Section':
+            # M7 D-B038-7: the stock Boolean view provider hid both bodies when the section was computed in this
+            # document, after the handler had restored them; a section curve keeps them shown.
+            for operand in (getattr(obj, 'Base', None), getattr(obj, 'Tool', None)):
+                if operand is not None and hasattr(operand, 'Visibility'):
+                    operand.Visibility = True
+        elif obj is not None:
             for operand_attr in ('Base', 'Tool'):
                 operand = getattr(obj, operand_attr, None)
                 if operand is not None and hasattr(operand, 'Visibility'):
@@ -648,6 +664,7 @@ def _finish_committed(command_id, params, result, record=True):
         from foamcad.agent.macro import recorder
         if record:
             recorder().record(command_id, params, result)
+            _stock_macro_line(command_id, params, result)
     except Exception:  # noqa: BLE001 - recording never blocks the command
         pass
     if result is not None and result.succeeded:
@@ -657,6 +674,18 @@ def _finish_committed(command_id, params, result, record=True):
             refresh_structure()
         except Exception:  # noqa: BLE001 - the committed operation remains authoritative
             pass
+
+
+def _stock_macro_line(command_id, params, result):
+    """D-B089-1: the stock Record Macro keeps the committed Facade call as a runnable line (it kept the selection
+    only). The Python console shows it as it shows every stock command."""
+    from foamcad.agent.macro import _NOT_RECORDED, _NOT_RECORDED_PREFIXES, stock_line
+
+    if result is None or not (getattr(result, "succeeded", False) or getattr(result, "needs_review", False)):
+        return
+    if command_id in _NOT_RECORDED or command_id.startswith(_NOT_RECORDED_PREFIXES):
+        return
+    FoamGui.doCommandSkip(stock_line(command_id, params))
 
 
 def invoke_then(command_id: str, then, **params):
@@ -1771,7 +1800,7 @@ def _stored_cameras(then, allow_none=False):
                 if artifact.kind == "cameras":
                     names = list(artifact.payload.get("names", ()))
         if not names and not allow_none:
-            user_message(tr("[FoamCAD] This document has no stored camera. Use Camera to store one.\n"))
+            user_message(tr("[FoamCAD] No stored camera: use Camera.\n"))  # M7 D-B063-3: fits a 1280 window
             return
         then(names)
 
@@ -5987,6 +6016,75 @@ def pull_edge_mode(edges, faces, is_sketch):
     return bool(edges) and not faces and not is_sketch
 
 
+def pull_open_curve(shape, edges, is_sketch) -> bool:
+    """M7 O1: whether a Pull pick is an open curve to sweep into a surface (SpaceClaim/Discovery pull a line into a
+    surface). A body with no faces (a 3D curve, a line, a polyline) picked whole or by its edges; a sketch whose
+    picked lines (all of them when it is picked whole) lie on no closed loop. A closed sketch loop still pulls its
+    region (BUG-3775) and an edge of a solid still rounds."""
+    if shape is None or shape.isNull() or not shape.Edges or shape.Faces:
+        return False
+    if not is_sketch:
+        return True
+    picked = [shape.Edges[i - 1] for i in edges if 0 < i <= len(shape.Edges)] or list(shape.Edges)
+    closed = [wire for wire in shape.Wires if wire.isClosed()]
+    return not any(edge.isSame(other) for edge in picked for wire in closed for other in wire.Edges)
+
+
+#: M7 O1: Pull's directions for an open curve; "Curve normal" is the sketch's plane (or the curve's own plane).
+CURVE_PULL_DIRECTIONS = ("Curve normal", "X", "Y", "Z")
+
+
+def curve_pull_vector(obj, shape, choice, flip=False):
+    """M7 O1: the unit world direction an open curve is pulled along for the Direction ``choice``.
+
+    Curve normal: a sketch's plane normal; else the plane of a planar curve; a straight line (no plane of its own)
+    or a non-planar curve goes up Z, or along X when it lies along Z. ``flip`` turns it round."""
+    import FoamApp
+
+    axes = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
+    if choice in axes:
+        vector = FoamApp.Vector(*axes[choice])
+    elif "Sketch" in str(getattr(obj, "TypeId", "")):
+        vector = obj.getGlobalPlacement().Rotation.multVec(FoamApp.Vector(0, 0, 1))
+    else:
+        from foamcad.cad.surface_create import plane_normal
+        ends = [v.Point for v in shape.Vertexes]
+        along = max((b - a for a in ends for b in ends), key=lambda d: d.Length)
+        straight = along.Length > 1e-9 and all(
+            (e.valueAt(e.FirstParameter + (e.LastParameter - e.FirstParameter) * t / 4) - ends[0])
+            .cross(along).Length <= 1e-6 * along.Length ** 2 for e in shape.Edges for t in range(5))
+        try:  # a straight line lies in every plane through it: plane_normal would pick one at random
+            vector = FoamApp.Vector(0, 0, 1) if straight else FoamApp.Vector(*plane_normal(shape))
+        except Exception:  # noqa: BLE001 - a 3D curve has no plane: the world up
+            vector = FoamApp.Vector(0, 0, 1)
+        if straight and abs(FoamApp.Vector(along).normalize().dot(vector)) > 1 - 1e-6:
+            vector = FoamApp.Vector(1, 0, 0)  # a line up Z sweeps along X
+        if max(vector, key=abs) < 0:  # a fitted plane's normal has either sign: up, or toward +X/+Y
+            vector = vector * -1
+    vector.normalize()
+    return vector * -1 if flip else vector
+
+
+def curve_pull_request(obj, edges, values, vector):
+    """M7 O1: ``(operation, params)`` of Pull on an open curve: CAD.SURFACE.PROFILE extruded along ``vector``
+    (a unit tuple) by Distance, or Distance each way with Both sides. A negative distance pulls the other way."""
+    distance = values["distance"]
+    length = float(getattr(distance, "value", distance))
+    unit = [c * (-1 if length < 0 else 1) for c in vector]
+    length = abs(length)
+    profile = ["%s.Edge%d" % (obj.Name, i) for i in edges] if edges else obj.Name
+    params = {"profile": profile[0] if isinstance(profile, list) and len(profile) == 1 else profile,
+              "kind": "extrude", "direction": unit,
+              "length": type(distance)(2 * length if values.get("symmetric") else length, distance.unit)
+              if hasattr(distance, "unit") else (2 * length if values.get("symmetric") else length)}
+    if values.get("symmetric"):
+        params["symmetric"] = True
+    name = str(values.get("name") or "").strip()
+    if name:
+        params["name"] = name
+    return "CAD.SURFACE.PROFILE", params
+
+
 def pull_distance_label(edge_mode, round_radius) -> str:
     """The Pull card's size field label. BUG-4264: an edge pick rounds or chamfers by a size above 0 (since
     23329ab67d); the field said the Hole/Fillet "Radius / setback", so a refused -3.7 read as another tool's."""
@@ -6132,6 +6230,9 @@ class Pull(_FaceCommand):
             refuse_unused("Pull", picks, unused, one_body_reason("Pull"), pull_unused_hint(picks, unused))
             return
         is_sketch = "Sketch" in str(getattr(obj, "TypeId", ""))
+        if pull_open_curve(getattr(obj, "Shape", None), edges, is_sketch):  # M7 O1: a line pulls into a surface
+            self._open_curve_pull(obj, edges)
+            return
         if pull_whole_body(faces, edges, is_sketch):  # BUG-3562: wait for a face, edge or sketch pick
             if _arm_tool(self):
                 return
@@ -6343,6 +6444,67 @@ class Pull(_FaceCommand):
                 dock._foamcad_show_field('up_to_offset', bool(up_to.text().strip()))
             up_to.textChanged.connect(update_up_to)
             update_up_to()
+
+    def _open_curve_pull(self, obj, edges):  # pragma: no cover - GUI
+        """M7 O1: Pull on an open line, curve or sketch sweeps it into a surface of the Distance (SpaceClaim's pull of
+        a line): the arrow drags along the chosen direction, live preview, Esc cancels, Done/Enter is one undo step
+        (CAD.SURFACE.PROFILE, kind extrude)."""
+        from foamcad.facade import CommandResult, LifecycleState
+        from .commands_direct import name_field
+        from .options_host import OptionField, show_options
+
+        shape = obj.Shape
+        fields = (
+            OptionField("distance", "Distance", default=_sketch_start_length(), minimum=-1e6,
+                        help="Height of the surface swept from the curve; negative pulls the other way"),
+            OptionField("mode", "Action", "choice", "Surface", ("Surface",),
+                        help="An open curve becomes a surface (a closed sketch loop pulls into a solid)"),
+            OptionField("symmetric", "Both sides (distance each way)", "bool", False,
+                        help="Sweep the distance to both sides of the curve"),
+            OptionField("direction", "Direction", "choice", CURVE_PULL_DIRECTIONS[0], CURVE_PULL_DIRECTIONS,
+                        remember=False,
+                        help="Curve normal: the sketch's plane (or the curve's own plane); or a world axis"),
+            OptionField("direction_flip", "Reverse direction", "bool", False,
+                        help="Sweep the other way along the direction"),
+            name_field(noun="surface"),
+        )
+
+        def vector(values):
+            return tuple(curve_pull_vector(obj, shape, values.get("direction") or CURVE_PULL_DIRECTIONS[0],
+                                           bool(values.get("direction_flip"))))
+
+        def run(values, dispatcher):
+            operation, payload = curve_pull_request(obj, edges, values, vector(values))
+            if abs(float(getattr(values["distance"], "value", values["distance"]))) < 1e-12:
+                from .preview import clear
+                clear()
+                state = LifecycleState.COMMITTED if dispatcher is invoke else LifecycleState.PLANNED
+                return CommandResult(state, operation, message=tr("No change"))
+            return dispatcher(operation, **payload)
+
+        dock = show_options(
+            "Pull", "Pull", fields,
+            lambda values: run(values, invoke),
+            preview=lambda values: run(values, preview),
+            instructions="An open line, curve or sketch is swept into a surface of the distance. Preview is "
+                         "uncommitted. Done accepts; Cancel discards.",
+            prompt=tr("Drag or type the height of the surface."),
+        )
+        if dock is not None:
+            boxes = dock._foamcad_fields
+
+            from .manipulator import choice_box
+
+            def arrow():  # the handle drags along the direction the surface is swept
+                return vector({"direction": choice_box(boxes["direction"][0]).currentText(),
+                               "direction_flip": boxes["direction_flip"][0].isChecked()})
+
+            dock._foamcad_pull_vector = arrow
+            dock._foamcad_rearm_after_commit = True  # the next pick is another curve, as an edge Pull (BUG-4091)
+            handle = getattr(dock, '_foamcad_handle', None)
+            if handle is not None:
+                boxes["direction_flip"][0].toggled.connect(lambda *_: handle.rebuild())
+                handle.rebuild()
 
     def _open_many_pull(self, many):  # pragma: no cover - GUI
         """BUG-3951: one Distance for faces on several bodies, run as one CAD.BATCH (one undo step); 0 commits no
@@ -7040,8 +7202,9 @@ class PrepHeal(_TargetCommand):
 
 class PrepSew(_TargetCommand):
     operation_id = "PREP.SEW"
-    menu_text = "Sew"
-    tool_tip = "Stitch the selected body's faces into a closed shell"
+    menu_text = "Stitch"  # D-B050-2: one name with the ribbon, the panel and the undo step
+    tool_tip = ("Stitch the selected body's faces along edges closer than the gap: faces that close make a solid, "
+                "faces that do not stay an open shell")
 
     def Activated(self):  # pragma: no cover
         selection = self._selected()
@@ -7054,7 +7217,7 @@ class PrepSew(_TargetCommand):
             OptionField("close_gaps", "Close gaps up to", default=0.01, minimum=0.0,
                         help="The widest gap Stitch may close; no face moves farther than this."),
             OptionField("solid", "Require a closed solid", "bool", False,
-                        help="A closed result always becomes a solid; ticked, Sew fails "
+                        help="A closed result always becomes a solid; ticked, Stitch fails "
                              "unless the result closes."),
             OptionField("remap", "Remap named regions after Apply", "bool", False),
         )
@@ -7480,6 +7643,23 @@ def enclosure_padding(values) -> dict:
     return {face: values[name] for name, face in ENCLOSURE_PADDING_FIELDS.items()}
 
 
+def padding_from_clearances(values) -> dict:
+    """M7 D-B029-10: the six Per face fields (``pad_xmin``...) that make the same box as the flow-relative
+    clearances in *values* (upstream, downstream, side, top, bottom, flow_axis, up_axis), as CFD.ENCLOSURE.BOX
+    places them (`foamcad.cfd.domain.box_enclosure`): switching to Per face starts from the clearances set."""
+    flow = str(values.get("flow_axis") or "+x")
+    up = str(values.get("up_axis") or "Auto")
+    if up == "Auto":
+        up = "+y" if flow.endswith("z") else "+z"
+    if flow[-1] == up[-1]:
+        return {}  # not a box the op makes; keep the fields as they are
+    side = ({"x", "y", "z"} - {flow[-1], up[-1]}).pop()
+    faces = {("-" if flow[0] == "+" else "+") + flow[-1]: values["upstream"], flow[0] + flow[-1]: values["downstream"],
+             up[0] + up[-1]: values["top"], ("-" if up[0] == "+" else "+") + up[-1]: values["bottom"],
+             "-" + side: values["side"], "+" + side: values["side"]}
+    return {name: faces[face] for name, face in ENCLOSURE_PADDING_FIELDS.items()}
+
+
 #: CF-6: the Template choice of the Create Enclosure panel -> CFD.ENCLOSURE.BOX `template`.
 ENCLOSURE_TEMPLATE_KEYS = {"External": "external", "Wind tunnel": "wind_tunnel", "Ground": "ground", "Custom": None}
 ENCLOSURE_TEMPLATE_LABELS = tuple(ENCLOSURE_TEMPLATE_KEYS)
@@ -7675,11 +7855,24 @@ class EnclosureBox(_SelectionCommand):
                                                             size_choice.currentText()).items():
                     dock._foamcad_show_field(name, shown)
 
+            def start_per_face(*_):
+                # M7 D-B029-10: Per face starts from the clearances set, not from its own padding defaults
+                if mode_choice.currentText() != "Per face":
+                    return
+                fields = dock._foamcad_fields
+                values = {name: fields[name][0].value() for name in ("upstream", "downstream", "side", "top", "bottom")}
+                values.update(flow_axis=fields["flow_axis"][0].currentText(), up_axis=fields["up_axis"][0].currentText())
+                for name, value in padding_from_clearances(values).items():
+                    fields[name][0].setValue(value)
+
             shape_choice.currentIndexChanged.connect(update_clearance)
+            mode_choice.currentIndexChanged.connect(start_per_face)
             mode_choice.currentIndexChanged.connect(update_clearance)
             size_choice.currentIndexChanged.connect(update_clearance)
             update_clearance()
             wire_enclosure_template(dock, flow_length_of)
+        if dock is not None:  # M7 D-B029-8: kept open, it reopened on the model with a new default-size preview
+            dock._foamcad_rearm_after_commit = True  # over the enclosure just made; the next pick starts afresh
 
 
 def subtract_obstacle_fields(enclosure="", obstacles=()):
@@ -8409,7 +8602,7 @@ class ShareTopology(_SelectionCommand):
 
 class BaffleDefine(_SelectionCommand):
     operation_id = "CFD.BAFFLE_DEFINE"
-    menu_text = "Define Baffle"
+    menu_text = "Baffle/Membrane"  # M7 D-B030-3: the ribbon's name
     tool_tip = "Declare the selected zero-thickness surface an internal baffle"
 
     def Activated(self):  # pragma: no cover
@@ -8443,7 +8636,7 @@ class BaffleDefine(_SelectionCommand):
             return values
 
         show_options(
-            "Define Baffle", "Define Baffle", fields,
+            "Baffle/Membrane", "Baffle/Membrane", fields,
             lambda values: invoke(self.operation_id, object=obj, **params(values)),
             instructions="Surface: %s." % obj,
             prompt=tr("Surface: %s.") % obj,
@@ -8582,10 +8775,10 @@ class NameVolume(_SelectionCommand):
             return
         from .options_host import OptionField, show_options
 
-        _NAME_COUNTER[0] += 1
         member = selection[0].Name
         fields = (
-            OptionField("name", "Display name", "text", "Volume %d" % _NAME_COUNTER[0]),
+            OptionField("name", "Display name", "text",
+                        next_region_name("Volume", session(FoamApp.ActiveDocument).named_regions())),
             OptionField("export_name", "Export name", "text", ""),
             OptionField("role", "Classification", "choice", "fluid_volume", (
                 "fluid_volume", "solid_volume", "rotating_volume", "porous_volume",
@@ -8620,6 +8813,17 @@ class NameVolume(_SelectionCommand):
 #: BUG-2415: the export-name rule (Master Plan 12.3, foamcad.semantic.names.FOAM_PROFILE), shown when the
 #: Name gives no automatic export name.
 EXPORT_NAME_RULE = "starts with a letter; letters, digits and _ only; lower_snake_case"
+
+
+def next_region_name(prefix, rows) -> str:
+    """M7 D-B033-7: "<prefix> N" with the lowest N whose name and automatic export name no region of *rows*
+    (``named_regions()``) holds. A per-session counter gave Volume 2, 3... with no volume in the model."""
+    names = {str(row.get("display_name") or "").strip().lower() for row in rows}
+    exports = {str(row.get("export_name") or "") for row in rows}
+    number = 1
+    while ("%s %d" % (prefix, number)).lower() in names or export_suggestion("%s %d" % (prefix, number)) in exports:
+        number += 1
+    return "%s %d" % (prefix, number)
 
 
 def export_suggestion(display) -> str:
@@ -8709,8 +8913,9 @@ class ValidateNames(_FoamCADCommand):
 
     def Activated(self):  # pragma: no cover
         _check_with_options(self, "ValidateNames", lambda result: _show_check(tr("Named Regions Validation"), result),
-                            "Runs every publication gate on Enter; the findings open as a list.",
-                            prompt=tr("Press Enter to run every publication gate."))
+                            # D-B035-6: the words follow the Gate set field (publication or authoring)
+                            "Runs the gates of the chosen Gate set on Enter; the findings open as a list.",
+                            prompt=tr("Press Enter to run the gates of the chosen Gate set."))
 
 
 class ReviewQueue(_FoamCADCommand):
@@ -9175,11 +9380,17 @@ def _live_in_edit(resources):
 
 def register() -> list[str]:
     """Register every FoamCAD GUI command with FoamCAD."""
+    import sys  # noqa: PLC0415
+    # D-B089-1: FoamCAD names a Python command's module after the file that registers it, so a recorded macro
+    # starts with `import commands`; that name is this module, which is not importable as a top-level name.
+    sys.modules.setdefault("commands", sys.modules[__name__])
     from .history_observer import install
     from .toolmode import FORM_OPENING_COMMANDS
     install()
     from .commands_layout import install_open_refresh
     install_open_refresh()  # BUG-701: automatic layout links follow their master when a document opens
+    from .view_tools import install_clipping_closer
+    install_clipping_closer()  # M7 D-B070-3: the Section Planes panel closes with its view
     from foamcad.publish import foammesh_handoff
     foammesh_handoff.SESSION_LOOKUP = _live_session   # FoamMesh hand-off: a save writes from the live regions
     foammesh_handoff.install_observer()

@@ -246,7 +246,7 @@ class RevisionCreate(_MatrixDisclosingCommand):
         label, accepted = QtGui.QInputDialog.getText(
             FoamGui.getMainWindow(),
             tr("Mark revision"),
-            tr("Label for this checkpoint (recorded in the journal, 16.1):"),
+            tr("Name of this revision:"),  # M7 D-B027-2: no specification number
         )
         if not accepted:
             return
@@ -302,8 +302,8 @@ IMPORT_UNITS = {
     "DOC.IMPORT.STEP": (
         "STEP files declare their own unit; the translator honours it and "
         "FoamCAD applies no scaling. Check the measured size below against the "
-        "part you expected -- the matrix row's fallback is manual unit "
-        "confirmation, and this is it."
+        "part you expected; if it is wrong, import again with a Units correction "
+        "in the Import options."
     ),
     "DOC.IMPORT.IGES": (
         "IGES files declare a unit in their global section; the translator "
@@ -366,6 +366,8 @@ _STRUCTURE_OFF_WITH_MERGE = ("Not available with Merge into one body: merging " 
 
 #: BUG-393: the options dock commits with Done / Cancel; there is no Apply button.
 IMPORT_INSTRUCTIONS = "Choose how the file is read, then Done."
+#: D-B026-2: the line the glTF panel shows; its reader already converts metres to millimetres.
+GLTF_PROMPT = "glTF is in metres and is converted to mm as it is read: keep Units correction at None. Then Done."
 
 
 def import_option_fields(operation_id: str) -> tuple:
@@ -378,8 +380,11 @@ def import_option_fields(operation_id: str) -> tuple:
     fields = [OptionField(
         "scale", "Units correction", "choice", next(iter(_IMPORT_SCALES)),
         tuple(_IMPORT_SCALES),
-        help="Scale every imported shape about the origin, for a file whose "
-             "numbers are not in the unit it was read in.",
+        help=("glTF is always in metres and is converted to millimetres when it is read; a correction "
+              "scales on top of that conversion, only for a file whose exporter wrote another unit. "
+              "Keep None for a normal file." if operation_id == "DOC.IMPORT.GLTF" else  # D-B026-2
+              "Scale every imported shape about the origin, for a file whose "
+              "numbers are not in the unit it was read in."),
     )]
     if operation_id not in _MESH_IMPORTS:
         fields.append(OptionField(
@@ -396,18 +401,18 @@ def import_option_fields(operation_id: str) -> tuple:
                  "not exact geometry: one face per triangle, and a mesh that is still "
                  "open is refused. The units correction does not apply.",
         ))
-    if operation_id not in ("DOC.IMPORT.STL", "DOC.IMPORT.GLTF"):
+    if operation_id != "DOC.IMPORT.STL":  # D-B026-1: glTF holds several meshes too; an STL is one body
         fields.append(OptionField(
             "merge", "Merge into one body", "bool", False,
             help="Replace the imported objects with one body holding all of them.",
         ))
-    if operation_id not in _MESH_IMPORTS:
-        fields.append(OptionField(
-            "prepare", "Prepare after import", "bool", False,
-            help="Heal each imported body in the same step (sew gaps, drop tiny edges and faces) "
-                 "when that leaves it valid, no worse and within 0.1 mm; the import report "
-                 "lists what was done to each body.",
-        ))
+    # D-B026-1: every DOC.IMPORT.* takes prepare, the mesh imports too
+    fields.append(OptionField(
+        "prepare", "Prepare after import", "bool", False,
+        help="Heal each imported body in the same step (sew gaps, drop tiny edges and faces) "
+             "when that leaves it valid, no worse and within 0.1 mm; the import report "
+             "lists what was done to each body.",
+    ))
     if operation_id in _COLOURED_FORMATS:
         fields.append(OptionField(
             "structure", "Keep assembly structure", "bool", True,
@@ -664,7 +669,8 @@ class _ImportCommand(_MatrixDisclosingCommand):
             import_option_fields(self.operation_id),
             lambda values: self._import(str(path), values),
             instructions=IMPORT_INSTRUCTIONS,
-            prompt=tr("Choose how the file is read, then Done."),
+            prompt=tr(GLTF_PROMPT if self.operation_id == "DOC.IMPORT.GLTF" else
+                      "Choose how the file is read, then Done."),
         )
         link_merge_and_structure(dock)
         link_to_solid_and_scale(dock)

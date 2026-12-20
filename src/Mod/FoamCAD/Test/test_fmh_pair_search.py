@@ -136,6 +136,13 @@ class Select(unittest.TestCase):
         self.assertEqual(expand(self.faces[0], self.faces, SelectionIntent.TRANSFORM_MATCH, "infer"),
                          ["Face1", "Face2"])
 
+    def test_inferred_transform_is_named(self):  # M7 D-B033-3: Find Partner names the transform
+        from foamcad.direct.selection import match_transform
+        t = match_transform(self.faces[0], self.faces[1])
+        self.assertEqual(t["type"], "translational")
+        self.assertEqual([round(v, 6) for v in t["separationVector"]], [10, 0, 0])
+        self.assertIsNone(match_transform(self.faces[0], self.faces[2]))
+
     def test_same_type_and_size(self):
         self.assertEqual(expand(self.faces[3], self.faces, SelectionIntent.SAME_TYPE_AND_SIZE), ["Face4", "Face5"])
         self.assertEqual(expand(self.faces[0], self.faces, SelectionIntent.SAME_TYPE_AND_SIZE),

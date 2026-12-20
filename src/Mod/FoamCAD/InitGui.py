@@ -810,6 +810,10 @@ def _install_gui_shell():
                    " | ".join("%.0f" % ms for ms in waits))  # BUG-4522: what other events added to the span
             )
             FoamGui.__foamcad_shell_ready__ = True  # every installer has had its turn (gui_evidence waits for it)
+            try:  # M7: a hosted start-up (EREVNAA_HOSTED) waits for this behind the splash before it shows
+                FoamGui.getMainWindow().setProperty("foamcadShellReady", True)
+            except Exception:  # noqa: BLE001 - no main window: nothing waits
+                pass
 
         if not pending:
             return

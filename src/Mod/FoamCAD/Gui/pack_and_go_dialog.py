@@ -82,6 +82,9 @@ def _file_dialog(*args, **kwargs):  # pragma: no cover - GUI
 
 def has_unsaved_edits(document) -> bool:
     """True when the open document has edits the saved file (which Pack and Go copies) does not."""
+    modified = _tab_modified(document)
+    if modified is not None:  # M7 D-B024-4: the tab's star decides, as document_list's "modified" does
+        return modified
     try:
         from .history_observer import _INSTANCE  # noqa: PLC0415
     except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -89,6 +92,16 @@ def has_unsaved_edits(document) -> bool:
     if _INSTANCE is not None:
         return bool(_INSTANCE.unsaved_changes(document))
     return any("Touched" in (getattr(o, "State", ()) or ()) for o in getattr(document, "Objects", ()))
+
+
+def _tab_modified(document):
+    """The GUI document's Modified flag (the tab's star), or None when there is no GUI document."""
+    try:
+        import FoamGui  # noqa: PLC0415
+        gui_document = FoamGui.getDocument(document.Name)
+        return None if gui_document is None else bool(gui_document.Modified)
+    except Exception:  # noqa: BLE001 - headless host or a document already gone
+        return None
 
 
 def pack_params(target: str, *, flatten: bool, prefix: str, suffix: str, overwrite: bool) -> dict:
@@ -106,7 +119,14 @@ def pack_params(target: str, *, flatten: bool, prefix: str, suffix: str, overwri
 
 def default_target(document_path: str) -> str:
     stem = os.path.splitext(os.path.basename(document_path))[0]
-    return os.path.join(os.path.dirname(document_path), stem + "_packed")
+    # M7 D-B024-7: one separator style (the document path came with "/", the join added the system's)
+    return os.path.normpath(os.path.join(os.path.dirname(document_path), stem + "_packed"))
+
+
+def stale_dialogs(dialogs: dict, active: str) -> list:
+    """M7 D-B024-5: the keys of the open dialogs that belong to a document other than *active* (pure)."""
+    return [key for key, dialog in dialogs.items()
+            if getattr(dialog, "document", None) and getattr(dialog, "document", None) != active]
 
 
 # ------------------------------------------------------------------ Qt
@@ -433,6 +453,7 @@ def _show(key, dialog):
         except RuntimeError:  # already deleted
             pass
     _DIALOGS[key] = dialog
+    _watch_documents()
     dialog.show()
     dialog.raise_()
     # BUG-3317 (W7-X7): the keyboard focus stayed on the ribbon, so Esc never reached the dialog (6 presses left it
@@ -445,6 +466,44 @@ def _show(key, dialog):
     for delay in (0, 120, 300):
         QtCore.QTimer.singleShot(delay, lambda: _take_focus(dialog, again=True))
     return dialog
+
+
+_WATCHER = []
+
+
+def _watch_documents():  # pragma: no cover - GUI
+    """M7 D-B024-5: a Pack and Go or Missing References dialog closes when another model's view comes to the
+    front (a new or opened model) or its document's view is closed: it showed the old model's content over the new
+    one. The window's view activation is followed, not the document service, so a linked document loaded without a
+    view (a repair, a pack) never closes it."""
+    if _WATCHER:
+        return
+    try:
+        import FoamGui
+        from PySide import QtWidgets
+        mdi = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
+        if mdi is not None:
+            mdi.subWindowActivated.connect(lambda *_a: _close_stale())
+            _WATCHER.append(mdi)
+    except Exception:  # noqa: BLE001 - no main window: the dialogs stay as before
+        pass
+
+
+def _close_stale():  # pragma: no cover - GUI
+    from PySide import QtCore
+
+    def close():
+        import FoamGui
+        front = FoamGui.ActiveDocument
+        active = front.Document.Name if front is not None else ""
+        for key in stale_dialogs(_DIALOGS, active):
+            dialog = _DIALOGS.pop(key, None)
+            try:
+                dialog.close()
+                dialog.deleteLater()
+            except RuntimeError:  # already deleted
+                pass
+    QtCore.QTimer.singleShot(0, close)  # after the observer call, never inside it
 
 
 def _take_focus(dialog, again=False):  # pragma: no cover - GUI

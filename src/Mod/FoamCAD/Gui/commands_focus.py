@@ -60,7 +60,8 @@ def start_focus(mode=face_focus.DEFAULT_MODE, scope=face_focus.SCOPE_ALL, picks=
         return False, "Open a document first"
     picks = selected_face_picks() if picks is None else picks
     ok, message = face_focus.state().start(doc.Name, picks, mode=mode, scope=scope)
-    (user_message if ok else user_error)("[FoamCAD] Focus: %s\n" % message)
+    # D-B068-6: the summary already starts with "Focus:"; a refusal does not
+    (user_message if ok else user_error)("[FoamCAD] %s\n" % (message if ok else "Focus: " + message))
     return ok, message
 
 
@@ -89,8 +90,10 @@ class _FocusCommand(_FoamCADCommand):
 class FocusFaces(_FocusCommand):
     menu_text = "Focus on faces"
     tool_tip = ("Show only the selected faces (on any number of parts) and hide every other face; clicks "
-                "pass through to what lies behind. Shift+click adds a face, Ctrl+click removes one, Esc "
-                "exits. Display only: nothing is saved and nothing is undoable")
+                "pass through to what lies behind. Shift+click adds a face still shown (Focus (Ghost Others) "
+                "keeps the others clickable), Ctrl+click removes one. Esc first clears the selection, a second "
+                "Esc (or Exit focus on the status bar) exits. Display only: nothing is saved and nothing is "
+                "undoable")
 
 
 class FocusFacesWireframe(_FocusCommand):

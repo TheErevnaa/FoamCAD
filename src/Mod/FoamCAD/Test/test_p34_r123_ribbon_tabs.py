@@ -200,6 +200,12 @@ class PageRules(unittest.TestCase):
         self.assertIn("Add-ons", page.EXTENSION_LINE[1])
         self.assertEqual(page.tab_line("Unknown"), ("", ""))
 
+    def test_simple_preset_locks_no_tab(self):  # D-B092-2: it shows its five tabs only
+        rows = page.rows(self.ENTRIES, page.TabChoice("simple"))
+        self.assertFalse({row.key for row in rows if row.locked})
+        self.assertFalse(self.row("File", page.TabChoice("simple")).ticked)
+        self.assertTrue(self.row("File", page.TabChoice("compact")).locked)
+
     def test_extension_tab_row(self):
         row = self.row(EXT)
         self.assertTrue(row.ticked)

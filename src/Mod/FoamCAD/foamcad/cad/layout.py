@@ -566,6 +566,10 @@ def update(ctx) -> None:
             report.append({"link": local, "mode": link["mode"], "state": state, "applied": action == "apply",
                            "held_version": link["version"], "source_version": version, "note": reason})
     _write_store(ctx, doc, M.LINKS_OBJECT, M.LINKS_PROPERTY, "Layout references", links)
+    skipped = [row["link"] for row in report if row["state"] == "stale"]
+    if skipped:  # D-B060-5: "done" and "0 stale" while a manual link still waits read as if all were current
+        ctx.warnings.append(f"{len(skipped)} manual link(s) skipped ({', '.join(skipped)}): "
+                            f"Update Selected applies one")
     if touched:
         from .handlers import _recompute  # noqa: PLC0415
         for obj in touched:
@@ -693,7 +697,7 @@ def where_used(ctx) -> None:
     # BUG-3145: a folder that does not exist was scanned as nothing, so a typo read as "nobody uses it"
     missing = [entry for entry in search or () if not os.path.exists(entry)]
     if missing:
-        raise LayoutRefusal(f"search: no such folder or file: {'; '.join(missing)}")
+        raise LayoutRefusal(f"no such folder or file: {'; '.join(missing)}")
     report = where_used_report(_doc(ctx), search)
     ctx.artifacts.append(OperationArtifact(kind="layout_where_used", payload=report))
 

@@ -507,7 +507,8 @@ def _registered_enabled(name):
 
 #: Tooltips for ribbon controls that run no registered command (`ui:` actions).
 UI_TOOLTIPS = {
-    "ui:analysis-free-edges": "Highlights open boundaries (edges used by one face)",
+    "ui:analysis-free-edges": "Lists the open boundaries (edges used by one face) in the Inspect panel; "
+                              "choosing a row selects its edges in the view",  # D-B048-6
     # BUG-2861: what each Display > Panels control does, not only its label
     "ui:report-view": "Shows or hides the Report (messages and warnings): the Report tab in the Named Regions panel",
     "ui:structure": "Shows or hides the Structure panel: the model tree with its Layers, Selection, Groups and "
@@ -516,7 +517,9 @@ UI_TOOLTIPS = {
     "ui:properties": "Shows or hides the Properties panel of the selected object",
     "ui:selection-view": "Shows or hides the Selection view, which lists every selected object and sub-element",
     "ui:reset-layout": "Puts the panels back where FoamCAD starts them: the ribbon on top, Structure and Options on "
-                       "the left at their normal width, the Report hidden. The next start opens the same way",
+                       "the left at their normal width, the stock Report view hidden. Other open panels (Properties, "
+                       "Selection view, Named Regions) are docked again but stay open. The next start opens the same "
+                       "way",  # M7 D-B071-4
     # PLAN-021 A5-12: what Activate adds; FoamCAD's own assembly tools do not need it
     "Assembly_ActivateAssembly": ("Puts the assembly in edit mode for the stock Assembly tools (mouse drag of parts "
                                   "with the native solver, stock joints). FoamCAD's own Assembly tools work without it; "
@@ -678,6 +681,9 @@ def _own_command(name):
     if name == "FoamCAD_ExportDxf":
         from . import commands_dxf  # noqa: PLC0415
         modules.append(commands_dxf)
+    elif name.startswith("FoamCAD_SpaceMouse"):  # D-B062-1 / D-B065-1: the SpaceMouse switches show their state
+        from . import commands_spacemouse  # noqa: PLC0415
+        modules.append(commands_spacemouse)
     elif name.startswith("FoamCAD_Scene"):  # PLAN-028: Display > Scene toggles
         from . import commands_scenefx  # noqa: PLC0415
         modules.append(commands_scenefx)
@@ -742,7 +748,41 @@ def _native_toggle_checked(name):
         return bool(FoamApp.ParamGet(SKETCHER_SNAP_GROUP).GetBool("Snap", True))
     if name == "Sketcher_ToggleConstruction":
         return sketcher_construction_checked(sys.modules.get("SketcherGui"))
+    # D-B065-2 / D-B066-1 / D-B068-1: the draw style, the axes and the grid of the active view
+    if name in _ACTION_ONLY_DRAW_STYLES:
+        return draw_style_checked(name, _override_mode())
+    if name == _AXIS_CROSS:
+        view = _axis_cross_view()
+        return None if view is None else bool(view.hasAxisCross())
+    if name == "Draft_ToggleGrid":
+        grid = getattr(getattr(FoamGui, "Snapper", None), "grid", None)
+        return None if grid is None else bool(getattr(grid, "Visible", False))
     return None
+
+
+#: D-B065-2 / D-B066-1: each Style button and the viewer override mode it sets (View3DInventorViewer::setOverrideMode)
+DRAW_STYLE_MODES = {
+    "Std_DrawStyleAsIs": "As Is", "Std_DrawStylePoints": "Point", "Std_DrawStyleWireframe": "Wireframe",
+    "Std_DrawStyleHiddenLine": "Hidden Line", "Std_DrawStyleNoShading": "No Shading",
+    "Std_DrawStyleShaded": "Shaded", "Std_DrawStyleFlatLines": "Flat Lines",
+}
+
+
+def draw_style_checked(name, mode):
+    """Whether the Style button *name* is the active view's override *mode* ("" reads as As Is); None without a
+    view (pure)."""
+    if mode is None or name not in DRAW_STYLE_MODES:
+        return None
+    return DRAW_STYLE_MODES[name] == (str(mode) or "As Is")
+
+
+def _override_mode():  # pragma: no cover - GUI
+    """The active 3D view's override mode, or None without a 3D view."""
+    try:
+        view = FoamGui.activeView() if FoamGui.ActiveDocument is not None else None
+        return str(view.getViewer().getOverrideMode() or "") if hasattr(view, "getViewer") else None
+    except Exception:  # noqa: BLE001 - a drawing page is active
+        return None
 
 
 def sketcher_construction_checked(sketcher_gui):
@@ -1070,7 +1110,48 @@ def _click_button(button, name):  # pragma: no cover - GUI
             return None
         if not primary:
             return button.showMenu()
-    return _trigger_current_action(name)
+    if name == "Std_ViewFitSelection" and not FoamGui.Selection.getSelection():
+        from .statusbar import user_message  # noqa: PLC0415
+
+        user_message(tr("[FoamCAD] Select something to zoom to.\n"))  # M7 D-B063-12: the stock command is silent
+        return None
+    return _launch(name, False)
+
+
+def _launch(name, stays_open):  # pragma: no cover - GUI
+    """OD-1 (owner 2026-12-19): a click starts the tool to close after Done; the second click of a double click
+    (which does not start it again) keeps it open after each Done. A stock Draft tool's Continue box is the same."""
+    from .options_host import launched  # noqa: PLC0415
+
+    launched(stays_open)
+    result = _trigger_current_action(name) if not stays_open else None
+    bar = getattr(FoamGui, "draftToolBar", None)
+    box = getattr(bar, "continueCmd", None)
+    if getattr(FoamApp, "activeDraftCommand", None) is not None and box is not None and box.isEnabled():
+        box.setChecked(bool(stays_open))
+    return result
+
+
+def _double_click_filter():  # pragma: no cover - GUI
+    """One shared filter: a double click on a tool button keeps that tool open (OD-1)."""
+    if _DOUBLE_CLICK[0] is None:
+        QtCore, _QtGui, _QtWidgets = _qt()
+
+        class _DoubleClick(QtCore.QObject):
+            def eventFilter(self, watched, event):
+                if (event.type() == QtCore.QEvent.MouseButtonDblClick
+                        and event.button() == QtCore.Qt.LeftButton and watched.isEnabled()):
+                    name = getattr(watched, "_foamcad_action_name", "")
+                    if name:
+                        _launch(name, True)
+                        return True  # the tool is already started by the first click
+                return False
+
+        _DOUBLE_CLICK[0] = _DoubleClick()
+    return _DOUBLE_CLICK[0]
+
+
+_DOUBLE_CLICK = [None]
 
 
 def _primary_now(button, name) -> bool:
@@ -1761,6 +1842,7 @@ def _button(spec, parent):  # pragma: no cover - GUI
         button.clicked.connect(
             lambda _checked=False, b=button, name=spec.action: _click_button(b, name)
         )
+        button.installEventFilter(_double_click_filter())  # OD-1
     else:
         button.clicked.connect(lambda _checked=False, name=spec.action: _run(name))
     if spec.action in ("FoamCAD_RecentFiles", "FoamCAD_ProjectFiles"):  # PLAN-032 F1
@@ -1784,7 +1866,7 @@ def _trigger_menu_action(name: str):  # pragma: no cover - GUI
     """Dispatch a variant without changing custom/workbench routing."""
     if name.startswith(("ui:", "wb:")):
         return _run(name)
-    return _trigger_current_action(name)
+    return _launch(name, False)
 
 
 def _refresh_menu_actions(menu):  # pragma: no cover - GUI
@@ -1861,6 +1943,8 @@ def _attach_menu(button, spec):  # pragma: no cover - GUI
         menu.addAction(action)
     _show_menu_tooltips(menu)
     menu.aboutToShow.connect(lambda m=menu: _refresh_menu_actions(m))
+    # M7 D-B028-10: a list opened from an entry (Quick Start > Samples) takes the menu's place (file_tab.anchor)
+    menu.aboutToHide.connect(lambda m=menu: setattr(m, "_foamcad_hidden_at", time.monotonic()))
     _refresh_menu_actions(menu)
     button.setMenu(menu)
     button.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
@@ -2078,6 +2162,20 @@ def _set_group_compact(box, compact):  # pragma: no cover - GUI
     box._foamcad_compact = compact
 
 
+def _settle(widget):  # pragma: no cover - GUI
+    """M7 D-B041-1: lay *widget* out now, innermost first. A button's new style reaches the page layout's cached
+    sizes only through posted layout requests, so a page measured right after it was compact read the compact
+    widths, fitted nothing, and the labels and icons swapped at every visit of the tab."""
+    for child in widget.children():
+        if child.isWidgetType():
+            _settle(child)
+    layout = widget.layout()
+    if layout is not None:
+        layout.invalidate()
+        layout.activate()
+    widget.updateGeometry()
+
+
 def _fit_page(scroll, measure=False):  # pragma: no cover - GUI
     """Collapse small-row labels, rightmost group first, until the page fits.
 
@@ -2103,6 +2201,20 @@ def _fit_page(scroll, measure=False):  # pragma: no cover - GUI
         # the width its columns give back when shown as icons.
         for box in groups:
             _set_group_compact(box, False)
+            _settle(box)
+        # D-B031-1/D-B032-4: the layouts kept the sizes of the state the tab was last left in, so the labelled page
+        # was measured with icons after a compact show (fits: labels, overflow) and the other way round: the groups
+        # swapped between labels and icons on every show. Drop every cached size before measuring.
+        _, _, QtWidgets = _qt()
+        for layout in page.findChildren(QtWidgets.QLayout) + [page.layout()]:
+            layout.invalidate()
+        for widget in page.findChildren(QtWidgets.QWidget):
+            widget.updateGeometry()
+        # D-B067-1 / D-B069-6 / D-B070-1: a group lays out its labelled buttons only when its own LayoutRequest is
+        # handled; without that the page measured the compact widths it had before, found it fit, and showed the
+        # labelled page past the window; the next showing measured the labelled page and compacted it again.
+        for _pass in range(3):  # the groups' column layouts, then the groups, then the page
+            QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.LayoutRequest)
         page.layout().activate()
         scroll._foamcad_full_width = page.layout().minimumSize().width()
         for box in groups:
@@ -2662,6 +2774,13 @@ def _sync_active_tab(widget):  # pragma: no cover - GUI
         if _mode() == "standard":
             _legacy_toolbars(False)
         return
+    if name == "SketcherWorkbench" and not _sketch_in_edit():
+        # D-B088-6: the Sketcher button of the Advanced tab switches the workbench with no sketch open; the ribbon
+        # stays where it is, as for the other workbench buttons. Not recorded, so the Sketch tab still comes up
+        # on the tick a sketch opens for edit.
+        if _mode() == "standard":
+            _legacy_toolbars(False)
+        return
     widget._foamcad_last_workbench = name
 
     # If the visible tab already belongs to the newly active workbench, it is
@@ -2850,6 +2969,11 @@ _LEGACY_TITLES = {
 }
 
 
+#: toolbars Standard mode never hides: the ribbon's quick-access row, and the Edit in Context bar, shown while a
+#: context is open (M7 D-B056-3: a tab or workspace switch hid it, so it came and went between runs).
+KEPT_TOOLBARS = (QAT_NAME, "FoamCADContextBar")
+
+
 def _legacy_toolbars(visible: bool):  # pragma: no cover - GUI
     """Suppress the workspace toolbars in Standard mode, or hand them back.
 
@@ -2887,7 +3011,7 @@ def _legacy_toolbars(visible: bool):  # pragma: no cover - GUI
         return
     if not visible:
         for toolbar in window.findChildren(QtWidgets.QToolBar):
-            if toolbar.objectName() == QAT_NAME:
+            if toolbar.objectName() in KEPT_TOOLBARS:
                 continue
             if window.toolBarArea(toolbar) == QtCore.Qt.NoToolBarArea:
                 continue  # floating furniture, not a row the ribbon replaces
@@ -3254,7 +3378,11 @@ def set_ui_mode(mode: str):  # pragma: no cover - GUI
 
 def _choose_mode():  # pragma: no cover - GUI
     _, _, QtWidgets = _qt()
-    choices = ("Standard", "Advanced", "Developer")
+    from foamcad.capability.modes import BuildProfile, offered_modes  # noqa: PLC0415
+
+    # D-B093-3: only the modes this build's profile can run (Standard has no Developer mode)
+    profile = getattr(getattr(FoamApp, "__foamcad_policy__", None), "profile", BuildProfile.STANDARD)
+    choices = tuple(mode.value.title() for mode in offered_modes(profile))
     current = _mode().title()
     selected, accepted = QtWidgets.QInputDialog.getItem(
         FoamGui.getMainWindow(), tr("FoamCAD UI Mode"), tr("Mode:"), choices,

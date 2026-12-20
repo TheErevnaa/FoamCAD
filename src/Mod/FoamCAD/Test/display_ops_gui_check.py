@@ -233,9 +233,11 @@ def main():
         check("ribbon Delete menu offers Delete with Operands", window.findChild(
             QtGui.QAction, "FoamCADRibbonMenu_FoamCAD_DeleteWithHistory") is not None)
         for name in ("FoamCAD_Delete", "FoamCAD_ShowSelection", "FoamCAD_HideSelection",
-                     "FoamCAD_IsolateSelection", "FoamCAD_Appearance", "FoamCAD_MakeComponent"):
+                     "FoamCAD_IsolateSelection", "FoamCAD_Appearance"):
             button = window.findChild(QtWidgets.QToolButton, "FoamCADRibbon_" + name)
             check("ribbon button %s exists" % name, button is not None)
+        check("ribbon New Assembly menu offers Make Component (PLAN-035 A1)", window.findChild(
+            QtGui.QAction, "FoamCADRibbonMenu_FoamCAD_MakeComponent") is not None)
 
         tabs = window.findChild(QtWidgets.QTabWidget, "FoamCADRibbonTabs")
         if tabs is not None:

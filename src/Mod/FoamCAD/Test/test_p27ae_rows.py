@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import math
 import re
 import sys
 import types
@@ -123,28 +122,19 @@ class CameraButton3654(unittest.TestCase):
 class RoundLabelSpots4086(unittest.TestCase):
     """BUG-4086: diameter labels sat on the height's spot or the view centre, so the leader ran across the part."""
 
-    def test_labels_sit_outside_on_the_ray_through_each_circle(self):
+    def test_labels_sit_just_outside_the_left_edge_level_with_the_circle(self):
         from foamcad.drawing import model_ext as X  # noqa: PLC0415
 
-        spots = X.round_label_spots([(30.0, 30.0), (-30.0, -30.0)], 80.0, 7.0)
-        for (x, y), (cu, cv) in zip(spots, [(30.0, 30.0), (-30.0, -30.0)]):
-            self.assertAlmostEqual(math.hypot(x, y), 80.0)
-            self.assertGreater(x * cu + y * cv, 0.0)
+        # M7 D-B073-5: the leader leaves the part by a short straight way, not on a long diagonal across it
+        (x1, y1), (x2, y2) = X.round_label_spots([(25.0, -16.0), (-20.0, 10.0)], (30.0, 20.0), 12.0, 7.0)
+        self.assertEqual((x1, y1), (25.0, -32.0))  # much nearer the bottom edge
+        self.assertEqual((x2, y2), (-42.0, 10.0))
 
-    def test_rays_keep_off_the_axes_where_the_overall_sizes_sit(self):
+    def test_concentric_circles_fan_out_along_the_edge(self):
         from foamcad.drawing import model_ext as X  # noqa: PLC0415
 
-        for x, y in X.round_label_spots([(40.0, 0.0), (0.0, 40.0), (0.0, 0.0), (0.0, 0.0)], 80.0, 7.0):
-            angle = math.degrees(math.atan2(y, x)) % 90.0
-            self.assertGreaterEqual(angle, 20.0 - 1e-9)
-            self.assertLessEqual(angle, 70.0 + 1e-9)
-
-    def test_labels_on_one_ray_step_apart(self):
-        from foamcad.drawing import model_ext as X  # noqa: PLC0415
-
-        a, b, c = X.round_label_spots([(0.0, 0.0), (10.0, 10.0), (20.0, 21.0)], 80.0, 7.0)
-        self.assertAlmostEqual(math.hypot(*b) - math.hypot(*a), 7.0)
-        self.assertAlmostEqual(math.hypot(*c) - math.hypot(*a), 14.0)
+        a, b, c, d = X.round_label_spots([(0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 25.0)], (30.0, 20.0), 12.0, 7.0)
+        self.assertEqual((a, b, c, d), ((-42.0, 0.0), (-42.0, -7.0), (-42.0, 7.0), (-42.0, 25.0)))
 
     def test_auto_dimension_looks_for_the_view_a_circle_faces(self):
         from foamcad.drawing import dims_ext  # noqa: PLC0415

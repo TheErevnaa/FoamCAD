@@ -165,7 +165,8 @@ class Stretch(gui_base_original.Modifier):
         if self.step == 1:
             # first rctangle point
             _toolmsg(translate("draft", "Pick the opposite point " "of the selection rectangle"))
-            self.ui.setRelative(-1)
+            self.ui.setRelative(-2)  # FoamCAD M7 D-B079-7: keep the Relative state the user set
+            self.node = [point]  # and a relative corner is measured from this one, not from an older point
             self.rectracker.setorigin(point)
             self.rectracker.on()
             if self.planetrack:
@@ -176,6 +177,7 @@ class Stretch(gui_base_original.Modifier):
             # second rectangle point
             _toolmsg(translate("draft", "Pick start point of displacement"))
             self.ui.setRelative(-2)
+            self.node = [point]
             self.rectracker.off()
             nodes = []
             self.ops = []
@@ -231,6 +233,14 @@ class Stretch(gui_base_original.Modifier):
                     if self.rectracker.isInside(p):
                         self.ops.append([o])
                         nodes.append(p)
+            if not self.ops:
+                # FoamCAD M7 D-B079-7: an empty rectangle closed the tool later with no word; pick it again
+                # (FoamCAD's Stretch wrapper says so in the status bar)
+                self.rectracker.off()
+                self.node = []
+                self.step = 1
+                self.update_hints()
+                return
             for n in nodes:
                 nt = trackers.editTracker(n, inactive=True)
                 nt.on()

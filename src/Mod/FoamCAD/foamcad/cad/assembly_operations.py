@@ -164,6 +164,16 @@ def _world_placement(ctx, obj):
     return placement
 
 
+def _shown_through(ctx, assembly):
+    """M7 D-B052-8: the object whose world placement places *assembly*'s members on screen. A sub-assembly that
+    is used through one link (UnitLink -> Unit) and sits in no assembly itself is seen where that link is."""
+    if _parent_assembly(ctx, assembly) is not None:
+        return assembly
+    links = [obj for obj in getattr(assembly, "InList", ())
+             if getattr(obj, "LinkedObject", None) is assembly and _parent_assembly(ctx, obj) is not None]
+    return links[0] if len(links) == 1 else assembly
+
+
 def _joint_group(assembly):
     for child in getattr(assembly, "Group", ()):
         if getattr(child, "TypeId", "") == "Assembly::JointGroup":
@@ -1046,8 +1056,9 @@ def insert_component(ctx: HandlerContext) -> None:
         if not hasattr(source, "Shape") and not _is_assembly(source) and not source.isDerivedFrom("App::Part"):
             raise GeometryError(f"CAD.ASSEMBLY.INSERT: {source.Name} is not a linkable part or assembly")
         sources.append((source, raw.get("name") if isinstance(raw, dict) else None))
-    # PLAN-021 A5-04: the first part placed in an empty top-level assembly is fixed in the same undo step.
-    fix_first = bool(params.get("fix_first")) and _parent_assembly(ctx, assembly) is None and not any(
+    # PLAN-021 A5-04: the first part placed in an empty top-level assembly is fixed in the same undo step;
+    # OD-10: by default, as the Insert picker opens (fix_first false places it free).
+    fix_first = bool(params.get("fix_first", True)) and _parent_assembly(ctx, assembly) is None and not any(
         _is_assembly(member) or member.TypeId in ("App::Link", "Assembly::AssemblyLink")
         for member in getattr(assembly, "Group", ()))
     links = []
@@ -1398,7 +1409,7 @@ def reparent_occurrence(ctx: HandlerContext) -> None:
     if not isinstance(preserve_world, bool):
         raise GeometryError("CAD.ASSEMBLY.REPARENT: preserve_world must be a Boolean")
     world = _world_placement(ctx, component) if preserve_world else None
-    destination_world = _world_placement(ctx, destination) if preserve_world else None
+    destination_world = _world_placement(ctx, _shown_through(ctx, destination)) if preserve_world else None
     plan = joint_repair.reparent_plan(_doc(ctx), assembly, destination, component)
     if plan["refusals"]:
         raise GeometryError("CAD.ASSEMBLY.REPARENT: joint repair refused: " +
@@ -1523,9 +1534,11 @@ def ground_component(ctx: HandlerContext) -> None:
               removed=existing.Name)
         return
     if existing is not None:
-        raise GeometryError(
-            f"CAD.ASSEMBLY.GROUND: {target.Label} is already grounded by {existing.Label}"
-        )
+        # OD-10: Insert grounds the first part, so a recipe that grounds it again is a D20 no-op: no new joint,
+        # no undo step, a note that says so (not a refusal).
+        ctx.no_change = (f"CAD.ASSEMBLY.GROUND: No change: {target.Label} is already grounded by "
+                         f"{existing.Label}, so nothing was committed.")
+        return
     joint_group = _joint_group(assembly)
     try:
         from JointObject import GroundedJoint  # type: ignore[import-not-found]

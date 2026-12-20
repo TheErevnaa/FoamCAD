@@ -53,8 +53,9 @@ class HistoryTreeMenuOrder(unittest.TestCase):
         for order in ((commands_display._TreeMenu(),),):
             menu = self.menu(order)
             at = menu.index("FoamCAD_InsertAtBar")
-            self.assertLess(menu.index("FoamCAD_CutToClipboard"), menu.index("Std_Copy"))
-            self.assertLess(at, menu.index("Std_Copy"))
+            # M7: the tree's Copy is FoamCAD_Copy, in Std_Copy's place
+            self.assertLess(menu.index("FoamCAD_CutToClipboard"), menu.index("FoamCAD_Copy"))
+            self.assertLess(at, menu.index("FoamCAD_Copy"))
 
 
 if __name__ == "__main__":

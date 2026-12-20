@@ -96,6 +96,22 @@ class TestRecoveryHelpers(_Base):
         self.dialog._set_watermark(1_700_000_000_000_000_000)
         self.assertEqual(self.dialog._watermark(), 1_700_000_000_000_000_000)
 
+    def test_the_status_button_goes_when_nothing_waits(self):
+        """M7 D-B027-11: after Restore Selected the status bar still read "Recovery available (1)"."""
+        from unittest import mock
+
+        button = mock.MagicMock()
+        self.dialog._PROMPT[0] = button
+        self.addCleanup(lambda: self.dialog._PROMPT.__setitem__(0, None))
+        self.dialog.update_prompt(0)
+        button.hide.assert_called_once_with()
+        with patch.object(self.dialog, "_offer_recovery_button") as offer:
+            self.dialog.update_prompt(2)
+        offer.assert_called_once_with(2)
+        source = Path(self.dialog.__file__).read_text(encoding="utf-8")
+        self.assertIn("_record_recovered(self.store, record, restored)\n                _recount_prompt(self.store)",
+                      source)
+
 
 def _pyside_alias():
     """FoamCAD's `PySide` shim, reduced to the two submodules the dialog uses."""

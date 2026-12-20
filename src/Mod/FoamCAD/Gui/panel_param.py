@@ -131,6 +131,7 @@ _DOCK_NAME = "FoamCADParameters"
 #: caller's to keep" -- and FoamStudy owns design points (§2.3), so a private
 #: variant database here would be a second one that drifts from the study's.
 _BASELINE = [None]
+_BASELINE_DOC = [None]  # D-B059-4: the document the baseline was captured in; another model holds none
 
 #: §14.2's parameter types, in the order the enum declares them.
 _TYPES = ("continuous", "integer", "discrete", "boolean", "categorical")  # i18n-ok: values sent
@@ -198,6 +199,9 @@ def show_parameters_panel():  # pragma: no cover - requires a GUI session
             | QtGui.QAbstractItemView.AnyKeyPressed
         )
         table.verticalHeader().setVisible(False)
+        # D-B059-5: squeezed to 58 px the table showed one row; it keeps room for four
+        table.setMinimumHeight(table.horizontalHeader().sizeHint().height() + 4 * table.verticalHeader()
+                               .defaultSectionSize() + 2 * table.frameWidth())
         layout.addWidget(table)
 
         # PLAN-028 PS-1: the Sliders view, only the ranged parameters, compactly
@@ -344,15 +348,74 @@ def show_parameters_panel():  # pragma: no cover - requires a GUI session
         dock._foamcad_status = status
         dock._foamcad_pending = {}
         dock._foamcad_pending_doc = FoamApp.ActiveDocument
+        dock._foamcad_study_doc = FoamApp.ActiveDocument  # D-B059-2
         dock._foamcad_pending_box = pending
         dock._foamcad_disclosure = disclosure
         dock._foamcad_auto_rebuild = auto
         table.itemChanged.connect(_value_edited)
         guard_table_edits(dock, [table])  # BUG-2430 class: Generate Variant's value editor survives a refresh
+        # D-B059-5: the body scrolls inside the dock; at its full height it grew the main window (1293 px and more)
+        scroll = QtGui.QScrollArea(dock)
+        scroll.setObjectName("FoamCADParamScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QtGui.QFrame.NoFrame)
+        scroll.setWidget(body)
+        dock.setWidget(scroll)
 
     refresh()
-    _follow_document(_DOCK_NAME, lambda _dock: refresh())
+    _follow_document(_DOCK_NAME, _switched)
+    _watch_agent_commits()
     return dock
+
+
+def _switched(dock):  # pragma: no cover - requires a GUI session
+    """D-B059-2: the study belongs to the model it was set up on; another model starts with none."""
+    document = FoamApp.ActiveDocument
+    if dock._foamcad_study_doc is not document:
+        dock._foamcad_study_axes.setRowCount(0)
+        dock._foamcad_study_results.setRowCount(0)
+        dock._foamcad_study_results.setColumnCount(0)
+        dock._foamcad_study_summary.setText("")
+        dock._foamcad_study_all.setChecked(False)
+        for field in (dock._foamcad_study_objects, dock._foamcad_study_export):
+            field.clear()
+        dock._foamcad_study_points.clear()
+        dock._foamcad_study_result = None
+    dock._foamcad_study_doc = document
+    refresh()
+
+
+_AGENT_WATCH = [False, False]  # registered, a re-read already queued
+
+
+def _watch_agent_commits():  # pragma: no cover - requires a GUI session
+    """D-B059-2: a parameter registered through the agent route showed only after Refresh. Every commit rewrites the
+    document's workflow property; the panel re-reads then, and redraws only when the parameter set changed."""
+    if _AGENT_WATCH[0]:
+        return
+    try:
+        from .history_observer import after_workflow_write  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        from history_observer import after_workflow_write  # type: ignore[no-redef]  # noqa: PLC0415
+
+    def written(document):
+        if document is not FoamApp.ActiveDocument or _AGENT_WATCH[1]:
+            return
+        _AGENT_WATCH[1] = True
+        QtCore, _ = _qt()
+        QtCore.QTimer.singleShot(0, _reread_if_changed)
+
+    after_workflow_write(written)
+    _AGENT_WATCH[0] = True
+
+
+def _reread_if_changed():  # pragma: no cover - requires a GUI session
+    _AGENT_WATCH[1] = False
+    dock = _find_dock(_DOCK_NAME)
+    if dock is None or FoamApp.ActiveDocument is None:
+        return
+    if repr(parameter_rows()) != getattr(dock, "_foamcad_rows_key", None):
+        refresh()
 
 
 def _after_history(document):  # pragma: no cover - requires a GUI session
@@ -413,6 +476,7 @@ def _refresh_now():  # pragma: no cover - requires a GUI session
         return dock
 
     rows = parameter_rows()
+    dock._foamcad_rows_key = repr(rows)  # D-B059-2: what an agent commit is compared against
     errors = row_errors(rows)
     pending = dock._foamcad_pending
     table.blockSignals(True)
@@ -710,6 +774,19 @@ def _build_batch_group(body, layout, dock):  # pragma: no cover - requires a GUI
     register.clicked.connect(lambda *_: register_batch_text())
     close = QtGui.QPushButton(tr("Close"), group)
     close.clicked.connect(lambda *_: group.setVisible(False))
+    QtCore, _ = _qt()
+
+    class _EscapeCloses(QtCore.QObject):
+        """D-B058-7: Esc in the box closes the group, as Close does and as Esc closes the Register form."""
+
+        def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+            if event.type() == QtCore.QEvent.KeyPress and event.key() == QtCore.Qt.Key_Escape:
+                group.setVisible(False)
+                return True
+            return False
+
+    text._foamcad_escape = _EscapeCloses(text)
+    text.installEventFilter(text._foamcad_escape)
     row.addStretch(1)
     row.addWidget(register)
     row.addWidget(close)
@@ -1115,6 +1192,11 @@ def _spin(parent, value=0.0):  # pragma: no cover - requires a GUI session
     return spin
 
 
+#: D-B058-3: what an inline form's apply returns while its command runs; the form stays until the result says
+#: whether it closes (committed) or shows the refusal beside it.
+PENDING = object()
+
+
 def show_inline(dialog, apply):  # pragma: no cover - requires a GUI session
     """A6-12: show a built form in the Parameters panel instead of running it as a modal dialog.
 
@@ -1153,6 +1235,8 @@ def show_inline(dialog, apply):  # pragma: no cover - requires a GUI session
             refusal = apply()
         except ValueError as exc:
             refusal = str(exc)
+        if refusal is PENDING:
+            return
         if refusal:
             refuse(refusal)
         elif dock._foamcad_inline is dialog:
@@ -1566,7 +1650,8 @@ def _selected_or_chosen(title):  # pragma: no cover - requires a GUI session
         return rows[0]
     dock.raise_()
     table.setFocus()
-    _status(tr("%s: select the parameter's row in the table, then run it again") % title)
+    # D-B059-7: said in the status bar as well; the panel's own line can be out of view
+    _tell_inline(title, tr("select the parameter's row in the table, then run it again"))
     return None
 
 
@@ -1714,6 +1799,7 @@ def build_unregister_form(row):  # pragma: no cover - requires a GUI session
     _disclose(dialog, layout, tr("Remove %s and its binding? The value it drove stays in the model.")
               % row.get("display_name", ""))
     _ok_cancel(dialog, layout, tr("Remove"))
+    dialog._foamcad_keeps_verb = True  # D-B059-6: the removal is named on its button
     return dialog
 
 
@@ -1758,20 +1844,24 @@ _BINDINGS = {  # i18n-ok: operation ids; the label is shown through tr()
 #: believes they have recovered the designer's intent will trust the parameter
 #: further than it can carry, and telling them once it is bound is late.
 _DIRECT_EDIT_DISCLOSURE = (
-    "§14.4: this creates a FoamCAD parameter wrapped around a direct edit — "
+    "This creates a FoamCAD parameter wrapped around a direct edit — "  # D-B058-5: no section number
     "not recovered CAD intent. STEP and STL do not normally carry the original "
     "design feature tree, so this drives the direct-edit record FoamCAD added "
     "on top of the imported model. It cannot know what the original designer "
     "meant by the face it moves.\n\n"
-    "This operation is review_required: certified for a human at a GUI, not "
-    "for an unattended sweep."
+    "Check each value it drives in the view: it is meant for use at the "
+    "screen, not for an unattended sweep."
 )
 
 
 def _document_objects():  # pragma: no cover - requires a GUI session
-    """The document's objects a parameter can drive: FoamCAD's hidden carriers are left out (BUG-2974)."""
+    """The document's objects a parameter can drive: FoamCAD's hidden carriers are left out (BUG-2974). D-B058-4:
+    the model's objects come first, the scene, lights and grid after them (the Object list opened on Scene)."""
+    from foamcad.scene.model import is_scene_object  # noqa: PLC0415
+
     doc = FoamApp.ActiveDocument
-    return [obj for obj in doc.Objects if obj.Name not in INTERNAL_OBJECTS] if doc is not None else []
+    found = [obj for obj in doc.Objects if obj.Name not in INTERNAL_OBJECTS] if doc is not None else []
+    return sorted(found, key=is_scene_object)
 
 
 def _sheet_aliases(obj):
@@ -1906,18 +1996,19 @@ def build_bind_dialog(kind, row, objects, rows=None):  # pragma: no cover - need
     def retarget():
         obj = objects[combo.currentIndex()]
         current = target.currentText()
+        targets = list(_targets_for(kind, obj))
         target.clear()
-        target.addItems(_targets_for(kind, obj))
-        if current:
-            target.setEditText(current)
+        target.addItems(targets)
+        if current in targets:  # D-B058-2: a name the new object does not carry is not kept (Done refused it)
+            target.setCurrentIndex(targets.index(current))
         if kind == "direct_edit":
             from foamcad.direct import is_direct_edit  # noqa: PLC0415
 
             kindness.setText(
                 tr("%s is a Direct Edit Stack node.") % obj.Name
                 if is_direct_edit(obj)
-                else tr("%s is not a Direct Edit Stack node. §14.4's binding "
-                "drives a direct edit's own dimension; the Facade decides "
+                else tr("%s is not a Direct Edit Stack node. This binding "  # D-B058-5: no section number
+                "drives a direct edit's own dimension; the operation decides "
                 "whether this target exists.") % obj.Name
             )
         elif kind == "sketch" and getattr(obj, "Constraints", None) is None:
@@ -2072,9 +2163,16 @@ def _bind(kind):  # pragma: no cover - requires a GUI session
         def done(result):
             refresh()
             _report_bind(kind, operation_id, result)
+            dock = _find_dock(_DOCK_NAME)
+            if dock is None or getattr(dock, "_foamcad_inline", None) is not dialog:
+                return
+            if result is not None and not result.succeeded and not result.needs_review:
+                dock._foamcad_inline_refuse(result.message or tr("see the report view"))  # D-B058-3: form stays
+            else:
+                close_inline(dock)
 
         call(invoke, operation_id, done, **params)
-        return None
+        return PENDING
 
     return show_inline(dialog, apply)
 
@@ -2218,7 +2316,7 @@ def compare():  # pragma: no cover - requires a GUI session
         _tell(tr("Compare"), tr("No active document."), icon="warning")
         return None
 
-    held = _BASELINE[0]
+    held = _BASELINE[0] if _BASELINE_DOC[0] is FoamApp.ActiveDocument else None
     dialog, layout, _form = _dialog(tr("Compare revisions"))
     _disclose(
         dialog,
@@ -2249,6 +2347,7 @@ def compare():  # pragma: no cover - requires a GUI session
                   icon="critical")
         else:
             _BASELINE[0] = payload
+            _BASELINE_DOC[0] = FoamApp.ActiveDocument
             _status(
                 tr("baseline captured at revision %s (%d object(s))")
                 % (payload.get("revision", ""), len(payload.get("objects", {})))
@@ -2262,6 +2361,7 @@ def compare():  # pragma: no cover - requires a GUI session
         invoke("PARAM.COMPARE", baseline=_BASELINE[0], then=compared)   # 2D.2: the dialog stays open until it ended
 
     def compared(result):
+        dialog.accept()  # D-B059-4: closed before the result's message opens, not under it
         payload = artifact_payload(result, "geometry_comparison")
         if payload is None:
             _tell(tr("Compare"), tr("The comparison did not return a result."),
@@ -2278,7 +2378,6 @@ def compare():  # pragma: no cover - requires a GUI session
                 ),
                 "\n".join(comparison_lines(payload)),
             )
-        dialog.accept()
 
     capture.clicked.connect(do_capture)
     against.clicked.connect(do_compare)
@@ -2517,6 +2616,17 @@ def build_config_form(configs, features, param_rows, edit=None, source=""):  # p
         form.addRow(tr("Start from"), origin)
         fields["from_config"] = origin
         name.setText((tr("%s copy") % source) if source else tr("Config %d") % (len(configs) + 1))
+        offered = [name.text()]
+
+        def follow_source(*_):
+            """D-B060-3: the offered name follows Start from ("Long copy") until a name is typed."""
+            if name.text() != offered[0]:
+                return
+            chosen = origin.currentData() or ""
+            offered[0] = (tr("%s copy") % chosen) if chosen else tr("Config %d") % (len(configs) + 1)
+            name.setText(offered[0])
+
+        origin.currentIndexChanged.connect(follow_source)
     values = QtGui.QLineEdit(dialog)
     values.setObjectName("FoamCADParamConfigEdit_values")
     settable = [r["export_name"] for r in param_rows if not r.get("formula")]
@@ -3297,12 +3407,13 @@ def study_run(axes=None, all_configs=None):  # pragma: no cover - requires a GUI
         params["density_g_per_mm3"] = float(dock._foamcad_study_density.value())
     params["max_points"] = int(dock._foamcad_study_max_points.value())
     every = dock._foamcad_study_all.isChecked() if all_configs is None else bool(all_configs)
+    note = ""
     if every:
         names = [c["name"] for c in configuration_rows()]
-        if not names:
-            _status(tr("study: no configurations are defined; untick 'every configuration'"))
-            return None
-        params["configurations"] = names
+        if names:
+            params["configurations"] = names
+        else:  # D-B059-3: it refused in a line far from the button, so Run Study seemed to do nothing
+            note = tr("No configurations are defined, so the study ran on the model as it stands.")
     total = 1
     for spec in (grid or {}).values():
         total *= spec["count"]
@@ -3344,6 +3455,9 @@ def study_run(axes=None, all_configs=None):  # pragma: no cover - requires a GUI
         refresh()
         if payload is None:
             _status(tr("study: %s") % outcome_text(result))
+        if note:
+            summary = dock._foamcad_study_summary
+            summary.setText("\n".join(t for t in (summary.text(), note) if t))
 
     if _study_scheduled():
         # BUG-2212: scheduled, the study runs as chunks of design points; Cancel keeps the finished chunks and

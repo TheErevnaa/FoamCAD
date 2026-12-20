@@ -99,7 +99,7 @@ def main():
         links = [doc.getObject(c.identifier) for c in run(
             "CAD.ASSEMBLY.INSERT", assembly=asm.Name,
             sources=[{"object": frame, "name": "L_Frame"}, {"object": motor, "name": "L_Motor"},
-                     {"object": prop, "name": "L_Prop"}]).created]
+                     {"object": prop, "name": "L_Prop"}], fix_first=False).created]  # OD-10: grounded below
         l_frame, l_motor, l_prop = links
         run("CAD.ASSEMBLY.PLACE", target=l_motor.Name, position=[mm(24), mm(24), mm(6)])
         run("CAD.ASSEMBLY.PLACE", target=l_prop.Name, position=[mm(0), mm(21), mm(16)])
@@ -121,8 +121,9 @@ def main():
                 if tabs.tabText(index) == "Assembly":
                     tabs.setCurrentIndex(index)
         settle(0.5)
-        check("Assembly ribbon has the Configurations group", window.findChild(
-            QtWidgets.QWidget, "FoamCADRibbonGroup_Assembly_Configurations") is not None)
+        # PLAN-035 A1: the configuration commands sit in the Present group, Save/Delete in Apply's menu
+        check("Assembly ribbon has the Present group", window.findChild(
+            QtWidgets.QWidget, "FoamCADRibbonGroup_Assembly_Present") is not None)
 
         # Save configuration… twice: frame hidden, then everything.
         asked = []
@@ -131,17 +132,17 @@ def main():
         ui._ask_overwrite = lambda name: True
         l_frame.Visibility = False
         select(asm)
-        press("FoamCAD_AssemblyConfigSave")
+        press("FoamCAD_AssemblyConfigSave", menu=True)
         l_frame.Visibility = True
         select(asm)
-        press("FoamCAD_AssemblyConfigSave")
+        press("FoamCAD_AssemblyConfigSave", menu=True)
         check("Save configuration… stored both (%s)" % assembly_configs.configuration_names(asm),
               assembly_configs.configuration_names(asm) == ["No frame", "All"])
         # PLAN-021 A5-17: "Only the selected components" (visible) and Notes (metadata) from the Save form
         ui._ask_save = lambda assembly, names, *_: ui.save_answer(
             {"name": "Motor only", "visible": ui.SELECTED_ONLY, "metadata": "revision=B; finish=anodised"})
         select(l_motor)
-        press("FoamCAD_AssemblyConfigSave")
+        press("FoamCAD_AssemblyConfigSave", menu=True)
         row = assembly_configs._find(assembly_configs.stored(asm), "Motor only") or {}
         check("Save with 'Only the selected components' records just the motor as shown (%s)" % row.get("visible"),
               row.get("explicit") == [l_motor.Name] and l_motor.Name in row.get("visible", ())
@@ -220,7 +221,7 @@ def main():
         check("BUG-067: one ribbon Undo reverts that edit and the pose stays exploded",
               abs(doc.getObject(frame).Height.Value - 6) < 1e-9 and still_exploded())
         select(asm)
-        press("FoamCAD_AssemblySolve")
+        press("FoamCAD_AssemblySolve", menu=True)  # PLAN-035 A1: in a menu
         check("BUG-067: ribbon Solve while exploded collapses to the exact assembled pose",
               all(same(o.Placement, assembled[o.Name], 1e-6) for o in links)
               and assembly_configs.stored(asm)["assembled"] is None)

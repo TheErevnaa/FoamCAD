@@ -2610,8 +2610,12 @@ class SelectionRuleDefinition:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "SelectionRuleDefinition":
         raw_id = data.get("rule_id")
+        tree = data["predicate"]
+        if isinstance(tree, str):  # D-B034-9: a bare predicate tree is taken as the rule's predicate
+            return cls(predicate=predicate_from_dict(dict(data)),
+                       entity_kind=parse_entity_kind(data.get("entity_kind", EntityKind.FACE)))
         return cls(
-            predicate=predicate_from_dict(data["predicate"]),
+            predicate=predicate_from_dict(tree),
             entity_kind=parse_entity_kind(data.get("entity_kind", EntityKind.FACE)),
             name=str(data.get("name", "")),
             description=str(data.get("description", "")),

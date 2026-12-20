@@ -33,8 +33,10 @@ def _pick(name, label, help, limit=1, kinds=("Body",)):
     return _f(name, label, "pick", "" if limit == 1 else (), help=help, kinds=kinds, limit=limit)
 
 
-def _xyz(prefix, label, z=0.0):
-    return [_f(prefix + "_x", label + " X"), _f(prefix + "_y", label + " Y"), _f(prefix + "_z", label + " Z", default=z)]
+def _xyz(prefix, label, z=0.0, z_help=""):
+    z_label = label + (" Z (top)" if z_help else " Z")  # D-B086-7: say where a top-hung element's Z is
+    return [_f(prefix + "_x", label + " X"), _f(prefix + "_y", label + " Y"),
+            _f(prefix + "_z", z_label, default=z, help=z_help)]
 
 
 _LABEL = _f("label", "Label", "text", "", help="Optional name shown in the tree")
@@ -65,12 +67,14 @@ TOOLS = {
               kinds=("Body", "Edge")), _LEVEL, _IFC, _LABEL]),
     "Beam": dict(op="CAD.BIM.STRUCTURE", title="Beam", fixed={"kind": "beam"}, points=("start", "end"),
                  preview=True, fields=[
-        *_xyz("start", "Start", z=3000.0), *_xyz("end", "End", z=3000.0),
+        *_xyz("start", "Start", z=3000.0, z_help="The top of the beam; its Depth hangs below"),
+        *_xyz("end", "End", z=3000.0, z_help="The top of the beam; its Depth hangs below"),
         _f("width", "Width", default=200.0, minimum=1.0), _f("depth", "Depth", default=400.0, minimum=1.0),
         _LEVEL, _IFC, _LABEL]),
     "Slab": dict(op="CAD.BIM.STRUCTURE", title="Slab", fixed={"kind": "slab"}, points=("position",),
                  preview=True, fields=[
-        *_xyz("position", "Centre"), _f("width", "Width", default=4000.0, minimum=1.0),
+        *_xyz("position", "Centre", z_help="The top face of the slab; its Thickness hangs below"),
+        _f("width", "Width", default=4000.0, minimum=1.0),
         _f("depth", "Depth", default=4000.0, minimum=1.0), _f("thickness", "Thickness", default=200.0, minimum=1.0),
         _pick("base", "Outline", "Optional: pick a closed sketch or wire to extrude instead of the block",
               kinds=("Body", "Edge")), _LEVEL, _IFC, _LABEL]),
@@ -94,7 +98,9 @@ TOOLS = {
         _f("overhang", "Overhang", minimum=0.0), _LEVEL, _IFC, _LABEL]),
     "Stairs": dict(op="CAD.BIM.STAIRS", title="Stairs", fixed={}, points=("origin",), preview=True, fields=[
         *_xyz("origin", "Foot"), _f("length", "Run", default=3000.0, minimum=1.0),
-        _f("width", "Width", default=1000.0, minimum=1.0), _f("height", "Rise", default=3000.0, minimum=1.0),
+        _f("width", "Width", default=1000.0, minimum=1.0), _f("height", "Rise", default=3000.0, minimum=1.0,
+           help="Floor to floor: the last step is the floor above, so the top tread is one riser lower. "
+                "The flight comes with its two railings"),
         _f("steps", "Steps", "int", 17, minimum=2, maximum=200), _f("yaw", "Direction", "angle", 0.0),
         _LEVEL, _IFC, _LABEL]),
     "SectionPlane": dict(op="CAD.BIM.SECTION_PLANE", title="Section Plane", fixed={}, points=("origin",), fields=[
@@ -173,7 +179,7 @@ def bim_params(tool_id: str, values: dict, selection=()) -> dict:
             continue
         if key in ("level", "building"):
             if value and value != NO_LEVEL:
-                out[key] = value
+                out[key] = _SHOWN_NAME.get(value, value)
             continue
         if key in ("size_x", "size_y"):
             if float(getattr(value, "value", value)) > 0:
@@ -202,21 +208,38 @@ def fill_choices(fields, sources, last_level=None) -> dict:
         if source is None:
             continue
         names = tuple(sources.get(source, ()))
-        default = last_level if source == "levels" and last_level in names else NO_LEVEL
+        last = next((shown for shown, name in _SHOWN_NAME.items() if name == last_level), last_level)
+        default = last if source == "levels" and last in names else NO_LEVEL
         out[field["name"]] = ((NO_LEVEL,) + names, default)
     return out
 
 
+#: D-B086-2: the Level / Building lists show labels; the shown text -> the object name the operation takes
+_SHOWN_NAME = {}
+
+
+def shown_names(pairs) -> dict:
+    """(name, label) pairs -> {shown text: name} (pure): the label, or "label (name)" when two share a label."""
+    labels = [label for _name, label in pairs]
+    return {(label if label and labels.count(label) == 1 else "%s (%s)" % (label, name)) if label != name
+            else name: name for name, label in pairs}
+
+
 def _document_choices(doc):  # pragma: no cover - needs a document
-    """The level and building names of a document (BIM BuildingParts by IfcType)."""
-    levels, buildings = [], []
+    """The level and building labels of a document (BIM BuildingParts by IfcType)."""
+    found = {"levels": [], "buildings": []}
     for obj in getattr(doc, "Objects", ()):
         ifc = str(getattr(obj, "IfcType", ""))
-        if ifc == "Building Storey":
-            levels.append(obj.Name)
-        elif ifc == "Building":
-            buildings.append(obj.Name)
-    return {"levels": levels, "buildings": buildings}
+        key = {"Building Storey": "levels", "Building": "buildings"}.get(ifc)
+        if key:
+            found[key].append((obj.Name, str(getattr(obj, "Label", obj.Name))))
+    out = {}
+    _SHOWN_NAME.clear()
+    for key, pairs in found.items():
+        shown = shown_names(pairs)
+        _SHOWN_NAME.update(shown)
+        out[key] = list(shown)
+    return out
 
 
 _LAST = {"level": None}  # the level last created into; the next panel defaults to it
@@ -265,7 +288,8 @@ def show_bim_panel(tool_id: str, chain_from=None):  # pragma: no cover - require
     filled = fill_choices(tool["fields"], _document_choices(FoamApp.ActiveDocument), _LAST["level"])
     fields = tuple(OptionField(f["name"], f["label"], f["kind"], filled.get(f["name"], ((), f["default"]))[1],
                                filled.get(f["name"], (tuple(f["choices"]),))[0],
-                               f["minimum"], f["maximum"], f["help"], kinds=tuple(f["kinds"]), limit=f["limit"])
+                               f["minimum"], f["maximum"], f["help"], kinds=tuple(f["kinds"]), limit=f["limit"],
+                               show_labels=f["kind"] == "pick")  # D-B087-4: picks drawn by label
                    for f in tool["fields"])
     by_name = {field.name: field for field in fields}
     state = {"dock": None, "from_click": False, "button": None}
@@ -328,7 +352,14 @@ def show_bim_panel(tool_id: str, chain_from=None):  # pragma: no cover - require
             # a chained segment starts at the last end and waits for its end click: nothing to show, nothing wrong
             return SimpleNamespace(status="PLANNED", succeeded=True, needs_review=False,
                                    message=tr("Click the end point in the view."), artifacts=())
-        return solve_preview(tool["op"], **bim_params(tool_id, values, selection))
+        try:
+            params = bim_params(tool_id, values, selection)
+        except ValueError:  # D-B086-1: a reference not picked yet is the next step, not an error
+            if tool_id not in ("Window", "Door", "Roof"):
+                raise
+            return SimpleNamespace(status="PLANNED", succeeded=True, needs_review=False,
+                                   message=tool_prompt(tool_id), artifacts=())
+        return solve_preview(tool["op"], **params)
 
     def header(body):
         from PySide6 import QtWidgets
@@ -384,6 +415,22 @@ def element_edit_steps(name, sets, was, now):
     return steps
 
 
+#: D-B086-5: an element's stored size properties under the names its creating tool gives them (structure_plan:
+#: a column/footing/slab is Length x Width in plan, a beam's Height is its depth, a wall's Width its thickness)
+_EDIT_LABELS = {
+    "Column": {"Length": "Width", "Width": "Depth"},
+    "Footing": {"Length": "Width", "Width": "Depth"},
+    "Slab": {"Length": "Width", "Width": "Depth", "Height": "Thickness"},
+    "Beam": {"Height": "Depth"},
+    "Wall": {"Width": "Thickness"},
+}
+
+
+def edit_label(ifc_type: str, prop: str) -> str:
+    """The edit form's label of ``prop`` for an element of ``ifc_type`` (pure): the creating tool's word."""
+    return _EDIT_LABELS.get(str(ifc_type), {}).get(prop, prop)
+
+
 def _bim_element(obj):  # pragma: no cover - GUI
     """A BIM element: it has an IFC class (its level and class are always editable)."""
     return "IfcType" in (getattr(obj, "PropertiesList", ()) or ())
@@ -413,22 +460,24 @@ def open_element_edit(obj, _stored=None):  # pragma: no cover - GUI
         return float(value) if kind in ("length", "angle", "number") else value
 
     was = _element_now(obj)
-    levels = tuple(n for n in _document_choices(obj.Document)["levels"] if n != obj.Name)
+    levels = tuple(n for n in _document_choices(obj.Document)["levels"] if _SHOWN_NAME.get(n) != obj.Name)
+    shown_level = next((n for n in levels if _SHOWN_NAME.get(n) == was["level"]), was["level"])
     classes = tuple(obj.getEnumerationsOfProperty("IfcType") or ()) or (was["ifc_type"],)
-    fields = [OptionField(name, name, kind, current(name, kind),
+    fields = [OptionField(name, tr(edit_label(was["ifc_type"], name)), kind, current(name, kind),
                           **({"minimum": -1.0e6, "maximum": 1.0e6} if kind != "bool" else {})) for name, kind in rows]
-    fields.append(OptionField("level", "Level", "choice", was["level"], (NO_LEVEL,) + levels,
+    fields.append(OptionField("level", "Level", "choice", shown_level, (NO_LEVEL,) + levels,
                               help="The level (storey) the element belongs to", remember=False))
     fields.append(OptionField("ifc_type", "IFC class", "choice", was["ifc_type"], classes,
                               help="The IFC class the element exports as", remember=False))
     if "Base" in obj.PropertiesList:
-        fields.append(OptionField("base", "Base", "pick", was["base"], kinds=("Body",), limit=1,
+        fields.append(OptionField("base", "Base", "pick", was["base"], kinds=("Body",), limit=1, show_labels=True,
                                   help="Pick the sketch, wire or face the element is built on"))
 
     def apply(values):
         sets = [(name, FE._as_param(kind, values[name])) for name, kind in rows
                 if name in values and not FE._same(kind, current(name, kind), values[name])]
         now = {k: values.get(k, was[k]) for k in was}
+        now["level"] = _SHOWN_NAME.get(now["level"], now["level"])  # D-B086-2: the list shows labels
         now["base"] = str(now["base"] or "").split(".")[0]  # a whole-body pick names its object
         steps = element_edit_steps(obj.Name, sets, was, now)
         if not steps:

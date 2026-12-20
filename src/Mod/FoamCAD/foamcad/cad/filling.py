@@ -54,6 +54,8 @@ from .handlers import GeometryError, _doc, _foamcad, _object, _record, _recomput
 from .units import to_deg, to_mm, to_scalar
 
 OP = "CAD.SURFACE.FILL"
+#: OD-10: the 3D tolerance the Fill panel opens with; also the default of both fill methods.
+DEFAULT_TOLERANCE_3D_MM = 0.01
 #: GeomAbs_Shape values Surface::Filling stores in BoundaryOrder/UnboundOrder.
 ORDERS = {"G0": 0, "G1": 1, "G2": 3}
 #: Keys only the filling path reads; sent without method="filling" they are refused.
@@ -332,6 +334,7 @@ def _settings(ctx, obj) -> dict:
         raise GeometryError(f"{OP}: max_degree {obj.MaximumDegree} is below degree {obj.Degree}")
     if "anisotropy" in params:
         obj.Anisotropy = bool(params["anisotropy"])
+    obj.Tolerance3d = DEFAULT_TOLERANCE_3D_MM  # OD-10: not the Surface::Filling 1e-4; a given tolerance_3d sets it below
     for key, prop, convert in (("tolerance_3d", "Tolerance3d", to_mm),
                                ("tolerance_2d", "Tolerance2d", lambda v: to_scalar(v, bare_ok=True)),
                                ("tolerance_g1", "TolAngular", lambda v: math.radians(to_deg(v))),
@@ -455,7 +458,7 @@ def constrained_settings(params) -> dict:
         if isinstance(value, bool) or not isinstance(value, int) or value < low:
             raise GeometryError(f"{OP}: {key} must be an integer >= {low}; got {value!r}")
         out[key] = value
-    tol = to_mm(params["tolerance_3d"]) if "tolerance_3d" in params else 1e-4
+    tol = to_mm(params["tolerance_3d"]) if "tolerance_3d" in params else DEFAULT_TOLERANCE_3D_MM
     ang = math.radians(to_deg(params["tolerance_g1"])) if "tolerance_g1" in params else 1e-2
     for key, value in (("tolerance_3d", tol), ("tolerance_g1", ang)):
         if not value > 0.0:

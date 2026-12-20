@@ -231,6 +231,12 @@ class ShortcutNormalize(unittest.TestCase):
 
     def test_comma_and_plus(self):
         self.assertEqual(shortcuts.normalize("Ctrl+,"), "Ctrl+,")
+
+    def test_the_customize_close_name_goes_to_close_not_help(self):
+        """M7 D-B028-2: FoamCADCustomizeClose sat on the Help button."""
+        self.assertEqual(shortcuts.close_index(["&Help", "&Close"]), 1)
+        self.assertEqual(shortcuts.close_index(["Close", "Help"]), 0)
+        self.assertEqual(shortcuts.close_index(["Hilfe", "Schliessen"]), 1)
         self.assertEqual(shortcuts.normalize("Ctrl++"), "Ctrl++")
         self.assertEqual(shortcuts.normalize("ctrl+shift+p"), "Ctrl+Shift+P")
         self.assertEqual(shortcuts.normalize("Ctrl+K, Ctrl+S"), "Ctrl+K, Ctrl+S")

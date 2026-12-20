@@ -126,6 +126,7 @@ private:
     static inline int getPreselectPoint(const ViewProviderSketch& vp);
     static inline int getPreselectCurve(const ViewProviderSketch& vp);
     static inline int getPreselectCross(const ViewProviderSketch& vp);
+    static inline bool isPreselectionBlocked(const ViewProviderSketch& vp);
 
     static inline void moveConstraint(
         ViewProviderSketch& vp,
@@ -295,6 +296,7 @@ protected:
     int getPreselectPoint() const;
     int getPreselectCurve() const;
     int getPreselectCross() const;
+    bool isPreselectionBlocked() const;  // FoamCAD M7 MD-A0014
 
     Sketcher::SketchObject* getSketchObject();
 

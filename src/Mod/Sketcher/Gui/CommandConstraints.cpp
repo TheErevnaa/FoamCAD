@@ -30,6 +30,7 @@
 
 #include <Precision.hxx>
 #include <QPainter>
+#include <QStringList>
 
 #include <boost/range/adaptor/reversed.hpp>
 
@@ -1119,6 +1120,19 @@ public:
         }
 
         if (selIdPair.GeoId == GeoEnum::GeoUndef) {
+            // M7 D-B023-2: a pick of an element this tool does not take (a point for Block, a circle
+            // for a distance...) says so and names what to pick, instead of doing nothing. MD-A0014: the
+            // tool's selection gate refuses the preselection of such an element, so that counts too.
+            if (VtId >= 0 || CrvId >= 0 || CrsId >= 0 || isPreselectionBlocked()) {
+                QStringList wanted;
+                for (const auto& hint : getToolHints()) {
+                    wanted << hint.message.arg(QString()).trimmed();
+                }
+                Gui::TranslatedUserWarning(sketchgui->getSketchObject(),
+                                           QObject::tr("Wrong selection"),
+                                           QObject::tr("This tool cannot take that element: %1")
+                                               .arg(wanted.join(QStringLiteral("; "))));
+            }
             // If mouse is released on "blank" space, start over
             selSeq.clear();
             resetOngoingSequences();

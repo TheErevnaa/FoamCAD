@@ -385,6 +385,14 @@ class PickFieldTests(unittest.TestCase):
         self.assertEqual((slot.key, slot.kinds, slot.limit), ("axis", ("Edge",), 1))
         self.assertEqual(options_host.pick_slot(self.field("faces")).kinds, options_host.PICK_KINDS)
 
+    def test_loop_reset_keeps_the_commit_report_above_the_prompt(self):
+        """M7 D-B033-6: after Done, Name Surface showed only "Pick a face in the view for Faces"."""
+        done, prompt = "Name Surface applied (one undo step); the tool stays open for the next one.", "Pick a face"
+        self.assertEqual(options_host.loop_status(done, prompt), done + "\n" + prompt)
+        self.assertEqual(options_host.loop_status(prompt, prompt), prompt)
+        self.assertEqual(options_host.loop_status("", prompt), prompt)
+        self.assertEqual(options_host.loop_status(done, ""), done)
+
     def test_value_is_one_ref_or_a_tuple(self):
         refs = options_host.pick_refs("Box.Face3, Box.Face5,")
         self.assertEqual(refs, ("Box.Face3", "Box.Face5"))
@@ -901,6 +909,10 @@ class RoundSevenFrameworkTests(unittest.TestCase):
                          "C:/out/wing.v2.igs")
         self.assertEqual(options_host.with_filter_suffix("C:/out/part", "All files (*)", filters), "C:/out/part")
         self.assertEqual(options_host.with_filter_suffix("", "STEP (*.step)", filters), "")
+        macro = "FoamCAD macro (*.foamcadmacro.json)"  # M7 D-B089-3: a two-part ending is added whole, once
+        self.assertEqual(options_host.with_filter_suffix("C:/m/Pull", macro, macro), "C:/m/Pull.foamcadmacro.json")
+        self.assertEqual(options_host.with_filter_suffix("C:/m/P.foamcadmacro.json", macro, macro),
+                         "C:/m/P.foamcadmacro.json")
 
     def test_a_dimension_field_takes_constraints_and_feature_dimensions(self):
         from Gui import pick_list as pl
@@ -1530,7 +1542,7 @@ class KeepToolOpenWithoutSchema(unittest.TestCase):
     def test_a_tool_with_no_schema_re_arms_with_its_panel(self):
         source = (Path(options_host.__file__)).read_text(encoding="utf-8")
         kept = source[source.index("    def rearm(mode):"):source.index("    def field_interaction(")]
-        self.assertIn("show_context_summary(mode.tool_id)", kept)
+        self.assertIn("show_context_summary(mode.tool_id, toolmode_title(mode))", kept)  # D-B048-11
         self.assertEqual(kept.count("lifecycle.arm(mode)"), 1)  # every kept-open route goes through rearm
         self.assertFalse(toolmode.has_options("Draft"))
 

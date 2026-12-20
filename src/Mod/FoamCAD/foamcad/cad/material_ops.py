@@ -60,7 +60,8 @@ def _card(manager, wanted: str):
     near = sorted(m.Name for m in cards.values() if m.Name and key[:4] in m.Name.lower())[:12]
     raise input_error(GeometryError(f"no library material or material card {wanted!r}"
                                     + (f"; similar cards: {', '.join(near)}" if near else "")
-                                    + "; CAD.MATERIAL.LIST searches the library"))
+                                    # D-B091-4: the ribbon tool by name, the operation for an agent
+                                    + "; CAD.MATERIAL.LIST (the Material tab) searches the library"))
 
 
 def _names(ctx) -> list:
@@ -279,7 +280,9 @@ def set_user_material(ctx: HandlerContext) -> None:
     except OSError as exc:
         raise GeometryError(f"CAD.MATERIAL.USER.SET: the material file could not be written: {exc}") from exc
     entry = material_library.library().get(record["id"]) if path is not None else None
-    ctx.artifacts.append(OperationArtifact(kind="user_material", payload={
+    # D-B091-3: the written file is the artifact's path, so the panel says where it was saved (D-B036-6's
+    # written-file line) instead of "No change"
+    ctx.artifacts.append(OperationArtifact(kind="user_material", path=str(path) if path is not None else "", payload={
         "id": record["id"], "path": str(path) if path is not None else "",
         "folder": str(folder) if folder else "", "replaced": replaced, "saved": path is not None,
         "record": entry.record() if entry is not None else None,

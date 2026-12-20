@@ -444,9 +444,13 @@ def _view_overlay(document: Any, view: Any, args: dict) -> None:
     if "axes" in args:
         view.setAxisCross(bool(args["axes"]))
     if "bounding_box" in args:
+        gui_document = FoamGui.getDocument(document.Name)
+        modified = getattr(gui_document, "Modified", True)
         for obj in _shape_objects(document, args.get("objects")):
             if "BoundingBox" in obj.ViewObject.PropertiesList:
                 obj.ViewObject.BoundingBox = bool(args["bounding_box"])
+        if not modified and getattr(gui_document, "Modified", False):  # M7 D-B068-3: a display aid, not a change
+            gui_document.Modified = False
     if "grid" in args:
         from .ribbon import _ensure_grid_command
 
@@ -494,6 +498,63 @@ def _clipping_dialogs(window: Any, widgets: Any) -> list:
         return []
     return [dialog for dialog in window.findChildren(widgets.QDialog)
             if dialog.objectName() in _CLIPPING_NAMES or dialog.metaObject().className() in _CLIPPING_NAMES]
+
+
+#: The Section Planes dialog puts its four SoClipPlane nodes (X, Y, Z, view) at the root of its own view's scene.
+_CLIPPING_PLANES = 4
+
+
+def close_orphan_clipping() -> int:
+    """FoamCAD M7 D-B070-3: close a Section Planes dialog whose 3D view is gone; returns how many closed.
+
+    The stock dialog belongs to the view it was opened in and outlives it: after that document closed, the panel
+    stayed with its boxes ticked while nothing was cut, and Section Planes kept showing it instead of a new one.
+    A view still holding the dialog's clip planes at its scene root means the dialog still has its view."""
+    import FoamApp
+    import FoamGui
+    from pivy import coin
+    from PySide import QtWidgets
+
+    dialogs = _clipping_dialogs(FoamGui.getMainWindow(), QtWidgets)
+    if not dialogs:
+        return 0
+    clip_type = coin.SoClipPlane.getClassTypeId()
+    for name in FoamApp.listDocuments():
+        for view in FoamGui.getDocument(name).mdiViewsOfType("Gui::View3DInventor"):
+            graph = view.getSceneGraph()
+            planes = sum(1 for index in range(graph.getNumChildren()) if graph.getChild(index).isOfType(clip_type))
+            if planes >= _CLIPPING_PLANES:
+                return 0
+    for dialog in dialogs:
+        dialog.reject()  # the stock reject also deletes its dock
+    return len(dialogs)
+
+
+class _ClippingCloser:
+    """Gui document observer for `close_orphan_clipping`, run once the closed document's views are gone."""
+
+    def slotDeletedDocument(self, _view_document):  # noqa: N802 - FoamCAD API
+        from PySide import QtCore
+
+        QtCore.QTimer.singleShot(0, _close_orphan_clipping_quietly)
+
+
+def _close_orphan_clipping_quietly() -> None:
+    try:
+        close_orphan_clipping()
+    except Exception:  # noqa: BLE001 - closing a panel must never break closing a document
+        pass
+
+
+_CLIPPING_CLOSER: list = []
+
+
+def install_clipping_closer() -> None:  # pragma: no cover - GUI
+    if not _CLIPPING_CLOSER:
+        import FoamGui
+
+        _CLIPPING_CLOSER.append(_ClippingCloser())
+        FoamGui.addDocumentObserver(_CLIPPING_CLOSER[0])
 
 
 def _drop_native_section(view: Any) -> int:

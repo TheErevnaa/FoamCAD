@@ -231,6 +231,14 @@ class TestOfferedVocabularyIsTheCommittedOne(unittest.TestCase):
         self.assertEqual(family.BulkRename._NOT_DRIVEN, {})
         self.assertIn("interface_pairs", BULK_OPERATIONS)
 
+    def test_every_operation_is_listed_by_a_readable_name(self):
+        """M7 D-B034-8: the Operation list showed apply_template, by_disconnected_component, ..."""
+        labels = family.bulk_operation_labels()
+        self.assertEqual(set(labels), set(BULK_OPERATIONS))
+        for name, label in labels.items():
+            self.assertNotEqual(label, name)
+            self.assertTrue(label[0].isupper(), label)
+
     def test_every_offered_operation_can_have_its_parameters_collected(self):
         # An operation is offerable only if it needs no extra parameters, the
         # dialog knows how to prompt for them, or it has a picker of its own.

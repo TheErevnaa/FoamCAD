@@ -14,6 +14,7 @@ add_executable(Gui_tests_run
 
 # Qt tests
 setup_qt_test(QuantitySpinBox)
+setup_qt_test(HostedStartup)
 
 target_link_libraries(Gui_tests_run PRIVATE
     GTest::gtest_main

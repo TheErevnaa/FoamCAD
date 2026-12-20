@@ -408,9 +408,22 @@ class ViewBackend:  # pragma: no cover - needs a live GUI document
     def _set_look(obj, looks):
         """Set the per-face look without leaving the document touched (BUG-1303: focus is display only)."""
         touched = "Touched" in getattr(obj, "State", ())
+        gui = ViewBackend._gui_document(obj)
+        modified = getattr(gui, "Modified", True)
         obj.ViewObject.ShapeAppearance = looks
         if not touched and "Touched" in getattr(obj, "State", ()):
             obj.purgeTouched()
+        if not modified and getattr(gui, "Modified", False):  # D-B069-3 / D-B068-5: nor marked as changed
+            gui.Modified = False
+
+    @staticmethod
+    def _gui_document(obj):
+        try:
+            import FoamGui  # noqa: PLC0415
+
+            return FoamGui.getDocument(obj.Document.Name)
+        except Exception:  # noqa: BLE001 - no GUI document
+            return None
 
     @staticmethod
     def _apply_transparent(obj, snap, count, focus):

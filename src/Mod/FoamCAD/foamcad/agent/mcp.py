@@ -112,7 +112,8 @@ TOOLS = [
     ("document_list", "List the FoamCAD files that can be opened with document_open, newest first, as the File tab "
      "does: `scope` \"project\" (the models in the project's design folder), \"all\" (the files used last, from any "
      "folder, also other projects) or \"samples\". Without `scope`: the project's files when a project is known, else "
-     "all. Each has path, name, changed, size, exists and open (now). Needs no attached document",
+     "all. Each has path, name, opened_with (document_open, or the import operation for a STEP sample), changed, "
+     "size, exists and open (now). Needs no attached document",
      {"scope": {"type": "string", "enum": ["project", "all", "samples"]}, "pid": {"type": "integer"}}, ()),
     ("project_folder", "Tell which project a FoamCAD window uses and the folder its models are in; with `path` (a "
      "project's folder) the window's file dialogs and project list move to that project. Needs no attached document",
@@ -669,6 +670,9 @@ class Server:
         self.launch = None  # BUG-2727: (thread, box) of the launcher still choosing or starting a FoamCAD window
         self.empty_window = None  # PLAN-032: the launcher's window (pid) while no model is open in it
         self.launch_wait = 60.0  # seconds one tool call waits for it before it answers "call again"
+        # Erevnaa.AI hosting: the launcher, run at a tool call while attached to nothing (not at the handshake)
+        self.resolve = None
+        self.hand_detached = False  # session_detach by the agent: no window is chosen for it again
         self.inflight = None  # plan 4.1: (JSON-RPC id, request_id) of the running session_execute
         self.bound_pid = bound_pid()  # BUG-3999: the only FoamCAD window this server acts on (None: any named one)
 
@@ -925,8 +929,30 @@ class Server:
             if attempt < 4:
                 time.sleep(0.25)
         session_id = self.live.session_id
+        pid = getattr(self, "live_pid", None)
         self.detach()
         (_get_discovery_dir() / f"{session_id}.json").unlink(missing_ok=True)
+        from .app_endpoint import find_app_endpoint
+        if pid is not None and find_app_endpoint(pid) is not None:
+            # D-B025-6: the document went (replaced by one opened from a ribbon list, closed in the window) but its
+            # window is still there: the next tool follows the window's document in front (follow_window)
+            self.closed_in = pid
+
+    def follow_window(self):
+        """D-B025-6: unattached after the attached document closed (document_close, or closed in the window), attach
+        to the session of the document now in front in that window. Nothing when it has none; never makes one."""
+        from .app_endpoint import AppClient, active_session, find_app_endpoint
+        pid = getattr(self, "closed_in", None)
+        endpoint = find_app_endpoint(pid) if pid is not None else None
+        if endpoint is None:
+            return
+        client = AppClient(endpoint)
+        try:
+            chosen = active_session(client)
+        finally:
+            client.close()
+        if chosen and self._session_owner(chosen["session_id"]) == pid:  # BUG-3999: only that window's session
+            self.attach(chosen["session_id"], pid)
 
     def quit_app(self, args):
         """app_quit: ask the owning FoamCAD's app endpoint to close without saving."""
@@ -1153,6 +1179,11 @@ class Server:
             if not _finite(args):
                 return error(-32602, "Tool arguments must not contain NaN or Infinity")
             try:
+                if (self.resolve is not None and not self.hand_detached and self.launch is None
+                        and self.live is None and self.pending is None and not getattr(self, "empty_window", None)
+                        and name not in ("session_list", "session_attach", "session_detach")):
+                    self.unavailable = None  # hosted: choose again, so a FoamCAD tab opened since is found
+                    self.start_launch(self.resolve)
                 if self.launch is not None and name not in ("session_list", "session_attach", "session_detach"):
                     self.finish_launch()
                 if self.unavailable and self.live is None and (
@@ -1168,6 +1199,8 @@ class Server:
                     self.check_live_owner()
                 if getattr(self, "empty_window", None) and self.live is None and name not in _NO_DOCUMENT:
                     self.attach_window()
+                elif self.live is None and getattr(self, "closed_in", None) and name not in _NO_DOCUMENT:
+                    self.follow_window()  # D-B025-6
                 if self.live is not None and name in _LIVE_WORKFLOW:
                     # Attached: recipes live in the GUI document, on its owner thread.
                     value = self.live.workflow(_LIVE_WORKFLOW[name],
@@ -1196,6 +1229,7 @@ class Server:
                 elif name == 'session_attach':
                     value = self.attach(args["session_id"], self.attach_pid(args["session_id"], args.get("pid")))
                 elif name == 'session_detach':
+                    self.hand_detached = True
                     value = self.detach()
                 elif name == 'app_quit':
                     value = self.quit_app(args)
@@ -1473,7 +1507,11 @@ def serve(service, input_stream=None, output_stream=None):
         else:
             server.attach(service.attach_session, server.bound_pid)
     if getattr(service, "launcher", None):  # BUG-2727: the handshake is answered before any FoamCAD is looked for
-        server.start_launch(service.launcher)
+        from .app_endpoint import HOST_WINDOW_FILE_ENV, HOSTED_ENV
+        if os.environ.get(HOSTED_ENV) == "1" or os.environ.get(HOST_WINDOW_FILE_ENV):
+            server.resolve = service.launcher  # Erevnaa.AI: the agent connects long before its FoamCAD tab opens
+        else:
+            server.start_launch(service.launcher)
     recovery = getattr(service, "recovery", None)  # BUG-2721: only in a supervised kernel child
     if recovery is not None:
         recovery.start(service, target)

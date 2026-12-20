@@ -247,32 +247,50 @@ class PanelParamTests(unittest.TestCase):
         from Gui import drawing_panels  # noqa: PLC0415
         self.P = drawing_panels
 
+    def test_a_removed_sheet_finds_its_tab(self):  # M7 D-B047-3
+        from types import SimpleNamespace as N  # noqa: PLC0415
+
+        def page(name, doc):
+            return N(Name=name, Document=N(Name=doc))
+
+        def sub(name):
+            return N(widget=lambda: N(objectName=lambda: name))
+
+        class Model:
+            def getPage(self):
+                raise AttributeError("a 3D view")
+
+        drawing = page("Drawing", "Housing")
+        windows = [Model(), N(getPage=lambda: page("Drawing", "Other")), N(getPage=lambda: page("Drawing", "Housing"))]
+        subs = [sub(""), sub("Drawing"), sub("Drawing")]
+        self.assertEqual(self.P.sheet_windows_of(drawing, windows, subs), [subs[2]])
+        self.assertEqual(self.P.sheet_windows_of(page("Drawing001", "Housing"), windows, subs), [])
+
     def test_sheet_params(self):
         self.assertEqual(self.P.sheet_params({"template": "A3_Landscape", "projection": "first", "name": " "}),
                          {"template": "A3_Landscape", "projection": "first"})
         self.assertEqual(self.P.sheet_params({"template": "A4_Landscape", "projection": "third", "name": "Plate"})["name"],
                          "Plate")
 
-    def test_sheet_forms_default_to_the_title_block_and_remember(self):  # PLAN-021 A5-29
+    def test_sheet_forms_default_to_the_title_block(self):  # PLAN-021 A5-29, M7 D-B047-1
         from foamcad.drawing import model as M  # noqa: PLC0415
         from Gui import drawing_panels_ext as E  # noqa: PLC0415
 
-        self.P.LAST_SHEET.clear()
-        self.addCleanup(self.P.LAST_SHEET.clear)
         self.assertEqual(self.P.sheet_default("template"), "A3_Landscape_titleblock")
         self.assertIn("A3_Landscape_titleblock", M.TEMPLATES)
         self.assertEqual(self.P.sheet_default("projection"), M.BY_TEMPLATE)
         self.assertEqual(self.P.sheet_params({"template": "ANSI_B_Landscape", "projection": M.BY_TEMPLATE}),
                          {"template": "ANSI_B_Landscape"})      # the operation picks third angle for ASME
-        self.assertEqual(self.P.sheet_default("template"), "ANSI_B_Landscape")
+        # M7 D-B047-1: a sheet made does not change the default (the options memory recalls it; Reset restores)
+        self.assertEqual(self.P.sheet_default("template"), "A3_Landscape_titleblock")
         make = {f["name"]: f for f in E.panel_fields("make")}
-        self.assertEqual(make["template"]["default"], "ANSI_B_Landscape")
+        self.assertEqual(make["template"]["default"], "A3_Landscape_titleblock")
         self.assertEqual(make["projection"]["default"], M.BY_TEMPLATE)
+        self.assertTrue(make["template"].get("remember", True) and make["projection"].get("remember", True))
         params = E.build_params("make", {"template": "A4_Landscape", "projection": M.BY_TEMPLATE, "scale": "auto",
                                          "iso": True, "hidden_lines": False, "name": "D"}, ("Box",))
         self.assertNotIn("projection", params)
         # BUG-2990: the form's first offer is the operation's own default (one default, the title-block sheet)
-        self.P.LAST_SHEET.clear()
         self.assertEqual(self.P.sheet_default("template"), M.DEFAULT_TEMPLATE)
         self.assertEqual(M.DEFAULT_TEMPLATE, "A3_Landscape_titleblock")
 

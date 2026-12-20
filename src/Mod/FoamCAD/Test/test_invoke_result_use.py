@@ -16,7 +16,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import invoke_result_use  # noqa: E402
 
 #: (file, function, command) -> reason. Keep this short: a site belongs here only when reading at once is right.
-EXEMPT: dict = {}
+EXEMPT: dict = {
+    # M7 D-B089-1: a recorded macro line runs inside macro.recorder().paused(), where invoke runs the step inline
+    # (BUG-1093: a replay needs each step's result at once), so the result is never a Receipt
+    ("commands_macro.py", "run_step", "<computed>"): "paused recorder: the step runs inline",
+}
 
 #: Sites in other lanes' files, sent to them (Plan/artifacts/plan-021-20261111/2D/SITES-FOR-2A.md). Remove a row
 #: when its lane fixes it; the test then fails if the site comes back.

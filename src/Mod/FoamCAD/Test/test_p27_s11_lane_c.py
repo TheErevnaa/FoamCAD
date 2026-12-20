@@ -454,8 +454,13 @@ class RefusalWordingFamily(unittest.TestCase):
                          "Pull applied (one undo step)")
         text = (ROOT / "Gui" / "options_host.py").read_text(encoding="utf-8")
         self.assertIn("_COMMIT_CARRY[0] = None  # BUG-4190", text)
-        self.assertEqual(text.count("stamp=model_stamp(document))"), 4)  # BUG-4330: a refused first preview too;
-        # BUG-4658: and the next-point text of a curve drawn by clicking
+        self.assertEqual(text.count("stamp=model_stamp(document))"), 5)  # BUG-4330: a refused first preview too;
+        # BUG-4658: and the next-point text of a curve drawn by clicking; M7 D-B041-3: a form with no preview
+        # M7 D-B040-4: the targeting form re-armed after the commit is named by the commit form's title
+        titled = ("SurfaceRuled", "Ruled Surface applied (one undo step)", 100.0, "S1", "Ruled Surface")
+        self.assertEqual(after_commit(titled, "Ruled Surface", "", False, 101.0, "S1"),
+                         "Ruled Surface applied (one undo step)")
+        self.assertEqual(after_commit(titled, "Pull", "", False, 101.0, "S1"), "")
 
     def test_targeting_panel_and_scale_wording(self):
         """BUG-4191: the targeting panel (Combine after a commit) names no value; Scale says when faces become
@@ -1416,7 +1421,7 @@ class ToolAndGrammarWording(unittest.TestCase):
         self.assertTrue(kept_open_text("Move Face", "committed", "DIRECT.MOVE.FACE").startswith("Move Face applied"))
         self.assertTrue(kept_open_text("Pull", "committed", "DIRECT.PULL.PLANAR").startswith("Pull applied"))
         source = (ROOT / "Gui" / "options_host.py").read_text(encoding="utf-8")
-        self.assertIn('getattr(result, "command_id", "") or ""),\n', source)
+        self.assertIn('getattr(result, "command_id", "") or "", removed=removed),\n', source)  # M7 D-B074-3
 
     def test_vowel_kind_takes_an(self):
         from foamcad.facade import messages
@@ -3385,7 +3390,8 @@ class LightweightFormSaysTheRefusal(unittest.TestCase):
     def test_a_refusal_said_as_a_warning_gets_room_in_the_status_bar(self):
         source = (ROOT / "Gui" / "statusbar.py").read_text(encoding="utf-8")
         notify = source[source.index("def notify("):source.index("_WARNINGS_PENDING = []")]
-        self.assertIn("if level in _NOTICE_STYLE:  # BUG-4384/4388", notify)
+        self.assertIn("# BUG-4384/4388", notify)  # M7 D-B052-5: every notice with text gets room now
+        self.assertIn("        if text:\n            try:\n                _make_room(", notify)
         self.assertIn('"warning":', source[source.index("_NOTICE_STYLE = {"):source.index("def _notice_style")])
 
 

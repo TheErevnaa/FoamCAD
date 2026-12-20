@@ -55,6 +55,11 @@ def chain_values(order, values):
     return {first + suffix: values[last + suffix] for suffix in _XYZ}
 
 
+def esc_stops_clicking(order, filled) -> bool:
+    """D-B086-4: Esc first drops a half-clicked segment (a chained wall's start); with none it closes the tool."""
+    return bool(filled) and next_point(order, filled) is not None and len(order) > 1
+
+
 def clicks_by_default(tool_id):
     return tool_id in _CLICK_TOOLS
 
@@ -126,6 +131,9 @@ class PointClicks:  # pragma: no cover - requires a GUI session
         from PySide6 import QtCore
 
         kind = event.type()
+        if kind in (QtCore.QEvent.ShortcutOverride, QtCore.QEvent.KeyPress) and event.key() == QtCore.Qt.Key_Escape \
+                and not esc_stops_clicking(self.order, self.filled):
+            return False  # D-B086-4: no point of a segment is clicked: Esc closes the tool, as on Roof, Window, Door
         if kind == QtCore.QEvent.ShortcutOverride and event.key() == QtCore.Qt.Key_Escape:
             # A window shortcut (the options panel's Esc) claims Esc before its KeyPress reaches the view while
             # the window is active; accepting the override delivers the KeyPress below (as assembly drag does).

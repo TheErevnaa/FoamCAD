@@ -1408,6 +1408,7 @@ SET(FoamCADGui_CPP_SRCS
     WaitCursor.cpp
     ManualAlignment.cpp
     StartupProcess.cpp
+    HostedStartup.cpp
     TransactionObject.cpp
     ToolHandler.cpp
     StyleParameters/Parser.cpp
@@ -1453,6 +1454,7 @@ SET(FoamCADGui_SRCS
     WaitCursor.h
     ManualAlignment.h
     StartupProcess.h
+    HostedStartup.h
     StatusBarLabel.h
     TransactionObject.h
     ToolHandler.h

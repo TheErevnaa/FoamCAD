@@ -197,6 +197,9 @@ def show_cfd_geometry_panel(directory=""):  # pragma: no cover - requires a GUI 
 
         browse.clicked.connect(browse_clicked)
         state.folder.returnPressed.connect(lambda: _dock() and _dock()._foamcad_apply())
+        # D-B036-7: the folder and regions are the panel's work, so it opens at its top (as Volume Extract,
+        # BUG-3607) and the first Enter's "press Enter again" line is in view, not scrolled off above Preset
+        box._foamcad_picking = lambda: True
         return box
 
     def _dock():
@@ -249,6 +252,9 @@ def show_cfd_geometry_panel(directory=""):  # pragma: no cover - requires a GUI 
 
         preset_box.currentIndexChanged.connect(preset_changed)
         preset_changed()
+        # D-B036-7: the keyboard starts in the folder, whose Enter writes (as Export for Solver), not in the Preset
+        # list below the fold, where the first Enter only asked for a second one out of view
+        state.folder.setFocus(QtCore.Qt.OtherFocusReason)
     return dock
 
 

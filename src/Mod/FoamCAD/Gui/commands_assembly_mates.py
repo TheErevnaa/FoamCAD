@@ -63,7 +63,10 @@ def _quantity_text(text, unit):
 
 def _card(object_name, title):
     QtCore, QtWidgets = assembly_ui.qt()
-    dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
+    main = FoamGui.getMainWindow()
+    for old in main.findChildren(QtWidgets.QDialog, object_name) if main is not None else ():
+        old.close()  # M7 D-B054-1: one card per tool; the new one replaces the earlier (and its old numbers)
+    dialog = QtWidgets.QDialog(main)
     dialog.setObjectName(object_name)
     dialog.setWindowTitle(title)
     dialog.setAttribute(QtCore.Qt.WA_DeleteOnClose, True)
@@ -131,7 +134,7 @@ def _keep_whole(label):
         try:
             if not label.isVisible():
                 return
-            if any(button.isDown() for button in label.window().findChildren(assembly_ui.qt()[1].QAbstractButton)):
+            if _held(label):
                 assembly_ui.qt()[0].QTimer.singleShot(50, fit)
                 return
             height = label.heightForWidth(label.width()) if label.text() else 0
@@ -140,7 +143,31 @@ def _keep_whole(label):
         except (RuntimeError, AttributeError, TypeError):  # the card closed, or a test's stand-in label
             pass
 
+    pending = []    # r116: the newest text set while a button of the card is held
+
+    def flush():
+        try:
+            if _held(label):
+                assembly_ui.qt()[0].QTimer.singleShot(50, flush)
+                return
+        except (RuntimeError, AttributeError, TypeError):  # the card closed meanwhile
+            pending.clear()
+            return
+        if pending:
+            set_text(pending.pop())
+
     def set_text(text):
+        try:
+            # r116: the text itself waits too. An empty line given its first text grew the label's own size hint and
+            # moved Done by a pixel while held, though the height fit waited (the inference ending late, under load)
+            if label.isVisible() and _held(label):
+                if not pending:
+                    assembly_ui.qt()[0].QTimer.singleShot(50, flush)
+                pending[:] = [text]
+                return
+        except (RuntimeError, AttributeError, TypeError):
+            pass
+        pending.clear()  # a newer text wins over one still waiting
         plain(text)
         try:
             if label.isVisible():
@@ -153,7 +180,26 @@ def _keep_whole(label):
     label.setText = set_text
 
 
-def _show(dialog):
+def _held(widget):
+    """Whether a button of *widget*'s card is held down (pressed, not yet released)."""
+    return any(button.isDown() for button in widget.window().findChildren(assembly_ui.qt()[1].QAbstractButton))
+
+
+def _after_release(widget, fn):
+    """r116: run *fn* now, or once no button of *widget*'s card is held. The mate inference landing between Done's
+    press and release switches the type and shows or hides its rows (`adapt`): Done would move from under the
+    pointer."""
+    try:
+        if _held(widget):
+            assembly_ui.qt()[0].QTimer.singleShot(50, lambda: _after_release(widget, fn))
+            return
+    except (RuntimeError, AttributeError, TypeError):  # the card closed meanwhile: nothing to update
+        return
+    fn()
+
+
+def _show(dialog, outside=False):
+    assembly_ui.beside_view(dialog, outside)  # M7 D-B052-6/D-B055-1: at the side of the view, not over the model
     dialog.show()
     dialog.raise_()
     assembly_ui.front(dialog)  # opened from a drop-down: it takes the keyboard (D9 Esc / Enter)
@@ -449,6 +495,10 @@ def mate_card(assembly, references, on_apply):
 
     def inferred_done(result):
         # 2D.2: the inference runs in a worker; the dialog updates when it ends (and not at all once it is closed).
+        # r116: never while a card button is held (Done would move from under the pointer)
+        _after_release(inferred, lambda: _inferred_now(result))
+
+    def _inferred_now(result):
         try:
             if result is None or not result.succeeded:
                 inferred.setText(tr("Cannot infer a mate yet: {message}").format(
@@ -1215,17 +1265,29 @@ def scope_exclude(names, picked):
     return [name for name in names if name not in picked] if picked else []
 
 
+def scope_ignore(names, picked):
+    """M7 D-B054-4: one picked component is compared with the rest of the assembly: the pairs of the other
+    occurrences with each other are ignored (pure; two or more picked are compared among themselves instead)."""
+    if len(picked) != 1:
+        return []
+    others = [name for name in names if name not in picked]
+    return [[a, b] for index, a in enumerate(others) for b in others[index + 1:]]
+
+
 def interference_card(assembly, picked, run):
     QtCore, QtWidgets, dialog = _card("FoamCADAssemblyInterferenceCard", tr("Interference in {display_name}").format(
                                                                              display_name=display_name(assembly)))
-    dialog.resize(560, 520)
+    dialog.resize(460, 520)  # M7 D-B054-3: narrow enough to open left of the view, over the panels
     layout = QtWidgets.QVBoxLayout(dialog)
     form = QtWidgets.QFormLayout()
     layout.addLayout(form)
     scope = _combo(QtWidgets, dialog, "FoamCADInterferenceScope", (
         ("Every part against every part", "flat"), ("Sub-assemblies as components", "as_components")))
     form.addRow(tr("Compare"), scope)
-    tol = _spin(QtWidgets, dialog, "FoamCADInterferenceTolerance", 0.001, 0.0, 1000.0, " mm", 6)
+    from foamcad.prep.policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
+
+    # M7 D-B054-6: the operation's own default (policy, 0.01 mm), not a card-only 0.001 mm
+    tol = _spin(QtWidgets, dialog, "FoamCADInterferenceTolerance", DEFAULT_TOLERANCE_MM, 0.0, 1000.0, " mm", 6)
     minvol = _spin(QtWidgets, dialog, "FoamCADInterferenceMinVolume", 0.0, 0.0, 1e9, " mm³", 6)
     form.addRow(tr("Touch tolerance"), tol)
     form.addRow(tr("Smallest volume reported"), minvol)
@@ -1237,7 +1299,8 @@ def interference_card(assembly, picked, run):
     exclude = QtWidgets.QLineEdit(dialog)
     exclude.setObjectName("FoamCADInterferenceExclude")
     exclude.setPlaceholderText(tr("Components or sub-assemblies to leave out, comma separated"))
-    only = QtWidgets.QCheckBox(tr("Only the %d selected component(s)") % len(picked), dialog)
+    only = QtWidgets.QCheckBox(tr("Only the selected component against the rest") if len(picked) == 1
+                               else tr("Only the %d selected component(s)") % len(picked), dialog)
     only.setObjectName("FoamCADInterferenceSelectedOnly")  # A5-08: the selection scopes the check
     only.setChecked(bool(picked))
     only.setEnabled(bool(picked))
@@ -1251,10 +1314,15 @@ def interference_card(assembly, picked, run):
     layout.addWidget(summary)
     table = QtWidgets.QTableWidget(0, 4, dialog)
     table.setObjectName("FoamCADInterferenceTable")
-    table.setHorizontalHeaderLabels([tr("Pair"), tr("Result"), tr("Common volume mm³"), tr("Detail")])
+    table.setHorizontalHeaderLabels([tr("Pair"), tr("Result"), tr("Common\nvolume mm³"), tr("Detail")])
     table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
     table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-    table.horizontalHeader().setStretchLastSection(True)
+    table.verticalHeader().setVisible(False)
+    header = table.horizontalHeader()  # M7 D-B054-3: whole headings, the pair names get the room left
+    header.setSectionResizeMode(0, QtWidgets.QHeaderView.Stretch)
+    for column in (1, 2, 3):
+        header.setSectionResizeMode(column, QtWidgets.QHeaderView.ResizeToContents)
+    table.setWordWrap(True)
     layout.addWidget(table)
     row_buttons = QtWidgets.QHBoxLayout()
     check = QtWidgets.QPushButton(tr("Check"), dialog)
@@ -1275,11 +1343,13 @@ def interference_card(assembly, picked, run):
         if minvol.value() > 0:
             params["min_volume"] = Quantity(minvol.value(), "mm3")
         names = [n.strip() for n in exclude.text().split(",") if n.strip()]
-        if only.isChecked():
+        ignored = []
+        if only.isChecked() and len(picked) == 1:
+            ignored = scope_ignore(_occurrence_names(assembly), picked)
+        elif only.isChecked():
             names += [n for n in scope_exclude(_occurrence_names(assembly), picked) if n not in names]
         if names:
             params["exclude"] = names
-        ignored = []
         for chunk in ignore.text().replace(",", ";").split(";"):
             if "-" in chunk:
                 a, _, b = chunk.partition("-")
@@ -1303,7 +1373,7 @@ def interference_card(assembly, picked, run):
         overlay.clear()
         for row in report["pairs"]:
             status = (tr("INTERFERES") if row["interferes"] else tr("contact") if row["contact_only"]
-                      else tr("below threshold") if row["below_threshold"] else tr("clear"))
+                      else tr("small overlap") if row["below_threshold"] else tr("clear"))
             pairs.append((row["left"], row["right"]))
             clashes.append(bool(row["interferes"]))
             index = table.rowCount()
@@ -1323,6 +1393,7 @@ def interference_card(assembly, picked, run):
                                            "", tr("{kind} offset {offset:.4g} mm").format(
                                                kind=hole['kind'], offset=hole['axis_offset_mm']))):
                 table.setItem(index, column, QtWidgets.QTableWidgetItem(text))
+        table.resizeRowsToContents()  # M7 D-B054-3: a long pair name wraps instead of being cut
         misaligned = (tr(" {count} misaligned hole(s).").format(count=report['misaligned_holes'])
                       if holes.isChecked() else "")
         summary.setText(
@@ -1359,7 +1430,7 @@ def interference_card(assembly, picked, run):
 
     table.itemSelectionChanged.connect(pick_row)
     check.clicked.connect(do_check)
-    return _show(dialog)
+    return _show(dialog, outside=True)  # M7 D-B054-3: a report card: the view stays clear
 
 
 class AssemblyInterference(_AssemblyCommand):
@@ -1677,9 +1748,10 @@ class AssemblyExplodeLines(_AssemblyCommand):
             return
         data = assembly_configs.stored(assembly)
         active = data.get("active")
-        names = assembly_configs.configuration_names(assembly)
+        # M7 D-B055-3: only configurations that store positions; one without (e.g. visibility only) draws nothing
+        names = assembly_configs.positioned_names(assembly)
         if not names:
-            assembly_ui.warn(tr("Save an exploded view first (Explode…)."))
+            assembly_ui.warn(tr("Save an exploded view first (Explode…): no configuration stores positions."))
             return
         # PLAN-021 A5-17: which configuration, and draw or clear, are chosen in a form (it acted silently before)
         try:
@@ -1786,6 +1858,11 @@ def motion_report(result):
                  and a.payload.get("operation") == "motion.run"), None)
 
 
+def _clear_preview():
+    from .preview import clear  # noqa: PLC0415
+    clear()
+
+
 def motion_card(assembly, joint_names, run_create, run_run):
     QtCore, QtWidgets, dialog = _card("FoamCADAssemblyMotionCard", tr("Motion: {display_name}").format(
                                                                        display_name=display_name(assembly)))
@@ -1853,7 +1930,7 @@ def motion_card(assembly, joint_names, run_create, run_run):
     for button in (run, close):
         row.addWidget(button)
     form.addRow(row)
-    state = {"samples": [], "created": False, "frames": 0, "busy": False}
+    state = {"samples": [], "created": False, "frames": 0, "busy": False, "poses": None}
 
     def replot():
         plot.set_samples(state["samples"], series.currentData())
@@ -1879,6 +1956,7 @@ def motion_card(assembly, joint_names, run_create, run_run):
             return
         state["samples"] = report["samples"]
         state["frames"] = report["frames"]
+        state["poses"] = report.get("poses")
         slider.blockSignals(True)
         slider.setRange(0, max(0, report["frames"] - 1))
         slider.setValue(0)
@@ -1891,6 +1969,22 @@ def motion_card(assembly, joint_names, run_create, run_run):
         replot()
 
     def show_frame(index, then=None):
+        if state["poses"]:  # M7 D-B055-5: a preview of the frame; the model stays as it is (no undo step)
+            from .preview import clear, display  # noqa: PLC0415
+            try:
+                moved = state["poses"][index]
+                if moved:
+                    display(assembly.Document, assembly_configs.placements_preview(assembly, moved),
+                            scope=set(moved))
+                else:
+                    clear()
+            except Exception as exc:  # noqa: BLE001 - the frame is not shown; the card stays
+                play.setChecked(False)
+                status.setText(tr("Could not show the frame: {exc}").format(exc=str(exc)))
+                return
+            if then is not None:
+                then()
+            return
         state["busy"] = True
 
         def shown(_report):
@@ -1933,6 +2027,7 @@ def motion_card(assembly, joint_names, run_create, run_run):
     slider.valueChanged.connect(lambda value: None if slider.isSliderDown() else scrub(value))
     play.toggled.connect(toggled)
     dialog.finished.connect(lambda *_a: play.setChecked(False))
+    dialog.finished.connect(lambda *_a: _clear_preview())  # M7 D-B055-5: the model is back as it was
     series.currentIndexChanged.connect(lambda _i: replot())
     close.clicked.connect(dialog.reject)
     # BUG-2988: the C2 host (one Esc closes; a refusal shows in the status line); Create and run stays its own

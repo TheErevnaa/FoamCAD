@@ -295,7 +295,7 @@ def main():
                   dock._foamcad_fields["faces"][0].text() in ("Screen.Face2", "2"))
             set_field(dock, "name", "Mesh screen")
             shot(dock, "gui-options-baffle.png")
-            commit(dock, "Define Baffle")
+            commit(dock, "Baffle/Membrane")
             rows = [row for row in session(doc).named_regions()
                     if row["display_name"] == "Mesh screen"]
             check("baffle region 'Mesh screen' holds only Face2 (%s)"

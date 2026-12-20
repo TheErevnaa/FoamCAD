@@ -30,8 +30,8 @@ BASE = [
     S("CAD.PRIMITIVE.CREATE", "PA", kind="box", name="PartA", length=mm(10), width=mm(10), height=mm(10)),
     S("CAD.PRIMITIVE.CREATE", "PB", kind="box", name="PartB", length=mm(10), width=mm(10), height=mm(10)),
     S("CAD.ASSEMBLY.CREATE", "A", name=A),
-    S("CAD.ASSEMBLY.INSERT", "LA", assembly=A, source="PartA", name="LA"),
-    S("CAD.ASSEMBLY.INSERT", "LB", assembly=A, source="PartB", name="LB"),
+    S("CAD.ASSEMBLY.INSERT", "LA", fix_first=False, assembly=A, source="PartA", name="LA"),
+    S("CAD.ASSEMBLY.INSERT", "LB", fix_first=False, assembly=A, source="PartB", name="LB"),
     S("CAD.ASSEMBLY.PLACE", "PlB", target="LB", position=[mm(37), mm(12), mm(4)]),
     S("CAD.ASSEMBLY.GROUND", "G", assembly=A, target="LA"),
 ]

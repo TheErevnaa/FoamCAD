@@ -171,11 +171,29 @@ class StyleSession(pe.PoleSession):  # pragma: no cover - GUI
         self.comb_on, self.comb_factor = bool(on), float(factor)
         self.draw()
 
-    def set_preview_comb(self, samples):
-        """The comb of the last preview (used while the poles are not the thing being edited)."""
-        self.preview_comb = samples
+    preview_polygon = None
+
+    def set_preview_comb(self, samples, polygon=None):
+        """The comb and control polygon of the last preview (used while the poles are not the thing being edited)."""
+        self.preview_comb, self.preview_polygon = samples, polygon
         if not self.enabled:
             self.draw()
+
+    def _draw_polygon(self, points):
+        """M7 D-B042-5: the previewed control polygon, drawn but not draggable (End tangent, Degree...)."""
+        coin = self.coin
+        node = coin.SoSeparator()
+        material = coin.SoMaterial()
+        material.diffuseColor = (0.25, 0.35, 0.85)
+        coordinate = coin.SoCoordinate3()
+        coordinate.point.setValues(0, len(points), points)
+        line_set = coin.SoLineSet()
+        line_set.numVertices.setValue(len(points))
+        markers = coin.SoMarkerSet()
+        markers.markerIndex = coin.SoMarkerSet.CIRCLE_FILLED_7_7
+        for child in (material, coordinate, line_set, markers):
+            node.addChild(child)
+        self.layers.addChild(node)
 
     def _local_comb(self):
         from foamcad.cad import style_spline as ss  # noqa: PLC0415
@@ -186,6 +204,8 @@ class StyleSession(pe.PoleSession):  # pragma: no cover - GUI
 
     def draw(self):
         super().draw()
+        if not self.enabled and self.preview_polygon:
+            self._draw_polygon([tuple(p) for p in self.preview_polygon])
         if not self.comb_on or not self.knots:
             return
         try:

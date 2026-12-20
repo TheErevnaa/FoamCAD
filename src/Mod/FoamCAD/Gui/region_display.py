@@ -215,6 +215,18 @@ def _geometry_objects(document) -> tuple[Any, ...]:
     )
 
 
+def _title(action: str) -> str:
+    """D-B071-1: an overlay id in words for the status bar (show-unassigned -> Show Unassigned)."""
+    return action.replace("-", " ").title()
+
+
+def _gui_document(document):
+    try:
+        return FoamGui.getDocument(document.Name) if document is not None else None
+    except Exception:  # noqa: BLE001 - closed meanwhile
+        return None
+
+
 def _safe_set(view, name: str, value) -> bool:
     try:
         setattr(view, name, _clone(value))
@@ -223,9 +235,9 @@ def _safe_set(view, name: str, value) -> bool:
         return False
 
 
-def _set_face_colors(view, colors) -> bool:
+def _set_face_colors(view, colors, transparencies=None) -> bool:
     try:
-        appearance_style.apply_face_colours(view, colors)
+        appearance_style.apply_face_colours(view, colors, transparencies)
         return True
     except Exception:  # noqa: BLE001 - a custom ViewProvider may make a field read-only
         return False
@@ -443,6 +455,7 @@ class RegionDisplayController:
     def _apply_face_colors(
         self,
         assignments: Iterable[tuple[EntityReference, tuple[float, float, float]]],
+        see_through_others: bool = False,
     ) -> tuple[set[str], int, list[str]]:
         document = self._document
         per_object: dict[str, dict[int, tuple[float, float, float]]] = {}
@@ -477,7 +490,13 @@ class RegionDisplayController:
             for index, color in per_object.get(name, {}).items():
                 colors[index] = color
                 faces += 1
-            if colors and _set_face_colors(obj.ViewObject, colors):
+            transparencies = None
+            if see_through_others and name in per_object and name not in whole_object:
+                # M7 D-B071-3: an interface face lies on the face of the body it touches, which hid it; the other
+                # faces of its body go see-through so the coloured interface face shows.
+                transparencies = [0 if index in per_object[name] else _XRAY_TRANSPARENCY
+                                  for index in range(len(colors))]
+            if colors and _set_face_colors(obj.ViewObject, colors, transparencies):
                 changed.add(name)
         return changed, faces, missing
 
@@ -548,7 +567,7 @@ class RegionDisplayController:
             color = normalise_color(row.get("color"))
             if color is not None:
                 color_assignments.extend((reference, color) for reference in row_references(row))
-        colored, faces, unresolved = self._apply_face_colors(color_assignments)
+        colored, faces, unresolved = self._apply_face_colors(color_assignments, see_through_others=True)
         return changed | colored, faces, missing + unresolved
 
     def _rebuild(
@@ -604,10 +623,10 @@ class RegionDisplayController:
             return self._finish(result)
         if not enabled and action not in self._active:
             return self._finish(DisplayResult(action, False, True, message=tr("{action} already off").format(
-                                                                               action=action)))
+                                                                               action=_title(action))))
         if enabled and action in self._active:
             return self._finish(DisplayResult(action, True, True, message=tr("{action} already on").format(
-                                                                              action=action)))
+                                                                              action=_title(action))))
 
         try:
             rows, unassigned = self._read(document)
@@ -638,7 +657,16 @@ class RegionDisplayController:
 
     def toggle(self, action: str) -> DisplayResult:
         action = _normalise_action(action)
-        return self.set_enabled(action, action not in self._active)
+        document = FoamApp.ActiveDocument
+        # D-B071-1: on and off are decided for the active document, not for the one that held the overlay before
+        self._switch_document(document)
+        gui = _gui_document(document)
+        modified = getattr(gui, "Modified", True)
+        try:
+            return self.set_enabled(action, action not in self._active)
+        finally:  # D-B070-5 / D-B071-2: an overlay is a view setting; it does not mark the document as changed
+            if not modified and getattr(gui, "Modified", False):
+                gui.Modified = False
 
     def refresh(self) -> DisplayResult:
         """Refresh active overlays from the current Facade read models."""

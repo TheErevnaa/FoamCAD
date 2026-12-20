@@ -275,6 +275,11 @@ class TestRegistration(_QueryCase):
             self.assertIn(spec.model, MODEL_VERSIONS, spec.query_id)
             self.assertGreaterEqual(spec.model_version, 1)
 
+    def test_summaries_carry_no_section_marks(self):
+        """D-B048-8: the Inspect panel lists these summaries to the user."""
+        for spec in SPECS:
+            self.assertNotIn("§", spec.summary, spec.query_id)
+
     def test_every_model_has_exactly_one_query(self):
         """No model may be reachable under two IDs, and none may be orphaned."""
         models = [spec.model for spec in SPECS]

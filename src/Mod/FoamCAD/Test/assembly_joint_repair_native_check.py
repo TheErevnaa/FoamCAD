@@ -55,8 +55,8 @@ def main():
             FoamApp.Vector(10, 2, 0), FoamApp.Rotation(FoamApp.Vector(0, 0, 1), 25))
         doc.getObject(b).Placement = FoamApp.Placement(
             FoamApp.Vector(-4, 8, 0), FoamApp.Rotation(FoamApp.Vector(0, 0, 1), -37))
-        x = run("CAD.ASSEMBLY.INSERT", assembly=a, source=first.Name).created[0].identifier
-        y = run("CAD.ASSEMBLY.INSERT", assembly=a, source=second.Name).created[0].identifier
+        x = run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=a, source=first.Name).created[0].identifier
+        y = run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=a, source=second.Name).created[0].identifier
         ground = run("CAD.ASSEMBLY.GROUND", assembly=a, target=x).created[0].identifier
         before = doc.getObject(a).Placement * doc.getObject(x).Placement
         moved = run("CAD.ASSEMBLY.REPARENT", assembly=a, target=x, destination=b)

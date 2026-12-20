@@ -205,7 +205,7 @@ class Rectangle(gui_base_original.Creator):
             self.createObject()
         else:
             _toolmsg(translate("draft", "Pick opposite point"))
-            self.ui.setRelative()
+            self.ui.setRelative(-2)  # FoamCAD M7 D-B077-8/D-B078-1: keep the Relative state the user set
             self.rect.setorigin(point)
             self.rect.on()
             if self.planetrack:

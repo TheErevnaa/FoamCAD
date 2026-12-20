@@ -38,7 +38,7 @@ import FoamGui as Gui
 import DraftVecUtils
 from draftguitools import gui_base_original
 from draftguitools import gui_tool_utils
-from draftutils.messages import _toolmsg
+from draftutils.messages import _toolmsg, _wrn
 from draftutils.translate import translate
 
 
@@ -93,6 +93,12 @@ class Split(gui_base_original.Modifier):
             self.point, ctrlPoint, info = gui_tool_utils.getPoint(self, arg)
             if info is not None and "Edge" in info["Component"]:
                 return self.proceed(info)
+            if info is not None and "Vertex" in info["Component"]:
+                # FoamCAD M7 D-B080-3: a corner click did nothing silently; the tool is a stock Draft command
+                # with no FoamCAD wrapper, so the reason is given here and Split stays armed for a segment click.
+                _wrn(translate("draft", "A corner cannot be split: click inside a segment of the line."))
+                Gui.getMainWindow().statusBar().showMessage(
+                    translate("draft", "A corner cannot be split: click inside a segment of the line."), 5000)
 
     def proceed(self, info):
         """Proceed with execution of the command after click on an edge."""

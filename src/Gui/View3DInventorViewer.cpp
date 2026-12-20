@@ -2236,9 +2236,12 @@ void View3DInventorViewer::setOverrideMode(const std::string& mode)
     }
     else if (mode == "Hidden Line") {
         this->shading = true;
-        std::string shaded = "Shaded";
+        // FoamCAD M7 D-B065-4: "Flat Lines" (was "Shaded"), so the edges are in the scene. The face
+        // sets no longer draw their mesh triangles in the lines pass (SoBrepFaceSet), and with the
+        // faces alone nothing was left to show the outline.
+        std::string flatLines = "Flat Lines";
         for (auto view : views) {
-            view->setOverrideMode(shaded);
+            view->setOverrideMode(flatLines);
         }
         this->getSoRenderManager()->setRenderMode(SoRenderManager::HIDDEN_LINE);
     }

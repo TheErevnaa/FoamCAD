@@ -178,10 +178,18 @@ def _light(document: Any, name: str) -> Any:
     return light
 
 
+def _name_of(obj: Any) -> Any:
+    """D-B067-2: an object's Name, None for none or for one whose document was closed (a hidden card keeps it)."""
+    try:
+        return obj.Name if obj is not None else None
+    except (AttributeError, ReferenceError, RuntimeError):
+        return None
+
+
 def _card_state() -> dict:
     card, pinned = light_card._STATE["card"], light_card._STATE["pinned"]
     return {"shown": bool(card is not None and card.isVisible()),
-            "light": getattr(getattr(card, "light", None), "Name", None) if card is not None else None,
+            "light": _name_of(getattr(card, "light", None)) if card is not None else None,
             "pinned": pinned[1] if pinned else None}
 
 
@@ -209,7 +217,7 @@ def scene_gui(document: Any, args: dict) -> dict:  # pragma: no cover - GUI
         light_card.refresh()
     return {"action": action, "turntable": {"running": turntable_live.running(), "frames": turntable_live.frames(),
                                             "period_s": turntable_live.period_of(document)},
-            "light_card": _card_state(), "selected_light": getattr(scene_fx.selected_light(document), "Name", None)}
+            "light_card": _card_state(), "selected_light": _name_of(scene_fx.selected_light(document))}
 
 
 __all__ = ["preference_state", "range_preview", "range_preview_status", "range_preview_stop", "scene_gui",

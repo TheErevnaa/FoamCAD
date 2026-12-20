@@ -75,6 +75,9 @@ def _number(value, default=None):
 
 
 PATTERN_KINDS = ("linear", "circular", "mirror")
+#: OD-10: CAD.ASSEMBLY.PATTERN defaults, as the Component Pattern card opens (FoamCADPatternCount ...)
+PATTERN_COUNT_DEFAULTS = {"linear": 3, "circular": 4}
+PATTERN_SPACING_DEFAULT_MM = 20.0
 SUBASSEMBLY_MODES = ("flat", "as_components")
 UNMAPPED_ACTIONS = ("suspend", "remove", "refuse")
 BOM_MODES = ("flat", "indented")
@@ -170,7 +173,7 @@ def progress_placements(base: dict, steps: list, progress: float) -> dict:
 def bom_rows(nodes: list, mode: str = "indented") -> list[dict]:
     """Bill-of-materials rows from assembly manifest nodes (see assembly_export). Pure.
 
-    ``flat``: one row per leaf definition with its total quantity.
+    ``flat``: one row per leaf definition with its total quantity (level 1, type part, as an indented part row).
     ``indented``: the structure -- sub-assemblies followed by their parts, each
     with ``level``, ``item`` (1, 1.1, 1.2...), the quantity per parent and the
     ``total_quantity`` in the whole assembly (parent multiplicity multiplied in).
@@ -200,7 +203,8 @@ def bom_rows(nodes: list, mode: str = "indented") -> list[dict]:
         walk_flat(parent, 1)
         for number, row in enumerate(sorted(totals.values(),
                                             key=lambda r: r["source_label"]), 1):
-            rows.append({"item": str(number), "level": 0, **row, "total_quantity": row["quantity"]})
+            # M7 D-B054-13: the fields of an indented row: every flat row is a part at the top level
+            rows.append({"item": str(number), "level": 1, **row, "total_quantity": row["quantity"], "type": "part"})
         return occurrence_names(rows, "source_label")
 
     def walk(owner_path, level, prefix, multiplicity):
@@ -270,8 +274,8 @@ def leaf_occurrences(assembly) -> list[dict]:
                 # BUG-1672: a lightweight occurrence links a bounding-box stand-in; geometry questions on it
                 # (interference, clearance, drag collisions) would report boxes, not parts.
                 raise _helpers()[0](
-                    "%s is lightweight (a bounding-box stand-in); restore the exact shape (Lightweight > Exact "
-                    "shape) before comparing geometry" % child.Label)
+                    "%s is lightweight (a bounding-box stand-in); restore the exact shape (Lightweight, "
+                    "Show as Exact shape) before comparing geometry" % child.Label)
             here = chain + [child.Name]
             child_world = world * child.Placement
             if export.is_assembly(source):
@@ -474,7 +478,9 @@ def interference(ctx: HandlerContext) -> None:
             "left_path": left["path"], "right_path": right["path"],
             "interferes": interferes, "common_volume_mm3": round(volume, 9),
             "common_area_mm2": round(area, 9),
-            "contact_only": not interferes and area > 1.0e-9,
+            # M7 D-B054-5: an overlap only a larger Smallest volume lets through is not a contact
+            "contact_only": (not interferes and area > 1.0e-9
+                             and volume <= geometry.interference_threshold(area, tolerance)),
             "threshold_mm3": round(threshold, 12),
             "penetration_mm": round(2.0 * volume / area, 9) if area > 1.0e-9 else 0.0,
             "below_threshold": 1.0e-9 < volume <= threshold,
@@ -563,14 +569,15 @@ def pattern(ctx: HandlerContext) -> None:
             raise _fail(ctx, f"{seed.Name} is not a direct occurrence of {assembly.Name}")
         if getattr(seed, "LinkedObject", None) is None:
             raise _fail(ctx, f"{seed.Name} has no resolved source")
-    count = int(params.get("count", 2)) if params.get("count") is not None else 2
+    # OD-10: the defaults the Component Pattern card opens with (linear 3 at 20 mm, circular 4)
+    count = int(params["count"]) if params.get("count") is not None else PATTERN_COUNT_DEFAULTS.get(kind, 2)
     if kind != "mirror" and count < 2:
         raise _fail(ctx, "count includes the original and must be at least 2")
     made: list[tuple] = []
     try:
         if kind == "linear":
             direction = parse_direction(params.get("direction", "X"))
-            spacing = _mm(params["spacing"]) if params.get("spacing") is not None else None
+            spacing = _mm(params["spacing"]) if params.get("spacing") is not None else PATTERN_SPACING_DEFAULT_MM
             if not spacing or spacing <= 0:
                 raise ValueError("spacing must be a positive length")
             direction2 = (parse_direction(params["direction2"], "direction2")
@@ -1233,6 +1240,20 @@ def unwrap(angles_deg: list[float]) -> list[float]:
     return out
 
 
+#: M7 D-B055-5: member placements per frame are reported up to this many (members x frames); past it, None.
+MOTION_POSE_LIMIT = 20000
+
+
+def frame_moves(poses):
+    """Each frame's placements of the members that are not where frame 0 has them (pure): what a frame preview
+    draws; None stays None (too many to report)."""
+    if not poses:
+        return poses
+    first = poses[0]
+    return [{name: row for name, row in frame.items()
+             if any(abs(a - b) > 1e-9 for a, b in zip(row, first.get(name, ())))} for frame in poses]
+
+
 def motion_run(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.MOTION.RUN: run the native simulation; return the driver-vs-time series."""
     GeometryError = _helpers()[0]
@@ -1260,8 +1281,13 @@ def motion_run(ctx: HandlerContext) -> None:
     series = []
     angles, origin = [], None
     start, step = float(sim.aTimeStart), float(sim.cTimeStepOutput)
+    # M7 D-B055-5: each frame's member placements, so the card shows a frame as a preview (no undo step)
+    members = _cfg().movable(assembly)
+    poses = [] if len(members) * frames <= MOTION_POSE_LIMIT else None
     for index in range(frames):
         assembly.updateForFrame(index)
+        if poses is not None:
+            poses.append({obj.Name: _cfg().pack(obj.Placement) for obj in members})
         if moving is None:
             continue
         place = moving.Placement
@@ -1292,7 +1318,7 @@ def motion_run(ctx: HandlerContext) -> None:
             _helpers()[3](ctx, component, created=False)
     _emit(ctx, "motion.run", assembly=assembly.Name, simulation=sim.Name, frames=frames,
           samples=samples, initial_pose=initial_pose, motions=[m.Name for m in motions],
-          driven=getattr(moving, "Name", None), shown_frame=final,
+          driven=getattr(moving, "Name", None), shown_frame=final, poses=frame_moves(poses),
           elapsed_ms=round((time.perf_counter() - started) * 1000, 3))
 
 

@@ -123,7 +123,7 @@ ICON_MAP: dict[str, str] = {
     "drawview": _p(TD, "TechDraw_View.svg"),  # DR-2
     "drawprojected": _p(TD, "TechDraw_Multiview.svg"),  # DR-2
     "drawdimension": _p("src/Mod/TechDraw/Gui/Resources/icons", "TechDraw_Dimension.svg"),  # DR-3
-    "drawpdf": _p(TD, "TechDraw_ExportPageSVG.svg"),  # DR-5
+    "drawpdf": _p(FC, "FoamCAD_DrawingExportPdf.svg"),  # DR-5; M7 D-B076-1: the PDF mark, not the SVG one
     "drawsection": _p(TD, "TechDraw_SectionView.svg"),  # Q12
     "drawdetail": _p(TD, "TechDraw_DetailView.svg"),  # Q12
     "drawbom": _p(TD, "TechDraw_SpreadsheetView.svg"),  # Q12
@@ -151,7 +151,7 @@ ICON_MAP: dict[str, str] = {
     "drawgdt": _p(TD, "TechDraw_HoleShaftFit.svg"),  # DR-1..5 (A9)
     "drawdatum": _p(TD, "TechDraw_Symbol.svg"),  # DR-1..5 (A9)
     "drawhatch": _p(TD, "TechDraw_GeometricHatch.svg"),  # DR-1..5 (A9)
-    "drawsvg": _p(TD, "TechDraw_Image.svg"),  # DR-1..5 (A9)
+    "drawsvg": _p(TD, "TechDraw_ExportPageSVG.svg"),  # DR-1..5 (A9); M7 D-B076-1: the SVG export mark
     "drawprint": _p(TD, "TechDraw_PrintAll.svg"),  # DR-1..5 (A9)
     "drawdwg": _p(G, "Std_SaveCopy.svg"),  # DR-1..5 (A9)
     "dfline": _p(DR, "Draft_Line.svg"),  # DR-6 (C1)
@@ -168,6 +168,9 @@ ICON_MAP: dict[str, str] = {
     "dfdim": _p(DR, "Draft_Dimension.svg"),  # DR-6 (C1)
     "dfhatch": _p(DR, "Draft_Hatch.svg"),  # DR-6 (C1)
     "dfstyle": _p(DR, "Draft_Annotation_Style.svg"),  # DR-6 (C1)
+    # M7 OD-5: FoamCAD's Annotation Style panel applies a style to annotations (Draft's own "apply style" icon);
+    # the stock editor under its arrow keeps Draft_Annotation_Style (two tools never share an icon)
+    "dfstyleapply": _p(DR, "Draft_Apply.svg"),
     "dfmove": _p(DR, "Draft_Move.svg"),  # DR-6 (C1)
     "dfrotate": _p(DR, "Draft_Rotate.svg"),  # DR-6 (C1)
     "dfscale": _p(DR, "Draft_Scale.svg"),  # DR-6 (C1)
@@ -361,7 +364,7 @@ ICON_MAP: dict[str, str] = {
     "body": _p(PD, "PartDesign_Body.svg"),
     "origin": _p(G, "Std_CoordinateSystem.svg"),
     "boxsel": _p(G, "edit-select-box.svg"),
-    "lasso": _p(G, "edit-select-box-cross.svg"),
+    "lasso": _p(G, "clear-selection.svg"),  # M7 D-B069-5: Exit Focus, not a third select box
     "paint": _p(PT, "Part_ColorFace.svg"),
     "upto": _p(G, "align-to-selection.svg"),
     # --- R3: stock keys for tools FoamCAD ships that the ribbon had dropped.
@@ -415,7 +418,8 @@ ICON_MAP: dict[str, str] = {
     "dstylehidden": _p(G, "DrawStyleHiddenLine.svg"),
     "dstylenoshade": _p(G, "DrawStyleNoShading.svg"),
     "dstylepoints": _p(G, "DrawStylePoints.svg"),
-    "visibility": _p(G, "Std_ToggleVisibility.svg"),
+    "pointsize": _p(G, "Std_Point.svg"),  # M7 OD-3: Point Size, an unused stock icon
+    "visibility": _p(G, "Std_ToggleObjects.svg"),  # M7 D-B070-8: Invert Visibility, not Show All's eye
     "appearance": _p(SC, "Appearance.svg"),  # PLAN-028 PI (OT16)
     "randomcolor": _p(G, "Std_RandomColor.svg"),
     # PLAN-028 A3: Display > Scene effect toggles (PLAN-028 PI: ShowRoom icons, OT12-OT14)
@@ -730,6 +734,15 @@ ICON_MAP: dict[str, str] = {
     "partprops": _p(FC, "FoamCAD_PartProperties.svg"),
     # BUG-4726: Register Several (it showed Paste's edit-paste): Register Parameter's picture with a paste corner
     "registerbatch": _p(FC, "FoamCAD_ParamRegisterBatch.svg"),
+    # M7 D-B044-5: own icons for Edge Tolerances, Quality Report and Draft Analysis (variants of their old ones)
+    "edgetolerance": _p(FC, "FoamCAD_SurfaceTolerance.svg"),
+    "qualityreport": _p(FC, "FoamCAD_QualityReport.svg"),
+    "draftanalysis": _p(FC, "FoamCAD_DraftAnalysis.svg"),
+    "detectopenings": _p(FC, "FoamCAD_DetectOpenings.svg"),
+    # M7 D-R11-1: sketch Copy / Cut / Paste (a sketch corner on the stock clipboard icons)
+    "skcopy": _p(FC, "FoamCAD_SketchCopy.svg"),
+    "skcut": _p(FC, "FoamCAD_SketchCut.svg"),
+    "skpaste": _p(FC, "FoamCAD_SketchPaste.svg"),
     "asmexport": _p(AS, "Assembly_ExportASMT.svg"),
     "openpart": _p(FC, "FoamCAD_OpenPart.svg"),
     "asmexplodelines": _p(FC, "FoamCAD_AssemblyExplodeLines.svg"),

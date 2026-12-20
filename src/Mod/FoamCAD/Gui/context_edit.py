@@ -310,7 +310,7 @@ def _show_bar():  # pragma: no cover - GUI
     bar.setMovable(False)
     session = active()
     host, assembly = host_object(), FoamApp.listDocuments()[session["doc"]].getObject(session["assembly"])
-    label = QtWidgets.QLabel(tr("  Editing %s in the context of %s  ") % (display_name(host), display_name(assembly)),
+    label = QtWidgets.QLabel(tr("  Editing %s in the context of %s  ") % (host.Label, assembly.Label),  # M7: labels
                              bar)
     label.setObjectName("FoamCADContextBanner")
     bar.addWidget(label)
@@ -470,8 +470,9 @@ def update_form():  # pragma: no cover - GUI form
     fields = (
         OptionField("names", "References", "text", "", remember=False,
                     help="Reference names, comma separated; empty: every reference of the part"),
-        OptionField("force", "Update manual references too", "bool", False, remember=False,
-                    help="Off: only automatic references follow their siblings; frozen ones never change"),
+        # M7 D-B056-4: the box is CAD.CONTEXT.UPDATE's force, which only a named frozen reference obeys
+        OptionField("force", "Update named frozen references too", "bool", False, remember=False,
+                    help="On: a frozen reference named under References is updated too. Automatic ones, and manual ones you name, follow without it"),
     )
     return show_options("ContextUpdate", "Update Context References", fields,
                         lambda values: update_links(**update_params(values)) or SimpleNamespace(
@@ -543,7 +544,7 @@ def show_panel():  # pragma: no cover - GUI
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(True)
         layout.addWidget(table)
-        row = QtWidgets.QHBoxLayout()
+        row = QtWidgets.QGridLayout()  # M7 D-B056-1: two rows, so the dock keeps a narrow width beside the view
         buttons = {}
         for key, label, tip in (
                 ("reference", "Reference face...", "Reference a face of a sibling (CAD.CONTEXT.REFERENCE)"),
@@ -556,13 +557,12 @@ def show_panel():  # pragma: no cover - GUI
             button = QtWidgets.QPushButton(tr(label), body)
             button.setObjectName("FoamCADContext_" + key)
             button.setToolTip(tr(tip))
-            row.addWidget(button)
+            row.addWidget(button, len(buttons) // 4, len(buttons) % 4)
             buttons[key] = button
         force = QtWidgets.QCheckBox(tr("Include frozen"), body)
         force.setObjectName("FoamCADContext_force")
         force.setToolTip(tr("Let Update Selected also refresh a frozen link (force)"))
-        row.addWidget(force)
-        row.addStretch(1)
+        row.addWidget(force, len(buttons) // 4, len(buttons) % 4)
         layout.addLayout(row)
         status = QtWidgets.QLabel("", body)
         status.setObjectName("FoamCADContextStatus")
@@ -579,8 +579,29 @@ def show_panel():  # pragma: no cover - GUI
         buttons["break"].clicked.connect(lambda *_: break_link(_selected_link()))
         buttons["refresh"].clicked.connect(lambda *_: refresh())
         buttons["exit"].clicked.connect(lambda *_: exit_context())
+        _follow_active_document()
     refresh()
     return dock
+
+
+_DOC_OBSERVER = []
+
+
+class _PanelFollowsDocument:
+    """M7 D-B056-5: the panel showed the rows of the document used before until Refresh; it re-reads the
+    document that becomes active, or closes."""
+
+    def slotActivateDocument(self, _document):  # noqa: N802 - FoamCAD API
+        assembly_ui.qt()[0].QTimer.singleShot(0, refresh)
+
+    def slotDeletedDocument(self, _document):  # noqa: N802 - FoamCAD API
+        assembly_ui.qt()[0].QTimer.singleShot(0, refresh)
+
+
+def _follow_active_document():  # pragma: no cover - GUI
+    if not _DOC_OBSERVER:
+        _DOC_OBSERVER.append(_PanelFollowsDocument())
+        FoamGui.addDocumentObserver(_DOC_OBSERVER[0])
 
 
 def refresh():  # pragma: no cover - GUI

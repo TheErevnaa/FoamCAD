@@ -148,7 +148,8 @@ class PinnedTests(unittest.TestCase):
             self.assertEqual(s.classify(command(cid)), "pinned", cid)
         for cid in ("DRAWING.EXPORT.SVG", "DRAWING.EXPORT.PDF"):  # BUG-2445: TechDrawGui is in the GUI process only
             self.assertEqual(s.classify(command(cid)), "pinned", cid)
-        self.assertEqual(s.classify(command("DRAWING.PRINT")), "routed")  # always the FoamCAD writer
+        # M7 D-B076-2: Print hands the sheet to the GUI print form, so it stays in the GUI process
+        self.assertEqual(s.classify(command("DRAWING.PRINT")), "pinned")
         # BUG-2458: the journal now carries AssemblyLink.Rigid (Test/changeset_gaps_check.py), so Flexible routes
         self.assertEqual(s.classify(command("CAD.ASSEMBLY.FLEXIBLE")), "routed")
         self.assertEqual(s.classify(command("DIRECT.PULL.PLANAR")), "routed")

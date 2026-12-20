@@ -61,6 +61,17 @@ def _run_after_history(document):
                 pass
 
 
+#: D-B059-2: callables ``f(document)`` run when a commit rewrites the document's workflow property (every facade
+#: commit, the agent route included), so the Parameters dock follows a parameter an agent registered.
+_AFTER_WORKFLOW = []
+
+
+def after_workflow_write(callback):
+    """Call ``callback(document)`` after each write of the workflow property; registered once."""
+    if callback not in _AFTER_WORKFLOW:
+        _AFTER_WORKFLOW.append(callback)
+
+
 def _a_copy(document, filename) -> bool:
     """BUG-4412: FinishSave of a file other than the document's own. Save and Save As finish under the document's
     FileName (saveAs sets it first); `Document.saveCopy` refuses that name, so a copy always differs."""
@@ -774,6 +785,12 @@ class HistoryObserver:
         No snapshot is due (`dirty` stays False: no object differs), but the
         document is unsaved and the next autosave checkpoint must include it.
         """
+        if str(prop) == 'FoamCADWorkflow' and _AFTER_WORKFLOW and not getattr(document, 'Restoring', False):
+            for callback in list(_AFTER_WORKFLOW):  # D-B059-2
+                try:
+                    callback(document)
+                except Exception:  # noqa: BLE001 - a panel must not break the commit
+                    pass
         if str(prop) not in self._DOCUMENT_EDIT_PROPERTIES:
             return None
         try:

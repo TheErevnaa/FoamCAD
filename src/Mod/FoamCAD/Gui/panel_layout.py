@@ -41,6 +41,21 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 _DOCK_NAME = "FoamCADLayoutPanel"
 _LINK_COLUMNS = ("Link", "Interface", "Kind", "Source", "Mode", "State", "Note")
 _PUBLISHED_COLUMNS = ("Interface", "Kind", "Source", "Version", "Used by")
+#: D-B061-1: the columns that answer the tool come first on screen (the model's column order is unchanged); in the
+#: narrow dock Mode, State and Used by lay beyond the right edge.
+_LINK_SHOWN = ("Link", "Mode", "State", "Interface", "Kind", "Source", "Note")
+_PUBLISHED_SHOWN = ("Interface", "Used by", "Version", "Kind", "Source")
+
+
+def shown_order(columns, shown):
+    """The logical column index for each visual position."""
+    return [columns.index(name) for name in shown]
+
+
+def _show_first(table, columns, shown):  # pragma: no cover - requires a GUI session
+    header = table.horizontalHeader()
+    for visual, logical in enumerate(shown_order(columns, shown)):
+        header.moveSection(header.visualIndex(logical), visual)
 
 #: Longest note shown in a cell; the tooltip carries all of it.
 _CELL_NOTE = 90
@@ -99,12 +114,12 @@ def search_folders(text: str) -> list[str]:
     return out
 
 
-def search_problem(folders, isdir=os.path.isdir) -> str:
+def search_problem(folders, isdir=os.path.exists) -> str:
     """Why the search folders cannot be scanned (empty: they can). PLAN-024 W3-H (BUG-2981 / audit proposed 011):
     a folder that does not exist is refused with its name instead of being scanned as nothing."""
     missing = [f for f in folders if not isdir(f)]
     if missing:
-        return tr("no such folder: %s") % "; ".join(missing)
+        return tr("no such folder or file: %s") % "; ".join(missing)  # D-B061-5: the operation's own words
     return ""
 
 
@@ -326,6 +341,7 @@ def show_layout_panel():  # pragma: no cover - requires a GUI session
         links.setEditTriggers(QtGui.QAbstractItemView.NoEditTriggers)
         links.verticalHeader().setVisible(False)
         links.horizontalHeader().setStretchLastSection(True)
+        _show_first(links, _LINK_COLUMNS, _LINK_SHOWN)
         layout.addWidget(links)
 
         row1 = QtGui.QHBoxLayout()
@@ -370,6 +386,7 @@ def show_layout_panel():  # pragma: no cover - requires a GUI session
         published.setEditTriggers(QtGui.QAbstractItemView.NoEditTriggers)
         published.verticalHeader().setVisible(False)
         published.horizontalHeader().setStretchLastSection(True)
+        _show_first(published, _PUBLISHED_COLUMNS, _PUBLISHED_SHOWN)
         layout.addWidget(published)
 
         row3 = QtGui.QHBoxLayout()
@@ -518,6 +535,8 @@ def refresh(report=None):  # pragma: no cover - requires a GUI session
     n_old = sum(1 for r in report["consumes"] if r["state"] == "stale")
     counts = tr("%d link(s): %d need repair, %d stale. %d published.") % (len(report["consumes"]), n_bad, n_old,
                                                                       len(report["publishes"]))
+    for table in (links, published):  # D-B061-1: short cells take only the width they need
+        table.resizeColumnsToContents()
     dock._foamcad_status.setText(status_text(counts, getattr(dock, "_foamcad_result", "")))
     return report
 
@@ -593,8 +612,27 @@ def publish(name=None, kind=None, source=None, replace=False, description=""):  
                 return tr("enter the interface name")
             if not source_edit.text().strip():
                 return tr("name the source object (select it, or type its name)")
-            return publish(name_edit.text().strip(), kind_box.currentText(), source_edit.text().strip(),
-                           replace_box.isChecked(), description_edit.text().strip()) and None
+            name = name_edit.text().strip()
+            params = {"name": name, "kind": kind_box.currentText(), "source": source_edit.text().strip()}
+            if replace_box.isChecked():
+                params["replace"] = True
+            if description_edit.text().strip():
+                params["description"] = description_edit.text().strip()
+
+            def done(result):  # D-B060-6: a refusal stays in the form, so Replace can be ticked
+                _report(result, tr("Publish %s") % name)
+                try:
+                    if result is not None and not result.succeeded:
+                        setter = getattr(dialog, "_foamcad_set_invalid", None)
+                        if setter is not None:
+                            setter(result.message or tr("see the report view"))
+                    else:
+                        dialog.accept()
+                except RuntimeError:  # the form was closed while the operation ran
+                    pass
+
+            call(invoke, "CAD.LAYOUT.PUBLISH", done, **params)
+            return False
 
         return _open_form(dialog, apply)
     params = {"name": name, "kind": kind, "source": source}
@@ -728,6 +766,7 @@ def where_used(search=None):  # pragma: no cover - requires a GUI session
     row.addWidget(browse)
     form.addRow(tr("Search"), row)
     _ok_cancel(dialog, layout, tr("Find users"))
+    dialog._foamcad_keeps_verb = True  # D-B061-5: the button starts the search; the card host keeps its name
     dialog._foamcad_fields = {"search": folders_edit}
     return _open_form(dialog, lambda: where_used(search_folders(folders_edit.text())))
 
@@ -845,6 +884,10 @@ def _repair_form(action, name, source, interface, search):  # pragma: no cover -
             source_box.setCurrentIndex(0)
             source_box.setEditText(candidates[0]["path"])
             action_box.setCurrentIndex(REPAIR_ORDER.index("repoint"))
+            hint = getattr(dialog, "_foamcad_status_label", None)
+            if hint is not None:  # D-B060-8: Locate only found; say that the next Done re-points
+                hint.setText(tr("%d candidate(s) found and filled in Master file: press Done again to re-point "
+                                "the link") % len(candidates))
             dialog.show()
         except RuntimeError:  # the form was closed meanwhile
             pass

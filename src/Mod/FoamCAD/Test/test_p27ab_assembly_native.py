@@ -55,7 +55,7 @@ class AssemblyRows(unittest.TestCase):
 
     def assembly(self, *sources):
         asm = self.run_ok("CAD.ASSEMBLY.CREATE", name="Asm").created[0].identifier
-        links = [c.identifier for c in self.run_ok("CAD.ASSEMBLY.INSERT", assembly=asm, sources=list(sources)).created]
+        links = [c.identifier for c in self.run_ok("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, sources=list(sources)).created]
         return asm, links
 
     def test_undo_of_a_solve_restores_every_placement(self):
@@ -96,7 +96,7 @@ class AssemblyRows(unittest.TestCase):
             asm_path = os.path.join(folder, "A1.foamcad")
             self.env.doc.saveAs(asm_path)  # a link to another file needs both files saved
             asm = self.run_ok("CAD.ASSEMBLY.CREATE", name="Asm").created[0].identifier
-            self.run_ok("CAD.ASSEMBLY.INSERT", assembly=asm, source=part.Name, source_document=part_doc.Name,
+            self.run_ok("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=asm, source=part.Name, source_document=part_doc.Name,
                         name="HingeLink")
             self.env.doc.save()
         finally:

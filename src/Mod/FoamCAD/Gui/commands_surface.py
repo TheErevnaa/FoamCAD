@@ -19,7 +19,7 @@ import FoamGui
 
 try:
     from .commands import _FoamCADCommand, _arm_tool, invoke, preview, show_result_in_inspect
-    from .options_host import (OptionField, is_point_field, shared_frame_of, show_options, target_frame,
+    from .options_host import (OptionField, is_point_field, name_target, shared_frame_of, show_options, target_frame,
                                with_frame, _event_filter)
     from .statusbar import user_error
     from . import pick_list as pl
@@ -32,7 +32,7 @@ try:
     from . import deviation_map as dm
 except ImportError:  # pragma: no cover - FoamCAD flat import path
     from commands import _FoamCADCommand, _arm_tool, invoke, preview, show_result_in_inspect  # type: ignore
-    from options_host import (OptionField, is_point_field, shared_frame_of, show_options,  # type: ignore
+    from options_host import (OptionField, is_point_field, name_target, shared_frame_of, show_options,  # type: ignore
                               target_frame, with_frame, _event_filter)
     from statusbar import user_error  # type: ignore
     import pick_list as pl  # type: ignore
@@ -74,6 +74,20 @@ def framed_payload(payload, names, points=(), vectors=(), directions=()):  # pra
     shared = shared_frame_of(names)
     into = None if shared is None else (lambda point, direction: into_frame(shared, point, direction))
     return sp.in_target_frame(payload, into, points, vectors, directions)
+
+
+def _arm_keeping_picks(command):  # pragma: no cover - GUI
+    """`_arm_tool`, with the picks already made (fewer than the tool needs, M7 D-B038-5) given to the armed tool as
+    picks made through it: armed on a selection, its form took that selection for its target and refused the next."""
+    kept = [(entry.DocumentName, entry.ObjectName, tuple(entry.SubElementNames or ()))
+            for entry in FoamGui.Selection.getSelectionEx()]
+    if kept:
+        FoamGui.Selection.clearSelection()
+    armed = _arm_tool(command)
+    for document_name, object_name, subs in kept:
+        for sub in subs or ("",):
+            FoamGui.Selection.addSelection(document_name, object_name, sub)
+    return armed
 
 
 def _picks():  # pragma: no cover - GUI
@@ -142,8 +156,12 @@ class _SurfaceTool(_FoamCADCommand):
 
     #: False: the tool also works with nothing picked (Spline, Helix).
     needs_picks = True
+    #: M7 D-B038-5: fewer picks than this arm the tool (its panel asks for the rest) instead of refusing
+    min_picks = 0
     #: The op only reports; Done shows the result in Inspect.
     read_only = False
+    #: False: the facade has no preview for the op (the tool draws its own); the panel asks for none (M7 D-B038-1).
+    facade_preview = True
     pick_hint = "select the geometry first"
     prompt = ""
     instructions = ""
@@ -187,8 +205,9 @@ class _SurfaceTool(_FoamCADCommand):
 
     def Activated(self):  # pragma: no cover - GUI
         picks = _picks()
-        if self.needs_picks and not picks and not self.roles:  # a tool with roles picks inside its form
-            if not _arm_tool(self):
+        short = not picks or len(picks) < self.min_picks
+        if self.needs_picks and short and not self.roles:  # a tool with roles picks inside its form
+            if not _arm_keeping_picks(self):
                 user_error("[FoamCAD] %s: %s\n" % (tr(self.menu_text), tr(self.pick_hint)))
             return None
         try:
@@ -230,6 +249,9 @@ class _SurfaceTool(_FoamCADCommand):
                 result = preview(op, **params(values))
                 self.previewed(result)
                 return result
+
+            if not self.facade_preview:
+                check = None
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply, preview=check,
                             instructions=self.instructions,
                             prompt=tr(self.prompt))
@@ -367,6 +389,8 @@ class CurveSpline(_SurfaceTool):
         if len(sp.refs(picks, ("Vertex",), objects=False)) >= 2 or (
                 self.kind == "spline" and sp.refs(picks, ("Edge",), objects=False)):
             return
+        if not picks:  # M7 D-B039-2: clicked or typed points need no pick
+            name_target(dock, tr("none needed, a new curve through the clicked or typed points"))
         line, closed = dock._foamcad_fields["points"][0], dock._foamcad_fields["closed"][0]
 
         def show(*_args):
@@ -460,6 +484,7 @@ class CurveIso(_SurfaceTool):
     tool_tip = "The curve of constant U or V across the picked face"
     icon_key = "curveiso"
     pick_hint = "select one face"
+    pick_kinds = ("Face",)  # M7 D-B038-6: armed with nothing picked, the tool asks for a face, not any pick
 
     def fields(self, picks):
         return (OptionField("direction", "Direction", "choice", "U", ("U", "V"),
@@ -548,6 +573,7 @@ class CurveBlend(_SurfaceTool):
     tool_tip = "A G0/G1/G2 bridge curve between the ends of two picked edges"
     icon_key = "curveblend"
     pick_hint = "select the two edges to bridge"
+    min_picks = 2
 
     def fields(self, picks):
         edges = sp.refs(picks, ("Edge",))
@@ -1016,7 +1042,13 @@ class SurfaceFill(_ListTool):
         )
 
     def lists(self, rows, values):
-        return sp.fill(rows, values)
+        doc = FoamApp.ActiveDocument
+
+        def edges_of(name):  # M7 D-B040-2: whole curve objects picked in the tree are their edges
+            obj = doc.getObject(name) if doc is not None else None
+            return len(obj.Shape.Edges) if obj is not None and hasattr(obj, "Shape") else 0
+
+        return sp.fill(rows, values, edges_of)
 
     def shown(self, rows, values):
         return sp.fill_shown(rows, values)
@@ -1365,6 +1397,7 @@ class EditSurface(_PoleTool):
         pe.surface_base(face)  # a trimmed or non-B-spline face is refused before the panel opens
         surface = getattr(face, "Surface", None)
         degree = (surface.UDegree, surface.VDegree) if hasattr(surface, "UDegree") else (3, 3)
+        self._degree = degree
         levels = ("none",) + sp.CONTINUITY
         return (OptionField("action", "Action", "choice", "Move poles", tuple(sp.SURFACE_EDIT_ACTIONS)),
                 OptionField("mode", "Drag", "choice", pe.MODES[0], pe.MODES,
@@ -1419,6 +1452,19 @@ class EditSurface(_PoleTool):
         every = tuple(name for names in sp.SURFACE_EDIT_FIELDS.values() for name in names)
         _toggle(dock, "action",
                 lambda label: (sp.SURFACE_EDIT_FIELDS[sp.SURFACE_EDIT_ACTIONS[label]], every))
+        action = dock._foamcad_fields["action"][0]
+
+        def degrees(*_args):
+            """M7 D-B041-8: Raise / Reduce degree open one step above / below the patch's degree (as Edit Curve's
+            Degree does); the current degree was refused as no change."""
+            step = {"raise_degree": 1, "reduce_degree": -1}.get(sp.SURFACE_EDIT_ACTIONS.get(action.currentText()))
+            if step is None:
+                return
+            for name, now in zip(("u_degree", "v_degree"), self._degree):
+                dock._foamcad_fields[name][0].setValue(min(25, max(1, now + step)))
+
+        action.currentIndexChanged.connect(degrees)
+        degrees()
         super().opened(dock, picks)
 
     def wire(self, dock, session):  # pragma: no cover - GUI
@@ -1473,7 +1519,7 @@ class SurfaceExtend(_SurfaceTool):
     tool_tip = "Extend a face across the picked boundary edge by a length"
     icon_key = "surfextend"
     pick_hint = "select a boundary edge of the face"
-    prompt = "Pick one boundary edge, then set how far it extends."
+    prompt = "Pick one boundary edge (one face for Whole boundary), then set how far it extends."  # M7 D-B041-7
     instructions = ("Pick one boundary edge. Natural continues the surface itself; Tangent and Curvature "
                     "add a strip that meets the face with G1 / G2 continuity. Extend by a length, up to a "
                     "second picked face, or to a point; Whole boundary extends every edge of one picked face, in any Continuity.")
@@ -2946,6 +2992,7 @@ class SurfaceDeviation(_SurfaceTool):
     tool_tip = "Sampled distance from the first picked surface to the second (face, body or mesh)"
     icon_key = "deviation"
     pick_hint = "select the surface to check, then the reference"
+    prompt = "Pick the surface, then the reference; Done keeps the map, Cancel removes it."
     roles = (("target", "Check", ("Face", "Body"), 1), ("reference", "Against", ("Face", "Body"), 1))
     read_only = True
 
@@ -2968,10 +3015,13 @@ class SurfaceDeviation(_SurfaceTool):
         return sp.deviation(picks, values)
 
     def opened(self, dock, picks):  # pragma: no cover - GUI
-        """A4-07: the legend under the status; closing the panel (Esc, Close, a tool switch) removes the map."""
+        """A4-07: the legend under the status. M7 D-B044-7: as Curvature Map, Zebra and Draft Analysis, the map
+        stays after Done until Deviation runs again; closing the panel any other way (Esc, Cancel, a tool
+        switch) removes it."""
         from PySide import QtWidgets  # noqa: PLC0415
 
         self._doc =FoamApp.ActiveDocument.Name
+        dm.clear(self._doc)  # the map an earlier Done kept
         legend = QtWidgets.QLabel("", dock.widget())
         legend.setWordWrap(True)
         legend.setObjectName("FoamCADSurfaceDeviationLegend")
@@ -2980,8 +3030,17 @@ class SurfaceDeviation(_SurfaceTool):
         layout.insertWidget(at + 1 if at >= 0 else layout.count(), legend)
         self._legend = legend
         doc = self._doc
-        dock.destroyed.connect(lambda *_: dm.clear(doc))
-        dock.visibilityChanged.connect(lambda visible: visible or dm.clear(doc))
+        kept = [False]
+
+        def closed(visible):
+            if not visible and not kept[0]:
+                kept[0] = bool(getattr(dock, "_foamcad_done", False))
+                if not kept[0]:
+                    dm.clear(doc)
+
+        self._kept = kept
+        dock.destroyed.connect(lambda *_: kept[0] or dm.clear(doc))
+        dock.visibilityChanged.connect(closed)
         super().opened(dock, picks)
 
     def committed(self, result):  # pragma: no cover - GUI
@@ -3002,8 +3061,9 @@ class SurfaceDeviation(_SurfaceTool):
             text += tr("\nColour map hidden.")
         try:
             self._legend.setText(text)
-        except (AttributeError, RuntimeError):  # the panel closed meanwhile
-            dm.clear(doc.Name)
+        except (AttributeError, RuntimeError):  # the panel closed meanwhile: Done's reading stays, others go
+            if not getattr(self, "_kept", [False])[0]:
+                dm.clear(doc.Name)
         (report.get("colour_map") or {}).pop("samples", None)  # drawn; Inspect lists the numbers only
 
 

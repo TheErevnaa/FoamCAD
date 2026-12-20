@@ -81,6 +81,16 @@ class Point(gui_base_original.Creator):
         self.callbackMove = self.view.addEventCallbackPivy(
             coin.SoLocation2Event.getClassTypeId(), self.move
         )
+        # FoamCAD M7 D-B077-2: Esc in the 3D view closes Point, as it closes Line (the other tools' action callback)
+        self.callbackKey = self.view.addEventCallbackPivy(
+            coin.SoKeyboardEvent.getClassTypeId(), self.key
+        )
+
+    def key(self, event_cb):
+        """Close the tool on Esc pressed in the 3D view."""
+        event = event_cb.getEvent()
+        if event.getKey() == coin.SoKeyboardEvent.ESCAPE and event.getState() == coin.SoButtonEvent.DOWN:
+            self.finish()
 
     def move(self, event_cb):
         """Execute as a callback when the pointer moves in the 3D view.
@@ -171,6 +181,10 @@ class Point(gui_base_original.Creator):
                 self.view.removeEventCallbackPivy(
                     coin.SoLocation2Event.getClassTypeId(), self.callbackMove
                 )
+            if getattr(self, "callbackKey", None):
+                self.view.removeEventCallbackPivy(
+                    coin.SoKeyboardEvent.getClassTypeId(), self.callbackKey
+                )
             if self.callbackClick or self.callbackMove:
                 # Next line fixes an upstream issue:
                 gui_utils.end_all_events()
@@ -179,6 +193,7 @@ class Point(gui_base_original.Creator):
             pass
         self.callbackClick = None
         self.callbackMove = None
+        self.callbackKey = None
         super().finish()
         if cont or (cont is None and self.ui and self.ui.continueMode):
             self.Activated()

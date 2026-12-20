@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 
 from . import bom as BOM
 from . import dxf as DXF
@@ -190,6 +191,51 @@ def _parked_rect(dim):
         return None
     text = "DANGLING" if getattr(dim, "FcStatus", "") == M.STATUS_DANGLING else "REVIEW"
     return LY.around((HD._num(view.X) + HD._num(dim.X), HD._num(view.Y) + HD._num(dim.Y)), LY.label_size(text))
+
+
+def title_block_rect(page):
+    """M7 D-B075-3/4: the template's title block (its frame and editable fields), sheet mm with Y up, else None.
+
+    Read from the template SVG: the ``title_block_frame`` rectangle and the editable texts, whose labels sit up to
+    6 mm above their values."""
+    try:
+        path = page.Template.Template
+        height = HD._sheet_size(page)[1]
+        with open(path, encoding="utf-8") as handle:
+            svg = handle.read()
+    except Exception:  # noqa: BLE001 - no template file: nothing to keep clear
+        return None
+    def attrs(tag):
+        return dict(re.findall(r'([\w:-]+)="([^"]*)"', tag))
+    boxes = []
+    for tag in re.findall(r"<rect\b[^>]*>", svg):
+        a = attrs(tag)
+        if a.get("id") == "title_block_frame":
+            x, y, w, h = (float(a[k]) for k in ("x", "y", "width", "height"))
+            boxes.append((x, y, x + w, y + h))
+    for tag in re.findall(r"<text\b[^>]*>", svg):  # the fields and their labels
+        a = attrs(tag)
+        if "freecad:editable" not in a and not a.get("id", "").endswith("_label"):
+            continue
+        try:
+            x, y = float(a["x"]), float(a["y"])
+        except (KeyError, ValueError):
+            continue
+        boxes.append((x - 1.0, y - 4.0, x + 1.0, y + 1.0))
+    for tag in re.findall(r"<circle\b[^>]*>", svg):  # the projection-method symbol above the frame
+        a = attrs(tag)
+        if "angle" not in a.get("id", ""):
+            continue
+        try:
+            x, y, r = float(a["cx"]), float(a["cy"]), float(a["r"])
+        except (KeyError, ValueError):
+            continue
+        boxes.append((x - r, y - r - 1.0, x + r, y + r))
+    if not boxes:
+        return None
+    x0, top, x1, bottom = (min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes),
+                           max(b[3] for b in boxes))
+    return (x0, height - bottom, x1, height - top)
 
 
 def page_rects(page, skip=()):
@@ -523,8 +569,16 @@ def bom_table(ctx) -> None:
         cx, cy = HD._mm(ctx, params["x"], "x"), HD._mm(ctx, params["y"], "y")
     else:
         # BUG-1822: bottom right corner, the table's real size inside the margins, clear of the views
-        want = (sheet[0] - LY.MARGIN_MM - w / 2.0, LY.MARGIN_MM + h / 2.0)
-        spot = LY.free_slot(sheet, (w, h), want, page_rects(page, skip=(view.Name,)))
+        # M7 D-B075-3: above the title block, which it covered, else beside it on the bottom edge
+        block = title_block_rect(page)
+        obstacles = page_rects(page, skip=(view.Name,)) + ([block] if block else [])
+        want = (sheet[0] - LY.MARGIN_MM - w / 2.0, (block[3] + LY.GAP_MM if block else LY.MARGIN_MM) + h / 2.0)
+        spot = LY.free_slot(sheet, (w, h), want, obstacles)
+        beside = (block[0] - LY.GAP_MM - w / 2.0, LY.MARGIN_MM + h / 2.0) if block else None
+        if spot is not None and beside is not None and math.dist(spot, want) > 4.0:
+            near = LY.free_slot(sheet, (w, h), beside, obstacles)
+            if near is not None and math.dist(near, beside) <= 4.0:
+                spot = near
         if spot is None:
             ctx.warnings.append("%s: no free place for the %.0f x %.0f mm table inside the %g mm margin of the %g x %g mm "
                                 "sheet; it is at the bottom right corner, move it or use a larger sheet"

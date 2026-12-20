@@ -72,7 +72,7 @@ class Bench:
         return obj
 
     def link(self, source, name, at=None, ground=False):
-        made = self.run("CAD.ASSEMBLY.INSERT", assembly=self.assembly, source=source.Name, name=name)
+        made = self.run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly=self.assembly, source=source.Name, name=name)
         link_name = made.created[0].identifier
         if at is not None:
             self.doc.getObject(link_name).Placement = FoamApp.Placement(FoamApp.Vector(*at),

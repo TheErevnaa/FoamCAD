@@ -159,7 +159,8 @@ def plain_ids(text) -> str:
 
 
 def _num(value, digits=4) -> str:
-    return ("%.*f" % (digits, float(value))).rstrip("0").rstrip(".")
+    text = ("%.*f" % (digits, float(value))).rstrip("0").rstrip(".")
+    return "0" if text == "-0" else text  # M7 D-B043-3: a zero rounded from a tiny negative reads 0, not -0
 
 
 def in_units(template_mm, template, value, dimension, digits=4) -> str:
@@ -259,6 +260,10 @@ def _interference(p) -> list:
             lines.append(tr("%s / %s: contact area %s mm^2 (overlap %s mm^3 is below the %s mm^3 threshold)") % (
                 row.get("left"), row.get("right"), _num(row.get("common_area_mm2", 0)),
                 _num(row.get("common_volume_mm3", 0)), _num(row.get("threshold_mm3", 0))))
+        elif row.get("below_threshold"):  # M7 D-B054-5: under Smallest volume, not a contact
+            lines.append(tr("%s / %s: small overlap %s mm^3, under the %s mm^3 smallest volume reported") % (
+                row.get("left"), row.get("right"), _num(row.get("common_volume_mm3", 0)),
+                _num(row.get("threshold_mm3", 0))))
         elif row.get("contact_only"):
             lines.append(tr("%s / %s: contact area %s mm^2") % (
                 row.get("left"), row.get("right"), _num(row.get("common_area_mm2", 0))))
@@ -278,8 +283,8 @@ def _clearance(p) -> list:
 def _wall(p) -> list:
     if p.get("minimum_thickness_mm") is None:
         return ["No wall thickness found on %s" % p.get("object", "the body")]
-    return ["Minimum wall thickness %s mm (%s)" % (
-        _num(p["minimum_thickness_mm"]), " / ".join(p.get("minimum_pair") or ()))]
+    return ["Minimum wall thickness %s mm on %s (%s)" % (  # M7 D-B046-3: the body, as several can be listed
+        _num(p["minimum_thickness_mm"]), p.get("object", "the body"), " / ".join(p.get("minimum_pair") or ()))]
 
 
 def _curvature_report(p) -> list:
@@ -346,7 +351,64 @@ def _assembly(payload) -> list:
     return lines
 
 
+def _geometry_check(p) -> list:
+    """M7 D-B043-1: Check Self-Intersection's verdict, above the fold."""
+    return [str(p["summary"])] if p.get("summary") else []
+
+
+def _tolerance(p) -> list:
+    """M7 D-B044-2: Edge Tolerances' figures, above the fold."""
+    lines = [tr("%s: %s - %d edges, largest tolerance %s mm, largest gap %s mm (limit %s mm)") % (
+        p.get("target"), tr("passed") if p.get("passed") else tr("over the limit"), int(p.get("edges") or 0),
+        *("%.3g" % float(p.get(k) or 0) for k in ("max_edge_mm", "max_gap_mm", "limit_mm")))]
+    over = [(tr("edges over the limit"), p.get("edges_over_limit")), (tr("gaps over the limit"), p.get("edges_gap_over_limit")),
+            (tr("open seams over the limit"), p.get("open_gaps_over_limit")), (tr("free edges"), p.get("free_edges"))]
+    lines.append(", ".join("%d %s" % (int(n or 0), what) for what, n in over))
+    return lines
+
+
+def _curve_analysis(p) -> list:
+    """M7 D-B044-1: Curve Analysis' figures, above the fold."""
+    lines = []
+    if p.get("min_radius") is not None:
+        lines.append(tr("Smallest radius %s mm on %s") % (_num(p["min_radius"]), _edge_name(p.get("min_radius_edge"))))
+    else:
+        lines.append(tr("Straight: no radius"))
+    lines.append(tr("%d inflection(s)") % int(p.get("inflection_count") or 0))
+    joins = p.get("joins") or ()
+    if joins:
+        lines.append(tr("%d join(s), weakest %s") % (len(joins), p.get("worst_continuity")))
+        lines.extend("%s - %s: %s" % (*map(_edge_name, j.get("edges", ("?", "?"))), j.get("continuity"))
+                     for j in joins)
+    return lines
+
+
+def _edge_name(edge) -> str:
+    """An edge of one target is its index; of several targets (M7 D-B044-8) already 'Object.EdgeN'."""
+    return edge if isinstance(edge, str) else "Edge%s" % edge
+
+
+def _comparison(p) -> list:
+    """M7 D-B043-2: Compare Bodies' volumes and face counts, above the fold."""
+    if p.get("identical"):
+        return [tr("The bodies are identical within %.4g mm.") % float(p.get("tolerance_mm") or 0)]
+    v = p.get("volume") or {}
+    counts = p.get("status_counts") or {}
+    return [tr("%s against %s: added %.5g mm3 (green), removed %.5g mm3 (red), common %.5g mm3") % (
+                p.get("target"), p.get("reference"), *(float(v.get(k) or 0) for k in ("added", "removed", "common"))),
+            "%s: %s; %s: %s" % (tr("new body faces"), _counts(counts.get("target")),
+                                tr("reference faces"), _counts(counts.get("reference")))]
+
+
+def _counts(counts) -> str:
+    return ", ".join("%d %s" % (n, tr(k)) for k, n in sorted((counts or {}).items())) or "-"
+
+
 _BY_KIND = {
+    "part_comparison": _comparison,
+    "geometry_check": _geometry_check,
+    "surface_tolerance_report": _tolerance,
+    "curve_analysis": _curve_analysis,
     "measurement": _measurement,
     "interference_report": _interference,
     "clearance_report": _clearance,
@@ -381,6 +443,8 @@ def header_lines(title, payload, summary="") -> list:
     artifacts = payload.get("artifacts") if isinstance(payload, dict) else ()
     lines = [str(title)] if title else []
     lines.extend(artifact_lines(artifacts))
+    if isinstance(payload, dict) and str(payload.get("status")) in ("FAILED", "ROLLED_BACK") and payload.get("message"):
+        lines.append(plain_message(payload["message"]))  # M7 D-B046-4: why there is no value, in the panel
     warnings = payload.get("warnings") if isinstance(payload, dict) else ()
     lines.extend(plain_message(w) for w in warnings or ())
     if summary:
@@ -420,12 +484,39 @@ def no_change_line(result) -> str:
     return ""
 
 
+def note_lines(result) -> list:
+    """The information lines of a commit, under its report: an artifact payload's ``note`` (M7 D-B041-4: a spline
+    an edit converted to poles, said once and not as a warning) and ``hidden_helpers`` (M7 D-B040-8: a Coons
+    fill's cubic copies of its boundary edges, so they are not found unexplained)."""
+    payloads = [p for p in (_kind_payload(a)[1] for a in getattr(result, "artifacts", ()) or ()) if isinstance(p, dict)]
+    lines = [str(p["note"]) for p in payloads if p.get("note")]
+    names = [str(n) for p in payloads for n in (p.get("hidden_helpers") or ())]
+    if names:
+        lines.append(tr("Kept hidden to keep it editable: {names}").format(names=", ".join(names)))
+    return lines
+
+
+def named_operation(result) -> str:
+    """The operation a result is named after: its own, or for CAD.BATCH the step the batch is for (M7 D-B051-2:
+    Insert part's first placement read "Batch: done")."""
+    command_id = getattr(result, "command_id", "") or ""
+    if command_id != "CAD.BATCH":
+        return command_id
+    for artifact in getattr(result, "artifacts", ()) or ():
+        payload = getattr(artifact, "payload", None) or {}
+        if getattr(artifact, "kind", "") == "batch" and payload.get("steps"):
+            from foamcad.facade.dispatch import batch_named_after  # noqa: PLC0415
+
+            return batch_named_after(step.get("operation") for step in payload["steps"])
+    return command_id
+
+
 def report_line(result) -> str:
     """The console/status line for a finished command (replaces "committed")."""
     quiet = no_change_line(result)
     if quiet:
         return quiet
-    name = humanize(getattr(result, "command_id", ""))
+    name = humanize(named_operation(result))
     status = getattr(result, "status", None)
     code = str(getattr(status, "value", status) or "")  # i18n-ok: status code
     if code == "CANCELLED":
@@ -509,11 +600,66 @@ def document_truth(before, after) -> str:
     return "none" if not changed and not stepped else "unknown"
 
 
-def truthful_text(text, status, before, after) -> str:
+def written_lines(result) -> list:
+    """D-B075-2 / D-B076-5 / D-B063-11: one "Wrote <file> (<size> bytes) in <folder>" line per file the step
+    wrote (an artifact payload's ``path``, or the ``dxf_path`` of a DWG export), for a step that leaves the model as
+    it was."""
+    import os  # noqa: PLC0415
+
+    lines = []
+    for artifact in getattr(result, "artifacts", None) or ():
+        payload = getattr(artifact, "payload", None)
+        if not isinstance(payload, dict):
+            continue
+        for key in ("path", "dxf_path"):
+            path = payload.get(key)
+            if isinstance(path, str) and path and os.path.isfile(path):
+                lines.append(tr("Wrote {name} ({size} bytes) in {folder}").format(
+                    name=os.path.basename(path), size=os.path.getsize(path), folder=os.path.dirname(path)))
+    return lines
+
+
+def _listed_files(value) -> set:
+    """Every file a payload names: the string of a ``file`` key and the strings of a ``files`` list, at any depth."""
+    found = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "file" and isinstance(item, str) and item:
+                found.add(item)
+            elif key == "files" and isinstance(item, (list, tuple)):
+                found.update(str(f) for f in item if isinstance(f, str) and f)
+            else:
+                found |= _listed_files(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            found |= _listed_files(item)
+    return found
+
+
+def written_line(artifacts) -> str:
+    """D-B036-6: "Wrote N file(s) in <folder> ..." for a step that wrote files outside the model (its artifacts with
+    a path, and the files their payloads list); "" when it wrote none."""
+    import os  # noqa: PLC0415
+
+    paths = [str(a.path) for a in artifacts if getattr(a, "path", "")]
+    if not paths:
+        return ""
+    count = len(set(paths)) + sum(len(_listed_files(getattr(a, "payload", None))) for a in artifacts
+                                  if getattr(a, "path", ""))
+    folder = os.path.dirname(paths[-1]) or paths[-1]
+    if count == 1:  # D-B025-4 / D-B026-6: one file is named ("Wrote out.step in ...")
+        return tr("Wrote {file} in {folder}; the model is as it was and no undo step was added.").format(
+            file=os.path.basename(paths[-1]), folder=folder)
+    return tr("Wrote {n} file(s) in {folder} ({file} and {more} more); the model is as it was and no undo step was "
+              "added.").format(n=count, folder=folder, file=os.path.basename(paths[-1]), more=count - 1)
+
+
+def truthful_text(text, status, before, after, wrote=()) -> str:
     """The commit's status line as the document has it (BUG-3948/3973/3950/3960/3924): a step the result calls
     rolled back or failed while the model changed and an undo step was added is said to be applied, with the
     reported problem kept as a warning; a committed step that left the model and the undo stack as they were is
-    said to have changed nothing. Any other case keeps *text*."""
+    said to have changed nothing, or, when it wrote files (*wrote*, `written_lines`), what it wrote with the
+    reported notes under it. Any other case keeps *text*."""
     code = str(getattr(status, "value", status) or "")
     truth = document_truth(before, after)
     if code in NOT_KEPT and truth == "kept":
@@ -522,6 +668,8 @@ def truthful_text(text, status, before, after) -> str:
         return tr("Applied: the model changed and one undo step was added. Check the result; the operation "
                   "reported: {reason}").format(reason=reason)
     if code == "COMMITTED" and truth == "none":
+        if wrote:
+            return "\n".join([*wrote, *str(text or "").splitlines()[1:]])
         return tr("No change: the model is as it was and no undo step was added.")
     return text
 
@@ -542,7 +690,7 @@ def commit_title(title, command_id) -> str:
     return tr(name) if name else title
 
 
-def kept_open_text(title, report, command_id="") -> str:
+def kept_open_text(title, report, command_id="", removed=False) -> str:
     """BUG-3618: the report of a commit whose tool stays open (Keep tool open) on fresh default values says the
     step was applied, so the reset form does not read as nothing committed. A report that says it changed nothing
     or was not applied is kept as it is. *command_id* names the operation that ran (BUG-4282, BUG-4293)."""
@@ -550,7 +698,11 @@ def kept_open_text(title, report, command_id="") -> str:
     for word in ("Not applied", "No change"):
         if report.startswith(tr(word)):
             return report
-    head = tr("{title} applied (one undo step); the tool stays open for the next one.").format(
+    # D-B075-2 / D-B036-6: files written, no undo step (not "applied (one undo step)")
+    if report.startswith(tr("Wrote {name}").split("{name}")[0]):
+        return "%s\n%s" % (report, tr("The tool stays open for the next one."))
+    head = (tr("{title}: removed (one undo step); the tool stays open for the next one.") if removed  # M7 D-B074-3
+            else tr("{title} applied (one undo step); the tool stays open for the next one.")).format(
         title=commit_title(title, command_id))
     lines = report.split("\n")
     if lines[0].strip() == tr("committed"):  # BUG-4283: the bare status word above the commit's warnings
@@ -573,9 +725,10 @@ def commit_status(title, report, command_id, stays_open) -> str:
 
 def after_commit(carry, tool_id, text, refused, now, stamp=None) -> str:
     """*text*, the reopened tool's first preview status, with the carried commit report ``(tool_id, report, time
-    [, model stamp])`` of the same tool in front; a carry of another tool, older than ``CARRY_SECONDS``, or (BUG-4190)
-    taken on another model state than *stamp* (an undo since the commit) is ignored."""
-    if not carry or carry[0] != tool_id or now - carry[2] > CARRY_SECONDS:
+    [, model stamp[, title]])`` of the same tool in front; a carry of another tool, older than ``CARRY_SECONDS``, or
+    (BUG-4190) taken on another model state than *stamp* (an undo since the commit) is ignored. M7 D-B040-4: the tool
+    re-armed for a new pick names itself by the form's title (a surface tool's form id is its class name)."""
+    if not carry or tool_id not in carry[:1] + carry[4:5] or now - carry[2] > CARRY_SECONDS:
         return text
     if stamp is not None and len(carry) > 3 and carry[3] is not None and carry[3] != stamp:
         return text

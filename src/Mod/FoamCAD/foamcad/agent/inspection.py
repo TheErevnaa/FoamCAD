@@ -19,6 +19,19 @@ def _round_val(val: float, digits: int = 6) -> float:
     return round(float(val), digits)
 
 
+def _draft_dimension(obj):
+    """M7 D-B080-6: a Draft linear dimension's measured distance and its two points (mm), else None."""
+    if getattr(getattr(obj, "Proxy", None), "Type", "") not in ("LinearDimension", "Dimension"):
+        return None
+    try:
+        start, end = obj.Start, obj.End
+        distance = obj.Distance
+    except AttributeError:
+        return None
+    value = getattr(distance, "Value", distance)
+    return {"distance_mm": _round_val(float(value)), "start_mm": _vec_to_list(start), "end_mm": _vec_to_list(end)}
+
+
 def _vec_to_list(vec: Any, digits: int = 6) -> list[float]:
     return [_round_val(getattr(vec, attr, 0.0), digits) for attr in ("x", "y", "z")]
 
@@ -75,9 +88,12 @@ def _volume_of(shape: Any) -> tuple[float, bool]:
     """(volume, approximate): adaptive on freeform faces while the call's budget lasts.
 
     BUG-1860: a shape with solids that is not itself a Solid (a compound with a loose face) is the sum over its
-    solids, each read the same way; its own Volume carries a spurious term per loose face. No solids: as before.
+    solids, each read the same way; its own Volume carries a spurious term per loose face. No solids: as before,
+    except an open shape (M7 D-B040-5): a surface encloses nothing, and its Volume read was any sign and size.
     """
     solids = list(getattr(shape, "Solids", None) or ())
+    if not solids and not bool(getattr(shape, "isClosed", lambda: True)()):
+        return 0.0, False
     if solids and getattr(shape, "ShapeType", "Solid") != "Solid":
         parts = [_volume_of(solid) for solid in solids]
         return _round_val(sum(value for value, _approx in parts)), any(approx for _value, approx in parts)
@@ -533,6 +549,9 @@ def inspect_document(document: Any, facade: Any = None, deferred: list | None = 
         held = _feature_state(obj)
         if held is not None:
             entry["feature_state"] = held
+        measured = _draft_dimension(obj)
+        if measured:  # M7 D-B080-6: what a Draft dimension says, not only its (zero) placement
+            entry["dimension"] = measured
         if obj_name in all_instances:
             entry["instances"] = all_instances[obj_name]
         metadata = _metadata(obj)

@@ -75,6 +75,13 @@ class ExportSuggestion(unittest.TestCase):
     def test_a_usable_name_is_suggested(self):
         self.assertEqual(commands.export_suggestion(" Inlet Main "), "inlet_main")
 
+    def test_a_new_volume_name_follows_the_model(self):
+        """M7 D-B033-7: with no volume the panel said Volume 1 then Volume 2, 3... on each start."""
+        self.assertEqual(commands.next_region_name("Volume", []), "Volume 1")
+        self.assertEqual(commands.next_region_name("Volume", []), "Volume 1")
+        rows = [{"display_name": "Volume 1", "export_name": "volume_1"}, {"display_name": "Fan", "export_name": "volume_2"}]
+        self.assertEqual(commands.next_region_name("Volume", rows), "Volume 3")
+
     def test_the_rule_is_there_to_show(self):
         self.assertIn("letter", commands.EXPORT_NAME_RULE)
 

@@ -117,7 +117,18 @@ class PanelValueTests(unittest.TestCase):
                 {"display_name": "B", "sem_id": "surfreg_2", "members": ["Box.Face6"]}]
         labels, default, ids = gui.region_choices(rows, ["Box.Face6"])
         self.assertEqual(ids[default], "surfreg_2")
-        self.assertEqual(len(labels), 2)
+        self.assertEqual(labels, ["A", "B"])
+
+    def test_region_choice_shows_names_and_asks_for_a_choice(self):
+        """M7 D-B032-1: "Inlet  [surfreg_01M9N74D95V69HC91SJV8" was cut off, and Done put the hint on Inlet."""
+        rows = [{"display_name": "Inlet", "sem_id": "surfreg_1", "members": ["Box.Face1"]},
+                {"display_name": "Inlet", "sem_id": "surfreg_2", "members": ["Box.Face2"]}]
+        labels, default, ids = gui.region_choices(rows, [])
+        self.assertEqual(labels, [gui.REGION_PROMPT, "Inlet", "Inlet (2)"])
+        self.assertEqual(default, gui.REGION_PROMPT)
+        with self.assertRaises(ValueError):
+            gui.region_id(ids, default)
+        self.assertEqual(gui.region_id(ids, "Inlet (2)"), "surfreg_2")
 
     def test_size_hint_values(self):
         self.assertEqual(gui.size_hint_params({"clear": True}, "s"), {"regions": ["s"], "clear": True})
@@ -181,6 +192,14 @@ class ExistingPanelTranslationTests(unittest.TestCase):
         self.assertEqual((tags["-z"], tags["-x"], tags["+x"], tags["+y"]), ("ground", "inlet", "outlet", "farfield"))
         none = {"tag_ground": "None", "tag_symmetry": "None", "tag_flow_ends": False, "tag_rest": "None"}
         self.assertIsNone(base.enclosure_tag_faces(none))
+
+
+class ProximityDefaultTests(unittest.TestCase):
+    def test_the_starting_largest_gap_covers_the_gap(self):
+        """D-B031-7: two blocks 4 mm apart started at 1.90326 mm and found nothing."""
+        self.assertEqual(gui.default_max_gap([4.0], 95.163), 5.0)
+        self.assertEqual(gui.default_max_gap([0.0, 2.0, 4.0], 95.163), 5.0)
+        self.assertEqual(gui.default_max_gap([0.0], 100.0), 2.0)  # all touching: diagonal / 50
 
 
 if __name__ == "__main__":

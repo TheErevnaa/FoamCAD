@@ -49,6 +49,9 @@ def install_draft_helpers():  # pragma: no cover - GUI
     and Split (BUG-990/991) and typed points in every point prompt (PLAN-021 A3-19). To run before any Draft_*
     command starts."""
     from .draft_coords import install_coordinate_entry  # noqa: PLC0415
+    from .draft_route import route_draw_tools  # noqa: PLC0415 - M7 OD-4
+
+    route_draw_tools()
 
     route_draft_tools_through_facade()
     route_split_through_facade()
@@ -57,6 +60,7 @@ def install_draft_helpers():  # pragma: no cover - GUI
     install_draft_furniture()  # PLAN-021 A3-21
     install_quick_trim()  # PLAN-021 A3-23
     route_fillet_to_options()  # PLAN-021 A3-24
+    route_path_array_to_options()  # M7 OD-7 (D-B080-1)
     install_grips()  # PLAN-021 layer lock and BUG-2604 quick trim (no Edit on selection: BUG-2938)
     install_draft_lifecycle()  # BUG-2746
     install_escape_cancels()  # BUG-3356
@@ -1186,6 +1190,15 @@ def open_fillet():  # pragma: no cover - GUI
             widget.setValue(fit)
 
     def ghost(values):
+        refs = values.get("edges") or ()
+        picked = {str(r).strip().partition(".")[0] for r in ([refs] if isinstance(refs, str) else refs) if str(r).strip()}
+        if len(picked) < 2:  # M7 D-B078-4: still picking; a hint, not a refusal
+            clear_ghost()
+            from foamcad.facade.envelope import LifecycleState  # noqa: PLC0415
+
+            return SimpleNamespace(status=LifecycleState.PLANNED, succeeded=False, needs_review=False, artifacts=(),
+                                   warnings=(), message=tr("Pick an edge on each of two lines, wires or arcs that "
+                                                           "meet at a corner."))
         try:
             params, objects = request(values)
             fit_radius(params, objects)
@@ -1232,6 +1245,100 @@ def open_fillet():  # pragma: no cover - GUI
             widget = entry[0] if isinstance(entry, (tuple, list)) else entry
             if hasattr(widget, "objectName") and not widget.objectName():
                 widget.setObjectName("FoamCADDraftFillet_" + key)  # BUG-2943: every field findable by name
+    _clear_ghost_with(dock)
+    return dock
+
+
+def route_path_array_to_options():  # pragma: no cover - GUI
+    """M7 OD-7 (D-B080-1): Draft_PathArray made four copies at once with no card. It now opens an options card
+    (count, alignment, link array) for the selected object and path, ghosts the copies while the values change,
+    and Done runs ``DRAFT.MODIFY array_path``: one undo step, journaled. Idempotent; returns whether it is routed."""
+    try:
+        from draftguitools import gui_patharray  # noqa: PLC0415
+    except ImportError:
+        return False
+    tool = gui_patharray.PathArray
+    if getattr(tool, "_foamcad_routed", False):
+        return True
+    tool.Activated = lambda self, name="Path array": open_path_array()
+    tool._foamcad_routed = True
+    return True
+
+
+#: The Path Array card's Alignment choices -> DRAFT.MODIFY align.
+PATH_ALIGN_CHOICES = {"Off (keep the base's orientation)": "off", "Original": "original", "Frenet": "frenet",
+                      "Tangent": "tangent"}
+
+
+def path_array_params(values, base, path):
+    """M7 OD-7: the Path Array card's values as ``DRAFT.MODIFY`` array_path parameters (pure)."""
+    count = int(values.get("count") or 0)
+    if count < 2:
+        raise ValueError(tr("a path array needs at least 2 copies"))
+    return {"action": "array_path", "objects": [base], "path": path, "count": count,
+            "align": PATH_ALIGN_CHOICES.get(values.get("align"), "off"), "link": bool(values.get("link", False))}
+
+
+def open_path_array():  # pragma: no cover - GUI
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+
+    from foamcad.cad.draft_2d import path_array_outlines  # noqa: PLC0415
+
+    from .commands import invoke  # noqa: PLC0415
+    from .options_host import OptionField, show_options  # noqa: PLC0415
+    from .sketch_tools import _clear_ghost_with, clear_ghost, show_polylines  # noqa: PLC0415
+    from .statusbar import user_error  # noqa: PLC0415
+
+    selection = [sel.Object for sel in FoamGui.Selection.getSelectionEx("", 0)]
+    if len(selection) != 2 or not getattr(getattr(selection[1], "Shape", None), "Edges", None):
+        user_error(tr("[FoamCAD] Path Array: select the object to repeat, then the path (a wire or curve)\n"))
+        return None
+    base, path = selection[0].Name, selection[1].Name
+    fields = (
+        OptionField("count", "Copies", "int", 4, minimum=2, maximum=1000,
+                    help="Copies along the path, the first at its start and the last at its end."),
+        OptionField("align", "Alignment", "choice", next(iter(PATH_ALIGN_CHOICES)), tuple(PATH_ALIGN_CHOICES),
+                    help="Off keeps each copy turned as the base; the others turn it with the path (Draft AlignMode)."),
+        OptionField("link", "Link array", "bool", False,
+                    help="Copies are links to the base (lighter; they follow it) instead of one fused shape."),
+    )
+
+    def refused(text):
+        clear_ghost()
+        return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=text, artifacts=())
+
+    def ghost(values):
+        try:
+            params = path_array_params(values, base, path)
+        except ValueError as exc:
+            return refused(str(exc))
+        try:
+            lines = path_array_outlines(FoamApp.ActiveDocument, base, path, params["count"], params["align"])
+        except Exception:  # noqa: BLE001 - no ghost for this path; Done still reports the real result
+            lines = []
+        clear_ghost()
+        if lines:
+            show_polylines(lines)
+        from foamcad.facade.envelope import LifecycleState  # noqa: PLC0415
+
+        return SimpleNamespace(status=LifecycleState.PLANNED, succeeded=False, needs_review=False, artifacts=(),
+                               warnings=(), message=tr("ready: Done makes the path array (one undo step)"))
+
+    def apply(values):
+        clear_ghost()
+        try:
+            params = path_array_params(values, base, path)
+        except ValueError as exc:
+            return refused(str(exc))
+        return invoke("DRAFT.MODIFY", **params)
+
+    dock = show_options("Draft_PathArray", "Path Array", fields, apply, preview=ghost,
+                        instructions="Copies of {base} along {path}. Done makes the array (one undo step), "
+                                     "Esc cancels.".format(base=selection[0].Label, path=selection[1].Label),
+                        prompt=tr("Set the copies and alignment, then Done."))
     _clear_ghost_with(dock)
     return dock
 
@@ -1345,7 +1452,9 @@ def open_bridge(direction):  # pragma: no cover - GUI
 
     def apply(values):
         try:
-            params = bridge_params(direction, values, selection, layers)
+            # M7 D-B084-1: an empty Objects box takes what is selected now (a sketch line picked in the view)
+            live = [obj.Name for obj in FoamGui.Selection.getSelection()]
+            params = bridge_params(direction, values, live or selection, layers)
         except FieldRefusal as exc:
             raise FieldError(exc.field, exc.text) from exc  # D9: refused beside its field
         except ValueError as exc:
@@ -1358,8 +1467,8 @@ def open_bridge(direction):  # pragma: no cover - GUI
         return call(invoke, "DRAFT.SKETCH.BRIDGE", converted, **params)
 
     return show_options("Draft_" + direction, title, bridge_fields(direction, selection, layers), apply,
-                        instructions="Apply converts and adds one undo step, Esc cancels.",
-                        prompt=tr("Set the options, then Apply."))
+                        instructions="Done converts and adds one undo step, Esc cancels.",  # M7 D-B084-2
+                        prompt=tr("Set the options, then Done."))
 
 
 def route_split_through_facade():  # pragma: no cover - GUI
@@ -1464,9 +1573,33 @@ def route_draft_tools_through_facade():  # pragma: no cover - GUI
         stretch.doStretch = do_stretch
         stretch.addPoint = stretch_typed_corner(stretch.addPoint)
         stretch._foamcad_routed = True
+    say_array_needs_a_selection()  # M7 D-B078-3
     face_by_setting()  # BUG-3472
     refuse_zero_sizes()  # BUG-3489/3490
     return True
+
+
+def say_array_needs_a_selection():  # pragma: no cover - GUI
+    """M7 D-B078-3: OK in the Array panel with nothing selected said so only in the (hidden) Report; say it in the
+    status bar too. Idempotent."""
+    try:
+        from drafttaskpanels import task_orthoarray  # noqa: PLC0415
+    except ImportError:
+        return
+    panel = task_orthoarray.TaskPanelOrthoArray
+    if panel.__dict__.get("_foamcad_said", False):
+        return
+    stock = panel.validate_input
+
+    def validate_input(self, selection, *args):
+        if not selection:
+            from .statusbar import user_error  # noqa: PLC0415
+
+            user_error(tr("[FoamCAD] Array: select the object to repeat first, then click OK\n"))
+        return stock(self, selection, *args)
+
+    panel.validate_input = validate_input
+    panel._foamcad_said = True
 
 
 def size_problem(what, value):
@@ -1625,9 +1758,17 @@ def stretch_typed_corner(stock):
     (stock set it only on a mouse move, so a typed second corner was ignored and nothing was stretched)."""
 
     def add_point(self, point):
-        if self.step == 2 and getattr(self, "rectracker", None) is not None:
+        second = self.step == 2
+        if second and getattr(self, "rectracker", None) is not None:
             self.rectracker.update(point)
-        return stock(self, point)
+        result = stock(self, point)
+        if second and self.step == 1:  # M7 D-B079-7: the rectangle held no point; Stretch asks for it again
+            from .statusbar import user_warning  # noqa: PLC0415
+
+            user_warning(tr("[FoamCAD] Stretch: no point of the selected objects is inside the rectangle (with "
+                            "Relative on, the opposite corner is measured from the first one); pick its first corner "
+                            "again\n"))
+        return result
 
     return add_point
 

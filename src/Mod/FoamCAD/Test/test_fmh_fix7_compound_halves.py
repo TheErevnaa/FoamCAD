@@ -108,5 +108,42 @@ class RotatingZoneOriginOfACompound(unittest.TestCase):
         self.assertEqual(origin[:2], (0.0, 0.0))
 
 
+class EnclosureSeeThrough(unittest.TestCase):
+    """M7 D-B029-9: a new enclosure was opaque and hid the model and any cavity cut in it."""
+
+    class _Obj:
+        def __init__(self, view):
+            self.ViewObject = view
+
+        def addProperty(self, kind, name, *_):  # noqa: N802 - document object API
+            setattr(self, name, None)
+
+    def test_a_new_enclosure_is_stored_see_through_in_its_own_colour(self):
+        from foamcad.cad import assembly_operations as ops  # noqa: PLC0415
+        obj = self._Obj(SimpleNamespace(ShapeColor=(0.8, 0.8, 0.8, 0.0)))
+        with mock.patch.object(ops, "apply_appearance") as shown:
+            cfd._see_through(obj)
+        self.assertEqual(getattr(obj, ops.TRANSPARENCY_PROPERTY), cfd.ENCLOSURE_TRANSPARENCY)
+        self.assertEqual(tuple(getattr(obj, ops.COLOR_PROPERTY)), (0.8, 0.8, 0.8))
+        shown.assert_called_once_with([obj], force=True)
+
+    def test_without_a_view_the_values_are_stored_for_the_merge_to_show(self):
+        from foamcad.cad import assembly_operations as ops  # noqa: PLC0415
+        obj = self._Obj(None)
+        with mock.patch.object(ops, "_default_shape_color", return_value=(0.5, 0.5, 0.5)):
+            cfd._see_through(obj)
+        self.assertEqual(getattr(obj, ops.TRANSPARENCY_PROPERTY), cfd.ENCLOSURE_TRANSPARENCY)
+        self.assertEqual(tuple(getattr(obj, ops.COLOR_PROPERTY)), (0.5, 0.5, 0.5))
+
+
+class ShareTopologyRefusal(unittest.TestCase):
+    def test_names_and_a_rounded_tolerance(self):
+        """M7 D-B030-9: "No two of ['A', 'B'] touch within 0.00011000113635776677 mm"."""
+        text = cfd._no_shared_topology("PREP.SHARE_TOPOLOGY", ["Block", "Block001"], 0.00011000113635776677)
+        self.assertIn("no two of Block, Block001 touch within 0.00011 mm", text)
+        self.assertNotIn("[", text)
+
+
+
 if __name__ == "__main__":
     unittest.main()

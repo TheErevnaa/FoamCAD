@@ -249,7 +249,7 @@ def drag_card(assembly, target, run):
     """``run(params, False)`` -> drag payload; ``run(params, True, then)`` commits and calls ``then(payload)``
     once it ended. Live preview on every change."""
     QtCore, QtWidgets, dialog = _card("FoamCADAssemblyDragCard",
-                                      tr("Drag %s in %s") % (target, display_name(assembly)))
+                                      tr("Drag %s") % target)  # M7 D-B052-9: no document and object ids
     dialog.resize(460, 330)
     layout = QtWidgets.QVBoxLayout(dialog)
     form = QtWidgets.QFormLayout()
@@ -482,6 +482,11 @@ def mass_card(assembly, run):
     table.setToolTip(tr("Type a density in a part's kg/m³ cell to override it, clear it to go back; then Recalculate"))
     table.horizontalHeader().setStretchLastSection(True)
     layout.addWidget(table)
+    note = QtWidgets.QLabel(tr("Each part counts in full: where parts overlap, the shared volume and its mass count "
+                               "in each. Assembly interference finds overlaps."), dialog)  # M7 D-B054-11
+    note.setObjectName("FoamCADMassOverlapNote")
+    note.setWordWrap(True)
+    layout.addWidget(note)
     row_buttons = QtWidgets.QHBoxLayout()
     calc = QtWidgets.QPushButton(tr("Recalculate"), dialog)
     calc.setObjectName("FoamCADMassCalculate")

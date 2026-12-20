@@ -282,13 +282,37 @@ class WallThickness(_FoamCADCommand):
         objects = _selected_objects()
         if not objects:
             return
-        # A4-13: every selected body is read, not only the first; one Inspect report per body.
+        # A4-13: every selected body is read, not only the first. M7 D-B046-3: Inspect shows every body read so
+        # far in one report (it used to show each in turn, so only the last stayed).
+        reports = []
+
+        def show(result, label):
+            if result is None:
+                return
+            reports.append((label, result))
+            show_result_in_inspect("%s: %s" % (tr(self.menu_text), ", ".join(name for name, _ in reports)),
+                                   combined_result(r for _, r in reports), self.tool_tip)
+
         for obj in objects:
             user_message(measuring_text(tr(self.menu_text), obj.Label))  # BUG-3760: said while it runs
-            call(invoke, self.operation_id,
-                 lambda result, label=obj.Label: show_result_in_inspect("%s: %s" % (tr(self.menu_text), label),
-                                                                        result, self.tool_tip),
-                 target=obj.Name)
+            call(invoke, self.operation_id, lambda result, label=obj.Label: show(result, label), target=obj.Name)
+
+
+def combined_result(results):
+    """One result for Inspect holding the artifacts and warnings of several (M7 D-B046-3: Wall Thickness on
+    several bodies); the status of a single result is kept, a mix reads as the first that did not commit."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    results = list(results)
+    if len(results) == 1:
+        return results[0]
+    statuses = [getattr(r, "status", None) for r in results]
+    odd = [s for s in statuses if str(getattr(s, "value", s)) != "COMMITTED"]
+    return SimpleNamespace(status=odd[0] if odd else statuses[0],
+                           message="; ".join(str(getattr(r, "message", "") or "") for r in results
+                                             if getattr(r, "message", "")),
+                           artifacts=tuple(a for r in results for a in getattr(r, "artifacts", ()) or ()),
+                           warnings=tuple(w for r in results for w in getattr(r, "warnings", ()) or ()))
 
 
 class Curvature(_FoamCADCommand):
@@ -296,7 +320,7 @@ class Curvature(_FoamCADCommand):
     menu_text = "Curvature"
     # BUG-3761: read as a display; it reports numbers only.
     tool_tip = ("Sample principal curvature at the parameter midpoint of selected faces, as numbers in Inspect. "
-                "It draws nothing on the model: Curvature Map colours it")
+                "It draws nothing on the model; Curvature Map colours the faces.")
     icon_key = "curvature"
     pick_kinds = ("Face", "Body")
     selection_hint = "the faces or a body"
@@ -797,6 +821,13 @@ class SurfaceQuality(_FoamCADCommand):
                         "FoamCAD_SurfaceDeviation": lambda: FoamGui.runCommand("FoamCAD_SurfaceDeviation", 0),
                     }[command]
                     from PySide import QtCore  # noqa: PLC0415
+
+                    reference = FoamApp.ActiveDocument.getObject(str(params.get("reference") or "").partition(".")[0]) \
+                        if command == "FoamCAD_SurfaceDeviation" and FoamApp.ActiveDocument is not None else None
+                    if reference is not None:  # M7 D-B045-5: the Against slot takes the second pick: the reference
+                        def open_tool(run=open_tool, reference=reference):
+                            FoamGui.Selection.addSelection(reference)
+                            run()
 
                     QtCore.QTimer.singleShot(0, open_tool)  # after this form has retired; the selection stays
 

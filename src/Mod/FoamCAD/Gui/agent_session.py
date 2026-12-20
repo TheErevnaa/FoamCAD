@@ -900,7 +900,10 @@ def _grab_window(view: Any) -> Any:  # pragma: no cover - GUI host
     painter = QtGui.QPainter(image)
     painter.drawImage(QtCore.QRect(gl.mapTo(window, QtCore.QPoint(0, 0)), gl.size()), render)
     for child in view_overlays(gl):  # BUG-3544: the render covered the tool's pill and labels over the view
-        painter.drawPixmap(child.mapTo(window, QtCore.QPoint(0, 0)), child.grab())
+        # D-B063-6: rendered onto the picture, so a see-through overlay (the Match Photo picture) blends with the
+        # render as it does on screen; a grab() of it came out over black
+        child.render(painter, child.mapTo(window, QtCore.QPoint(0, 0)), QtGui.QRegion(),
+                     QtWidgets.QWidget.RenderFlag.DrawChildren)
     painter.end()
     return image
 

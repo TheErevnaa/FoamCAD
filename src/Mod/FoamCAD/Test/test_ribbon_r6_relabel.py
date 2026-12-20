@@ -260,6 +260,12 @@ class FreeEdgeSummaryTests(unittest.TestCase):
         self.assertNotIn("shells closed", self.summary("free-edges", 0, 1, ["Box: boom"]))
         self.assertEqual(self.summary("free-edges", 0, 0, ["Box: boom"]), "NOT CHECKED - Box: boom")
 
+    def test_findings_left_out_are_counted(self):
+        # M7 D-B045-6: Faults on an open tray shows 1 of 2 findings; the summary says so
+        text = self.summary("faults", 1, 1, [], 2)
+        self.assertIn("1 finding(s) on 1 checked body; 1 other finding(s) not shown here", text)
+        self.assertNotIn("other finding", self.summary("faults", 2, 1, [], 2))
+
     def test_faults_view_keeps_the_generic_empty_text(self):
         self.assertNotIn("shells closed", self.summary("faults", 0, 2, []))
 

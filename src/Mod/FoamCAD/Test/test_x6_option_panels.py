@@ -80,7 +80,7 @@ class PreviewAdmissionTests(unittest.TestCase):
 
     def test_every_direct_previewing_command_is_admitted(self):
         # Classes whose own operation_id is what the preview dispatches.
-        for module in ("commands.py", "commands_direct.py", "commands_gp7.py"):
+        for module in ("commands.py", "commands_direct.py", "commands_gp7.py", "commands_repair.py"):  # D-B049-1
             classes = _classes(module)
             for name, cls in classes.items():
                 op = _operation_id(cls)

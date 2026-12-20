@@ -545,7 +545,7 @@ def _threshold(ctx) -> int:
 def _notice(count: int, threshold: int, applied: int) -> str:
     return (f"Large-assembly mode: {count} components exceed the {threshold}-component threshold. "
             f"{applied} are shown as lightweight bounding boxes (exact geometry is kept); use "
-            "Lightweight > Exact, or turn large mode off, to see the full shapes.")
+            "Lightweight with Show as Exact shape, or turn large mode off, to see the full shapes.")  # M7 D-B054-8
 
 
 def large_mode(ctx: HandlerContext) -> None:

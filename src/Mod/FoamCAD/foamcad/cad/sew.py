@@ -31,7 +31,7 @@ from .shapefix_reuse import fix_small_faces
 from .surface_utils import _Feature, _faces_of, _finish, _foamcad, _length, _links, _samples
 
 OP = "CAD.SURFACE.SEW"
-DEFAULT_TOLERANCE_MM = 1e-6
+DEFAULT_TOLERANCE_MM = 1e-4  # OD-10: as the Sew panel opens (the finest its length box shows)
 POLYLINE_POINTS = 12  # samples of each located edge (the free-edge graphic)
 LISTED = 50  # located entries kept in the report (counts are always complete)
 NAMED = 5  # free edges named in a refusal message

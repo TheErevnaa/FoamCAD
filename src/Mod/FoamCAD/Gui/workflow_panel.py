@@ -46,6 +46,7 @@ def show(facade):
     session_bar.setStyleSheet("font-size: 11px; padding: 2px;")
     layout.addWidget(session_bar)
     tree = QtWidgets.QTreeWidget()
+    tree.setObjectName("FoamCADWorkflowSteps")  # OD-8: the input tools reach the steps (S-B093-1)
     tree.setHeaderLabels([tr("Saved workflow"), tr("Operation")])
     tree.setColumnWidth(0, 260)
     layout.addWidget(tree)
@@ -267,6 +268,14 @@ def show(facade):
                 status.setText(tr("Recipe changes saved. Completed workflows rebuild in a separate branch; "
                                   "preview before running."))
             else:
+                present = service.existing_bodies(name) if kind == "run" else []
+                if present:  # OD-8 (D-B093-1): a second set of bodies is added beside the ones the model holds
+                    from foamcad.agent.workflow import second_set_warning  # noqa: PLC0415
+                    Box = QtWidgets.QMessageBox
+                    if Box.question(dialog, tr("Run recipe"), second_set_warning(present) + "\n\n" + tr("Run anyway?"),
+                                    Box.Yes | Box.No, Box.No) != Box.Yes:
+                        status.setText(tr("Not run: the model is unchanged."))
+                        return
                 from .history_observer import suspend_all
                 with suspend_all():
                     result = service.run(name, str(service.facade.head), preview=kind == "preview")
@@ -281,6 +290,7 @@ def show(facade):
 
     for index, (label, kind) in enumerate((("Example…", "example"), ("Save changes", "save"), ("Preview", "preview"), ("Run", "run"), ("Checkpoint", "checkpoint"), ("Restore…", "restore"), ("Export…", "export"), ("Open bundle…", "import"), ('Suppress step', 'suppress'))):
         button = QtWidgets.QPushButton(label)
+        button.setObjectName("FoamCADWorkflow_" + kind)  # OD-8: the input tools reach the buttons (S-B093-1)
         button.clicked.connect(lambda checked=False, mode=kind: action(mode))
         buttons.addWidget(button, index // 4, index % 4)
     tree.itemSelectionChanged.connect(populate)

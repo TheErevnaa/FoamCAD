@@ -137,5 +137,34 @@ class ChooseTest(unittest.TestCase):
         self.assertEqual([("item" in c) for c in clicks], [False, True])
 
 
+@unittest.skipIf(QtWidgets is None, "PySide6 is not available")
+class FileDialogNameTest(unittest.TestCase):
+    """M7 D-B024-6: the core's Save dialog (named QFileDialog by Qt) is reached as FoamCADFileDialog."""
+
+    def test_pure_rule(self):
+        from Gui.input_tools import file_dialog_name
+        self.assertEqual(file_dialog_name("QFileDialog", True), "FoamCADFileDialog")
+        self.assertEqual(file_dialog_name("FoamCADFileDialog", True), "FoamCADFileDialog")
+        self.assertEqual(file_dialog_name("QFileDialog", False), "QFileDialog")
+
+    def test_an_open_qt_file_dialog_is_found_by_the_one_name(self):
+        app = QtWidgets.QApplication.instance()
+        if app is None:
+            with mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": os.environ.get("QT_QPA_PLATFORM", "offscreen")}):
+                app = QtWidgets.QApplication([])
+        from Gui import input_tools
+        dialog = QtWidgets.QFileDialog()
+        dialog.setOption(QtWidgets.QFileDialog.Option.DontUseNativeDialog, True)
+        dialog.show()
+        app.processEvents()
+        try:
+            self.assertEqual(dialog.objectName(), "QFileDialog")
+            self.assertIs(input_tools._find_widget("FoamCADFileDialog"), dialog)
+        finally:
+            dialog.close()
+            dialog.deleteLater()
+            app.processEvents()
+
+
 if __name__ == "__main__":
     unittest.main()

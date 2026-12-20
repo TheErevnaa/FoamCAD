@@ -39,10 +39,24 @@ def set_params(part, element, name, role="primary", mate_type="Auto") -> dict:
 
 
 def split_ref(ref) -> tuple:
-    """A picked reference -> (part, element): the object picked on (as the selection row named it before) and the
-    element on the last segment. ``Shaft.Face3`` -> (``Shaft``, ``Face3``)."""
-    head, _, sub = str(ref or "").partition(".")
-    return head, sub.rpartition(".")[2]
+    """A picked reference -> (part, element): the object that owns the element and the element on the last
+    segment. ``Shaft.Face3`` -> (``Shaft``, ``Face3``); a pick through an assembly names the component, not the
+    assembly (M7 D-B053-3): ``Assembly.BaseLink.Face6`` -> (``BaseLink``, ``Face6``). Mapped element names
+    (``;#14:1;...``) are skipped; a whole object (``Assembly.BaseLink.``) has no element."""
+    names = [name for name in str(ref or "").split(".") if name and not name.startswith(";")]
+    if not names:
+        return "", ""
+    if len(names) > 1 and names[-1].startswith(("Face", "Edge", "Vertex")):
+        return names[-2], names[-1]
+    return names[-1], ""
+
+
+def picked_part(name, subnames) -> str:
+    """M7 D-B053-4: the part List mate references reads for a selection (pure): a face or a tree row of a component
+    reached through an assembly (``Assembly`` + ``BaseLink.Face6`` / ``BaseLink.``) names the component, whose
+    definition the operation reads; it named the assembly. A plain selection names its own object."""
+    sub = next((s for s in subnames or () if s), "")
+    return split_ref("%s.%s" % (name, sub))[0] if sub else name
 
 
 def form_params(values) -> dict:
@@ -83,7 +97,7 @@ def _qt_widgets():  # pragma: no cover - GUI
 class MateReference(_FoamCADCommand):
     operation_id = "CAD.ASSEMBLY.MATEREF.SET"
     icon_key = "jfixed"
-    menu_text = "Mate Reference..."
+    menu_text = "Mate Reference…"
     tool_tip = ("Name the selected face, edge or point of a part as a mate reference. Parts that carry the same "
                 "name mate on it when inserted. The reference follows the geometry if the face is renumbered.")
 
@@ -93,7 +107,7 @@ class MateReference(_FoamCADCommand):
         rows = _selection()
         first = ""  # A5-09: the element picked before the tool opens fills the form; else the form picks
         if rows and rows[0].SubElementNames:
-            first = "%s.%s" % (rows[0].Object.Name, rows[0].SubElementNames[0].split(".")[-1])
+            first = "%s.%s" % (rows[0].Object.Name, rows[0].SubElementNames[0])  # M7 D-B053-3: keep the component
         fields = (
             OptionField("element", "Face, edge or point", "pick", first, kinds=("Face", "Edge", "Vertex"), limit=1,
                         help="Pick the element of the part the reference names", reset=True),
@@ -258,7 +272,7 @@ class MateReferenceApply(_FoamCADCommand):
 class MateReferenceList(_FoamCADCommand):
     operation_id = "CAD.ASSEMBLY.MATEREF.LIST"
     icon_key = "matereflist"
-    menu_text = "Mate References..."
+    menu_text = "List mate references…"
     tool_tip = "List the mate references of the selected part, checked against its shape, and delete one."
 
     def Activated(self):  # pragma: no cover - requires a GUI session
@@ -266,7 +280,7 @@ class MateReferenceList(_FoamCADCommand):
         if not rows:
             user_error(tr("[FoamCAD] Mate References: select a part first\n"))
             return
-        part = rows[0].Object.Name
+        part = picked_part(rows[0].Object.Name, rows[0].SubElementNames)
         def done(result):
             if result is None or not result.succeeded:
                 user_error(tr("[FoamCAD] Mate References: %s\n") % (getattr(result, "message", "") or tr("refused")))

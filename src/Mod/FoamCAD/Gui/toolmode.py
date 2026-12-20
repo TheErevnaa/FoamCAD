@@ -286,6 +286,14 @@ def role_prompt(title, roles=(), accepts=KINDS, *, enter=True) -> str:
     return "%s — pick %s%s" % (tool_title(title, "Tool"), what, tail)
 
 
+def armed_ask(prompt) -> str:
+    """M7 D-B038-6: what an armed tool waits for, from its prompt ("Iso Curve — pick a face" -> "Pick a face"); the
+    targeting panel's Target line shows it. Empty when the prompt names no pick."""
+    head, sep, tail = str(prompt or "").partition(" — ")
+    tail = tail.split("  ·  ")[0].strip()
+    return tail[:1].upper() + tail[1:] if sep and tail.lower().startswith("pick") else ""
+
+
 def register_mode(command, operation, accepts=KINDS, prompt="", *, minimum=1,
                   tool_id="", roles=(), opens_form=False) -> ToolMode:
     """Give *command* its own arming contract without a `TOOL_MODES` row (2C.2).
@@ -909,11 +917,11 @@ def arm(command, *, show_options=True):  # pragma: no cover - GUI
     # does when it is kept open after a commit (D14, BUG-3934); armed from the ribbon it looked like nothing ran.
     if show_options:
         try:
-            from .options_host import show_context_summary  # noqa: PLC0415
+            from .options_host import show_context_summary, toolmode_title  # noqa: PLC0415
         except ImportError:  # pragma: no cover - FoamCAD's flat module path
-            from options_host import show_context_summary  # type: ignore[no-redef]  # noqa: PLC0415
+            from options_host import show_context_summary, toolmode_title  # type: ignore[no-redef]  # noqa: PLC0415
         try:
-            show_context_summary(mode.tool_id)
+            show_context_summary(mode.tool_id, toolmode_title(mode), ask=armed_ask(mode.prompt))
         except Exception:  # noqa: BLE001 - arming must survive a missing schema
             pass
 

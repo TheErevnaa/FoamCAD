@@ -222,6 +222,8 @@ public:
     /// FoamCAD (BUG-4471): hands a moving mesh (DisplayJob::moving) to the face set if it is still this view
     /// provider's request; a failed one ends the wait. False if nothing was handed over.
     bool applyMovingMesh(const std::shared_ptr<DisplayJob>& job);
+    /// FoamCAD (D-B083-1): whether the job was built from the shape this view provider shows now
+    bool showsShapeOf(const DisplayJob& job) const;
     //@}
 
 protected:

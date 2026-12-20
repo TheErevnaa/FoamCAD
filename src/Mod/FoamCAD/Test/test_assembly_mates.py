@@ -236,10 +236,16 @@ class BomRows(unittest.TestCase):
         rows = T.bom_rows(self.NODES, "flat")
         totals = {r["source_label"]: r["total_quantity"] for r in rows}
         self.assertEqual(totals, {"Bolt": 2, "Nut": 4})
-        self.assertTrue(all(r["level"] == 0 for r in rows))
+        self.assertTrue(all(r["level"] == 1 and r["type"] == "part" for r in rows))  # M7 D-B054-13
 
 
 class MotionHelpers(unittest.TestCase):
+    def test_frame_moves_keep_only_what_moved(self):  # M7 D-B055-5: a frame preview draws the moved members
+        still, turned = [0, 0, 0, 0, 0, 0, 1], [0, 0, 0, 0, 0, 0.7071, 0.7071]
+        poses = [{"Base": still, "Rotor": still}, {"Base": still, "Rotor": turned}]
+        self.assertEqual(T.frame_moves(poses), [{}, {"Rotor": turned}])
+        self.assertIsNone(T.frame_moves(None))
+
     def test_unwrap_removes_jumps(self):
         self.assertEqual(T.unwrap([0, 170, 350, 10]), [0, 170, 350, 370])
         self.assertEqual(T.unwrap([350, 10]), [350, 370])

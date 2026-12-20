@@ -163,6 +163,11 @@ def render_params(values: dict, mm=lambda v: float(v), this_view=None) -> dict:
     return params
 
 
+def pairs_needed(fov) -> int:
+    """D-B063-7: point/pixel pairs CAD.CAMERA.SOLVE needs: 4 with a known field of view, 6 when it is solved too."""
+    return 4 if fov and float(fov) > 0 else 6
+
+
 def solve_params(values: dict, pairs, photo_path: str, mm=lambda v: float(v)) -> dict:
     """CAD.CAMERA.SOLVE params from the Match Photo panel `values` and the (point, pixel) `pairs`."""
     params = {"name": str(values["name"]).strip() or "Photo camera",
@@ -310,7 +315,8 @@ def camera_panel(command, document):  # pragma: no cover - GUI
 
     dock = show_options(command.__class__.__name__, "Camera", fields, apply, preview=show,
                         instructions="Edits move the 3D view live. Done stores the camera on the document; "
-                                     "Esc or closing puts your view back.",
+                                     "Esc or closing puts your view back. Undo after Done removes the stored "
+                                     "camera; the view stays as it is.",  # M7 D-B062-2
                         prompt=tr("Edit the camera; Done stores it, Esc puts your view back."))
     if dock is None:
         return None
@@ -348,7 +354,8 @@ def render_panel(command, document, names):  # pragma: no cover - GUI
     from foamcad.cad import camera_ops
 
     names = render_choices(names)
-    folder = dialog_folder("image", os.path.expanduser("~"))
+    # M7 D-B063-9: the document's folder before the user folder, so the field does not show the account name
+    folder = dialog_folder("image", os.path.dirname(getattr(document, "FileName", "") or "") or os.path.expanduser("~"))
     keep = {"remember": False}
 
     def this_view():
@@ -429,13 +436,19 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
     pixmap = QtGui.QPixmap(photo_path)
     if pixmap.isNull():
         raise OSError(f"cannot read the photo {photo_path}")
-    host = view.graphicsView() if hasattr(view, "graphicsView") else FoamGui.getMainWindow()
+    # D-B063-6: the photo is a child of the GL viewport itself (as the in-canvas value box is); as a child of the
+    # graphics view it lay under the viewport and was never seen. The viewport blends it over the 3D picture. It lets
+    # the mouse through, so a model point is still picked in the view; the click after a pick is taken from the
+    # viewport as the photo pixel (``photo_click``).
+    graphics = view.graphicsView() if hasattr(view, "graphicsView") else None
+    host = graphics.viewport() if graphics is not None else FoamGui.getMainWindow()
     overlay = QtWidgets.QLabel(host)
-    overlay.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, False)
+    overlay.setAttribute(QtCore.Qt.WA_TransparentForMouseEvents, True)
     overlay.setScaledContents(True)
     overlay.setGeometry(host.rect())
     overlay.setObjectName("FoamCADMatchPhotoOverlay")
     overlay.show()
+    overlay.raise_()
     state = {"opacity": 0.5}
 
     def paint():
@@ -455,11 +468,11 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
     paint()
 
     def on_click(event):
-        """A click on the photo records the pixel for the model point picked in the 3D view."""
+        """A click on the photo records the pixel for the model point picked in the 3D view; True when it did."""
         pick = FoamGui.Selection.getSelectionEx()
         points = [p for sel in pick for p in getattr(sel, "PickedPoints", ())]
         if not points:
-            return
+            return False
         scale_x = pixmap.width() / max(overlay.width(), 1)
         scale_y = pixmap.height() / max(overlay.height(), 1)
         pixel = (event.pos().x() * scale_x, event.pos().y() * scale_y)
@@ -467,8 +480,17 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
         FoamGui.Selection.clearSelection()
         paint()
         dock._foamcad_pairs.setPlainText("\n".join(format_pair(*pair) for pair in state["pairs"]))
+        dock._foamcad_request_preview()  # D-B063-4: the panel line counts the pairs (it was set only at the start)
+        return True
 
-    overlay.mousePressEvent = on_click
+    def photo_click(watched, event):
+        kind = event.type()
+        if kind == QtCore.QEvent.Resize:
+            overlay.setGeometry(host.rect())
+        elif kind == QtCore.QEvent.MouseButtonPress and event.button() == QtCore.Qt.LeftButton:
+            return on_click(event)  # with no model point picked the click goes on to the view and picks one
+        return False
+
     fields = (
         OptionField("name", "Name", "text", "Photo camera"),
         OptionField("opacity", "Photo opacity (%)", "int", 50, minimum=0, maximum=100,
@@ -492,6 +514,11 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
                     camera_view.apply_exact(view, camera, aspect)
                     state["solved"] = True
 
+        needed = pairs_needed(values["fov"])
+        if len(state["pairs"]) < needed:  # D-B063-7: say what to do, not the op's raw parameter check
+            return SimpleNamespace(status="FAILED", succeeded=False, needs_review=False, artifacts=(),
+                                   message=tr("Add at least {needed} point/pixel pairs (now {count}).").format(
+                                       needed=needed, count=len(state["pairs"])))
         return invoke(command.operation_id, then=done, **solve_params(values, state["pairs"], photo_path, to_mm))
 
     def preview(values):
@@ -531,4 +558,6 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
 
     dock._foamcad_matchphoto_finish = _event_filter(on_close, dock)
     dock.installEventFilter(dock._foamcad_matchphoto_finish)
+    dock._foamcad_matchphoto_click = _event_filter(photo_click, overlay)  # goes with the overlay
+    host.installEventFilter(dock._foamcad_matchphoto_click)
     return dock

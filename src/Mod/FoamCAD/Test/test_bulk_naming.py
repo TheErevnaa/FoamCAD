@@ -850,6 +850,33 @@ class TestSuggestionAdvice(unittest.TestCase):
         self.assertEqual(best.display_name, "outlet")
         self.assertIn("downstream", best.reason)
 
+    def test_the_suggest_command_uses_its_flow_direction(self):
+        """D-B034-1: SEM.SUGGEST_NAMES gives the advisor the model bounds, so its flow direction finds the ends;
+        D-B034-2: names it suggests twice are numbered, so a batch accepting them is not refused."""
+        import types  # noqa: PLC0415
+        from unittest import mock  # noqa: PLC0415
+        from foamcad.naming import handlers  # noqa: PLC0415
+
+        def run(params):
+            ctx = types.SimpleNamespace(command=types.SimpleNamespace(params=params), artifacts=[])
+            with mock.patch.object(handlers, "_rule_target", return_value=(object(), "Duct")), \
+                    mock.patch.object(handlers, "_rule_entities", return_value=list(self.faces)), \
+                    mock.patch.object(handlers, "_assigned_subelements", return_value=frozenset()):  # D-B034-10
+                handlers.suggest_names(ctx)
+            return {s["entity"]: s for s in ctx.artifacts[0].payload["suggestions"]}
+
+        flowing = run({"target": "Duct", "flow_direction": [1, 0, 0]})
+        self.assertEqual(flowing["Face1"]["role"], "inlet")
+        self.assertEqual(flowing["Face2"]["role"], "outlet")
+        still = run({"target": "Duct"})
+        self.assertNotIn("inlet", {s["role"] for s in still.values()})
+        names = [s["export_name"] for s in still.values()]
+        self.assertEqual(len(names), len(set(names)), names)
+        twice = handlers.unique_suggested_names([{"display_name": "wall_Duct", "export_name": "wall_duct"}] * 1
+                                                + [{"display_name": "wall_Duct", "export_name": "wall_duct"}])
+        self.assertEqual([s["export_name"] for s in twice], ["wall_duct", "wall_duct_2"])
+        self.assertEqual(twice[1]["display_name"], "wall_Duct_2")
+
     def test_without_a_flow_direction_no_inlet_is_guessed(self):
         """Nothing in a CAD file says which way the air goes."""
         context = SuggestionContext(rules=RuleContext.from_entities(self.faces))

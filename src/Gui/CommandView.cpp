@@ -2085,9 +2085,13 @@ void StdViewScreenShot::activated(int iMsg)
             &DlgSettingsImageImp::onSelectedFilter
         );
 
+        // FoamCAD M7 D-B069-4: start in the project folder or the folder of the last file dialog, not in the
+        // process's working directory (the bin folder), and remember where the picture went.
+        fd.setDirectory(FileDialog::getWorkingDirectory());
         if (fd.exec() == QDialog::Accepted) {
             selFilter = fd.selectedNameFilter();
             QString fn = fd.selectedFiles().constFirst();
+            FileDialog::setWorkingDirectory(fn);
             // We must convert '\' path separators to '/' before otherwise
             // Python would interpret them as escape sequences.
             fn.replace(QLatin1Char('\\'), QLatin1Char('/'));

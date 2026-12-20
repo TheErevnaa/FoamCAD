@@ -934,21 +934,23 @@ def select(ctx: HandlerContext) -> None:
     else:
         selected = stack_expand(candidates[seed_index - 1], candidates, intent)
     chosen = [c for c in candidates if c.reference in set(selected)]
+    payload = {
+        "target": base.Name,
+        "intent": intent.value,
+        "seed": f"Face{seed_index}",
+        "faces": selected,
+        "count": len(selected),
+        "total_area_mm2": round(sum(c.area for c in chosen), 9),
+        "surface_types": sorted({c.surface_type for c in chosen}),
+    }
+    if intent is SelectionIntent.TRANSFORM_MATCH:
+        # M7 D-B033-3: the transform found, so Find Partner can name it (the payload had none: "transform -")
+        from ..direct.selection import match_transform  # noqa: PLC0415
+        seed_info = candidates[seed_index - 1]
+        partner = next((c for c in chosen if c.reference != seed_info.reference), None)
+        payload["transform"] = None if partner is None else match_transform(seed_info, partner)
 
-    ctx.artifacts.append(
-        OperationArtifact(
-            kind="selection",
-            payload={
-                "target": base.Name,
-                "intent": intent.value,
-                "seed": f"Face{seed_index}",
-                "faces": selected,
-                "count": len(selected),
-                "total_area_mm2": round(sum(c.area for c in chosen), 9),
-                "surface_types": sorted({c.surface_type for c in chosen}),
-            },
-        )
-    )
+    ctx.artifacts.append(OperationArtifact(kind="selection", payload=payload))
 
 
 def _select_edge_chain(ctx: HandlerContext, base, shape) -> None:

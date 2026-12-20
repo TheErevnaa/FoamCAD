@@ -97,9 +97,39 @@ class FileTab(unittest.TestCase):
         self.assertIsNone(show("Design", {"A", "B"}, {"B"}))
         self.assertEqual(show("Design", {"A"}, set()), "File")
 
+    def test_the_list_opens_where_its_drop_down_menu_was(self):
+        """M7 D-B028-10: Samples from the Quick Start menu opened at the pointer, over the ribbon tabs."""
+        quick_start = (1010, 120, 99.8, {"FoamCAD_Samples", "FoamCAD_RecentFiles"})
+        other = (0, 0, 99.9, {"FoamCAD_Pull"})
+        self.assertEqual(file_tab.anchor((400, 500), [other, quick_start], "FoamCAD_Samples", 100.0), (1010, 120))
+        self.assertEqual(file_tab.anchor((400, 500), [quick_start], "FoamCAD_Samples", 130.0), (400, 500))
+        self.assertEqual(file_tab.anchor((400, 500), [other], "FoamCAD_Samples", 100.0), (400, 500))
+
     def test_equal_names_show_their_folder(self):
         paths = [os.path.join("x", "a.foamcad"), os.path.join("y", "a.foamcad"), os.path.join("y", "b.foamcad")]
         self.assertEqual(file_tab.labels(paths), ["a.foamcad  (x)", "a.foamcad  (y)", "b.foamcad"])
+
+    def test_samples_have_foamcad_titles(self):
+        """D-B027-1: the Quick Start listed the base product's file names."""
+        from foamcad.support import project_files as pf  # noqa: PLC0415
+        self.assertEqual(set(pf.SAMPLE_TITLES), set(pf.SAMPLES))
+        self.assertEqual(pf.sample_title(os.path.join("x", "Schenkel.stp")), "Bracket arm (STEP)")
+        self.assertEqual(pf.sample_title("other.foamcad"), "other.foamcad")
+
+    def test_a_listed_step_sample_names_its_import_operation(self):
+        """M7 D-B028-9: document_open refuses Schenkel.stp; the list says how each file is opened."""
+        from foamcad.support import project_files  # noqa: PLC0415
+        self.assertEqual(project_files.entry("x/Schenkel.stp")["opened_with"], "DOC.IMPORT.STEP")
+        self.assertEqual(project_files.entry("x/EngineBlock.FCStd")["opened_with"], "document_open")
+        self.assertEqual(project_files.entry("x/a.foamcad")["opened_with"], "document_open")
+        self.assertIsNone(project_files.opened_with("x/notes.txt"))
+
+    def test_a_new_project_model_is_not_marked_changed(self):
+        """D-B024-3: New Project in a project showed the changed star before any edit."""
+        import inspect  # noqa: PLC0415
+        source = inspect.getsource(file_tab.place_in_project)
+        self.assertIn("untouched = gui is None or not gui.Modified", source)
+        self.assertIn("QtCore.QTimer.singleShot(0, clear)", source)
 
 
 if __name__ == "__main__":

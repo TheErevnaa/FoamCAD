@@ -36,6 +36,9 @@ MODIFY_ACTIONS = ("move", "rotate", "scale", "offset", "mirror", "clone", "array
                   "upgrade", "downgrade", "trim_extend", "stretch", "split", "array_path", "array_point")
 #: Which end of a wire trim_extend moves.
 WIRE_ENDS = ("start", "end")
+#: M7 OD-7 (D-B080-1): how array_path copies turn along the path: "off" keeps the base's orientation, the
+#: others are Draft's PathArray AlignMode (Original, Frenet, Tangent).
+PATH_ALIGN_MODES = ("off", "original", "frenet", "tangent")
 BRIDGE_DIRECTIONS = ("to_sketch", "to_draft")
 #: Draft's label types (draftobjects.label.get_label_types), the fallback list when it cannot be imported.
 LABEL_TYPES = ("Custom", "Name", "Label", "Position", "Length", "Area", "Volume", "Tag", "Material",
@@ -105,6 +108,24 @@ def draft_preference(name, fallback):
     except Exception:  # noqa: BLE001 - no Draft parameters: the shipped default
         return fallback
     return fallback if value is None else value
+
+
+def path_array_outlines(doc, base, path, count, align="off", samples=24):
+    """M7 OD-7 (D-B080-1): the Path Array card's ghost: each copy's edges as point lists, placed as Draft's
+    PathArray places them (its own placements_on_path). Read-only."""
+    import Part  # noqa: PLC0415
+    from draftobjects.patharray import placements_on_path  # noqa: PLC0415
+
+    FoamApp = _foamcad()
+    shape = doc.getObject(base).Shape
+    wire = Part.Wire(Part.__sortEdges__(list(doc.getObject(path).Shape.Edges)))
+    lines = []
+    for placement in placements_on_path(shape.Placement.Rotation, wire, int(count), FoamApp.Vector(), align != "off",
+                                        align.capitalize() if align != "off" else "Original"):
+        copy = shape.copy()
+        copy.Placement = placement
+        lines.extend([tuple(p) for p in edge.discretize(samples)] for edge in copy.Edges)
+    return lines
 
 
 def array_link(params, preference=True) -> bool:
@@ -268,6 +289,9 @@ def draw(ctx: HandlerContext) -> None:
         raise GeometryError(f"DRAFT.DRAW: kind must be one of {', '.join(DRAW_KINDS)}")
     wp = working_plane(ctx)
     turn = wp.get_placement().Rotation if wp is not None else FoamApp.Rotation()
+    rotation = ctx.command.params.get("rotation")
+    if rotation is not None:  # OD-4: the Drafting buttons' commit, drawn on the working plane they had
+        turn = FoamApp.Rotation(*[float(c) for c in rotation])
 
     def placed(base, _rotation=None):  # every placed kind takes the working plane's rotation (identity without one)
         return FoamApp.Placement(base, turn)
@@ -277,7 +301,7 @@ def draw(ctx: HandlerContext) -> None:
         return found if wp is None else [wp.get_global_coords(p) for p in found]
 
     def on_plane(pts):  # the stock line / wire tools: placement at the first point, the plane's rotation
-        return {} if wp is None else {"placement": placed(pts[0])}
+        return {} if wp is None and rotation is None else {"placement": placed(pts[0])}
 
     if kind == "line":
         a, b = _points(ctx, FoamApp, 2, 2)
@@ -286,17 +310,23 @@ def draw(ctx: HandlerContext) -> None:
         obj = Draft.make_line(a, b) if wp is None else Draft.make_wire([a, b], placement=placed(a))
     elif kind == "wire":
         pts = _points(ctx, FoamApp, 2)
-        obj = Draft.make_wire(pts, closed=bool(ctx.command.params.get("closed", False)), **on_plane(pts))
+        obj = Draft.make_wire(pts, closed=bool(ctx.command.params.get("closed", False)), face=make_face(ctx.command.params),
+                              **on_plane(pts))
     elif kind == "rectangle":
         origin = _points(ctx, FoamApp, 1, 1)[0]
         obj = Draft.make_rectangle(_length(ctx, "width"), _length(ctx, "height"), placement=placed(origin, FoamApp.Rotation()),
                                    face=make_face(ctx.command.params))
     elif kind == "circle":
         centre = _points(ctx, FoamApp, 1, 1)[0]
+        start, end = ctx.command.params.get("start_angle"), ctx.command.params.get("end_angle")
+        if (start is None) != (end is None):
+            raise GeometryError("DRAFT.DRAW: an arc of a circle needs both start_angle and end_angle")
+        angles = {} if start is None else {"startangle": to_deg(start) % 360, "endangle": to_deg(end) % 360}
         obj = Draft.make_circle(_length(ctx, "radius"), placement=placed(centre, FoamApp.Rotation()),
-                                face=make_face(ctx.command.params))
+                                face=make_face(ctx.command.params), **angles)
     elif kind == "arc":
-        obj = Draft.make_arc_3points(_points(ctx, FoamApp, 3, 3), face=make_face(ctx.command.params))
+        turned = {} if wp is None and rotation is None else {"placement": placed(FoamApp.Vector())}
+        obj = Draft.make_arc_3points(_points(ctx, FoamApp, 3, 3), face=make_face(ctx.command.params), **turned)
     elif kind == "polygon":
         centre = _points(ctx, FoamApp, 1, 1)[0]
         sides = int(_require(ctx, "sides"))
@@ -307,13 +337,16 @@ def draw(ctx: HandlerContext) -> None:
     elif kind == "ellipse":
         centre = _points(ctx, FoamApp, 1, 1)[0]
         major, minor = _length(ctx, "radius"), _length(ctx, "radius2")
-        if minor > major:
+        quarter = FoamApp.Rotation()
+        if minor > major:  # the major axis along v, as the stock Ellipse tool turns it
             major, minor = minor, major
-        obj = Draft.make_ellipse(major, minor, placement=placed(centre, FoamApp.Rotation()),
+            quarter = FoamApp.Rotation(FoamApp.Vector(0, 0, 1), 90)
+        obj = Draft.make_ellipse(major, minor, placement=FoamApp.Placement(centre, turn.multiply(quarter)),
                                  face=make_face(ctx.command.params))
     elif kind == "bspline":
         pts = _points(ctx, FoamApp, 2)
-        obj = Draft.make_bspline(pts, closed=bool(ctx.command.params.get("closed", False)), **on_plane(pts))
+        obj = Draft.make_bspline(pts, closed=bool(ctx.command.params.get("closed", False)),
+                                 face=make_face(ctx.command.params), **on_plane(pts))
     elif kind == "point":
         p = _points(ctx, FoamApp, 1, 1)[0]
         obj = Draft.make_point(p.x, p.y, p.z)
@@ -426,10 +459,15 @@ def modify(ctx: HandlerContext) -> None:
         row = _vec(params["row_delta"], "row_delta", FoamApp) if params.get("row_delta") is not None \
             else FoamApp.Vector(0, step.Length, 0)
         columns, rows = int(params.get("count", 2)), int(params.get("rows", 1))
-        if columns < 1 or rows < 1:
-            raise GeometryError("DRAFT.MODIFY: count and rows must be at least 1")
-        out = [Draft.make_ortho_array(objects[0], step, row, FoamApp.Vector(0, 0, 10), columns, rows, 1,
+        levels = int(params.get("z_count", 1))
+        if columns < 1 or rows < 1 or levels < 1:
+            raise GeometryError("DRAFT.MODIFY: count, rows and z_count must be at least 1")
+        rise = _vec(params["z_delta"], "z_delta", FoamApp) if params.get("z_delta") is not None \
+            else FoamApp.Vector(0, 0, 10)
+        out = [Draft.make_ortho_array(objects[0], step, row, rise, columns, rows, levels,
                                         use_link=array_link(params))]
+        if params.get("fuse") is not None:  # OD-4: the Ortho Array panel's Fuse
+            out[0].Fuse = bool(params["fuse"])
     elif action == "array_polar":
         if len(objects) != 1:
             raise GeometryError("DRAFT.MODIFY: an array takes one object")
@@ -470,7 +508,12 @@ def modify(ctx: HandlerContext) -> None:
             count = int(params.get("count", 4))  # BUG-3360: 4 copies, as the Path array button
             if count < 2:
                 raise GeometryError("DRAFT.MODIFY: a path array needs a count of at least 2")
-            out = [Draft.make_path_array(objects[0], path, count, use_link=array_link(params, preference=False))]
+            align = str(params.get("align") or "off").lower()
+            if align not in PATH_ALIGN_MODES:
+                raise GeometryError(f"DRAFT.MODIFY: align must be one of {', '.join(PATH_ALIGN_MODES)}")
+            out = [Draft.make_path_array(objects[0], path, count, align=align != "off",
+                                         align_mode=align.capitalize() if align != "off" else "Original",
+                                         use_link=array_link(params, preference=False))]
         else:
             points = _object(ctx, str(_require(ctx, "point_object")))
             if not getattr(getattr(points, "Shape", None), "Vertexes", None):

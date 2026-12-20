@@ -179,6 +179,17 @@ def blocking_rows(payload: dict) -> list[dict]:
     return rows
 
 
+def warning_rows(payload: dict) -> list[dict]:
+    """D-B036-2: the warnings of a `package_validation` artifact, as rows after the blocking ones.
+
+    They do not block publication; the explanation says so, so a warning row cannot read as a refusal."""
+    return [{"finding_id": finding.get("id", ""), "category_id": finding.get("category", ""),
+             "entity": finding.get("entity", ""),
+             "explanation": tr("Warning, does not block: {why}").format(why=finding.get("why", "")),
+             "next_step": next_step(finding.get("id", ""))}
+            for finding in payload.get("warnings", [])]
+
+
 def hidden_rows(rows: list[dict], category: str) -> list[bool]:
     """Which finding rows the category filter hides.
 
@@ -557,8 +568,9 @@ class PublishToFoamMesh(_FoamMeshCommand):
     icon_key = "foammesh"
     menu_text = "Publish to FoamMesh"
     tool_tip = (
-        "Save the document (its FoamMesh section is written with every save), check that it is ready for "
-        "FoamMesh, and open it in FoamMesh. A blocking finding is shown and nothing is sent; the file stays saved."
+        # D-B037-4: the check runs before the save (foammesh_handover._validate), so a blocked hand-over saves nothing
+        "Check that the document is ready for FoamMesh, save it (its FoamMesh section is written with every save) "
+        "and open it in FoamMesh. A blocking finding is shown; nothing is saved or sent."
     )
 
     def Activated(self):  # pragma: no cover - requires a GUI session
@@ -656,7 +668,8 @@ class EnclosureCylinder(_EnclosureCommand):
     tool_tip = (
         "Build a far-field tube around the selection, aligned to the flow "
         "axis. One model length of clearance upstream and radially, two "
-        "downstream; refine them through the operation record."
+        "downstream; set them in the Upstream, Downstream and Radial fields of "
+        "the options panel."  # M7 D-B029-11
     )
 
     def Activated(self):  # pragma: no cover - requires a GUI session

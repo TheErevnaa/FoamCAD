@@ -53,6 +53,27 @@ class EnclosurePaddingTests(unittest.TestCase):
         self.assertIn("padding", DECLARED["CFD.ENCLOSURE.BOX"])
         self.assertIn("obstacles", DECLARED["CFD.SUBTRACT_OBSTACLE"])
 
+    def test_the_cylinder_tooltip_names_its_panel_fields(self):
+        """M7 D-B029-11: it said the clearances are refined "through the operation record"."""
+        tip = commands_publish.EnclosureCylinder.tool_tip
+        self.assertNotIn("operation record", tip)
+        for label in ("Upstream", "Downstream", "Radial"):
+            self.assertIn(label, tip)
+
+    def test_per_face_starts_from_the_clearances_set(self):
+        """M7 D-B029-10: Per face opened at 60/120/60... while External showed 300/600/300/300/300."""
+        from foamcad.cfd.domain import Bounds, Margins, box_enclosure  # noqa: PLC0415
+        clear = {"upstream": 300.0, "downstream": 600.0, "side": 250.0, "top": 200.0, "bottom": 100.0}
+        model = Bounds(xmin=0, ymin=0, zmin=0, xmax=60, ymax=40, zmax=10)
+        for flow, up in (("+x", "Auto"), ("-x", "Auto"), ("+y", "-z"), ("+z", "Auto"), ("-z", "-x")):
+            pad = commands.padding_from_clearances(dict(clear, flow_axis=flow, up_axis=up))
+            box = box_enclosure(model, Margins(**clear), flow_axis=flow,
+                                up_axis=("+y" if flow.endswith("z") else "+z") if up == "Auto" else up)
+            self.assertEqual((pad["pad_xmin"], pad["pad_ymin"], pad["pad_zmin"]),
+                             tuple(m - b for m, b in zip(model.minimum, box.minimum)), (flow, up))
+            self.assertEqual((pad["pad_xmax"], pad["pad_ymax"], pad["pad_zmax"]),
+                             tuple(b - m for m, b in zip(model.maximum, box.maximum)), (flow, up))
+
 
 class EnclosureFieldsByShapeTests(unittest.TestCase):
     """A6-21: the Enclosure panel shows only the clearances its shape uses."""

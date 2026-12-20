@@ -81,7 +81,7 @@ def fan_note(direction: str, pressure_rise_pa, pressure_drop_pa=None) -> str:
     """The human-readable intent text of a fan / porous-jump surface (never a solver setting)."""
     if direction not in FAN_DIRECTIONS:
         raise ValueError("fan direction must be one of %s, got %r" % (", ".join(FAN_DIRECTIONS), direction))
-    parts = ["fan flow %s to the face normal" % ("along" if direction == "normal" else "against")]
+    parts = ["fan flow %s the face normal" % ("along" if direction == "normal" else "against")]  # M7 D-B031-5
     if pressure_rise_pa is not None:
         parts.append("intent: pressure rise %.6g Pa" % float(pressure_rise_pa))
     if pressure_drop_pa is not None:

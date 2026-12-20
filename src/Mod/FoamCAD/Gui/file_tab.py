@@ -5,6 +5,7 @@ model is open. The lists come from ``foamcad.support.project_files``, which the 
 from __future__ import annotations
 
 import os
+import time
 
 import FoamApp
 import FoamGui
@@ -78,14 +79,29 @@ def project_changed():  # pragma: no cover - GUI
             _BUTTONS.remove(button)
 
 
-def popup(command):  # pragma: no cover - GUI
-    """The list at the pointer, for Find Command and the Help menu."""
-    from PySide import QtGui, QtWidgets  # noqa: PLC0415
+def anchor(pointer, menus, command, now, recent=1.0):
+    """M7 D-B028-10: where the list opens. *menus*: ``(left, top, hidden_at, commands)`` of the ribbon drop-down
+    menus. One that holds *command* and closed within *recent* seconds of *now* is the one it was picked from: the
+    list takes its place, under its button. Else the list opens at *pointer* (``(x, y)``), as from Find Command."""
+    for left, top, hidden_at, commands in menus:
+        if command in commands and hidden_at is not None and 0 <= now - hidden_at <= recent:
+            return left, top
+    return pointer
 
-    menu = QtWidgets.QMenu(FoamGui.getMainWindow())
+
+def popup(command):  # pragma: no cover - GUI
+    """The list at the pointer, for Find Command; under the button whose drop-down menu (Quick Start) holds it."""
+    from PySide import QtCore, QtGui, QtWidgets  # noqa: PLC0415
+
+    window = FoamGui.getMainWindow()
+    menu = QtWidgets.QMenu(window)
     fill(menu, LISTS[command])
     menu.aboutToHide.connect(menu.deleteLater)
-    menu.popup(QtGui.QCursor.pos())
+    pointer = QtGui.QCursor.pos()
+    menus = [(m.x(), m.y(), getattr(m, "_foamcad_hidden_at", None),
+              {getattr(a, "_foamcad_action_name", "") for a in m.actions()})
+             for m in window.findChildren(QtWidgets.QMenu) if m.objectName().startswith("FoamCADRibbon_")]
+    menu.popup(QtCore.QPoint(*anchor((pointer.x(), pointer.y()), menus, command, time.monotonic())))
 
 
 def tab_to_show(current, before, shown):
@@ -103,10 +119,20 @@ def place_in_project(doc):  # pragma: no cover - GUI
     if not path or doc.FileName:
         return False
     gui = FoamGui.getDocument(doc.Name)
-    untouched = gui is not None and not gui.Modified
+    untouched = gui is None or not gui.Modified
     doc.FileName = path  # as Document.saveAs does before it writes (save_driver.rename_for_save_as)
     if untouched:  # still untouched: opening a file closes it (Gui::Application::open, open_session)
-        gui.Modified = False
+        name = doc.Name
+
+        def clear():
+            # D-B024-3: the file name's change is marked once the event loop runs; a new model is not "changed"
+            shown = FoamGui.getDocument(name) if name in FoamApp.listDocuments() else None
+            if shown is not None and not doc.UndoCount:
+                shown.Modified = False
+        clear()
+        from PySide import QtCore  # noqa: PLC0415
+
+        QtCore.QTimer.singleShot(0, clear)
     return True
 
 

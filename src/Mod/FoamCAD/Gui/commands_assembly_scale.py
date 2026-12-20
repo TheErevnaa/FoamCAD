@@ -19,12 +19,12 @@ from foamcad.cad import assembly_scale
 try:
     from .commands_assembly import (_AssemblyCommand, _execute, _picked_path_objects, _run_async, resolve_assembly,
                                     when_done)
-    from .options_host import OptionField, show_options
+    from .options_host import OptionField, name_target, show_options
     from . import assembly_ui
 except ImportError:  # pragma: no cover - standalone adapter audits
     from commands_assembly import (_AssemblyCommand, _execute, _picked_path_objects, _run_async, resolve_assembly,
                                    when_done)
-    from options_host import OptionField, show_options
+    from options_host import OptionField, name_target, show_options
     import assembly_ui
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -526,11 +526,13 @@ class AssemblyLargeMode(_AssemblyCommand):
             return result
 
         count = len(assembly_scale.occurrences(assembly))
-        show_options("LargeMode", tr("Large-assembly mode: %s (%d components)") % (assembly.Label, count),
-                     large_mode_fields(state), apply,
-                     instructions=("Above the threshold every component is drawn as a bounding box and a "
-                                   "notice is shown. Components added later need this run again."),
-                     prompt=tr("Set the threshold, then Done."))
+        dock = show_options("LargeMode", tr("Large-assembly mode: %s (%d components)") % (assembly.Label, count),
+                            large_mode_fields(state), apply,
+                            instructions=("Above the threshold every component is drawn as a bounding box and a "
+                                          "notice is shown. Components added later need this run again."),
+                            prompt=tr("Set the threshold, then Done."))
+        if dock is not None:  # M7 D-B054-7: the tool acts on the whole assembly, named on the Target line
+            name_target(dock, tr("the whole assembly %s") % assembly.Label)
 
 
 COMMANDS = {

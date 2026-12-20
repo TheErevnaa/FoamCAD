@@ -424,6 +424,23 @@ def _chain(polys, tol):
     return polys
 
 
+#: M7 D-B039-4: a smooth section is fitted through its polyline cut into pieces no longer than 1/128 of its length; a
+#: spline through the corners alone of a box's section bulged 23 % past the mesh (40 mm wide became 49.3 mm)
+SMOOTH_PIECES = 128
+
+
+def _densified(points, pieces=SMOOTH_PIECES):
+    """*points* with each segment longer than the run's length / *pieces* split evenly (the ends are kept)."""
+    total = sum((b - a).Length for a, b in zip(points, points[1:]))
+    if total <= 0:
+        return list(points)
+    out = list(points[:1])
+    for a, b in zip(points, points[1:]):
+        k = max(1, int(round((b - a).Length * pieces / total)))
+        out.extend(a + (b - a) * (j / k) for j in range(1, k + 1))
+    return out
+
+
 def mesh_sections(mesh, axis, stations, smooth=False):
     """(shape, per-station counts) of the polylines where planes at *stations* along *axis* cut *mesh*."""
     import Part  # noqa: PLC0415
@@ -452,7 +469,7 @@ def mesh_sections(mesh, axis, stations, smooth=False):
             closed = (poly[0] - poly[-1]).Length < 1e-9
             if smooth and len(poly) >= 4:
                 try:
-                    edges.append(_interpolate([FoamApp.Vector(p) for p in poly], closed))
+                    edges.append(_interpolate(_densified([FoamApp.Vector(p) for p in poly]), closed))
                     n += 1
                     continue
                 except Exception:  # noqa: BLE001 - a degenerate run keeps its polyline

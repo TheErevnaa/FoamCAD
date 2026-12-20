@@ -57,6 +57,15 @@ class TargetLine4115(unittest.TestCase):
         self.assertEqual(options_host.target_line(["Box.Face1", "Sketch"]), "Box.Face1 → Sketch")
         self.assertEqual(options_host.target_line([]), "Pick a target")
 
+    def test_an_armed_tool_names_its_pick(self):
+        """M7 D-B038-6: Iso Curve armed with nothing picked says "Pick a face" on its Target line."""
+        with _STUBS:
+            from Gui import toolmode  # noqa: PLC0415
+        self.assertEqual(toolmode.armed_ask(toolmode.role_prompt("Iso Curve", (), ("Face",), enter=False)),
+                         "Pick a face")
+        self.assertEqual(toolmode.armed_ask("Iso Curve — pick a face  ·  Esc to cancel"), "Pick a face")
+        self.assertEqual(toolmode.armed_ask("Set the threshold, then Done."), "")
+
     def test_many_targets_are_capped(self):
         names = ["K%02d" % i for i in range(158)]
         text = options_host.target_line(names)

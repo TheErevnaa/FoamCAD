@@ -805,6 +805,18 @@ def refused_notice(model, refused) -> str:
     return "%d picks dropped: %s, and %d more." % (len(refused), first, len(refused) - 1)
 
 
+def _selected_refs():  # pragma: no cover - GUI
+    """The view selection now, as "Object.Sub" / "Object" refs."""
+    import FoamGui  # noqa: PLC0415
+
+    try:
+        rows = FoamGui.Selection.getSelectionEx("", 0)
+    except Exception:  # noqa: BLE001 - nothing to read: treat as nothing selected
+        return set()
+    return {"%s.%s" % (row.ObjectName, sub) if sub else row.ObjectName
+            for row in rows for sub in (tuple(row.SubElementNames) or ("",))}
+
+
 class PickSession:  # pragma: no cover - GUI
     """Viewport picks into the lists, the lists back into the highlight; Enter applies.
 
@@ -925,6 +937,12 @@ class PickSession:  # pragma: no cover - GUI
             self.notice(refused_notice(self.model, refused))
 
     def dropped(self, ref):
+        if self._queue:
+            # M7 D-B073-1: a plain click on a drawing sheet unselects what was selected (one removeSelection
+            # each) and selects the new item in the same click; that is a pick to add, not the old row unpicked.
+            return
+        if ref in _selected_refs():
+            return  # the sheet re-selected it in the same change (a Ctrl+click elsewhere): still picked
         if self.observer is not None and self.model.discard(ref):
             self.on_pick(ref, False)  # a row removed, not a refused pick
 

@@ -47,9 +47,12 @@ from .tasks import Priority, Receipt, Task
 #: does not hold the document's Meta: routed, the save dropped them (live bug3217 check, 4-FQ). Store writes are tiny.
 #: PLAN-028: the scene objects carry a Python proxy and group membership that no worker changeset has been shown to
 #: carry (not measured: pinned until Test/changeset_gaps_check.py covers them); scene writes are tiny.
+#: M7 D-B091-6: a merged changeset that adds a dynamic property to an existing object is undone to the property's
+#: default, not removed; after "Show the library colour" and undo, FoamCADColor stayed as black (0, 0, 0), which the
+#: next open would paint. In process the undo removes the property (as CAD.APPEARANCE.SET's does).
 CHANGESET_GAPS = frozenset({"CAD.CAMERA.SET", "CAD.CAMERA.DELETE", "CAD.SCENE.ENSURE", "CAD.SCENE.SET",
                             "CAD.SCENE.RESET", "CAD.SCENE.LIGHT.ADD", "CAD.SCENE.LIGHT.SET", "CAD.SCENE.LIGHT.DELETE",
-                            "CAD.SCENE.RIG", "CAD.SCENE.GRID.SET"})
+                            "CAD.SCENE.RIG", "CAD.SCENE.GRID.SET", "CAD.MATERIAL.SET", "CAD.PART.PROPERTIES.SET"})
 #: Commands that need the GUI process itself, so they stay pinned (in-process): BUG-2445, TechDraw's own page export
 #: is TechDrawGui, which a headless worker does not have; routed, these wrote the FoamCAD vector fallback instead.
 #: Their result names the engine that wrote the file (`engine`: techdraw_gui / foamcad_vector).
@@ -58,7 +61,14 @@ CHANGESET_GAPS = frozenset({"CAD.CAMERA.SET", "CAD.CAMERA.DELETE", "CAD.SCENE.EN
 #: mcp-live-fix1 (r49): PUB.FOAMMESH_HANDOVER starts FoamMesh through the GUI's Qt launcher
 #: (`publish.foammesh_handover.LAUNCHER`), which a headless worker does not have; routed, it answered launched:false
 #: from the ribbon and over MCP and FoamMesh never started.
-GUI_PROCESS = frozenset({"DRAWING.EXPORT.SVG", "DRAWING.EXPORT.PDF", "CAD.DISPLAY.SET", "PUB.FOAMMESH_HANDOVER"})
+#: D-B076-2: DRAWING.PRINT's "send to printer" hands the sheet to the GUI's print form (`export_ext.PRINTER`), which a
+#: worker does not have; routed, it wrote the PDF and said the session had no GUI.
+#: M7 OD-5: DRAFT.ANNOTATION_STYLE writes the document's Meta (not on a replica, BUG-3218) and gives the style to the
+#: annotations' view providers; routed, apply was refused with "the GUI module is not loaded".
+#: D-B087-1/-2: CAD.BIM.SECTION_PLANE's size and symbol live on its view provider (Arch reads DisplayLength /
+#: DisplayHeight there); routed, the replica had none, so the plane was 1 mm by 1 mm and the GUI copy drew nothing.
+GUI_PROCESS = frozenset({"DRAWING.EXPORT.SVG", "DRAWING.EXPORT.PDF", "DRAWING.PRINT", "CAD.DISPLAY.SET",
+                         "PUB.FOAMMESH_HANDOVER", "DRAFT.ANNOTATION_STYLE", "CAD.BIM.SECTION_PLANE"})
 #: Instant ops whose cost grows with the shape: inline only while every seed object has at most this many faces,
 #: routed otherwise. BUG-2599: SEM.SELECT_ADJACENT's edge map costs 0.10-0.15 ms a face (FoamCADCmd, build b8:
 #: 300 faces ~30-45 ms, the 2172-face pavilion ~300-360 ms), so 300 keeps an inline run under ~50 ms.

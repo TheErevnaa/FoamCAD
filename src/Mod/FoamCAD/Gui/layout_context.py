@@ -62,6 +62,7 @@ def install(window):  # pragma: no cover - Qt integration
         return window._foamcad_layout_context
     state = TaskVisibility()
     tracked = set()
+    grown = [False]
     preferences = FoamApp.ParamGet('User parameter:BaseApp/Preferences/Mod/FoamCAD/Layout')
     apply_idle_suggestions(FoamApp)
 
@@ -106,6 +107,18 @@ def install(window):  # pragma: no cover - Qt integration
                 and window.findChild(QtWidgets.QDockWidget, 'FoamCADStructure') is not None):
             place_tasks_beside_structure(window, dock)
             preferences.SetInt('TasksPlacement', TASKS_PLACEMENT_VERSION)
+        # M7 D-B077-4: a task dialog opened in a Tasks dock split above Structure got a strip; give the task the room
+        dialog = bool(FoamGui.Control.activeDialog())
+        if dialog and not grown[0] and dock.isVisible() and not dock.isFloating():
+            grown[0] = True
+            structure = window.findChild(QtWidgets.QDockWidget, 'FoamCADStructure')
+            if (structure is not None and structure.isVisible() and structure not in window.tabifiedDockWidgets(dock)
+                    and window.dockWidgetArea(structure) == window.dockWidgetArea(dock)):
+                total = dock.height() + structure.height()
+                window.resizeDocks([dock, structure], [max(total - 200, total * 2 // 3), min(200, total // 3)],
+                                   QtCore.Qt.Vertical)
+        elif not dialog:
+            grown[0] = False
         # the idle suggestions (task watchers) live in Tasks: with them on, an idle Tasks is not empty
         pinned = bool(dock.property('foamcadPinned')) or preferences.GetBool('IdleSuggestions', False)
         if state.update(editing, dock.isVisible(), pinned):
@@ -279,6 +292,59 @@ def auto_hidden_groups(visible_labels):
     return frozenset({'Measure/Drawing'}) if 'Drawing' in visible_labels else frozenset()
 
 
+#: D-B072-1 / D-B074-1: the document type that brings a hidden-by-default tab forward while the active document
+#: holds one (DR-1: the Drawing tab shows once a sheet exists).
+CONTEXT_TABS = {'Drawing': 'TechDraw::DrawPage'}
+
+
+def context_tabs(document):
+    """The tabs *document* brings forward: Drawing while it holds a drawing sheet."""
+    if document is None:
+        return frozenset()
+    try:
+        objects = tuple(getattr(document, 'Objects', ()) or ())
+    except Exception:  # noqa: BLE001 - a closing document
+        return frozenset()
+    return frozenset(tab for tab, type_id in CONTEXT_TABS.items()
+                     if any(str(getattr(obj, 'TypeId', '')).startswith(type_id) for obj in objects))
+
+
+class _ContextTabsObserver:  # pragma: no cover - needs a live application
+    """Re-applies the tab layout when the active document, or its sheets, change."""
+
+    def __init__(self, reapply):
+        self.reapply = reapply
+        self.queued = False
+
+    def _later(self):
+        if self.queued:
+            return
+        self.queued = True
+        from PySide import QtCore
+
+        def run():
+            self.queued = False
+            try:
+                self.reapply()
+            except Exception:  # noqa: BLE001 - a closed ribbon
+                pass
+        QtCore.QTimer.singleShot(0, run)
+
+    def slotActivateDocument(self, _doc):  # noqa: N802 - FoamCAD API
+        self._later()
+
+    def slotDeletedDocument(self, _doc):  # noqa: N802
+        self._later()
+
+    def slotCreatedObject(self, obj):  # noqa: N802
+        if str(getattr(obj, 'TypeId', '')).startswith(tuple(CONTEXT_TABS.values())):
+            self._later()
+
+    def slotDeletedObject(self, obj):  # noqa: N802
+        if str(getattr(obj, 'TypeId', '')).startswith(tuple(CONTEXT_TABS.values())):
+            self._later()
+
+
 def _developer_wanted():  # pragma: no cover - Qt integration
     import FoamApp
     policy = getattr(FoamApp, '__foamcad_policy__', None)
@@ -349,7 +415,7 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
         if persist:
             preferences.SetString('Preset', mode)
         keys = tab_keys()
-        visible = visible_tab_labels(keys, mode, pinned_labels(),
+        visible = visible_tab_labels(keys, mode, pinned_labels() | context_tabs(FoamApp.ActiveDocument),
                                      tab_key(tabs, tabs.currentIndex()), _developer_wanted(),
                                      *parse_shown(preferences.GetString('ShownTabs', '')))
         for index, key in enumerate(keys):
@@ -456,6 +522,8 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
     apply(preferences.GetString('Preset', DEFAULT_PRESET), persist=False)
     tabs._foamcad_layout_apply = lambda: apply(preferences.GetString('Preset', DEFAULT_PRESET), persist=False)
     tabs.currentChanged.connect(lambda *_: tabs._foamcad_layout_apply())
+    tabs._foamcad_context_observer = _ContextTabsObserver(lambda: tabs._foamcad_layout_apply())
+    FoamApp.addDocumentObserver(tabs._foamcad_context_observer)
     try:  # PLAN-034 R1: the Ribbon tabs page, after the FoamCAD page in Preferences
         from .ribbon_tabs_page import install as install_tabs_page
         install_tabs_page()

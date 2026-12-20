@@ -114,7 +114,8 @@ def _source_path(op, ctx, target, key):
     return path
 
 
-def _remember_source(target, path):
+def remember_source(target, path):
+    """The file *target* was last (re)imported from: what Update from File offers first."""
     if _SOURCE_PROP not in target.PropertiesList:
         target.addProperty("App::PropertyString", _SOURCE_PROP, "Import", "File this object was last (re)imported from")
     target.ImportSource = str(path)
@@ -345,7 +346,7 @@ def reimport_step(ctx) -> None:
     snapshot.forget_file_names()
     target.Shape = new_shape
     target.Placement = placement
-    _remember_source(target, path)
+    remember_source(target, path)
     doc.recompute()
     losses = []
     if had_colours:
@@ -567,7 +568,7 @@ def reimport_dxf(ctx) -> None:
     if not sketch.Shape.isNull():
         box = sketch.Shape.BoundBox
         new_info["bbox_mm"] = [round(v, 6) for v in (box.XMin, box.YMin, box.XMax, box.YMax)]
-    _remember_source(sketch, path)
+    remember_source(sketch, path)
 
     losses = []
     if skipped_coincident:

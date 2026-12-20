@@ -380,7 +380,7 @@ not listed. The same schemas are served over MCP as
 | `DRAWING.TITLEBLOCK.SET` | post_v1 | automation_safe | **fields**, **sheet** |
 | `DRAWING.VIEW.AUXILIARY` | post_v1 | automation_safe | **base**, **edge**, gap, name, side |
 | `DRAWING.VIEW.BASE` | post_v1 | automation_safe | **sheet**, assembly, direction, hidden_lines, name, scale, source, x, y |
-| `DRAWING.VIEW.BROKEN` | post_v1 | automation_safe | **base**, **end**, **start**, axis, gap, name |
+| `DRAWING.VIEW.BROKEN` | post_v1 | automation_safe | **base**, **end**, **start**, axis, gap, hide_base, name |
 | `DRAWING.VIEW.CROP` | post_v1 | automation_safe | **height**, **views**, **width**, frame, name, x, y |
 | `DRAWING.VIEW.DETAIL` | post_v1 | automation_safe | **at**, **base**, **radius**, magnification, name, x, y |
 | `DRAWING.VIEW.PROJECTED` | post_v1 | automation_safe | **base**, **direction**, gap, name |

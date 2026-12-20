@@ -34,6 +34,14 @@ def classify(**kw):
     return ir.classify_pair(**base)
 
 
+class TestPanelWording(unittest.TestCase):
+    def test_done_is_not_said_to_record_anything(self):
+        """M7 D-B030-8: "Done records the report", but Done made no undo step and nothing visible."""
+        source = (Path(__file__).resolve().parents[1] / "Gui" / "commands_interface.py").read_text(encoding="utf-8")
+        self.assertNotIn("records the report", source)
+        self.assertIn("Done closes the report and changes nothing", source)
+
+
 class TestClassify(unittest.TestCase):
     def test_overlap_wins_and_reports_volume(self):
         row = classify(overlap_mm3=125.0, distance_mm=0.0,

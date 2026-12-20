@@ -23,7 +23,7 @@ def mm(v):
 @unittest.skipIf(sew is None, "sew not importable")
 class SewOptions(unittest.TestCase):
     def test_defaults(self):
-        self.assertEqual(sew.sew_options({}), {"tolerance": 1e-6, "solid": False, "heal": False})
+        self.assertEqual(sew.sew_options({}), {"tolerance": 1e-4, "solid": False, "heal": False})  # OD-10
 
     def test_tolerance_is_a_length(self):
         self.assertEqual(sew.sew_options({"tolerance": mm(0.01)})["tolerance"], 0.01)

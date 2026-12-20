@@ -156,6 +156,15 @@ class TestPanelSinks(unittest.TestCase):
         self.assertEqual(toolmode.refusal_reason("ROLLED_BACK: DIRECT.SHELL: Shell001 failed to recompute"),
                          "Shell001 could not be built.")  # BUG-4171
 
+    def test_refusal_advice_names_the_panel_labels(self):
+        """M7 D-B042-2: a refusal's advice names the fields as the panel labels them."""
+        text = messages.user_text("CAD.SURFACE.FLATTEN: the face is not developable within 1 %; raise max_distortion "
+                                  "to flatten it anyway, or cut seams (seams, auto_seams) so it can open")
+        self.assertIn("raise Max distortion to flatten", text)
+        self.assertIn("(Seams, Auto seams)", text)
+        self.assertIn("above Max deformation 0.001 mm",
+                      messages.user_text("the match moves the surface 0.2 mm, above max_deformation 0.001 mm"))
+
     def test_plain_message_has_no_python_text(self):
         from Gui import result_text  # noqa: PLC0415
         shown = result_text.plain_message("DIRECT.PULL.PLANAR: 'Base.Vector' object has no attribute 'Name'")
@@ -187,6 +196,14 @@ class TestPanelSinks(unittest.TestCase):
         self.assertNotIn("ROLLED_BACK", shown)
         self.assertEqual(messages.leaks(shown), [], shown)
         self.assertIn("must be planar", shown)
+        # D-B033-1: a step kept for review shows its warnings under the review line
+        review = types.SimpleNamespace(status=types.SimpleNamespace(value="REQUIRES_REVIEW"), artifacts=(),
+                                       message="1 blocking finding(s); revision requires review",
+                                       warnings=["'Inlet_Walls': the periodic match check failed: the sides "
+                                                 "have 1 and 4 faces"])
+        shown = options_host._result_text(review)
+        self.assertIn("review required before publication", shown)
+        self.assertIn("periodic match check failed", shown)
 
 
 def _literal_texts(path):

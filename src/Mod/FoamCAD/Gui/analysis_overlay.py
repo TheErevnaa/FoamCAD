@@ -65,6 +65,7 @@ class Overlay:
         self.painted = {}  # object name -> {face index: rgb}
         self._painted_nodes = {}  # object name -> [(parent, node)] of its paint_faces nodes
         self._face_counts = {}  # object name -> faces of the mesh the paint was made for
+        self._styles = []  # (selection root field, its value before the paint)
 
     # ------------------------------------------------------------ faces
     def paint_faces(self, obj, colours) -> bool:
@@ -112,6 +113,7 @@ class Overlay:
         for child in (_unpickable(coin), depth, offset, material, binding, faces):
             node.addChild(child)
         parent.insertChild(node, parent.findChild(face_set) + 1)
+        self._box_selection(root)
         _ds.hold(parent)  # BUG-2576: a path node carries no reference of its own; `remove` lets go
         self._nodes.append((parent, node))
         self._painted_nodes.setdefault(obj.Name, []).append((parent, node))
@@ -220,7 +222,24 @@ class Overlay:
         return True
 
     # ------------------------------------------------------------ lifetime
+    def _box_selection(self, root):
+        """M7 D-B043-2: a painted body still selected (a tool's picks stay in the view) is highlighted by its box,
+        not by colouring every face over the analysis colours. The scene node's own style is set, not the view
+        object's SelectionStyle property, so the document is not modified; `remove` puts it back."""
+        field = root.getField("selectionStyle") if hasattr(root, "getField") else None
+        if field is None or any(f is field or f == field for f, _old in self._styles):
+            return
+        old = field.get()
+        field.set("Box")
+        self._styles.append((field, old))
+
     def remove(self):
+        for field, old in self._styles:
+            try:
+                field.set(old)
+            except Exception:  # noqa: BLE001 - the view provider is gone with its document
+                pass
+        self._styles = []
         for parent, node in self._nodes:
             at = parent.findChild(node)
             if at >= 0:

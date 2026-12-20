@@ -291,6 +291,15 @@ class ModelReader(unittest.TestCase):
         self.assertEqual(found[0]["severity"], "blocking")
         self.assertIn("3 face(s)", found[0]["message"])
         self.assertFalse(fh.has_token(found[0]["message"]))
+        self.assertIn("Regions tab > Check > Find Unassigned", found[0]["message"])  # D-B037-5: a real ribbon path
+
+    def test_overlap_names_the_surfaces_as_shown(self):
+        """D-B037-5: the finding names the display names, not the export names."""
+        other = _region(IdKind.SURFACE_REGION, "A3", "inlet_copy", "wall")
+        model = self._model(extra=[(other, [_ref("Box", "Face1")])])
+        message = next(f["message"] for f in model.findings if f["code"] == "FACE_IN_TWO_SURFACES")
+        self.assertIn("with inlet copy;", message)
+        self.assertNotIn("inlet_copy", message)
 
     def test_face_in_two_surfaces_blocks(self):
         other = _region(IdKind.SURFACE_REGION, "A3", "inlet_copy", "wall")

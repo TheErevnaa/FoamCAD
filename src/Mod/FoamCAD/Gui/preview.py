@@ -310,6 +310,11 @@ def display(document, result, scope=None):
     pick = coin.SoPickStyle()
     pick.style = coin.SoPickStyle.UNPICKABLE
     node.addChild(pick)
+    # M7 D-B043-6: the overlay wins the depth test over a face it lies on (the picked face's highlight under an
+    # untrim or rebuild result showed through it as a stray patch)
+    offset = coin.SoPolygonOffset()
+    offset.factor, offset.units = -1.0, -1.0
+    node.addChild(offset)
     shared_geometry = {}
     unchanged = set()   # BUG-2403: bodies the preview leaves as they are; their own view stays on screen
     drawn = set()       # BUG-4277: objects the overlay draws again
@@ -346,7 +351,9 @@ def display(document, result, scope=None):
             instance.addChild(geometry)
             node.addChild(instance)
             drawn.add(artifact.payload.get('object'))
-    if node.getNumChildren() > 1:
+    # r116: the pick style and the polygon offset are not geometry; a refused or empty result has neither drawn
+    # (with `> 1` it installed an empty overlay that hid the model, the refusal looking like a stale preview)
+    if node.getNumChildren() > 2:
         with _stage('display', 'preview.display', 'attach overlay'):
             root = scene_root(FoamGui)
             root.addChild(node)

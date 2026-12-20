@@ -91,6 +91,22 @@ for op in sorted(ribbon_ops & set(SPEC)):
     for n, p in SPEC[op].items():
         rows.append(dict(name=n, type=str(getattr(p, 'type', '')), required=bool(getattr(p, 'required', False)), description=getattr(p, 'description', '') or '', default=repr(getattr(p, 'default', None)) if getattr(p, 'default', None) is not None else '', unit=str(getattr(p, 'unit', '') or '')))
     pp[op] = rows
+# M7 D-B046-6: a QUERY.* button's options are its QuerySpec params (param_spec has none for queries)
+QUERY_PARAM_TEXT = {
+    'revision': 'Revision whose answer is shown; empty means the current model.',
+    'target': "Object or subelement measured: 'Object' or 'Object.FaceN'.",
+    'density': "Density for the mass (kg/m3, or text such as '7.85 g/cm3'); else the object's material.",
+    'mass': "Mass (kg) that overrides density and material.",
+    'section_plane': "Plane of a cross-section to report: XY, XZ, YZ, 'Object.FaceN' or a normal.",
+    'section_offset': 'Offset of the section plane (mm).',
+    'left': 'The older revision of the comparison.',
+    'right': 'The newer revision of the comparison.',
+    'release_class': 'Narrows the answer to one release class; empty lists every class.',
+}
+for s in SPECS:
+    if s.query_id in ribbon_ops and s.query_id not in pp and getattr(s, 'params', ()):
+        pp[s.query_id] = [dict(name=n, type='', required=bool(req), description=QUERY_PARAM_TEXT.get(n, ''), default='',
+                               unit='mm' if n == 'section_offset' else '') for n, req in s.params]
 out['params'] = pp
 json.dump(out, open(sys.argv[1] if len(sys.argv) > 1 else 'survey.json', 'w', encoding='utf-8'), indent=1, default=str)
 print(len(out['commands']), 'commands;', sum(1 for c in out['commands'] if c['cls']), 'with a class found;', len(registry), 'registry ops;', len(out['ops_without_button']), 'without button;', len(pp), 'ops with params')

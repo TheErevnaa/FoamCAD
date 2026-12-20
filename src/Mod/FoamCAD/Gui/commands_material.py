@@ -25,9 +25,9 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from commands_display import _DisplayCommand, _invoke_then, selected_objects  # type: ignore[no-redef]
     from statusbar import notify, user_error, user_message  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import tr, trn  # type: ignore[no-redef]
 
 #: Rows a list shows at once; the search narrows the rest.
 LIST_ROWS = 300
@@ -111,16 +111,26 @@ def _browser(state, field, kinds, current=""):  # pragma: no cover - GUI
         state.list = QtWidgets.QListWidget(box)
         state.list.setObjectName("FoamCADMaterialList")
         state.list.setMinimumHeight(140)
-        state.list.setMaximumHeight(240)
+        state.list.setMaximumHeight(160)  # D-B091-5
         layout.addWidget(state.list)
         state.count = QtWidgets.QLabel("", box)
         state.count.setObjectName("FoamCADMaterialCount")
         layout.addWidget(state.count)
-        state.detail = QtWidgets.QLabel("", box)
+        # D-B091-5: the values and their sources scroll in a box of their own; at full length they pushed Show,
+        # Material id and the report after Done below the panel's fold
+        detail_box = QtWidgets.QScrollArea(box)
+        detail_box.setObjectName("FoamCADMaterialDetailBox")
+        detail_box.setWidgetResizable(True)
+        detail_box.setFrameShape(QtWidgets.QFrame.NoFrame)
+        detail_box.setHorizontalScrollBarPolicy(QtCore.Qt.ScrollBarAlwaysOff)
+        detail_box.setMaximumHeight(84)
+        state.detail = QtWidgets.QLabel("", detail_box)
         state.detail.setObjectName("FoamCADMaterialDetail")
         state.detail.setWordWrap(True)
+        state.detail.setAlignment(QtCore.Qt.AlignTop | QtCore.Qt.AlignLeft)
         state.detail.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
-        layout.addWidget(state.detail)
+        detail_box.setWidget(state.detail)
+        layout.addWidget(detail_box)
 
         def refill(*_):
             library = material_library.library()
@@ -137,7 +147,9 @@ def _browser(state, field, kinds, current=""):  # pragma: no cover - GUI
             state.count.setText(
                 tr("{shown} of {found} materials shown; type to narrow the list.").format(shown=shown,
                                                                                          found=len(found))
-                if len(found) > shown else tr("{found} materials.").format(found=len(found)))
+                # D-B091-2: one match read "1 materials."
+                if len(found) > shown else trn("{found} material.", "{found} materials.", len(found)).format(
+                    found=len(found)))
 
         def show(ident):
             entry = material_library.library().get(ident)
@@ -170,11 +182,35 @@ def _bind(dock, state, field, kind_field=None):  # pragma: no cover - GUI
     if dock is None:
         return
     dock._foamcad_material_state = state
+    enter = getattr(dock, "_foamcad_enter", None)
+    if enter is not None:  # D-B091-1/-7: Enter (or a double click) on a list row applies, as the prompt says
+        from PySide import QtCore  # noqa: PLC0415
+        state.list.itemActivated.connect(lambda *_: QtCore.QTimer.singleShot(0, enter))
     widgets = dock._foamcad_fields
     widgets[field][0].textChanged.connect(lambda text: state.show(str(text).strip()))
     if kind_field and kind_field in widgets:
         widgets[kind_field][0].currentIndexChanged.connect(state.refill)
         state.refill()
+    from PySide import QtCore as _QtCore  # noqa: PLC0415
+    _QtCore.QTimer.singleShot(0, lambda: _show_report(dock, widgets[field][0]))
+
+
+def _show_report(dock, box):  # pragma: no cover - GUI
+    """D-B091-5: the panel's report line (what Done applied, when the tool stays open) and the id box in view."""
+    from PySide import QtWidgets  # noqa: PLC0415
+
+    status = getattr(dock, "_foamcad_status", None)
+    if status is None:
+        return
+    try:
+        for scroll in dock.findChildren(QtWidgets.QScrollArea):
+            inner = scroll.widget()
+            if inner is not None and inner.isAncestorOf(status):
+                scroll.ensureWidgetVisible(status, 0, 8)
+                scroll.ensureWidgetVisible(box, 0, 8)
+                return
+    except RuntimeError:  # the form was retired in the meantime
+        pass
 
 
 def _kind_of(state, default):  # pragma: no cover - GUI

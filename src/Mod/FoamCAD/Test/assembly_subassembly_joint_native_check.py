@@ -172,7 +172,7 @@ def facade_part():
         run("CAD.PRIMITIVE.CREATE", kind="box", name="Blade", length=mm(40), width=mm(4), height=mm(2))
         run("CAD.PRIMITIVE.CREATE", kind="cylinder", name="Hub", radius=mm(3), height=mm(8))
         run("CAD.ASSEMBLY.CREATE", name="Root")
-        run("CAD.ASSEMBLY.INSERT", assembly="Root", source="Bulk", name="L_Bulk")
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Root", source="Bulk", name="L_Bulk")
         run("CAD.ASSEMBLY.GROUND", assembly="Root", target="L_Bulk")
         # The quadcopter tree: Root / Mod / {Static, Rotating}.
         run("CAD.ASSEMBLY.CREATE", name="Mod", parent="Root")
@@ -181,8 +181,8 @@ def facade_part():
             run("CAD.ASSEMBLY.PLACE", target=sub, position=[mm(-75), mm(100), mm(100)],
                 rotation=deg(-90), axis="Y")
             run("CAD.ASSEMBLY.PLACE", target=sub, rotation=deg(-45), axis="X", relative_rotation=True)
-        run("CAD.ASSEMBLY.INSERT", assembly="Static", source="Carrier", name="L_Carrier")
-        run("CAD.ASSEMBLY.INSERT", assembly="Rotating", source="Blade", name="L_Blade",
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Static", source="Carrier", name="L_Carrier")
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Rotating", source="Blade", name="L_Blade",
             position=[mm(0), mm(-2), mm(30)])
         sta, rot, blade = (doc.getObject(n) for n in ("Static", "Rotating", "L_Blade"))
         check("sub-assemblies sit in the tilted motor frame", same(world(sta), FRAME))
@@ -211,9 +211,9 @@ def facade_part():
 
         # A part inside a sub-assembly: the whole sub-assembly moves rigidly.
         run("CAD.ASSEMBLY.CREATE", name="Sub2", parent="Root")
-        run("CAD.ASSEMBLY.INSERT", assembly="Sub2", source="Hub", name="L_Hub",
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Sub2", source="Hub", name="L_Hub",
             position=[mm(30), mm(0), mm(0)])
-        run("CAD.ASSEMBLY.INSERT", assembly="Sub2", source="Blade", name="L_Blade2",
+        run("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Sub2", source="Blade", name="L_Blade2",
             position=[mm(30), mm(-2), mm(8)])
         hub, blade2, sub2 = (doc.getObject(n) for n in ("L_Hub", "L_Blade2", "Sub2"))
         local_hub, local_blade = FoamApp.Placement(hub.Placement), FoamApp.Placement(blade2.Placement)

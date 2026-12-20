@@ -85,8 +85,8 @@ def try_candidate_guard():
         for link in assembly_scale.occurrences(assembly):
             if assembly_scale.is_lightweight(link):
                 raise assembly_tools._helpers()[0](
-                    "%s is lightweight (a bounding-box stand-in); restore the exact shape (Lightweight > Exact "
-                    "shape) before comparing geometry" % link.Label)
+                    "%s is lightweight (a bounding-box stand-in); restore the exact shape (Lightweight, "
+                    "Show as Exact shape) before comparing geometry" % link.Label)
         return original(assembly)
 
     assembly_tools.leaf_occurrences = guarded

@@ -859,10 +859,12 @@ def _world_shape(obj, shape):
     return to_world(obj, shape)
 
 
-def project(source_shape, faces, mode, direction, near_only=False):
+def project(source_shape, faces, mode, direction, near_only=False, one_way=False):
     """(projected edges, coverage 0..1, missed spans) of *source_shape* on *faces*. ``near_only`` keeps, in
     direction mode, only the edges the line of sight reaches first (BUG-3810: a circle projected onto a
-    cylinder landed on its near and far sides, and a single cylinder face cannot be named to keep one)."""
+    cylinder landed on its near and far sides, and a single cylinder face cannot be named to keep one).
+    ``one_way`` (OD-2, D-B039-5): only what lies ahead of the source along ``direction``; OCCT's parallel
+    projection runs both ways, so Flip changed nothing."""
     import Part  # noqa: PLC0415
 
     edges = source_shape.Edges
@@ -874,6 +876,8 @@ def project(source_shape, faces, mode, direction, near_only=False):
     tolerance = 1e-4 * max(1.0, target.BoundBox.DiagonalLength)
     if mode == "direction":
         result = [e for w in wires for e in target.makeParallelProjection(Part.Wire(w), direction).Edges]
+        if one_way:
+            result = [e for e in result if _ahead(e, source_shape, direction, reach, tolerance)]
         if near_only:
             result = [e for e in result if not _behind(e, target, direction, reach, tolerance)] or result
     else:
@@ -887,7 +891,7 @@ def project(source_shape, faces, mode, direction, near_only=False):
         for i, point in enumerate(edge.discretize(Number=count)):
             fractions.append((done + length * i / (count - 1)) / total)
             if mode == "direction":
-                ray = Part.makeLine(point - direction * reach, point + direction * reach)
+                ray = Part.makeLine(point - direction * (tolerance if one_way else reach), point + direction * reach)
                 hits.append(ray.distToShape(target)[0] <= tolerance)
             else:
                 info = target.distToShape(Part.Vertex(point))[2]
@@ -895,6 +899,17 @@ def project(source_shape, faces, mode, direction, near_only=False):
         done += length
     coverage = sum(hits) / float(len(hits))
     return result, coverage, missed_spans(fractions, hits)
+
+
+def _ahead(edge, source_shape, direction, reach, tolerance) -> bool:
+    """OD-2: whether ``edge`` (at its middle) lies ahead of the source along ``direction``: looking back from it
+    the line meets the source curve."""
+    import Part  # noqa: PLC0415
+
+    middle = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2)
+    unit = direction * (1.0 / direction.Length)
+    back = Part.makeLine(middle + unit * tolerance, middle - unit * reach)
+    return back.distToShape(source_shape)[0] <= 10.0 * tolerance
 
 
 def _behind(edge, target, direction, reach, tolerance) -> bool:
@@ -929,6 +944,10 @@ class ProjectedCurveFeature(_Proxy):
         obj.addProperty("App::PropertyBool", "NearSideOnly", "Projection",
                         "direction mode: keep only the curves the line of sight reaches first")
         obj.NearSideOnly = True
+        # OD-2: only new projections go one way along Direction, so older ones replay unchanged
+        obj.addProperty("App::PropertyBool", "OneWay", "Projection",
+                        "direction mode: project only forward along Direction (Flip reverses it)")
+        obj.OneWay = True
         if world:  # BUG-2491: only a frame="world" projection has it, so older ones replay unchanged
             obj.addProperty("App::PropertyString", "Frame", "Projection",
                             "world: Direction is a world direction and source and targets are taken to the world")
@@ -946,7 +965,8 @@ class ProjectedCurveFeature(_Proxy):
         if world:
             shape = _world_shape(src_obj, shape)
         edges, coverage, spans = project(shape, _faces(obj.Targets, world), obj.Mode, obj.Direction,
-                                         near_only=bool(getattr(obj, "NearSideOnly", False)))
+                                         near_only=bool(getattr(obj, "NearSideOnly", False)),
+                                         one_way=bool(getattr(obj, "OneWay", False)))
         obj.Coverage = coverage
         obj.MissedSpans = [f"{a:.4f}..{b:.4f}" for a, b in spans]
         if not edges:
@@ -1005,12 +1025,14 @@ def curve_project(ctx: HandlerContext) -> None:
     if not faces:
         raise GeometryError("the targets have no faces")
     try:
-        edges, coverage, spans = project(shape, faces, mode, direction, near_only=True)
+        edges, coverage, spans = project(shape, faces, mode, direction, near_only=True, one_way=True)
     except Exception as exc:  # noqa: BLE001 - OCC projection failures
         raise GeometryError(f"CAD.CURVE.PROJECT: the projection failed: {exc}") from None
     if not edges:
         raise GeometryError(f"CAD.CURVE.PROJECT: {src_obj.Name} misses every target face "
-                            f"along the {mode} projection; nothing was projected")
+                            f"along the {mode} projection; nothing was projected"
+                            + ("; the targets are behind it: Flip the direction" if mode == "direction" and
+                               project(shape, faces, mode, -direction, near_only=True, one_way=True)[0] else ""))
     obj = _doc(ctx).addObject("Part::FeaturePython", params.get("name", "ProjectedCurve"))
     ProjectedCurveFeature.setup(obj, (src_obj, [src_sub] if src_sub else []),
                                 [(o, s) for o, s in targets], mode, direction, world)
@@ -1386,7 +1408,10 @@ def analyze_edges(edges, index_of, samples, tolerances):
 def curve_analyze(ctx: HandlerContext) -> None:
     """CAD.CURVE.ANALYZE (SM-16): min radius, inflections and join continuity (read-only)."""
     params = ctx.command.params
-    obj, subname = _resolve(ctx, _require(ctx, "target"), ("Edge",))
+    target = _require(ctx, "target")
+    if isinstance(target, (list, tuple)):
+        return _curve_analyze_many(ctx, target, params)
+    obj, subname = _resolve(ctx, target, ("Edge",))
     shape = obj.Shape
     if subname:
         if params.get("edges") is not None:
@@ -1403,6 +1428,41 @@ def curve_analyze(ctx: HandlerContext) -> None:
         edges = list(shape.Edges)
     if not edges:
         raise GeometryError(f"{obj.Name} has no edges to analyze")
+    payload = analyze_edges(edges, edge_indexer(shape.Edges), *_analysis_settings(params))
+    payload["target"] = obj.Name + (f".{subname}" if subname else "")
+    ctx.artifacts.append(OperationArtifact(kind="curve_analysis", payload=payload))
+
+
+def _curve_analyze_many(ctx, target, params):
+    """M7 D-B044-8: a list of objects and 'Object.EdgeN' references, analysed together, so the joins between
+    the curves are reported too; each edge is named 'Object.EdgeN'."""
+    if params.get("edges") is not None:
+        raise GeometryError("edges applies to one target object; list 'Object.EdgeN' references in target instead")
+    if not target:
+        raise GeometryError("target lists no curve")
+    edges, owners = [], {}
+    for text in target:
+        obj, subname = _resolve(ctx, str(text), ("Edge",))
+        picked = [_element(obj, subname)] if subname else list(obj.Shape.Edges)
+        if not picked:
+            raise GeometryError(f"{obj.Name} has no edges to analyze")
+        edges += picked
+        owners.setdefault(obj.Name, edge_indexer(obj.Shape.Edges))
+
+    def index_of(edge):
+        for name, indexer in owners.items():
+            index = indexer(edge)
+            if index is not None:
+                return f"{name}.Edge{index}"
+        return None
+
+    payload = analyze_edges(edges, index_of, *_analysis_settings(params))
+    payload["target"] = [str(text) for text in target]
+    ctx.artifacts.append(OperationArtifact(kind="curve_analysis", payload=payload))
+
+
+def _analysis_settings(params):
+    """CAD.CURVE.ANALYZE's samples and (gap, angle, curvature) tolerances, checked."""
     samples = params.get("samples")
     samples = 64 if samples is None else int(samples)  # BUG-264 NEW-11: None is "absent"
     if not 8 <= samples <= 4096:
@@ -1417,9 +1477,7 @@ def curve_analyze(ctx: HandlerContext) -> None:
         raise GeometryError(f"CAD.CURVE.ANALYZE: {exc}") from None
     if min(tolerances) <= 0:
         raise GeometryError("tolerances must be greater than zero")
-    payload = analyze_edges(edges, edge_indexer(shape.Edges), samples, tolerances)
-    payload["target"] = obj.Name + (f".{subname}" if subname else "")
-    ctx.artifacts.append(OperationArtifact(kind="curve_analysis", payload=payload))
+    return samples, tolerances
 
 
 # -------------------------------------------------------------------- EDIT
@@ -1612,8 +1670,9 @@ def curve_edit(ctx: HandlerContext) -> None:
      "raise_degree": _raise_degree, "set_weights": _set_weights}[action](ctx, obj, before, after, payload)
     payload["deviation_mm"] = round(_deviation(before, after), 9)
     if obj.Mode != "poles":
-        ctx.warnings.append(f"CAD.CURVE.EDIT: {obj.Name} was interpolated through points; it is now "
-                            f"defined by its {after.NbPoles} poles")
+        # M7 D-B041-4: an information line (the panel's commit report), not a warning: the edit converts it
+        payload["note"] = (f"{obj.Label} was interpolated through points; it is now defined by its "
+                           f"{after.NbPoles} poles")
     for prop, kind, tip in (("Knots", "App::PropertyFloatList", "Knot values of a pole spline"),
                             ("Mults", "App::PropertyIntegerList", "Knot multiplicities of a pole spline")):
         if not hasattr(obj, prop):
