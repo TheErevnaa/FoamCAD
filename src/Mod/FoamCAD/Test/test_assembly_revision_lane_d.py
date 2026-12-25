@@ -16,6 +16,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -65,9 +66,8 @@ class Joint:
     def __init__(self, joint_type):
         self.JointType = joint_type
         self.Offset2 = Placement()
-        self.flips = 0
         self.offset_assignments = 0
-        self.Proxy = types.SimpleNamespace(flipOnePart=lambda _joint: setattr(self, "flips", self.flips + 1))
+        self.Proxy = types.SimpleNamespace(getAssembly=lambda _joint: None)
 
     def __setattr__(self, name, value):
         if name == "Offset2" and "Offset2" in self.__dict__:
@@ -90,7 +90,9 @@ def geometry_error():
 
 class JointValueTests(unittest.TestCase):
     def apply(self, joint, **params):
-        with patch_modules({"FoamApp": FAKE_FOAMCAD}):
+        # moving the parts into new limits needs geometry (bug4976_joint_edit_check.py)
+        with patch_modules({"FoamApp": FAKE_FOAMCAD}), \
+                patch.dict(_apply_joint_values.__globals__, {"_into_limits": lambda *_args: None}):
             _apply_joint_values(context("CAD.ASSEMBLY.JOINT.EDIT", **params), joint)
 
     def test_fields_follow_the_native_joint_type(self):
@@ -141,12 +143,16 @@ class JointValueTests(unittest.TestCase):
         with self.assertRaises(geometry_error()):
             self.apply(joint, angle_min=Quantity(0, "deg"))
 
-    def test_flip_uses_the_native_flip(self):
+    def test_flip_turns_a_part_only_when_asked(self):
+        # turning it needs geometry (p38_mate_flip_check.py)
         joint = Joint("Revolute")
-        self.apply(joint, flip=True)
-        self.assertEqual(joint.flips, 1)
-        self.apply(joint, flip=False)
-        self.assertEqual(joint.flips, 1)
+        with patch("foamcad.cad.assembly_mates.flip_part") as flip, \
+                patch.dict(_apply_joint_values.__globals__, {"_joint_refs": lambda _joint: ("A.Face1", "B.Face1")}):
+            self.apply(joint, flip=False)
+            flip.assert_not_called()
+            self.apply(joint, flip=True)
+        flip.assert_called_once()
+        self.assertEqual(flip.call_args.args[1:], (joint, "A.Face1", "B.Face1"))
 
 
 class Body:
@@ -185,7 +191,7 @@ class AssemblyWarnTests(unittest.TestCase):
     def test_warn_reaches_the_status_bar(self):
         seen = []
         statusbar = types.ModuleType("Gui.statusbar")
-        statusbar.user_warning = seen.append
+        statusbar.user_warning = statusbar.user_error = seen.append
         fake_gui = types.ModuleType("FoamGui")
         with patch_modules({"FoamApp": types.ModuleType("FoamApp"), "FoamGui": fake_gui,
                                       "Gui.statusbar": statusbar}):

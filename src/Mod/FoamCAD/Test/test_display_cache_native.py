@@ -37,7 +37,7 @@ class DisplayCacheTests(unittest.TestCase):
         self.assertEqual(cache.hits, 1)
 
     def test_preview_carries_distinct_world_transforms_and_valid_volume(self):
-        from foamcad.facade import Facade, Command, Actor, Source
+        from foamcad.facade import Facade, Command, Actor, Quantity, Source
         from foamcad.capability import CapabilityRegistry
         from foamcad.revision import RevisionGraph
         from foamcad.semantic import RegionTable
@@ -54,13 +54,13 @@ class DisplayCacheTests(unittest.TestCase):
             model = Facade(document=doc, graph=RevisionGraph(), regions=RegionTable(),
                            capabilities=CapabilityRegistry.from_csv())
             register_all(model)
-            result = geometry_preview(model, Command('CAD.PRIMITIVE.CREATE', Actor.USER,
-                Source.GUI, model.head, 'test', {'kind': 'box', 'name': 'Another'}))
+            result = geometry_preview(model, Command('CAD.FEATURE.SET', Actor.USER,
+                Source.GUI, model.head, 'test', {'object': 'Box', 'property': 'Length', 'value': Quantity(20.0, 'mm')}))
             instances = [a.payload for a in result.artifacts if a.payload['object'].startswith('Occurrence')]
             self.assertEqual(len(instances), 3)
             self.assertEqual({p['placement']['position'][0] for p in instances}, {30, 60, 90})
             self.assertEqual(len({p['geometry_key'] for p in instances}), 1)
-            self.assertTrue(all(abs(p['volume']-1000)<1e-8 for p in instances))
+            self.assertTrue(all(abs(p['volume']-2000)<1e-8 for p in instances))
             self.assertGreaterEqual(result.artifacts[0].payload['performance']['shared_instance_hits'], 2)
         finally:
             FoamApp.closeDocument(doc.Name)

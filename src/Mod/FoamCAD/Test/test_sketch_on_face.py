@@ -470,6 +470,7 @@ class TestRevolveRefusesAnEmptyResult(unittest.TestCase):
         document.addObject = lambda _type, _name: created.append(_Revolution()) or created[-1]
         fake = types.ModuleType("FoamApp")
         fake.Vector = lambda *xyz: xyz
+        fake.getActiveTransaction = lambda: None  # read by the merge observer once an earlier module started it
         ctx = _ctx(document, "CAD.REVOLVE", profile="Sketch", axis="Z")
         # the kernel module the BUG-2480 crossing test imports; this profile has no region, so none of it is read
         with patch_modules({"FoamApp": fake, "Part": types.ModuleType("Part")}):

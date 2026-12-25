@@ -124,6 +124,9 @@ for _m in list(sys.modules.values()):
         _m._qt = (lambda real=_real: (real()[0], _FakeGui))
 
 _save_path = [""]
+# BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+# calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+os.environ.pop("FOAMCAD_MCP_INPUT", None)
 QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (_save_path[0], ""))
 # the import commands ask through options_host.file_dialog (PLAN-021), which calls the static open dialog
 QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (_OpenDialog.path, ""))

@@ -134,6 +134,15 @@ def drive_bulk_rename(operation, values, group_by=None):
     return form
 
 
+def counted(dock):
+    """The count shown once it is worked out (BUG-4777: on the preview lane, beside the window)."""
+    settle(0.9)
+    end = time.time() + 30
+    while "calculating" in dock._foamcad_count.text() and time.time() < end:
+        settle(0.2)
+    return label_number(dock._foamcad_count.text())
+
+
 def label_number(text):
     import re
 
@@ -167,13 +176,11 @@ def section_defeature():
           "every rule type of CF-3 has a control in the one dock")
     d._foamcad_holes_on.setChecked(True)
     d._foamcad_hole_diameter.setValue(6.0)
-    settle(0.9)
-    hole_only = label_number(d._foamcad_count.text())
+    hole_only = counted(d)
     check(hole_only is not None and hole_only >= 1, "ticking the hole rule shows a live count: %r" % d._foamcad_count.text())
     boss = d.findChild(QtWidgets.QCheckBox, "FoamCADDefeature_max_boss_diameter")
     boss.setChecked(True)
-    settle(0.9)
-    with_boss = label_number(d._foamcad_count.text())
+    with_boss = counted(d)
     check(with_boss is not None and hole_only is not None and with_boss > hole_only,
           "adding the boss rule raises the count (%s -> %s)" % (hole_only, with_boss))
     before = len(doc.Objects)
@@ -186,14 +193,11 @@ def section_defeature():
     rr.setChecked(True)
     sense = d.findChild(QtWidgets.QComboBox, "FoamCADDefeatureSense")
     sense.setCurrentIndex(sense.findText("any"))
-    settle(0.9)
-    any_n = label_number(d._foamcad_count.text())
+    any_n = counted(d)
     sense.setCurrentIndex(sense.findText("concave"))
-    settle(0.9)
-    concave_n = label_number(d._foamcad_count.text())
+    concave_n = counted(d)
     sense.setCurrentIndex(sense.findText("convex"))
-    settle(0.9)
-    convex_n = label_number(d._foamcad_count.text())
+    convex_n = counted(d)
     check(any_n and any_n > 0 and concave_n == 0 and convex_n == any_n,
           "a filleted box: any=%s, concave-only=%s, convex-only=%s" % (any_n, concave_n, convex_n))
     d.close()

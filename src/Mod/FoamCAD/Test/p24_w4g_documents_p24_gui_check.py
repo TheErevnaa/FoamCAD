@@ -53,6 +53,27 @@ def main():
     from foamcad.facade import Actor, Command, Source
     from foamcad.facade.envelope import Quantity
 
+    # BUG-2996 needs an installed ODA File Converter. FoamCAD only looks for the file and names it, it never starts it,
+    # so where none is installed an empty file at the place its installer uses stands in, for the workers as well.
+    from foamcad.cad.dxf_import import find_dwg_converter
+
+    converter = find_dwg_converter()
+    program_files = os.environ.get("ProgramFiles")
+    if converter is None:
+        converter = os.path.join(tempfile.mkdtemp(prefix="w4g_programs_"), "ODA", "ODAFileConverter 0.0.0",
+                                 "ODAFileConverter.exe")
+        os.makedirs(os.path.dirname(converter))
+        open(converter, "wb").close()
+        os.environ["ProgramFiles"] = str(Path(converter).parents[2])  # test-hygiene-ok: put back at the end
+        from Gui import job_host
+
+        pool = job_host.host().start_pool()  # its workers have the environment of the program's start: new ones
+        pool.environment["PROGRAMFILES"] = os.environ["ProgramFiles"]
+        for name in pool.slots:
+            pool.kill(name)
+        assert pool.wait_ready(120.0), "the new workers did not start"
+        print("[INFO] no ODA File Converter on this machine: an empty file stands in at %s" % converter, flush=True)
+
     app = QtWidgets.QApplication.instance()
     window = Gui.getMainWindow()
 
@@ -196,7 +217,7 @@ def main():
         result = run("DRAWING.EXPORT.DWG", sheet=sheets[0], path=str(dwg2))
         dwg_art = next((a.payload for a in getattr(result, "artifacts", ()) if a.kind == "drawing_dwg"), {})
         check(result is not None and result.succeeded and str(dwg_art.get("converter", "")).lower().endswith(
-              "odafileconverter.exe") and os.path.isfile(dwg_art.get("converter", "")),
+              "odafileconverter.exe") and os.path.normcase(dwg_art["converter"]) == os.path.normcase(converter),
               "BUG-2996 DRAWING.EXPORT.DWG (GUI route, worker) with no converter finds the installed ODA converter",
               (getattr(result, "message", None), dwg_art.get("converter"), dwg_art.get("command")))
         drawing_panels.open_export_pdf()
@@ -280,6 +301,8 @@ def main():
         traceback.print_exc()
         check(False, "the check completes without exception")
     finally:
+        if program_files is not None:
+            os.environ["ProgramFiles"] = program_files  # test-hygiene-ok: puts back what was set above
         general.SetString("FileOpenSavePath", old_folder)
         dialog_prefs.SetBool("DontUseNativeDialog", old_native)
         try:

@@ -148,10 +148,7 @@ def main():
         label = dialog.findChild(QtWidgets.QLabel, "FoamCADMateInferred")
         wait(lambda: "Inferred:" in label.text())
         count_before = len(joints(doc))
-        click(ok_button(dialog))
-        status = dialog.findChild(QtWidgets.QLabel, "FoamCADMateStatus")
-        wait(lambda: "created" in status.text())  # PLAN-021 A5-01: the card stays open for the next pair
-        dialog.reject()
+        click(ok_button(dialog))  # OD-1: started by a single click, the card closes after one mate
         wait(lambda: card("FoamCADAssemblyMateCard") is None)
         check("C4 OK makes exactly one joint", len(joints(doc)) == count_before + 1,
               "%d -> %d" % (count_before, len(joints(doc))))

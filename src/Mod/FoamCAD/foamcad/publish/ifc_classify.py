@@ -128,12 +128,14 @@ def suggest(label: str, dims, stored: str | None = None) -> dict:
 def _objects(ctx: HandlerContext) -> list:
     from . import handlers as H  # noqa: PLC0415 - handlers imports this package
 
+    # a BIM space is an IfcSpace by itself, never one of the element classes
     return H._export_objects(ctx, flatten_containers=True)
 
 
 def ifc_classify(ctx: HandlerContext) -> None:
     """PUB.IFC_CLASSIFY: propose (and with ``apply`` store) an IFC class per solid."""
     from . import ifc_export as E  # noqa: PLC0415
+    from .model_bodies import export_shape  # noqa: PLC0415
 
     params = ctx.command.params
     apply = bool(params.get("apply", True))
@@ -144,7 +146,7 @@ def ifc_classify(ctx: HandlerContext) -> None:
     rows, changed = [], 0
     for obj in objects:
         stored = E.infer_class(E._get(obj, E.PROP_CLASS)) or E.infer_class(E._get(obj, "IfcType"))
-        dx, dy, dz, angle = shape_plan_extents(obj.Shape)
+        dx, dy, dz, angle = shape_plan_extents(export_shape(obj))
         found = suggest(obj.Label, (dx, dy, dz), None if overwrite else stored)
         if found["source"] == "geometry" and abs(angle) > 1e-6:
             found["rule"] += f" (measured along its edges, turned {angle:g} deg in plan)"

@@ -142,6 +142,7 @@ def cell_point(view_name, row, column, title=None, left=None):
             model = _qt_live.view_model(view)
             parent = None
             index = model.index(row, column)
+            view.scrollTo(index)  # PLAN-038 F-19-6: the list is as wide as the panel and scrolls by itself
             rect = view.visualRect(index)
             if not rect.isValid():
                 return None

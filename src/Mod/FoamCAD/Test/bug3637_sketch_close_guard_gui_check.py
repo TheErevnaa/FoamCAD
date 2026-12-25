@@ -26,7 +26,7 @@ import time
 import traceback
 from pathlib import Path
 
-FIXTURE = r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\sessions\w4-draft-M5\M5.foamcad"
+FIXTURE = _os_bug4533.environ.get("BUG3637_FIXTURE") or r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\sessions\w4-draft-M5\M5.foamcad"
 
 
 def main():

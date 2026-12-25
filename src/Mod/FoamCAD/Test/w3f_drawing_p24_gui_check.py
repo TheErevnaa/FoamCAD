@@ -24,9 +24,13 @@ VIEW_AT = (200.0, 150.0)  # the base view's centre on the sheet (mm)
 
 
 def _page():
+    """The drawing page in front; the first one may belong to a document an earlier script left open."""
+    import FoamGui
     from Gui import drawing_sheet_pick as P
+    from PySide6 import QtWidgets
     pages = P.page_views()
-    return pages[0] if pages else None
+    front = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea).activeSubWindow()
+    return next((p for p in pages if front is not None and front.isAncestorOf(p)), pages[0] if pages else None)
 
 
 def _dock():
@@ -334,6 +338,9 @@ def scenario(live, lane):
                    {"ghost": rects, "pointer": sheet_pt, "ghost_cursor": cursor})
 
         # ---- BUG-3151: two sheet clicks in quick succession with Keep tool open place two views
+        # OD-1 (owner, 2026-12-21): a tool started by one click works once, so the box is ticked by hand
+        live.ptr(action="click", widget="FoamCADOptions", item="Keep tool open", wait_ms=500)
+        lane.check(live.keep_open() is True, "BUG-3151: Keep tool open is ticked", live.keep_open())
         count = len(s.objects("TechDraw::DrawViewPart"))
         undo0, mark = live.undo(), RECORDER.mark()
         # each click is delivered whole (press and release); the second lands while the first view's hidden-line

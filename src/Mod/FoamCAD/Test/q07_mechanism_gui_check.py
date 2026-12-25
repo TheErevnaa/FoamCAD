@@ -12,7 +12,7 @@ import traceback
 def main():
     import FoamApp
     import FoamGui
-    from PySide6 import QtCore, QtWidgets
+    from PySide6 import QtCore, QtTest, QtWidgets
     from Gui.commands import invoke
     from Gui import commands_assembly as ca
 
@@ -64,9 +64,10 @@ def main():
         doc.getObject(ly).Placement = y.Placement
         run("CAD.ASSEMBLY.GROUND", assembly=asm, target=lx)
         from foamcad.facade.envelope import Quantity
-        for name, d in (("D1", 10), ("D2", 20)):
+        for name in ("D1", "D2"):
             run("CAD.ASSEMBLY.JOINT.CREATE", assembly=asm, name=name, joint_type="Distance",
-                reference1=lx + ".Face6", reference2=ly + ".Face5", distance=Quantity(d, "mm"))
+                reference1=lx + ".Face6", reference2=ly + ".Face5", distance=Quantity(10, "mm"))
+        doc.getObjectsByLabel("D2")[0].Distance = 20  # JOINT.CREATE refuses the contradiction (BUG-4991); a file can hold one
         window = FoamGui.getMainWindow()
         # The evidence session has no docked native Model tree: stand one in, populated from the
         # document, so the real Structure-panel code path (install_toolbar) is exercised.
@@ -133,6 +134,13 @@ def main():
         settle(1.5)
         check("Activate puts the assembly's DOF summary on the panel",
               "Active" in label.text() and "DOF" in label.text(), label.text())
+        # Esc in the Structure tree leaves the active assembly, and the panel says so
+        assembly = doc.getObject(asm)
+        check("the assembly is in edit after Activate", assembly.ViewObject.isInEditMode())
+        QtTest.QTest.keyClick(window_tree(), QtCore.Qt.Key_Escape)
+        settle(1.0)
+        check("Esc in the Structure tree leaves the active assembly", not assembly.ViewObject.isInEditMode())
+        check("the panel drops the word Active then", "Active" not in label.text() and "DOF" in label.text(), label.text())
         FoamGui.ActiveDocument.resetEdit()
         # Joint diagnostics button
         FoamGui.Selection.clearSelection()

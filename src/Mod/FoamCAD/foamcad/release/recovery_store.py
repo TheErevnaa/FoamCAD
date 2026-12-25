@@ -27,6 +27,7 @@ Four guarantees carry the weight here:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import threading
@@ -137,6 +138,24 @@ def _safe_component(name: str) -> str:
     return cleaned.strip(" .") or "document"
 
 
+#: A label longer than this gets a cut folder name: Windows takes no path of more than 259 characters.
+_LONG_LABEL = 100
+
+
+def _payload_name(created_ns: int, document) -> str:
+    """``<created_ns>-<document>.foamcad``. The document's Uid is in the name, not in the record: 1.1.6 takes a record
+    with a field it does not know for a damaged one, and deletes its payload."""
+    uid = "".join(c for c in str(getattr(document, "Uid", "") or "") if c.isalnum())[:12]
+    return f"{created_ns}-{uid}.foamcad" if uid else f"{created_ns}.foamcad"
+
+
+def document_key(record: CheckpointRecord) -> tuple:
+    """F-1-1/F-1-2: the document a checkpoint is of. Every first unsaved model has the label Design_00, so the label
+    and the source say nothing: the session, the document's Uid and its file do (1.1.6 wrote no Uid: the label)."""
+    uid = Path(record.file).stem.partition("-")[2]
+    return record.owner, uid or "label:" + record.document, record.source_path
+
+
 @dataclass
 class PendingCheckpoint:
     """A checkpoint payload written by the owner thread, not yet recorded.
@@ -227,7 +246,12 @@ class RecoveryStore:
         return now
 
     def _directory(self, document: str) -> Path:
-        return self.root / _safe_component(document)
+        name = _safe_component(document)
+        directory = self.root / name
+        if len(name) > _LONG_LABEL and not directory.is_dir():
+            digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:12]
+            return self.root / f"{name[:_LONG_LABEL].strip(' .')}-{digest}"
+        return directory
 
     def _metadata_path(self, record: CheckpointRecord) -> Path:
         return self._directory(record.document) / f"{record.created_ns}.json"
@@ -277,7 +301,7 @@ class RecoveryStore:
         directory = self._directory(label)
         directory.mkdir(parents=True, exist_ok=True)
 
-        filename = f"{created_ns}.foamcad"
+        filename = _payload_name(created_ns, document)
         payload = directory / filename
         key = self._document_key(document)
         # The save emits FinishSave, and the history observer answers with
@@ -428,7 +452,7 @@ class RecoveryStore:
         created_ns = self._created_ns(document)
         directory = self._directory(label)
         directory.mkdir(parents=True, exist_ok=True)
-        filename = f"{created_ns}.foamcad"
+        filename = _payload_name(created_ns, document)
         payload = directory / filename
         key = self._document_key(document)
         self._copying, self._copying_path = key, _norm_path(payload)  # begin runs StartSave observers
@@ -451,7 +475,7 @@ class RecoveryStore:
         created_ns = self._created_ns(document)
         directory = self._directory(label)
         directory.mkdir(parents=True, exist_ok=True)
-        filename = f"{created_ns}.foamcad"
+        filename = _payload_name(created_ns, document)
         return ExternalCheckpoint(self, document, self._document_key(document), label, created_ns, filename,
                                   directory / filename, reason, on_done)
 
@@ -481,16 +505,27 @@ class RecoveryStore:
     #: still be about to record a recent one, so only old ones are swept.
     _ORPHAN_AGE_S = 3600
 
-    def _enforce_retention(self, document: str) -> None:
-        """Keep the ``keep`` newest checkpoints per source file of one label.
+    def _in_other_window(self, record) -> bool:
+        """BUG-4936: whether another FoamCAD that still runs wrote it: not this window's to clean or to retire."""
+        return record.owner not in ("", self.owner) and self._alive(record.owner)
 
-        Grouped by source because the directory is named by label: two open
-        files that share a label must not evict each other's only checkpoint.
+    def _enforce_retention(self, document: str) -> None:
+        """Keep the ``keep`` newest checkpoints of each document of one label.
+
+        The directory is named by label, and two documents that share one, open together or in a session that crashed
+        (F-1-1), must not evict each other's work, nor may two windows (BUG-4936): each cleans its own and those of
+        windows that have ended. Checkpoints that are no longer offered (retired, or older than the file) share one
+        budget per source file.
         """
         seen = {}
+        retired = self._retired_identities(self._directory(document))
         for record in self.list(document):  # newest first
-            seen[record.source_path] = seen.get(record.source_path, 0) + 1
-            if seen[record.source_path] <= self.keep:
+            if self._in_other_window(record):
+                continue
+            offered = self._record_identity(record) not in retired and self._newer_than_source(record)
+            key = document_key(record) if offered else record.source_path
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] <= self.keep:
                 continue
             directory = self._directory(record.document)
             for path in (directory / record.file, self._metadata_path(record)):
@@ -513,6 +548,8 @@ class RecoveryStore:
         for path in entries:
             if path.name in named or path.suffix == ".json":
                 continue  # an unreadable .json is reported by scan(), not deleted
+            if path.suffix == ".foamcad" and (directory / (path.stem.partition("-")[0] + ".json")).exists():
+                continue  # nor is the payload it names: a newer version may have written both
             try:
                 if path.is_file() and path.stat().st_mtime < cutoff:
                     path.unlink()
@@ -610,12 +647,12 @@ class RecoveryStore:
     def mark_recovered(self, record: CheckpointRecord, restored_path: str = "") -> int:
         """Stop offering a restored checkpoint and its older siblings.
 
-        Siblings are the earlier checkpoints of the same label and source, so
-        recovering one document never hides another document's work.
+        Siblings are the earlier checkpoints of the same document (`document_key`), so
+        recovering one document never hides another document's work, nor that of a window still running.
         """
         older = [r for r in self.scan().records
-                 if r.document == record.document and r.source_path == record.source_path
-                 and r.created_ns <= record.created_ns]
+                 if document_key(r) == document_key(record)
+                 and r.created_ns <= record.created_ns and not self._in_other_window(r)]
         return self._write_retirement(older or [record], reason="recovered", saved_path=str(restored_path))
 
     def _write_retirement(self, records, *, reason, saved_path) -> int:
@@ -791,11 +828,23 @@ class RecoveryStore:
             if bound is not None and bound[0] is document:
                 self._bound_sources.pop(key, None)
 
-    def _retired_identities(self) -> set[str]:
+    @staticmethod
+    def _newer_than_source(record) -> bool:
+        """Whether *record* was taken after its source file was last written."""
+        source_mtime_ns = record.source_mtime_ns
+        if record.source_path:
+            try:
+                source_mtime_ns = max(source_mtime_ns, Path(record.source_path).stat().st_mtime_ns)
+            except OSError:
+                pass  # A missing source makes recovery more useful.
+        return record.created_ns > source_mtime_ns
+
+    def _retired_identities(self, directory=None) -> set[str]:
+        """The retired checkpoints of the store, or of one label's *directory*."""
         retired = set()
         if not self.root.is_dir():
             return retired
-        for path in self.root.glob("*/.retired"):
+        for path in self.root.glob("*/.retired") if directory is None else (directory / ".retired",):
             try:
                 payload = load_json(path)
                 retired.update(str(item) for item in payload.get("records", ()))
@@ -825,13 +874,7 @@ class RecoveryStore:
                     live[record.owner] = self._alive(record.owner)
                 if live[record.owner]:
                     continue
-            source_mtime_ns = record.source_mtime_ns
-            if record.source_path:
-                try:
-                    source_mtime_ns = max(source_mtime_ns, Path(record.source_path).stat().st_mtime_ns)
-                except OSError:
-                    pass  # A missing source makes recovery more useful.
-            if record.created_ns <= source_mtime_ns:
+            if not self._newer_than_source(record):
                 continue
             if after_ns is not None and record.created_ns <= after_ns:
                 continue
@@ -869,8 +912,12 @@ class RecoveryStore:
         # Beside the target and renamed into place: a failed copy (disk full)
         # must not leave a partial file that this method then refuses to replace.
         partial = target.with_name(f"{target.name}.{os.getpid()}.partial")
+        from ..cad.pack_and_go import copy_for_folder  # noqa: PLC0415
+
         try:
-            shutil.copy2(payload, partial)
+            # F-22-15: the payload has its links as the document had them, relative to the folder of its file
+            if not record.source_path or not copy_for_folder(payload, partial, record.source_path, target):
+                shutil.copy2(payload, partial)
             os.replace(partial, target)
         except BaseException:
             try:

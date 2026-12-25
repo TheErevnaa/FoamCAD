@@ -115,7 +115,7 @@ def _body_checks(facade, graph, doc, name, expected, label, tol, differ=True):
 
 def _car(path):
     if not os.path.exists(path):
-        print(f"     -> skipped: no 911 document at {path}")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % path)
         return
     print(f"     -> {path}")
     car = FoamApp.openDocument(path)

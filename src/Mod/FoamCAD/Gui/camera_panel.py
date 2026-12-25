@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 
 from foamcad.cad import camera as cam
+from foamcad.cad.number_text import read_list
 from foamcad.cad.units import deg, mm as length_mm
 
 try:
@@ -31,9 +32,9 @@ try:
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     import camera_view  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 # -- pure ---------------------------------------------------------------------------------------------------
@@ -188,9 +189,9 @@ def photo_pairs(text: str) -> tuple[list[list[float]], list[list[float]]]:
         if not line.strip() or line.lstrip().startswith("#"):
             continue
         try:
-            fields = [float(item) for item in line.replace(",", " ").split()]
-        except ValueError:
-            raise ValueError(tr("line {number}: numbers only").format(number=number)) from None
+            fields = read_list(line, 5)
+        except ValueError as exc:
+            raise ValueError(tr("line {number}: numbers only").format(number=number) + f" ({kernel_words(exc)})") from None
         if len(fields) != 5:
             raise ValueError(tr("line {number}: need 5 numbers 'x y z px py', got {count}").format(
                                  number=number, count=len(fields)))
@@ -313,10 +314,12 @@ def camera_panel(command, document):  # pragma: no cover - GUI
                   if getattr(ended, "succeeded", False) else None)  # are no longer an edit
         return result
 
-    dock = show_options(command.__class__.__name__, "Camera", fields, apply, preview=show,
-                        instructions="Edits move the 3D view live. Done stores the camera on the document; "
+    from .sketch_fillet import anything_in_edit  # noqa: PLC0415
+
+    dock = show_options(command.__class__.__name__, "Camera", fields, apply, preview=show, allow_edit=anything_in_edit(),
+                        instructions=tr("Edits move the 3D view live. Done stores the camera on the document; "
                                      "Esc or closing puts your view back. Undo after Done removes the stored "
-                                     "camera; the view stays as it is.",  # M7 D-B062-2
+                                     "camera; the view stays as it is."),  # M7 D-B062-2
                         prompt=tr("Edit the camera; Done stores it, Esc puts your view back."))
     if dock is None:
         return None
@@ -409,10 +412,13 @@ def render_panel(command, document, names):  # pragma: no cover - GUI
         remember_folder("image", params["path"])
         return invoke(command.operation_id, **params)
 
+    from .sketch_fillet import anything_in_edit  # noqa: PLC0415
+
     return show_options(command.__class__.__name__, "Render Camera Image", fields, apply, preview=preview,
-                        instructions="Choose a stored camera, a saved view or (this view), and the PNG to write; 0 "
+                        allow_edit=anything_in_edit(),
+                        instructions=tr("Choose a stored camera, a saved view or (this view), and the PNG to write; 0 "
                                      "keeps the camera's own size and scale. Done writes the picture (the model is "
-                                     "not changed).",
+                                     "not changed)."),
                         prompt=tr("Choose the camera and the PNG file, then Done."))
 
 
@@ -531,9 +537,12 @@ def match_photo_panel(command, document, photo_path):  # pragma: no cover - GUI
     # W7-X32 (BUG-2301): the model points are picked in the view while the panel is open, so the live selection is
     # this tool's input, not a new target: without ``follows_selection`` a pick left selected made Done answer
     # "Still targeting ..." and solve nothing.
+    from .sketch_fillet import anything_in_edit  # noqa: PLC0415
+
     dock = show_options(command.__class__.__name__, "Match Photo Camera", fields, apply, preview=preview,
-                        instructions="1. Click a model point in the view. 2. Click the same place on the photo. "
-                                     "Repeat for 4+ pairs, then Done solves the camera.",
+                        allow_edit=anything_in_edit(),
+                        instructions=tr("1. Click a model point in the view. 2. Click the same place on the photo. "
+                                     "Repeat for 4+ pairs, then Done solves the camera."),
                         prompt=tr("Click a model point, then the same place on the photo; repeat."),
                         follows_selection=True)
     if dock is None:

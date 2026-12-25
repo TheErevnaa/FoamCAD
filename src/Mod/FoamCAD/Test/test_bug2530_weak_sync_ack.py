@@ -52,6 +52,20 @@ class WeakSyncAck(unittest.TestCase):
         self.assertIsNone(ref())
         self.held[-1]({"kind": "ok"})
 
+    def test_an_ack_waiting_in_the_event_queue_does_not_keep_the_executor_alive(self):
+        """BUG-5052: it was posted while the document closed and waited behind the close's one collection."""
+        ex = self.make()
+        queue = []
+        ex.scheduler.post = queue.append
+        ex._send_plan("p0", _Plan())
+        self.held[-1]({"kind": "ok"})
+        self.assertEqual(len(queue), 1)
+        ref = weakref.ref(ex)
+        del ex
+        gc.collect()
+        self.assertIsNone(ref(), "the queued ack keeps the closed document's executor alive")
+        queue[0]()                              # its turn comes: dropped quietly
+
     def test_an_ack_for_a_live_executor_is_still_posted_and_handled(self):
         ex = self.make()
         seen = []

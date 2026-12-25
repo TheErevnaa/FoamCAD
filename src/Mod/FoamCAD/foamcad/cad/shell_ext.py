@@ -29,6 +29,59 @@ class PerFaceShellError(Exception):
     """The per-face shell cannot be built; the message says why."""
 
 
+def _found_again(face, shape) -> list:
+    """The faces of `shape` (1-based) that lie where `face` lay: they share more than half of the smaller one's area."""
+    def shared(other):
+        try:
+            return face.BoundBox.intersect(other.BoundBox) and face.common(other).Area > 0.5 * min(face.Area, other.Area)
+        except Exception:  # noqa: BLE001 - OCCT gives up on the pair: not the same face
+            return False
+
+    return [k for k, other in enumerate(shape.Faces, 1) if shared(other)]
+
+
+def _names_hold(base) -> bool:
+    """Do the names of the faces of `base` tell which face is which? Not without names, and not when it is built on a
+    Part::MultiFuse whose refining merged faces: that one keeps the names of the faces before, more than it has."""
+    def named(shape, number):
+        name = f"Face{number}"
+        return (shape.getElementMappedName(name) or name) != name
+
+    shapes = [s for s in (getattr(o, "Shape", None) for o in base.OutListRecursive) if hasattr(s, "ElementMapSize")]
+    return named(base.Shape, 1) and not any(named(s, len(s.Faces) + 1) for s in [base.Shape, *shapes])
+
+
+def faces_now(obj, base, prop: str, numbers) -> list:
+    """BUG-5112: for each of the faces `numbers` that `base` had, the numbers it has now. An edit of the body numbers its
+    faces anew, so a shell that knows its faces by number took another one. The hidden link ``<prop>Link`` follows them
+    by name, as Part's Thickness does; a face without a name is looked for where it lay (``<prop>Kept``).
+    ``<prop>Seen`` are the numbers found last: other `numbers` are a new choice. Called in execute, and when a file
+    saved without these properties is opened."""
+    import Part  # noqa: PLC0415
+
+    link, kept, seen = f"{prop}Link", f"{prop}Kept", f"{prop}Seen"
+    if link not in obj.PropertiesList:
+        obj.addProperty("App::PropertyLinkSub", link, "Shell", f"The faces of {prop}, followed by name", 0, False, True)
+        obj.addProperty("Part::PropertyPartShape", kept, "Shell", f"The faces of {prop} as they were", 0, False, True)
+        obj.addProperty("App::PropertyIntegerList", seen, "Shell", f"The numbers {prop} had last", 0, False, True)
+    numbers, shape, hold = [int(i) for i in numbers], base.Shape, _names_hold(base)
+    now = [[i] for i in numbers]
+    if list(getattr(obj, seen)) == numbers:
+        linked = getattr(obj, link)
+        names = linked[1] if hold and linked and linked[0] is base else [""] * len(numbers)
+        now = [[int(name[4:])] if name.startswith("Face") else _found_again(face, shape)  # "?Face3": the name is gone
+               for name, face in zip(names, getattr(obj, kept).Faces)]
+        if not all(now):
+            raise ValueError(f"{base.Label} no longer has the faces chosen for this shell")
+    flat = [i for found in now for i in found]
+    faces = Part.Compound([shape.Faces[i - 1] for i in flat])
+    faces.ElementMap = {}
+    setattr(obj, link, (base, [f"Face{i}" for i in flat]) if hold and flat else None)
+    setattr(obj, kept, faces)
+    setattr(obj, seen, flat)
+    return now
+
+
 def plan(shape, open_faces, default, overrides):
     """Per-face thicknesses {1-based face: mm} for every face that keeps a wall, validated."""
     if len(shape.Solids) != 1:
@@ -254,12 +307,27 @@ class PerFaceShellFeature:
         base = getattr(obj, "Base", None)
         if base is None:
             return
-        overrides = {int(k): float(v) for k, v in json.loads(obj.FaceThicknesses or "{}").items()}
+        opened, overrides = self._faces(obj)
         make = build if getattr(obj, "Inward", True) else build_outward
-        obj.Shape = make(base.Shape, set(obj.OpenFaces), float(obj.Thickness.Value), overrides)[0]
+        obj.Shape = make(base.Shape, set(opened), float(obj.Thickness.Value), overrides)[0]
+
+    @staticmethod
+    def _faces(obj):
+        """(the opened faces, {face: wall thickness}) by the numbers the faces of Base have now (BUG-5112)."""
+        opened = [i for found in faces_now(obj, obj.Base, "OpenFaces", obj.OpenFaces) for i in found]
+        if opened != list(obj.OpenFaces):
+            obj.OpenFaces = opened
+        overrides = {int(k): float(v) for k, v in json.loads(obj.FaceThicknesses or "{}").items()}
+        now = faces_now(obj, obj.Base, "FaceThicknesses", overrides)
+        walls = {i: value for found, value in zip(now, overrides.values()) for i in found}
+        if walls != overrides:
+            obj.FaceThicknesses = json.dumps({str(k): v for k, v in walls.items()})
+        return opened, walls
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        if "OpenFacesLink" not in obj.PropertiesList and obj.Base is not None and not obj.Base.Shape.isNull():  # saved up to 1.1.6
+            self._faces(obj)
 
     def __getstate__(self):
         return None

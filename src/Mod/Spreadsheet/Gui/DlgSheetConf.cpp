@@ -43,6 +43,7 @@ using namespace SpreadsheetGui;
 DlgSheetConf::DlgSheetConf(Sheet* sheet, Range range, QWidget* parent)
     : QDialog(parent)
     , sheet(sheet)
+    , alive(sheet)
     , ui(new Ui::DlgSheetConf)
 {
     ui->setupUi(this);
@@ -170,6 +171,10 @@ App::Property* DlgSheetConf::prepare(
 
 void DlgSheetConf::accept()
 {
+    if (alive.expired()) {
+        reject();
+        return;
+    }
     bool commandActive = false;
     try {
         std::string rangeConf;
@@ -298,6 +303,10 @@ void DlgSheetConf::accept()
 
 void DlgSheetConf::onDiscard()
 {
+    if (alive.expired()) {
+        reject();
+        return;
+    }
     bool commandActive = false;
     try {
         std::string rangeConf;

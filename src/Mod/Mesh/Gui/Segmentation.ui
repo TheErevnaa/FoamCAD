@@ -48,7 +48,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="tolPln">
+       <widget class="Gui::DecimalSpinBox" name="tolPln">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -94,7 +94,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="crvCyl">
+       <widget class="Gui::DecimalSpinBox" name="crvCyl">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -111,7 +111,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="tol1Cyl">
+       <widget class="Gui::DecimalSpinBox" name="tol1Cyl">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -128,7 +128,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="QDoubleSpinBox" name="tol2Cyl">
+       <widget class="Gui::DecimalSpinBox" name="tol2Cyl">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -174,7 +174,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="crvSph">
+       <widget class="Gui::DecimalSpinBox" name="crvSph">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -191,7 +191,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="tolSph">
+       <widget class="Gui::DecimalSpinBox" name="tolSph">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -237,7 +237,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="crv1Free">
+       <widget class="Gui::DecimalSpinBox" name="crv1Free">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -254,7 +254,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="tol1Free">
+       <widget class="Gui::DecimalSpinBox" name="tol1Free">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -271,7 +271,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="QDoubleSpinBox" name="crv2Free">
+       <widget class="Gui::DecimalSpinBox" name="crv2Free">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -288,7 +288,7 @@
        </widget>
       </item>
       <item row="3" column="1">
-       <widget class="QDoubleSpinBox" name="tol2Free">
+       <widget class="Gui::DecimalSpinBox" name="tol2Free">
         <property name="singleStep">
          <double>0.010000000000000</double>
         </property>
@@ -319,6 +319,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections>
   <connection>

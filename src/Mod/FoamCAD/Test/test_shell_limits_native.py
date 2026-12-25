@@ -1,7 +1,7 @@
 """SM-63: the CAD.SHELL restrictions left open in ISSUE-31/ISSUE-35, as failing fixtures.
 
 Each test asserts the behaviour the restriction stops, and is marked
-expectedFailure. When one starts passing ("unexpected success"), the
+expectedFailure while it stands. When one starts passing ("unexpected success"), the
 restriction is lifted: update KNOWN_ISSUES and the register, then drop the
 marker. Each test prints what it measured, so a failure for another reason
 (an exception before the measurement) shows as a missing line.
@@ -99,9 +99,8 @@ class ShellLimitFixtures(unittest.TestCase):
         print("MEASURED Porsche thicken: %s" % ("committed" if result.succeeded else result.message), flush=True)
         self.assertTrue(result.succeeded, result.message)
 
-    @unittest.expectedFailure
     def test_thicken_builds_the_airliner_open_skin(self):
-        # ISSUE-31: SM-25 THICKEN fails on the fuselage ("Creation of geometry failed").
+        # ISSUE-31: SM-25 THICKEN failed on the fuselage ("Creation of geometry failed") until its freeform skins (T3).
         doc, run = self.open_copy(_AIRLINER)
         fuselage = doc.getObject("Fuselage").Shape
         cap = next(i for i, f in enumerate(fuselage.Faces, 1)
@@ -114,6 +113,11 @@ class ShellLimitFixtures(unittest.TestCase):
                      name="ThickenAlt")
         print("MEASURED airliner thicken: %s" % ("committed" if result.succeeded else result.message), flush=True)
         self.assertTrue(result.succeeded, result.message)
+        from foamcad.cad.volume import volume
+        wall = doc.getObject("ThickenAlt").Shape
+        self.assertTrue(wall.isValid())
+        self.assertEqual((len(wall.Solids), len(wall.Shells)), (1, 1))
+        self.assertAlmostEqual(volume(wall), 0.1 * source.Shape.Area, delta=0.02 * 0.1 * source.Shape.Area)
 
 
     @unittest.expectedFailure

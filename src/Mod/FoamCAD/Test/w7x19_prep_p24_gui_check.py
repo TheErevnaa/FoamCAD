@@ -18,7 +18,17 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import p24_live as L  # noqa: E402
 
-INEXACT = r"N:\FoamCAD\Plan\artifacts\plan-024-20261117\W7\R\J\fixtures-x8\files\Inexact.brep"
+
+def _inexact_file(folder):
+    """A 30 x 20 x 10 box whose edges and vertices carry a tolerance of 0.05 mm, as a BREP file."""
+    def write():
+        import Part
+        box = Part.makeBox(30, 20, 10)
+        box.fixTolerance(0.05)
+        path = Path(folder) / "Inexact.brep"
+        box.exportBrep(str(path))
+        return str(path)
+    return L.on_gui(write)
 
 
 def _status():
@@ -215,8 +225,9 @@ def scenario(live, lane):
 
     # ---- BUG-3492: T333 Fix Inexact Edges
     def inexact(tolerance, commit):
-        live.ex("DOC.IMPORT.BREP", path=INEXACT)
-        body = next((n for n in names() if n.startswith("Inexact")), "Inexact")
+        ok, value = live.ex("DOC.IMPORT.BREP", path=_inexact_file(live.folder))
+        body = next((n for n in names() if n.startswith("Inexact")), "")
+        lane.check(ok and bool(body), "fixture: the body with inexact edges is imported", str(value)[:300])
         live.c.tool("view_set", camera="iso", fit="all")
         opened("FoamCAD_PrepFixInexactEdges", body)
         before, u0 = set(names()), live.undo()
@@ -336,7 +347,7 @@ def scenario(live, lane):
                 doc.addObject("Part::Feature", "S1").Shape = Part.makePolygon(pts + [pts[0]])
                 doc.recompute()
             L.on_gui(build)
-            live.c.tool("view_set", camera="isometric", fit="all")
+            live.c.tool("view_set", camera="iso", fit="all")
 
         def undo():
             return L.on_gui(lambda: App.getDocument(state["doc"]).UndoCount)

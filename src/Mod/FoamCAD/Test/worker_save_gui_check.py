@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
+# gui_evidence long session: 1500 s -- four canon calls on the Pavilion, 95 s each alone, up to 290 s beside other sessions
 """PLAN-019 W3-SAVE live GUI check (Distribution/gui_evidence.py): stepped open by drop, worker save, autosave.
 
     python Distribution/gui_evidence.py --script Test/worker_save_gui_check.py --timeout 900
 
-Budget (BUG-3041): measured 636-659 s alone on 2026-11-22. The waits total ~51 s; the rest is six
-changeset_canon.canon calls on the Pavilion document at ~95 s each (W7/X34/live/diag_canon_time.txt).
+Budget (BUG-3041): the waits total ~50 s; the rest is four changeset_canon.canon calls on the Pavilion document at
+~95 s each alone (W7/X34/live/diag_canon_time.txt). With two more it outgrew the 900 s of a session, so inline mode
+and the autosave checkpoint are in worker_save_checkpoint_gui_check.py; the two may run side by side.
 
 Works on COPIES of N:\\FoamCAD\\Pavilion_Shell.FCStd in a temp directory (the original is never opened or written).
 
@@ -13,8 +15,6 @@ Works on COPIES of N:\\FoamCAD\\Pavilion_Shell.FCStd in a temp directory (the or
 2. Std_Save: the first save waits for the starting worker (BUG-4468); the second is written by the worker replica:
    the file re-opens with a canon equal to the live document, and the document is clean.
 3. An edit made while the worker writes leaves the document dirty (the file is valid at the saved revision).
-4. FOAMCAD_EXECUTION=inline: Std_Save runs no worker job and still saves.
-5. Autosave: a worker-written checkpoint is recorded, restores, and re-opens with an equal canon.
 """
 import os
 import shutil
@@ -24,7 +24,7 @@ import time
 import traceback
 from pathlib import Path
 
-SRC = Path(r"N:\FoamCAD\Pavilion_Shell.FCStd")
+SRC = Path(__file__).resolve().parents[5] / "Pavilion_Shell.FCStd"  # beside the tree the check runs from
 
 
 _PROGRESS = os.path.join(tempfile.gettempdir(), "wsgui_progress.log")
@@ -49,7 +49,6 @@ def main():
     sys.path.insert(0, str(here.parent))
     import changeset_canon as cc
     from Gui import save_driver
-    from foamcad.release.recovery_store import RecoveryStore
 
     passed = failed = 0
 
@@ -117,7 +116,7 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="wsgui"))
     copy_a, copy_b = work / "Pav_A.foamcad", work / "Pav_B.FCStd"
     if not SRC.exists():
-        print("[PASS] pavilion absent, skipped")
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % SRC, False)
         return
     shutil.copy2(SRC, copy_a)
     shutil.copy2(SRC, copy_b)
@@ -218,6 +217,7 @@ def main():
         return
 
     edit("W2")
+    del stalls[:]
     gaps[0] = 0.0
     last[0] = time.perf_counter()
     FoamGui.runCommand("Std_Save")
@@ -236,6 +236,8 @@ def main():
     print("   longest event-loop gap during the save: %.0f ms" % gaps[0], flush=True)
     check("worker save finished (not a fallback: %s)" % job.reason, job.state == "finished")
     check("edit during the save leaves the document dirty", gdoc.Modified)
+    for started, stack in stalls:
+        print("   stall, GUI thread at: %s" % " < ".join(stack), flush=True)
     check("event-loop gap during the save under 1000 ms (%.0f)" % gaps[0], gaps[0] < 1000)
     snap = work / "worker_written_copy.foamcad"
     shutil.copy2(copy_a, snap)
@@ -260,44 +262,6 @@ def main():
         print("   canon diff: %s" % "; ".join(map(str, cc.diff(cb, ca, 6))), flush=True)
     check("worker-written file re-opens with canon == live document (no property differences)", not cc.diff(cb, ca, 6))
     FoamApp.closeDocument(again.Name)
-
-    # -- 4. inline mode ----------------------------------------------------------------------------------------------
-    keep = os.environ.get("FOAMCAD_EXECUTION")
-    os.environ["FOAMCAD_EXECUTION"] = "inline"
-    try:
-        edit("W4")
-        n_hist = len(driver.history)
-        mtime = copy_a.stat().st_mtime_ns
-        FoamGui.runCommand("Std_Save")
-        pump(lambda: not gdoc.Modified, 120, "inline save")
-        check("FOAMCAD_EXECUTION=inline: no worker job, file saved",
-              doc.Name not in driver.jobs and len(driver.history) == n_hist and copy_a.stat().st_mtime_ns != mtime
-              and not gdoc.Modified)
-    finally:
-        if keep is None:
-            os.environ.pop("FOAMCAD_EXECUTION", None)
-        else:
-            os.environ["FOAMCAD_EXECUTION"] = keep
-
-    # -- 5. autosave round trip ---------------------------------------------------------------------------------------
-    store = RecoveryStore(work / "recovery")
-    edit("W5")
-    done = []
-    started = driver.checkpoint(store, doc, lambda record, error: done.append((record, error)))
-    check("worker checkpoint started", started)
-    if started:
-        pump(lambda: done, 600, "checkpoint record")
-        store.flush(30)
-        record, error = done[0] if done else (None, "no callback")
-        check("checkpoint recorded (%s)" % error, record is not None and error is None)
-        if record is not None:
-            out = store.restore(record, work / "recovered.foamcad")
-            recovered = FoamApp.openDocument(str(out))
-            ca, cb = cc.canon(recovered), cc.canon(doc)
-            if ca != cb:
-                print("   canon diff: %s" % "; ".join(map(str, cc.diff(cb, ca, 6))), flush=True)
-            check("recovered checkpoint canon == live document (no property differences)", not cc.diff(cb, ca, 6))
-            FoamApp.closeDocument(recovered.Name)
 
     ticker.stop()
     print("== W3-SAVE GUI check: %d passed, %d failed" % (passed, failed), flush=True)

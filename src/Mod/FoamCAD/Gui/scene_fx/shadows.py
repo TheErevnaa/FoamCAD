@@ -141,6 +141,9 @@ def make_group():
     lights = nodes.coin().SoGroup()
     lights.setName(LIGHTS_NAME)
     group.addChild(lights)
+    drawer = nodes.new_node("SoSeeThroughInGroup")
+    if drawer is not None:  # BUG-5043: see-through shapes are drawn from here, not each with new shadow maps
+        group.addChild(drawer)
     return group, lights
 
 

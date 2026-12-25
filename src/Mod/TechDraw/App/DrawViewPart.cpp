@@ -35,6 +35,7 @@
 // actual drawing routines in Gui
 
 
+#include <algorithm>
 #include <BRepAlgo_NormalProjection.hxx>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
@@ -278,6 +279,7 @@ App::DocumentObjectExecReturn* DrawViewPart::execute()
     }
 
     if (waitingForHlr()) {
+        updateMissed();
         return DrawView::execute();
     }
 
@@ -431,6 +433,18 @@ TechDraw::GeometryObjectPtr DrawViewPart::buildGeometryObject(const TopoDS_Shape
     return go;
 }
 
+//! FoamCAD (BUG-5129): a change that arrived while this view was being drawn was dropped, and the view kept
+//! the old shape. Draw it once more; true when that has started.
+bool DrawViewPart::redoMissedUpdate()
+{
+    if (!m_updateMissed || waitingForResult() || !isAttachedToDocument()) {
+        return false;
+    }
+    m_updateMissed = false;
+    recomputeFeature();
+    return waitingForResult();
+}
+
 //! continue processing after hlr thread completes
 void DrawViewPart::onHlrFinished()
 {
@@ -457,6 +471,9 @@ void DrawViewPart::onHlrFinished()
         return;  // FoamCAD (BUG-4612): undone while its hidden lines were found; it has no name now
     }
     showProgressMessage(getNameInDocument(), "has finished finding hidden lines");
+    if (redoMissedUpdate()) {
+        return;
+    }
 
     postHlrTasks();//application level tasks that depend on HLR/GO being complete
 
@@ -464,6 +481,7 @@ void DrawViewPart::onHlrFinished()
     //HLR method.
 
     if (handleFaces() && !DU::isGuiUp()) {
+        showProgressMessage(getNameInDocument(), "is extracting faces");
         extractFaces();
         onFacesFinished();
         return;
@@ -478,7 +496,24 @@ void DrawViewPart::onHlrFinished()
                 QObject::connect(&m_faceWatcher, &QFutureWatcherBase::finished, &m_faceWatcher,
                                  [this] { this->onFacesFinished(); });
 
-            auto lambda = [this]{this->extractFaces();};
+            // BUG-4836: the name is read here, a view that is deleted meanwhile has none; and an
+            // exception must not leave the thread, QFuture would rethrow it in the destructor
+            showProgressMessage(getNameInDocument(), "is extracting faces");
+            auto lambda = [this] {
+                try {
+                    this->extractFaces();
+                }
+                catch (const Standard_Failure& e) {
+                    Base::Console().warning("DVP::extractFaces - %s - %s\n", Label.getValue(),
+                                            e.GetMessageString());
+                }
+                catch (const std::exception& e) {
+                    Base::Console().warning("DVP::extractFaces - %s - %s\n", Label.getValue(), e.what());
+                }
+                catch (...) {
+                    Base::Console().warning("DVP::extractFaces - %s - failed\n", Label.getValue());
+                }
+            };
             m_faceFuture = QtConcurrent::run(std::move(lambda));
             m_faceWatcher.setFuture(m_faceFuture);
             waitingForFaces(true);
@@ -551,8 +586,6 @@ void DrawViewPart::extractFaces()
         //geometry is in flux, can not make faces right now
         return;
     }
-
-    showProgressMessage(getNameInDocument(), "is extracting faces");
 
     const std::vector<TechDraw::BaseGeomPtr>& goEdges =
         geometryObject->getVisibleFaceEdges(SmoothVisible.getValue(), SeamVisible.getValue());
@@ -771,6 +804,7 @@ void DrawViewPart::onFacesFinished()
     postFaceExtractionTasks();
 
     requestPaint();
+    redoMissedUpdate();
 }
 
 
@@ -1238,8 +1272,8 @@ std::vector<DrawViewSection*> DrawViewPart::getSectionRefs() const
             // objects that are BaseViews
             auto section = static_cast<TechDraw::DrawViewSection*>(o);
             auto base = section->BaseView.getValue();
-            if (base == this) {
-                result.push_back(section);
+            if (base == this && std::ranges::find(result, section) == result.end()) {
+                result.push_back(section);  // once, also when a formula of it reads this view as well
             }
         }
     }
@@ -1257,8 +1291,8 @@ std::vector<DrawViewDetail*> DrawViewPart::getDetailRefs() const
             // objects that are BaseViews
             auto detail = static_cast<TechDraw::DrawViewDetail*>(o);
             auto base = detail->BaseView.getValue();
-            if (base == this) {
-                result.push_back(detail);
+            if (base == this && std::ranges::find(result, detail) == result.end()) {
+                result.push_back(detail);  // once, also when a formula of it reads this view as well
             }
 
         }

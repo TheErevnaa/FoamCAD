@@ -10,7 +10,7 @@ the session record is the result.
   is_valid_shape true or false, never null.
 
 The two audit files are read from Plan/artifacts (N:\\FoamCAD or ERE-3's C:\\N mirror, or R1_PLAN_ROOT); a missing file is
-reported as SKIP with its path, never as a pass.
+a FAIL with its path (BUG-4452).
 """
 import math
 import os
@@ -21,7 +21,7 @@ import threading
 import time
 from pathlib import Path
 
-PASS = FAIL = SKIP = 0
+PASS = FAIL = 0
 AUDIT8 = Path("Plan") / "artifacts" / "plan-027-20261124" / "AUDIT-8" / "results"
 W3D = AUDIT8 / "W3d" / "work" / "W3d-M7-ch3.foamcad"
 CP11 = AUDIT8 / "CP11" / "work" / "CP11-bodies-p27.foamcad"
@@ -32,12 +32,6 @@ def check(condition, label, detail=""):
     PASS += int(bool(condition))
     FAIL += int(not condition)
     print("[%s] %s %s" % ("PASS" if condition else "FAIL", label, detail), flush=True)
-
-
-def skip(label, detail):
-    global SKIP
-    SKIP += 1
-    print("[SKIP] %s %s" % (label, detail), flush=True)
 
 
 def plan_file(relative):
@@ -201,7 +195,7 @@ def main():
     # ---- BUG-4223: Move a copy of W3d-M7-ch3's Body ----
     path = plan_file(W3D)
     if path is None:
-        skip("BUG-4223", "fixture not found: %s" % W3D)
+        check(False, "BUG-4223: the model file is there: %s is missing, nothing was measured (BUG-4452)" % W3D)
     else:
         doc = open_doc(path, "w3d")
         try:
@@ -240,7 +234,7 @@ def main():
     # ---- BUG-4179: Circular Pattern of K08_shell_tilt reports its validity ----
     path = plan_file(CP11)
     if path is None:
-        skip("BUG-4179", "fixture not found: %s" % CP11)
+        check(False, "BUG-4179: the model file is there: %s is missing, nothing was measured (BUG-4452)" % CP11)
     else:
         doc = open_doc(path, "cp11")
         try:
@@ -296,7 +290,7 @@ def main():
 
     guard_on[0] = False
     print("modals dismissed: %s" % (modals,), flush=True)
-    print("RESULT %d passed, %d failed, %d skipped" % (PASS, FAIL, SKIP), flush=True)
+    print("RESULT %d passed, %d failed" % (PASS, FAIL), flush=True)
 
 
 main()

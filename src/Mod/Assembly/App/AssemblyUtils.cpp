@@ -34,6 +34,8 @@
 #include <App/Datums.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/ExpressionParser.h>
+#include <App/PropertyExpressionEngine.h>
 #include <App/PropertyStandard.h>
 #include <App/Link.h>
 
@@ -58,6 +60,28 @@ namespace PartApp = Part;
 namespace Assembly
 {
 
+/// Formulas of one connector's offset go to the other's.
+static void swapOffsetFormulas(const App::DocumentObject* joint)
+{
+    auto engine = joint->getPropertyByName<App::PropertyExpressionEngine>("ExpressionEngine");
+    if (!engine) {
+        return;
+    }
+    std::vector<std::pair<std::string, std::shared_ptr<App::Expression>>> moved;
+    for (const auto& [path, expression] : engine->getExpressions()) {
+        const auto name = path.getPropertyName();
+        if (name == "Offset1" || name == "Offset2") {
+            auto turned = path.toString();
+            turned.replace(turned.find(name), name.size(), name == "Offset1" ? "Offset2" : "Offset1");
+            moved.emplace_back(turned, std::shared_ptr<App::Expression>(expression->copy()));
+            engine->setValue(path, std::shared_ptr<App::Expression>());
+        }
+    }
+    for (const auto& [path, expression] : moved) {
+        engine->setValue(App::ObjectIdentifier::parse(joint, path), expression);
+    }
+}
+
 void swapJCS(const App::DocumentObject* joint)
 {
     if (!joint) {
@@ -66,21 +90,39 @@ void swapJCS(const App::DocumentObject* joint)
 
     auto pPlc1 = joint->getPropertyByName<App::PropertyPlacement>("Placement1");
     auto pPlc2 = joint->getPropertyByName<App::PropertyPlacement>("Placement2");
-    if (pPlc1 && pPlc2) {
-        const auto temp = pPlc1->getValue();
-        pPlc1->setValue(pPlc2->getValue());
-        pPlc2->setValue(temp);
-    }
+    const auto plc1 = pPlc1 ? pPlc1->getValue() : Base::Placement();
+    const auto plc2 = pPlc2 ? pPlc2->getValue() : Base::Placement();
     auto pRef1 = joint->getPropertyByName<App::PropertyXLinkSub>("Reference1");
     auto pRef2 = joint->getPropertyByName<App::PropertyXLinkSub>("Reference2");
     if (pRef1 && pRef2) {
         auto temp = pRef1->getValue();
         auto subs1 = pRef1->getSubValues();
         auto subs2 = pRef2->getSubValues();
-        pRef1->setValue(pRef2->getValue());
-        pRef1->setSubValues(std::move(subs2));
-        pRef2->setValue(temp);
-        pRef2->setSubValues(std::move(subs1));
+        // Object and element in one step: the joint works out its connectors at each change, and setSubValues reports none.
+        pRef1->setValue(pRef2->getValue(), std::move(subs2));
+        pRef2->setValue(temp, std::move(subs1));
+    }
+    // BUG-5000: a connector's offset and its detached state go with it. The status tells JointObject.onChanged not to
+    // solve: this runs inside a solve, and the joint is only half turned round.
+    auto pOff1 = joint->getPropertyByName<App::PropertyPlacement>("Offset1");
+    auto pOff2 = joint->getPropertyByName<App::PropertyPlacement>("Offset2");
+    if (pOff1 && pOff2 && pOff1->getValue() != pOff2->getValue()) {
+        const auto off1 = pOff1->getValue();
+        const Base::ObjectStatusLocker<App::Property::Status, App::Property> lock1(App::Property::User1, pOff1);
+        const Base::ObjectStatusLocker<App::Property::Status, App::Property> lock2(App::Property::User1, pOff2);
+        pOff1->setValue(pOff2->getValue());
+        pOff2->setValue(off1);
+    }
+    swapOffsetFormulas(joint);
+    auto pDet1 = joint->getPropertyByName<App::PropertyBool>("Detach1");
+    auto pDet2 = joint->getPropertyByName<App::PropertyBool>("Detach2");
+    if (pDet1 && pDet2 && pDet1->getValue() != pDet2->getValue()) {
+        pDet1->setValue(!pDet1->getValue());
+        pDet2->setValue(!pDet2->getValue());
+    }
+    if (pPlc1 && pPlc2) {
+        pPlc1->setValue(plc2);
+        pPlc2->setValue(plc1);
     }
 }
 

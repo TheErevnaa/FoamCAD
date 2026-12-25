@@ -450,8 +450,9 @@ void PagePrinter::saveSVG(ViewProviderPage* vpPage, const std::string& file)
     filespec = DU::cleanFilespecBackslash(file);
     QString filename = QString::fromStdString(filespec);
 
+    // FoamCAD BUG-4969: saveSvg sets the exporting state itself, once it knows the page has a size. Set here, it
+    // stayed on when a page without a template was refused.
     auto ourScene = vpPage->getQGSPage();
-    ourScene->setExportingSvg(true);
     auto ourDoc = vpPage->getDocument();
     auto docModifiedState = ourDoc->isModified();
 

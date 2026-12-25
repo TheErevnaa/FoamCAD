@@ -107,6 +107,8 @@ public:
 
     Base::Placement getMbdPlacement(std::shared_ptr<MbD::ASMTPart> mbdPart);
     bool validateNewPlacements();
+    // The label of a fixed part that the solver has moved, or nothing.
+    std::string groundedPartMoved();
     void setNewPlacements();
     static void redrawJointPlacements(std::vector<App::DocumentObject*> joints);
     static void redrawJointPlacement(App::DocumentObject* joint);
@@ -137,6 +139,15 @@ public:
     std::vector<std::shared_ptr<MbD::ASMTJoint>> makeMbdJoint(App::DocumentObject* joint);
     std::shared_ptr<MbD::ASMTJoint> makeMbdJointOfType(App::DocumentObject* joint, JointType jointType);
     std::shared_ptr<MbD::ASMTJoint> makeMbdJointDistance(App::DocumentObject* joint);
+    // Give the solver a start in which the two axes or points of a Distance joint are not on each other.
+    void startApart(App::DocumentObject* joint, const std::shared_ptr<MbD::ASMTJoint>& mbdJoint);
+    // Give it a start in which the point or line of a Distance joint is where the joint wants it over its face.
+    void startOnFace(App::DocumentObject* joint, const std::shared_ptr<MbD::ASMTJoint>& mbdJoint);
+    // Give it a start in which the axes of an Angle joint are at the angle asked for.
+    void startAtAngle(App::DocumentObject* joint, const std::shared_ptr<MbD::ASMTJoint>& mbdJoint);
+    bool isGrounded(const std::shared_ptr<MbD::ASMTPart>& part);
+    // The joints that do not hold in the pose the solver ended in.
+    std::vector<App::DocumentObject*> jointsNotHeld(const std::vector<App::DocumentObject*>& joints);
     std::string handleOneSideOfJoint(
         App::DocumentObject* joint,
         const char* propRefName,
@@ -170,6 +181,10 @@ public:
     );
     std::unordered_set<App::DocumentObject*> getGroundedParts();
     std::unordered_set<App::DocumentObject*> fixGroundedParts();
+    // FoamCAD (F-6-15): the parts to hold for one solve, so that a flexible sub-assembly that nothing joins to a fixed
+    // part still keeps its own joints: those its source assembly fixes, else the first one with a joint.
+    std::vector<App::DocumentObject*> looseSubAssemblyParts(const std::vector<App::DocumentObject*>& joints);
+    std::unordered_set<App::DocumentObject*> getFixedParts();  // the grounded parts and those held for this solve
     void fixGroundedPart(App::DocumentObject* obj, Base::Placement& plc, std::string& jointName);
 
     bool isJointConnectingPartToGround(App::DocumentObject* joint, const char* partPropName);
@@ -263,11 +278,17 @@ private:
     std::unordered_map<App::DocumentObject*, MbDPartData> objectPartMap;
     std::vector<std::pair<App::DocumentObject*, double>> objMasses;
     std::vector<App::DocumentObject*> draggedParts;
+    std::vector<App::DocumentObject*> heldParts;  // of the last solve, see looseSubAssemblyParts
     std::vector<App::DocumentObject*> motions;
 
     std::vector<std::pair<App::DocumentObject*, Base::Placement>> previousPositions;
 
     bool bundleFixed;
+    int startTry {0};  // 0: the solver starts from the parts as they stand
+    bool startMoved {false};
+    bool startTurned {false};
+    std::string solveProblem;  // what the last solve could not do, for the window
+    std::string shownProblem;
 
     int lastDoF;
     bool lastHasConflict;

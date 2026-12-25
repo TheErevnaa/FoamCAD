@@ -5,8 +5,8 @@ import itertools
 import time
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
-from foamcad.observer import DocumentChangeObserver, DocumentSnapshot, ObjectSnapshot, diff
-from foamcad.revision.model import ArtifactStatus
+from foamcad.observer import ChangeType, DocumentChangeObserver, DocumentSnapshot, ObjectSnapshot, diff
+from foamcad.revision.model import ArtifactStatus, refresh_body_inventory
 from foamcad.replica.sliced_snapshot import is_replica_copy
 
 try:  # BUG-2459: display text follows the interface language
@@ -21,6 +21,15 @@ _INSTANCE = None
 #: a scratch-profile FoamCAD gracefully (app_quit discard_unsaved, or the window's own close) and show that the next
 #: launch on that profile offers the recovery, without killing a process. Never set it for real use.
 KEEP_RECOVERY_ENV = "FOAMCAD_TEST_KEEP_RECOVERY_ON_CLOSE"
+
+
+#: F-1-11: documents closed without the save the user asked for (it failed, or Save As was cancelled).
+_KEPT: set = set()
+
+
+def keep_recovery(document) -> None:
+    """The recovery copies of *document* stay on offer when it closes; called by src/Gui/MainWindow.cpp."""
+    _KEPT.add(document.Name)
 
 
 def keeps_recovery_on_close() -> bool:
@@ -327,6 +336,35 @@ _CATCH_UP_CHUNK = 60
 _CATCH_UP_BUDGET = 0.015
 _CATCH_UP_MIN = 100
 
+#: BUG-5090: what an undo leaves to rebuild runs inside the window only up to this many faces, all of them of the plain
+#: kinds below (the scheduler's limit for an edit and what follows it); a few freeform faces can take half a minute.
+_INLINE_FACES = 150
+_PLAIN_SURFACES = frozenset({'Part::GeomPlane', 'Part::GeomCylinder', 'Part::GeomCone', 'Part::GeomSphere',
+                             'Part::GeomToroid'})
+
+
+def _quick_rebuild(document, names):
+    """Whether rebuilding `names` and everything built from them is short enough for the window's thread."""
+    objects = {}
+    for obj in (obj for obj in document.Objects if obj.Name in names):
+        objects[obj.Name] = obj
+        objects.update((other.Name, other) for other in getattr(obj, 'InListRecursive', ()))
+    faces = 0
+    for obj in objects.values():
+        shape = getattr(obj, 'Shape', None)
+        if shape is None or not hasattr(shape, 'countSubElements'):
+            continue
+        faces += shape.countSubElements('Face')
+        if faces > _INLINE_FACES:
+            return False
+        try:
+            if any(face.Surface.TypeId not in _PLAIN_SURFACES for face in shape.Faces):
+                return False
+        except Exception:  # noqa: BLE001 - a surface that cannot be read is no plain one
+            return False
+    return True
+
+
 #: BUG-4555: a transaction that changed at least this many objects (a script creating a thousand) is reconciled and
 #: its object states recorded in idle slices after the commit, not inside it: reading every new shape (each copy
 #: builds its TopoShape cache) held the GUI thread for seconds.
@@ -421,6 +459,8 @@ class HistoryObserver:
         # BUG-4280: {document key: undo steps from the last save (or the open) to now; None: no longer reachable}
         # and the GUI's modified mark (install(): `is_modified(name)`, `clear(name)`).
         self.saved_at = {}
+        #: BUG-5030: whether a worker is writing the document: its own end says if edits came in meanwhile
+        self.save_running = None
         self.modified_mark = None
         self._reclear = set()  # BUG-4280: documents with a queued `_keep_saved_mark` clear
 
@@ -612,6 +652,11 @@ class HistoryObserver:
         revision.validation_status = ArtifactStatus.REQUIRES_REVIEW
         entry = list(facade.journal)[-1]
         revision.record_operation(entry.entry_id)
+        # F-1-10: the bodies as the edit left them, or Compare Revisions reports no change
+        for change in changes:
+            if change.change_type is ChangeType.OBJECT_DELETED:
+                revision.body_inventory.pop(change.object_name, None)
+        refresh_body_inventory(revision, document, {change.object_name for change in changes if change.is_geometric})
         facade._graph.commit(revision.rev_id)
         carry = getattr(facade, 'carry_membership_to_head', None)
         if carry is not None:
@@ -663,9 +708,11 @@ class HistoryObserver:
     def slotDeletedDocument(self, document):
         # BUG-4132: a close in this live process was answered (save prompt, script, document_close save or
         # discard_unsaved), so this window's own checkpoints of it retire. A crash or a hang restart keeps them.
+        kept = document.Name in _KEPT
+        _KEPT.discard(document.Name)
         if self.recovery_store is not None:
             try:
-                retire = None if keeps_recovery_on_close() else getattr(self.recovery_store, 'retire_closed', None)
+                retire = None if kept or keeps_recovery_on_close() else getattr(self.recovery_store, 'retire_closed', None)
                 (retire or self.recovery_store.forget)(document)
             except Exception:
                 pass
@@ -696,6 +743,10 @@ class HistoryObserver:
             state['baseline'] = self._take(state, document, full=True)
             state['loading'] = False
             self._opened(document)
+            state['unrecorded'] = [obj.Name for obj in document.Objects]
+        names = state.pop('unrecorded', None)
+        if names:  # BUG-5090: the state this first edit starts from, as far as no idle slice has recorded it
+            self._record_states(document, names)
         state['label'] = str(label)
 
     #: Properties whose change cannot alter what a Link or an assembly built on the object reads.
@@ -819,6 +870,10 @@ class HistoryObserver:
                     self._opened(document)
                     if self.on_opened is not None:
                         self.on_opened(document)
+                    if self.defer is not None:
+                        key = self._key(document)
+                        state['unrecorded'] = [obj.Name for obj in document.Objects]
+                        self.defer(0, lambda key=key: self._opened_step(key))
             except (ReferenceError, RuntimeError):
                 continue
             if not state['source_path']:
@@ -904,6 +959,23 @@ class HistoryObserver:
             self.defer(30, lambda: self._bulk_step(key))
             return
         state.pop('bulk', None)
+
+    def _opened_step(self, key, budget=_CATCH_UP_BUDGET, chunk=_CATCH_UP_CHUNK):
+        """BUG-5090: one idle slice of recording the states of a document just opened, so that the undo of its first
+        edit finds them; without them it computed everything the edit had changed again."""
+        state = self.states.get(key)
+        names = state.get('unrecorded') if state is not None else None
+        if not names or not self._alive(state['document']):
+            return
+        if self.interacting():
+            self.defer(250, lambda: self._opened_step(key))
+            return
+        end = time.perf_counter() + budget
+        while names and time.perf_counter() < end:
+            part, names[:] = names[:chunk], names[chunk:]
+            self._record_states(state['document'], part)
+        if names:
+            self.defer(30, lambda: self._opened_step(key))
 
     # BUG-4280: an undo or redo back to the saved state clears the document's modified mark ("*"), as a commercial
     # CAD does. The core keeps the mark once set; FoamCAD counts the undo steps between the last save (or the open)
@@ -1042,6 +1114,9 @@ class HistoryObserver:
                 left = True
             if not left:
                 self._record_states(document)
+                self._follow_names(document)
+                return
+            if left is not True and self._rebuild_on_worker(key, state, left):
                 return
             with _stage('history.recompute'):
                 document.recompute()
@@ -1053,6 +1128,29 @@ class HistoryObserver:
         self._record_states(document)
         if not state['depth'] and not self.global_depth:
             self._heal_after_history(document)
+
+    def _rebuild_on_worker(self, key, state, left):
+        """BUG-5090: a rebuild after Undo/Redo that may take long runs as DOC.RECOMPUTE, on a worker and with the job
+        bar, as the edit itself did: no undo step, and Redo stays. False: rebuild it here, as before."""
+        document = state['document']
+        try:
+            from .native_tasks import enabled, recompute_scheduled
+        except ImportError:  # pragma: no cover - FoamCAD's flat module path
+            from native_tasks import enabled, recompute_scheduled
+        if (not enabled() or state['depth'] or self.global_depth or getattr(document, 'RecomputesFrozen', False)
+                or _quick_rebuild(document, left)):
+            return False
+
+        def done(result):
+            if self.states.get(key) is not state or not self._alive(document):
+                return  # closed meanwhile
+            if result is not None and not (getattr(result, 'succeeded', True) or getattr(result, 'needs_review', False)):
+                import FoamApp
+                FoamApp.Console.PrintWarning('[FoamCAD] Undo/Redo of %s did not finish cleanly\n' % document.Label)
+            self._record_states(document)
+
+        recompute_scheduled(document, then=done)
+        return True
 
     @staticmethod
     def _heal_after_history(document):
@@ -1070,6 +1168,23 @@ class HistoryObserver:
         except Exception as exc:  # the undo itself is done; a failed re-attach is reported by the recompute
             import FoamApp
             FoamApp.Console.PrintWarning('[FoamCAD] re-attaching fillets after undo failed: %s\n' % exc)
+
+    def _follow_names(self, document):
+        """F-11-27: a rebuild outside a command: the names go to the faces that are theirs now."""
+        follow = getattr(self.session(document), 'follow_names', None)
+        if follow is not None:
+            follow()
+
+    def slotRecomputedDocument(self, document):
+        state = self.states.get(self._key(document))
+        if (state is None or state['loading'] or state['depth'] or self.global_depth
+                or getattr(document, 'Restoring', False) or getattr(document, 'HasPendingTransaction', False)
+                or str(getattr(document, 'Name', '') or '').startswith(_HIDDEN_DOCUMENTS)):
+            return  # the commit, or the command, does it
+        from .commands import _SESSIONS
+        from foamcad.revision.persistence import has_metadata
+        if document.Name in _SESSIONS or has_metadata(document):  # else nothing is named yet: no session for this
+            self._follow_names(document)
 
     def _sync_semantics(self, document):
         # Region names are outside FoamCAD's transactions; realign them with
@@ -1117,6 +1232,8 @@ class HistoryObserver:
         # covers Save As, whose target differs from a checkpoint's old source.
         self._retire_recovery(document, reason='saved', saved_path=filename)
         self.saved_at[self._key(document)] = 0  # BUG-4280
+        if self.save_running is None or not self.save_running(document):
+            self._clear_saved_mark(self._key(document))  # BUG-5030: the core clears it for its own Save only
         state = self.states.get(self._key(document))
         if state is not None:
             state['changed'] = False
@@ -1230,11 +1347,14 @@ class FolderShowGuard:
         folder = document.getObject(folder_name) if document else None
         if folder is None:
             return
-        for member in _shown_tree(folder):
-            if getattr(member, 'Visibility', False):
-                for operand in _consumed_operands(member):
-                    if operand.Visibility and (turned_on is None or (document_name, operand.Name) in turned_on):
-                        operand.Visibility = False
+        # BUG-5074: part of the show, not a step of its own: a client that asked for the revision between the two was
+        # refused as stale. The show itself, and any edit before this, is still recorded.
+        with suspend(document):
+            for member in _shown_tree(folder):
+                if getattr(member, 'Visibility', False):
+                    for operand in _consumed_operands(member):
+                        if operand.Visibility and (turned_on is None or (document_name, operand.Name) in turned_on):
+                            operand.Visibility = False
 
 
 class RelationDragGuard:
@@ -1245,38 +1365,53 @@ class RelationDragGuard:
     took members out of a relation group, it is undone and made again as CAD.GROUP.ASSIGN, which detaches what left
     and dissolves a group left with one member (ADR-DM-001 point 3): still one undo step. A drag into a body or a
     part, which no regroup can replay, is left as the tree made it. Governed commands are left alone.
+
+    F-21-3: a drag out of a part or into one goes the same way. The native move took everything linked with the
+    dragged object along and converted no Placement, so all of them jumped; CAD.GROUP.ASSIGN moves what was dragged
+    and keeps it and the others in their place.
     """
 
     NATIVE_MOVES = ('Move object', 'Drop object')
 
-    def __init__(self, busy, defer, invoke=None):
+    def __init__(self, busy, defer, invoke=None, selected=None):
         self.busy = busy
         self.defer = defer
         self.invoke = invoke
+        self.selected = selected or self._selected
         self.before = {}  # {document name: {relation group name: [member names before]}}
+        self.parts = {}  # the same of the parts
+
+    @staticmethod
+    def _selected(document_name):  # pragma: no cover - application integration
+        """The tree selects what was dragged before it commits the step."""
+        import FoamGui
+        return list(dict.fromkeys(o.Object.Name for o in FoamGui.Selection.getSelectionEx(document_name)))
 
     def slotBeforeChangeObject(self, obj, prop):
         if prop != 'Group':
             return
         from foamcad.cad.relation_group import relation
         try:
-            if not relation(obj):
+            part = obj.isDerivedFrom('App::Part') if hasattr(obj, 'isDerivedFrom') else False
+            if not part and not relation(obj):
                 return
             document = obj.Document
             if getattr(document, 'Restoring', False) or getattr(document, 'Transacting', False) \
                     or getattr(document, 'ApplyingChangeSet', False) or self.busy(document):
                 return
             members = [member.Name for member in obj.Group]
-            self.before.setdefault(document.Name, {}).setdefault(obj.Name, members)
+            (self.parts if part else self.before).setdefault(document.Name, {}).setdefault(obj.Name, members)
         except (ReferenceError, RuntimeError, AttributeError):
             return
 
     def slotAbortTransaction(self, document):
         self.before.pop(getattr(document, 'Name', None), None)
+        self.parts.pop(getattr(document, 'Name', None), None)
 
     def slotCommitTransaction(self, document):
         before = self.before.pop(getattr(document, 'Name', None), None)
-        if not before:
+        parts = self.parts.pop(getattr(document, 'Name', None), None)
+        if not before and not parts:
             return
         try:
             step = (list(document.UndoNames) or [''])[0]
@@ -1284,18 +1419,23 @@ class RelationDragGuard:
         except (ReferenceError, RuntimeError, AttributeError):
             return
         if step in self.NATIVE_MOVES:
-            self.defer(0, lambda: self.replay(name, before, step))
+            names = self.selected(name) if parts else []
+            self.defer(0, lambda: self.replay(name, before or {}, step, parts or {}, names))
 
-    def replay(self, document_name, before, step):
+    def replay(self, document_name, before, step, parts=None, names=()):
         import FoamApp
+        from foamcad.cad.containers import dragged
         from foamcad.cad.relation_group import moved_out
+        from foamcad.facade.history import own_step
         document = FoamApp.listDocuments().get(document_name)
         if document is None or (list(document.UndoNames) or [''])[0] != step or self.busy(document):
             return None  # closed, or something was done since: the native move stays as it is
-        plan = moved_out(document, before)
+        across = dragged(document, parts or {}, names)
+        plan = across or moved_out(document, before)
         if not plan or None in plan:
             return None
-        document.undo()
+        with own_step():
+            document.undo()
         invoke = self.invoke
         if invoke is None:
             try:
@@ -1303,7 +1443,7 @@ class RelationDragGuard:
             except ImportError:  # pragma: no cover - FoamCAD's flat module path
                 from commands import invoke
         for target, names in plan.items():
-            invoke('CAD.GROUP.ASSIGN', group=target, objects=names)
+            invoke('CAD.GROUP.ASSIGN', group=target, objects=names, **({'across_parts': True} if across else {}))
         return True
 
 
@@ -1398,8 +1538,14 @@ def install():  # pragma: no cover - application integration
     from .autosave import warm_workflow
     _INSTANCE.on_opened = warm_workflow
     _INSTANCE.modified_mark = _GuiModifiedMark()
+    from .save_driver import driver
+    _INSTANCE.save_running = lambda document: document.Name in driver().jobs
     from foamcad.cad.merge_observer import install as merge_observer
     merge_observer().skip = _INSTANCE.busy
+    from foamcad.direct import stack
+    from .i18n import kernel_words
+    from .statusbar import user_error
+    stack.tell_user = lambda text: QtCore.QTimer.singleShot(0, lambda: user_error(kernel_words(text)))  # F-24-7
     _INSTANCE.folder_guard = FolderShowGuard(_INSTANCE.busy, QtCore.QTimer.singleShot)
     FoamApp.addDocumentObserver(_INSTANCE.folder_guard)
     _INSTANCE.relation_drag_guard = RelationDragGuard(_INSTANCE.busy, QtCore.QTimer.singleShot)  # BUG-3625

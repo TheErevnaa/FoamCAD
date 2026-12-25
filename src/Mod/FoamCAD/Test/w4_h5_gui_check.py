@@ -7,11 +7,12 @@ Steps:
   P  BUG-1843  File > Export through commands_export.inject_path(): no native dialog, dock opens, Done writes STEP
   S  BUG-1804  Parameter Study: Run button clicked; the model, the undo list and the revision head stay as they were
   R  BUG-1805  Sized Rectangle in Sketch Mode: the status line names the sketch
-  U  BUG-1801  Pull Radius on a counterbore wall: the panel discloses the coaxial wall; ticked resizes both, unticked one
+  U  BUG-1801  Pull Radius on a counterbore wall: the panel names the walls tied to it; ticked resizes them all, unticked one
   D  BUG-1802  Edit Dimension reached by a real canvas click on the dimension label, and by the menu route
 """
 from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
 import os
+import re
 import sys
 import tempfile
 import time
@@ -185,37 +186,47 @@ def step_r():
 
 # ---------------------------------------------------------------------- U  BUG-1801
 def counterbore(offset):
-    """Block with a through bore r3 and a chamber r6 between: the two r3 walls are coaxial and equal (a port pair)."""
+    """Block with a through bore r3 and a chamber r6 between: two r3 walls on one axis, which since BUG-4541 are two
+    walls that do not follow each other."""
     block = Part.makeBox(40, 40, 30, FoamApp.Vector(offset - 20, -20, 0))
     bore = Part.makeCylinder(3, 30, FoamApp.Vector(offset, 0, 0))
     chamber = Part.makeCylinder(6, 10, FoamApp.Vector(offset, 0, 10))
     return block.cut(bore).cut(chamber)
 
 
+def ring(offset):
+    """Plate with a centre bore r6 and four r3 holes equally spaced round it: the four are tied by equal radius."""
+    plate = Part.makeBox(60, 60, 10, FoamApp.Vector(offset - 30, -30, 0))
+    plate = plate.cut(Part.makeCylinder(6, 10, FoamApp.Vector(offset, 0, 0)))
+    for x, y in ((20, 0), (0, 20), (-20, 0), (0, -20)):
+        plate = plate.cut(Part.makeCylinder(3, 10, FoamApp.Vector(offset + x, y, 0)))
+    return plate
+
+
 def radii(shape):
     return sorted(round(f.Surface.Radius, 6) for f in shape.Faces if f.Surface.__class__.__name__ == "Cylinder")
 
 
-def wall_at(shape, radius, high):
-    """Face number of the cylinder of `radius` in the upper (high) or lower half of the block."""
-    return next(i for i, f in enumerate(shape.Faces, 1) if f.Surface.__class__.__name__ == "Cylinder"
-                and abs(f.Surface.Radius - radius) < 1e-6 and (f.CenterOfMass.z > 15) == high)
+def walls_of(shape, radius):
+    """Face numbers of the cylinders of `radius`."""
+    return [i for i, f in enumerate(shape.Faces, 1) if f.Surface.__class__.__name__ == "Cylinder"
+            and abs(f.Surface.Radius - radius) < 1e-6]
 
 
 def step_u():
     doc = L.new_doc("H5PullRadius")
     parts = {}
-    for key, offset in (("tied", 0.0), ("alone", 100.0)):
-        feature = doc.addObject("Part::Feature", "Cbore" + key.capitalize())
-        feature.Shape = counterbore(offset)
+    for key, offset, build in (("tied", 0.0, ring), ("alone", 100.0, ring), ("port", 200.0, counterbore)):
+        feature = doc.addObject("Part::Feature", "Wall" + key.capitalize())
+        feature.Shape = build(offset)
         parts[key] = feature
     doc.recompute()
     wait(400)
 
     results = {}
-    for key, tick in (("tied", True), ("alone", False)):
+    for key, tick in (("tied", True), ("alone", False), ("port", True)):
         feature = parts[key]
-        small = wall_at(feature.Shape, 3.0, True)
+        small, *others = walls_of(feature.Shape, 3.0)
         before = {o.Name for o in doc.Objects}
         L.select(doc, (feature.Name, "Face%d" % small, tuple(feature.Shape.Faces[small - 1].CenterOfMass)))
         route = L.trigger_action("FoamCAD_PullRadius")
@@ -231,10 +242,10 @@ def step_u():
             widget = box[0]
             label = box[1].text() if hasattr(box[1], "text") else ""
             default = widget.isChecked()
-            other = wall_at(feature.Shape, 3.0, False)
-            shown = ("Face%d" % other) in (dock.findChild(QtWidgets.QLabel, "FoamCADOptionsInstructions").text()
+            told = (dock.findChild(QtWidgets.QLabel, "FoamCADOptionsInstructions").text()
                                            if dock.findChild(QtWidgets.QLabel, "FoamCADOptionsInstructions") else
                                            " ".join(l.text() for l in dock.findChildren(QtWidgets.QLabel)))
+            shown = [re.search(r"Face%d\b" % other, told) is not None for other in others]
             L.tick(widget, tick)
             L.type_number(L.field(dock, "distance"), 1.0)
             L.commit(doc)
@@ -244,15 +255,21 @@ def step_u():
         node = new[-1] if new else feature
         results[key]["radii"] = radii(node.Shape)
         L.close_tool()
-    t, a = results["tied"], results["alone"]
-    record("U1 Pull Radius panel discloses the coaxial wall", GUI + "; selection via API",
-           "field 'Apply to coaxial faces' ticked by default and the other wall named in the panel",
-           t.get("box") is not None and t.get("default") is True and t.get("shown") is True,
+    t, a, p = results["tied"], results["alone"], results["port"]
+    # the two port walls of the counterbore were the tied case until BUG-4541 (two walls on one axis with another wall
+    # between them do not follow each other); the equal holes of a ring still do
+    record("U1 Pull Radius panel names the tied walls", GUI + "; selection via API",
+           "field 'Apply to coaxial faces' ticked by default and the three other holes named in the panel",
+           t.get("box") is not None and t.get("default") is True and t.get("shown") == [True] * 3,
            "tied: %s; alone: %s" % (t, a))
-    record("U2 ticked: the coaxial wall follows", GUI + " + document read-back", "radii [4, 4, 6] (both r3 walls +1, the chamber untouched)",
-           t["radii"] == [4.0, 4.0, 6.0], "radii %s" % t["radii"])
-    record("U3 unticked: only the picked wall changes", GUI + " + document read-back", "radii [3, 4, 6]",
-           a["radii"] == [3.0, 4.0, 6.0], "radii %s" % a["radii"])
+    record("U2 ticked: the tied walls follow", GUI + " + document read-back",
+           "radii [4, 4, 4, 4, 6] (the four r3 holes +1, the centre bore untouched)",
+           t["radii"] == [4.0] * 4 + [6.0], "radii %s" % t["radii"])
+    record("U3 unticked: only the picked wall changes", GUI + " + document read-back", "radii [3, 3, 3, 4, 6]",
+           a["radii"] == [3.0] * 3 + [4.0, 6.0], "radii %s" % a["radii"])
+    record("U4 the other port of a counterbore is not tied (BUG-4541)", GUI + " + document read-back",
+           "the other wall not named, radii [3, 4, 6]",
+           p.get("shown") == [False] and p["radii"] == [3.0, 4.0, 6.0], "port: %s" % p)
 
 
 # ---------------------------------------------------------------------- D  BUG-1802

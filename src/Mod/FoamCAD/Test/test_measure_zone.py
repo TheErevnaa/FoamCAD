@@ -42,6 +42,18 @@ from measure_zone import (  # noqa: E402
 )
 
 
+def setUpModule():  # noqa: N802 - unittest's name
+    """The texts below are millimetres with two decimals, whatever unit system a test before this file left."""
+    import measure_zone
+
+    saved = measure_zone.UNIT[0], measure_zone.DECIMALS[0]
+    measure_zone.UNIT[0], measure_zone.DECIMALS[0] = measure_zone._millimetres, 2
+
+    def restore():
+        measure_zone.UNIT[0], measure_zone.DECIMALS[0] = saved
+    unittest.addModuleCleanup(restore)
+
+
 class _Round:
     """A surface or curve that knows its radius, as OCCT's do."""
 
@@ -450,8 +462,9 @@ class TestALargeTotalAreaReadsOnAThread(unittest.TestCase):
         modules = patch_modules({"FoamApp": app, "FoamGui": gui})
         modules.start()
         self.addCleanup(modules.stop)
-        saved = self.zone._LAST_READING[0]
+        saved, units = self.zone._LAST_READING[0], self.zone.UNIT[0]
         self.addCleanup(lambda: self.zone._LAST_READING.__setitem__(0, saved))
+        self.addCleanup(lambda: self.zone.UNIT.__setitem__(0, units))  # measurement_text installs the application's
         self.zone._LAST_READING[0] = None
         calls = []
 

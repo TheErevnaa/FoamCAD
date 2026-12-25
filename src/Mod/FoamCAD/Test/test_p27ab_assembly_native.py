@@ -19,6 +19,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _layout import plan_dir  # noqa: E402
 from _native import native_foamcad, native_reason  # noqa: E402
 
 FoamApp = native_foamcad()
@@ -33,8 +34,8 @@ if FoamApp is not None:
     from foamcad.revision import RevisionGraph  # noqa: E402
 
 #: The A1 assembly and its part files (plan-026 session w2-grid-final-a, the fixture of replay P12e).
-A1_FIXTURES = Path(os.environ.get("FOAMCAD_AB_A1_GRID", r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\sessions"
-                                                      r"\w2-grid-final-a"))
+A1_FIXTURES = Path(os.environ.get("FOAMCAD_AB_A1_GRID")
+                   or (plan_dir() or Path("Plan")) / "artifacts/plan-026-20261123/sessions/w2-grid-final-a")
 A1_FILES = ("A1.foamcad", "M5.foamcad", "M6_bracket.foamcad", "M7.foamcad", "M9_hinge_final.foamcad")
 
 
@@ -204,6 +205,32 @@ class StaleJointFace(unittest.TestCase):
         self.assertLess(FoamApp.Vector(face.Surface.Center.x - 60.0, face.Surface.Center.y + 15.0, 0).Length, 1e-6)
         self.assertFalse(h1.Suppressed)
         self.assertTrue(hinge.Placement.isSame(hinge_at, 1e-6), f"{hinge.Placement} != {hinge_at}")
+
+    def test_every_hole_of_the_part_is_found_after_the_pull(self):
+        """PLAN-038 F-5-1: Refine names three of the four holes after their own edges, not after the hole of before."""
+        from foamcad.cad import face_follow as follow  # noqa: PLC0415
+        a1 = FoamApp.openDocument(os.path.join(self.folder, "A1.foamcad"))
+        body = a1.getObject("BodyLink").LinkedObject
+        part = FoamApp.openDocument(body.Document.FileName) if body.Document.Partial else body.Document
+        body = part.getObject(body.Name)
+        before = body.Shape
+        holes = [i for i, f in enumerate(before.Faces, 1)
+                 if type(f.Surface).__name__ == "Cylinder" and abs(f.Surface.Radius - 3.5) < 1e-6]
+        self.assertEqual(len(holes), 4)
+        known = [(follow.name_of(before, f"Face{i}"), before.Faces[i - 1].copy(), follow.alone(before, f"Face{i}"))
+                 for i in holes]
+        top = max((f.Area, i) for i, f in enumerate(before.Faces, 1)
+                  if type(f.Surface).__name__ == "Plane" and f.normalAt(0, 0).z > 0.99)[1]
+        pulled = self._run(part, "DIRECT.PULL.PLANAR", base=body.Tip.Name, faces=[top], distance=mm(5))
+        self.assertTrue(pulled.succeeded, pulled.message)
+        after = part.getObject(pulled.created[0].identifier).Shape
+        for name, face, alone in known:
+            found = follow.find(name, face, after, alone=alone)
+            self.assertEqual(len(found), 1, name)
+            new = after.Faces[found[0] - 1]
+            self.assertEqual(type(new.Surface).__name__, "Cylinder")
+            axis = new.Surface.Center - face.Surface.Center
+            self.assertLess(FoamApp.Vector(axis.x, axis.y, 0).Length, 1e-6)
 
 
 if __name__ == "__main__":

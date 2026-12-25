@@ -136,6 +136,21 @@ def one(live, mode, index):
         QtTest.QTest.qWait(300)
 
 
+class RealMouse(QtCore.QObject):
+    """Keeps the desktop's own pointer out of the view while the check drags. A window that opens or closes above
+    makes Windows send this one a move of the real pointer, without a button: the view then releases the drag
+    there (BUG-2264, a release it missed). A user's own pointer carries the button, so only this check meets it."""
+
+    kept = 0
+
+    def eventFilter(self, _watched, event):
+        kinds = (QtCore.QEvent.MouseMove, QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonRelease)
+        if event.type() in kinds and event.spontaneous():
+            self.kept += 1
+            return True
+        return False
+
+
 def main():
     out = Path(os.environ.get("P5_OUT") or ".").resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -148,12 +163,16 @@ def main():
     saved_thread, saved_snap = sketcher.GetBool("DragSolveThread", True), snap.GetBool("Snap", True)
     snap.SetBool("Snap", False)
     runs = []
+    real = RealMouse()
+    QtCore.QCoreApplication.instance().installEventFilter(real)
     try:
         reps = int(os.environ.get("P4536_REPS", "3"))
         for i in range(reps):
             runs.append(one(live, "threaded", i))
         runs.append(one(live, "inline", reps))
     finally:
+        QtCore.QCoreApplication.instance().removeEventFilter(real)
+        print("  [INFO] %d events of the desktop's own pointer kept out" % real.kept, flush=True)
         sketcher.SetBool("DragSolveThread", saved_thread)
         snap.SetBool("Snap", saved_snap)
     (out / "bug4536-release.json").write_text(json.dumps(runs, indent=1), encoding="utf-8")

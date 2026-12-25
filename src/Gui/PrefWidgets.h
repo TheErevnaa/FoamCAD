@@ -139,7 +139,7 @@ protected:
 /** The PrefDoubleSpinBox class.
  * \author Werner Mayer
  */
-class GuiExport PrefDoubleSpinBox: public QDoubleSpinBox, public PrefWidget
+class GuiExport PrefDoubleSpinBox: public DecimalSpinBox, public PrefWidget
 {
     Q_OBJECT
 
@@ -445,6 +445,10 @@ public:
     /// get the history of the field, newest first
     QStringList getHistory() const;
     //@}
+
+private:
+    /// the text of the box, with more decimals where it shows a rounded value
+    QString exactText() const;
 
 protected:
     void contextMenuEvent(QContextMenuEvent* event) override;

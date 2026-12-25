@@ -175,7 +175,8 @@ def main():
 
         check("open finished: Restoring false", not doc.Restoring)
         check("loaded model is intact (no null box shapes)",
-              all(not o.Shape.isNull() for o in doc.Objects if o.TypeId == "Part::Box"))
+              any(o.TypeId == "Part::Box" for o in doc.Objects)
+              and all(not o.Shape.isNull() for o in doc.Objects if o.TypeId == "Part::Box"))
         sketch = doc.getObject("Tray_Sk")
         check("sketch kept its offset placement (z=-23)",
               sketch is not None and abs(sketch.Placement.Base.z + 23) < 1e-9)

@@ -74,22 +74,30 @@ def main():
             """Real right-click; returns (popup rows, popup) read while the menu is open."""
             seen = {}
 
-            def read():
-                popup = app.activePopupWidget()
-                if popup is not None:
-                    seen["rows"] = rows(popup)
-                    seen["actions"] = {a.text().replace("&", ""): a for a in popup.actions()}
-                    seen["popup"] = popup
-                    if seen.get("choose"):
-                        action = seen["actions"].get(seen["choose"])
-                        if action is not None:
-                            action.trigger()
-                    popup.close()
+            def read(popup):
+                seen["rows"] = rows(popup)
+                action = {a.text().replace("&", ""): a for a in popup.actions()}.get(right_click.choose)
+                if action is not None:
+                    action.trigger()
+                popup.close()
 
-            seen["choose"] = right_click.choose
-            QtCore.QTimer.singleShot(1000, read)
+            class Shown(QtCore.QObject):
+                """The menu is taken as it is shown: another program's window coming to the front closes it at once."""
+                def eventFilter(self, watched, event):  # noqa: N802 - Qt API
+                    if (event.type() == QtCore.QEvent.Show and isinstance(watched, QtWidgets.QMenu)
+                            and "popup" not in seen):
+                        seen["popup"] = watched
+                        QtCore.QTimer.singleShot(0, lambda: read(watched))
+                    return False
+
+            shown = Shown()
+            app.installEventFilter(shown)
             QtTest.QTest.mouseClick(canvas, QtCore.Qt.RightButton, QtCore.Qt.NoModifier, point)
-            settle(1800)
+            end = time.time() + 10.0
+            while "rows" not in seen and time.time() < end:
+                settle(100)
+            app.removeEventFilter(shown)
+            settle(800)
             return seen.get("rows")
 
         right_click.choose = None

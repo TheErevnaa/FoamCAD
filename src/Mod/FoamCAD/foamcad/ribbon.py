@@ -219,7 +219,9 @@ def is_approved(contribution: Contribution) -> bool:
 
 # -- the host's approval store (BUG-2286) -------------------------------------------------------------
 #
-# {"approvals": {extension_id: version}, "signature": hex} in the user's data folder. The signature is
+# {"approvals": {extension_id: version}, "signature": hex} in the user's data folder. "contents" beside them (with a
+# signature of its own, so 1.1.6 reads the rest as before) holds the digest of the files that were approved (F-19-2);
+# an approval of an add-on in the user Mod folder holds only for those files (`refresh_approvals`). The signature is
 # an HMAC-SHA256 over the canonical approvals JSON with a per-user key file kept beside it, so a hand edit
 # or a copied file is not honoured. An add-on registering its tab never touches this; the user approves an
 # add-on once (`approve`) and the ribbon reads the file (`refresh_approvals`). Like the rest of this hook
@@ -247,13 +249,13 @@ def _key_path(path: str) -> str:
     return os.path.join(os.path.dirname(path) or ".", _KEY_NAME)
 
 
-def _sign(approvals: dict, key: bytes) -> str:
+def _sign(approvals, key: bytes) -> str:
     payload = json.dumps(approvals, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hmac.new(key, payload, hashlib.sha256).hexdigest()
 
 
-def read_approvals(path: str | None = None) -> dict[str, str]:
-    """The approvals in a signed file; `{}` when it is missing, unsigned, altered or unreadable."""
+def _read_store(path: str | None = None) -> tuple[dict, dict] | None:
+    """`(approvals, contents)` of a signed file; None when it is missing, unsigned, altered or unreadable."""
     path = path or approvals_path()
     try:
         with open(path, encoding="utf-8") as handle:
@@ -261,17 +263,30 @@ def read_approvals(path: str | None = None) -> dict[str, str]:
         with open(_key_path(path), "rb") as handle:
             key = handle.read()
         approvals = data["approvals"]
-        if not isinstance(approvals, dict) or not all(
-                isinstance(k, str) and isinstance(v, str) for k, v in approvals.items()):
-            return {}
+        contents = data.get("contents", {})
+        if not all(isinstance(table, dict) and all(isinstance(k, str) and isinstance(v, str) for k, v in table.items())
+                   for table in (approvals, contents)):
+            return None
         if not hmac.compare_digest(str(data.get("signature", "")), _sign(approvals, key)):
-            return {}
-        return dict(approvals)
+            return None
+        if not hmac.compare_digest(str(data.get("contents_signature", "")), _sign([approvals, contents], key)):
+            contents = {}
+        return dict(approvals), dict(contents)
     except (OSError, ValueError, KeyError, TypeError):
-        return {}
+        return None
 
 
-def write_approvals(approvals: dict[str, str], path: str | None = None) -> str:
+def read_approvals(path: str | None = None) -> dict[str, str]:
+    """The approvals in a signed file; `{}` when it is missing, unsigned, altered or unreadable."""
+    return (_read_store(path) or ({}, {}))[0]
+
+
+def approved_contents(path: str | None = None) -> dict[str, str]:
+    """`{extension_id: digest of the files that were approved}` for the approvals that name them (F-19-2)."""
+    return (_read_store(path) or ({}, {}))[1]
+
+
+def write_approvals(approvals: dict[str, str], path: str | None = None, contents: dict[str, str] | None = None) -> str:
     """Host only: write the signed file (creating the key on first use); returns its path."""
     path = path or approvals_path()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -281,40 +296,65 @@ def write_approvals(approvals: dict[str, str], path: str | None = None) -> str:
             handle.write(secrets.token_bytes(32))
     with open(key_file, "rb") as handle:
         key = handle.read()
-    ordered = dict(sorted(approvals.items()))
+    ordered, contents = dict(sorted(approvals.items())), dict(sorted((contents or {}).items()))
     with open(path, "w", encoding="utf-8") as handle:
-        json.dump({"approvals": ordered, "signature": _sign(ordered, key)}, handle, indent=2)
+        json.dump({"approvals": ordered, "signature": _sign(ordered, key), "contents": contents,
+                   "contents_signature": _sign([ordered, contents], key)}, handle, indent=2)
     return path
 
 
-def approve(extension_id: str, version: str, path: str | None = None) -> str:
-    """Host only: approve one add-on version in the store (replacing an earlier version of it)."""
+def approve(extension_id: str, version: str, path: str | None = None, content: str = "") -> str:
+    """Host only: approve one add-on version in the store (replacing an earlier version of it). `content` is the digest
+    of its files; without it the approval does not hold for an add-on of the user Mod folder."""
     if not _ID.match(extension_id or "") or not version:
         raise RibbonExtensionError(f"cannot approve {extension_id!r} {version!r}")
-    approvals = read_approvals(path)
+    approvals, contents = _read_store(path) or ({}, {})
     approvals[extension_id] = version
-    stored = write_approvals(approvals, path)
+    contents.pop(extension_id, None)
+    if content:
+        contents[extension_id] = content
+    stored = write_approvals(approvals, path, contents)
     refresh_approvals(path)
     return stored
 
 
-def refresh_approvals(path: str | None = None) -> bool:
-    """Host only: load the approvals file into `set_approvals` when it changed. True when it did.
+def withdraw(extension_id: str, path: str | None = None) -> None:
+    """Host only: take the approval of an add-on back."""
+    approvals, contents = _read_store(path) or ({}, {})
+    if approvals.pop(extension_id, None) is not None:
+        contents.pop(extension_id, None)
+        write_approvals(approvals, path, contents)
+        refresh_approvals(path)
+
+
+def holds(extension_id: str, installed: dict[str, str], contents: dict[str, str]) -> bool:
+    """Whether an approval of `extension_id` is for the files that are there. `installed` is `{extension_id: digest of
+    its files, "" when they are not whole}` for the user Mod folder; an add-on registered from elsewhere is not in it."""
+    return extension_id not in installed or bool(contents.get(extension_id)) \
+        and contents[extension_id] == installed[extension_id]
+
+
+def refresh_approvals(path: str | None = None, installed: dict[str, str] | None = None) -> bool:
+    """Host only: load the approvals that hold (`holds`) into `set_approvals` when the file or `installed` changed. True
+    when it did.
 
     A missing or invalid file leaves the approvals exactly as the host last set them.
     """
     path = path or approvals_path()
+    installed = installed or {}
     try:
-        stamp = (path, os.stat(path).st_mtime_ns, os.stat(_key_path(path)).st_mtime_ns)
+        stamp = (path, os.stat(path).st_mtime_ns, os.stat(_key_path(path)).st_mtime_ns,
+                 tuple(sorted(installed.items())))
     except OSError:
         return False
     if _STORE_STAMP[0] == stamp:
         return False
-    approvals = read_approvals(path)
+    store = _read_store(path)
     _STORE_STAMP[0] = stamp
-    if not approvals:
+    if store is None:
         return False
-    set_approvals(approvals)
+    approvals, contents = store
+    set_approvals({key: version for key, version in approvals.items() if holds(key, installed, contents)})
     return True
 
 
@@ -355,5 +395,5 @@ __all__ = [
     "RibbonExtensionError", "TabSpec", "contributions", "is_approved",
     "register", "reserve_labels", "revision", "set_approvals", "tab_key",
     "unregister", "approvals_path", "approve", "read_approvals", "refresh_approvals",
-    "write_approvals",
+    "write_approvals", "approved_contents", "holds", "withdraw",
 ]

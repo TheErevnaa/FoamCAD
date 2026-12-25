@@ -489,7 +489,11 @@ Document* Application::newDocument(const char * proposedName, const char * propo
                 names.addExactName(pos.second->Label.getValue());
             }
 
-            label = names.makeUniqueName(label);
+            // FoamCAD BUG-4995: makeUniqueName drops the digits at the end of a name whose base is not in use,
+            // so it is asked only when another document really has this label.
+            if (names.containsName(label)) {
+                label = names.makeUniqueName(label);
+            }
         }
     }
     // create the FoamCAD document
@@ -546,6 +550,9 @@ bool Application::closeDocument(const char* name)
         return false;
 
     Base::ConsoleRefreshDisabler disabler;
+
+    // FoamCAD (F-26-4): closed while it is still being opened in steps; without this no other file opened any more
+    pos->second->abortRestore("the document was closed");
 
     // Trigger observers before removing the document from the internal map.
     // Some observers might rely on this document still being there.

@@ -125,9 +125,9 @@ class TestSolvedPoints(unittest.TestCase):
         from unittest import mock
 
         vector = lambda *c: SimpleNamespace(x=float(c[0]), y=float(c[1]), z=float(c[2]))  # noqa: E731
-        sketch = SimpleNamespace(Definition=json.dumps([
+        sketch = SimpleNamespace(Definition=json.dumps([s3.parse_element(e) for e in (  # as a 3D sketch stores them
             {"kind": "line", "points": [[0, 0, 0], [10, 0, 0]]},
-            {"kind": "polyline", "points": [[0, 10, 0], [10, 10, 0], [10, 20, 0]], "closed": True}]),
+            {"kind": "polyline", "points": [[0, 10, 0], [10, 10, 0], [10, 20, 0]], "closed": True})]),
             Constraints="[]")
         with mock.patch.object(s3, "_foamcad", return_value=SimpleNamespace(Vector=vector)):
             got = s3.solved_points(None, sketch)

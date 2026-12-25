@@ -103,6 +103,46 @@ class BlendRunLimitTest(unittest.TestCase):
         self.assertIn("did not finish within", seen[0].message)
         self.assertEqual(len(self.executor.cancelled), 1)
 
+    def test_the_timer_stops_only_the_run_it_was_set_for(self):
+        """BUG-4813: the limit of a first run ended the second one, which had only just started."""
+        receipt = self.sched.submit(_command("CAD.FILLET", base="ShellSmall", edges=[8], radius=Quantity(1, "mm")))
+        task = self.executor.started[0]
+        self.sched.on_report(task.task_id, ExecutorReport(kind="resync"))
+        self.assertEqual((len(self.executor.started), len(self.deferred)), (2, 2))   # it runs again with its own limit
+        self.deferred[0][1]()
+        self.assertFalse(receipt.done)
+        self.assertEqual(self.executor.cancelled, [])
+        self.deferred[1][1]()
+        self.assertTrue(receipt.done)
+        self.assertEqual(len(self.executor.cancelled), 1)
+
+    def test_a_finished_blend_waiting_for_the_document_is_not_stopped(self):
+        """BUG-4813: the worker has reported; its result waits for a busy document past the limit."""
+        receipt = self.sched.submit(_command("CAD.FILLET", base="ShellSmall", edges=[8], radius=Quantity(1, "mm")))
+        task = self.executor.started[0]
+        self.sched._document_busy = lambda: True
+        self.sched.on_report(task.task_id, ExecutorReport(kind="done"))
+        self.assertEqual(self.sched._running, [task])
+        self.deferred[0][1]()
+        self.assertFalse(receipt.done)
+        self.assertEqual(self.executor.cancelled, [])
+
+    def test_a_fillet_the_rolling_ball_takes_gets_its_time_once(self):
+        """BUG-5050: the propeller's root (OCCT refuses it, the ball needs 40 s) was stopped at 12 s."""
+        from unittest import mock
+
+        with mock.patch("foamcad.cad.rolling_fillet.time_limit_s", return_value=70.0) as asked:
+            receipt = self.sched.submit(_command("CAD.FILLET", base="ShellSmall", edges=[8], radius=Quantity(0.6, "mm")))
+            asked.assert_not_called()  # an ordinary fillet pays nothing for it
+            self.deferred[0][1]()
+            self.assertFalse(receipt.done)
+            self.assertEqual(self.executor.cancelled, [])
+            self.assertEqual(self.deferred[1][0], 70.0)
+            self.deferred[1][1]()
+        self.assertTrue(receipt.done)
+        self.assertEqual((len(self.executor.cancelled), len(self.deferred)), (1, 2))
+        self.assertIn("did not finish within 81 s", receipt.result.message)
+
     def test_other_commands_get_no_limit(self):
         self.sched.submit(_command("CAD.BOOLEAN.CUT", base="ShellSmall", tool="X"))
         self.assertEqual(self.deferred, [])

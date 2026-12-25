@@ -347,7 +347,10 @@ class Shape:
     """A kernel shape double: equal to itself only, as a rebuilt shape is a new one."""
 
     def __init__(self):
-        self.Orientation, self.Matrix = "Forward", 1
+        self.Orientation, self.Matrix, self.Solids = "Forward", 1, []
+
+    def isNull(self):
+        return False
 
     def isEqual(self, other):
         return other is self

@@ -91,6 +91,37 @@ class EveryDocumentGetsItsTurn(unittest.TestCase):
         self.tick()
         self.assertEqual(self.written, ["m9_c"])
 
+    def test_a_worker_checkpoint_that_fails_while_it_starts_stays_due(self):
+        """BUG-5012: its failure marked the document changed, then the start marked it checkpointed: never written."""
+        def fails_at_once(document):
+            self.tracker.mark_changed(document)      # what checkpoint_inline does when it cannot start either
+            return True
+        self.tracker.changed = {"m9_c"}
+        with patch.object(self.autosave, "_worker_checkpoint", fails_at_once):
+            self.autosave._start_sliced_checkpoint()
+        self.assertEqual(self.tracker.changed, {"m9_c"})
+        self.now[0] += 30
+        self.autosave._start_sliced_checkpoint()      # the retry
+        self.assertEqual(self.written, ["m9_c"])
+        self.assertEqual(self.tracker.changed, set())
+
+    def test_a_checkpoint_waits_for_the_copy_of_another_document(self):
+        """BUG-5012: one save-copy session per program; the wait is quiet and no retry is used up."""
+        driver = types.SimpleNamespace(jobs={"House_Model": types.SimpleNamespace(state="sidecar")})
+        save_driver = importlib.import_module("Gui.save_driver")
+        self.tracker.changed = {"m9_c"}
+        with patch.object(save_driver, "_DRIVER", [driver]):
+            for _look in range(5):
+                self.assertEqual(self.autosave._start_sliced_checkpoint(), 0)
+                self.assertEqual(self.later, [self.autosave.checkpoint_when_idle])
+                self.later.clear()
+            self.assertEqual((self.written, self.tracker.changed), ([], {"m9_c"}))
+            driver.jobs["House_Model"].state = "waiting"      # copied: the worker writes the file
+            self.assertEqual(self.autosave._start_sliced_checkpoint(), 1)
+        self.assertEqual(self.written, ["m9_c"])
+        self.assertIsNone(self.autosave.deferred_state())
+        self.assertEqual(self.autosave._FAILURES[0], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1124,6 +1124,33 @@ class TestDirectShellFallback(unittest.TestCase):
         self.assertIn("thickness failed", str(caught.exception))
         self.assertIn("offset-and-cut refused", str(caught.exception))
 
+    def test_a_wall_put_off_is_built_only_when_cad_shell_fails(self):
+        """BUG-5044: on the Porsche body one cut of the face-by-face wall takes minutes, CAD.SHELL hollows it."""
+        from unittest import mock
+        from foamcad.cad.handlers import GeometryError
+        from foamcad.direct import handlers, stack
+        put_off = []
+
+        def push(*_args, **_kwargs):
+            put_off.append(stack._PUT_OFF[0])
+            if stack._PUT_OFF[0]:
+                raise GeometryError("put off") from stack.ShellPutOffError("put off")
+        doc = SimpleNamespace(Objects=[SimpleNamespace(Name="Body")])
+        doc.removeObject = lambda name: doc.Objects.remove(next(o for o in doc.Objects if o.Name == name))
+        with mock.patch.object(handlers, "_doc", return_value=doc):
+            self.assertEqual(self._run(push, None), (1, 1))
+        self.assertEqual(put_off, [True])
+        self.assertFalse(stack._PUT_OFF[0])
+
+        def fail(_ctx):
+            doc.Objects += [SimpleNamespace(Name="Shell_Closed"), SimpleNamespace(Name="Shell_Opening")]
+            raise GeometryError("CAD.SHELL: thickness failed")
+        put_off.clear()
+        with mock.patch.object(handlers, "_doc", return_value=doc):
+            self.assertEqual(self._run(push, fail), (2, 1))
+        self.assertEqual(put_off, [True, False])
+        self.assertEqual([o.Name for o in doc.Objects], ["Body"])
+
 
 
 class TestPullConsumes(unittest.TestCase):
@@ -1298,10 +1325,8 @@ class TestAxisEdgeGeometricRematch(unittest.TestCase):
 
 
 class TestExactTwinOnADerivedBody(unittest.TestCase):
-    """ISSUE-26: an exact twin face breaks its tie only toward the old body when
-    the other twin sits on a body that links to the old one (a Pull's result).
-    A twin on a body with no link to it (a split adding free-standing bodies)
-    keeps the tie, so the region goes to review rather than being guessed."""
+    """ISSUE-26, F-11-25: an exact twin face on another body, a Pull's result or
+    one that has nothing to do with the old body, leaves the name where it is."""
 
     def reconcile(self, other="Other", **kw):
         from foamcad.semantic import (
@@ -1329,17 +1354,12 @@ class TestExactTwinOnADerivedBody(unittest.TestCase):
         return report.outcomes[0].outcome.name, members
 
     def test_a_twin_on_a_derived_body_leaves_the_face_on_the_old_body(self):
-        self.assertEqual(self.reconcile(dependents={"Duct": ["Other"]}),
-                         ("ACCEPTED", ["doc#Duct.Face2"]))
+        self.assertEqual(self.reconcile(), ("ACCEPTED", ["doc#Duct.Face2"]))
 
-    def test_a_twin_on_an_unrelated_body_goes_to_review(self):
-        self.assertEqual(self.reconcile()[0], "REVIEW")
-        self.assertEqual(self.reconcile(dependents={"Duct": ["Third"]})[0], "REVIEW")
-
-    def test_the_tie_proposes_the_twin_on_the_members_own_body(self):
+    def test_the_name_order_of_the_bodies_does_not_matter(self):
         # BUG-018: a CHT fluid named "Coolant" sorts before its wall "Duct";
         # the name broke the tie, and the wall's region took the fluid's face.
-        self.assertEqual(self.reconcile(other="Coolant"), ("REVIEW", ["doc#Duct.Face2"]))
+        self.assertEqual(self.reconcile(other="Coolant"), ("ACCEPTED", ["doc#Duct.Face2"]))
 
 
 

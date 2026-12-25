@@ -12,6 +12,7 @@ first. Undo stays per sketch edit.
 from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
 from job_wait import wait_idle  # noqa: E402
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -78,7 +79,7 @@ def main():
         def slotRecomputedObject(self, obj):  # noqa: N802 - FoamCAD API
             counts[obj.Name] = counts.get(obj.Name, 0) + 1
 
-    def edit_section(sketch, chord):
+    def edit_section(sketch, chord, wait=True):
         """Open the sketch, swap its square for a two-edge lens, close it."""
         FoamGui.ActiveDocument.setEdit(sketch.Name)
         settle()
@@ -91,17 +92,18 @@ def main():
         doc.commitTransaction()
         settle(0.3)
         FoamGui.runCommand("Sketcher_LeaveSketch")  # the Sketcher's Close
-        settle()
+        if wait:
+            settle()
 
     mm = lambda x, y: [Quantity(float(x), "mm"), Quantity(float(y), "mm")]  # noqa: E731
-    doc = None
-    observer = Counter()
-    try:
-        doc = FoamApp.newDocument("HoldRebuild")
-        FoamApp.setActiveDocument(doc.Name)
-        FoamGui.setActiveDocument(doc.Name)
+
+    def build(label):
+        """A loft over three square sections in a new document."""
+        made = FoamApp.newDocument(label)
+        FoamApp.setActiveDocument(made.Name)
+        FoamGui.setActiveDocument(made.Name)
         settle()
-        sections = []
+        squares = []
         for z in (0, 20, 40):
             created = run("CAD.SKETCH.CREATE", plane="XY", name=f"Sec{z}",
                           position=[Quantity(0.0, "mm"), Quantity(0.0, "mm"), Quantity(float(z), "mm")])
@@ -109,10 +111,25 @@ def main():
             square = [(-5, -2), (5, -2), (5, 2), (-5, 2)]
             for a, b in zip(square, square[1:] + square[:1]):
                 run("CAD.SKETCH.GEOMETRY.CREATE", sketch=name, geometry="line", start=mm(*a), end=mm(*b))
-            sections.append(doc.getObject(name))
-        loft = doc.getObject(run("CAD.LOFT", sections=[s.Name for s in sections], solid=True,
-                                 name="Blade").created[0].identifier)
+            squares.append(made.getObject(name))
+        solid = made.getObject(run("CAD.LOFT", sections=[s.Name for s in squares], solid=True,
+                                   name="Blade").created[0].identifier)
         settle()
+        return made, squares, solid
+
+    def rebuilt(label):
+        """The loft follows the edited sections: two side faces and two ends, and nothing is left to do."""
+        wait_idle()
+        settle(0.5)
+        blade = doc.getObject("Blade")
+        states = {o.Name: list(o.State) for o in (*(doc.getObject("Sec%d" % z) for z in (0, 20, 40)), blade)}
+        check("BUG-5010: %s: the loft has its new shape (%d faces, %s)" % (label, len(blade.Shape.Faces), states),
+              len(blade.Shape.Faces) == 4 and all(s == ["Up-to-date"] for s in states.values()))
+
+    doc = None
+    observer = Counter()
+    try:
+        doc, sections, loft = build("HoldRebuild")
         FoamApp.addDocumentObserver(observer)
 
         faces_before = len(loft.Shape.Faces)
@@ -168,6 +185,45 @@ def main():
         check("undo after the release steps back the last sketch edit only (geometries %s)"
               % [len(s.Geometry) for s in sections],
               [len(s.Geometry) for s in sections] == [2, 2, 4])
+        FoamApp.closeDocument(doc.Name)
+
+        # BUG-5010: Recompute pressed at once after a section edited while held was closed
+        from Gui import native_tasks
+        doc, sections, loft = build("HoldRecompute")
+        commands_rebuild.hold(doc)
+        for sketch in sections[:2]:
+            edit_section(sketch, 10)
+        edit_section(sections[2], 10, wait=False)
+        native_tasks.run_command("Std_Refresh")
+        rebuilt("Recompute right after an edit made while held")
+        commands_rebuild.release(doc)
+        rebuilt("released after that Recompute")
+        FoamApp.closeDocument(doc.Name)
+
+        # BUG-5010: edited while held, saved, reopened: the sections still count as edited
+        folder = tempfile.mkdtemp()
+        doc, sections, loft = build("HoldSaved")
+        path = str(Path(folder) / "HoldSaved.FCStd")
+        doc.saveAs(path)
+        settle()
+        commands_rebuild.hold(doc)
+        for sketch in sections:
+            edit_section(sketch, 10)
+        doc.save()
+        settle()
+        FoamApp.closeDocument(doc.Name)
+        doc = FoamApp.openDocument(path)
+        settle(1.5)
+        native_tasks.run_command("Std_Refresh")
+        rebuilt("saved while held, reopened, Recompute")
+
+        # BUG-5010: the reopened file is held, one section made twice as long and the hold released at once
+        commands_rebuild.hold(doc)
+        edit_section(doc.getObject("Sec0"), 20, wait=False)
+        commands_rebuild.release(doc)
+        rebuilt("reopened, held, edited, released at once")
+        ends = sorted(round(v.Point.x, 3) for v in doc.getObject("Blade").Shape.Vertexes if abs(v.Point.z) < 1e-6)
+        check("BUG-5010: the loft starts at the longer section (x %s)" % ends, ends == [-10.0, 10.0])
     except Exception:
         traceback.print_exc()
         check("GUI fixture completes without exception", False)

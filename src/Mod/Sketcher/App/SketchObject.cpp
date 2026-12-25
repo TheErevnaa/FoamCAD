@@ -3218,7 +3218,9 @@ int SketchObject::extend(int GeoId, double increment, PointPos endpoint)
         }
     }
     else if (geom->is<Part::GeomArcOfCircle>()) {
-        Part::GeomArcOfCircle* arc = static_cast<Part::GeomArcOfCircle*>(geom);
+        // BUG-4855: change a copy and set it, so that the property tells undo and the view
+        std::unique_ptr<Part::Geometry> newGeom(geom->clone());
+        auto* arc = static_cast<Part::GeomArcOfCircle*>(newGeom.get());
         double startArc, endArc;
         arc->getRange(startArc, endArc, true);
         if (endpoint == PointPos::start) {
@@ -3228,6 +3230,9 @@ int SketchObject::extend(int GeoId, double increment, PointPos endpoint)
         else if (endpoint == PointPos::end) {
             arc->setRange(startArc, endArc + increment, true);
             retcode = 0;
+        }
+        if (retcode == 0) {
+            Geometry.set1Value(GeoId, std::move(newGeom));
         }
     }
     if (retcode == 0 && noRecomputes) {
@@ -5355,13 +5360,14 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
                     }
                 }
 
-                // We have already cloned all geometry and constraints, we only need a copy if not
-                // moving
                 if (!moveonly) {
                     geocopy = geo->copy();
                     generateId(geocopy);
-                } else
-                    geocopy = newgeoVals[*it];
+                } else {
+                    // BUG-4904: move a clone; the stored curve must stay as it is for undo
+                    geocopy = newgeoVals[*it]->clone();
+                    newgeoVals[*it] = geocopy;
+                }
 
                 // Handle Geometry
                 if (geocopy->is<Part::GeomLineSegment>()) {
@@ -5511,6 +5517,7 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
                                     // Distances on a single Element are mapped to equality
                                     // constraints in clone mode
                                     Constraint* constNew = (*it)->copy();
+                                    constNew->Name = "";  // as addSymmetric: a name stays unique (BUG-4846)
                                     constNew->Type = Sketcher::Equal;
                                     constNew->isDriving = true;
                                     // first is already (*it->First)
@@ -5522,6 +5529,7 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
                                         // Angles on a single Element are mapped to parallel
                                         // constraints in clone mode
                                         Constraint* constNew = (*it)->copy();
+                                        constNew->Name = "";
                                         constNew->Type = Sketcher::Parallel;
                                         constNew->isDriving = true;
                                         // first is already (*it->First)
@@ -5531,6 +5539,7 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
                                 }
                                 else {
                                     Constraint* constNew = (*it)->copy();
+                                    constNew->Name = "";
                                     constNew->First = fit->second;
                                     newconstrVals.push_back(constNew);
                                 }
@@ -5550,6 +5559,7 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
                                         // same line are mapped to equality constraints in clone
                                         // mode
                                         Constraint* constNew = (*it)->copy();
+                                        constNew->Name = "";
                                         constNew->Type = Sketcher::Equal;
                                         constNew->isDriving = true;
                                         constNew->FirstPos = Sketcher::PointPos::none;
@@ -5560,6 +5570,7 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
                                     }
                                     else {// this includes InternalAlignment constraints
                                         Constraint* constNew = (*it)->copy();
+                                        constNew->Name = "";
                                         constNew->First = fit->second;
                                         constNew->Second = sit->second;
                                         newconstrVals.push_back(constNew);
@@ -5570,6 +5581,7 @@ int SketchObject::addCopy(const std::vector<int>& geoIdList, const Base::Vector3
 
                                     if (tit != geoIdMap.end()) {// Third is also in the list
                                         Constraint* constNew = (*it)->copy();
+                                        constNew->Name = "";
                                         constNew->First = fit->second;
                                         constNew->Second = sit->second;
                                         constNew->Third = tit->second;
@@ -10452,8 +10464,17 @@ void SketchObject::constraintsRenamed(
 {
     ExpressionEngine.renameExpressions(renamed);
 
-    for (auto doc : App::GetApplication().getDocuments())
-        doc->renameObjectIdentifiers(renamed);
+    // The list still holds the old constraints here. The new paths must not be looked up in it, as
+    // Document::renameObjectIdentifiers would: a new number would get the name of the constraint that had it before.
+    std::map<App::ObjectIdentifier, App::ObjectIdentifier> paths;
+    for (const auto& [oldPath, newPath] : renamed) {
+        paths[oldPath.canonicalPath()] = newPath;
+    }
+    for (auto doc : App::GetApplication().getDocuments()) {
+        for (auto obj : doc->getObjects()) {
+            obj->renameObjectIdentifiers(paths);
+        }
+    }
 }
 
 void SketchObject::constraintsRemoved(const std::set<App::ObjectIdentifier>& removed)

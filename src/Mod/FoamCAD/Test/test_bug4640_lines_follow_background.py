@@ -33,6 +33,15 @@ class LinesFollowBackground(unittest.TestCase):
         self.assertFalse(tl.follows_background((0.8, 0.1, 0.1, 0.0), tl.BLACK))
         self.assertFalse(tl.follows_background((0.8, 0.1, 0.1, 0.0), tl.WHITE))
 
+    def test_vertices_of_a_new_or_opened_document_go_with_their_edges(self):
+        """BUG-5014: a new document's first objects, and those of a file made on this background, got white vertices."""
+        stock, white = tl.as_tuple(tl.STOCK_LINE), tl.as_tuple(tl.WHITE)
+        fits = {"LineColor": white, "PointColor": stock}
+        self.assertEqual(tl.names_to_recolour(fits, tl.WHITE, edges_decide=True), [])
+        self.assertEqual(tl.names_to_recolour(fits, tl.WHITE), ["PointColor"])  # the background changed
+        self.assertEqual(tl.names_to_recolour(fits, tl.BLACK, edges_decide=True), ["LineColor", "PointColor"])
+        self.assertEqual(tl.names_to_recolour({"LineColor": None, "PointColor": stock}, tl.WHITE, edges_decide=True), [])
+
     def test_round_trip(self):
         for colour in (tl.WHITE, tl.BLACK):
             self.assertEqual(tl.packed(tl.as_tuple(colour)), colour)

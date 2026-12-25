@@ -127,9 +127,7 @@ class FileTab(unittest.TestCase):
     def test_a_new_project_model_is_not_marked_changed(self):
         """D-B024-3: New Project in a project showed the changed star before any edit."""
         import inspect  # noqa: PLC0415
-        source = inspect.getsource(file_tab.place_in_project)
-        self.assertIn("untouched = gui is None or not gui.Modified", source)
-        self.assertIn("QtCore.QTimer.singleShot(0, clear)", source)
+        self.assertIn("with own_step(doc.Name):", inspect.getsource(file_tab.place_in_project))  # test_untouched.py
 
 
 if __name__ == "__main__":

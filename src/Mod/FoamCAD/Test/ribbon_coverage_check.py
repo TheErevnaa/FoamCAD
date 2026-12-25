@@ -545,7 +545,7 @@ def _local_assembly_ui_routes() -> dict[str, bool]:
     required = {
         # PLAN-035 A1: FoamCAD_AssemblyCopy left the ribbon (tree "Assembly actions" menu), so it is not listed here.
         'FoamCAD_AssemblyIsolate': ('AssemblyIsolate', {'_ISOLATION', 'Visibility'}),
-        'FoamCAD_AssemblyExitIsolation': ('AssemblyExitIsolation', {'_ISOLATION', 'Visibility'}),
+        'FoamCAD_AssemblyExitIsolation': ('AssemblyExitIsolation', {'_ISOLATION', 'put_back'}),  # temp_display (F-20-3)
     }
     result = {}
     for action, (class_name, names) in required.items():

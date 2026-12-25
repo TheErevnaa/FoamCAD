@@ -11,11 +11,12 @@ registered yet (lanes A and B land in parallel) leaves its control disabled with
 from __future__ import annotations
 
 import math
+import os
 
 try:
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 # -- facade operations (frozen names, CONTRACT.md) ---------------------------------------------------------------
 SECTION = "PUB.FOAMMESH_SECTION"
@@ -80,7 +81,7 @@ def find_payload(result, *keys):
 
 
 def result_message(result) -> str:
-    return str(getattr(result, "message", "") or tr("no result"))
+    return str(kernel_words(getattr(result, "message", "")) or tr("no result"))
 
 
 # -- F8: Publish to FoamMesh -------------------------------------------------------------------------------------
@@ -104,8 +105,9 @@ def warning_findings(validation) -> list:
 
 
 def finding_line(finding) -> str:
-    """One finding as the user reads it: its message, without the code or the region ids (D-B037-5)."""
-    message = str(finding.get("message") or finding.get("code") or "?")
+    """One finding as the user reads it, in the interface language: its message, without the code or the region ids
+    (D-B037-5)."""
+    message = kernel_words(finding.get("message") or finding.get("code") or "?")
     return message[:1].upper() + message[1:]
 
 
@@ -127,7 +129,14 @@ def handover_text(payload, path) -> str:
     payload = payload or {}
     message = str(payload.get("message") or "")
     if payload.get("launched"):
+        if message == f"Opening {os.path.basename(str(path))} in FoamMesh.":
+            return tr("Opening {name} in FoamMesh.").format(name=os.path.basename(str(path)))
         return message or tr("Sent {path} to FoamMesh.").format(path=path)
+    if payload.get("problem"):
+        return tr("Saved as {path}. Erevnaa.AI could not be asked to open {name} ({problem}). Open it in FoamMesh's tab "
+                  "with File > Import.").format(path=path, name=os.path.basename(str(path)), problem=payload["problem"])
+    if message and not payload.get("not_found", True):
+        return message
     return tr(NOT_FOUND) + " " + (message or tr("Saved. Open {path} in FoamMesh with File > Import.").format(path=path))
 
 

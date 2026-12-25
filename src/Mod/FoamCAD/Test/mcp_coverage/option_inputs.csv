@@ -372,7 +372,6 @@ commands_bim_ops.py,BimDoor,CAD.BIM.OPENING,op_input,,,offset,not_set_in_gui_cod
 commands_bim_ops.py,BimDoor,CAD.BIM.OPENING,op_input,,,sill,not_set_in_gui_code
 commands_bim_ops.py,BimDoor,CAD.BIM.OPENING,op_input,,,wall,not_set_in_gui_code
 commands_bim_ops.py,BimDoor,CAD.BIM.OPENING,op_input,,,width,not_set_in_gui_code
-commands_bim_ops.py,BimGrid,CAD.BIM.GRID,op_input,,,ifc_type,not_set_in_gui_code
 commands_bim_ops.py,BimGrid,CAD.BIM.GRID,op_input,,,label,not_set_in_gui_code
 commands_bim_ops.py,BimGrid,CAD.BIM.GRID,op_input,,,level,not_set_in_gui_code
 commands_bim_ops.py,BimGrid,CAD.BIM.GRID,op_input,,,origin,not_set_in_gui_code
@@ -398,7 +397,6 @@ commands_bim_ops.py,BimRoof,CAD.BIM.ROOF,op_input,,,run,not_set_in_gui_code
 commands_bim_ops.py,BimRoof,CAD.BIM.ROOF,op_input,,,slope,not_set_in_gui_code
 commands_bim_ops.py,BimRoof,CAD.BIM.ROOF,op_input,,,thickness,not_set_in_gui_code
 commands_bim_ops.py,BimSectionPlane,CAD.BIM.SECTION_PLANE,op_input,,,axis,not_set_in_gui_code
-commands_bim_ops.py,BimSectionPlane,CAD.BIM.SECTION_PLANE,op_input,,,ifc_type,not_set_in_gui_code
 commands_bim_ops.py,BimSectionPlane,CAD.BIM.SECTION_PLANE,op_input,,,label,not_set_in_gui_code
 commands_bim_ops.py,BimSectionPlane,CAD.BIM.SECTION_PLANE,op_input,,,objects,not_set_in_gui_code
 commands_bim_ops.py,BimSectionPlane,CAD.BIM.SECTION_PLANE,op_input,,,origin,not_set_in_gui_code
@@ -2432,6 +2430,7 @@ commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,gap_close,number,gap_clo
 commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,max_deviation,number,max_deviation,same_name
 commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,memory_budget_mb,number,memory_budget_mb,same_name
 commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,name,text,name,same_name
+commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,overwrite,bool,overwrite,same_name
 commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,representation,choice,representation,same_name
 commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,gui_option,resolution,number,resolution,same_name
 commands_wrap.py,PrepWrap,PREP.WRAP.ENVELOPE,op_input,,,passages,set_by_command

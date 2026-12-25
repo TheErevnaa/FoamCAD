@@ -127,10 +127,7 @@ class DrawnSourceTests(unittest.TestCase):
 class BasePanelParamsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        try:
-            import drawing_panels
-        except ImportError as exc:  # the Gui package needs PySide only for the panels, not the pure helpers
-            raise unittest.SkipTest(str(exc))
+        import drawing_panels
         cls.P = drawing_panels
 
     def test_assembly_is_passed_as_assembly_not_as_a_source(self):

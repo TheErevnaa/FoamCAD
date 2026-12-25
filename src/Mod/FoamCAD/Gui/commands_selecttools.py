@@ -119,13 +119,13 @@ _SLICE_S = 0.02
 
 
 def _deleted(obj):
-    """BUG-4478: True once *obj* (or its document) was deleted: its wrapper then raises ReferenceError."""
+    """BUG-4478: True once *obj* (or its document) was deleted: its wrapper then raises ReferenceError. BUG-5119: a
+    deleted object that an undo step still holds has no name instead."""
     try:
         obj.Document.Name
-        obj.Name
+        return obj.Name is None
     except ReferenceError:
         return True
-    return False
 
 
 def _measure_iter(obj, criterion):
@@ -393,8 +393,8 @@ class SelectSimilar(_SelectionCommand):
 
         show_options(
             "Select Similar", self.menu_text, fields, apply, preview=preview, header=header,
-            instructions=("Pick a face or edge, choose what to match and how closely, then Done "
-                          "selects every match. Esc leaves the selection as it was."),
+            instructions=(tr("Pick a face or edge, choose what to match and how closely, then Done "
+                          "selects every match. Esc leaves the selection as it was.")),
                           prompt=tr("Pick a face or edge, choose what to match, then Done."))
         preview(dict(match=default, tolerance=5.0, scope="This body"))
 

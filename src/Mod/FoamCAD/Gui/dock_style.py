@@ -149,6 +149,42 @@ def default_dock_area(name, title=""):
     return DEFAULT_DOCK_AREAS.get(str(name or "")) or DEFAULT_DOCK_AREAS.get(str(title or ""))
 
 
+def right_panels(window):  # pragma: no cover - GUI
+    """The panels in the right dock area: FoamCAD's docks with no area of their own; Tool Guides stands beside them."""
+    from PySide import QtCore, QtWidgets  # noqa: PLC0415
+
+    return [dock for dock in window.findChildren(QtWidgets.QDockWidget)
+            if dock.objectName().startswith("FoamCAD") and dock.objectName() != "FoamCADToolGuides"
+            and dock.objectName() not in DEFAULT_DOCK_AREAS and not dock.isFloating()
+            and window.dockWidgetArea(dock) == QtCore.Qt.RightDockWidgetArea]
+
+
+def add_right_dock(window, dock, front=True):  # pragma: no cover - GUI
+    """PLAN-038 F-13-1: put a new panel in the right area as a tab with the panels that are there. One under the other
+    their minimum heights added up and pushed the window past the screen. ``front``: show it before the others."""
+    from PySide import QtCore  # noqa: PLC0415
+
+    others = [other for other in right_panels(window) if other is not dock]
+    window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    if others:
+        window.tabifyDockWidget(next((o for o in others if not o.isHidden()), others[0]), dock)
+        if front:
+            dock.show()
+            dock.raise_()
+
+
+def on_closed(dock, clear):  # pragma: no cover - GUI
+    """Call ``clear()`` when *dock* is closed; not when another tab covers it (``visibilityChanged`` says both)."""
+    dock.visibilityChanged.connect(lambda visible: clear() if not visible and dock.isHidden() else None)
+
+
+def toggle_dock(dock):  # pragma: no cover - GUI
+    """Show or hide *dock*; one that another tab covers comes to the front instead of being hidden."""
+    covered = dock.isVisible() and dock.visibleRegion().isEmpty()
+    dock.setVisible(covered or not dock.isVisible())
+    dock.raise_()
+
+
 def reset_layout(window=None):  # pragma: no cover - GUI
     """BUG-4627: the default window layout, live, and no saved state to bring the old one back at the next start.
 
@@ -174,6 +210,14 @@ def reset_layout(window=None):  # pragma: no cover - GUI
         if wanted and window.dockWidgetArea(dock) != areas[wanted]:
             window.addDockWidget(areas[wanted], dock)
         dock.setHidden(hidden)
+    panels = right_panels(window)
+    shown = [dock for dock in panels if not dock.isHidden()]
+    for dock in panels[1:]:  # F-13-1: a stacked right area becomes one group of tabs
+        window.tabifyDockWidget(panels[0], dock)
+    for dock in panels:
+        dock.setHidden(dock not in shown)
+    if shown:
+        shown[0].raise_()
     structure = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
     options = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
     if structure is not None:
@@ -204,13 +248,24 @@ def reset_layout(window=None):  # pragma: no cover - GUI
                 window.resizeDocks(shown[:1], [RESET_DOCK_WIDTH], QtCore.Qt.Horizontal)
                 sized[side] = shown[0].objectName()
 
+    def fit():
+        widths()  # again once the moves above are laid out
+        screen = window.screen().availableGeometry()
+        if window.height() > screen.height() or window.width() > screen.width():  # F-13-1: stacked panels pushed it
+            maximized = window.isMaximized()
+            window.showNormal()
+            window.setGeometry(screen.adjusted(40, 60, -40, -40))
+            if maximized:
+                window.showMaximized()
+
     widths()
-    QtCore.QTimer.singleShot(0, widths)  # again once the moves above are laid out
+    QtCore.QTimer.singleShot(0, fit)
     FoamApp.ParamGet(MAIN_WINDOW_PREFS).RemString("MainWindowState")
     user_message(tr("Window layout reset to the default\n"))
     return {"docks": len(docks), "sized": sized}
 
 
 __all__ = ["DEFAULT_DOCK_AREAS", "FOAMCAD_DOCKS", "LAYOUT_PREFS", "MAIN_WINDOW_PREFS", "RESET_DOCK_WIDTH",
-           "UNCHECKED_BORDER", "apply_default_layout", "checkbox_qss", "contrast_ratio", "default_dock_area",
-           "install_checkbox_contrast", "merged_qss", "reset_layout", "tree_font_reset"]
+           "UNCHECKED_BORDER", "add_right_dock", "apply_default_layout", "checkbox_qss", "contrast_ratio", "default_dock_area",
+           "install_checkbox_contrast", "merged_qss", "on_closed", "reset_layout", "right_panels",
+           "toggle_dock", "tree_font_reset"]

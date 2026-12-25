@@ -236,6 +236,8 @@ def _relink(obj, shape) -> list:
         if indices is None and not frame_moved:
             indices = _relink_same_cylinder(shape, targets, signatures)
         if indices is None:
+            indices = _relink_resized(obj, shape, targets, signatures)
+        if indices is None:
             if _source_sketch(obj) is not None:
                 # TD-L2-001: say what happened in the user's terms, not the
                 # anchor ladder's.
@@ -260,6 +262,7 @@ def _relink(obj, shape) -> list:
         obj.TargetSignatures = [FaceSignature.of(shape.Faces[r.index - 1]).encode()
                                 for r in resolutions]
         _record_frame(obj)
+    _record_names(obj, shape)
 
     return [shape.Faces[r.index - 1] for r in resolutions]
 
@@ -271,7 +274,117 @@ def _adopt_relink(obj, shape, indices) -> list:
     obj.Targets = [f"Face{index}" for index in indices]
     obj.TargetSignatures = [FaceSignature.of(shape.Faces[i - 1]).encode() for i in indices]
     _record_frame(obj)
+    _record_names(obj, shape)
     return [shape.Faces[i - 1] for i in indices]
+
+
+def _record_names(obj, shape) -> None:
+    """F-11-27: keep each target's element name, which stays the same when the face only changes its size.
+
+    A face that shares its ancestor with another one (a face cut in two) gets no name: were its twin gone later, the
+    name would lead to the wrong one.
+    """
+    if "TargetNames" not in getattr(obj, "PropertiesList", ()):
+        return
+    from ..cad import face_follow  # noqa: PLC0415
+
+    names = []
+    for reference in obj.Targets:
+        known = 1 <= _face_index(reference) <= len(shape.Faces) and face_follow.alone(shape, reference)
+        names.append(face_follow.name_of(shape, reference) if known else "")
+    if names != list(obj.TargetNames):
+        obj.TargetNames = names
+
+
+def _says_which(doc, name) -> bool:
+    """May the face numbers in this name be believed? A primitive always numbers its faces alike and a body with an
+    element map has names; an imported or assigned shape has neither, there "Face2" is only a place in a list."""
+    from ..cad import face_follow  # noqa: PLC0415
+
+    for ancestor in face_follow.ancestors(name):
+        head, tag = (ancestor.split(";") + [""])[:2]
+        if face_follow.split_name(head)[0] != "Face" or face_follow.split_name(head)[1] == 0:
+            continue
+        origin = next((o for o in doc.Objects if tag and f"{o.ID:x}" == tag), None)
+        if origin is None or not (origin.isDerivedFrom("Part::Primitive")
+                                  or getattr(getattr(origin, "Shape", None), "ElementMapSize", 0)):
+            return False
+    return True
+
+
+def _relink_resized(obj, shape, targets, signatures):
+    """F-11-27: follow a face that only changed its size, as the end face of a box does when its width is edited.
+
+    By its element name; without one, a flat face by its plane, when that holds one face only and the old centre still
+    lies within its outline. A face that was cut in two, or whose name nobody can be sure of, stays refused.
+    """
+    from .anchor import AnchorError, FaceSignature, resolve  # noqa: PLC0415
+
+    names = list(getattr(obj, "TargetNames", None) or [])
+    recorded = getattr(obj, "BaseFrame", None)
+    moved = None if recorded is None else _frame_now(obj).multiply(recorded.inverse())
+    if moved is not None and moved.isIdentity():
+        moved = None
+    indices = []
+    for position, reference in enumerate(targets):
+        encoded = signatures[position] if position < len(signatures) else ""
+        if not encoded:
+            return None
+        signature = FaceSignature.decode(encoded)
+        index = None
+        if moved is None:
+            try:
+                index = resolve(shape, reference, signature).index
+            except AnchorError:
+                pass
+        if index is None:
+            index = _face_by_name(obj, shape, names[position] if position < len(names) else "", signature, moved)
+        if index is None and moved is None:
+            index = _face_in_its_plane(shape, signature)
+        if index is None or index in indices:
+            return None
+        indices.append(index)
+    return indices
+
+
+def _face_by_name(obj, shape, name, signature, moved):
+    """The number of the one face with the ancestor of `name`, when it is of the old kind and faces the same way."""
+    import FoamApp  # noqa: PLC0415
+
+    from ..cad import face_follow  # noqa: PLC0415
+
+    if not name or face_follow.misnamed(shape) or not _says_which(obj.Document, name):
+        return None
+    found = face_follow._related(name, "Face", shape)
+    if len(found) != 1:
+        return None
+    face = shape.Faces[found[0] - 1]
+    if type(face.Surface).__name__ != signature.surface_type:
+        return None
+    if signature.surface_type == "Plane" and signature.normal is not None:
+        normal = FoamApp.Vector(*signature.normal)
+        if moved is not None:
+            normal = moved.Rotation.multVec(normal)
+        if outward_normal(face).dot(normal) < 1.0 - 1e-6:
+            return None
+    return found[0]
+
+
+def _face_in_its_plane(shape, signature):
+    """The number of the only flat face in the plane of `signature`, when the old centre lies within its outline."""
+    import FoamApp  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    if signature.surface_type != "Plane" or signature.normal is None:
+        return None
+    normal, centre = FoamApp.Vector(*signature.normal), FoamApp.Vector(*signature.centroid)
+    found = [i for i, face in enumerate(shape.Faces, 1)
+             if type(face.Surface).__name__ == "Plane" and abs((face.CenterOfMass - centre).dot(normal)) <= 1e-5
+             and outward_normal(face).dot(normal) > 1.0 - 1e-6]
+    if len(found) != 1:
+        return None
+    outline = Part.Face(shape.Faces[found[0] - 1].OuterWire)
+    return found[0] if outline.distToShape(Part.Vertex(centre))[0] <= 1e-5 else None
 
 
 def _frame_now(obj):
@@ -281,15 +394,35 @@ def _frame_now(obj):
     placing that body moves every target face rigidly. Nothing about the edit's
     meaning changes; only the stored world-frame signatures go stale.
     """
+    return _shape_frame(base_object(obj) or getattr(obj, "Source", None))
+
+
+def _shape_frame(body, seen=()):
+    """The frame the `Shape` of `body` moves with as one piece.
+
+    F-2-4: a Pull with a result choice stands where the body it was made from stands, moved by its own Placement.
+    """
     import FoamApp  # noqa: PLC0415
 
-    current, seen = base_object(obj), set()
-    while current is not None and current.Name not in seen and "EditKind" in getattr(
-            current, "PropertiesList", ()):
-        seen.add(current.Name)
-        current = base_object(current)
-    placement = getattr(current, "Placement", None)
-    return FoamApp.Placement(placement) if placement is not None else FoamApp.Placement()
+    properties = getattr(body, "PropertiesList", ())
+    if body is None or body.Name in seen:
+        return FoamApp.Placement()
+    seen = (*seen, body.Name)
+    if "EditKind" in properties:
+        return _shape_frame(base_object(body), seen)
+    place = FoamApp.Placement(getattr(body, "Placement", None) or FoamApp.Placement())
+    held = (body.TargetBody or body.Source) if "AuthoringFrame" in properties else None
+    if held is None:
+        return place
+    below = _shape_frame(held, seen)
+    container = held.getGlobalPlacement().multiply(held.Placement.inverse())
+    if body.isDerivedFrom("PartDesign::Feature"):
+        return body.getGlobalPlacement().inverse().multiply(container).multiply(below)
+    if getattr(body, "InContainerFrame", False):
+        outer = held.getParentGeoFeatureGroup()
+        in_body = outer is not None and outer.isDerivedFrom("PartDesign::Body")
+        return place.multiply(outer.Placement).multiply(below) if in_body else place.multiply(below)
+    return place.multiply(body.AuthoringFrame.inverse()).multiply(container).multiply(below)
 
 
 def _same_placement(a, b) -> bool:
@@ -1798,6 +1931,13 @@ def _compute_pull_planar(
         if followed is not None:
             return _checked_pull(shape, followed, resolved, distance_mm)
         if distance_mm < 0:
+            for reference, face in zip(targets, resolved):  # F-2-9
+                depth = _cut_through(shape, face, distance_mm - 1e-3) if _leaning_neighbour(shape, face) else None
+                if depth is not None:
+                    raise DirectEditError(
+                        f"Pulling {reference} by {distance_mm:g} mm goes right through the body, which is only "
+                        f"{depth[0]:.3g} to {depth[1]:.3g} mm thick behind it, and the round or slanted face beside "
+                        f"it would be left standing. Use a distance under {depth[0]:.3g} mm.")
             trims = _trimmed_pieces(shape, resolved, distance_mm)  # BUG-3764
 
     result = _boolean_material(shape)
@@ -1859,6 +1999,18 @@ def _compute_pull_planar(
     _remember(_SLABS, (result, tuple(slabs + corners), distance_mm > 0, before, after, bound, len(shape.Faces),
                        None if built is None else type(built)(built)))
     return result
+
+
+def _leaning_neighbour(shape, face) -> bool:
+    """Whether a face beside the flat `face` reaches further out than its edge (a round, a draft): material that a
+    straight cut below `face` does not take."""
+    outward = outward_normal(face)
+    for edge in face.OuterWire.Edges:
+        middle = edge.valueAt(0.5 * (edge.FirstParameter + edge.LastParameter))
+        for other in shape.ancestorsOfType(edge, type(face)):
+            if not other.isSame(face) and other.normalAt(*other.Surface.parameter(middle)).dot(outward) > 1e-3:
+                return True
+    return False
 
 
 def compute_pull_cylindrical(
@@ -3317,6 +3469,7 @@ def compute_pull_sweep(
     path_shape=None,
     frenet: bool = False,
     cut: bool = False,
+    from_face: bool = False,
 ):
     """Pull faces along a path (7.2, DIRECT.PULL.SWEEP).
 
@@ -3331,22 +3484,32 @@ def compute_pull_sweep(
     parameter of the same name. Picking it silently from the path's curvature
     would mean the same command produced two different solids depending on a
     property the caller never stated.
+
+    `from_face`: only the path's shape and direction count, the sweep starts at
+    the face (PLAN-038 F-2-16). Off for an edit saved before that, which keeps
+    the body it was saved with.
     """
-    spine = _sweep_spine(path_shape)
+    drawn = _sweep_spine(path_shape)
 
     result = shape.copy()
     before_solids = len(shape.Solids)
     for reference, face in zip(targets, _resolve_faces(shape, targets, signatures)):
         profile = _single_outer_wire(face, reference, "DIRECT.PULL.SWEEP")
+        spine, start = _path_at_face(drawn, path_shape, face) if from_face else (drawn, 0)
+        corner = from_face and _turns_sideways(spine, start, face)
 
         try:
             if type(face.Surface).__name__ == "Plane":
-                tool = spine.makePipeShell([profile], True, bool(frenet))
+                tool = spine.makePipeShell([profile], True, bool(frenet), 1 if corner else 0)
             else:
                 from ..cad.sweep_laws import capped_pipe  # noqa: PLC0415
 
+                if start:
+                    spine = spine.copy()
+                    spine.reverse()
+                    start = 0
                 tool = capped_pipe(spine, [face], [face], "frenet" if frenet else "corrected",
-                                   None, None, "Transformed")
+                                   None, None, "Right corner" if corner else "Transformed")
         except Exception as exc:  # noqa: BLE001
             raise DirectEditError(
                 f"{reference}: the sweep failed ({exc}). Artifact 1 records "
@@ -3357,6 +3520,11 @@ def compute_pull_sweep(
             raise DirectEditError(
                 f"{reference}: the sweep produced no solid. The profile must be "
                 f"a closed loop and the path must not double back through it."
+            )
+        if from_face and not _sweeps_the_path(tool, spine, start, face):
+            raise DirectEditError(
+                f"{reference}: the sweep would not run from the face to the end of the path, so nothing was changed. "
+                f"Use a path with wider bends."
             )
 
         result = result.cut(tool) if cut else result.fuse(tool)
@@ -3457,6 +3625,84 @@ def _sweep_spine(path_shape):
         raise DirectEditError(
             f"the sweep path's edges do not form one connected wire ({exc})"
         ) from exc
+
+
+def _path_at_face(spine, path_shape, face):
+    """(path, start): the path moved, not turned, so that it starts at `face`; `start` is the end there, 0 or -1.
+
+    A path with one end on the face stays where it is, also one that starts beside the face in its plane: there the
+    distance decides how wide a bend becomes. Any other is moved until its first point as drawn meets the face.
+    """
+    import Part  # noqa: PLC0415
+
+    near = 1e-6 * max(spine.BoundBox.DiagonalLength, face.BoundBox.DiagonalLength) + 1e-7
+    if type(face.Surface).__name__ == "Plane":
+        centre, normal = face.CenterOfMass, face.normalAt(*face.Surface.parameter(face.CenterOfMass))
+
+        def way(point):
+            return normal * (centre - point).dot(normal)
+    else:
+        def way(point):
+            return face.distToShape(Part.Vertex(point))[1][0][0] - point
+
+    ends = [spine.OrderedVertexes[0].Point, spine.OrderedVertexes[-1].Point]
+    if spine.isClosed():
+        ways = [way(point) for point in spine.discretize(200)]
+        if any(a.dot(b) <= near * near for a, b in zip(ways, ways[1:])):
+            return spine, 0  # a ring that passes through the face starts there
+    for start, end in ((0, ends[0]), (-1, ends[1])):
+        if way(end).Length <= near:
+            return spine, start
+    first = path_shape.Edges[0]
+    if len(path_shape.Edges) == 1:
+        held = [first.firstVertex(True).Point]
+    else:
+        held = [vertex.Point for vertex in first.Vertexes]
+    start = min((0, -1), key=lambda k: min((ends[k] - point).Length for point in held))
+    moved = spine.copy()
+    moved.translate(way(ends[start]))
+    return moved, start
+
+
+def _turns_sideways(spine, start: int, face) -> bool:
+    """Whether a corner of the path sends the unturned section along its own plane or back.
+
+    At a corner the section keeps its direction, so such a leg would be a skin without a volume; the corner is
+    mitred instead.
+    """
+    import FoamApp  # noqa: PLC0415
+
+    section = face.normalAt(*face.Surface.parameter(face.CenterOfMass))
+    legs = [(edge, edge.Orientation == "Reversed") for edge in spine.OrderedEdges]
+    if start:
+        legs = [(edge, not back) for edge, back in reversed(legs)]
+    side = 0.0
+    for edge, back in legs:
+        first, last = edge.ParameterRange
+        ways = [edge.tangentAt(first + (last - first) * k / 16) * (-1 if back else 1) for k in range(17)]
+        ways = ways[::-1] if back else ways
+        lean = section.dot(ways[0])
+        side = side or (1.0 if lean >= 0.0 else -1.0)
+        if lean * side < 0.05:
+            return True
+        for a, b in zip(ways, ways[1:]):
+            section = FoamApp.Rotation(a, b).multVec(section)
+    return False
+
+
+def _sweeps_the_path(tool, spine, start: int, face) -> bool:
+    """Whether the swept `tool` begins at `face` and brings the face to the other end of the path."""
+    import Part  # noqa: PLC0415
+
+    near = 1e-4 * max(spine.BoundBox.DiagonalLength, face.BoundBox.DiagonalLength)
+    if any(tool.distToShape(Part.Vertex(point))[0] > near for point in face.OuterWire.discretize(12)):
+        return False
+    if spine.isClosed():
+        return True
+    begin, end = (spine.OrderedVertexes[k].Point for k in ((-1, 0) if start else (0, -1)))
+    arm = (face.CenterOfMass - begin).Length  # the section is carried as a rigid piece, so its arm stays
+    return any(abs(cap.Area - face.Area) <= 1e-4 * face.Area
+               and abs((cap.CenterOfMass - end).Length - arm) <= near for cap in tool.Faces)
 
 
 #: A distance beyond this multiple of the body's size (and beyond the floor)
@@ -4439,8 +4685,33 @@ class ShellSlowError(DirectEditError):
     """The face-by-face wall ran out of its time budget (BUG-4009: hours of cuts on a body whose faces cross)."""
 
 
+class ShellPutOffError(ShellSlowError):
+    """BUG-5044: the cuts of the face-by-face wall were not started; another method goes first (`column_put_off`)."""
+
+
 #: BUG-4009: CPU seconds (wall cap: thicken_robust.WALL_CAP_FACTOR times) column_shell may spend on its cuts
 COLUMN_SHELL_BUDGET_S = 120.0
+#: BUG-5044: poles of a freeform face from which on one cut of column_shell takes minutes, and the kernel cannot be
+#: stopped inside it. The P911 body (209 x 19 and 95 x 9 poles, ERE-2): 314 s and 56 s for those two, invalid after 13
+#: of 47 cuts, while CAD.SHELL's closed shell hollows it in 158 s. The parts the wall was made for have at most 20.
+SLOW_CUT_POLES = 500
+_PUT_OFF = [False]
+
+
+class column_put_off:
+    """`with column_put_off():` a face-by-face wall that would cut such a face raises ShellPutOffError instead, for a
+    caller with another method to try first."""
+
+    def __enter__(self):
+        self.saved, _PUT_OFF[0] = _PUT_OFF[0], True
+
+    def __exit__(self, *exc):
+        _PUT_OFF[0] = self.saved
+
+
+def _slow_to_cut(material) -> bool:
+    surfaces = (face.Surface for face in material.Faces)
+    return any(type(s).__name__ == "BSplineSurface" and s.NbUPoles * s.NbVPoles >= SLOW_CUT_POLES for s in surfaces)
 
 
 def _tiny_wall(t: float) -> float:
@@ -4622,6 +4893,8 @@ def column_shell(material, opened, t: float, before_solids: int = 1):
         tools += slab.Solids
     if tight:
         raise ShellFaceError(_tight_faces_text(tight, t))
+    if _PUT_OFF[0] and _slow_to_cut(material):
+        raise ShellPutOffError  # without a text: the caller that asked for it answers it, no user reads it
     corners = {}
     for edge in material.Edges:
         pair = material.ancestorsOfType(edge, Part.Face)
@@ -4703,29 +4976,44 @@ def compute_shell(
         # BUG-4172: a positive volume: a wall as thick as the body's own (K08_shell's 3 mm side, shelled 3 mm) comes
         # back inside out (V -8064) and still passes isValid
         if (result is not None and result.isValid() and len(result.Solids) == 1
-                and 1e-9 < result.Volume < before - 1e-6):
+                and 1e-9 < result.Volume < before - 1e-6 and wall_fits(material, own, result, t)):
             return result
     except Exception:  # noqa: BLE001 - fall back below
         pass
     planar = all(type(f.Surface).__name__ == "Plane" for f in material.Faces)
     if planar:
         try:
-            return column_shell(material, opened, t, len(shape.Solids))
+            return _fitting(material, opened, column_shell(material, opened, t, len(shape.Solids)), t)
         except ShellSplitError:
             raise
         except Exception:  # noqa: BLE001 - DirectEditError or the kernel's; the offset method below may still work
             pass
     try:
-        return _offset_shell(material, targets, opened, t, len(shape.Solids))
+        return _fitting(material, opened, _offset_shell(material, targets, opened, t, len(shape.Solids)), t)
     except Exception as exc:  # noqa: BLE001 - DirectEditError or the kernel's
         if planar:
             raise
         try:  # BUG-3906: OCCT offsets each face of the M7/M11 parts but not the whole body
-            return column_shell(material, opened, t, len(shape.Solids))
+            return _fitting(material, opened, column_shell(material, opened, t, len(shape.Solids)), t)
         except (ShellSplitError, ShellFaceError, ShellSlowError):
             raise
         except Exception:  # noqa: BLE001 - the offset method's reason is the one to give
             raise exc from None
+
+
+def wall_fits(shape, opened, result, thickness_mm: float) -> bool:
+    """Whether every inner face of the shell `result` is a whole wall away from the faces kept (F-2-15)."""
+    from ..cad.closed_shell import too_near  # noqa: PLC0415
+
+    opened = _faces_on(shape, opened) or opened  # the picked faces may be those of the body `shape` is a copy of
+    walls = [face for face in shape.Faces if not any(face.isSame(other) for other in opened)]
+    return too_near(walls, result.Faces, thickness_mm, opened) is None
+
+
+def _fitting(shape, opened, result, thickness_mm: float):
+    if not wall_fits(shape, opened, result, thickness_mm):
+        raise DirectEditError(f"the body has no room for a {thickness_mm:g} mm wall")
+    return result
 
 
 def _offset_shell(material, targets, opened, t: float, before_solids: int):
@@ -4827,7 +5115,29 @@ def _offset_points_land(result, face, distance_mm, tolerance) -> bool:
             return False
         if landed is not None and landed.normalAt(*parameters).dot(normal) <= 0.0:
             return False
+        if _past_centre(face, u, v, distance_mm):
+            return False  # the hole wall on the other side of the axis faces the same way
+    # F-2-13: where only a part of the face is that tight (the narrow end of a cone), nothing may come out beyond it
+    for edge in face.Edges:
+        for point in () if edge.Degenerated else edge.discretize(5):
+            u, v = face.Surface.parameter(point)
+            if _past_centre(face, u, v, distance_mm):
+                distance, landed, _at = _skin_distance(result, point + face.normalAt(u, v) * distance_mm, tolerance)
+                if distance <= tolerance and landed is not None and (
+                        type(landed.Surface).__name__ in (type(face.Surface).__name__, "OffsetSurface")):
+                    return False
     return True
+
+
+def _past_centre(face, u, v, distance_mm) -> bool:
+    """Whether the point of `face` at (u, v), moved by ``distance_mm`` along the outward normal, goes past a centre
+    of curvature: there the offset turns inside out."""
+    try:
+        curvatures = face.curvatureAt(u, v)
+    except Exception:  # noqa: BLE001 - no curvature there (the tip of a cone)
+        return False
+    along = -distance_mm if face.Orientation == "Reversed" else distance_mm
+    return any(along * float(k) >= 1.0 - 1e-9 for k in curvatures)
 
 
 #: BUG-3762: the last `_ring` asked, (solid, picked, ring). One Offset asks it of the same body three times (the
@@ -5551,6 +5861,8 @@ _OPTIONS = {
          "Rotate the profile with the path's Frenet frame (as CAD.SWEEP)"),
         ("Cut", "App::PropertyBool", "cut",
          "Remove the swept volume instead of adding it"),
+        ("FromFace", "App::PropertyBool", "from_face",
+         "The sweep starts at the face wherever the path was drawn"),
     ),
     KIND_SECTION_EDIT: (
         ("Axis", "App::PropertyString", "axis",
@@ -5605,6 +5917,17 @@ _OPTIONS = {
 }
 
 
+def shape_seen_from(base, other):
+    """The shape of the object `other` in the frame `base.Shape` is given in: the component of `base`."""
+    frame = base.getGlobalPlacement().multiply(base.Placement.inverse()).inverse()
+    frame = frame.multiply(other.getGlobalPlacement()).multiply(other.Placement.inverse())
+    if frame.isIdentity(1e-12):
+        return other.Shape
+    shape = other.Shape.copy()
+    shape.transformShape(frame.toMatrix())
+    return shape
+
+
 def _option_values(obj) -> dict:
     """Read one node's kind-specific compute options back off the document.
 
@@ -5624,7 +5947,7 @@ def _option_values(obj) -> dict:
                     f"{obj.Name}: the linked {name} is missing. It was deleted, or "
                     f"the link was cleared; the edit's meaning is unknown."
                 )
-            values[keyword] = stored.Shape
+            values[keyword] = shape_seen_from(obj.Base, stored) if getattr(obj, "FromFace", False) else stored.Shape
         elif _type == "App::PropertyVector":
             values[keyword] = (stored.x, stored.y, stored.z)
         elif _type == "App::PropertyAngle":
@@ -5646,12 +5969,143 @@ def _assign(obj, shape):
     carry its profile's Placement, and a node left at the identity turned the body on its side and lost every
     relation (PLAN-027 BUG-3921/3736/3639: Pull on the M5 hub top, the feature at Roll 90).
     """
-    placement = shape.Placement
-    obj.Shape = shape
-    obj.Placement = placement
+    from ..cad.containers import placed  # noqa: PLC0415
+
+    global _carrying
+    placement, held = placed(obj, shape.Placement), _carrying
+    _carrying = True  # F-24-7: this is the edit following its original body, not a move
+    try:
+        obj.Shape = shape
+        obj.Placement = placement
+    finally:
+        _carrying = held
 
 
-class DirectEdit:
+#: The window sets this to a function that shows a text to the user; without it the text goes to the console.
+tell_user = None
+_carrying = False  # a Placement is being handed on: the changes that makes are not moves of their own
+
+
+def why_not_carried(obj, body, chain) -> str:
+    """Why `obj` cannot be moved by moving `body`, the original it follows ("" when it can)."""
+    for original, links in [(body, chain[1:]), *((other, []) for other in _replacements(body, chain))]:
+        others = [other for link in [*links, original] for other in dict.fromkeys(link.InList)
+                  if other not in chain and other.isDerivedFrom("Part::Feature")
+                  and not other.isDerivedFrom("Part::Part2DObject")]
+        if others:
+            return (f"{obj.Label} cannot be moved alone: {original.Label} is also the original body of "
+                    f"{', '.join(o.Label for o in others)}. Move {original.Label}, or make a copy of {obj.Label} first.")
+    return ""
+
+
+def why_not_moved(obj) -> str:
+    """Why a Placement written to `obj` cannot be handed on to its original body ("" when it can, or has none)."""
+    from ..cad.features import driven_placement  # noqa: PLC0415
+
+    if not follows_base(obj) or obj.isDerivedFrom("PartDesign::Feature"):
+        return ""
+    body, chain = _original(obj)
+    for original in (body, *_replacements(body, chain)):
+        if original.isDerivedFrom("PartDesign::Feature"):
+            return f"{obj.Label} cannot be moved: it takes its place from {original.Label}. Move that body."
+        if driven_placement(original):
+            return driven_placement(original)
+    return why_not_carried(obj, body, chain)
+
+
+def _put_there(obj) -> bool:
+    """Is a change of `obj` now somebody's act, and not a recompute, an undo or a file being read?"""
+    doc = obj.Document
+    return not (_carrying or obj.isDerivedFrom("PartDesign::Feature")
+                or {"Restore", "Importing", "Recompute"} & set(obj.State)
+                or doc.Transacting or doc.Restoring or getattr(doc, "ApplyingChangeSet", False)) and follows_base(obj)
+
+
+def _say(text) -> None:
+    if tell_user is not None:
+        tell_user(text)
+        return
+    import FoamApp  # noqa: PLC0415
+
+    FoamApp.Console.PrintWarning(f"[FoamCAD] {text}\n")
+
+
+def hand_on_move(obj, before) -> None:
+    """F-24-7: a Placement written to `obj` from outside (property editor, a joint, a script) moves its original body.
+
+    `obj` takes its place from that body at every recompute, so it would jump back. In the same transaction, so one
+    undo takes both back. What the original cannot do is put back and said.
+    """
+    global _carrying
+    if before is None or not _put_there(obj) or obj.Placement.isSame(before, 1e-9):
+        return
+    body, chain = _original(obj)
+    reason, step = why_not_moved(obj), obj.Placement.multiply(before.inverse())
+    _carrying = True
+    try:
+        if reason:
+            obj.Placement = before
+        else:
+            for link in chain:  # an edit that left the part of its original shows it moved by InputsShift
+                if hasattr(link, "InputsShift"):
+                    step = link.InputsShift.inverse() * step * link.InputsShift
+            for original in (body, *_replacements(body, chain)):
+                original.Placement = step.multiply(original.Placement)
+    finally:
+        _carrying = False
+    if reason:
+        _say(reason)
+
+
+def place_only(obj, placement) -> None:
+    """Write the Placement of `obj` and move nothing it is made of: `obj` goes to another part, not to another place."""
+    global _carrying
+    held, _carrying = _carrying, True
+    try:
+        obj.Placement = placement
+    finally:
+        _carrying = held
+
+
+def expression_goes_to(obj) -> str:
+    body = _original(obj)[0]
+    return (f"{obj.Label} takes its place from {body.Label}, so its own placement cannot be set by an "
+            f"expression. Set the expression on the placement of {body.Label}.")
+
+
+def refuse_own_expression(obj) -> None:
+    """F-24-7: an expression on the Placement of `obj` would be overruled by its original body: taken off, and said."""
+    global _carrying
+    paths = [path for path, _ in obj.ExpressionEngine if str(path).lstrip(".").startswith("Placement")]
+    if not paths or not _put_there(obj):
+        return
+    _carrying = True
+    try:
+        for path in paths:
+            obj.setExpression(path, None)
+    finally:
+        _carrying = False
+    _say(expression_goes_to(obj))
+
+
+class FollowsOriginal:
+    """Proxy base of a feature that stands where the body it was made on stands."""
+
+    _before = None
+
+    def onBeforeChange(self, obj, prop):
+        if prop == "Placement":
+            self._before = obj.Placement.copy()
+
+    def onChanged(self, obj, prop):
+        if prop == "Placement":
+            before, self._before = self._before, None
+            hand_on_move(obj, before)
+        elif prop == "ExpressionEngine":
+            refuse_own_expression(obj)
+
+
+class DirectEdit(FollowsOriginal):
     """Proxy for a Direct Edit Stack node.
 
     FoamCAD serialises this class's module and name, so it must remain
@@ -5685,6 +6139,7 @@ class DirectEdit:
             "Geometric signature of each target, so the edit survives an "
             "upstream renumbering (12.13 rungs 5-6)",
         )
+        _add_names_property(obj)
         obj.addProperty(
             "App::PropertyDistance", "Distance", "DirectEdit",
             "The edit's dimension. Editable: this is RG1 criterion 1.",
@@ -5779,6 +6234,7 @@ class DirectEdit:
             # body where it was saved, so that is the frame to move from.
             _add_frame_property(obj)
             obj.BaseFrame = _frame_now(obj)
+        restore_names(obj)
         if obj.EditKind == KIND_PULL_REVOLVE and "AxisLine" not in obj.PropertiesList:
             # Saved before ISSUE-26: the next recompute captures the axis.
             _add_option(obj, "AxisLine", KIND_PULL_REVOLVE)
@@ -5798,6 +6254,36 @@ def _add_option(obj, name: str, kind: str) -> None:
             if name == "AxisLine":
                 obj.setEditorMode(name, 1)  # captured, not typed
             return
+
+
+def _add_names_property(obj) -> None:
+    obj.addProperty(
+        "App::PropertyStringList", "TargetNames", "DirectEdit",
+        "Element name of each target, so the edit follows a face that changed its size",
+    )
+    obj.setEditorMode("TargetNames", 2)
+
+
+def restore_names(obj) -> None:
+    """F-11-27: names for the targets of an edit saved without them, as far as they still fit the body it is on."""
+    if "TargetNames" in obj.PropertiesList:
+        return
+    _add_names_property(obj)
+    below = base_object(obj) or getattr(obj, "Source", None)
+    if "AuthoringFrame" in getattr(below, "PropertiesList", ()):
+        # F-2-4: the frame of such a body was once read as its Placement alone; the file holds the edit as it fitted
+        obj.BaseFrame = _frame_now(obj)
+    shape = getattr(below, "Shape", None)
+    if shape is None or shape.isNull():
+        return
+    from .anchor import AnchorError, resolve_all  # noqa: PLC0415
+
+    try:
+        found = resolve_all(shape, list(obj.Targets), list(obj.TargetSignatures))
+    except (AnchorError, ValueError):
+        return
+    if not any(r.moved for r in found):
+        _record_names(obj, shape)
 
 
 def _add_frame_property(obj) -> None:
@@ -5858,6 +6344,7 @@ def create(
             encoded.append("")
     obj.TargetSignatures = encoded
     obj.BaseFrame = _frame_now(obj)
+    _record_names(obj, base.Shape)
 
     obj.Distance = distance_mm
 
@@ -5906,6 +6393,47 @@ def base_object(obj):
     if isinstance(base, (tuple, list)):
         base = base[0] if base else None
     return base if base is not None and isinstance(getattr(base, "Name", None), str) else None
+
+
+def follows_base(obj) -> bool:
+    """Does `obj` take its place from the body it was made on at every recompute? (a direct edit, a replaced face, a draft)"""
+    names = getattr(obj, "PropertiesList", ())
+    return ("EditKind" in names or "Replacement" in names or "NeutralPoint" in names and "FaceCentres" in names) \
+        and base_object(obj) is not None
+
+
+def _original(obj):
+    """`(body, chain)`: the body `obj` takes its place from, and the edits in between, `obj` first."""
+    body, chain = obj, []
+    while body not in chain and follows_base(body):
+        chain.append(body)
+        body = base_object(body)
+    return body, chain
+
+
+def _replacements(body, chain) -> list:
+    """The surfaces that replaced a face on the way from `body`: they stand by themselves and must move with it."""
+    found = [_original(link.Replacement)[0] for link in chain if getattr(link, "Replacement", None) is not None]
+    return [other for other in dict.fromkeys(found) if other is not body and body not in other.OutListRecursive]
+
+
+def carried(obj, anchor=()):
+    """F-2-1: `(body, anchor, chain)`: the body whose Placement moves `obj`, and the `anchor` (mm) in its coordinates.
+
+    A direct edit takes its place from the body it was made on at every recompute, so a Placement written to it is
+    lost: the original body is moved, and every edit on it follows. `chain` holds the edits in between, `obj` first.
+    Any other object carries itself, and so does a body with a replaced face, or one that left the part of its original:
+    `hand_on_move` moves all it is made of.
+    """
+    body, chain = _original(obj)
+    if _replacements(body, chain) or any(hasattr(link, "InputsShift") for link in chain):
+        return obj, anchor, []
+    if chain and anchor:
+        import FoamApp  # noqa: PLC0415
+
+        point = obj.Placement.multVec(FoamApp.Vector(*anchor))
+        anchor = tuple(body.Placement.inverse().multVec(point))
+    return body, anchor, chain
 
 
 def stack_of(obj) -> list:

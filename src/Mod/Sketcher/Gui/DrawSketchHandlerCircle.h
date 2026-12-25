@@ -671,7 +671,8 @@ void DSHCircleController::computeNextDrawSketchHandlerMode()
             }
             else if (onViewParameters.size() > 3) {
                 auto& fourthParam = onViewParameters[OnViewParameter::Fourth];
-                if ((thirdParam->hasFinishedEditing || fourthParam->hasFinishedEditing)
+                // FoamCAD F-4-9: both; Tab from X only moves to Y.
+                if ((thirdParam->hasFinishedEditing && fourthParam->hasFinishedEditing)
                     && handler->constructionMethod()
                         == DrawSketchHandlerCircle::ConstructionMethod::ThreeRim) {
 
@@ -736,7 +737,7 @@ void DSHCircleController::addConstraints()
             if (handler->isDiameter) {
                 Gui::cmdAppObjectArgs(
                     handler->sketchgui->getObject(),
-                    "addConstraint(Sketcher.Constraint('Diameter',%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Diameter',%d,%.17g)) ",
                     firstCurve,
                     handler->radius * 2
                 );
@@ -744,7 +745,7 @@ void DSHCircleController::addConstraints()
             else {
                 Gui::cmdAppObjectArgs(
                     handler->sketchgui->getObject(),
-                    "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
                     firstCurve,
                     handler->radius
                 );

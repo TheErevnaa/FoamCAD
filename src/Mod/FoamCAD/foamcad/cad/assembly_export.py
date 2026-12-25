@@ -121,15 +121,17 @@ def _members(owner):
             if id(child) in seen:
                 continue
             seen.add(id(child))
-            if getattr(child, "TypeId", "") == "Assembly::JointGroup":
-                continue
+            if getattr(child, "TypeId", "") == "Assembly::JointGroup" or hasattr(child, "BoundInput"):
+                continue  # F-21-1: a stand-in shows a part held elsewhere, which is counted there
             if getattr(child, "TypeId", "") == "App::DocumentObjectGroup":
                 add(getattr(child, "Group", ()))
             else:
                 out.append(child)
 
     add(getattr(owner, "Group", ()))
-    return out
+    from ..facade.result_names import counted_twice  # noqa: PLC0415
+
+    return [child for child in out if not counted_twice(child, out)]
 
 
 def occurrence_names(rows, key):
@@ -159,7 +161,9 @@ def exact_source(occurrence, linked):
     """BUG-2798: the definition an occurrence stands for. A lightweight occurrence links a bounding-box stand-in
     (``PartA_LW``, "PartA (lightweight box)") but is still PartA: its BOM row, part number and source are PartA's.
     Anything else: ``linked``."""
-    exact = exact_object(getattr(occurrence, "Document", None), getattr(occurrence, EXACT_PROPERTY, "") or "")
+    from .assembly_scale import definition, is_lightweight  # noqa: PLC0415 - imports this module
+
+    exact = definition(occurrence) if is_lightweight(occurrence) else None
     return exact if exact is not None else linked
 
 
@@ -192,6 +196,197 @@ def exact_object(document, key):
     return document.getObject(name)
 
 
+def _link_matrix(link):
+    """F-22-16: what *link* adds to the frame of what is in the assembly it shows, its scale or mirroring and those of
+    the links it goes through included; None when that is its placement alone."""
+    if getattr(link, "TypeId", "") != "App::Link" or not hasattr(link, "getLinkedObject"):
+        return None
+    import FoamApp  # noqa: PLC0415
+    matrix = link.getLinkedObject(True, FoamApp.Matrix(), True)[1]
+    return None if matrix == link.Placement.toMatrix() else matrix
+
+
+def _split(matrix) -> tuple:
+    """``(placement, scale)`` of *matrix*, for ``placement * scale``; a mirroring is a negative first factor."""
+    import FoamApp  # noqa: PLC0415
+    columns = [matrix.col(i) for i in range(3)]
+    scale = [round(column.Length, 9) for column in columns]
+    if columns[0].cross(columns[1]).dot(columns[2]) < 0:
+        scale[0] = -scale[0]
+    x, y, z = (column / factor for column, factor in zip(columns, scale))
+    base = matrix.col(3)
+    return FoamApp.Placement(FoamApp.Matrix(x.x, y.x, z.x, base.x, x.y, y.y, z.y, base.y, x.z, y.z, z.z, base.z)), scale
+
+
+def _flexible(obj) -> bool:
+    return getattr(obj, "TypeId", "") == "Assembly::AssemblyLink" and not getattr(obj, "Rigid", True)
+
+
+def occurrence_walk(assembly, exact=False):
+    """Every component below *assembly* in tree order, those of sub-assemblies included: the one walk that the export
+    record, the parts list, mass, interference and the drag check share.
+
+    ``object``      the component; in a flexible instance its own member, which has its own place
+    ``component``   the component of the definition it shows (the object itself elsewhere): names the row
+    ``source``      the part or sub-assembly; None when it is gone. With *exact* a lightweight component gives its
+                    part (the part's file is loaded for it), else its box, which is not walked into
+    ``owner_world``, ``world``  the placement of the assembly the component stands in, and its own
+    ``owner_matrix``, ``world_scale``  the same with what a mirrored or scaled sub-assembly adds (F-22-16): None as long
+                    as ``owner_world`` says it all; a negative factor is a mirroring
+    ``path``        the Names from *assembly* down to the component; ``names``: those and the definitions' Names
+    ``suppressed``  left out by the user: nothing below it is walked
+    """
+    from .assembly_scale import definition, is_lightweight, is_suppressed  # noqa: PLC0415 - imports this module
+
+    active = {identity(assembly)}
+
+    def walk(owner, world, matrix, path, names, own_members):
+        for child in _members(owner):
+            link = is_occurrence(child)
+            if not (link or is_assembly(child) or (hasattr(child, "Shape") and not child.Shape.isNull())):
+                continue
+            component, source = child, getattr(child, "LinkedObject", None) if link else child
+            while own_members and is_occurrence(source):  # a flexible instance links the definition's components
+                component, source = source, getattr(source, "LinkedObject", None)
+            light = link and is_lightweight(child)
+            if light and exact:
+                source = definition(child)
+            scale = [float(v) for v in getattr(child, "ScaleVector", None) or (1, 1, 1)]
+            if matrix is None:
+                here = world * child.Placement
+            else:
+                stretch = type(matrix)()
+                stretch.scale(*scale)
+                here, scale = _split(matrix * child.Placement.toMatrix() * stretch)
+            item = {"object": child, "component": component, "source": source, "lightweight": light,
+                    "owner_world": world, "owner_matrix": matrix, "world": here, "world_scale": scale,
+                    "path": path + [child.Name],
+                    "names": names | {child.Name, component.Name},
+                    "suppressed": is_suppressed(child) or is_suppressed(component)}
+            yield item
+            if item["suppressed"] or not is_assembly(source):
+                continue
+            key = identity(source)
+            if key in active:
+                raise ValueError("Cyclic assembly definition at " + "/".join(item["path"]))
+            active.add(key)
+            flexible = _flexible(child)
+            step = _link_matrix(child)
+            if matrix is not None or step is not None:
+                step = child.Placement.toMatrix() if step is None else step
+                step = (world.toMatrix() if matrix is None else matrix) * step
+            yield from walk(child if flexible else source, here, step, item["path"], item["names"], flexible)
+            active.discard(key)
+
+    yield from walk(assembly, _assembly_world(assembly), None, [assembly.Name], frozenset(), False)
+
+
+def components_below(objects) -> list:
+    """The components (links) among *objects* and below them, each once: groups, parts, assemblies and the
+    definitions of sub-assemblies are gone through; what the user suppressed is left out."""
+    from ..publish.model_bodies import is_container  # noqa: PLC0415 - publish imports the CAD side
+    from .assembly_scale import is_suppressed  # noqa: PLC0415 - imports this module
+
+    out, seen = [], set()
+
+    def add(obj):
+        if obj is None or identity(obj) in seen:
+            return
+        seen.add(identity(obj))
+        if is_occurrence(obj):
+            if is_suppressed(obj):
+                return
+            if not _flexible(obj):
+                shown = getattr(obj, "LinkedObject", None)
+                if not is_occurrence(shown):  # else the component of a sub-assembly that this one repeats
+                    out.append(obj)
+                add(shown)
+                return
+        elif not (is_assembly(obj) or is_container(obj)):
+            return
+        for child in _members(obj):
+            add(child)
+
+    for obj in objects:
+        add(obj)
+    return out
+
+
+def stand_ins(objects) -> tuple:
+    """``(lightweight, without a part)``: the components among and below *objects* that do not show their part, and the
+    lightweight ones that one of *objects* is built from (F-22-14, a file of before that was refused)."""
+    from .assembly_scale import is_lightweight  # noqa: PLC0415 - imports this module
+
+    light, gone = [], []
+    for obj in components_below(objects):
+        if is_lightweight(obj):
+            light.append(obj)
+        elif getattr(obj, "LinkedObject", None) is None:
+            gone.append(obj)
+    return light + [obj for obj in _boxes_built_in(objects) if obj not in light], gone
+
+
+def _boxes_built_in(objects) -> list:
+    """The lightweight components that a feature among or below *objects* is built from."""
+    from .assembly_scale import box_of, features_built_from  # noqa: PLC0415 - imports this module
+
+    memo, built = {}, []
+    for doc in open_documents():
+        for box in doc.findObjects("Part::Feature", "_LW"):
+            for obj in box.InList:
+                if is_occurrence(obj) and box_of(obj) is box:
+                    features = {identity(o) for o in features_built_from([obj], memo)}
+                    if features:
+                        built.append((obj, features))
+    if not built:
+        return []
+    below, pending = set(), list(objects)
+    while pending:
+        obj = pending.pop()
+        if obj is not None and identity(obj) not in below:
+            below.add(identity(obj))
+            pending += [getattr(obj, "LinkedObject", None)] if is_occurrence(obj) else getattr(obj, "Group", None) or ()
+    return [obj for obj, features in built if features & below]
+
+
+def placed_compound(objects):
+    """The shapes *objects* show now, where they stand in the document, as one compound."""
+    import Part  # noqa: PLC0415
+
+    shapes = []
+    for obj in objects:
+        shape = Part.getShape(obj)
+        if shape.isNull():
+            continue
+        parent = obj.getParentGeoFeatureGroup()
+        if parent is not None:
+            shape = shape.copy(False)
+            shape.Placement = parent.getGlobalPlacement() * shape.Placement
+        shapes.append(shape)
+    return Part.makeCompound(shapes)
+
+
+def not_exact(objects, action: str) -> str:
+    """Why *action* cannot have the shape of *objects*: a component's part is gone, or a component shows a box instead
+    of its part. "" when all of them show their parts."""
+    from .assembly_operations import missing_part  # noqa: PLC0415 - imports this module
+    from .assembly_scale import lightweight_text  # noqa: PLC0415 - imports this module
+
+    light, gone = stand_ins(objects)
+    if gone:
+        return "; ".join(missing_part(obj) for obj in gone[:3])
+    return lightweight_text(light, action) if light else ""
+
+
+def check_exportable(objects, command: str) -> None:
+    """Refuse a file or hand-over that would hold a box, or nothing, in the place of a part."""
+    text = not_exact(objects, "export")
+    if text:
+        from .assembly_operations import _helpers  # noqa: PLC0415 - imports this module
+
+        raise _helpers()[0](f"{command}: {text}")
+
+
 def assembly_manifest(assembly, missing=None):
     """Describe every occurrence path without collapsing repeated definitions.
 
@@ -204,64 +399,44 @@ def assembly_manifest(assembly, missing=None):
     if document is None:
         raise ValueError("Assembly has no owning document")
     rows = []
-    active_definitions = set()
+    for item in occurrence_walk(assembly, exact=True):
+        if item["suppressed"]:
+            continue
+        child, source, path = item["object"], item["source"], "/".join(item["path"])
+        label = str(item["component"].Label)
+        if source is None and missing is None:
+            raise ValueError("Unresolved occurrence %s; STEP export refused" % path)
+        if source is None:
+            missing.append(path)
+            rows.append({"path": path, "metadata": {},
+                         "identity": {"document": document_name(child.Document), "object": child.Name},
+                         "label": label, "type": "occurrence", "leaf_part": True,
+                         "unresolved": True,
+                         "source": {"document": "", "object": child.Name, "label": label},
+                         "local_placement": _placement(child.Placement),
+                         "world_placement": _placement(item["world"])})
+            continue
+        source_doc, source_name = identity(source)
+        if not source_doc or not source_name:
+            raise ValueError("Source identity is incomplete at " + path)
+        rows.append({
+            "path": path,
+            "metadata": part_metadata(source),
+            "material": part_material(source),
+            "identity": {"document": document_name(child.Document), "object": child.Name},
+            "label": label,
+            "type": ("occurrence" if is_occurrence(child) else
+                     "subassembly" if is_assembly(child) else "direct_part"),
+            "leaf_part": not is_assembly(source),
+            "source": {"document": source_doc, "object": source_name,
+                       "label": str(getattr(source, "Label", source_name))},
+            "local_placement": _placement(child.Placement),
+            "world_placement": _placement(item["world"]),
+            **({} if item["world_scale"] == [1, 1, 1] else {"world_scale": item["world_scale"]}),
+        })
+        if not is_assembly(source) and not hasattr(source, "Shape"):
+            raise ValueError("Unsupported occurrence source at " + path)
 
-    def walk(owner, world, path):
-        for child in _members(owner):
-            direct_part = (not is_occurrence(child) and not is_assembly(child)
-                           and hasattr(child, "Shape")
-                           and not child.Shape.isNull())
-            if not (is_occurrence(child) or is_assembly(child) or direct_part):
-                continue
-            child_path = path + [child.Name]
-            child_world = world * child.Placement
-            source = getattr(child, "LinkedObject", None) if is_occurrence(child) else child
-            if source is None and missing is not None:
-                missing.append("/".join(child_path))
-                rows.append({"path": "/".join(child_path), "metadata": {},
-                             "identity": {"document": document_name(child.Document), "object": child.Name},
-                             "label": str(child.Label), "type": "occurrence", "leaf_part": True,
-                             "unresolved": True,
-                             "source": {"document": "", "object": child.Name, "label": str(child.Label)},
-                             "local_placement": _placement(child.Placement),
-                             "world_placement": _placement(child_world)})
-                continue
-            if source is None:
-                raise ValueError("Unresolved occurrence %s; STEP export refused" % "/".join(child_path))
-            source = exact_source(child, source)
-            source_doc, source_name = identity(source)
-            if not source_doc or not source_name:
-                raise ValueError("Source identity is incomplete at " + "/".join(child_path))
-            row = {
-                "path": "/".join(child_path),
-                "metadata": part_metadata(source),
-                "material": part_material(source),
-                "identity": {"document": document_name(child.Document), "object": child.Name},
-                "label": str(child.Label),
-                "type": ("occurrence" if is_occurrence(child) else
-                         "subassembly" if is_assembly(child) else "direct_part"),
-                "leaf_part": not is_assembly(source),
-                "source": {"document": source_doc, "object": source_name,
-                           "label": str(getattr(source, "Label", source_name))},
-                "local_placement": _placement(child.Placement),
-                "world_placement": _placement(child_world),
-            }
-            rows.append(row)
-            if is_assembly(source):
-                key = identity(source)
-                if key in active_definitions:
-                    raise ValueError("Cyclic assembly definition at " + row["path"])
-                active_definitions.add(key)
-                try:
-                    walk(source, child_world, child_path)
-                finally:
-                    active_definitions.remove(key)
-            elif not hasattr(source, "Shape"):
-                raise ValueError("Unsupported occurrence source at " + row["path"])
-
-    root_world = _assembly_world(assembly)
-    active_definitions.add(identity(assembly))
-    walk(assembly, root_world, [assembly.Name])
     if not any(row["leaf_part"] for row in rows):
         raise ValueError("Assembly has no parts to export")
     counts = Counter(
@@ -292,6 +467,9 @@ def export_assembly(assembly, step_path, *, overwrite=False, writer=None):
     path = Path(step_path).resolve()
     if path.suffix.lower() not in (".step", ".stp"):
         raise ValueError("Assembly export path must end in .step or .stp")
+    refused = not_exact([assembly], "export")
+    if refused:
+        raise ValueError(refused)
     manifest = assembly_manifest(assembly)
     manifest_path = path.with_suffix(".assembly.json")
     bom_path = path.with_suffix(".bom.csv")
@@ -312,7 +490,10 @@ def export_assembly(assembly, step_path, *, overwrite=False, writer=None):
     installed = []
     success = False
     try:
-        writer([assembly], str(temporary[0]))
+        from ..publish.handlers import without_suppressed  # noqa: PLC0415 - publish imports the CAD side
+
+        with without_suppressed([assembly]) as (written, _faces, _styles):
+            writer(written, str(temporary[0]))
         if not temporary[0].is_file() or temporary[0].stat().st_size == 0:
             raise RuntimeError("Native STEP writer produced no geometry")
         temporary[1].write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

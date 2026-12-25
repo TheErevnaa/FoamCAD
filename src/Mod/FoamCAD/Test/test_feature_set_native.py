@@ -70,7 +70,7 @@ class NativeFeatureSetTests(unittest.TestCase):
         expression = list(self.box.ExpressionEngine)
         result = self.facade.execute(self.command(Quantity(30, 'mm')))
         self.assertFalse(result.succeeded)
-        self.assertIn('expression-driven', result.message)
+        self.assertIn('Width * 2', result.message)  # F-12-1: the expression is named
         self.assertEqual(list(self.box.ExpressionEngine), expression)
         self.assertAlmostEqual(self.box.Length.Value, 40)
 

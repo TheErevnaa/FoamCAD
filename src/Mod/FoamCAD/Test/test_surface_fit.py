@@ -7,12 +7,8 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    import numpy as np
-    from foamcad.cad import surface_fit as sf
-except ImportError as exc:  # pragma: no cover
-    sf = None
-    REASON = str(exc)
+import numpy as np
+from foamcad.cad import surface_fit as sf
 
 
 def bicubic(u, v):
@@ -20,7 +16,6 @@ def bicubic(u, v):
     return np.array([u + 0.3 * v * v, v + 0.2 * u ** 3, 0.5 * u * v + u ** 2 * v - v ** 3 * 0.4])
 
 
-@unittest.skipIf(sf is None, "surface_fit not importable")
 class Basis(unittest.TestCase):
     def test_partition_of_unity_and_clamped_ends(self):
         for poles, degree in ((4, 3), (7, 3), (9, 5), (3, 2)):
@@ -41,7 +36,6 @@ class Basis(unittest.TestCase):
         self.assertEqual(list(knots), [0.0] * 3 + [1.0] * 3)
 
 
-@unittest.skipIf(sf is None, "surface_fit not importable")
 class Fit(unittest.TestCase):
     def grid(self, fn, m, n):
         return np.array([[fn(u, v) for v in np.linspace(0, 1, n)] for u in np.linspace(0, 1, m)])
@@ -78,7 +72,6 @@ class Fit(unittest.TestCase):
             sf.fit_poles(q, sf.uniform_knots(8, 3), 3, sf.uniform_knots(4, 3), 3)
 
 
-@unittest.skipIf(sf is None, "surface_fit not importable")
 class Hermite(unittest.TestCase):
     def test_cubic_hermite_reproduces_value_and_slope_at_both_ends(self):
         h0, h1 = sf.hermite(1, 0.0), sf.hermite(1, 1.0)

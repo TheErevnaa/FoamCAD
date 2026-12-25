@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """PLAN-024 1-I round 2: a ribbon drop-down stays usable while only a variant in it is (BUG-3071), and Exit Isolation
-leaves a boolean's consumed operands hidden (BUG-3073) (live).
+brings back what Isolate hid, also an operand the user had shown, and no other operand (BUG-5040) (live).
 
 Steps (input tools for the tools under test; fixtures and face selections over MCP / on the GUI thread):
 1. BUG-3071. BoxA. Select BoxA.Face1, click Display > Focus on faces: focus is on. Clear the selection: Focus on faces
    itself is off (it needs a face), but its drop-down carries Exit Focus, which is on. The ribbon button stays enabled;
    a click on its face opens the drop-down (it does not run the disabled primary); Exit Focus in it is enabled and
    clicking it ends the focus.
-2. BUG-3073. Cut = Part::Cut(Base, Tool) with both operands left visible, and a separate body Other. Select Cut,
-   click Display > Isolate: Base, Tool and Other are hidden. Clear the selection, Display > Isolate > Exit Isolation:
-   Other is shown again, Base and Tool stay hidden, Cut stays shown; one undo step. MCP route: the same isolate and a
-   show of what MCP's isolate hid, minus consumed operands, gives the same visibility.
+2. BUG-5040. Cut = Part::Cut(Base, Tool), Base hidden, Tool shown by the user, and a separate body Other. Select Cut,
+   click Display > Isolate: Base, Tool and Other are hidden, the hole is open. Clear the selection, Display > Isolate >
+   Exit Isolation: Tool and Other are shown again, Base stays hidden; one undo step. Then Isolate and Ctrl+Z: the same.
+   MCP route: isolate and isolate=false give the same visibility. (Until 2026-12-24 step 2 asked for operands that stay
+   hidden, BUG-3073 of 2026-11-19; since BUG-4586 of 2026-12-08 an operand the user showed is the user's.)
+3. BUG-5066. An isolation ends with Exit Isolation, with Ctrl+Z on the Isolate, and for a single body when the person
+   shows it: a body he hides afterwards with Space is his, Exit Isolation stays off and does not bring it back. Ctrl+Z
+   on the Exit Isolation isolates again.
 Run: python <gui_slot.py> <token> --runtime a --script Test/p24_w1i2_menu_isolate_gui_check.py --json <path>
 """
 import sys
@@ -104,8 +108,100 @@ def make_cut(doc, prefix):
     other.Shape = Part.makeBox(10, 10, 10, App.Vector(60, 0, 0))
     doc.recompute()
     for obj in (base, tool, cut, other):
-        obj.Visibility = True  # the operands are left visible, as a script or an import leaves them
+        obj.Visibility = obj is not base  # the Tool is shown by the user, the Base stays hidden as the Cut left it
     return [o.Name for o in (base, tool, cut, other)]
+
+
+def isolated(live):
+    """Whether Exit Isolation is on (its IsActive)."""
+    return live.gui(lambda d: __import__("FoamGui").Command.get("FoamCAD_ExitIsolation").isActive())
+
+
+def space(live, *names):
+    """Space on each body, as a person hides or shows it (FoamCAD_ToggleVisibility)."""
+    for name in names:
+        live.select(name)
+        live.keys("Space", wait_ms=1000)
+    live.select()
+
+
+def journal_tail(live, count):
+    def read(doc):
+        from Gui.commands import session
+        return [(e.command_id, e.status, e.mutation_class.value, {k: v for k, v in (e.params or {}).items()},
+                 list(e.modified)) for e in list(session(doc).journal)[-count:]]
+    return live.gui(read)
+
+
+def ended_isolation(live, lane):
+    """3. BUG-5066: what the person hides once the isolation is over is his own."""
+    base, tool, cut, other = live.gui(lambda d: make_cut(d, "E"))
+    shown = {base: False, tool: True, cut: True, other: True}
+    gone = {base: False, tool: False, cut: True, other: False}
+
+    def look():
+        return visibility(live, base, tool, cut, other)
+
+    def isolate():
+        live.select(cut)
+        click_face(live, ISOLATE, wait_ms=1500)
+        live.select()
+        return look() == gone and isolated(live) is True
+
+    def leave():
+        entries = open_menu(live, ISOLATE, want="Exit Isolation")
+        if (entry(entries, "Exit Isolation") or {}).get("enabled"):
+            click_entry(live, ISOLATE, "Exit Isolation")
+        else:
+            live.keys("Escape", wait_ms=300)
+        return look()
+
+    lane.check(isolate() and leave() == shown, "fixture: Isolate, then Exit Isolation", str(look()))
+    for name, what in ((other, "a body"), (tool, "the Cut's operand")):
+        space(live, name)
+        lane.check(look()[name] is False and isolated(live) is False,
+                   "after Exit Isolation the person hides %s with Space: nothing is isolated" % what,
+                   "%s on=%s" % (look(), isolated(live)))
+        live.gui(lambda d: __import__("FoamGui").runCommand("FoamCAD_ExitIsolation"))
+        live.ui()
+        lane.check(look()[name] is False, "and Exit Isolation does not bring %s back" % what, str(look()))
+        if look()[name] is False:
+            space(live, name)
+
+    lane.check(look() == shown and isolate(), "fixture: Isolate again", str(look()))
+    live.keys("Ctrl+Z", wait_ms=1500)
+    lane.check(look() == shown, "fixture: Ctrl+Z takes the Isolate back", str(look()))
+    space(live, other, tool)
+    lane.check(look() == gone and isolated(live) is False,
+               "after Ctrl+Z on Isolate the person hides both with Space: nothing is isolated",
+               "%s on=%s" % (look(), isolated(live)))
+    lane.note("journal after the undo: %s" % journal_tail(live, 4))
+    space(live, other, tool)
+
+    lane.check(look() == shown and isolate() and leave() == shown, "fixture: Isolate and Exit Isolation", str(look()))
+    live.keys("Ctrl+Z", wait_ms=1500)
+    lane.check(look() == gone and isolated(live) is True, "Ctrl+Z on Exit Isolation: isolated again",
+               "%s on=%s" % (look(), isolated(live)))
+    lane.check(leave() == shown, "and Exit Isolation shows both again", str(look()))
+    lane.note("journal after undoing the exit: %s" % journal_tail(live, 3))
+
+    lane.check(isolate(), "fixture: Isolate for the MCP undo", str(look()))
+    ok, v = live.ex("DOC.HISTORY.UNDO")
+    space(live, other)
+    lane.check(ok and look() == dict(shown, **{other: False}) and isolated(live) is False,
+               "after MCP DOC.HISTORY.UNDO of the Isolate the person hides a body: nothing is isolated",
+               "%s on=%s %s" % (look(), isolated(live), str(v)[:200]))
+    space(live, other)
+
+    lane.check(isolate(), "fixture: Isolate once more", str(look()))
+    space(live, other)
+    first = look()[other]
+    space(live, other)
+    lane.check(first is True and look() == gone and isolated(live) is True,
+               "while isolated the person shows a body and hides it again: the operand is still isolated",
+               "%s on=%s" % (look(), isolated(live)))
+    lane.check(leave() == dict(shown, **{other: False}), "Exit Isolation shows the operand, not the body he hid",
+               str(look()))
 
 
 def scenario(live, lane):
@@ -145,13 +241,16 @@ def scenario(live, lane):
     lane.check(not focus_on(live), "Exit focus from the drop-down ends the focus")
     live.esc_to_idle()
 
-    # 2. BUG-3073: Exit Isolation keeps consumed operands hidden
+    # 2. BUG-5040: Isolate hides a shown operand, Exit Isolation and Ctrl+Z give back what was there
     base, tool, cut, other = live.gui(lambda d: make_cut(d, "G"))
+    was = {base: False, tool: True, cut: True, other: True}
+    lane.check(visibility(live, base, tool, cut, other) == was, "fixture: the Tool is shown over its Cut")
     live.select(cut)
     out = click_face(live, ISOLATE, wait_ms=1500)
     after = visibility(live, base, tool, cut, other)
     lane.check(after == {base: False, tool: False, cut: True, other: False},
                "Isolate on the Cut hides its operands and the other body", "%s click=%s" % (after, str(out)[:300]))
+    live.shot("2-isolated")
     live.select()
     undo0 = live.undo() or 0
     entries = open_menu(live, ISOLATE, want="Exit Isolation")
@@ -164,22 +263,38 @@ def scenario(live, lane):
         live.keys("Escape", wait_ms=300)
     gui = visibility(live, base, tool, cut, other)
     live.shot("2-exit-isolation")
-    lane.check(gui == {base: False, tool: False, cut: True, other: True},
-               "Exit Isolation shows the other body again and leaves Base and Tool hidden", str(gui))
+    lane.check(gui == was, "Exit Isolation brings back the shown Tool and the other body and leaves the Base hidden",
+               str(gui))
     lane.check((live.undo() or 0) == undo0 + 1, "Exit Isolation is one undo step (%s -> %s)" % (undo0, live.undo()))
+
+    live.select(cut)
+    out = click_face(live, ISOLATE, wait_ms=1500)
+    after = visibility(live, base, tool, cut, other)
+    lane.check(after == {base: False, tool: False, cut: True, other: False}, "Isolate again hides the same",
+               "%s click=%s" % (after, str(out)[:300]))
+    undo0 = live.undo() or 0
+    live.keys("Ctrl+Z", wait_ms=1500)
+    back = visibility(live, base, tool, cut, other)
+    lane.check(back == was and (live.undo() or 0) == undo0 - 1, "Ctrl+Z after Isolate gives the same as Exit Isolation",
+               "%s undo %s -> %s" % (back, undo0, live.undo()))
+    live.select()
+    lane.check(live.gui(lambda d: __import__("FoamGui").Command.get("FoamCAD_ExitIsolation").isActive()) is False,
+               "and nothing is isolated any more: Exit Isolation is off")
 
     # MCP route on a fresh copy of the fixture
     mbase, mtool, mcut, mother = live.gui(lambda d: make_cut(d, "M"))
     live.gui(lambda d: [setattr(d.getObject(n), "Visibility", False) for n in (base, tool, cut, other)])
     ok, v = live.ex("CAD.VISIBILITY.SET", objects=[mcut], visible=True, isolate=True)
     hidden = [n for n, shown in visibility(live, mbase, mtool, mother).items() if not shown]
-    ok2, _v = live.ex("CAD.VISIBILITY.SET", objects=[mother], visible=True)
+    ok2, _v = live.ex("CAD.VISIBILITY.SET", isolate=False)
     mcp = visibility(live, mbase, mtool, mcut, mother)
     lane.note("MCP isolate hid %s" % hidden)
     lane.check(ok and ok2 and [mcp[n] for n in (mbase, mtool, mcut, mother)]
                == [gui[n] for n in (base, tool, cut, other)],
-               "route diff: the GUI exit leaves the visibility MCP isolate + show of the other body leaves",
+               "route diff: the GUI exit leaves the visibility MCP isolate + isolate=false leaves",
                "gui %s mcp %s" % (gui, mcp))
+    live.esc_to_idle()
+    ended_isolation(live, lane)
     live.esc_to_idle()
     lane.note("input retries under load: %s" % getattr(live, "retries", []))
 

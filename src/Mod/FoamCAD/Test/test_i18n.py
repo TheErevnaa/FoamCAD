@@ -59,6 +59,17 @@ class ExtractionTests(unittest.TestCase):
         self.assertIn("Interface mode", sources)          # preferences_page.SETTINGS label
         self.assertIn("Language", sources)                 # the new language row, through tr()
 
+    def test_texts_shown_away_from_their_constant_are_extracted(self):
+        """PLAN-037: a role, a choice built at run time and the kernel's reasons are shown as ``tr(value)``."""
+        from Gui import i18n_extract as ex
+        from foamcad.replica import linked_files
+
+        sources = {source for (_c, source) in ex.collect_messages()}
+        for text in ("Symmetry plane", "Hinge axis on part 1", "Current direction", "As made",
+                     "the kernel gave no common shape", *linked_files.REASONS):
+            self.assertIn(text, sources)
+        self.assertNotIn("DSH_Translate", sources)  # a list of command ids is no labelled row
+
     def test_written_ts_is_well_formed_and_keeps_existing_translations(self):
         from Gui import i18n_extract as ex
 
@@ -183,6 +194,32 @@ class TranslatorTests(unittest.TestCase):
             self.assertEqual(self.i18n.tr(source), german)
         for word in ROLE_WORDS.values():
             self.assertNotEqual(self.i18n.tr(word), word, word)
+
+    def test_a_reason_of_the_kernel_is_said_in_german(self):
+        """PLAN-037: why a document with links runs in the window is a kernel text with names filled in."""
+        from Gui.result_text import reason_text
+        from foamcad.replica import linked_files as lf
+
+        self.assertEqual(reason_text(lf.TOO_LARGE % 512), lf.TOO_LARGE % 512)
+        self.assertTrue(self.i18n.set_language("de"))
+        self.assertEqual(reason_text(lf.OTHER_CHANGED % "Pin's 2"), "'Pin's 2' hat nicht gespeicherte Änderungen")
+        for reason in lf.REASONS:
+            shown = reason_text(reason.replace("%s", "X"))
+            self.assertNotEqual(shown, reason.replace("%s", "X"))
+            self.assertEqual("X" in shown, "%s" in reason)
+        self.assertEqual(reason_text("something else"), "something else")
+
+    def test_texts_a_tool_puts_together_are_german(self):
+        """PLAN-037: both sides of a conditional help, choices in a local list and the prompt of an armed tool."""
+        from Gui import i18n_extract, toolmode
+
+        sources = {source for _context, source in i18n_extract.collect_messages()}
+        prompt = toolmode.TOOL_MODES["FoamCAD_Pull"].prompt
+        both = [s for s in sources if s.startswith(("Curve normal: the sketch's", "The way the surface leaves the edge"))]
+        self.assertEqual(len(both), 2, both)
+        self.assertLessEqual({prompt, "Edge round", "Copy face", "New component"}, sources)
+        self.assertTrue(self.i18n.set_language("de"))
+        self.assertTrue(toolmode.armed_ask(prompt).startswith("Flächen wählen, um sie"), toolmode.armed_ask(prompt))
 
     def test_switching_twice_installs_one_translator(self):
         from PySide6 import QtCore
@@ -338,3 +375,29 @@ class CompiledCatalogueTest(unittest.TestCase):
         self.assertLessEqual(len(empty), 5, empty)
         # strings added after the last catalogue update are tracked by `i18n_extract --check de`, not gated here
         self.assertLess(len(i18n_extract.missing("de")), 100)
+
+
+class WindowTextsInGermanTest(unittest.TestCase):
+    """BUG-5077: what the C++ of the window says on closing, saving, exporting and printing a view is in its German file."""
+
+    GUI = MODULE.parents[1] / "Gui"
+    FILES = ("CommandDoc", "Document", "MDIView", "EditorView", "GraphvizView", "View3DInventor")
+
+    def test_every_text_has_german(self):
+        have = set()
+        for context in ET.parse(self.GUI / "Language" / "FoamCAD_de.ts").getroot().iter("context"):
+            for message in context.iter("message"):
+                german = message.find("translation")
+                if german is not None and german.text and german.get("type") != "unfinished":
+                    have |= {(name, message.findtext("source")) for name in (context.findtext("name"), "any")}
+        missing, count = [], 0
+        for name in self.FILES:
+            text = re.sub(r"(?m)^\s*//.*$", "", (self.GUI / (name + ".cpp")).read_text(encoding="utf-8"))
+            for call in re.finditer(r'\b(QObject::|\w+::)?tr\(\s*((?:"(?:[^"\\]|\\.)*"\s*)+)', text):
+                source = "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', call.group(2)))
+                source = source.replace('\\"', '"').replace("\\n", "\n")
+                count += 1
+                if ("QObject" if call.group(1) == "QObject::" else "any", source) not in have:
+                    missing.append((name, source))
+        self.assertGreater(count, 100, "the texts are not found in the sources any more")
+        self.assertEqual(missing, [])

@@ -311,6 +311,10 @@ class WorkerSupervisor:
             # BUG-2996: where DRAWING.EXPORT.DWG looks for a converter (dxf_import.find_dwg_converter); folder names
             # only, nothing that loads code
             "PROGRAMFILES", "PROGRAMFILES(X86)", "FOAMCAD_DWG_CONVERTER",
+            "FOAMCAD_OCCT_THREADS",  # BUG-4774: the documented override of the kernel's thread count (a number)
+            # BUG-4766: a custom profile (folder names): the worker starts with the session's preferences, not with
+            # those of the default profile
+            "FOAMCAD_USER_HOME", "FOAMCAD_USER_DATA",
         }
         environment = {
             key: value for key, value in self.base_environment.items()
@@ -345,6 +349,8 @@ class WorkerSupervisor:
         environment.update({
             "TEMP": str(temp), "TMP": str(temp), "FOAMCAD_WORKSPACE": str(workspace),
         })
+        if "FOAMCAD_USER_HOME" in environment:   # BUG-4766: else a custom profile's own temp folder is the worker's
+            environment["FOAMCAD_USER_TEMP"] = str(temp)
         # Two interpreter settings that are containment, not tidiness, and are
         # therefore set by the host rather than left to the ambient environment:
         #

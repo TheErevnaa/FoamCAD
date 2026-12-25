@@ -251,7 +251,7 @@ def main():
     rec.step("B6.0 edges for the dimensions found by geometry", "READ", "post 40 line, base 120 line, pin r1.5 circle",
              all((e_post, e_base, e_pin)), "%s %s %s" % (e_post, e_base, e_pin))
 
-    def dimension(obj, edge, kind, plus=None, minus=None):
+    def dimension(obj, edge, kind, plus=None, minus=None, keep=False):
         before = set(names())
         # G-N923-DRAW: Edge is a pick field (PLAN-021 A5-20, a read-only box filled by a pick); typing into it does
         # nothing. Pick the model edge first (API selection, L3), as a user selects it before pressing the tool.
@@ -270,13 +270,15 @@ def main():
             g.type_into(field("tol_plus"), str(plus))
         if minus is not None:
             g.type_into(field("tol_minus"), str(minus))
+        if keep:
+            option_dock()._foamcad_keep_box.setChecked(True)  # Keep tool open, unticked since OD-1 (owner 2026-12-19)
         done()
         made = new_since(before, "TechDraw::DrawViewDimension")
         return (made[0] if made else None), status()
 
     dim_post, msg = dimension(post1, e_post, "auto", 0.1, 0.05)
     dim_base, msg2 = dimension(base1, e_base, "auto", 0.1, 0.1)
-    dim_pin, msg3 = dimension(pin1, e_pin, "auto")
+    dim_pin, msg3 = dimension(pin1, e_pin, "auto", keep=True)
     rec.step("B6.1 Post height dimension 40 with +0.1/-0.05", "GUI panel typed edge/tolerances + Done; READ",
              "value 40, asymmetric tolerance +0.1/-0.05",
              dim_post is not None and abs(dim_post.getRawValue() - 40.0) < 1e-6 and not dim_post.EqualTolerance

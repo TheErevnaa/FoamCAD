@@ -2,7 +2,7 @@
 """BUG-2560 native check (FoamCADCmd): Select by Size measured every face Area on the GUI thread on each preview
 and again on Done (about 2 s each on the pavilion's 2172 faces). The panel now gathers each body's measure once,
 in slices: every slice must stay within the GUI block bar (500 ms), the gathered measure must equal
-selection_tools.measures, and a second gather must cost nothing. [SKIP] for the pavilion when its STEP is absent.
+selection_tools.measures, and a second gather must cost nothing. [FAIL] when the pavilion's STEP is absent.
 Run:  FoamCADCmd Test/bug2560_select_similar_native_check.py
 """
 import os
@@ -57,7 +57,7 @@ def main():
     check(box in found, "box: the all-bodies scope still finds the seed body's matches")
 
     if not os.path.exists(STEP):
-        print(f"  [SKIP] pavilion: {STEP} not present")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % STEP)
         finish("BUG2560")
         return
     pav = doc.addObject("Part::Feature", "Pavilion")

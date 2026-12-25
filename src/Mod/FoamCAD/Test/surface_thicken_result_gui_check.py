@@ -363,6 +363,7 @@ def run():
     Gui.activateWorkbench('FoamCADModel')
     settle(500)
     fuselage = airliner_faces()
+    check(fuselage is not None, 'the airliner benchmark model is there for the freeform scenario (BUG-4452)')
     doc = App.newDocument('ThickenResultGui')
     settle()
     try:

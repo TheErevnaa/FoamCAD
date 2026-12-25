@@ -259,7 +259,7 @@ def move(doc):
         got[name] = (heads(dragger), scale.scaleFactor.getValue()[0] if scale else None,
                      [round(v, 3) for v in colour.diffuseColor.getValues()[0]] if colour else None)
     record["move_triad"] = got
-    check(all(g[0] == [1, 1] for g in got.values()), "Move: every axis arrow has one head %s" % got)
+    check(len(got) == 3 and all(g[0] == [1, 1] for g in got.values()), "Move: every axis arrow has one head %s" % got)
     check(all(g[1] == 1 for g in got.values()), "Move: each head on the axis' + side")
     check(all(g[2] == [round(v, 3) for v in manipulator._AXIS_COLORS[n[-1].upper()]] for n, g in got.items()),
           "Move: the arrows keep their axis colours")

@@ -97,7 +97,7 @@
       </widget>
      </item>
      <item>
-      <widget class="QDoubleSpinBox" name="doubleSpinBoxExtrudeHeight">
+      <widget class="Gui::DecimalSpinBox" name="doubleSpinBoxExtrudeHeight">
        <property name="maximum">
         <double>999.000000000000000</double>
        </property>
@@ -121,7 +121,7 @@
       </widget>
      </item>
      <item>
-      <widget class="QDoubleSpinBox" name="doubleSpinBoxSolidDepth">
+      <widget class="Gui::DecimalSpinBox" name="doubleSpinBoxSolidDepth">
        <property name="minimum">
         <double>-999.000000000000000</double>
        </property>
@@ -158,7 +158,7 @@
          </widget>
         </item>
         <item>
-         <widget class="QDoubleSpinBox" name="doubleSpinBoxDirX">
+         <widget class="Gui::DecimalSpinBox" name="doubleSpinBoxDirX">
           <property name="enabled">
            <bool>false</bool>
           </property>
@@ -188,7 +188,7 @@
          </widget>
         </item>
         <item>
-         <widget class="QDoubleSpinBox" name="doubleSpinBoxDirY">
+         <widget class="Gui::DecimalSpinBox" name="doubleSpinBoxDirY">
           <property name="enabled">
            <bool>false</bool>
           </property>
@@ -215,7 +215,7 @@
          </widget>
         </item>
         <item>
-         <widget class="QDoubleSpinBox" name="doubleSpinBoxDirZ">
+         <widget class="Gui::DecimalSpinBox" name="doubleSpinBoxDirZ">
           <property name="enabled">
            <bool>false</bool>
           </property>
@@ -237,6 +237,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

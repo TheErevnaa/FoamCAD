@@ -51,8 +51,12 @@ ALLOW = {
     # ---- C: modal dialog / menu exec, accepted (user is waiting on the dialog by design) -------------------------
     ("Gui/commands_display.py", "exec"): (2, "C", "modal dialog / message box"),  # A4-15: Appearance modeless
     ("Gui/commands_history.py", "exec"): (3, "C", "modal dialog"),  # P24-W1G2: Fix Feature's named QInputDialog
+    ("Gui/number_box.py", "exec"): (1, "C", "modal dialog: ask_number, modal like the QInputDialog.getDouble it stands in for"),
     ("Gui/commands_support.py", "exec"): (1, "C", "message box"),
+    ("Gui/commands_sketch.py", "exec"): (1, "C", "modal dialog: Mirror Sketch asks for the axis, as the stock dialog does"),
+    ("Gui/save_driver.py", "exec"): (1, "C", "message box: Save asks before it replaces what another window or program wrote"),
     ("Gui/open_part.py", "exec"): (1, "C", "message box"),  # PLAN-027 D17: Edit in Context's Open Part offer
+    ("Gui/job_host.py", "exec"): (1, "C", "message box: may_close asks before a document with a running or waiting command closes (PLAN-038 F-17-2)"),
     ("Gui/interface_report_panel.py", "exec"): (1, "C", "message box: Create Pairs asks once before SEM.INTERFACE.FROM_REPORT changes the model (FoamMesh F12)"),
     ("Gui/options_host.py", "exec"): (1, "C", "file_dialog's Qt file dialog (W7-X9: the input tools can drive it), modal like the static QFileDialog calls it stands in for"),
     ("Gui/panel_layout.py", "exec"): (1, "C", "modal dialog (Consume); P24-W3H: Publish, Where Used and Repair are non-modal forms"),
@@ -83,12 +87,13 @@ ALLOW = {
     ("Gui/update_check.py", "net"): (1, "B", "fetch_url() runs on the FoamCAD-update-check worker thread (check_async, BUG-2191)"),
     ("foamcad/offload/service.py", "join"): (1, "A", "shutdown(): worker joins, up to 30 s at aboutToQuit (offload_host.py:134); quit-only"),
     ("foamcad/offload/service.py", "sleep"): (1, "S", "flush_discards(): 10 ms polls until the discard thread has removed finished jobs' directories (BUG-4560), bounded by shutdown()'s timeout; quit-only"),
+    ("Gui/save_driver.py", "sleep"): (2, "S", "BUG-5022: finish_now(), 10 ms polls for the worker's answer when a document with an unfinished Save closes or FoamCAD quits (that Save was lost), under a wait cursor and bounded by CLOSE_WAIT_S, then written inline; shutdown(), 50 ms polls until the dropped saves' files are removed, bounded by QUIT_WAIT_S, quit-only"),
     # ---- B in foamcad/: agent/MCP threads, store worker --------------------------------------------------------------
     ("foamcad/offload/service.py", "wait"): (1, "B", "OffloadService.wait: documented 'never the owner thread'; callers are agent threads"),
     ("foamcad/agent/session.py", "wait"): (5, "B", "execute_command waits on the agent thread (:384-403); _watch_async is a daemon thread (:663); _capture_on_owner waits for view_preparer's reads on the MCP caller thread, never the owner (refused there, BUG-2657); input() waits for its event Sequence on the MCP caller thread, refused on the owner thread (PLAN-023A)"),
-    ("foamcad/agent/session.py", "sleep"): (1, "B", "BUG-3600: query() waits for the window's background applies on the MCP caller thread; the GUI host's pending_work returns 0 on the GUI thread, so the loop never sleeps there"),
+    ("foamcad/agent/session.py", "sleep"): (2, "S", "BUG-5111: write_discovery() runs on the GUI thread as the session record is published; only while Windows refuses to replace the record, at most four pauses of 0.1 s, the later tries come from a timer without a pause (_publish_later). BUG-3600: query() waits for the window's background applies on the MCP caller thread; the GUI host's pending_work returns 0 on the GUI thread, so the loop never sleeps there"),
     ("foamcad/agent/session.py", "join"): (1, "B", "client-side shutdown of a reader thread (:1340), MCP process"),
-    ("foamcad/agent/mcp.py", "sleep"): (2, "B", "MCP stdio server process polling for the GUI session, and drop_gone_live re-probing a missing pipe for about 1 s (BUG-3114); not FoamCAD"),
+    ("foamcad/agent/mcp.py", "sleep"): (3, "B", "MCP stdio server process polling for the GUI session, drop_gone_live re-probing a missing pipe for about 1 s (BUG-3114), and _live_record reading a record that Windows refuses for a moment (BUG-5110); not FoamCAD"),
     ("foamcad/agent/app_endpoint.py", "join"): (1, "B", "launcher helper process (:329), not the GUI"),
     ("foamcad/agent/app_endpoint.py", "sleep"): (1, "B", "BUG-4110: _open_stepped polls a stepped open on the pipe thread (_can_step refuses the main thread), not the GUI"),
     ("foamcad/agent/mcp.py", "join"): (1, "B", "finish_launch(): MCP stdio server process waiting (bounded, launch_wait) for its launcher thread (BUG-2727), not FoamCAD"),

@@ -25,6 +25,7 @@
 #include <QMenu>
 
 
+#include <cmath>
 #include <cstring>
 
 #include <Base/Console.h>
@@ -212,7 +213,7 @@ void PrefSpinBox::savePreferences()
 // --------------------------------------------------------------------
 
 PrefDoubleSpinBox::PrefDoubleSpinBox(QWidget* parent)
-    : QDoubleSpinBox(parent)
+    : DecimalSpinBox(parent)
     , PrefWidget()
 {
     setFocusPolicy(Qt::FocusPolicy::StrongFocus);
@@ -221,7 +222,7 @@ PrefDoubleSpinBox::PrefDoubleSpinBox(QWidget* parent)
 void PrefDoubleSpinBox::wheelEvent(QWheelEvent* event)
 {
     if (hasFocus()) {
-        QDoubleSpinBox::wheelEvent(event);
+        DecimalSpinBox::wheelEvent(event);
     }
     else {
         event->ignore();
@@ -759,7 +760,7 @@ void PrefQuantitySpinBox::contextMenuEvent(QContextMenuEvent* event)
 
     // look what the user has chosen
     if (userAction == saveValueAction) {
-        pushToHistory(this->text());
+        pushToHistory();
     }
     else if (userAction == clearListAction) {
         d->history.clear();
@@ -813,17 +814,40 @@ void PrefQuantitySpinBox::savePreferences()
         return;
     }
 
-    getWindowParameter()->SetASCII(entryName(), text().toUtf8());
+    getWindowParameter()->SetASCII(entryName(), exactText().toUtf8());
 
     // Save history
     auto hGrp = getWindowParameter()->GetGroup(d->getHistoryGroupName(entryName()));
     d->saveHistory(hGrp);
 }
 
+QString PrefQuantitySpinBox::exactText() const
+{
+    constexpr int mostDecimals = 15;
+    const double wanted = rawValue();
+    const auto same = [&](const QString& text) {
+        return std::abs(valueFromText(text).getValue() - wanted) <= 1e-14 * std::abs(wanted);
+    };
+
+    if (!same(text())) {
+        Base::Quantity quant = value();
+        Base::QuantityFormat format = quant.getFormat();
+        for (int i = decimals() + 1; i <= mostDecimals; ++i) {
+            format.setPrecision(i);
+            quant.setFormat(format);
+            const QString text = textFromValue(quant);
+            if (same(text)) {
+                return text;
+            }
+        }
+    }
+    return text();
+}
+
 void PrefQuantitySpinBox::pushToHistory(const QString& value)
 {
     Q_D(PrefQuantitySpinBox);
-    d->history.append(value.isEmpty() ? this->text() : value);
+    d->history.append(value.isEmpty() ? exactText() : value);
 
     Base::StateLocker lock(d->isSaving);
     onSave();

@@ -6,7 +6,8 @@ dialog (PrintDlgEx) cannot be answered from inside FoamCAD, so each case that op
 UI Automation helper (written to TEMP from this file) that waits for the dialog and presses Cancel or Print; when
 Print is pressed it also cancels a driver "Save Print Output As" box, should one appear.
 
-Env: BUG4529_VIEWS = comma list of 3d,editor,graphviz,sheet,techdraw (default all), BUG4529_REPS (default 3),
+The sheet and TechDraw views run in bug4529_print_view_close_pages_gui_check.py: all five in one session took over 1800 s.
+Env: BUG4529_VIEWS = comma list of 3d,editor,graphviz,sheet,techdraw (default 3d,editor,graphviz), BUG4529_REPS (default 3),
 BUG4529_CASES = comma list (default all):
   previewclose     Std_PrintPreview, close the view, repaint the open preview, close it (R31 crash: freed pages)
   closepreview_c   Std_PrintPreview, the preview's Print, close the view under the native dialog, Cancel
@@ -17,7 +18,9 @@ BUG4529_CASES = comma list (default all):
   previewok        Std_PrintPreview with no close: the preview has pages and closes (regression)
 Every case must end with the process alive, no dialog left open and the command returned (no hang).
 """
+# gui_evidence long session: 1800 s -- 63 cases with real print dialogs, 8 to 17 s each
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -30,7 +33,9 @@ Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] publi
 $root = [System.Windows.Automation.AutomationElement]::RootElement
 $sw = [Diagnostics.Stopwatch]::StartNew()
 function Log($m) { Add-Content -Path $LogFile -Value ("{0} +{1,6:N2}s {2}" -f (Get-Date -Format 'HH:mm:ss.fff'), $sw.Elapsed.TotalSeconds, $m) }
-function Find-Print { try { foreach ($w in $root.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition)) { try { if ($w.Current.Name -match '^(Print|FoamCAD - Print)$') { return $w } } catch {} } } catch {}; return $null }
+# By caption, not by asking every window through UIA: a busy window of another program holds such a question up for
+# 15 s (24 December 2026, ERE-2: the dialog was found after 15 or 30 s).
+function Find-Print { $h = [SaveBox]::FindPrint(); if ($h -eq [IntPtr]::Zero) { return $null }; try { return [System.Windows.Automation.AutomationElement]::FromHandle($h) } catch { return $null } }
 function Find-Named($el, $name, $type) {
   $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)), (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)))
   return $el.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
@@ -50,6 +55,8 @@ public class SaveBox {
   public static IntPtr Find() { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { var t = new StringBuilder(256); var c = new StringBuilder(64);
     GetWindowText(h, t, 256); GetClassName(h, c, 64);
     if (IsWindowVisible(h) && t.ToString() == "Save Print Output As" && c.ToString() == "#32770") { r = h; return false; } return true; }, IntPtr.Zero); return r; }
+  public static IntPtr FindPrint() { IntPtr r = IntPtr.Zero; EnumWindows((h, l) => { var t = new StringBuilder(256); GetWindowText(h, t, 256);
+    if (IsWindowVisible(h) && (t.ToString() == "Print" || t.ToString() == "FoamCAD - Print")) { r = h; return false; } return true; }, IntPtr.Zero); return r; }
 }
 "@
 function Find-Save { return [SaveBox]::Find() }
@@ -94,7 +101,7 @@ _ALL_CASES = ["previewclose", "closepreview_c", "closepreview_p", "closeprint_c"
               "previewok"]
 
 
-def main():
+def main(default_views="3d,editor,graphviz"):
     import FoamApp
     import FoamGui
     from PySide6 import QtCore, QtGui, QtPrintSupport, QtWidgets
@@ -117,7 +124,7 @@ def main():
 
     app = QtWidgets.QApplication.instance()
     window = FoamGui.getMainWindow()
-    views = [v for v in os.environ.get("BUG4529_VIEWS", ",".join(_EXPECTED)).split(",") if v]
+    views = [v for v in os.environ.get("BUG4529_VIEWS", default_views).split(",") if v]
     cases = [c for c in os.environ.get("BUG4529_CASES", ",".join(_ALL_CASES)).split(",") if c]
     reps = int(os.environ.get("BUG4529_REPS", "3"))
     os.environ.pop("FOAMCAD_PRINT_WITHOUT_DIALOG", None)
@@ -176,7 +183,7 @@ def main():
             FoamGui.open(str(macro))
             settle(1.0)
             # close this view's own sub-window: under a native dialog the MDI area may have no active sub-window
-            sub = state["sub"] = mdi().activeSubWindow()
+            sub = state["sub"] = mdi().currentSubWindow()  # also while another program is in front
             return lambda: sub.close()
         doc = FoamApp.newDocument("B4529V%d" % (int(time.time() * 1000) % 100000))
         FoamApp.setActiveDocument(doc.Name)
@@ -196,7 +203,7 @@ def main():
                     for v in window.findChildren(QtWidgets.QGraphicsView)):
                 settle(0.2)
             settle(0.5)
-            sub = state["sub"] = mdi().activeSubWindow()
+            sub = state["sub"] = mdi().currentSubWindow()  # also while another program is in front
             return lambda: sub.close()
         elif view_kind == "sheet":
             sheet = doc.addObject("Spreadsheet::Sheet", "Sheet")
@@ -235,11 +242,24 @@ def main():
             return ""
 
     for view_kind in views:
+        if view_kind == "graphviz":  # without it FoamCAD asks for its folder, and nobody answers
+            folder = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Paths").GetString("Graphviz", "")
+            if shutil.which("dot") is None and shutil.which("dot", path=folder or None) is None:
+                check("graphviz: NOT RUN HERE, this PC has no Graphviz (dot.exe)", False)
+                continue
         for rep in range(reps):
             for case in cases:
                 tag = "%s/%s#%d" % (view_kind, case, rep)
                 close = build(view_kind)
                 kind = active_kind()
+                for _try in range(3):  # Qt has no active sub-window while another program's window is in front
+                    if app.activeWindow() is not None:
+                        break
+                    window.activateWindow()
+                    settle(2.0)
+                    kind = active_kind()
+                if kind is None and app.activeWindow() is None:
+                    kind = "none: another program's window is in front"
                 check("%s: the %s view is active" % (tag, _EXPECTED[view_kind]), kind == _EXPECTED[view_kind], kind)
                 if kind != _EXPECTED[view_kind]:
                     continue

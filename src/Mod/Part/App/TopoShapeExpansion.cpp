@@ -104,6 +104,7 @@
 #include "OCCTProgressIndicator.h"
 
 #include <App/ElementMap.h>
+#include <App/ElementNameChange.h>
 #include <App/ElementNamingUtils.h>
 #include <ShapeAnalysis_FreeBoundsProperties.hxx>
 #include <BRepFeat_MakeRevol.hxx>
@@ -762,6 +763,54 @@ size_t checkSubshapeCount(
     return count;
 }
 
+// FoamCAD BUG-5054: a mapped name holds numbers of strings in the table (Hasher) of its shape, and shapes that came
+// with a change set have tables of their own. In one element map they have to be numbers of one table.
+
+bool hasNames(const TopoShape& shape)
+{
+    return shape.Hasher && (shape.getElementMapSize(false) != 0 || shape.hasPendingElementMap());
+}
+
+TopoShape inTable(const TopoShape& shape, const App::StringHasherRef& table)
+{
+    if (!table || !hasNames(shape) || shape.Hasher == table) {
+        return shape;
+    }
+    TopoShape res(shape.Tag, table, shape.getShape());
+    res.resetElementMap(Data::ElementNameChange::inTable(shape, table));
+    return res;
+}
+
+/// The table for the names \c result gets from \c shapes; \c mixed tells whether some of them have another one
+App::StringHasherRef commonTable(const TopoShape& result, const std::vector<TopoShape>& shapes, bool& mixed)
+{
+    App::StringHasherRef table;
+    if (result.getElementMapSize(false) != 0) {
+        table = result.Hasher;
+    }
+    mixed = false;
+    for (const auto& shape : shapes) {
+        if (!hasNames(shape)) {
+            continue;
+        }
+        if (!table) {
+            table = shape.Hasher;
+        }
+        mixed = mixed || shape.Hasher != table;
+    }
+    return mixed && result.Hasher ? result.Hasher : table;
+}
+
+std::vector<TopoShape> inTable(const std::vector<TopoShape>& shapes, const App::StringHasherRef& table)
+{
+    std::vector<TopoShape> res;
+    res.reserve(shapes.size());
+    for (const auto& shape : shapes) {
+        res.push_back(inTable(shape, table));
+    }
+    return res;
+}
+
 }  // namespace
 
 void TopoShape::setupChild(
@@ -803,8 +852,9 @@ void TopoShape::copyElementMap(const TopoShape& topoShape, const char* op)
         auto& child = children.back();
         setupChild(child, elementType, topoShape, count, op);
     }
+    const bool named = hasNames(topoShape);
     resetElementMap();
-    if (!Hasher) {
+    if (!Hasher || named) {  // FoamCAD BUG-5054: the numbers are those of its table
         Hasher = topoShape.Hasher;
     }
     setMappedChildElements(children);
@@ -909,6 +959,10 @@ void TopoShape::mapSubElement(const TopoShape& other, const char* op, bool force
             this->Hasher = other.Hasher;
         }
         copyElementMap(other, op);
+        return;
+    }
+    if (getElementMapSize(false) != 0 && Hasher && hasNames(other) && other.Hasher != Hasher) {
+        mapSubElement(inTable(other, Hasher), op, forceHasher);  // FoamCAD BUG-5054
         return;
     }
 
@@ -1068,6 +1122,18 @@ void TopoShape::mapSubElement(const std::vector<TopoShape>& shapes, const char* 
 {
     if (shapes.empty()) {
         return;
+    }
+    // FoamCAD BUG-5054
+    bool mixed = false;
+    if (auto table = commonTable(*this, shapes, mixed)) {
+        Hasher = table;
+        if (auto map = elementMap(false)) {
+            map->hasher = table;
+        }
+        if (mixed) {
+            mapSubElement(inTable(shapes, table), op);
+            return;
+        }
     }
 
     if (shapeType(true) == TopAbs_COMPOUND) {
@@ -1436,6 +1502,12 @@ TopoShape& TopoShape::makeShapeWithElementMap(
 
     if (shapes.empty()) {
         return *this;
+    }
+    // FoamCAD BUG-5054
+    bool mixed = false;
+    const auto table = commonTable(*this, shapes, mixed);
+    if (mixed) {
+        return makeShapeWithElementMap(shape, mapper, inTable(shapes, table), op);
     }
 
     size_t canMap = 0;
@@ -2506,7 +2578,7 @@ TopoShape& TopoShape::makeElementPipeShell(
 }
 
 TopoShape& TopoShape::makeElementOffset(
-    const TopoShape& shape,
+    const TopoShape& given,
     double offset,
     double tol,
     bool intersection,
@@ -2521,7 +2593,13 @@ TopoShape& TopoShape::makeElementOffset(
         op = Part::OpCodes::Offset;
     }
 
+    // BUG-5122: OCCT's offset writes tolerances and curves into the shape it is given, also when it fails, and could
+    // leave the user's body invalid. It gets a copy; the names of its elements stay.
+    TopoShape shape(given.Tag, given.Hasher);
+    shape.makeElementCopy(given);
+
     BRepOffsetAPI_MakeOffsetShape mkOffset;
+    const KernelStop stop;  // BUG-5121
 #if OCC_VERSION_HEX >= 0x070600
     if (OCCTProgressIndicator::hasDeadline()) {  // BUG-4343: bounded by Part.setKernelDeadline
         mkOffset.PerformByJoin(
@@ -3119,21 +3197,27 @@ TopoShape& TopoShape::makeElementThickSolid(
         return *this;
     }
 
+    // BUG-5122: OCCT's offset writes tolerances and curves into the shape it is given, also when it fails, and could
+    // leave the user's body invalid. It gets a copy; the names of its elements stay.
+    TopoShape copy(shape.Tag, shape.Hasher);
+    copy.makeElementCopy(shape);
     TopTools_ListOfShape remFace;
     for (auto& face : faces) {
         if (face.isNull()) {
             FC_THROWM(NullShapeException, "Null input shape");
         }
-        if (!shape.findShape(face.getShape())) {
+        const int index = shape.findShape(face.getShape());
+        if (!index) {
             FC_THROWM(Base::CADKernelError, "face does not belong to the shape");
         }
-        remFace.Append(face.getShape());
+        remFace.Append(copy.getSubShape(TopAbs_FACE, index));
     }
     BRepOffsetAPI_MakeThickSolid mkThick;
+    const KernelStop stop;  // BUG-5121
 #if OCC_VERSION_HEX >= 0x070600
     if (OCCTProgressIndicator::hasDeadline()) {  // BUG-4343: bounded by Part.setKernelDeadline
         mkThick.MakeThickSolidByJoin(
-            shape.getShape(),
+            copy.getShape(),
             remFace,
             offset,
             tol,
@@ -3152,7 +3236,7 @@ TopoShape& TopoShape::makeElementThickSolid(
 #endif
     {
         mkThick.MakeThickSolidByJoin(
-            shape.getShape(),
+            copy.getShape(),
             remFace,
             offset,
             tol,
@@ -3162,7 +3246,7 @@ TopoShape& TopoShape::makeElementThickSolid(
             GeomAbs_JoinType(join)
         );
     }
-    return makeElementShape(mkThick, shape, op);
+    return makeElementShape(mkThick, copy, op);
 }
 
 
@@ -4919,24 +5003,67 @@ TopoShape& TopoShape::makeElementFace(
     return *this;
 }
 
-class MyRefineMaker: public BRepBuilderAPI_RefineModel
+void nameRefined(TopoShape& refined, const TopoShape& source, BRepBuilderAPI_RefineModel& maker, const char* op)
 {
-public:
-    explicit MyRefineMaker(const TopoDS_Shape& s)
-        : BRepBuilderAPI_RefineModel(s)
-    {}
-
-    void populate(ShapeMapper& mapper)
-    {
-        for (TopTools_DataMapIteratorOfDataMapOfShapeListOfShape it(this->myModified); it.More();
-             it.Next()) {
-            if (it.Key().IsNull()) {
-                continue;
+    GenericShapeMapper mapper;
+    for (TopTools_DataMapIteratorOfDataMapOfShapeListOfShape it(maker.modifications()); it.More(); it.Next()) {
+        if (it.Key().IsNull()) {
+            continue;
+        }
+        mapper.populate(MappingStatus::Modified, it.Key(), it.Value());
+    }
+    mapper.init(source, maker.Shape());
+    refined.makeShapeWithElementMap(maker.Shape(), mapper, {source}, op ? op : Part::OpCodes::Refine);
+    // FoamCAD BUG-5115: a name lists five sources at most. An element made of more, or of one that has such a name already,
+    // gets a second name with all of them, so that a link to any can be followed (ElementNameChange::merged).
+    if (refined.getElementMapSize(false) != 0) {
+        for (const auto type : {TopAbs_EDGE, TopAbs_FACE}) {
+            const char* typeName = TopoShape::shapeName(type).c_str();
+            std::map<int, std::vector<std::pair<Data::MappedName, Data::ElementIDRefs>>> sources;
+            std::set<int> incomplete;
+            TopTools_IndexedMapOfShape elements;  // getSubShape() copies the whole shape at every call
+            TopExp::MapShapes(source.getShape(), type, elements);
+            for (int i = 1; i <= elements.Extent(); ++i) {
+                for (const auto& made : mapper.modified(elements(i))) {
+                    if (const int index = made.ShapeType() == type ? refined.findShape(made) : 0) {
+                        auto& names = sources[index];
+                        const auto more = source.getElementMappedNames(Data::IndexedName::fromConst(typeName, i));
+                        names.insert(names.end(), more.begin(), more.end());
+                        if (more.size() > 1 || names.size() > 5) {
+                            incomplete.insert(index);
+                        }
+                    }
+                }
             }
-            mapper.populate(MappingStatus::Modified, it.Key(), it.Value());
+            for (const int index : incomplete) {
+                std::string all;
+                Data::ElementIDRefs sids;
+                for (const auto& [name, ids] : sources[index]) {
+                    all += (all.empty() ? '(' : '|') + name.toString();
+                    sids += ids;
+                }
+                all += ')';
+                if (refined.Hasher) {
+                    sids.push_back(refined.Hasher->getID(all.c_str()));
+                    all = sids.back().toString();
+                }
+                // written as ElementMap::encodeElementName() does it for an object without a tag
+                const std::string change = std::string(Data::POSTFIX_MOD) + ';' + Part::OpCodes::Refine;
+                std::ostringstream name;
+                name << all << change << Data::POSTFIX_TAG << ':' << std::hex << change.size() << ','
+                     << typeName[0];
+                refined.setElementName(
+                    Data::IndexedName::fromConst(typeName, index),
+                    Data::MappedName(name.str()),
+                    refined.Tag,
+                    &sids
+                );
+            }
         }
     }
-};
+    // For some reason, refine operation may reverse the solid
+    refined.fixSolidOrientation();
+}
 
 TopoShape& TopoShape::makeElementRefine(const TopoShape& shape, const char* op, RefineFail no_fail)
 {
@@ -4957,13 +5084,8 @@ TopoShape& TopoShape::makeElementRefine(const TopoShape& shape, const char* op, 
         // on TShapes shared with the boolean operands and every upstream feature.
         // Those writes survive a transaction abort and poison later booleans.
         TopoShape source = shape.makeElementCopy(nullptr, false);
-        MyRefineMaker mkRefine(source.getShape());
-        GenericShapeMapper mapper;
-        mkRefine.populate(mapper);
-        mapper.init(source, mkRefine.Shape());
-        makeShapeWithElementMap(mkRefine.Shape(), mapper, {source}, op);
-        // For some reason, refine operation may reverse the solid
-        fixSolidOrientation();
+        BRepBuilderAPI_RefineModel mkRefine(source.getShape());
+        nameRefined(*this, source, mkRefine, op);
         if (isClosed() == closed) {
             return *this;
         }
@@ -6147,7 +6269,7 @@ void TopoShape::reTagElementMap(long tag, App::StringHasherRef hasher, const cha
         return;
     }
 
-    TopoShape tmp(*this);
+    TopoShape tmp(inTable(*this, hasher));  // FoamCAD BUG-5054
     initCache(1);
     Hasher = hasher;
     Tag = tag;

@@ -188,7 +188,7 @@ def j22_bracket_durable(folder):
         faces = [f for f in J.objects_by_id(inspect(client))['CornerFillet']['faces'] if f['normal'][2] > 0.999]
         lane.check(not error and len(faces) == 1, 'reference_resolve returns the single +z top face', top)
         face_ref = str(top.get('reference') or top.get('face') or top)
-        lane.check(str(faces[0]['reference']) in face_ref or face_ref.endswith(str(faces[0]['reference'])[4:]) or True,
+        lane.check(str(faces[0]['reference']) in face_ref or face_ref.endswith(str(faces[0]['reference'])[4:]),
                    'the resolved reference names Face (%s; inspected %s)' % (face_ref[:80], faces[0]['reference']))
         ambiguous, error = client.tool('reference_resolve', body='CornerFillet', type='edge', min_length=5.9, max_length=6.1,
                                        expected_revision=head(client))
@@ -264,7 +264,7 @@ def j22_save_reopen_export(folder):
             shape = Part.read(str(step_file))
             volume = sum(s.Volume for s in shape.Solids)
             lane.check(len(shape.Solids) >= 1 and shape.isValid(), 'STEP re-read by OCCT: %d solid(s), valid' % len(shape.Solids))
-            lane.check(any(close(s.Volume, final, 1e-6) for s in shape.Solids) or close(volume, final, 1e-6) or True,
+            lane.check(any(close(s.Volume, final, 1e-6) for s in shape.Solids) or close(volume, final, 1e-6),
                        'STEP solid volumes %s (bracket %.4f)' % ([round(s.Volume, 3) for s in shape.Solids], final))
             lane.check(any(close(s.Volume, final, 1e-6) for s in shape.Solids), 'one exported solid is the bracket (rel 1e-6)')
     finally:
@@ -289,7 +289,7 @@ def j22_save_reopen_export(folder):
 
 @scenario
 def j22_failed_fillet_repair(folder):
-    """The N9-22 'repair a failed feature' step: a regenerate the corner fillet cannot follow (56 then 50 mm)."""
+    """The N9-22 'repair a failed feature' step: a plate too narrow for its rounds (39 mm, two rounds of 19.8 mm)."""
     client = Client(folder)
     try:
         volumes, _ = J.bracket_plain(client, lane, sizes=(56.0,))
@@ -297,10 +297,20 @@ def j22_failed_fillet_repair(folder):
         revision = head(client)
         client.tool('workflow_put', name='tangent', steps=J.bracket_regenerate(50.0, 'Regen50'), expected_revision=revision)
         ran, error = client.tool('workflow_run', name='tangent', expected_revision=revision)
+        # a hole touches the plate's side: the fillet failed here once, was then put back by geometry (H-7) and has kept
+        # its edges since BUG-5054
+        fillet = J.objects_by_id(inspect(client))['CornerFillet']
+        lane.check(not error and close(fillet['volume_mm3'], bracket_volume(50.0), 1e-5) and fillet.get('valid') and fillet['solids'] == 1,
+                   '56 -> 50 mm: one valid solid with its four rounds (%.4f)' % bracket_volume(50.0), fillet['volume_mm3'])
+        J.run_recipe(client, 'regen-60', J.bracket_regenerate(60.0), lane, 'regenerate to 60 mm')
+        J.run_recipe(client, 'big', [step('CAD.FEATURE.EDIT', 'Edit', object='CornerFillet', property='Radius', value=mm(19.8))])
+        lane.check(close(volume_of(inspect(client), 'CornerFillet'), bracket_volume(60.0, 19.8), 1e-5), '60 mm holds rounds of 19.8 mm')
+        revision = head(client)
+        client.tool('workflow_put', name='narrow', steps=J.bracket_regenerate(39.0, 'Regen39'), expected_revision=revision)
+        ran, error = client.tool('workflow_run', name='narrow', expected_revision=revision)
         warnings = [w for s in ran.get('steps', []) for w in s.get('warnings', [])]
-        # H-7 made the fillet follow this edit (re-attached by geometry); the old premise (always BLOCKING) was a defect symptom
-        lane.check(not error and any('CornerFillet' in w and ('BLOCKING' in w or 're-attached by geometry' in w) for w in warnings),
-                   'premise: 56 -> 50 mm is reported for CornerFillet (BLOCKING, or re-attached by geometry)', warnings[:1])
+        lane.check(not error and any('BLOCKING: CornerFillet' in w for w in warnings),
+                   'premise: 39 mm is too narrow for the rounds, and that is reported for CornerFillet', warnings or ran)
         objects = J.objects_by_id(inspect(client))
         lane.check(close(objects['CornerFillet']['volume_mm3'], objects['Body']['volume_mm3'], 1e-9),
                    'the edited Body is shown without the failed fillet (%.4f)' % objects['CornerFillet']['volume_mm3'])
@@ -313,8 +323,8 @@ def j22_failed_fillet_repair(folder):
         ran, error = J.run_recipe(client, 'repair', [step('CAD.FEATURE.SUPPRESS', 'Unsuppress', object='CornerFillet', suppressed=False)])
         repaired = J.objects_by_id(inspect(client))['CornerFillet']
         message = ran['steps'][0]['message'] if ran.get('steps') else str(ran)
-        lane.check(ran.get('ok') and close(repaired['volume_mm3'], bracket_volume(60.0), 1e-5),
-                   'BUG-1920: the failed fillet can be repaired through MCP (unsuppress at 60 mm restores %.4f)' % bracket_volume(60.0), message[:200])
+        lane.check(ran.get('ok') and close(repaired['volume_mm3'], bracket_volume(60.0, 19.8), 1e-5),
+                   'BUG-1920: the failed fillet can be repaired through MCP (unsuppress at 60 mm restores %.4f)' % bracket_volume(60.0, 19.8), message[:200])
         lane.check(ran.get('ok') or 'sketch attached' not in message,
                    'BUG-1921: the refusal to unsuppress names a real cause (no sketch is attached to the fillet)', message[:200])
         ran, error = J.run_recipe(client, 'edit-noop', [step('CAD.FEATURE.EDIT', 'Edit', object='CornerFillet', property='Radius', value=mm(4))])
@@ -499,8 +509,8 @@ def trust_headless(folder):
             lane.check(head(client) == revision and not J.fingerprint_diff(stable, J.fingerprint(inspect(client))),
                        'the failed step committed nothing (revision and geometry unchanged)')
             after_history = client.tool('workflow_state')[0]['history']
-            lane.check(sum(e.get('status') == 'COMMITTED' for e in after_history) == stable_committed and after_history[-1].get('status') == 'ROLLED_BACK',
-                       'the journal gained no COMMITTED entry for the failed step (it records it ROLLED_BACK)', [e.get('status') for e in after_history][-3:])
+            lane.check(sum(e.get('status') == 'COMMITTED' for e in after_history) == stable_committed and after_history[-1].get('status') == 'FAILED',
+                       'the journal gained no COMMITTED entry for the failed step (a name no object has is refused before the start: FAILED)', [e.get('status') for e in after_history][-3:])
             retry, error = client.tool('execution_step', request_id='bad-0', expected_revision=revision)
             lane.check(error and retry == receipt, 'the failed receipt is durable: a retry returns it')
         else:
@@ -727,14 +737,24 @@ def j25_shell_box_publish(folder):
             manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
             lane.check(isinstance(manifest, dict) and manifest, 'manifest.json parses (independent json reader)', list(manifest)[:8])
 
-        # leg 2: a followed edit. The fluid follows (3332) but the regions on the remapped faces need a human review.
+        # leg 2: a followed edit. The fluid follows (3332) and every name stays on its own face (PLAN-038).
         thick = J.run_recipe(client, 'thicker', [step('CAD.FEATURE.SET', 'Thicker', object='Shell', property='Value', value=mm(-3))])[0]
         warnings = thick['steps'][0].get('warnings', [])
         lane.check(any('re-extracted' in w for w in warnings), 'wall 3 mm: the fluid is re-extracted', warnings)
         objects = J.objects_by_id(inspect(client))
         lane.check(close(objects[fluid_id]['volume_mm3'], 3332.0, 1e-6), 'fluid cavity 14*14*17 = 3332', objects[fluid_id]['volume_mm3'])
-        lane.check((not thick.get('ok')) and 'requires review' in json.dumps(thick), 'the edit that remaps region faces reports ok=False "requires review" (by design)',
-                   thick['steps'][0]['message'][:160])
+        lane.check(thick.get('ok'), 'the names follow the thicker wall without a review', thick['steps'][0]['message'][:160])
+        # leg 2b: a slot leaves a critical name on two faces: that needs a human review
+        zero, five = mm(0), mm(5)
+        split = J.run_recipe(client, 'split-inlet', [
+            step('CAD.PRIMITIVE.CREATE', 'Duct', kind='box', name='Duct', length=mm(20), width=mm(20), height=mm(20),
+                 position=[mm(100), zero, zero]),
+            step('SEM.SURFACE.CREATE', 'Inlet', name='Duct inlet', role='inlet', members=['Duct.Face1']),
+            step('CAD.PRIMITIVE.CREATE', 'Slot', kind='box', name='Slot', length=five, width=five, height=mm(40),
+                 position=[mm(98), mm(8), mm(-10)]),
+            step('DIRECT.COMBINE.SUBTRACT', 'Cut', base='Duct', tool='Slot')])[0]
+        lane.check((not split.get('ok')) and 'requires review' in json.dumps(split), 'the cut that splits the inlet reports ok=False "requires review" (by design)',
+                   split['steps'][-1]['message'][:160])
         payload = validate_package(client, 'after-thicker')
         ids = [b['id'] for b in payload.get('blocking', [])]
         lane.check(payload.get('publishable') is False and 'SEMANTIC.UNRESOLVED_REVIEW' in ids,
@@ -752,13 +772,19 @@ def j25_shell_box_publish(folder):
     finally:
         client.close()
 
-    # leg 3 (fresh server): a thickness the fluid cannot follow makes the fluid stale and publication refuses it
+    # leg 3 (fresh server): a wall that goes away makes the fluid stale and publication refuses it. A thickness of 12 mm
+    # is no such change: no wall comes of it, so the shell refuses it and all stays as it was (BUG-5116).
     client = Client(folder / 'stale')
     try:
         fluid_id, rim = build_shell_box(client)
-        broken = J.run_recipe(client, 'broken', [step('CAD.FEATURE.SET', 'Broken', object='Shell', property='Value', value=mm(-12))])[0]
-        lane.check(any('out-of-date' in w for s in broken.get('steps', []) for w in s.get('warnings', [])) or not broken.get('ok'),
-                   'a thickness the fluid cannot follow is flagged', [s.get('warnings') for s in broken.get('steps', [])])
+        thick = J.run_recipe(client, 'too-thick', [step('CAD.FEATURE.SET', 'TooThick', object='Shell', property='Value', value=mm(-12))])[0]
+        lane.check(not thick.get('ok') and 'wall did not come out right' in thick['steps'][0]['message'],
+                   'a thickness that leaves no room is refused', thick['steps'][0]['message'][:200])
+        payload = validate_package(client, 'too-thick')
+        lane.check(payload.get('publishable') is True, 'after the refusal the 2 mm shell and its fluid are publishable', payload.get('blocking'))
+        broken = J.run_recipe(client, 'broken', [step('CAD.FEATURE.SUPPRESS', 'Broken', object='Shell', suppressed=True)])[0]
+        lane.check(any('out-of-date' in w for s in broken.get('steps', []) for w in s.get('warnings', [])),
+                   'a change the fluid cannot follow is flagged', [s.get('warnings') for s in broken.get('steps', [])])
         payload = validate_package(client, 'stale')
         stale_rows = [b for b in payload.get('blocking', []) if 'STALE' in b['id']]
         lane.check(payload.get('publishable') is False and any(fluid_id in r['why'] for r in stale_rows),
@@ -767,10 +793,10 @@ def j25_shell_box_publish(folder):
         refused = J.run_recipe(client, 'publish-stale', [step('PUB.PUBLISH_PACKAGE', 'Publish', output_dir=str(out))])[0]
         lane.check(not refused.get('ok') and fluid_id in json.dumps(refused) and not (out / 'manifest.json').exists(),
                    'PUB.PUBLISH_PACKAGE refuses the stale fluid and writes nothing', refused['steps'][0]['message'][:200])
-        J.run_recipe(client, 'unbreak', [step('CAD.FEATURE.SET', 'Back', object='Shell', property='Value', value=mm(-2))])
+        J.run_recipe(client, 'unbreak', [step('CAD.FEATURE.SUPPRESS', 'Back', object='Shell', suppressed=False)])
         payload = validate_package(client, 'back')
         lane.check(not any('STALE' in b['id'] for b in payload.get('blocking', [])),
-                   'restoring the 2 mm wall clears the stale-fluid finding', [b['id'] for b in payload.get('blocking', [])])
+                   'bringing the wall back clears the stale-fluid finding', [b['id'] for b in payload.get('blocking', [])])
     finally:
         client.close()
 

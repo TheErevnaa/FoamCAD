@@ -32,14 +32,16 @@ import FoamGui
 
 try:  # pragma: no cover - whichever layout the runtime uses
     from .commands import _FoamCADCommand, invoke
-    from .statusbar import user_error, user_message
+    from .commands_export import left_out_text
+    from .statusbar import user_error, user_message, user_warning
 except ImportError:  # pragma: no cover
     from commands import _FoamCADCommand, invoke  # type: ignore[no-redef]
-    from statusbar import user_error, user_message  # type: ignore[no-redef]
+    from commands_export import left_out_text  # type: ignore[no-redef]
+    from statusbar import user_error, user_message, user_warning  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
 
 OP = "PUB.IFC_EXPORT"
 TOOL_ID = "PublishIfc"
@@ -52,7 +54,7 @@ OFFSET_MODES = ("site_placement", "map_conversion")
 PROXY_CHOICE = "(no class: proxy)"
 CLASS_CHOICES = (  # i18n-ok: IFC class names; the proxy choice is compared by text
     PROXY_CHOICE, "IfcWall", "IfcSlab", "IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcCovering",
-    "IfcRoof", "IfcRailing", "IfcFooting", "IfcBuildingElementProxy",
+    "IfcRoof", "IfcRailing", "IfcFooting", "IfcDoor", "IfcWindow", "IfcBuildingElementProxy",
 )
 
 
@@ -154,7 +156,8 @@ def export_params(values, path, rows) -> dict:
 
     ``rows`` are dicts {name, include, ifc_class, storey, default_class, default_storey}.
     A class or storey is passed only when it differs from what the object already
-    resolves to, so an untouched table adds nothing. Raises ValueError for what the
+    resolves to, so an untouched table adds nothing; the proxy choice and a cleared
+    storey are passed too, over what the object stores (BUG-4760). Raises ValueError for what the
     panel can tell without the kernel.
     """
     path = str(path or "").strip()
@@ -192,10 +195,10 @@ def export_params(values, path, rows) -> dict:
     for r in included:
         entry = {}
         cls = r["ifc_class"]
-        if cls != r.get("default_class", PROXY_CHOICE) and cls != PROXY_CHOICE:
-            entry["class"] = cls
+        if cls != r.get("default_class", PROXY_CHOICE):
+            entry["class"] = "IfcBuildingElementProxy" if cls == PROXY_CHOICE else cls
         storey = (r.get("storey") or "").strip()
-        if storey != (r.get("default_storey") or "").strip() and storey:
+        if storey != (r.get("default_storey") or "").strip():
             entry["storey"] = storey
         if entry:
             assignments[r["name"]] = entry
@@ -231,9 +234,11 @@ def export_outcome_text(result) -> tuple:
     if result is None:
         return "", False
     if not getattr(result, "succeeded", False):
-        return tr("[FoamCAD] IFC Export refused: %s\n") % (result.message or result.status), True
+        return tr("[FoamCAD] IFC Export refused: %s\n") % kernel_words(result.message or result.status), True
     for artifact in getattr(result, "artifacts", ()):
         if artifact.kind == "ifc_export":
+            if left_out_text(result):
+                return tr("[FoamCAD] Exported %s. %s\n") % (os.path.basename(artifact.path), left_out_text(result)), False
             return tr("[FoamCAD] Exported %s: %s (report %s.report.json)\n") % (
                 artifact.path, result_summary(artifact.payload), os.path.basename(artifact.path)), False
     return tr("[FoamCAD] Exported the IFC file\n"), False
@@ -317,7 +322,9 @@ def show_ifc_report(report):  # pragma: no cover - requires a GUI session
         losses.setMaximumHeight(120)
         layout.addWidget(losses)
         dock.setWidget(body)
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock)
     dock.findChild(QtWidgets.QLabel, "FoamCADIfcSummary").setText(
         tr("%s.\nFile: %s\nReport: %s.report.json") % (result_summary(report), report.get("file", ""),
                                                   report.get("file", "")))
@@ -553,7 +560,8 @@ def show_ifc_panel(path=""):  # pragma: no cover - requires a GUI session
             if not text:
                 return
             # BUG-4279: after the Options dock has closed and reset the status prompt, as the other exports do.
-            QtCore.QTimer.singleShot(0, lambda: (user_error if failed else user_message)(text))
+            say = user_error if failed else user_warning if left_out_text(result) else user_message
+            QtCore.QTimer.singleShot(0, lambda: say(text))
             for artifact in result.artifacts if not failed else ():
                 if artifact.kind == "ifc_export":
                     QtCore.QTimer.singleShot(0, lambda payload=artifact.payload: show_ifc_report(payload))
@@ -566,9 +574,9 @@ def show_ifc_panel(path=""):  # pragma: no cover - requires a GUI session
 
     dock = show_options(
         TOOL_ID, "IFC Export", fields, apply, header=header,
-        instructions=("Writes the IFC building subset (project, site, building, storeys, elements) with a "
+        instructions=(tr("Writes the IFC building subset (project, site, building, storeys, elements) with a "
                       "report of what was lost. Pick a class and storey per object; unclassified solids "
-                      "become IfcBuildingElementProxy. Enter writes; Esc cancels and writes nothing."),
+                      "become IfcBuildingElementProxy. Enter writes; Esc cancels and writes nothing.")),
         prompt=tr("Pick a class and storey per object, then Enter."))
     if dock is not None:
         dock._foamcad_ifc_state = state

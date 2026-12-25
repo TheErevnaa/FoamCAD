@@ -36,6 +36,7 @@
 #include <App/AutoTransaction.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/DocumentObserver.h>
 #include <Base/Console.h>
 #include <Base/Tools.h>
 #include <Gui/Action.h>
@@ -44,6 +45,7 @@
 #include <Gui/Command.h>
 #include <Gui/Control.h>
 #include <Gui/Document.h>
+#include <Gui/FileDialog.h>
 #include <Gui/MainWindow.h>
 #include <Gui/Selection/Selection.h>
 #include <Gui/Selection/SelectionObject.h>
@@ -2207,6 +2209,7 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
 
     //errors and warnings
     if (type == "Radius" || type == "Diameter") {
+        const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
         if (geometryRefs2d == DimensionGeometry::isEllipse || geometryRefs3d == DimensionGeometry::isEllipse) {
             QMessageBox::StandardButton result = QMessageBox::warning(
                 Gui::getMainWindow(),
@@ -2214,7 +2217,7 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
                 QObject::tr("Selected edge is an Ellipse. Value will be approximate. Continue?"),
                 QMessageBox::Ok | QMessageBox::Cancel,
                 QMessageBox::Cancel);
-            if (result != QMessageBox::Ok) {
+            if (result != QMessageBox::Ok || Gui::FileDialog::documentLeft(before)) {
                 return;
             }
         }
@@ -2225,7 +2228,7 @@ void execDim(Gui::Command* cmd, std::string type, StringVector acceptableGeometr
                 QObject::tr("Selected edge is a B-spline. Value will be approximate. Continue?"),
                 QMessageBox::Ok | QMessageBox::Cancel,
                 QMessageBox::Cancel);
-            if (result != QMessageBox::Ok) {
+            if (result != QMessageBox::Ok || Gui::FileDialog::documentLeft(before)) {
                 return;
             }
         }

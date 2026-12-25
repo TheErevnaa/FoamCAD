@@ -277,6 +277,46 @@ def references(command_id: str, params: dict, document_name: str = "") -> dict:
     return found
 
 
+def renamed(command_id: str, params: dict, swap, document_name: str = "") -> dict:
+    """`params` with every object name in them replaced by ``swap(parameter, name)``, called in the order given."""
+    out = dict(params)
+    for key, param in SPEC.get(command_id, {}).items():
+        if key in params and _has_ref(param.type):
+            out[key] = _renamed(param.type, params[key], lambda name, key=key: swap(key, name), document_name)
+    return out
+
+
+def _renamed(t, value, swap, document_name: str):
+    """`value` (typed `t`) with the object names `_walk` finds in it replaced."""
+    if value is None or not _has_ref(t):
+        return value
+    if isinstance(t, vt.AnyOf):
+        if isinstance(value, str) and any(isinstance(m, vt.Enum) and _accepts(m, value) for m in t.types):
+            return value
+        for member in t.types:
+            if _has_ref(member):
+                new = _renamed(member, value, swap, document_name)
+                if new != value:
+                    return new
+        return value
+    if isinstance(t, vt.ListOf):
+        if isinstance(value, (list, tuple)):
+            return type(value)(_renamed(t.item, item, swap, document_name) for item in value)
+        return _renamed(t.item, value, swap, document_name) if t.single_ok else value
+    if isinstance(t, vt.Mapping):
+        if isinstance(value, dict):
+            return {key: _renamed(t.properties[key], item, swap, document_name) if key in t.properties else item
+                    for key, item in value.items()}
+        return value
+    if isinstance(value, dict):
+        if value.get("document") not in (None, "", document_name):
+            return value
+        key = "object" if "object" in value else "source"
+        return {**value, key: _renamed(t, value[key], swap, document_name)} if isinstance(value.get(key), str) else value
+    name = _object_name(value)
+    return swap(name) + value.strip()[len(name):] if name else value
+
+
 # -- classification -----------------------------------------------------------
 
 

@@ -15,6 +15,11 @@ and clicked twice: SinglePickFastPath off (the pick-all, unchanged behaviour) an
 selection (object, sub-elements, picked point) must be identical, and edge or vertex results must occur (the
 promotion is exercised, the check is not vacuous).
 
+BUG-5102: two edges 0.3 mm apart lie within the pick radius together, and there the pick-all itself may answer with
+one of them on the first click and with the other from then on. A point where the two ways differ is therefore asked
+once more with the pick-all: only when that now gives the answer of the fast way is the point counted as unsteady
+instead of different (at most 5 points).
+
 Run: python Distribution/gui_evidence.py --script Test/bug4502_occurrence_pick_identity_gui_check.py
 Env: FOAMCAD_4502_POINTS (cap per view, default 260).
 """
@@ -53,14 +58,8 @@ def main():
             time.sleep(0.003)
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return Gui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def observe(canv, qp):
         """Hover then click one point: (preselection, selection, picked points)."""
@@ -131,7 +130,7 @@ def main():
 
     view = Gui.getDocument(doc.Name).ActiveView
     canv = None
-    totals = {"points": 0, "hits": 0, "edges": 0, "vertices": 0, "diffs": []}
+    totals = {"points": 0, "hits": 0, "edges": 0, "vertices": 0, "unsteady": 0, "diffs": []}
     try:
         for view_name in ("viewIsometric", "viewTop"):
             getattr(view, view_name)()
@@ -182,7 +181,14 @@ def main():
                     totals["edges"] += any("Edge" in s.rpartition(".")[2] for s in subs)
                     totals["vertices"] += any("Vertex" in s.rpartition(".")[2] for s in subs)
                 if before[1:] != after[1:] or (before[0] and after[0] and before[0] != after[0]):
-                    totals["diffs"].append((view_name, q.x(), q.y(), before, after))
+                    param.SetBool(PARAM_KEY, False)
+                    again = observe(canv, q)
+                    if before[1:] != after[1:] and again[1:] == after[1:]:
+                        totals["unsteady"] += 1
+                        print("   UNSTEADY %s: pick-all %s, fast %s, pick-all again %s" % (
+                            (view_name, q.x(), q.y()), before[1:], after[1:], again[1:]), flush=True)
+                    else:
+                        totals["diffs"].append((view_name, q.x(), q.y(), before, after, again))
             print("BUG-4502 %s: %d points so far, %d hits, %d edge and %d vertex results, %d differences" % (
                 view_name, totals["points"], totals["hits"], totals["edges"], totals["vertices"],
                 len(totals["diffs"])), flush=True)
@@ -192,6 +198,7 @@ def main():
         print("   DIFF %s" % (diff,), flush=True)
     check(not totals["diffs"], "the restricted confirming pick selects what the pick-all selects at every point "
           "(%d points, %d differences)" % (totals["points"], len(totals["diffs"])))
+    check(totals["unsteady"] <= 5, "the pick-all agrees with itself at all but 5 points (%d)" % totals["unsteady"])
     check(totals["hits"] > 50 and totals["edges"] > 10 and totals["vertices"] > 0,
           "the points exercise face, edge and vertex results (%d hits, %d edge, %d vertex)" % (
               totals["hits"], totals["edges"], totals["vertices"]))

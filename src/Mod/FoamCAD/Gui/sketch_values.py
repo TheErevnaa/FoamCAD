@@ -88,10 +88,10 @@ def refusal(text, acceptable):
     return ""
 
 
-def nudge_point(pointer, size):
-    """BUG-3428: where the one pointer move goes in a view of *size* (w, h) (pure): the pointer when it is over the
-    view, else the view's centre."""
-    x, y = pointer
+def nudge_point(pointer, size, last=None):
+    """BUG-3428: where the one pointer move goes in a view of *size* (w, h) (pure): the *last* position the view had
+    a pointer event at (BUG-4743), else the pointer when it is over the view, else the view's centre."""
+    x, y = pointer if last is None else last
     w, h = size
     if 0 <= x < w and 0 <= y < h:
         return float(x), float(y)
@@ -127,6 +127,7 @@ class _ValueMirror:  # pragma: no cover - GUI
         self.order = {}  # OVP key -> creation number: the view raises the focused OVP, so child order shifts
         self.made = 0  # OVPs created so far: the next one's creation number
         self.nudges = 0  # BUG-3428: pointer moves sent to the view for this run of empty boxes
+        self.pointer = None  # BUG-4743: where the view's last pointer event was
         self.entered = None  # the box Enter was pressed in (its editingFinished commits even when untouched)
         self.tabbed = []  # BUG-3483: OVPs whose value Tab set, locked by the next Enter or click
         self.refusal_label, self.refusal_text = None, ""  # BUG-3486: the refusal line under the boxes
@@ -179,10 +180,16 @@ class _ValueMirror:  # pragma: no cover - GUI
     def _watch_picks(self, QtCore):
         """BUG-3498: a pick in the view can start a step whose on-view boxes the Sketcher shows only on the next
         pointer move (Extend after its edge); the nudges spent on the pick step would leave the Options dock empty
-        until the user moved the pointer. A button release in the view grants the next step fresh nudges."""
+        until the user moved the pointer. A button release in the view grants the next step fresh nudges.
+
+        BUG-4743: the view's last pointer position is kept for the nudge. Input sent to the view (an agent, a check)
+        leaves the system cursor elsewhere: a nudge there took the highlight off the edge about to be clicked, and
+        the pick was lost."""
         from .options_host import _event_filter  # noqa: PLC0415
 
         def released(_watched, event):
+            if event.type() in (QtCore.QEvent.MouseMove, QtCore.QEvent.MouseButtonPress):
+                self.pointer = (event.position().x(), event.position().y())
             if event.type() == QtCore.QEvent.MouseButtonRelease and not self.rows:
                 self.nudges = 0
             return False
@@ -257,8 +264,8 @@ class _ValueMirror:  # pragma: no cover - GUI
             target.selectAll()
 
     def nudge(self):
-        """BUG-3428: send the 3D view one pointer move, at the pointer when it is over the view, else at the view's
-        centre, so the tool starts the step's on-view boxes as a real move would."""
+        """BUG-3428: send the 3D view one pointer move, where nudge_point says, so the tool starts the step's on-view
+        boxes as a real move would."""
         import FoamGui  # noqa: PLC0415
 
         QtCore, QtGui, QtWidgets = _qt()
@@ -271,7 +278,7 @@ class _ValueMirror:  # pragma: no cover - GUI
         if not (_alive(viewport) and viewport.isVisible()):
             return
         local = viewport.mapFromGlobal(QtGui.QCursor.pos())
-        point = nudge_point((local.x(), local.y()), (viewport.width(), viewport.height()))
+        point = nudge_point((local.x(), local.y()), (viewport.width(), viewport.height()), self.pointer)
         at = QtCore.QPointF(*point)
         event = QtGui.QMouseEvent(QtCore.QEvent.MouseMove, at, viewport.mapToGlobal(at), QtCore.Qt.NoButton,
                                   QtCore.Qt.NoButton, QtCore.Qt.NoModifier)

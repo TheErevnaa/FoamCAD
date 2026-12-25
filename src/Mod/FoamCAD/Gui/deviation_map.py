@@ -13,10 +13,12 @@ try:
     from foamcad.cad import deviation_map as data
     from . import curvature_map as cm
     from . import doc_scoped as _ds
+    from . import follow_model
 except ImportError:  # pragma: no cover - flat import path
     import foamcad.cad.deviation_map as data  # type: ignore[no-redef]
     import curvature_map as cm  # type: ignore[no-redef]
     import doc_scoped as _ds  # type: ignore[no-redef]
+    import follow_model  # type: ignore[no-redef]
 
 NODE_NAME = "FoamCADDeviationMap"
 
@@ -109,6 +111,7 @@ def shown(document_name: str) -> bool:
 
 
 def clear(document_name: str) -> bool:
+    follow_model.unwatch(("deviation_map", document_name))  # also a repeat that has not drawn yet
     nodes = _SHOWN.pop(document_name, None)
     _take_out(nodes)
     return bool(nodes)

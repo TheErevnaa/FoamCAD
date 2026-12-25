@@ -25,6 +25,7 @@
 #ifndef PROPERTIESDIALOG_H
 #define PROPERTIESDIALOG_H
 
+#include <App/DocumentObserver.h>
 #include <Mod/Spreadsheet/App/Sheet.h>
 #include <QDialog>
 
@@ -61,6 +62,7 @@ private Q_SLOTS:
 
 private:
     Spreadsheet::Sheet* sheet;
+    App::DocumentObjectWeakPtrT alive;  // FoamCAD BUG-5047: the sheet can be deleted while the dialog is open
     std::vector<App::Range> ranges;
     Ui::PropertiesDialog* ui;
     Base::Color foregroundColor;

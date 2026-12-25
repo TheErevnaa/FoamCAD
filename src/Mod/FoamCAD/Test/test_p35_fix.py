@@ -235,19 +235,17 @@ class DeleteOccurrenceTests(unittest.TestCase):  # BUG-4729
         self.assertEqual((steps, refusal), ([], ""))
         self.assertEqual([o.Name for o in rest], ["Box", "L"])
 
-    def test_a_mated_occurrence_goes_with_its_mates_in_one_batch(self):
+    def test_a_mated_occurrence_is_one_delete_that_takes_its_mates(self):  # BUG-5008
         a, b = tdc._Obj("A_link", "App::Link"), tdc._Obj("B_link", "App::Link")
         asm = _Asm("Assembly", a, b)
         mate = _joints(asm, ("Mate", (a, b), None))[0]
         with tdc._Env(b, doc=_doc(asm, a, b, mate)) as env:
             display.Delete().Activated()
-        self.assertEqual(env.invoked, [("CAD.BATCH", {"steps": [
-            {"id": "s1", "operation": "CAD.ASSEMBLY.JOINT.REMOVE", "params": {"assembly": "Assembly", "joint": "Mate"}},
-            {"id": "s2", "operation": "CAD.ASSEMBLY.DELETE.OCCURRENCE",
-             "params": {"assembly": "Assembly", "target": "B_link"}}]})])
+        self.assertEqual(env.invoked, [("CAD.ASSEMBLY.DELETE.OCCURRENCE",
+                                        {"assembly": "Assembly", "target": "B_link"})])
         self.assertEqual(env.ran, [], "no Std_Delete, no question")
 
-    def test_a_grounded_occurrence_floats_its_ground_joint_in_the_batch(self):
+    def test_grounded_and_mated_occurrences_are_one_batch_of_deletes(self):  # BUG-5008
         a, b = tdc._Obj("A_link", "App::Link"), tdc._Obj("B_link", "App::Link")
         asm = _Asm("Assembly", a, b)
         joints = _joints(asm, ("Ground", (), a), ("Mate", (a, b), None))
@@ -255,8 +253,6 @@ class DeleteOccurrenceTests(unittest.TestCase):  # BUG-4729
             display.Delete().Activated()
         steps = env.invoked[0][1]["steps"]
         self.assertEqual([(s["operation"], s["params"]) for s in steps], [
-            ("CAD.ASSEMBLY.GROUND", {"assembly": "Assembly", "target": "A_link", "mode": "float"}),
-            ("CAD.ASSEMBLY.JOINT.REMOVE", {"assembly": "Assembly", "joint": "Mate"}),  # once, though both hold it
             ("CAD.ASSEMBLY.DELETE.OCCURRENCE", {"assembly": "Assembly", "target": "A_link"}),
             ("CAD.ASSEMBLY.DELETE.OCCURRENCE", {"assembly": "Assembly", "target": "B_link"})])
         self.assertLessEqual({s["operation"] for s in steps}, batch.BATCH_ASSEMBLY_REMOVE, "CAD.BATCH admits them")
@@ -325,10 +321,10 @@ class HeldButtonTests(unittest.TestCase):
                 self.minimum = height
 
             def window(self):
-                return types.SimpleNamespace(findChildren=lambda _kind: [button])
+                return types.SimpleNamespace(findChildren=lambda kind: [button] if kind is object else [])
 
         qt = (types.SimpleNamespace(QTimer=types.SimpleNamespace(singleShot=lambda _ms, fn: later.append(fn))),
-              types.SimpleNamespace(QAbstractButton=object))
+              types.SimpleNamespace(QAbstractButton=object, QComboBox=list))
         with patch.object(mates.assembly_ui, "qt", lambda: qt):
             label = Label()
             mates._keep_whole(label)
@@ -349,15 +345,21 @@ class HeldButtonTests(unittest.TestCase):
         mates = e1a._gui_module("commands_assembly_mates")
         later, ran, button = [], [], types.SimpleNamespace(down=True)
         button.isDown = lambda: button.down
-        hint = types.SimpleNamespace(window=lambda: types.SimpleNamespace(findChildren=lambda _kind: [button]))
+        types_open = [False]  # BUG-4959: the type list of the card
+        combo = types.SimpleNamespace(view=lambda: types.SimpleNamespace(isVisible=lambda: types_open[0]))
+        hint = types.SimpleNamespace(window=lambda: types.SimpleNamespace(
+            findChildren=lambda kind: [button] if kind is object else [combo]))
         qt = (types.SimpleNamespace(QTimer=types.SimpleNamespace(singleShot=lambda _ms, fn: later.append(fn))),
-              types.SimpleNamespace(QAbstractButton=object))
+              types.SimpleNamespace(QAbstractButton=object, QComboBox=list))
         with patch.object(mates.assembly_ui, "qt", lambda: qt):
             mates._after_release(hint, lambda: ran.append(1))
             self.assertEqual((ran, len(later)), ([], 1), "held: the inferred type waits")
             later.pop()()
             self.assertEqual((ran, len(later)), ([], 1), "still held: it waits again")
-            button.down = False
+            button.down, types_open[0] = False, True
+            later.pop()()
+            self.assertEqual((ran, len(later)), ([], 1), "BUG-4959: the type list is open: it waits")
+            types_open[0] = False
             later.pop()()
             self.assertEqual((ran, later), ([1], []), "released: shown")
 

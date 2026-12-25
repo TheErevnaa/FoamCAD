@@ -641,6 +641,37 @@ class RecordedEditors(unittest.TestCase):
         self.assertEqual(feature_edit.decode_stored(stored["diameter"]).unit, "mm")
         self.assertNotIn("base", stored)
 
+    def test_pad_and_pocket_re_edit_offer_the_create_form(self):
+        """BUG-4818: the stored values fill the tool's own form; an untouched one asks for the same thing again."""
+        from Gui import solid_options
+        from foamcad.facade import Quantity
+
+        def form(kind, record):
+            stored = feature_edit.prism_values(kind, record)
+            fields = feature_edit.with_stored(solid_options.fields(kind), stored)
+            self.assertEqual([f.name for f in fields], [f.name for f in solid_options.fields(kind) if f.name != "name"])
+            return {f.name: f.default for f in fields}
+
+        pocket = {"base": "Base", "profile": "S", "depth": Quantity(0.5, "cm")}
+        values = form("pocket", pocket)
+        self.assertEqual((values["depth"], values["end_condition"], values["reversed"]), (5.0, "Dimension", False))
+        self.assertEqual(feature_edit.prism_request("pocket", pocket, values),
+                         {"base": "Base", "profile": "S", "depth": 5.0, "end_condition": "dimension", "body": False,
+                          "reversed": True})
+        through = feature_edit.prism_request("pocket", pocket, dict(values, end_condition="Through All"))
+        self.assertEqual(through, {"base": "Base", "profile": "S", "end_condition": "through_all", "body": True})
+        outward = form("pocket", dict(pocket, reversed=False))
+        self.assertTrue(outward["reversed"])
+        self.assertFalse(feature_edit.prism_request("pocket", pocket, outward)["reversed"])
+
+        pad = {"profile": "S", "length": Quantity(20.0, "mm"), "direction": [0.0, 0.6, 0.8], "symmetric": True}
+        values = form("pad", pad)
+        self.assertEqual((values["direction"], values["symmetric"]), (feature_edit.AS_MADE, True))
+        self.assertEqual(feature_edit.prism_request("pad", pad, values),
+                         {"profile": "S", "length": 20.0, "direction": [0.0, 0.6, 0.8], "symmetric": True,
+                          "end_condition": "dimension", "body": False})
+        self.assertEqual(form("pad", dict(pad, direction="Box.Edge3"))["direction_ref"], "Box.Edge3")
+
     def test_bare_face_shows_on_its_body_and_goes_back_bare(self):
         self.assertEqual(feature_edit.shown_ref("Face6", "Block"), "Block.Face6")
         self.assertEqual(feature_edit.shown_ref("Wall.Face2", "Block"), "Wall.Face2")

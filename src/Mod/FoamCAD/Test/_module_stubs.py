@@ -73,8 +73,10 @@ class ModuleStubs:
         # Bound to a stub, or (to a fixed point) to a module or an object of a module dropped here: solid_options
         # holds options_host's FieldError, and a fresh options_host next to a stale solid_options makes two
         # FieldError classes that `except` / assertRaises cannot tell apart.
-        gone = {id(m) for m in self.stubs.values()}
-        names = set()
+        # The copies kept from an earlier `with` count too (they leave sys.modules below): solid_options, imported
+        # in a second `with` against the options_host of the first, stayed behind alone (PLAN-037).
+        gone = {id(m) for m in (*self.stubs.values(), *self._ours.values())}
+        names = set(self._ours)
         fresh = [n for n in set(sys.modules) - self._before
                  if n not in self.stubs and sys.modules.get(n) is not None and _is_product(sys.modules[n])]
         grew = True
@@ -86,7 +88,7 @@ class ModuleStubs:
                     names.add(name)
                     gone.add(id(sys.modules[name]))
                     grew = True
-        for name in sorted(names):
+        for name in sorted(names - set(self._ours)):
             module = sys.modules[name]
             self._ours[name] = module
             self._added[name] = module
@@ -146,14 +148,28 @@ class _ModulePatch(mock._patch_dict):
     product module bound to a stand-in that is the point; for a compiled module it is not: under FoamCADCmd the
     next import of Part runs its native init again and PartDesign's Body then refuses a PartDesign::Plane
     ("Body: object is not allowed"). Those stay; everything else is restored exactly as patch.dict does.
+    BUG-4958: a Qt resource module (Draft_rc) stays too. Qt keeps plain pointers into its bytes, so once the module
+    is dropped and collected, the next resource Qt opens ends the process (access violation in Qt6Core).
+    A dropped module is taken off its package too (BUG-4982): ``from foamcad.cad import assembly_scale`` read it from
+    there without importing, next to a fresh ``assembly_export``, and a test that patched the one missed the other.
     """
 
     def _unpatch_dict(self):
         loaded = dict(sys.modules)
         super()._unpatch_dict()
         for name, module in loaded.items():
-            if name not in sys.modules and _extension(module):
+            if name not in sys.modules and (_extension(module) or "qt_resource_data" in getattr(module, "__dict__", ())):
                 sys.modules[name] = module
+        for name, module in loaded.items():
+            now = sys.modules.get(name)
+            parent, _, attr = name.rpartition(".")
+            holder = sys.modules.get(parent) if parent else None
+            if now is module or holder is None or getattr(holder, "__dict__", {}).get(attr) is not module:
+                continue
+            if now is None:
+                delattr(holder, attr)
+            else:
+                setattr(holder, attr, now)
 
     def decorate_class(self, klass):
         for attr in dir(klass):

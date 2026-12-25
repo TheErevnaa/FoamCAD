@@ -221,12 +221,14 @@ def main():
     # 5. Three-point rig
     undo2 = doc.UndoCount
     commands_scene.add_rig(m.RIG_THREE_POINT)
-    pump(1.0, lambda: len(so.lights_of(doc)) >= 4)
-    check("Three-point rig adds three lights", len(so.lights_of(doc)) == 4, str(len(so.lights_of(doc))))
+    pump(1.0, lambda: len(so.lights_of(doc)) == 3)
+    # BUG-4638 (owner 2026-12-08): a preset replaces the lights of the scene
+    check("Three-point rig leaves its three lights only", len(so.lights_of(doc)) == 3,
+          str(len(so.lights_of(doc))))
     check("the rig is one undo step", doc.UndoCount == undo2 + 1)
     scene_fx.sync_now(doc)
     kept = len(scene_fx.display_of(doc).kept)
-    check("all four lights shine (budget: %d GL lights beside the view's own)" % m.MAX_GL_LIGHTS, kept == 4, str(kept))
+    check("all three lights shine (budget: %d GL lights beside the view's own)" % m.MAX_GL_LIGHTS, kept == 3, str(kept))
 
     # 6. save and reopen
     path = os.path.join(OUT, "p28_sr1_scene.FCStd")
@@ -240,7 +242,7 @@ def main():
     display = scene_fx.display_of(doc, create=False)
     group = light_group(view_of(doc))
     check("reopened view is lit by them", display is not None and group is not None
-          and group.getNumChildren() == 4)
+          and group.getNumChildren() == 3)
     check("node intensities match the stored lights", display is not None and all(
         abs(float(nodes.field_text(light_nodes.nodes_named(o.Name)[0], "intensity"))
             - lights.as_light(o.Name, str(o.Kind), lights.light_values(o)).intensity) < 1e-6

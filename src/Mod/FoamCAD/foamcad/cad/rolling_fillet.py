@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import math
 
+from .face_links import listed, unrecorded
+
 #: Fill arc radius = r * (1 + _OVERSIZE): the fill crosses each face at
 #: about sqrt(2 * _OVERSIZE) rad (3.6 deg), far enough from tangent for the
 #: boolean (2e-4, 1.1 deg, left self-intersections at r 0.3 on the propeller
@@ -42,6 +44,8 @@ _CORNER_DEPTH = 0.05
 #: hung (BUG-3230). 600 keeps the longest accepted fill near 100 s and refuses the rest at once, with the radius
 #: that would work.
 MAX_STATIONS = 600
+#: What a station may cost at most, s (see MAX_STATIONS): the run limit of a fillet that comes to the ball (BUG-5050).
+STATION_LIMIT_S = 0.4
 
 
 class RollingBallError(Exception):
@@ -416,6 +420,18 @@ def station_limit(length, radius, step=None):
     return count
 
 
+def time_limit_s(shape, indices, radius) -> float:
+    """How long the ball may take round the edges `indices` (1-based) of `shape`; 0 when it does not take them."""
+    every = shape.Edges
+    edges = [every[int(i) - 1] for i in indices]
+    if radius <= 0.0 or applicable(shape, edges) is not None:
+        return 0.0
+    try:
+        return STATION_LIMIT_S * station_limit(sum(e.Length for e in edges), radius)
+    except RollingBallError:
+        return 0.0  # refused at once: too many stations
+
+
 def rolling_ball_fillet(shape, edges, radius, step=None):
     """`shape` with closed concave loops `edges` filled to `radius` (raises RollingBallError)."""
     fills = fill_shape(shape, edges, radius, step)
@@ -474,12 +490,15 @@ class RollingFilletFeature:
         base = getattr(obj, "Base", None)
         if base is None or not obj.Edges:
             return
+        listed(obj, base, "Edges", "Edge")
         shape = base.Shape
         obj.Shape = rolling_ball_fillet(shape, [shape.Edges[i - 1] for i in obj.Edges],
                                         float(obj.Radius.Value))
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        if unrecorded(obj, "Edges", obj.Base):
+            listed(obj, obj.Base, "Edges", "Edge")
 
     def __getstate__(self):
         return None

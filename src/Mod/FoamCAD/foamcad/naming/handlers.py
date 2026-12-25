@@ -24,7 +24,7 @@ from __future__ import annotations
 import dataclasses
 from typing import Any
 
-from ..facade.dispatch import Facade, HandlerContext
+from ..facade.dispatch import Facade, HandlerContext, member_frames
 from ..facade.envelope import OperationArtifact, SemanticImpact
 from ..facade.params import input_error
 from ..semantic import bulk, foammesh_defaults, pair_checks
@@ -232,6 +232,7 @@ def _add_members(ctx: HandlerContext, membership, refs) -> list:
 
     _require_members_exist(ctx, refs)
     signatures = document_signatures(ctx.document) or {}
+    membership.forget_lost()
     added = []
     for ref in refs:
         if ref in membership.members:
@@ -311,16 +312,17 @@ def _external_faces(ctx: HandlerContext) -> set[TopologicalEntityRef]:
     if ctx.document is None:
         return set()
 
-    from ..facade.dispatch import top_level_objects  # noqa: PLC0415 - cycle
+    from ..facade.dispatch import boundary_objects  # noqa: PLC0415 - cycle
 
     excluded = _excluded_objects(ctx)
     faces: set[TopologicalEntityRef] = set()
     # Top-level only: a boolean's consumed operands are still in the document
     # with live shapes, and counting their faces would demand a name for
     # geometry that is not part of the model any more. See top_level_objects.
+    # The hidden original of a linked copy neither (boundary_objects).
     # Explicitly excluded objects (§16.4) are skipped for the same reason,
     # with the opposite provenance: the user said so, on the record.
-    for obj in top_level_objects(ctx.document):
+    for obj in boundary_objects(ctx.document, ctx.regions, _revision(ctx)):
         if obj.Name in excluded:
             continue
         shape = getattr(obj, "Shape", None)
@@ -623,6 +625,7 @@ def surface_merge(ctx: HandlerContext) -> None:
             continue
         _locked(ctx, source)
         membership = ctx.regions.membership(source.sem_id, revision)
+        target.lost += membership.lost
         for ref in list(membership.members):
             signature = membership.signatures.get(str(ref))
             membership.remove(ref)
@@ -677,8 +680,10 @@ def _place_rotating_zone(ctx: HandlerContext, region) -> None:
     if document is None or not hasattr(document, "getObject") or membership is None:
         return
     names = dict.fromkeys(ref.object_name for ref in membership.members)
-    shapes = [getattr(document.getObject(name), "Shape", None) for name in names]
-    shapes = [s for s in shapes if s is not None and getattr(s, "Faces", None)]
+    from ..cad.partdesign import world_shape  # noqa: PLC0415
+
+    shapes = [world_shape(obj) for obj in map(document.getObject, names) if getattr(obj, "Shape", None) is not None]
+    shapes = [s for s in shapes if getattr(s, "Faces", None)]
     turned = [f for s in shapes for f in s.Faces if type(f.Surface).__name__ in ("Cylinder", "Cone")]
     largest = max(turned, key=lambda f: f.Area) if turned else None
     axis = pair_checks.zone_axis(tuple(largest.Surface.Axis)) if largest is not None else None
@@ -873,7 +878,7 @@ def interface_create(ctx: HandlerContext) -> None:
     )
     # F5: check the pair as made and keep the result on it. A failed check is a warning, never a refusal:
     # the pair is saved and the publish gate is the one that stops it.
-    check = pair_checks.refresh_check(ctx.regions, region, revision)
+    check = pair_checks.refresh_check(ctx.regions, region, revision, frames=member_frames(ctx.document))
     if check["status"] != "passed":
         ctx.warnings.append(f"{region.display_name!r}: the {region.pair.kind} match check failed: {check['reason']}")
 
@@ -1345,6 +1350,7 @@ def find_unassigned(ctx: HandlerContext) -> None:
         revision,
         required_external_faces=faces,
         require_fluid_volume=False,
+        frames=member_frames(ctx.document),
     )
     unassigned = [
         finding.entity
@@ -1414,6 +1420,7 @@ def validate(ctx: HandlerContext) -> None:
         required_external_faces=faces or None,
         require_fluid_volume=bool(ctx.command.params.get("require_fluid_volume", True)),
         stage=stage,
+        frames=member_frames(ctx.document),
     )
 
     ctx.artifacts.append(
@@ -1661,8 +1668,14 @@ def review_resolve(ctx: HandlerContext) -> None:
     revision = _revision(ctx)
     membership = ctx.regions.membership(region.sem_id, revision)
     was = region.review_state.value
+    membership.forget_lost()
 
     if decision == "accept":
+        if membership.is_empty and not region.is_interface:
+            raise NamingError(
+                f"{ctx.command.command_id}: {region.display_name!r} has no faces or bodies to accept. Add "
+                f"them first (Named Regions > Add Selected Faces) or delete it"
+            )
         region.review_state = ReviewState.REVIEWED_OK
         membership.status = RegionStatus.CURRENT
         _impact(ctx, region, "modified", f"review {was} -> accepted")
@@ -1797,17 +1810,26 @@ def rule_evaluate(ctx: HandlerContext) -> None:
 def _refuse_missing_members(ctx: HandlerContext, members) -> None:
     """BUG-2957: an 'Object.FaceN' member must name an object of this document and a sub-element it has.
 
-    Other member forms (semantic IDs, region names) are left to the selection's own resolution.
+    A plain word must name an object, a region or a saved selection (F-16-5). Other member forms (semantic IDs, the bare
+    'Face7' DIRECT.SELECT.RULE answers with for a topology it was given) are left to the selection's own resolution.
     """
     import re  # noqa: PLC0415
 
     document = ctx.document
     if document is None:
         return
+    table = getattr(ctx, "regions", None)
+    known = None
+    if hasattr(table, "regions"):
+        known = {str(word) for sem_id, region in table.regions.items() for word in (sem_id, region.display_name)}
+        known |= set(getattr(getattr(table, "selections", None), "selections", None) or ())
     missing = []
     for member in members:
         found = re.fullmatch(r"([^.]+)\.((Face|Edge|Vertex)(\d+))", member)
         if not found:
+            if known is not None and re.fullmatch(r"(?!\w+_[0-9A-Z]{26}$|(Face|Edge|Vertex)\d+$)\w+", member) and member not in known \
+                    and document.getObject(member) is None:
+                missing.append(member)
             continue
         obj = document.getObject(found.group(1))
         shape = getattr(obj, "Shape", None) if obj is not None else None

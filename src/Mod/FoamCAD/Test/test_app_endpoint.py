@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""The app-level agent endpoint: nine calls, everything else refused (plan 2.5, ISSUE-31)."""
+"""The app-level agent endpoint: ten calls, everything else refused (plan 2.5, ISSUE-31)."""
 
 import os
 import sys
 import tempfile
+import threading
 import time
 import json
 import unittest
@@ -72,6 +73,12 @@ class _Host:
     def revision(self, name):
         return "rev-" + name
 
+    dialog = None
+
+    def refuse_beside_dialog(self):
+        if self.dialog:
+            raise CadApiError(ErrorCode.BUSY_DOCUMENT, self.dialog)
+
     def close_document(self, name):
         self.closed.append(name)
         del self.docs[name]
@@ -114,6 +121,17 @@ class AppEndpointCalls(unittest.TestCase):
         self.assertEqual((reply["result"]["document"], reply["result"]["session_id"]), ("Fuselage", "sid-Fuselage"))
         self.assertEqual(self.call("create", name="")["error"]["code"], ErrorCode.INVALID_INPUT.value)
         self.assertEqual(self.call("create", name=3)["error"]["code"], ErrorCode.INVALID_INPUT.value)
+
+    def test_nothing_is_saved_or_closed_beside_a_dialog_of_the_user(self):
+        """PLAN-038 F-29-1."""
+        self.host.dialog = "a dialog is open in the GUI (Pad)"
+        for method, args in (("save", {"document": "A"}), ("close", {"document": "A", "discard_unsaved": True}),
+                             ("close", {"document": "A", "save": True}), ("quit", {})):
+            reply = self.call(method, **args)
+            self.assertEqual(reply["error"]["code"], "BUSY_DOCUMENT", method)
+            self.assertIn("(Pad)", reply["error"]["message"])
+        self.assertEqual((self.host.saved, self.host.closed, self.host.quits), ([], [], 0))
+        self.assertTrue(self.call("list")["ok"])
 
     def test_save_in_place_or_to_an_absolute_fcstd_path(self):
         self.assertEqual(self.call("save", document="A")["result"],
@@ -321,6 +339,59 @@ class AppEndpointOverPipe(unittest.TestCase):
         with patch("foamcad.agent.session.os.listdir", return_value=[]):
             self.assertEqual(len(find_app_endpoints()), 1)
         self.assertFalse(gone.exists(), "a record whose pipe is really gone is still removed")
+
+    @unittest.skipUnless(os.name == "nt", "Windows refuses to delete an open file")
+    def test_an_ended_windows_record_that_cannot_be_deleted_is_left(self):
+        # BUG-5110: another process was reading the record; the refused delete ended the caller's own request.
+        gone = self.server.discovery_file.with_name("app-gone.json")
+        write_discovery(gone, {"kind": "app", "pipe_name": "\\\\.\\pipe\\foamcad-session-app-gone-b5110", "pid": 1})
+        with gone.open("rb"):  # open without FILE_SHARE_DELETE: WinError 32
+            self.assertEqual([m["pid"] for m in find_app_endpoints()], [os.getpid()])
+            self.assertTrue(gone.exists())
+        find_app_endpoints()
+        self.assertFalse(gone.exists(), "the next look removes it")
+
+    def _start_while_its_record_is_read(self, release_after):
+        """BUG-5111: a second endpoint starts while someone reads its record (WinError 5 on the replace)."""
+        server = AppEndpointServer(AppEndpoint(self.host))
+        self.addCleanup(server.stop)
+        server.discovery_file.write_text("{}", encoding="utf-8")
+        reader = server.discovery_file.open("rb")
+        self.addCleanup(reader.close)
+        if release_after:
+            timer = threading.Timer(release_after, reader.close)
+            timer.start()
+            self.addCleanup(timer.join)
+        server.start()
+        return server, reader
+
+    def _found(self, server):
+        return server.service.session_id in [m["session_id"] for m in find_app_endpoints()]
+
+    def test_a_record_read_for_a_moment_is_written_all_the_same(self):
+        server, _reader = self._start_while_its_record_is_read(0.15)
+        self.assertTrue(self._found(server))
+
+    def test_a_record_refused_longer_is_written_later(self):
+        server, reader = self._start_while_its_record_is_read(None)
+        self.assertFalse(server.published)
+        self.assertFalse(server.publish(attempts=1))
+        reader.close()
+        self.assertTrue(server.publish(attempts=1))
+        client = AppClient(next(m for m in find_app_endpoints() if m["session_id"] == server.service.session_id))
+        self.addCleanup(client.close)
+        self.assertEqual(client.call("list")["documents"][0]["session_id"], "sid-A")
+
+    def test_the_record_is_complete_from_its_first_write(self):
+        # BUG-5111: written, read back and written again, it could be refused in between and was then never found.
+        written = []
+        real = os.replace
+        with patch("foamcad.agent.session.os.replace",
+                   side_effect=lambda src, dst: (written.append(json.loads(Path(src).read_text())), real(src, dst))):
+            server = AppEndpointServer(AppEndpoint(self.host))
+            self.addCleanup(server.stop)
+            server.start()
+        self.assertEqual([(m.get("kind"), m["pid"]) for m in written], [("app", os.getpid())])
 
     def test_a_starting_server_record_without_kind_is_kept(self):
         # BUG-3995: SessionServer.start writes the record before AppEndpointServer adds kind=app; a discovery in

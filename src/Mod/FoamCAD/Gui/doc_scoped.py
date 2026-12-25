@@ -123,3 +123,58 @@ class KeyedStore:
         """The App document *name* closed: drop its entries."""
         for key in [k for k in self._entries if _name_of(k) == name]:
             self._drop(key)
+
+
+def belong(form, close, title=None):  # pragma: no cover - requires a GUI session
+    """F-12-16: *form* belongs to the document in front now. When another one comes to the front, or its own closes,
+    ``close()`` runs, as Cancel does, and the status bar says so. Returns ``left()``, which a commit asks first: True
+    (and the form closed) when that document is not in front.
+
+    Looked at once the change is over, and not during an agent's view call (BUG-4927), as in ``sketch_text_dialog``.
+    """
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+    from PySide import QtCore  # noqa: PLC0415
+
+    from .i18n import tr  # noqa: PLC0415
+    from .native_tasks import in_command  # noqa: PLC0415
+    from .statusbar import say  # noqa: PLC0415
+
+    document = FoamApp.ActiveDocument
+    if document is None:
+        return lambda: False
+    label, title, ended = document.Label, title or form.windowTitle().replace("[*]", ""), []
+
+    def left():
+        if ended or FoamApp.ActiveDocument is document:
+            return bool(ended)
+        end()
+        close()
+        say(tr("{form} was closed: it belongs to {document}. Nothing was applied.").format(form=title, document=label), 8000)
+        return True
+
+    def look():
+        try:
+            if not ended and form.isVisible() and not in_command():
+                left()
+        except RuntimeError:  # deleted with its window
+            end()
+
+    class Watch:
+        def slotActivateDocument(self, _document):  # noqa: N802 - FoamCAD API
+            QtCore.QTimer.singleShot(0, look)
+
+        slotDeletedDocument = slotActivateDocument  # noqa: N815 - FoamCAD API
+
+    watch = Watch()
+
+    def end(*_args):
+        if not ended:
+            ended.append(True)
+            FoamGui.removeDocumentObserver(watch)
+
+    FoamGui.addDocumentObserver(watch)
+    form.destroyed.connect(end)
+    if hasattr(form, "finished"):
+        form.finished.connect(end)
+    return left

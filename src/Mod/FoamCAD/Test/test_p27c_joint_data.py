@@ -48,6 +48,14 @@ class Stored(unittest.TestCase):
         self.assertTrue(joint_data.flip_of(joint))
         self.assertIn('"version": 1', joint.FoamCADMate)
 
+    def test_a_distance_held_on_one_axis_is_shown_as_a_distance(self):
+        joint = _Joint(JointType="Cylindrical", Label="J")  # BUG-4972
+        self.assertEqual(joint_data.shown_type(joint), "Cylindrical")
+        joint_data.remember(joint, "Distance")
+        self.assertEqual(joint_data.shown_type(joint), "Distance")
+        joint_data.remember(joint, "Concentric")
+        self.assertEqual(joint_data.shown_type(joint), "Cylindrical")
+
     def test_a_newer_record_is_read_but_not_rewritten(self):
         raw = '{"version": 9, "mate": "Cam", "flip": false}'
         joint = _Joint(FoamCADMate=raw)
@@ -150,7 +158,9 @@ class Solver(unittest.TestCase):
         def solve(_enable):
             target.Placement = _Pose(solved)
             return 0
-        assembly = types.SimpleNamespace(solve=solve, Document=doc)
+        fixed = types.SimpleNamespace(ObjectToGround=types.SimpleNamespace(Name="Base"))  # nothing is held without one
+        assembly = types.SimpleNamespace(solve=solve, Document=doc, Group=[
+            types.SimpleNamespace(TypeId="Assembly::JointGroup", Group=[fixed])])
         kept, AO.violated = AO.violated, lambda _assembly: list(broken)
         try:
             ctx = types.SimpleNamespace(command=types.SimpleNamespace(command_id="DIRECT.MOVE.BODY"))

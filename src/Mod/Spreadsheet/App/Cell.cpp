@@ -568,7 +568,11 @@ void Cell::setAlias(const std::string& n)
     if (alias != n) {
         PropertySheet::AtomicPropertyChange signaller(*owner);
 
-        owner->revAliasProp.erase(alias);
+        // The name may belong to another cell already (undo gives it back before this cell loses it)
+        auto old = owner->revAliasProp.find(alias);
+        if (old != owner->revAliasProp.end() && old->second == address) {
+            owner->revAliasProp.erase(old);
+        }
 
         // Update owner
         if (!n.empty()) {

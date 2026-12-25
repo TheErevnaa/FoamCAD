@@ -73,6 +73,11 @@ using namespace TechDrawGui;
 using namespace TechDraw;
 using DU = DrawUtil;
 
+namespace
+{
+bool draggingViews = false;  // FoamCAD BUG-4947: the mouse is moving views at this moment
+}
+
 QGIView::QGIView()
     :QGraphicsItemGroup(),
     viewObj(nullptr),
@@ -183,7 +188,8 @@ QVariant QGIView::itemChange(GraphicsItemChange change, const QVariant &value)
         }
         else {
             // For general views we check if we need to snap to a position
-            if (!(QApplication::keyboardModifiers() & Qt::AltModifier)) {
+            // FoamCAD BUG-4947: only while the user drags; a place set by a program is drawn as it is stored
+            if (draggingViews && !(QApplication::keyboardModifiers() & Qt::AltModifier)) {
                 snapPosition(newPos);
             }
         }
@@ -491,7 +497,9 @@ void QGIView::mousePressEvent(QGraphicsSceneMouseEvent * event)
 
 void QGIView::mouseMoveEvent(QGraphicsSceneMouseEvent * event)
 {
+    draggingViews = true;  // for every selected view: Qt moves them all from here
     QGraphicsItemGroup::mouseMoveEvent(event);
+    draggingViews = false;
 }
 
 void QGIView::mouseReleaseEvent(QGraphicsSceneMouseEvent * event)

@@ -216,6 +216,19 @@ def tool_text(text, command_id="") -> str:
     return _INNER_TOOLS.sub(swap, text)
 
 
+#: F-28-1: the kernel's words for a link to a face, edge or corner that its body does not have (any more).
+_NO_ELEMENT = re.compile(r"Shape index \d+ out of bound \d+|Invalid shape name \??;?\w[^\s;.]*")
+
+
+def element_text(text) -> str:
+    """*text* with "Shape index 3 out of bound 2" and "Invalid shape name ?Edge4" said as what they mean."""
+    return _NO_ELEMENT.sub(element_gone_text(), str(text))
+
+
+def element_gone_text() -> str:
+    return "a face or edge it was made with is no longer on its body; pick it again, or undo the change"
+
+
 def user_text(message, error_code="", domain_code="", sentence=True, command_id="") -> str:
     """*message* (a facade result's message, maybe with a status in front) in the user's words.
 
@@ -236,7 +249,7 @@ def user_text(message, error_code="", domain_code="", sentence=True, command_id=
     if _PYTHON_ERROR.search(text):
         wording, step = MESSAGES.get(error_code) or MESSAGES["INTERNAL_FAILURE"]
         return f"{wording}. {step}"
-    text = _STATE_LIST.sub("", text)
+    text = element_text(_STATE_LIST.sub("", text))
     text = _EXC_TYPE.sub("", text)  # BUG-4230
     text = _KERNEL_WORDS.sub("the geometry kernel could not build it", text)
     text = _OCC_TEXT.sub("the geometry kernel could not build it", text)  # BUG-4171
@@ -252,7 +265,10 @@ def user_text(message, error_code="", domain_code="", sentence=True, command_id=
     text = _LABEL_NAME.sub(lambda m: _LABEL_WORDS[m.group(1)], text)  # M7 D-B042-2
     text = _SEAMS_ASIDE.sub("(Seams, Auto seams)", text)
     text = _OP_ID.sub(lambda m: humanize(m.group(0)), text)
-    text = text.replace("The previous revision is preserved.", "The model is unchanged.")
+    # names of their own, so that the catalogue has the two sentences by themselves too (F-2-12)
+    kept_note = "The previous revision is preserved."
+    unchanged_note = "The model is unchanged."
+    text = text.replace(kept_note, unchanged_note)
     text = _RECOMPUTE.sub(_recompute_text, text, count=1)  # BUG-4171
     text = _NAME_RUN.sub(_name_run, text)  # BUG-4171
     text = tool_text(text, command_id)  # BUG-4171
@@ -277,6 +293,11 @@ _BLEND_TANGENT = re.compile(r"Edge\d+(?:, Edge\d+)*: its two faces already meet 
 _BLEND_EDGES = re.compile(r"(?:These edges fail even on their own at|Every edge blends on its own).*Edge\d.*", re.S)
 
 
+#: BUG-5051: the rolling ball's refusal of a radius too small for the edges, with the radius that works.
+_BLEND_BALL_SMALL = re.compile(r"a ball of radius \S+ mm is too small for these loops.*?use a radius of at least \S+ mm",
+                               re.S)
+
+
 def blend_text(command_id, message) -> str:
     """BUG-3794: a fillet, chamfer or edge round the kernel could not build ("BRep_API: command not done",
     "failed to recompute") said as what it nearly always is, a size too large for the edges; else "".
@@ -288,6 +309,9 @@ def blend_text(command_id, message) -> str:
     if tangent:  # BUG-3833: the diagnosis found the real cause, a smooth edge; "too large" sent the user elsewhere
         return ("The " + ("chamfer" if "CHAMFER" in command_id else "round") + " could not be built: "
                 + tangent.group(0))
+    ball = _BLEND_BALL_SMALL.search(str(message))
+    if ball:  # BUG-5051: "too large, reduce the size" sent the user the wrong way
+        return "The round could not be built: " + _tidy(ball.group(0) + ".", sentence=False)
     edges = _BLEND_EDGES.search(str(message))
     if "CHAMFER" in command_id:
         return ("The chamfer could not be built: the size is probably too large for the selected edges and "

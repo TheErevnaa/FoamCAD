@@ -2,7 +2,7 @@
 """BUG-2559 native check (FoamCADCmd): Select Edge Loop / Edge Ring / an edge double-click build
 a full-shape topology table on the GUI thread, and its per-edge linear isSame scan took minutes on the pavilion
 (6508 edges). The local walk must give the same loops and rings as the linear scan, and the pavilion's loop and ring
-must come back within the GUI block bar (500 ms each) -- [SKIP] for the pavilion when its STEP is absent.
+must come back within the GUI block bar (500 ms each) -- [FAIL] when the pavilion's STEP is absent.
 Run:  FoamCADCmd Test/bug2559_edge_loop_native_check.py
 """
 import os
@@ -74,7 +74,7 @@ def main():
     same_as_linear("fused boxes", fused)
 
     if not os.path.exists(STEP):
-        print(f"  [SKIP] pavilion: {STEP} not present")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % STEP)
         finish("BUG2559")
         return
     pav = Part.read(STEP)

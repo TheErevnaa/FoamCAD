@@ -20,6 +20,12 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <FCConfig.h>
+
+#ifdef FC_OS_WIN32
+# include <windows.h>
+#endif
+
 #include <Inventor/nodes/SoCamera.h>
 #include <QApplication>
 #include <QCheckBox>
@@ -37,6 +43,7 @@
 #include <App/AutoTransaction.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/DocumentObserver.h>
 #include <App/Expression.h>
 #include <App/GeoFeature.h>
 #include <Base/Exception.h>
@@ -246,6 +253,8 @@ void StdCmdImport::activated(int iMsg)
                                               ->GetGroup("Preferences")
                                               ->GetGroup("General");
     QString selectedFilter = QString::fromStdString(hPath->GetASCII("FileImportFilter"));
+    // FoamCAD BUG-5046: the dialog runs a loop in which the document can be closed and deleted
+    const App::DocumentWeakPtrT target(getActiveGuiDocument()->getDocument());
     QStringList fileList = FileDialog::getOpenFileNames(
         getMainWindow(),
         QObject::tr("Import file"),
@@ -253,16 +262,25 @@ void StdCmdImport::activated(int iMsg)
         formatList,
         &selectedFilter
     );
+    if (!fileList.isEmpty() && target.expired()) {
+        FileDialog::say(QObject::tr("Not imported: the document was closed"));
+        return;
+    }
     if (!fileList.isEmpty()) {
         hPath->SetASCII("FileImportFilter", selectedFilter.toLatin1().constData());
         SelectModule::Dict dict = SelectModule::importHandler(fileList, selectedFilter);
+        if (target.expired()) {  // FoamCAD BUG-5047: closed under importHandler's question
+            FileDialog::say(QObject::tr("Not imported: the document was closed"));
+            return;
+        }
 
-        bool emptyDoc = (getActiveGuiDocument()->getDocument()->countObjects() == 0);
+        // the document the command was started in, also when another one became active under the dialog
+        bool emptyDoc = (target->countObjects() == 0);
         // load the files with the associated modules
         for (SelectModule::Dict::iterator it = dict.begin(); it != dict.end(); ++it) {
             getGuiApplication()->importFrom(
                 it.key().toUtf8(),
-                getActiveGuiDocument()->getDocument()->getName(),
+                target->getName(),
                 it.value().toLatin1()
             );
         }
@@ -270,7 +288,7 @@ void StdCmdImport::activated(int iMsg)
         if (emptyDoc) {
             // only do a view fit if the document was empty before. See also parameter
             // 'AutoFitToView' in importFrom()
-            std::list<Gui::MDIView*> views = getActiveGuiDocument()->getMDIViewsOfType(
+            std::list<Gui::MDIView*> views = getGuiApplication()->getDocument(*target)->getMDIViewsOfType(
                 Gui::View3DInventor::getClassTypeId()
             );
             for (const auto& view : views) {
@@ -529,6 +547,7 @@ void StdCmdExport::activated(int iMsg)
         defaultFilename = QString::fromStdString(exportInfo.filename);
     }
     // Launch the file selection modal dialog
+    const App::DocumentObjectWeakPtrT exported(toExport);  // FoamCAD BUG-5046: as Std_Import
     QString filename = FileDialog::getSaveFileName(
         getMainWindow(),
         QObject::tr("Export file"),
@@ -536,10 +555,18 @@ void StdCmdExport::activated(int iMsg)
         formatList,
         &selectedFilter
     );
+    if (!filename.isEmpty() && exported.expired()) {
+        FileDialog::say(QObject::tr("Not exported: the object was closed or deleted"));
+        return;
+    }
     if (!filename.isEmpty()) {
         hPath->SetASCII("FileExportFilter", selectedFilter.toLatin1().constData());
 
         SelectModule::Dict dict = SelectModule::exportHandler(filename, selectedFilter);
+        if (exported.expired()) {  // FoamCAD BUG-5047: as Std_Import
+            FileDialog::say(QObject::tr("Not exported: the object was closed or deleted"));
+            return;
+        }
         // export the files with the associated modules
         for (SelectModule::Dict::iterator it = dict.begin(); it != dict.end(); ++it) {
             getGuiApplication()->exportTo(it.key().toUtf8(), doc->getName(), it.value().toLatin1());
@@ -595,15 +622,20 @@ void StdCmdMergeProjects::activated(int iMsg)
     Q_UNUSED(iMsg);
 
     QString exe = qApp->applicationName();
+    const App::DocumentWeakPtrT target(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5046: as Std_Import
     QString project = FileDialog::getOpenFileName(
         Gui::getMainWindow(),
         QString::fromUtf8(QT_TR_NOOP("Merge document")),
         FileDialog::getWorkingDirectory(),
         QString::fromUtf8(QT_TR_NOOP("%1 document (*.foamcad *.FCStd)")).arg(exe)
     );
+    if (!project.isEmpty() && target.expired()) {
+        FileDialog::say(QObject::tr("Not merged: the document was closed"));
+        return;
+    }
     if (!project.isEmpty()) {
         FileDialog::setWorkingDirectory(project);
-        App::Document* doc = App::GetApplication().getActiveDocument();
+        App::Document* doc = *target;
         QFileInfo info(QString::fromUtf8(doc->FileName.getValue()));
         QFileInfo proj(project);
         if (proj == info) {
@@ -694,7 +726,7 @@ StdCmdExportDependencyGraph::StdCmdExportDependencyGraph()
 void StdCmdExportDependencyGraph::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
-    App::Document* doc = App::GetApplication().getActiveDocument();
+    const App::DocumentWeakPtrT doc(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5046: as Std_Import
     QString format = QStringLiteral("%1 (*.gv)").arg(Gui::GraphvizView::tr("Graphviz format"));
     QString fn = Gui::FileDialog::getSaveFileName(
         Gui::getMainWindow(),
@@ -702,6 +734,10 @@ void StdCmdExportDependencyGraph::activated(int iMsg)
         QString(),
         format
     );
+    if (!fn.isEmpty() && doc.expired()) {
+        FileDialog::say(QObject::tr("Not exported: the document was closed"));
+        return;
+    }
     if (!fn.isEmpty()) {
         QFile file(fn);
         if (file.open(QFile::WriteOnly)) {
@@ -888,7 +924,8 @@ void StdCmdSaveCopy::activated(int iMsg)
 
 bool StdCmdSaveCopy::isActive()
 {
-    return (getActiveGuiDocument() ? true : false);
+    // FoamCAD BUG-5095: as Std_SaveAs; a text editor or the dependency graph in front did nothing
+    return getGuiApplication()->sendHasMsgToActiveView("SaveCopy");
 }
 
 //===========================================================================
@@ -1039,10 +1076,7 @@ bool refusePrintReentry()
     if (!printCallRunning) {
         return false;
     }
-    getMainWindow()->showMessage(
-        QObject::tr("A print dialog is already open; finish or cancel it first."),
-        5000
-    );
+    FileDialog::say(QObject::tr("A print dialog is already open; finish or cancel it first."));
     return true;
 }
 
@@ -1381,6 +1415,30 @@ static bool clipboardHoldsDocumentObjects(const QMimeData* mime)
             || mime->hasFormat(QStringLiteral("application/x-documentobject-x-file")));
 }
 
+// The same question for StdCmdPaste::isActive, which is asked at every update of the commands.
+// While another program holds the clipboard open, or the session is locked, Windows refuses it
+// and Qt tries again with a sleep: 0.6 s for each question, in the window's thread (BUG-5078).
+// Windows lists the formats without opening the clipboard; Qt registers a MIME type by its name.
+static bool clipboardOffersDocumentObjects()
+{
+#ifdef FC_OS_WIN32
+    static const UINT formats[] = {
+        RegisterClipboardFormatW(L"application/x-documentobject"),
+        RegisterClipboardFormatW(L"application/x-documentobject-x"),
+        RegisterClipboardFormatW(L"application/x-documentobject-file"),
+        RegisterClipboardFormatW(L"application/x-documentobject-x-file"),
+    };
+    for (UINT format : formats) {
+        if (IsClipboardFormatAvailable(format)) {
+            return true;
+        }
+    }
+    return false;
+#else
+    return clipboardHoldsDocumentObjects(QApplication::clipboard()->mimeData());
+#endif
+}
+
 void StdCmdPaste::activated(int iMsg)
 {
     Q_UNUSED(iMsg);
@@ -1400,12 +1458,7 @@ bool StdCmdPaste::isActive()
     if (getGuiApplication()->sendHasMsgToFocusView("Paste")) {
         return true;
     }
-    QClipboard* cb = QApplication::clipboard();
-    const QMimeData* mime = cb->mimeData();
-    if (!clipboardHoldsDocumentObjects(mime)) {
-        return false;
-    }
-    return getMainWindow()->canInsertFromMimeData(mime);
+    return clipboardOffersDocumentObjects();
 }
 
 DEF_STD_CMD_A(StdCmdDuplicateSelection)

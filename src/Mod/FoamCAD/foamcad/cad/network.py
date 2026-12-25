@@ -35,6 +35,7 @@ The pure helpers at the top have no core dependency and are unit-tested.
 from __future__ import annotations
 
 from ..facade.envelope import OperationArtifact
+from .face_links import followed, remember
 from .handlers import GeometryError, HandlerContext, _doc, _object, _recompute, _record
 from .units import to_mm
 
@@ -623,6 +624,7 @@ class NetworkSurfaceFeature:
         obj.Samples, obj.Tolerance = int(per_span), float(tolerance)
         NetworkSurfaceFeature(obj)
 
+    @followed()
     def execute(self, obj):
         surface, _ = gordon_refined(_named(obj.Profiles), _named(obj.Guides), obj.Samples,
                                     float(obj.Tolerance), getattr(obj, "Fit", None),
@@ -631,6 +633,7 @@ class NetworkSurfaceFeature:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None
@@ -685,6 +688,7 @@ class CubicCopy:
         obj.Source = (source, [sub])
         CubicCopy(obj)
 
+    @followed("Source")
     def execute(self, obj):
         source, subs = obj.Source
         curve = source.Shape.getElement(subs[0]).toNurbs().Edges[0].Curve
@@ -694,6 +698,7 @@ class CubicCopy:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None

@@ -21,6 +21,11 @@ from foamcad.facade.envelope import Actor, Command, Source  # noqa: E402
 from foamcad.semantic.ids import IdKind, SemanticId  # noqa: E402
 
 
+class Pose(tuple):
+    def isSame(self, other, _tolerance):
+        return self == other
+
+
 class Obj:
     def __init__(self, name, type_id="Part::Feature"):
         self.Name = self.Label = name
@@ -28,7 +33,7 @@ class Obj:
         self.Group = []
         self.Visibility = True
         self.Shape = None
-        self.Placement = ("placement", name)
+        self.Placement = Pose(("placement", name))
         self.purged = 0
 
     def isDerivedFrom(self, kind):
@@ -63,6 +68,7 @@ class Doc:
 
     def add(self, obj):
         self.Objects.append(obj)
+        obj.Document = self
         return obj
 
     def getObject(self, name):
@@ -246,6 +252,51 @@ class ScaleTests(unittest.TestCase):
         self.run_op("CAD.ASSEMBLY.LARGE_MODE", threshold=7)
         self.assertEqual(scale.large_mode_state(self.assembly)["count"], 8)
         self.assertTrue(all(scale.is_lightweight(link) for link in inner))
+
+    def test_bug4824_a_change_of_many_parts_reads_each_joint_a_fixed_number_of_times(self):
+        """Large mode on 1,000 parts and 999 joints took 40 s: every part went through every joint, twice."""
+        reads = []
+
+        class Counted(Joint):
+            Reference1 = property(lambda self: (reads.append(self.Name), self._first)[1],
+                                  lambda self, value: setattr(self, "_first", value))
+
+        def joints(count):
+            part = self.doc.getObject("PartA")
+            assembly = self.doc.add(Obj("Row%d" % count, "Assembly::AssemblyObject"))
+            links = [self.doc.add(Link("R%d_%d" % (count, i), part)) for i in range(count)]
+            group = self.doc.add(Obj("Joints%d" % count, "Assembly::JointGroup"))
+            group.Group = [self.doc.add(Counted("J%d_%d" % (count, i), a, b))
+                           for i, (a, b) in enumerate(zip(links, links[1:]))]
+            assembly.Group = [*links, group]
+            return assembly, links
+
+        per_joint = []
+        for count in (10, 40):
+            assembly, links = joints(count)
+            names = [link.Name for link in links]
+            del reads[:]
+            for operation, params in (("CAD.ASSEMBLY.LARGE_MODE", {"threshold": 3}),
+                                      ("CAD.ASSEMBLY.LIGHTWEIGHT", {"enabled": False, "targets": names}),
+                                      ("CAD.ASSEMBLY.LIGHTWEIGHT", {"enabled": True, "targets": names})):
+                ctx = context(self.doc, operation, assembly=assembly.Name, **params)
+                scale.HANDLERS[operation](ctx)
+            self.assertTrue(all(scale.is_lightweight(link) for link in links))
+            per_joint.append(len(reads) / (count - 1))
+        self.assertLess(per_joint[1], 1.5 * per_joint[0], per_joint)
+
+    def test_bug4824_joints_are_found_by_part(self):
+        a, b, c = self.links[:3]
+        plain = Joint("Plain", a, b)
+        through = Joint("Through", self.assembly, c)
+        through.Reference1 = (self.assembly, ["L0.Face1", "L1.Edge2"])
+        ground = Obj("Ground", "App::FeaturePython")
+        ground.ObjectToGround = c
+        index = scale._joints_by_part([plain, through, ground])
+        for part in (a, b, c):
+            self.assertEqual([j for j in index[part.Name] if j is not ground],
+                             [j for j in (plain, through) if scale._sides(j, part)], part.Name)
+        self.assertIn(ground, index["L2"])
 
     def test_summary_counts(self):
         self.run_op("CAD.ASSEMBLY.LIGHTWEIGHT", targets=["L0", "L1"])

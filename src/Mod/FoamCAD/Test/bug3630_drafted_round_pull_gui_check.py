@@ -17,6 +17,7 @@ drafted walls with an r1.5 rim blend to the top.
 Heavy fixture: run alone. The record line ends the run.
 """
 
+import os
 import shutil
 import sys
 import tempfile
@@ -127,19 +128,35 @@ def esc(dock):
         wait(300)
 
 
+def front_process():
+    """The process id of the window in front (Windows), or 0."""
+    try:
+        import ctypes
+        pid = ctypes.c_ulong(0)
+        ctypes.windll.user32.GetWindowThreadProcessId(ctypes.windll.user32.GetForegroundWindow(), ctypes.byref(pid))
+        return pid.value
+    except (AttributeError, OSError):
+        return 0
+
+
 def undo_once(doc, objects):
     window = FoamGui.getMainWindow()
     wait_idle(60.0)  # the commit's follow-up (the card re-armed on the result) settles first
     ready = until(lambda: any(a.isEnabled() for a in window.findChildren(QtGui.QAction)
                               if a.objectName() == "Std_Undo"), 10.0)
-    window.activateWindow()
-    window.setFocus()
-    until(window.isActiveWindow, 5.0)
-    focus = QtWidgets.QApplication.focusWidget()
-    print("    Ctrl+Z goes to %s %r (active %s)" % (type(focus).__name__ if focus else None,
-                                                   focus.objectName() if focus else "", window.isActiveWindow()),
-          flush=True)
-    QtTest.QTest.keyClick(window, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)
+    for _attempt in range(10):
+        window.activateWindow()
+        window.setFocus()
+        # isActiveWindow() stays True while the application is inactive: ask for the application's active window
+        until(lambda: QtWidgets.QApplication.activeWindow() is window, 5.0)
+        focus, active = QtWidgets.QApplication.focusWidget(), QtWidgets.QApplication.activeWindow() is window
+        other = front_process() not in (0, os.getpid())
+        print("    Ctrl+Z goes to %s %r (active %s, another program in front %s)" % (
+            type(focus).__name__ if focus else None, focus.objectName() if focus else "", active, other), flush=True)
+        if active or not other:  # with FoamCAD in front the key must work, active window or not
+            QtTest.QTest.keyClick(window, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)
+            break
+        wait(1000)  # another session's window is in front: no key of the user's would come here
     until(lambda: len(doc.Objects) == objects, 10.0)
     return ready
 

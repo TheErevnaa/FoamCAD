@@ -34,6 +34,7 @@
 #include <App/Document.h>
 #include <App/GeoFeature.h>
 #include <App/DocumentObjectGroup.h>
+#include <App/DocumentObserver.h>
 #include <Base/Console.h>
 #include <Base/Exception.h>
 #include <Base/Tools.h>
@@ -337,6 +338,7 @@ void CmdPartCut::activated(int iMsg)
     }
 
     bool askUser = false;
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     std::vector<std::string> names;
     for (const auto& it : Sel) {
         const App::DocumentObject* obj = it.getObject();
@@ -355,7 +357,7 @@ void CmdPartCut::activated(int iMsg)
                 QMessageBox::Yes,
                 QMessageBox::No
             );
-            if (ret == QMessageBox::No) {
+            if (ret == QMessageBox::No || Gui::FileDialog::documentLeft(before)) {
                 return;
             }
             askUser = true;
@@ -414,6 +416,7 @@ void CmdPartCommon::activated(int iMsg)
     }
 
     bool askUser = false;
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     std::vector<std::string> names;
     for (const auto& it : Sel) {
         const App::DocumentObject* obj = it.getObject();
@@ -432,7 +435,7 @@ void CmdPartCommon::activated(int iMsg)
                 QMessageBox::Yes,
                 QMessageBox::No
             );
-            if (ret == QMessageBox::No) {
+            if (ret == QMessageBox::No || Gui::FileDialog::documentLeft(before)) {
                 return;
             }
             askUser = true;
@@ -514,6 +517,7 @@ void CmdPartFuse::activated(int iMsg)
     }
 
     bool askUser = false;
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     std::vector<std::string> names;
     for (const auto& it : Sel) {
         const App::DocumentObject* obj = it.getObject();
@@ -532,7 +536,7 @@ void CmdPartFuse::activated(int iMsg)
                 QMessageBox::Yes,
                 QMessageBox::No
             );
-            if (ret == QMessageBox::No) {
+            if (ret == QMessageBox::No || Gui::FileDialog::documentLeft(before)) {
                 return;
             }
             askUser = true;

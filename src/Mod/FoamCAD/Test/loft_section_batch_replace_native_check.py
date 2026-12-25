@@ -168,9 +168,11 @@ def main():
         check("broken batch: a finding names the loft or its dependent",
               any(f["object"] in (loft.Name, fused.Name) for f in found))
         check("broken batch: the loft finding's chain starts at an edited sketch",
-              all(f["chain"] and f["chain"][0] in sketches for f in found if f["object"] != sketches[0]))
+              any(f["object"] != sketches[0] for f in found)
+              and all(f["chain"] and f["chain"][0] in sketches for f in found if f["object"] != sketches[0]))
         check("broken batch: every entry the loft depends on is listed as a batch child",
-              all(f["batch_children"] == list(range(SECTIONS)) for f in found if f["object"] == loft.Name))
+              any(f["object"] == loft.Name for f in found)
+              and all(f["batch_children"] == list(range(SECTIONS)) for f in found if f["object"] == loft.Name))
         check("broken batch: the document is back to eight 33-edge sections",
               all(len(doc.getObject(s).Shape.Edges) == EDGES for s in sketches))
     finally:

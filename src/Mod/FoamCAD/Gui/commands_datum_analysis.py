@@ -13,20 +13,25 @@ import FoamApp
 import FoamGui
 
 try:
-    from .commands import _FoamCADCommand, _arm_tool, invoke, show_result_in_inspect
+    from .commands import _FoamCADCommand, _arm_tool, invoke, refuse_without_geometry, show_result_in_inspect
     from .commands_surface import _SurfaceTool, _picks
     from .options_host import OptionField, show_options, _event_filter
     from .statusbar import user_error
     from . import analysis_overlay as overlay
+    from . import follow_model
+    from . import result_text
     from . import surface_params as sp
 except ImportError:  # pragma: no cover - FoamCAD flat import path
-    from commands import _FoamCADCommand, _arm_tool, invoke, show_result_in_inspect  # type: ignore
+    from commands import _FoamCADCommand, _arm_tool, invoke, refuse_without_geometry, show_result_in_inspect  # type: ignore
     from commands_surface import _SurfaceTool, _picks  # type: ignore
     from options_host import OptionField, show_options, _event_filter  # type: ignore
     from statusbar import user_error  # type: ignore
+    import result_text  # type: ignore
     import analysis_overlay as overlay  # type: ignore
+    import follow_model  # type: ignore
     import surface_params as sp  # type: ignore
 
+from foamcad.cad.number_text import read_list
 from foamcad.facade import Quantity
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -45,13 +50,13 @@ def parse_points(text):
         chunk = chunk.strip()
         if not chunk:
             continue
-        cells = [c for c in chunk.replace(",", " ").split() if c]
-        if len(cells) != 3:
-            raise ValueError(tr("every typed point is three numbers (x y z); got %r") % chunk)
         try:
-            rows.append([float(c) for c in cells])
+            point = read_list(chunk, 3)
         except ValueError:
             raise ValueError(tr("typed point %r is not three numbers") % chunk) from None
+        if len(point) != 3:
+            raise ValueError(tr("every typed point is three numbers (x y z); got %r") % chunk)
+        rows.append(point)
     return rows
 
 
@@ -228,6 +233,8 @@ class _OverlayTool(_FoamCADCommand):
         picks = _picks()
         if not picks and self.pick_kinds and _arm_tool(self):
             return None  # BUG-4235: armed, the next pick + Enter opens the form (it printed an error and ended)
+        if picks and refuse_without_geometry(self.menu_text, FoamGui.Selection.getSelection()):
+            return None
         try:
             fields = tuple(self.fields(picks))
         except ValueError as exc:
@@ -244,20 +251,35 @@ class _OverlayTool(_FoamCADCommand):
             except (AttributeError, RuntimeError):  # the dock has retired
                 pass
 
-        def apply(values, keep):
+        def out_of_date():
+            overlay.clear(document.Name, self.channel)
+            state["text"] = follow_model.out_of_date_text()
+            show_legend()
+
+        def apply(values, keep, wanted=None):
+            """*wanted*: the analysis runs again after a change of the model, and is still asked for (F-10-14)."""
             try:
                 params = self.payload(picks, dict(values))
             except ValueError as exc:
                 return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False,
                                        message=str(exc), artifacts=())
+            names = [params[role] for role in ("target", "reference") if role in params]
+            read = follow_model.state(document.Name, names)
+
             def done(result):   # 2D.2: on the GUI thread when the analysis ends in its worker
+                if wanted is not None and not wanted():
+                    return
                 if not getattr(result, "succeeded", False):
+                    if wanted is not None:
+                        follow_model.out_of_date(self.menu_text)
                     overlay.clear(document.Name, self.channel)
                     return
                 payload = next((a.payload for a in result.artifacts if a.kind == self.artifact_kind), None)
                 if payload is None:
                     return
                 state["text"] = self.paint(document, picks, payload)
+                follow_model.follow(("analysis_overlay", document.Name, self.channel), self.menu_text, document.Name,
+                                    names, out_of_date, lambda again: apply(values, False, again), read)
                 from PySide import QtCore  # noqa: PLC0415
 
                 QtCore.QTimer.singleShot(0, show_legend)
@@ -269,7 +291,7 @@ class _OverlayTool(_FoamCADCommand):
 
         dock = show_options(self.__class__.__name__, self.menu_text, fields,
                             lambda values: apply(values, True), preview=lambda values: apply(values, False),
-                            instructions=self.instructions,
+                            instructions=tr(self.instructions),
                             prompt=tr(self.prompt))
         if dock is None:
             return None
@@ -461,12 +483,11 @@ class CompareBodies(_OverlayTool):
     def paint(self, document, picks, payload):  # pragma: no cover - GUI
         reference = document.getObject(payload["reference"])
         overlay.show_compare(document, document.getObject(payload["target"]), reference, payload)
-        v = payload["volume"]
         if payload["identical"]:
-            return "The bodies are identical within %.4g mm." % payload["tolerance_mm"]
+            return "The bodies are identical within %s." % result_text.identical_within(payload["tolerance_mm"])
         hidden = not getattr(getattr(reference, "ViewObject", None), "Visibility", True)
-        return ("Added %.5g mm3 (green), removed %.5g mm3 (red), common %.5g mm3; target faces %s, "
-                "reference faces %s%s" % (v["added"], v["removed"], v["common"],
+        return ("Added %s (green), removed %s (red), common %s; target faces %s, "
+                "reference faces %s%s" % (*result_text.comparison_volumes(payload["volume"]),
                                           payload["status_counts"]["target"], payload["status_counts"]["reference"],
                                           "; the red faces are on %s, which is hidden (Space shows it)"
                                           % reference.Label if hidden else ""))
@@ -564,6 +585,7 @@ class FeatureRelationDelete(_SurfaceTool):
     tool_tip = "Remove a relation; the inputs it drove keep their values and become free"
     icon_key = "frelationdelete"
     pick_hint = "select the relation in the tree"
+    picks_record = True
 
     def payload(self, picks, values):
         return {"relation": picks[0][0]}

@@ -367,12 +367,14 @@ def _tool_open():  # pragma: no cover - GUI
 
 
 def _run_command(name):
-    """Start a toolbar command through the native-command broker (PLAN-019 P7-NAT, NF-052)."""
+    """Start a toolbar command through the native-command broker (PLAN-019 P7-NAT, NF-052), for one use (BUG-4782)."""
     try:
         from .native_tasks import run_command
+        from .options_host import run_once
     except ImportError:  # pragma: no cover - FoamCAD's flat module path
         from native_tasks import run_command  # type: ignore[no-redef]
-    return run_command(name)
+        from options_host import run_once  # type: ignore[no-redef]
+    return run_once(name, run_command)
 
 
 def _qt():  # pragma: no cover - GUI

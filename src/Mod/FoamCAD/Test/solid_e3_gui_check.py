@@ -284,12 +284,16 @@ def main():
                position=(mm(-1), mm(19), mm(0))))
         marker = doc.getObject("Marker")
         mtop = next("Face%d" % i for i, f in enumerate(marker.Shape.Faces, 1) if close(f.CenterOfMass.z, 2))
-        select(doc, "Seed", "Marker." + mtop)
+        # BUG-4243 (Q-A1 (b)): a face picked beside the seed patterns that body too, so Up to is filled in the form
+        select(doc, "Seed")
         dock = open_tool("FoamCAD_PatternCircular")
         if dock is not None:
             check("Circular Pattern lists Up to and Angle spacing",
                   {"up_to", "angle_spacing"} <= set(dock._foamcad_fields))
-            check("the picked marker face is the Up to default (%s)" % dock._foamcad_fields["up_to"][0].text(),
+            for name in ("centre_x", "centre_y", "centre_z"):  # BUG-3936: the axis starts at the seed's centroid
+                set_field(dock, name, 0.0)
+            set_field(dock, "up_to", "Marker." + mtop)
+            check("the marker face is in Up to (%s)" % dock._foamcad_fields["up_to"][0].text(),
                   dock._foamcad_fields["up_to"][0].text() == "Marker." + mtop)
             set_field(dock, "angle_spacing", 20.0)
             shot(dock, "e3-circular-up-to.png")

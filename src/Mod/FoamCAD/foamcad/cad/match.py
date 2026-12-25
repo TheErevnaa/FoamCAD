@@ -40,6 +40,7 @@ from __future__ import annotations
 import math
 
 from ..facade.envelope import OperationArtifact
+from .face_links import followed, remember
 from .handlers import GeometryError, HandlerContext, _doc, _object, _recompute, _record
 from .units import UnitError, to_mm, to_scalar
 
@@ -907,6 +908,7 @@ class SurfaceMatchFeature:
         faces = [o.Shape.getElement(subs[0]) for o, subs in pairs]
         return faces, [f"{o.Name}.{subs[0]}" for o, subs in pairs]
 
+    @followed("Target", "Reference", "ChainMore")
     def execute(self, obj):
         target = self.faces(obj)[0]
         reference, labels = self.references(obj)
@@ -921,6 +923,7 @@ class SurfaceMatchFeature:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None

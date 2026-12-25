@@ -57,6 +57,7 @@
 #include <Base/Tools.h>
 
 #include "Document.h"
+#include "DocumentObserver.h"
 #include "DocumentPy.h"
 #include "Application.h"
 #include "Command.h"
@@ -1534,8 +1535,8 @@ static bool checkCanonicalPath(const std::map<App::Document*, bool>& docs)
         getMainWindow(),
         QObject::tr("Identical physical path"),
         msg,
-        QMessageBox::Yes,
-        QMessageBox::No
+        QMessageBox::Yes | QMessageBox::No,
+        QMessageBox::No  // FoamCAD F-1-11: Enter does not write one document over another
     );
     return ret == QMessageBox::Yes;
 }
@@ -1588,6 +1589,31 @@ bool Document::askIfSavingFailed(const QString& error)
 }
 
 bool Document::asyncSaveAllowed = false;
+
+// FoamCAD F-1-4: a file another program or window wrote since it was opened or saved here is not replaced without a
+// question. Gui/save_driver.py keeps the state of the files, asks, and gives a new model whose name was taken the next
+// free one. Every save through this class passes here: the menu, closing with Save, Save All and dependent files.
+static bool mayWriteOwnFile(App::Document* document)
+{
+    if (!document->isSaved()) {
+        return true;
+    }
+    Base::PyGILStateLocker lock;
+    try {
+        Py::Module driver(PyImport_ImportModule("Gui.save_driver"), true);
+        if (driver.isNull()) {
+            throw Py::Exception();
+        }
+        Py::Tuple args(1);
+        args.setItem(0, Py::asObject(document->getPyObject()));
+        return Py::Callable(driver.getAttr("may_write")).apply(args).isTrue();
+    }
+    catch (Py::Exception&) {
+        Base::PyException e;
+        e.reportException();
+        return true;
+    }
+}
 
 /// Save the document
 bool Document::save()
@@ -1653,6 +1679,12 @@ bool Document::save()
             Gui::WaitCursor wc;
             // save all documents
             for (auto doc : docs) {
+                if (!mayWriteOwnFile(doc)) {
+                    if (doc == getDocument()) {
+                        return false;
+                    }
+                    continue;
+                }
                 // Changed 'mustExecute' status may be triggered by saving external document
                 if (!dmap[doc] && doc->mustExecute()) {
                     App::AutoTransaction trans("Recompute");
@@ -1678,7 +1710,7 @@ bool Document::save()
             QMessageBox::critical(
                 getMainWindow(),
                 QObject::tr("Saving document failed"),
-                QString::fromLatin1(e.what())
+                QString::fromUtf8(e.what())
             );
             return false;
         }
@@ -1689,12 +1721,129 @@ bool Document::save()
     }
 }
 
+// FoamCAD BUG-4937: a file that is open in another tab of Erevnaa.AI is not saved over. Gui/save_driver.py knows the
+// files and says so; the caller then asks for another name. Windows outside Erevnaa.AI keep no list of open files.
+static bool refusedByOtherTab(const QString& fileName)
+{
+    if (fileName.isEmpty() || qEnvironmentVariableIsEmpty("EREVNAA_TAB_ID")) {
+        return false;
+    }
+    Base::PyGILStateLocker lock;
+    try {
+        Py::Module driver(PyImport_ImportModule("Gui.save_driver"), true);
+        if (driver.isNull()) {
+            throw Py::Exception();
+        }
+        Py::Tuple args(1);
+        args.setItem(0, Py::String(fileName.toStdString(), "utf-8"));
+        return Py::Callable(driver.getAttr("refuse_open_elsewhere")).apply(args).isTrue();
+    }
+    catch (Py::Exception&) {
+        Base::PyException e;
+        e.reportException();
+        return false;
+    }
+}
+
+// FoamCAD PLAN-038 F-17-2: a command that runs in a worker, or waits for one, is dropped with its document, and a save
+// before that does not hold its result. Gui/job_host.py knows the commands and asks: true when the document may close.
+static bool mayDropCommands(const App::Document* document)
+{
+    Base::PyGILStateLocker lock;
+    try {
+        Py::Module host(PyImport_ImportModule("Gui.job_host"), true);
+        if (host.isNull()) {
+            throw Py::Exception();
+        }
+        Py::Tuple args(1);
+        args.setItem(0, Py::String(document->getName()));
+        return Py::Callable(host.getAttr("may_close")).apply(args).isTrue();
+    }
+    catch (Py::Exception&) {
+        Base::PyException e;
+        e.reportException();
+        return true;
+    }
+}
+
+// FoamCAD PLAN-038 F-35-1: a command that still computes in a worker is not on the undo stack yet: the stock undo took
+// back the step before it, and the command then landed on the older model. Gui/job_host.py knows the commands: true when
+// it takes the request over (it cancels the newest command, or sends the message to the view again at its turn).
+static bool takesHistoryRequest(const App::Document* document, MDIView* view, bool undo)
+{
+    Base::PyGILStateLocker lock;
+    PyObject* module = PyImport_GetModule(Py::String("Gui.job_host").ptr());
+    if (!module) {
+        PyErr_Clear();
+        return false;  // no workers without it
+    }
+    try {
+        Py::Object host(module, true);
+        // a step that spans other documents is undone in them too
+        Py::List linked;
+        const int id = document->getTransactionID(undo);
+        for (App::Document* other : App::GetApplication().getDocuments()) {
+            if (id && other != document
+                && (undo ? other->getAvailableUndos(id) : other->getAvailableRedos(id)) > 0) {
+                linked.append(Py::String(other->getName()));
+            }
+        }
+        Py::Tuple args(4);
+        args.setItem(0, Py::String(document->getName()));
+        args.setItem(1, Py::Object(view->getPyObject(), true));
+        args.setItem(2, Py::Boolean(undo));
+        args.setItem(3, linked);
+        return Py::Callable(host.getAttr("request_history")).apply(args).isTrue();
+    }
+    catch (Py::Exception&) {
+        Base::PyException e;
+        e.reportException();
+        return false;
+    }
+}
+
+// FoamCAD BUG-3746: replacing the file of another open document is asked first (as Gui/save_driver.py asks)
+static bool mayReplaceOpenFile(const App::Document* document, const QString& fileName)
+{
+    const QString target = QFileInfo(fileName).canonicalFilePath();
+    for (App::Document* other : App::GetApplication().getDocuments()) {
+        if (target.isEmpty() || other == document) {
+            continue;
+        }
+        QFileInfo otherFile(QString::fromUtf8(other->FileName.getValue()));
+        if (otherFile.canonicalFilePath() != target) {
+            continue;
+        }
+        int answer = QMessageBox::question(
+            getMainWindow(),
+            QObject::tr("File open in another tab"),
+            QObject::tr(
+                "'%1' is open in the tab '%2'. Saving here replaces its file; that tab keeps the "
+                "old model and could save it over this one. Replace it?"
+            )
+                .arg(fileName, QString::fromUtf8(other->Label.getValue())),
+            QMessageBox::Yes | QMessageBox::No,
+            QMessageBox::No
+        );
+        if (answer != QMessageBox::Yes) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Save the document under a new file name
 bool Document::saveAs()
 {
+    // FoamCAD BUG-5046: the dialogs below run a loop in which this document can be closed and deleted
+    const DocumentWeakPtrT self(this);
     // FoamCAD (P6-SAVE): see save()
     if (asyncSaveAllowed && d->_pcDocument->runSaveHook(true)) {
         return true;
+    }
+    if (self.expired()) {
+        FileDialog::say(QObject::tr("Not saved: the document was closed"));
+        return false;
     }
     getMainWindow()->showMessage(QObject::tr("Save document under new filename…"));
 
@@ -1703,12 +1852,19 @@ bool Document::saveAs()
     if (name.isEmpty()) {
         name = QString::fromUtf8(getDocument()->Label.getValue());
     }
-    QString fn = FileDialog::getSaveFileName(
-        getMainWindow(),
-        QObject::tr("Save %1 Document").arg(exe),
-        name,
-        QStringLiteral("%1 %2 (*.foamcad)").arg(exe, QObject::tr("Document"))
-    );
+    QString fn;
+    do {
+        fn = FileDialog::getSaveFileName(
+            getMainWindow(),
+            QObject::tr("Save %1 Document").arg(exe),
+            name,
+            QStringLiteral("%1 %2 (*.foamcad)").arg(exe, QObject::tr("Document"))
+        );
+    } while (!self.expired() && refusedByOtherTab(fn));
+    if (self.expired()) {
+        FileDialog::say(QObject::tr("Not saved: the document was closed"));
+        return false;
+    }
 
     if (!fn.isEmpty()) {
         QFileInfo fi;
@@ -1716,31 +1872,9 @@ bool Document::saveAs()
 
         const char* DocName = App::GetApplication().getDocumentName(getDocument());
 
-        // FoamCAD BUG-3746: replacing the file of another open document (as Gui/save_driver.py asks)
-        const QString target = fi.canonicalFilePath();
-        for (App::Document* other : App::GetApplication().getDocuments()) {
-            if (target.isEmpty() || other == getDocument()) {
-                continue;
-            }
-            QFileInfo otherFile(QString::fromUtf8(other->FileName.getValue()));
-            if (otherFile.canonicalFilePath() != target) {
-                continue;
-            }
-            int answer = QMessageBox::question(
-                getMainWindow(),
-                QObject::tr("File open in another tab"),
-                QObject::tr(
-                    "'%1' is open in the tab '%2'. Saving here replaces its file; that tab keeps the "
-                    "old model and could save it over this one. Replace it?"
-                )
-                    .arg(fn, QString::fromUtf8(other->Label.getValue())),
-                QMessageBox::Yes | QMessageBox::No,
-                QMessageBox::No
-            );
-            if (answer != QMessageBox::Yes) {
-                getMainWindow()->showMessage(QObject::tr("Saving aborted"), 2000);
-                return false;
-            }
+        if (!mayReplaceOpenFile(getDocument(), fn) || self.expired()) {
+            getMainWindow()->showMessage(QObject::tr("Saving aborted"), 2000);
+            return false;
         }
 
         // save as new file name
@@ -1767,7 +1901,7 @@ bool Document::saveAs()
             QMessageBox::critical(
                 getMainWindow(),
                 QObject::tr("Saving document failed"),
-                QString::fromLatin1(e.what())
+                QString::fromUtf8(e.what())
             );
         }
         return true;
@@ -1824,6 +1958,9 @@ void Document::saveAll()
                 break;
             }
         }
+        if (!mayWriteOwnFile(doc)) {
+            continue;
+        }
         Gui::WaitCursor wc;
 
         try {
@@ -1840,7 +1977,7 @@ void Document::saveAll()
                 getMainWindow(),
                 QObject::tr("Failed to save document")
                     + QStringLiteral(": %1").arg(QString::fromUtf8(doc->getName())),
-                QString::fromLatin1(e.what())
+                QString::fromUtf8(e.what())
             );
             break;
         }
@@ -1853,12 +1990,20 @@ bool Document::saveCopy()
     getMainWindow()->showMessage(QObject::tr("Save a copy of the document under new filename…"));
 
     QString exe = qApp->applicationName();
-    QString fn = FileDialog::getSaveFileName(
-        getMainWindow(),
-        QObject::tr("Save %1 Document").arg(exe),
-        nativeDocumentName(QString::fromUtf8(getDocument()->FileName.getValue())),
-        QObject::tr("%1 document (*.foamcad)").arg(exe)
-    );
+    QString fn;
+    const DocumentWeakPtrT self(this);  // FoamCAD BUG-5046: as saveAs
+    do {
+        fn = FileDialog::getSaveFileName(
+            getMainWindow(),
+            QObject::tr("Save %1 Document").arg(exe),
+            nativeDocumentName(QString::fromUtf8(getDocument()->FileName.getValue())),
+            QObject::tr("%1 document (*.foamcad)").arg(exe)
+        );
+    } while (!self.expired() && refusedByOtherTab(fn));
+    if (self.expired()) {
+        FileDialog::say(QObject::tr("Not saved: the document was closed"));
+        return false;
+    }
     if (!fn.isEmpty()) {
         const char* DocName = App::GetApplication().getDocumentName(getDocument());
 
@@ -1868,12 +2013,18 @@ bool Document::saveCopy()
             fn += QStringLiteral(".foamcad");
         }
 
+        // FoamCAD BUG-4968: as saveAs
+        if (!mayReplaceOpenFile(getDocument(), fn) || self.expired()) {
+            getMainWindow()->showMessage(QObject::tr("Saving aborted"), 2000);
+            return false;
+        }
+
         // save as new file name
         Gui::WaitCursor wc;
         QString pyfn = Base::Tools::escapeEncodeFilename(fn);
         Command::doCommand(
             Command::Doc,
-            "App.getDocument(\"%s\").saveCopy(\"%s\")",
+            "App.getDocument(\"%s\").saveCopy(\"%s\", True)",
             DocName,
             (const char*)pyfn.toUtf8()
         );
@@ -2830,6 +2981,12 @@ bool Document::canClose(bool checkModify, bool checkLink)
         return true;
     }
 
+    // FoamCAD PLAN-038 F-17-2: before the save question; the document can be deleted while the dialog is open
+    const DocumentWeakPtrT self(this);
+    if (!mayDropCommands(getDocument()) || self.expired()) {
+        return false;
+    }
+
     bool ok = true;
     if (checkModify && isModified() && !getDocument()->testStatus(App::Document::PartialDoc)) {
         int res = getMainWindow()->confirmSave(getDocument(), getActiveView());
@@ -2841,24 +2998,11 @@ bool Document::canClose(bool checkModify, bool checkLink)
             case MainWindow::ConfirmSaveResult::Save:
                 ok = save();
                 if (!ok) {
-                    const QString docName = QString::fromStdString(getDocument()->Label.getStrValue());
-                    const QString text
-                        = (!docName.isEmpty()
-                               ? QObject::tr("Failed to save document '%1'. Would you like to cancel the closure?")
-                                     .arg(docName)
-                               : QObject::tr(
-                                     "Document saving failed. Would you like to cancel the closure?"
-                                 ));
-                    int ret = QMessageBox::question(
+                    ok = MainWindow::closeUnsaved(
                         getActiveView(),
                         QObject::tr("Unable to save document"),
-                        text,
-                        QMessageBox::Discard | QMessageBox::Cancel,
-                        QMessageBox::Discard
+                        {getDocument()}
                     );
-                    if (ret == QMessageBox::Discard) {
-                        ok = true;
-                    }
                 }
                 break;
             case MainWindow::ConfirmSaveResult::DiscardAll:
@@ -3248,6 +3392,45 @@ bool Document::checkTransactionID(bool undo, int iSteps)
 bool Document::isPerformingTransaction() const
 {
     return d->_isTransacting;
+}
+
+std::vector<std::string> Document::getUndoVectorInFlight() const
+{
+    std::vector<std::string> names;
+    Base::PyGILStateLocker lock;
+    PyObject* module = PyImport_GetModule(Py::String("Gui.job_host").ptr());
+    if (!module) {
+        PyErr_Clear();
+        return names;
+    }
+    try {
+        Py::Object host(module, true);
+        Py::Tuple args(1);
+        args.setItem(0, Py::String(getDocument()->getName()));
+        Py::Sequence steps(Py::Callable(host.getAttr("steps_in_flight")).apply(args));
+        for (Py::Sequence::size_type i = 0; i < steps.size(); ++i) {
+            names.push_back(Py::String(steps.getItem(i)).as_std_string("utf-8"));
+        }
+    }
+    catch (Py::Exception&) {
+        Base::PyException e;
+        e.reportException();
+    }
+    return names;
+}
+
+void Document::requestUndo(MDIView* view)
+{
+    if (!takesHistoryRequest(getDocument(), view, true)) {
+        undo(1);
+    }
+}
+
+void Document::requestRedo(MDIView* view)
+{
+    if (!takesHistoryRequest(getDocument(), view, false)) {
+        redo(1);
+    }
 }
 
 /// Will UNDO one or more steps

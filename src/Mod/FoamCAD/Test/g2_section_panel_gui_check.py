@@ -96,16 +96,19 @@ def _mouse(vp, kind, pos, buttons):
                                                            button, buttons, QtCore.Qt.NoModifier))
 
 
-def _translator_pixels(view, vp, around, reach=90, step=3):
-    """Viewport points near *around* whose Coin ray pick hits a one-axis translator of a dragger, nearest first."""
+def _translator_pixels(view, vp, around, arm):
+    """Viewport points along *arm* (the projected normal arrow) whose Coin ray pick hits a one-axis translator of a
+    dragger, nearest to *around* first. BUG-2610/4240: the arrow is thin and free only past the shown part."""
     from pivy import coin
     manager = view.getViewer().getSoRenderManager()
     root, region = manager.getSceneGraph(), manager.getViewportRegion()
     dpr = vp.devicePixelRatioF()
     found = []
-    for dy in range(-reach, reach + 1, step):
-        for dx in range(-reach, reach + 1, step):
-            q = around + QtCore.QPoint(dx, dy)
+    for on_arm in arm:
+        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2)):
+            q = on_arm + QtCore.QPoint(dx, dy)
+            if not vp.rect().contains(q):
+                continue
             pick = coin.SoRayPickAction(region)
             pick.setPoint(coin.SbVec2s(int(q.x() * dpr), int((vp.height() - q.y()) * dpr) - 1))
             pick.apply(root)
@@ -116,7 +119,8 @@ def _translator_pixels(view, vp, around, reach=90, step=3):
             path = coin.cast(hit.getPath(), 'SoFullPath')
             names = [path.getNode(i).getTypeId().getName().getString() for i in range(path.getLength())]
             if any('Translate1Dragger' in n for n in names):
-                found.append((dx * dx + dy * dy, tuple(n for n in names if 'Dragger' in n), q))
+                found.append(((q - around).manhattanLength(), tuple(n for n in names if 'Dragger' in n), q))
+                break
     found.sort(key=lambda f: f[0])
     return [(names, q) for _d, names, q in found]
 
@@ -139,8 +143,10 @@ def drag_dragger(dock, label='', settle_ms=800, hint=None, back=False):
     # moves the plane along its normal), found with Coin's own ray pick; then the dragger's centre line.
     c0 = _to_qt(view, vp, centre)
     n0 = _to_qt(view, vp, tuple(c + n * size * 0.2 for c, n in zip(centre, normal)))
+    half = dock._foamcad_manip_box[0]
+    arm = [_to_qt(view, vp, tuple(c + n * half * k / 40.0 for c, n in zip(centre, normal))) for k in range(-44, 45)]
     starts = [(('hint', None), hint)] if hint is not None else []
-    starts += [(('pick', parts), point) for parts, point in _translator_pixels(view, vp, c0)][:6]
+    starts += [(('pick', parts), point) for parts, point in _translator_pixels(view, vp, c0, arm)][:6]
     starts += [(('along', along), _to_qt(view, vp, tuple(c + n * size * along for c, n in zip(centre, normal))))
                for along in (0.0, 0.05, -0.05, 0.1, 0.15)]
     for how, p0 in starts:

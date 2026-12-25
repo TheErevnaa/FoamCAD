@@ -46,9 +46,75 @@ def forget_parameter(registry, export_name: str) -> None:
         row["values"].pop(export_name, None)
 
 
-def governed(registry) -> list[str]:
-    """Every feature any configuration suppresses, sorted: the set a switch drives."""
-    return sorted({n for row in registry.configurations for n in row["suppressed"]})
+def feature(document, name: str, ids: dict | None):
+    """The object a configuration means by *name*. None when it was deleted (F-12-28), also when a new object got its
+    name (F-12-29: the ids differ). A name without an id, from an older file, is the object of that name."""
+    obj = document.getObject(name) if document is not None else None
+    known = (ids or {}).get(name)
+    return obj if obj is not None and known in (None, getattr(obj, "ID", None)) else None
+
+
+def ids_of(document, names, known: dict | None = None) -> dict:
+    """{name: object id} for *names*; one that no object has now keeps its *known* id, or gets -1."""
+    found = {n: document.getObject(n) if document is not None else None for n in names}
+    return {n: (known or {}).get(n, -1) if obj is None else getattr(obj, "ID", None) for n, obj in found.items()}
+
+
+def suppression(registry, row: dict, document) -> tuple[dict, list[str]]:
+    """What a switch to *row* does: ({feature name: suppressed or not}, the names in *row* whose object is deleted).
+
+    It drives every feature that some configuration lists, and those the configurations suppressed last: a feature
+    whose last tick was taken away comes back (F-12-22). What the user suppressed in the tree is not among them.
+    """
+    held = registry.config_suppressed or {}
+    listed = [(n, r.get("suppressed_ids")) for r in registry.configurations for n in r["suppressed"]]
+    wanted = {n: False for n, ids in [*listed, *((n, held) for n in held)] if feature(document, n, ids) is not None}
+    lost = []
+    for name in row["suppressed"]:
+        if feature(document, name, row.get("suppressed_ids")) is None:
+            lost.append(name)
+        else:
+            wanted[name] = True
+    return wanted, lost
+
+
+def lost_text(configuration: str, name: str) -> str:
+    detail = f"Configuration {configuration} suppresses {name}, which was deleted. The entry was skipped."
+    return detail
+
+
+def adopt(registry, document) -> None:
+    """Complete what an older file does not have: the ids of the suppressed features, and which of them the active
+    configuration suppressed. The model is not touched. Suppressed features the active configuration does not list go
+    into `registry.config_notes`: such a file does not tell whether the user or a configuration suppressed them."""
+    if registry is None or not registry.configurations or document is None:
+        return
+    from ..cad.history import suppressed_state  # noqa: PLC0415
+
+    for row in registry.configurations:
+        ids = row.setdefault("suppressed_ids", {})
+        ids.update(ids_of(document, [n for n in row["suppressed"] if ids.get(n) is None]))
+    active = find(registry, registry.active_configuration)
+    if registry.config_suppressed is not None:
+        return
+    down = [n for n in suppressible(document) if suppressed_state(document.getObject(n))]
+    listed = active["suppressed"] if active is not None else ()
+    registry.config_suppressed = ids_of(document, [n for n in down if n in listed])
+    others = ", ".join(str(getattr(document.getObject(n), "Label", n)) for n in down if n not in listed)
+    if active is not None and others:
+        registry.config_notes.append(
+            f"{others}: suppressed, but the active configuration {active['name']} does not list it. Use Unsuppress "
+            f"Feature to bring it back.")
+
+
+def follow_copy(registry, source, copy) -> None:
+    """The objects of *copy*, a copy of the document *source*, have ids of their own: give *registry* those."""
+    if registry is None:
+        return
+    for ids in [registry.config_suppressed, *(r.get("suppressed_ids") for r in registry.configurations)]:
+        for name in ids or ():
+            twin = copy.getObject(name) if feature(source, name, ids) is not None else None
+            ids[name] = getattr(twin, "ID", None) if twin is not None else -1  # -1: no object
 
 
 def point_for(registry, row: dict) -> dict:
@@ -70,14 +136,17 @@ def suppressible(document) -> list[str]:
                   or getattr(o, "TypeId", "") in ("Part::Fillet", "Part::Chamfer"))  # BUG-623: bypassed
 
 
-def rows(regions) -> list[dict]:
-    """Read model for the panel: one dict per configuration, plus an `active` flag."""
+def rows(regions, document=None) -> list[dict]:
+    """Read model for the panel: one dict per configuration, plus an `active` flag. With *document*, a deleted feature
+    whose name a new one has is left out: the new one is not suppressed (F-12-29)."""
     from .registry import registry_of  # noqa: PLC0415
 
     registry = registry_of(regions)
     if registry is None:
         return []
-    return [{"name": r["name"], "values": dict(r["values"]), "suppressed": list(r["suppressed"]),
+    return [{"name": r["name"], "values": dict(r["values"]),
+             "suppressed": [n for n in r["suppressed"] if document is None or document.getObject(n) is None
+                            or feature(document, n, r.get("suppressed_ids")) is not None],
              "properties": {k: r["properties"].get(k, "") for k in PROPERTY_KEYS},
              "active": r["name"] == registry.active_configuration}
             for r in registry.configurations]
@@ -120,11 +189,18 @@ def parse_table(text: str) -> list[dict]:
     if header[0][0].lower() not in _NAME_HEADERS:
         raise ValueError(f"the first column must be the configuration name (header 'name'), "
                          f"not {header[0][0]!r}")
+    columns = [c.lower() if c.lower() in ("suppressed", *PROPERTY_KEYS) else c for c, _unit in header if c]
+    twice = next((c for c in columns if columns.count(c) > 1), None)
+    if twice is not None:  # F-12-13
+        raise ValueError(f"column {twice!r} appears twice in the header")
     rows, seen = [], set()
     for number, record in enumerate(grid[1:], start=2):
         name = record[0].strip() if record else ""
         if not name:
             raise ValueError(f"row {number} has no configuration name")
+        if any(cell.strip() for cell in record[len(header):]):  # F-12-2: A,2,5 for a value of 2,5
+            raise ValueError(f"row {number} has more cells than the header; separate the columns with semicolons, or "
+                             f"put a number with a decimal comma in quotes")
         if name in seen:
             raise ValueError(f"configuration {name!r} appears twice (row {number})")
         seen.add(name)

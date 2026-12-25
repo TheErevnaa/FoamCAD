@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from ..facade.dispatch import NO_UNDO_OPERATIONS
-from ..facade.envelope import LifecycleState
+from ..facade.envelope import ExecutionMode, LifecycleState
 from ..facade.result_codec import decode_command, encode_result
 from ..replica import header as doc_header
 from ..replica import messages
@@ -85,6 +85,7 @@ def hide_boolean_operands(doc, known, objects=None) -> list:
                 continue
             value = getattr(obj, prop, None)
             for operand in (value if isinstance(value, (list, tuple)) else [value]):
+                operand = getattr(operand, "BoundInput", None) or operand  # F-21-1: a stand-in is always hidden
                 if operand is not None and getattr(operand, "Visibility", False):
                     operand.Visibility = False
                     hidden.append(operand.Name)
@@ -138,6 +139,17 @@ class TaskWorker:
             self.dirty = True
             return TaskReport.make(req.task_id, "resync", base_seq=replica.seq(),
                                    report={"dirty": True, "missing": missing[:20]})
+        linked = req.body.get("linked")
+        wrong = replica.links_wrong(linked) if linked else ""    # BUG-4773: its shapes would be wrong
+        if wrong:
+            self.dirty = True
+            return TaskReport.make(req.task_id, "resync", base_seq=replica.seq(),
+                                   report={"dirty": True, "linked": wrong})
+        if req.occt_threads and self._cap_threads is not None:   # BUG-4774: before anything computes, previews too
+            self._cap_threads(int(req.occt_threads))
+        from ..cad import worker_preferences  # noqa: PLC0415 - imports the kernel package
+
+        worker_preferences.apply(req.body.get("preferences"))   # BUG-4766
         if req.body.get("task") == "preview":    # PLAN-019 P5: read-only; the replica and its seq stay as they were
             from ..replica import task_preview  # noqa: PLC0415
 
@@ -157,6 +169,11 @@ class TaskWorker:
             master_name = req.body.get("doc_name", "")
             if master_name and master_name != getattr(doc, "Name", master_name):
                 command = replace(command, params=rebind_document(command.params, master_name, doc.Name))
+            if command.mode is ExecutionMode.PREVIEW_ONLY:   # BUG-4778: measure on a copy of what the edit touches
+                from ..facade import preview  # noqa: PLC0415
+                from ..replica.task_preview import compute_scope  # noqa: PLC0415
+
+                preview.SCOPE_PROVIDER = compute_scope
             timings["setup_s"] = time.perf_counter() - started
             t = time.perf_counter()
             known = {o.Name for o in doc.Objects}
@@ -165,12 +182,17 @@ class TaskWorker:
                                         req.body.get("doc_file", "")):  # BUG-2804, BUG-2970
                 result = facade.execute(command)
             timings["execute_s"] = time.perf_counter() - t
+            if linked and replica.companions_changed():          # BUG-4773: only a copy of the linked file has it
+                self.dirty = True
+                return TaskReport.make(req.task_id, "resync", base_seq=req.base_seq,
+                                       report={"dirty": True, "linked": "the command changes a linked file"})
             if result.status in _COMMITTED:
                 hide_boolean_operands(doc, known)
                 hide_new_origins(doc, known)
             outcome = state_mirror.export_outcome(facade, command, result, req.body["state"]["regions"])
             outcome["doc_props"] = doc_header.changed(props_before, doc_header.collect(doc))  # BUG-2254
             outcome["doc_name"] = getattr(doc, "Name", "")  # BUG-2216: the master renames it in messages
+            outcome["linked_names"] = replica.linked_names() if linked else {}
             committed = result.status in _COMMITTED and outcome["child"] is not None
             if committed:
                 outcome["valid_shapes"] = adopt.validated_names(doc, result)  # BUG-4288: the master records them
@@ -209,8 +231,6 @@ class TaskWorker:
     def _prepare(self, doc, req: TaskRequest) -> None:
         if req.id_base and hasattr(doc, "setNextObjectId"):
             doc.setNextObjectId(int(req.id_base))
-        if req.occt_threads and self._cap_threads is not None:
-            self._cap_threads(int(req.occt_threads))
         self._undo_before = getattr(doc, "UndoMode", None)
 
     def _finish(self, doc) -> None:
@@ -222,9 +242,7 @@ class TaskWorker:
 
     def close(self) -> None:
         """Close the replica document (its master document closed; 2D.2a)."""
-        if self.replica.doc is not None:
-            self.api.close(self.replica.doc)
-            self.replica.doc = None
+        self.replica.close()
 
 
 class LaneWorker:
@@ -249,16 +267,19 @@ class LaneWorker:
         return messages.to_wire(worker.handle(messages.from_wire(header, payload)))
 
 
-def serve_lanes(worker: LaneWorker, directory, *, idle_timeout: float | None = None) -> int:
-    """`foamcad.replica.spool.serve` for a `LaneWorker`: answer requests in order until a shutdown request."""
+def serve_lanes(worker: LaneWorker, directory, *, idle_timeout: float | None = None, key: str = "") -> int:
+    """`foamcad.replica.spool.serve` for a `LaneWorker`: answer requests in order until a shutdown request. `key`
+    (BUG-4732): messages travel in shared memory (`spool.write`); a reply's block is kept until the master took it."""
     from ..replica import spool  # noqa: PLC0415
     from ..replica.errors import PayloadCorrupt, ProtocolMismatch  # noqa: PLC0415
 
     n = served = 0
     idle_since = time.monotonic()
     waiter = spool.DirectoryWaiter(directory)   # BUG-2483: an idle worker blocks in the OS, it does not poll
+    blocks: dict = {}
     while True:
-        item = spool.read(directory, "req", n)
+        spool.release_taken(directory, blocks)
+        item = spool.read(directory, "req", n, key)
         if item is None:
             now = time.monotonic()
             if idle_timeout is not None and now - idle_since > idle_timeout:
@@ -277,7 +298,9 @@ def serve_lanes(worker: LaneWorker, directory, *, idle_timeout: float | None = N
             reply_header, reply_payload = worker.handle_wire(header, payload)
         except (ProtocolMismatch, PayloadCorrupt) as exc:
             reply_header, reply_payload = {"kind": "error", "error": type(exc).__name__, "detail": str(exc)}, None
-        spool.write(directory, "rep", n, reply_header, reply_payload)
+        block = spool.write(directory, "rep", n, reply_header, reply_payload, shared=key)
+        if block is not None:
+            blocks[n] = block
         spool.remove(directory, "req", n)
         n += 1
         served += 1

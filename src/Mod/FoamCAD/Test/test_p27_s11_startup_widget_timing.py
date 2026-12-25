@@ -20,6 +20,7 @@ from __future__ import annotations
 import ast
 import os
 import sys
+import time
 import types
 import unittest
 from pathlib import Path
@@ -238,7 +239,7 @@ class InitGuiUsesIt(unittest.TestCase):
     def test_the_ribbon_pages_wait_for_the_pass(self):  # BUG-4509
         source = (MODULE / "Gui" / "ribbon.py").read_text(encoding="utf-8")
         later = ast.get_source_segment(source, function(ast.parse(source), "_build_pages_later"))
-        self.assertIn("after_pass(lambda: QtCore.QTimer.singleShot(0, step))", later)
+        self.assertIn("    when_usable(step)", later)  # BUG-4908: after the pass and once the window can be used
 
     def test_the_first_pass_logs_and_marks_the_shell_ready(self):
         text = ast.get_source_segment(self.source, self.shell)
@@ -410,10 +411,11 @@ class LazyPages(unittest.TestCase):
         with mock.patch.object(ribbon, "_fill_page", lambda s, t: (events.append(("build", t.label)), real(s, t))):
             run_one_per_turn([installer(n) for n in ("ribbon", "structure", "status bar", "tool modes", "theme")],
                              lambda fn: QtCore.QTimer.singleShot(0, fn), lambda r: events.append(("done",)))
-            for _ in range(200):
-                if not ribbon.pending_pages(holder["tabs"]):
-                    break
+            until = time.monotonic() + 20.0  # BUG-4908: the pages wait for the window to be quiet, 0.5 s of real time
+            while time.monotonic() < until and ("tabs" not in holder or ribbon.pending_pages(holder["tabs"])):
                 QtWidgets.QApplication.processEvents()
+                time.sleep(0.005)
+        self.assertIn("tabs", holder, "the ribbon installer did not build the tabs in 20 s; events: %s" % events)
         events.remove(("build", "Design"))  # the landing page, built by the ribbon installer itself
         self.assertEqual(events[:6], [("install", n) for n in ("ribbon", "structure", "status bar", "tool modes",
                                                                 "theme")] + [("done",)])

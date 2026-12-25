@@ -2,6 +2,7 @@
 """New Project asks no question (PLAN-032 D6): the document gets FoamCAD's default name, its own comes with the first
 save."""
 import ast
+import contextlib
 import sys
 import types
 import unittest
@@ -29,7 +30,8 @@ class ProjectNameTests(unittest.TestCase):
                  'invoke_then': lambda operation, then, **params: (
                      calls.append(('invoke', operation, params)), then(None))}
         exec(compile(ast.Module(body=[callback], type_ignores=[]), str(path), 'exec'), scope)
-        with patch_modules({'Gui.file_tab': file_tab}):
+        untouched = types.SimpleNamespace(own_step=lambda name: contextlib.nullcontext())  # BUG-5113
+        with patch_modules({'Gui.file_tab': file_tab, 'Gui.untouched': untouched}):
             import Gui
             had = getattr(Gui, 'file_tab', None)
             Gui.file_tab = file_tab

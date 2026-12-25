@@ -53,6 +53,61 @@ def _sample_points(piece) -> list:
     return points
 
 
+def points_on(shape, box) -> list:
+    """Points that lie on the faces of `shape` that reach into `box`: their vertices, points along their edges
+    and a grid on each (`farthest`)."""
+    points = []
+    for face in shape.Faces:
+        if not face.BoundBox.intersect(box):
+            continue
+        points += [v.Point for v in face.Vertexes]
+        for edge in face.Edges:
+            try:
+                points += edge.discretize(Number=9)
+            except Exception:  # noqa: BLE001 - a degenerated edge has no curve
+                continue
+        try:
+            u0, u1, v0, v1 = face.ParameterRange
+            for i in range(1, 8):
+                for j in range(1, 8):
+                    u, v = u0 + (u1 - u0) * i / 8.0, v0 + (v1 - v0) * j / 8.0
+                    if face.isPartOfDomain(u, v):
+                        points.append(face.valueAt(u, v))
+        except Exception:  # noqa: BLE001 - fewer points only mean more exact measurements
+            continue
+    return points
+
+
+def farthest(points, reference, on_reference) -> float:
+    """The largest distance from *points* to *reference*: the same number as measuring every point, in less time.
+
+    BUG-4914: each exact distance walks the whole body (4 ms on a plate with 81 holes), and the Defeature of
+    54 of them measured 39 420 points: 158 of its 166 s. A point is never farther from the reference
+    than from any one point on it (`on_reference`), so the points are measured from the largest such bound down
+    and the rest are left out once their bound is no more than the distance already found.
+    """
+    import Part  # noqa: PLC0415
+    import numpy as np  # noqa: PLC0415
+
+    from .wrap_kernel import _nearest  # noqa: PLC0415
+
+    if not points:
+        return 0.0
+    if on_reference:
+        bounds = _nearest(np.array([tuple(p) for p in points]), np.array([tuple(p) for p in on_reference]))
+    else:
+        bounds = np.full(len(points), np.inf)
+    worst = 0.0
+    for k in np.argsort(-bounds):
+        if bounds[k] <= worst:
+            break
+        try:
+            worst = max(worst, reference.distToShape(Part.Vertex(points[k]))[0])
+        except Exception:  # noqa: BLE001
+            continue
+    return worst
+
+
 def change_regions(before, after) -> list[dict] | None:
     """The connected pieces of material a repair added or removed.
 
@@ -70,7 +125,10 @@ def change_regions(before, after) -> list[dict] | None:
     for kind, solids, reference_shape in (
         ("material_added", added, before), ("material_removed", removed, after),
     ):
+        if not solids:
+            continue
         reference = Part.makeCompound(list(reference_shape.Faces))
+        on_reference = points_on(reference, Part.makeCompound(solids).BoundBox)
         for piece in solids:
             try:
                 volume = abs(float(piece.Volume))
@@ -78,12 +136,7 @@ def change_regions(before, after) -> list[dict] | None:
                 continue
             if volume <= 1e-12:
                 continue
-            worst = 0.0
-            for point in _sample_points(piece):
-                try:
-                    worst = max(worst, reference.distToShape(Part.Vertex(point))[0])
-                except Exception:  # noqa: BLE001
-                    continue
+            worst = farthest(_sample_points(piece), reference, on_reference)
             centre = piece.CenterOfMass
             pieces.append({
                 "kind": kind,

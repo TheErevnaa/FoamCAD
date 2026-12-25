@@ -272,7 +272,12 @@ def policy_run(env):
     prefs.RemInt("FastOrbitMinObjects")
     check("default settings are (off, 1000): %s" % (lod.settings(),), lod.settings() == (False, 1000))
 
-    doc = FoamApp.openDocument(str(folder / (stem + ".FCStd")))
+    path = folder / (stem + ".FCStd")
+    if not path.is_file():  # as m4pi_pick_identity_gui_check: written here when no earlier run left it
+        import q20_scale_fixture as q20
+
+        q20.write_fixtures(int(stem.split("_")[1]), folder)
+    doc = FoamApp.openDocument(str(path))
     FoamApp.setActiveDocument(doc.Name)
     view = FoamGui.getDocument(doc.Name).ActiveView
     FoamGui.SendMsgToActiveView("ViewFit")
@@ -298,6 +303,15 @@ def policy_run(env):
         return any(root.getChild(i).getName().getString().startswith("FoamCADInteractionLod")
                    for i in range(root.getNumChildren()))
 
+    def says_moving():
+        """The "Moving: large model ..." line is on show in the status bar (its zone may shorten the text)."""
+        from PySide6 import QtWidgets
+
+        return any(w.isVisible() and w.text().startswith(lod.MESSAGE[:16])
+                   for w in window.statusBar().findChildren(QtWidgets.QLabel))
+
+    said = []
+
     def frames(n=12):
         """Orbit n frames; return (any frame drew boxes, triangle counts seen by a primitive action)."""
         start = coin.SbRotation(*camera.orientation.getValue().getValue())
@@ -308,6 +322,7 @@ def policy_run(env):
             app.processEvents()
             st = lod.state_for_active_view()
             flags.append(bool(st.last_use_boxes) if st is not None else False)
+            said.append(says_moving())
         camera.orientation.setValue(start)
         cw.repaint()
         app.processEvents()
@@ -327,6 +342,7 @@ def policy_run(env):
     check("default off: no LOD state, no switch in the scene graph", lod.state_for_active_view() is None and not scene_has_switch())
     flags = frames()
     check("default off: orbit never draws boxes (%s)" % flags, not any(flags))
+    check("default off: the status bar does not speak of a moving model", not any(said))
     a = coin.SoGetPrimitiveCountAction()
     a.apply(view.getSceneGraph())
     check("default off: scene primitive count unchanged (%d vs %d)" % (a.getTriangleCount(), triangles0),
@@ -349,10 +365,13 @@ def policy_run(env):
             break
     check("opted in at threshold: attached with boxes ready (%d)" % (state.count if state else 0), state is not None and state._boxes_current())
     settle(800)
+    said.clear()
     flags = frames()
     row["flags_opted_in"] = flags
+    check("BUG-5006: the status bar says boxes are shown while the view moves (%s)" % said, sum(said) >= len(said) // 2)
     check("opted in: orbit frames draw boxes (%d of %d)" % (sum(flags), len(flags)), sum(flags) >= len(flags) // 2)
     restored("orbit")
+    check("BUG-5006: the line goes when the view stops", not says_moving())
     a = coin.SoGetPrimitiveCountAction()
     a.apply(view.getSceneGraph())
     check("after orbit: primitive count intact (%d vs %d)" % (a.getTriangleCount(), triangles0), int(a.getTriangleCount()) == triangles0)

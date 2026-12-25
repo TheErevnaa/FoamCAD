@@ -26,6 +26,7 @@ from ..facade.params import input_error
 from ..facade.result_names import next_label
 from ..cad.handlers import GeometryError, _doc, _foamcad, _object, _record, _recompute, _require
 from ..cad.handlers import crossing_step, _self_intersecting  # noqa: F401 - BUG-3906 (tests reach them here)
+from ..cad.partdesign import stand_beside
 from ..cad.units import to_deg, to_mm, to_mm2
 from ..semantic.ids import IdKind
 from ..semantic.rules import (
@@ -209,6 +210,25 @@ def face_info(shape, index: int, *, owner=None, free_edges=None, face=None, smoo
         component=component,
         smooth_edges=None if smooth is None else frozenset(key for key in edge_keys if key in smooth),
     )
+
+
+def part_hashes(shape):
+    """`hashCode`, apart from the place: a compound by its parts, a moved shape as the unmoved one and its place.
+
+    BUG-4779: a link or an assembly puts its shape together at every read of `Shape`, with a new compound or a new
+    location, and OCCT hashes those by address. So its own hash never matched, and every command in a document with
+    named regions read all its faces again, twice (300 faces 0.7 s, 2000 faces 7 s, ERE-3).
+    """
+    if getattr(shape, "ShapeType", "") == "Compound":
+        return tuple(part_hashes(part) for part in shape.SubShapes)
+    place = getattr(shape, "Placement", None)
+    if place is None or place.isIdentity():
+        return shape.hashCode()
+    import Part  # noqa: PLC0415
+
+    unmoved = Part.Shape(shape)
+    unmoved.Placement = type(place)()
+    return unmoved.hashCode(), tuple(place.toMatrix().A)
 
 
 def all_face_info(shape, owner=None, faces=None, smooth_edges=True) -> list[FaceInfo]:
@@ -455,7 +475,10 @@ def _push(
                 stack.mark_valid(pre.shape)
         else:
             pre = None
-            stack.precheck(kind, base.Shape, targets, distance_mm, options or {})
+            checked = dict(options or {})
+            if checked.get("from_face"):  # the path as seen from the body, which may stand in another component
+                checked["path_shape"] = stack.shape_seen_from(base, checked["path_shape"])
+            stack.precheck(kind, base.Shape, targets, distance_mm, checked)
     except stack.DirectEditError as exc:
         raise _pull_refusal(ctx, base, targets, exc) from exc
 
@@ -823,7 +846,8 @@ def fold_repeat_pull(ctx: HandlerContext, base, kind, targets, distance_mm):
             or getattr(base, "Suppressed", False) or getattr(base, "ExpressionEngine", None)):
         return base, targets, distance_mm
     lower = stack.base_object(base)
-    if lower is None or any(base not in (getattr(o, "Group", None) or ()) for o in base.InList):
+    if lower is None or any(base not in (getattr(o, "Group", None) or ()) and not o.TypeId.startswith("TechDraw::")
+                            for o in base.InList):  # F-8-1: its drawings go along
         return base, targets, distance_mm  # something other than its container uses this pull
     try:
         old = stack._resolve_faces(lower.Shape, list(base.Targets))  # by index: the geometry test below decides
@@ -836,6 +860,13 @@ def fold_repeat_pull(ctx: HandlerContext, base, kind, targets, distance_mm):
         return base, targets, distance_mm
     total, name, again = moved + distance_mm, base.Name, list(base.Targets)
     shown = base.Label  # BUG-4222: the body's name as the user sees it (its base reads "<name> original" here)
+    from ..facade.result_names import BODY_LABEL  # noqa: PLC0415
+
+    if getattr(lower, BODY_LABEL, None):  # F-2-10: the body goes on under the name it has now, not an earlier one
+        setattr(lower, BODY_LABEL, [shown, *getattr(lower, BODY_LABEL)[1:]])
+    from ..facade import succession  # noqa: PLC0415
+
+    succession.hand_back(ctx, base)  # what the pull took over goes on to the pull that replaces it
     _doc(ctx).removeObject(name)
     lower.Visibility = True
     ctx.deleted.append(EntityRef("object", name))
@@ -1378,6 +1409,7 @@ def pull_sweep(ctx: HandlerContext) -> None:
             "path_shape": path,
             "frenet": bool(ctx.command.params.get("frenet", False)),
             "cut": bool(ctx.command.params.get("cut", False)),
+            "from_face": True,
         },
     )
 
@@ -1734,9 +1766,11 @@ def _element_point(obj, subelement: str):
 UP_TO_AXES = ("Free", "X", "Y", "Z")
 
 
-def _move_up_to(ctx: HandlerContext, target) -> None:
-    """Translate `target` until its pivot reaches the up-to reference."""
+def _move_up_to(ctx: HandlerContext, target, picked=None) -> None:
+    """Translate `target` until its pivot reaches the up-to reference. `picked`: the body that stands where `target` does."""
     FoamApp = _foamcad()
+    from ..cad import assembly_operations as AO  # noqa: PLC0415
+    from ..cad.drivers import set_pose  # noqa: PLC0415 - F-12-1
     from ..cad.reference_frames import world_placement  # noqa: PLC0415
 
     params = ctx.command.params
@@ -1755,8 +1789,18 @@ def _move_up_to(ctx: HandlerContext, target) -> None:
         delta = FoamApp.Vector(*(delta[i] if "XYZ"[i] == axis else 0.0 for i in range(3)))
     parent = world * target.Placement.inverse()
     moved = FoamApp.Placement(delta, FoamApp.Rotation()) * world
-    target.Placement = parent.inverse() * moved
+    assembly, joints = AO.related(picked or target)
+    broken, start = (AO.violated(assembly), AO.standing(assembly)) if joints else ([], None)
+    asked = parent.inverse() * moved
+    set_pose(target, asked)
+    if joints:
+        if picked is not None and picked is not target:
+            _recompute(ctx, picked)
+        AO.hold_relations(ctx, picked or target, assembly, joints, broken, start)
     _recompute(ctx, target)
+    from ..cad.features import refuse_driven_placement  # noqa: PLC0415
+
+    refuse_driven_placement(target, asked)
 
 
 def _warn_coincident(ctx: HandlerContext, copy, target) -> None:
@@ -1812,7 +1856,7 @@ def _follow_copied_dressups(ctx: HandlerContext, doc, target, copy) -> list:
     return followed
 
 
-def _rebuilt_or_plain_copy(ctx: HandlerContext, doc, target, copy, made, error):
+def _rebuilt_or_plain_copy(ctx: HandlerContext, doc, target, copy, made, error, place):
     """BUG-4223: the copied history of *target* failed to rebuild under today's code (*error*). A copied dress-up is
     first found again by geometry (BUG-4269); if the copy still does not rebuild, the objects the copy made (*made*,
     their names) are removed and the copy is a plain solid of *target*'s shape, said in a warning: a copy is never
@@ -1826,14 +1870,14 @@ def _rebuilt_or_plain_copy(ctx: HandlerContext, doc, target, copy, made, error):
     shape = getattr(target, "Shape", None)
     if shape is None or shape.isNull():
         raise error
-    label, pose = copy.Label, copy.Placement
+    label = copy.Label
     for name in made:
         if doc.getObject(name) is not None:
             doc.removeObject(name)
     plain = doc.addObject("Part::Feature", "Copy")
     plain.Shape = shape.copy()
     plain.Label = label
-    plain.Placement = pose
+    plain.Placement = place
     ctx.warnings.append(
         f"{label}: the copied history of {target.Label} did not rebuild the way its stored result was made, so "
         f"the copy is a plain solid of {target.Label}'s shape (not parametric); {target.Label} is unchanged")
@@ -1842,11 +1886,13 @@ def _rebuilt_or_plain_copy(ctx: HandlerContext, doc, target, copy, made, error):
 
 
 def _copy_placed(ctx: HandlerContext, target, original, count: int, moved=None) -> None:
-    """Leave `target` at `original` and place `count` copies along its move (to `moved`, else where it was put)."""
+    """Leave `target` at `original` and place `count` copies along its move (to `moved`, else where it was put).
+    For the result of a direct edit all three are the Placement of the body that carries it (F-2-1)."""
     FoamApp = _foamcad()
+    carrier = stack.carried(target)[0]
     if moved is None:
-        moved = FoamApp.Placement(target.Placement)
-        target.Placement = original
+        moved = FoamApp.Placement(carrier.Placement)
+        carrier.Placement = original
     step = moved * original.inverse()
     doc = _doc(ctx)
     owners = [parent for parent in target.InList
@@ -1865,7 +1911,7 @@ def _copy_placed(ctx: HandlerContext, target, original, count: int, moved=None) 
         else:
             copy = doc.copyObject(target, False)
         copy.Label = next_label(doc, target.Label)
-        copy.Placement = pose
+        stack.carried(copy)[0].Placement = pose
         for owner in owners:
             owner.addObject(copy)
         try:
@@ -1874,7 +1920,8 @@ def _copy_placed(ctx: HandlerContext, target, original, count: int, moved=None) 
             source = list(getattr(target, "OutListRecursive", ()) or ())
             made = [copy.Name] + [o.Name for o in getattr(copy, "OutListRecursive", ()) or ()
                                   if o is not target and all(o is not s for s in source)]
-            copy = _rebuilt_or_plain_copy(ctx, doc, target, copy, made, error)
+            copy = _rebuilt_or_plain_copy(ctx, doc, target, copy, made, error,
+                                          pose * original.inverse() * target.Placement)
             for owner in owners:
                 if copy not in getattr(owner, "Group", ()):
                     owner.addObject(copy)
@@ -1898,7 +1945,7 @@ def move_body(ctx: HandlerContext) -> None:
     reference; ``copy`` leaves the original in place and places ``count``
     copies, each one further step of the same move.
     """
-    from ..cad.features import assembly_place  # noqa: PLC0415
+    from ..cad.features import assembly_place, placed_by  # noqa: PLC0415
 
     params = dict(ctx.command.params)
     params["target"] = params.pop("base", params.get("target"))
@@ -1920,13 +1967,15 @@ def move_body(ctx: HandlerContext) -> None:
     if body is not None:
         _move_feature_body(ctx, target, body, copy, count)
         return
+    picked, target = target, placed_by(ctx, target, copy)
+    params = ctx.command.params
     original = _foamcad().Placement(target.Placement)
     if copy and not params.get("up_to"):
         # BUG-3876: a copy move leaves the original where it is, so the original is never moved and recomputed:
         # a body merged into another (M6 Body001 in Body's Merge) broke that body's Draft/Fillet on the way.
         from ..cad.features import place_pose  # noqa: PLC0415
 
-        _copy_placed(ctx, target, original, count, place_pose(target, params, lambda name: _object(ctx, name)))
+        _copy_placed(ctx, picked, original, count, place_pose(target, params, lambda name: _object(ctx, name)))
         return
     placed = params.get("position") is not None or params.get("rotation") is not None
     if placed and not params.get("up_to") and not copy:
@@ -1935,8 +1984,8 @@ def move_body(ctx: HandlerContext) -> None:
             # BUG-4232: untouched values place the part where it is (as the panel shows it, to 4 decimals). Writing
             # that Placement still touched the component (and the assembly solve) and committed an undo step; leave
             # it be and give the facade's D20 no-change note, so no undo step is added.
-            ctx.no_change = no_change_note(ctx.command.command_id, target)
-            _record(ctx, target, created=False)
+            ctx.no_change = no_change_note(ctx.command.command_id, picked)
+            _record(ctx, picked, created=False)
             return
     if params.get("position") is not None and params.get("anchor") is None:
         note = origin_off_shape_note(target)
@@ -1945,11 +1994,14 @@ def move_body(ctx: HandlerContext) -> None:
     if placed:  # BUG-3992: up_to alone is a motion; assembly_place refuses a PLACE without position or rotation
         assembly_place(ctx)
     if params.get("up_to"):
-        _move_up_to(ctx, target)
+        _move_up_to(ctx, target, picked)
         if not placed:
             _record(ctx, target, created=False)
+    if picked is not target:
+        _recompute(ctx, picked)
+        _record(ctx, picked, created=False)
     if copy:
-        _copy_placed(ctx, target, original, count)
+        _copy_placed(ctx, picked, original, count)
 
 
 def origin_gap(lo, hi, point) -> float:
@@ -2001,6 +2053,7 @@ def body_pose_for_feature(body_placement, feature_placement, feature_pose):
 def _move_feature_body(ctx: HandlerContext, feature, body, copy: bool, count: int) -> None:
     """DIRECT.MOVE.BODY on a feature of a PartDesign Body: the move asked of the feature, applied to its Body."""
     FoamApp = _foamcad()
+    from ..cad.drivers import set_pose  # noqa: PLC0415 - F-12-1
     from ..cad.features import place_pose  # noqa: PLC0415
 
     params = ctx.command.params
@@ -2009,7 +2062,7 @@ def _move_feature_body(ctx: HandlerContext, feature, body, copy: bool, count: in
         # BUG-3679: the Local frame is the Body's parent, not the Body (which the move changes), so the typed
         # position is absolute, as it is for a plain Part object, and repeating it leaves the Body where it is.
         pose = place_pose(feature, params, lambda name: _object(ctx, name), frame_owner=body)
-        body.Placement = body_pose_for_feature(body.Placement, feature.Placement, pose)
+        set_pose(body, body_pose_for_feature(body.Placement, feature.Placement, pose))
         _recompute(ctx, body)
     if params.get("up_to"):
         anchor = params.get("anchor", ())
@@ -2162,13 +2215,24 @@ def suppress(ctx: HandlerContext) -> None:
             f"DIRECT.STACK.SUPPRESS: {target.Name} is not a direct edit"
         )
 
-    target.Suppressed = bool(ctx.command.params.get("suppressed", True))
+    from ..cad import history  # noqa: PLC0415
+
+    wanted = bool(ctx.command.params.get("suppressed", True))
+    parent = None if wanted else history.suppressed_parent(_doc(ctx), target)
+    if parent:
+        raise GeometryError(
+            f"DIRECT.STACK.SUPPRESS: {target.Name} is suppressed because its parent {parent} is; "
+            f"unsuppress {parent} instead.")
+    if wanted:
+        history.apply_suppressed(_doc(ctx), target, True)
+    else:
+        history.release_suppressed(_doc(ctx), target)  # F-12-23: also what CAD.FEATURE.SUPPRESS set
     _recompute(ctx, target)
     _record(ctx, target, created=False)
     ctx.artifacts.append(
         OperationArtifact(
             kind="stack_suppress",
-            payload={"feature": target.Name, "suppressed": target.Suppressed},
+            payload={"feature": target.Name, "suppressed": history.suppressed_state(target)},
         )
     )
 
@@ -2352,22 +2416,60 @@ def _missed(op: str, base) -> str:
 
 
 def _imprint_cutter(base, cutter, op: str):
-    """`base` as one solid carrying a face/plane cutter's section edges (Split Face and Imprint, A2-06)."""
+    """`base` with the section edges of any cutter on it: the same solids, the same material (Split Face and Imprint,
+    A2-06, PLAN-038 F-2-8). Refused when the cutter leaves no new edge."""
     import BOPTools.SplitAPI as SplitAPI  # noqa: PLC0415
+    import Part  # noqa: PLC0415
 
     from . import cutter as cutter_mod  # noqa: PLC0415
 
+    shape = base.Shape
+    faces = list(cutter.shape.Faces)
+    knife = Part.makeCompound(faces) if faces else cutter.shape  # a block cuts with its skin; a wire as it is
+    marked = []
     try:
-        pieces = SplitAPI.slice(base.Shape, [cutter.shape], "Split")
+        if not shape.Solids:  # a sheet stays a sheet
+            marked.append(SplitAPI.slice(shape, [knife], "Standard"))
+        for solid in shape.Solids:
+            if solid.distToShape(knife)[0] > 1e-7:
+                marked.append(solid)
+                continue
+            pieces = list(SplitAPI.slice(solid, [knife], "Split").Solids)
+            whole = cutter_mod.imprinted(solid, pieces)
+            if whole is None and len(pieces) < 2:
+                raise GeometryError(_missed(op, base))
+            if whole is None:
+                raise GeometryError(f"{op}: the section edges did not close into a valid solid; the previous revision "
+                                    f"is preserved")
+            marked.append(whole)
+    except GeometryError:
+        raise
     except Exception as exc:
         raise GeometryError(f"{op}: {exc}") from exc
-    if len(pieces.Solids) < 2:
+    result = marked[0] if len(marked) == 1 else Part.makeCompound(marked)
+    if len(result.Edges) <= len(shape.Edges):
         raise GeometryError(_missed(op, base))
-    solid = cutter_mod.imprinted(base.Shape, list(pieces.Solids))
-    if solid is None:
-        raise GeometryError(f"{op}: the section edges did not close into a valid solid; the previous revision "
-                            f"is preserved")
-    return solid
+    if abs(result.Volume - shape.Volume) > 1e-6 + 1e-9 * abs(shape.Volume):
+        raise GeometryError(f"{op}: material was not preserved (volume changed from {shape.Volume:.6f} to "
+                            f"{result.Volume:.6f})")
+    return result
+
+
+def _follow_pieces(ctx: HandlerContext, base, obj) -> None:
+    """BUG-5123: the names of `base` go to the pieces of their own faces. The result has no element names, and a piece
+    resembles the whole face too little, so an inlet that was split lost its name."""
+    from ..cfd.handlers import _host_faces, _shared_faces  # noqa: PLC0415
+    from ..semantic.region import TopologicalEntityRef  # noqa: PLC0415
+
+    doc = _doc(ctx).Name
+    if not any(member.object_name == base.Name and member.document_name in ("", doc)
+               for membership in ctx.regions.memberships.values() for member in membership.members):
+        return  # nothing is named on it
+    whole = {j: {i} for i, j in _shared_faces(base.Shape, obj.Shape)}
+    for j, face in enumerate(obj.Shape.Faces, start=1):
+        for i in whole.get(j) or _host_faces(base.Shape, face):
+            ctx.lineage.setdefault(str(TopologicalEntityRef(base.Name, f"Face{i}", doc)), []).append(
+                str(TopologicalEntityRef(obj.Name, f"Face{j}", doc)))
 
 
 def split_body(ctx: HandlerContext) -> None:
@@ -2422,6 +2524,7 @@ def split_body(ctx: HandlerContext) -> None:
     for piece in pieces.Solids:
         obj = doc.addObject("Part::Feature", ctx.command.params.get("name", "Split"))
         obj.Shape = piece
+        stand_beside(ctx, obj, base)
         _recompute(ctx, obj)
         _record(ctx, obj)
         names.append(obj.Name)
@@ -2457,7 +2560,8 @@ def _separate_solids(ctx: HandlerContext, base) -> None:
     names = []
     for index, solid in enumerate(solids, start=1):
         obj = doc.addObject("Part::Feature", f"{prefix}{index}")
-        obj.Shape = solid  # carries the solid's own global placement
+        obj.Shape = solid  # carries the solid's own placement
+        stand_beside(ctx, obj, base)
         _recompute(ctx, obj)
         _record(ctx, obj)
         names.append(obj.Name)
@@ -2483,36 +2587,24 @@ def split_face(ctx: HandlerContext) -> None:
     membership. Nothing is named yet at FC4, but the operation's matrix row
     already declares semantic_impact=creates;modifies for exactly this reason.
     """
-    import BOPTools.SplitAPI as SplitAPI  # noqa: PLC0415
-
     base = _object(ctx, str(_require(ctx, "base")))
     tool = _object(ctx, str(_require(ctx, "tool")))
     cutter = _split_cutter(ctx, base, tool, "DIRECT.SPLIT.FACE")
 
     before = len(base.Shape.Faces)
-    if cutter.new_kind:
-        result = _imprint_cutter(base, cutter, "DIRECT.SPLIT.FACE")
-    else:
-        try:
-            result = SplitAPI.slice(base.Shape, [tool.Shape], "Standard")
-        except Exception as exc:
-            raise GeometryError(f"DIRECT.SPLIT.FACE: {exc}") from exc
-
+    result = _imprint_cutter(base, cutter, "DIRECT.SPLIT.FACE")
     after = len(result.Faces)
-    if after <= before and cutter.new_kind:
-        raise GeometryError(_missed("DIRECT.SPLIT.FACE", base))
     if after <= before:
-        raise GeometryError(
-            f"DIRECT.SPLIT.FACE: the tool did not divide any face of "
-            f"{base.Name} ({before} faces before, {after} after)"
-        )
+        raise GeometryError(_missed("DIRECT.SPLIT.FACE", base))
 
     doc = _doc(ctx)
     obj = doc.addObject("Part::Feature", ctx.command.params.get("name", "SplitFace"))
     obj.Shape = result
+    stand_beside(ctx, obj, base)
     _recompute(ctx, obj)
     _record(ctx, obj)
     base.Visibility = False
+    _follow_pieces(ctx, base, obj)
 
     ctx.artifacts.append(
         OperationArtifact(
@@ -2529,8 +2621,6 @@ def imprint(ctx: HandlerContext) -> None:
     Imprinting adds edges without changing volume. That invariant is checked,
     because an "imprint" that removed material would be a silent Boolean.
     """
-    import BOPTools.SplitAPI as SplitAPI  # noqa: PLC0415
-
     base = _object(ctx, str(_require(ctx, "base")))
     tool = _object(ctx, str(_require(ctx, "tool")))
     cutter = _split_cutter(ctx, base, tool, "DIRECT.IMPRINT")
@@ -2538,41 +2628,19 @@ def imprint(ctx: HandlerContext) -> None:
     volume_before = base.Shape.Volume
     edges_before = len(base.Shape.Edges)
 
-    if cutter.new_kind:
-        # A face or plane leaves only its section edges on the base: one solid, the same material.
-        result = _imprint_cutter(base, cutter, "DIRECT.IMPRINT")
-        if len(result.Edges) <= edges_before:
-            raise GeometryError(_missed("DIRECT.IMPRINT", base))
-    else:
-        try:
-            result = SplitAPI.booleanFragments([base.Shape, tool.Shape], "Standard")
-        except Exception as exc:
-            raise GeometryError(f"DIRECT.IMPRINT: {exc}") from exc
-
-    imprinted = [s for s in result.Solids if abs(s.Volume) > 1e-9]
-    if not imprinted:
-        raise GeometryError("DIRECT.IMPRINT: the operation produced no solids")
-
-    volume_after = sum(s.Volume for s in imprinted)
-    tool_volume = getattr(tool.Shape, "Volume", 0.0) if hasattr(tool, "Shape") else 0.0
-    if abs(tool_volume) < 1e-9 or cutter.new_kind:
-        if abs(volume_after - volume_before) > 1e-6:
-            raise GeometryError(
-                f"DIRECT.IMPRINT: material was not preserved (volume changed from {volume_before:.6f} to {volume_after:.6f})"
-            )
+    result = _imprint_cutter(base, cutter, "DIRECT.IMPRINT")
+    volume_after = result.Volume
 
     doc = _doc(ctx)
     obj = doc.addObject("Part::Feature", ctx.command.params.get("name", "Imprint"))
     obj.Shape = result
+    stand_beside(ctx, obj, base)
     _recompute(ctx, obj)
     _record(ctx, obj)
+    base.Visibility = False  # BUG-5124: it stayed as a second body in the same place
+    _follow_pieces(ctx, base, obj)
 
     edges_after = len(obj.Shape.Edges)
-    if edges_after <= edges_before:
-        ctx.warnings.append(
-            f"DIRECT.IMPRINT: no new edges were created ({edges_before} -> "
-            f"{edges_after}); the shapes may not intersect"
-        )
 
     ctx.artifacts.append(
         OperationArtifact(
@@ -2741,14 +2809,18 @@ def _resize_round(ctx: HandlerContext, params: dict) -> None:
 
 def _thickness_ok(shape, faces, thickness_mm: float) -> bool:
     """Whether Part::Thickness's own algorithm hollows this body cleanly."""
+    from ..cad.occt_threads import kernel_deadline  # noqa: PLC0415
+
     try:
         shape = shape.copy()  # BUG-298: a probe; the body's own shape is offset again by the stack shell
         opened = [shape.Faces[int(i) - 1] for i in faces]
-        result = shape.makeThickness(opened, -abs(thickness_mm), 1e-3, False, False, 0, 0)
+        with kernel_deadline():  # BUG-5121: bounded, as CAD.SHELL's own try is
+            result = shape.makeThickness(opened, -abs(thickness_mm), 1e-3, False, False, 0, 0)
     except Exception:  # noqa: BLE001 - OCCT refused; the stack shell may not
         return False
     return (result.isValid() and len(result.Solids) == 1
-            and abs(result.Volume) < abs(shape.Volume) - 1e-6)
+            and abs(result.Volume) < abs(shape.Volume) - 1e-6
+            and stack.wall_fits(shape, opened, result, thickness_mm))
 
 
 #: stack.column_shell's reason when one face cannot take the wall
@@ -2780,18 +2852,36 @@ def direct_shell(ctx: HandlerContext) -> None:
     if (faces and params.get("inward", True) and not params.get("face_thickness")
             and all(1 <= i <= len(base.Shape.Faces) for i in faces)
             and not _thickness_ok(base.Shape, faces, thickness)):
-        try:
+        def stack_shell():
             _push(ctx, base, stack.KIND_SHELL, [f"Face{i}" for i in faces], abs(thickness), "Shell")
+
+        put_off = False
+        try:
+            with stack.column_put_off():
+                stack_shell()
             return
         except GeometryError as exc:
+            put_off = isinstance(exc.__cause__, stack.ShellPutOffError)
             # W7-X35: the offset-and-cut needs the whole body offset, which OCCT refuses on the Porsche body
             # (ISSUE-35); CAD.SHELL's open-shell fallback hollows it. _push left no node behind.
             stacked = str(exc)
             if "separate pieces" in stacked:  # BUG-3906: a sound wall the opening cuts apart; no method joins it
                 raise
+        doc = _doc(ctx) if put_off else None
+        before = {o.Name for o in doc.Objects} if put_off else ()
         try:
             features.shell(ctx)
         except GeometryError as exc:
+            if put_off:  # BUG-5044: nothing else hollowed the body, so now the wall that takes minutes a face
+                for obj in reversed([o for o in doc.Objects if o.Name not in before]):
+                    doc.removeObject(obj.Name)
+                try:
+                    stack_shell()
+                    return
+                except GeometryError as last:
+                    stacked = str(last)
+                    if "separate pieces" in stacked:
+                        raise
             # BUG-3906: the face-by-face wall names the face that cannot take the thickness; that is the reason
             lead = (f"DIRECT.SHELL: {base.Label} could not be hollowed at {abs(thickness):g} mm: "
                     f"{_tight_part(stacked)}." if _TIGHT_FACE.search(stacked) else f"{exc} The offset-and-cut shell failed too: {stacked}")
@@ -2889,6 +2979,8 @@ def register_research(facade) -> None:
 
 
 def register_all(facade: Facade) -> list[str]:
-    for operation_id, handler in HANDLERS.items():
+    from ..cad.assembly_configs import guard  # noqa: PLC0415 - F-7-5: a component is moved from its assembled place
+
+    for operation_id, handler in guard(HANDLERS).items():
         facade.register(operation_id, handler)
     return sorted(HANDLERS)

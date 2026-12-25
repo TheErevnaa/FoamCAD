@@ -54,6 +54,26 @@ _SKIP = {"Label", "Label2", "Visibility", "ExpressionEngine", "Proxy", "Shape"}
 BLEND_PARAMETERS = {"Part::Fillet": "Radius", "Part::Chamfer": "Size"}
 
 
+def blend_side(obj, prop: str) -> int:
+    """1 when `prop` is the first size of the Part fillet or chamfer `obj`, 2 for the second ("Size2"), 0 for neither."""
+    name = BLEND_PARAMETERS.get(getattr(obj, "TypeId", ""))
+    if not name or prop not in (name, name + "2"):
+        return 0
+    if prop == name:
+        return 1
+    return 0 if "OffsetFaceDistance" in getattr(obj, "PropertiesList", ()) else 2
+
+
+def blend_sizes(obj) -> list:
+    """[(parameter name, mm)] of a Part fillet or chamfer: one size, or two where they differ (PLAN-038 F-3-3)."""
+    name = BLEND_PARAMETERS.get(getattr(obj, "TypeId", ""))
+    edges = list(getattr(obj, "Edges", ()) or ()) if name else []
+    if not edges:
+        return []
+    first, second = float(edges[0][1]), float(edges[0][2])
+    return [(name, first)] + ([] if abs(first - second) <= 1e-9 * max(first, second) else [(name + "2", second)])
+
+
 def _unit_of(user_string: str) -> str:
     """The unit part of a quantity's user string ("-2 mm" -> "mm")."""
     return re.sub(r"^[\s+\-0-9.,eE]+", "", user_string or "").strip()
@@ -186,6 +206,9 @@ class FeatureTree:
 
 
 def _parameters(obj) -> list[Parameter]:
+    from .replay_feature import whole_only  # noqa: PLC0415
+    from .solid_edit import limit_body  # noqa: PLC0415
+
     parameters: list[Parameter] = []
     engine = dict(getattr(obj, "ExpressionEngine", ()) or ())
 
@@ -198,6 +221,8 @@ def _parameters(obj) -> list[Parameter]:
             continue
         if type_id not in _EDITABLE_TYPES:
             continue
+        if type_id == "App::PropertyInteger" and whole_only(obj, prop):
+            type_id = "App::PropertyFloat"  # a factor stored as a whole number takes a fraction (PLAN-038 F-3-5)
 
         try:
             raw = getattr(obj, prop)
@@ -222,17 +247,12 @@ def _parameters(obj) -> list[Parameter]:
             )
         )
 
-    blend = BLEND_PARAMETERS.get(getattr(obj, "TypeId", ""))
-    edges = list(getattr(obj, "Edges", ()) or ()) if blend else []
-    if edges:
-        parameters.append(
-            Parameter(
-                name=blend,
-                value=float(edges[0][1]),
-                type_id="App::PropertyLength",
-                unit="mm",
-            )
-        )
+    for name, size in blend_sizes(obj):
+        parameters.append(Parameter(name=name, value=size, type_id="App::PropertyLength", unit="mm"))
+    if limit_body(obj) is not None:
+        parameters.append(Parameter(name="UpToOffset", value=float(obj.FoamUpToOffset),
+                                    type_id="App::PropertyDistance", unit="mm"))
+        parameters.append(Parameter(name="FollowBody", value=True, type_id="App::PropertyBool"))
     return parameters
 
 
@@ -252,7 +272,8 @@ def build(document) -> FeatureTree:
     child_names: set[str] = set()
 
     for obj in document.Objects:
-        if obj.Name in (UNDO_RECORD_OBJECT, STORE_OBJECT, MATERIAL_STORE) or is_scene_object(obj):
+        if (obj.Name in (UNDO_RECORD_OBJECT, STORE_OBJECT, MATERIAL_STORE) or is_scene_object(obj)
+                or hasattr(obj, "BoundInput")):  # F-21-1: the stand-in for an input held in another part
             # Hidden carriers of region names / named cameras on the undo stack, and the display scene
             # (PLAN-028: settings, lights, grid), not features.
             continue
@@ -290,6 +311,8 @@ def build(document) -> FeatureTree:
         # recompute graph rather than a shape we invent.
         # (a held feature's links are stored in its hold record, so ask history for them).
         for dependency in history.inputs_of(obj):
+            shown = getattr(document.getObject(dependency), "BoundInput", None)
+            dependency = shown.Name if shown is not None else dependency
             node.children.append(dependency)
             child_names.add(dependency)
 

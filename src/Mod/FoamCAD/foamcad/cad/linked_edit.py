@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from . import relation_group as rg
+from .bound_inputs import binding, warn_old_results
 
 #: Ops whose result is an edit of their `base` (its new tip). Mirror, Pattern and the move ops are not: a copy or a
 #: placement is not a new shape of the same body.
@@ -30,8 +31,16 @@ _NOT_EDITS = frozenset({"DIRECT.MOVE.BODY", "DIRECT.MOVE.COMPONENT", "DIRECT.SEL
                         # source was split and the pattern stayed whole beside its pieces
                         "DIRECT.SPLIT.BODY"})
 _CAD_EDITS = frozenset({"CAD.FILLET", "CAD.CHAMFER", "CAD.FILLET.VARIABLE", "CAD.SHELL"})
+#: F-6-17: also edits of their `base`, whose parameters hold places in the frame of the instance (`_carry_places`).
+_PLACED_EDITS = frozenset({"CAD.HOLE", "CAD.DRAFT"})
 #: Ops that combine several bodies: the tool body is not an instance edit, so `base` is not redirected.
 _NO_REDIRECT_PREFIX = ("DIRECT.COMBINE.",)
+#: Features on a body that cannot be picked on a component. This list only gives the refusal before the work:
+#: `refuse_replaced` refuses every other command that would take a body out of its assembly.
+_ON_BODIES = frozenset({"CAD.PAD", "CAD.POCKET", "CAD.REVOLVE", "CAD.RIB", "CAD.BODY.MERGE", "CAD.WRAP",
+                        "CAD.BOOLEAN.CUT", "CAD.BOOLEAN.FUSE", "CAD.BOOLEAN.COMMON"})
+
+_REGION = "DIRECT.PULL.SKETCH_REGION"  # F-24-8: Join and Cut name the body
 
 #: Matching tolerance for a face / edge found again on the source (mm, and relative for areas / lengths).
 _TOL = 1e-4
@@ -39,7 +48,8 @@ _REL = 1e-6
 
 
 def is_edit(command_id: str) -> bool:
-    return (command_id.startswith(_EDIT_PREFIX) and command_id not in _NOT_EDITS) or command_id in _CAD_EDITS
+    return (command_id.startswith(_EDIT_PREFIX) and command_id not in _NOT_EDITS) \
+        or command_id in _CAD_EDITS or command_id in _PLACED_EDITS
 
 
 # ------------------------------------------------------------------ pure geometry (unit-tested)
@@ -92,7 +102,7 @@ class Redirect:
 
 #: Keys that hold FaceN / EdgeN indices on `base` in ops the recorder table (facade.params.REFERENCES) leaves out
 #: (Offset face, Shell, Replace face, Fill...): carried like the listed ones, never left pointing at the copy.
-_INDEX_KEYS = ("faces", "seed", "edges")
+_INDEX_KEYS = ("faces", "seed", "edges", "face", "neutral_face")
 
 
 def _index_keys(command_id: str) -> list[str]:
@@ -120,6 +130,65 @@ def _indices(value) -> list[int] | None:
         return [int(str(v).replace("Face", "").replace("Edge", "")) for v in items]
     except ValueError:
         return None
+
+
+def _as_given(value, found: list):
+    """The indices `found` in the form `value` had: a list or one, numbers or "FaceN"."""
+    items = value if isinstance(value, (list, tuple)) else [value]
+    kind = next((k for k in ("Face", "Edge") if str(items[0]).startswith(k)), "") if items else ""
+    found = [f"{kind}{n}" if kind else n for n in found]
+    return found if isinstance(value, (list, tuple)) else found[0]
+
+
+def _back(transform, point, free=False) -> tuple:
+    """The source point that `transform` (a rigid motion or a mirror image) puts at `point`; `free`: a direction."""
+    start = transform((0.0, 0.0, 0.0))
+    axes = [[a - b for a, b in zip(transform(unit), start)] for unit in ((1.0, 0, 0), (0, 1.0, 0), (0, 0, 1.0))]
+    rest = point if free else [p - s for p, s in zip(point, start)]
+    return tuple(sum(a * r for a, r in zip(axis, rest)) for axis in axes)
+
+
+def _carry_places(command_id: str, params: dict, instance, source, transform, element) -> None:
+    """The places, directions and references of a hole or draft on `instance`, as they are on `source`.
+    `element(kind, number)` finds an edge or face of the instance on the source."""
+    if command_id not in _PLACED_EDITS:
+        return
+    from ..facade.envelope import Quantity  # noqa: PLC0415
+    from .units import to_mm  # noqa: PLC0415
+
+    def place(row):
+        return [Quantity(v, "mm") for v in _back(transform, [to_mm(p) for p in row])]
+
+    def reference(text):
+        name, _dot, sub = str(text).partition(".")
+        if name != instance.Name:
+            return text
+        kind = sub.rstrip("0123456789")
+        if kind not in ("Face", "Edge"):
+            raise ValueError(f"{text} could not be carried to {source.Label}; pick it on {source.Label}")
+        return f"{source.Name}.{kind}{element(kind, int(sub[len(kind):]))}"
+
+    if params.get("position") is not None:
+        params["position"] = place(params["position"])
+    if params.get("positions"):
+        params["positions"] = [place(row) for row in params["positions"]]
+    if params.get("up_to"):
+        params["up_to"] = reference(params["up_to"])
+    if params.get("from_edges"):
+        params["from_edges"] = [dict(row, edge=reference(row["edge"])) for row in params["from_edges"]]
+    if params.get("steps"):
+        params["steps"] = [dict(row, faces=[element("Face", n) for n in _indices(row["faces"])],
+                                neutral_face=element("Face", _indices(row["neutral_face"])[0]))
+                           for row in params["steps"]]
+    if params.get("pull_direction") is not None:
+        from .draft_ext import pull_vector  # noqa: PLC0415
+
+        pull = _vec(pull_vector(params["pull_direction"]))
+        params["pull_direction"] = list(_back(transform, pull, free=True))
+        if params.get("parting_height") is not None:
+            height = to_mm(params["parting_height"])
+            point = _back(transform, [height * p for p in pull])
+            params["parting_height"] = Quantity(sum(a * b for a, b in zip(point, params["pull_direction"])), "mm")
 
 
 def _vec(v):
@@ -250,6 +319,10 @@ def resolve(doc, command_id: str, params: dict) -> Redirect | None:
 
     component = _component_source(instance)
     if component is not None:
+        from .assembly_scale import is_lightweight, lightweight_text  # noqa: PLC0415
+
+        if is_lightweight(instance):
+            raise ValueError(lightweight_text([instance], "refer"))
         source_doc = getattr(component, "Document", doc)
         if source_doc is not doc:
             raise ValueError(f"{instance.Label} shows part {component.Label} of {file_label(source_doc)}; nothing was "
@@ -257,8 +330,11 @@ def resolve(doc, command_id: str, params: dict) -> Redirect | None:
                              "file (Edit in Context edits a part stored in this document)")
         leaves = _link_leaves(instance, component)
         if len(leaves) == 1 and leaves[0][1] == "":
-            return Redirect("component", instance, component, dict(params, base=component.Name),
-                            _links_to(doc, component))
+            new = dict(params, base=component.Name)
+            if command_id in _PLACED_EDITS:
+                _carry_places(command_id, new, instance, component, _motion(instance.Shape, component),
+                              lambda _kind, number: number)
+            return Redirect("component", instance, component, new, _links_to(doc, component))
         return _redirect_leaf(doc, command_id, params, instance, component, leaves, keys)
 
     group = rg.group_of(instance)
@@ -269,6 +345,7 @@ def resolve(doc, command_id: str, params: dict) -> Redirect | None:
     transforms = (_mirror_transforms(instance) if instance.TypeId == "Part::Mirroring"
                   else _array_transforms(instance, source))
     new = dict(params, base=source.Name)
+    used = transforms[0] if transforms else None
     for key in keys:
         wanted = _indices(params[key])
         if wanted is None or not transforms:
@@ -280,8 +357,26 @@ def resolve(doc, command_id: str, params: dict) -> Redirect | None:
         if len(picked) != len(wanted) or None in found:
             raise ValueError(f"{instance.Label} is a linked {kind} copy of {source.Label}: the picked {key} "
                              f"is not on the source (a face made where copies meet); pick it on {source.Label}")
-        new[key] = found if isinstance(params[key], (list, tuple)) else found[0]
+        new[key] = _as_given(params[key], found)
+        used = next((t for t in transforms if None not in match_elements(picked, _sigs(source.Shape, key), [t])), used)
+
+    def element(name, number):
+        key = "edges" if name == "Edge" else "faces"
+        found = match_elements([_sigs(instance.Shape, key)[number - 1]], _sigs(source.Shape, key), transforms)[0]
+        if found is None:
+            raise ValueError(f"{instance.Label} is a linked {kind} copy of {source.Label}: {name}{number} is not on "
+                             f"the source; pick it on {source.Label}")
+        return found
+
+    if used is not None:
+        _carry_places(command_id, new, instance, source, used, element)
     return Redirect(kind, instance, source, new, [m for m in group.Group if m is not source])
+
+
+def _motion(shown, source):
+    """Source point -> the component: `shown` is the source's shape as the component places it."""
+    whole = shown.Placement.multiply(source.Shape.Placement.inverse())
+    return lambda p: _vec(whole.multVec(_vector(p)))
 
 
 def _redirect_leaf(doc, command_id, params, link, component, leaves, keys):
@@ -302,8 +397,14 @@ def _redirect_leaf(doc, command_id, params, link, component, leaves, keys):
             if not picked or len(picked) != len(wanted) or None in found:
                 ok = False
                 break
-            new[key] = found if isinstance(params[key], (list, tuple)) else found[0]
+            new[key] = _as_given(params[key], found)
         if ok:
+            def element(kind, number, through=through):
+                key = "edges" if kind == "Edge" else "faces"
+                return match_elements([_sigs(whole, key)[number - 1]], _sigs(through, key), [lambda p: p])[0]
+
+            if command_id in _PLACED_EDITS:
+                _carry_places(command_id, new, link, leaf, _motion(through, leaf), element)
             return Redirect("component", link, leaf, new, _links_to(doc, component))
     raise ValueError(f"the picked faces of {link.Label} are not on one body of part {component.Label}")
 
@@ -334,23 +435,30 @@ def _new_tip(created, source):
     return tip
 
 
-def repoint(source, tip, doc) -> tuple[list, list]:
-    """Point every instance of `source` at `tip`: (copies of its group, links). `tip` takes `source`'s place."""
+def repoint(source, tip, doc, warnings=None) -> tuple[list, list]:
+    """Point every instance of `source` at `tip`: (copies of its group, links). `tip` takes `source`'s place. An
+    instance `tip` itself is made of stays: it would be made of itself."""
+    from . import joint_data  # noqa: PLC0415
+
     copies, links = [], []
+    parts = getattr(tip, "OutListRecursive", None) or ()
+    follow_source = getattr(joint_data, "follow_source", None)  # PLAN-038 F-6-16: the joints' faces
     group = rg.group_of(source)
     if group is not None:
         members = list(group.Group)
         group.Group = [tip if m is source else m for m in members if m is not tip]
         for member in members:
             name = rg.copy_link(member)
-            if member is not source and member is not tip and name and getattr(member, name, None) is source:
+            if member is not source and member is not tip and member not in parts and name and getattr(member, name, None) is source:
                 setattr(member, name, tip)
                 copies.append(member)
     from .instances import is_link  # noqa: PLC0415
 
     for obj in list(getattr(doc, "Objects", ())):
-        if is_link(obj) and getattr(obj, "LinkedObject", None) is source:
+        if is_link(obj) and getattr(obj, "LinkedObject", None) is source and obj not in parts:
             obj.LinkedObject = tip
+            if follow_source is not None:
+                follow_source(obj, source.Shape, tip.Shape, warnings if warnings is not None else [])
             links.append(obj)
     return copies, links
 
@@ -379,7 +487,9 @@ def refuse_components(doc, command_id: str, params: dict) -> None:
     did not change. Raises ValueError naming the component and the way to edit its part (D17)."""
     from .assembly_export import is_occurrence  # noqa: PLC0415
 
-    keys, tool = (("target",), "Scale") if command_id == SCALE else (("base", "tool", "tools"), "Combine")
+    keys, tool = {SCALE: (("target",), "Scale"), _REGION: (("target_body",), "Pull"),
+                  **dict.fromkeys(_ON_BODIES, (("base",), "This tool"))}.get(
+        command_id, (("base", "tool", "tools"), "Combine"))
     for key in keys:
         raw = params.get(key)
         for name in [raw] if isinstance(raw, str) else list(raw or ()):
@@ -387,28 +497,130 @@ def refuse_components(doc, command_id: str, params: dict) -> None:
             assembly = _assembly_of(obj) if obj is not None and is_occurrence(obj) else None
             if assembly is None:
                 continue
-            part = _component_source(obj) or getattr(obj, "LinkedObject", None)
-            part_doc = getattr(part, "Document", None)
-            if part is not None and part_doc is not doc:
-                how = (f"Right-click {obj.Label} and choose Open Part to edit part {part.Label} in its own file "
-                       f"({file_label(part_doc)})")
-            else:
-                how = f"Double-click {obj.Label} to edit its part in context"
-            raise ValueError(f"{obj.Label} is a component of {assembly.Label}; {tool} changes bodies, not components, "
-                             f"so nothing was changed. {how}")
+            _refuse_component(doc, obj, assembly, tool)
+
+
+def _refuse_component(doc, obj, assembly, tool: str) -> None:
+    from .assembly_scale import definition  # noqa: PLC0415
+
+    part = definition(obj, load=False)
+    part_doc = getattr(part, "Document", None)
+    if part is not None and part_doc is not doc:
+        how = (f"Right-click {obj.Label} and choose Open Part to edit part {part.Label} in its own file "
+               f"({file_label(part_doc)})")
+    else:
+        how = f"Double-click {obj.Label} to edit its part in context"
+    raise ValueError(f"{obj.Label} is a component of {assembly.Label}; {tool} changes bodies, not components, "
+                     f"so nothing was changed. {how}")
+
+
+def refuse_replaced(ctx, link) -> None:
+    """F-6-17: a command that built a body from an assembly component and hid the component is refused whatever its
+    name: the body is outside the assembly, and the part did not change."""
+    assembly = _assembly_of(link)
+    if assembly is None:
+        return
+    from .handlers import GeometryError  # noqa: PLC0415
+
+    try:
+        _refuse_component(ctx.document, link, assembly, "This tool")
+    except ValueError as exc:
+        raise GeometryError(f"{ctx.command.command_id}: {exc}") from None
+
+
+def _refuse_used_up(ctx, links) -> None:
+    """F-24-8: the same for a component that the command found itself (the body a sketch is drawn on), of those shown
+    before it: one that a new solid is built on and that is hidden now."""
+    if not links:
+        return
+    doc = ctx.document
+    created = [doc.getObject(ref.identifier) for ref in ctx.created if ref.kind == "object"]
+    solids = {o.Name for o in created if o is not None and o.TypeId != "App::Link"  # an inserted component builds nothing
+              and getattr(getattr(o, "Shape", None), "Solids", None)}
+    for link in links if solids else ():
+        if not link.Visibility and solids & {o.Name for o in link.InListRecursive}:
+            refuse_replaced(ctx, link)
+
+
+#: F-22-14: commands that read the shape of what they are given...
+_READS_SHAPE = ("CAD.", "CFD.", "DIRECT.", "PREP.")
+#: ...except those that only change how it is shown, listed or arranged, and those that say so themselves.
+_READS_NO_SHAPE = (
+    "CAD.APPEARANCE.", "CAD.ASSEMBLY.", "CAD.BATCH", "CAD.BIM.CLASSIFICATION", "CAD.BIM.ELEMENT.", "CAD.BIM.HIERARCHY",
+    "CAD.BIM.IFC_", "CAD.BIM.LEVEL", "CAD.BIM.SECTION_PLANE", "CAD.CAMERA.", "CAD.CLEARANCE", "CAD.COMPARE.",
+    "CAD.COMPONENT.", "CAD.CONTEXT.REPAIR", "CAD.CONTEXT.UPDATE", "CAD.CONTEXT.WHERE_USED", "CAD.DELETE", "CAD.DISPLAY.",
+    "CAD.FEATURE.", "CAD.GROUP.", "CAD.HISTORY.", "CAD.INTERFERENCE", "CAD.LAYOUT.", "CAD.MATERIAL.", "CAD.MEASURE",
+    "CAD.OBJECT.", "CAD.PART.", "CAD.REFERENCE.", "CAD.RELATION.", "CAD.SCENE.", "CAD.SPREADSHEET.", "CAD.VISIBILITY.",
+    "DIRECT.SELECT", "DIRECT.STACK.")
+#: ...and those that move or repeat a component: it stays lightweight, its copies are too.
+_ON_COMPONENTS = ("CAD.MIRROR", "CAD.PATTERN.", "DIRECT.MOVE.")
+_NAMES_NO_SHAPE = frozenset({"name", "label", "title", "assembly", "body", "parent"})
+
+
+def refuse_boxes(ctx) -> None:
+    """F-22-14: nothing is built from, cut with or checked on the box that a lightweight component shows."""
+    command_id = ctx.command.command_id
+    if not command_id.startswith(_READS_SHAPE) or command_id.startswith(_READS_NO_SHAPE):
+        return
+    from .assembly_export import is_occurrence, stand_ins  # noqa: PLC0415
+    from .assembly_scale import lightweight_text  # noqa: PLC0415
+
+    doc, found = ctx.document, []
+
+    def look(value):
+        if isinstance(value, str):
+            obj = doc.getObject(value)
+            if obj is None:  # LC.Face1, Asm.LC.Face1
+                obj = next((o for o in map(doc.getObject, reversed(value.split("."))) if o is not None), None)
+            if obj is not None and obj not in found:
+                found.append(obj)
+        elif isinstance(value, dict):
+            for item in value.values():
+                look(item)
+        elif isinstance(value, (list, tuple, set)):
+            for item in value:
+                look(item)
+
+    for key, value in ctx.command.params.items():
+        if key in _NAMES_NO_SHAPE:
+            continue
+        if key in ("base", "objects", "target") and command_id.startswith(_ON_COMPONENTS):
+            names = [value] if isinstance(value, str) else value if isinstance(value, (list, tuple)) else ()
+            if all(is_occurrence(doc.getObject(str(name))) for name in names):
+                continue
+        look(value)
+    light = stand_ins(found)[0] if found else []
+    if light:
+        from .handlers import GeometryError  # noqa: PLC0415
+
+        raise GeometryError(f"{command_id}: {lightweight_text(light, 'build')}")
 
 
 def run(ctx, handler) -> None:
     """Run `handler` for ctx's command with the instance resolved to its source, then update every instance."""
     doc = ctx.document
     command_id = ctx.command.command_id
-    if hasattr(doc, "getObject") and (command_id == SCALE or command_id.startswith(_NO_REDIRECT_PREFIX)):
+    if hasattr(doc, "getObject") and (command_id == SCALE or command_id in _ON_BODIES
+                                      or (command_id == _REGION
+                                          and ctx.command.params.get("result_policy") in ("join", "cut"))
+                                      or command_id.startswith(_NO_REDIRECT_PREFIX)):
         try:
             refuse_components(doc, command_id, dict(ctx.command.params))
         except ValueError as exc:
             from .handlers import GeometryError  # noqa: PLC0415
 
             raise GeometryError(f"{command_id}: {exc}") from None
+    links = [o for o in doc.findObjects("App::Link") if o.Visibility] if hasattr(doc, "findObjects") else []
+    if hasattr(doc, "getObject"):
+        refuse_boxes(ctx)
+    with binding(ctx):  # F-21-1: inputs held in different parts
+        _run(ctx, handler)
+    _refuse_used_up(ctx, links)
+    warn_old_results(ctx)
+
+
+def _run(ctx, handler) -> None:
+    doc, command_id = ctx.document, ctx.command.command_id
     if command_id == SCALE and hasattr(doc, "getObject"):
         _run_scale(ctx, handler)
         return
@@ -431,7 +643,63 @@ def run(ctx, handler) -> None:
     propagate(ctx, shown)
 
 
+def join_members(doc, command_id: str, params: dict, later) -> tuple[dict, list]:
+    """BUG-4747: a batch holds one step per picked body, and two of the bodies can show one source (a box and its
+    mirror copy, two components of one part). Their picks are one edit of that source: made one after the other, the
+    second would read its face numbers off a body the first has already changed.
+
+    `later` is the (id, operation, params) of the edits that directly follow. Returns the parameters to run with and
+    the ids of the later steps they now include. Raises GeometryError when a later step asks another edit of the
+    same source, which cannot be joined."""
+    if not hasattr(doc, "getObject") or not is_edit(command_id):
+        return params, []
+
+    def on_source(operation, given):
+        try:
+            redirect = resolve(doc, operation, dict(given))
+        except ValueError:
+            return None  # said at that step's own turn
+        return redirect.params if redirect is not None else given
+
+    first = on_source(command_id, params)
+    keys, joined = _index_keys(command_id), []
+
+    def rest(given):
+        return {k: v for k, v in given.items() if k != "name" and not (k in keys and isinstance(v, (list, tuple)))}
+
+    for step, operation, given in later:
+        if given.get("base") == params.get("base"):
+            continue  # the same body again: its edits follow each other, as single commands do
+        other = on_source(operation, given)
+        if first is None or other is None or other.get("base") is None or other["base"] != first.get("base"):
+            continue
+        picks, more = ({k: _indices(p[k]) for k in keys if isinstance(p.get(k), (list, tuple))} for p in (first, other))
+        if (operation != command_id or rest(other) != rest(first) or picks.keys() != more.keys()
+                or None in (*picks.values(), *more.values())):
+            from .handlers import GeometryError  # noqa: PLC0415
+
+            label = doc.getObject(first["base"]).Label
+            raise GeometryError(f"{command_id}: {doc.getObject(params['base']).Label} and "
+                                f"{doc.getObject(given['base']).Label} are linked and both show {label}, and different "
+                                f"edits were asked of them; nothing was changed. Make the edits one after the other")
+        first = dict(first, **{k: list(dict.fromkeys(picks[k] + more[k])) for k in picks})
+        joined.append(step)
+    return (first, joined) if joined else (params, [])
+
+
+def follow_result(ctx, source, result, shown: dict) -> None:
+    """F-6-17: every instance of `source` that still shows it shows `result`, whatever command made that."""
+    doc = ctx.document
+    part, part_links = _definition(source, doc)
+    outside = bool(part_links) and part not in result.InListRecursive
+    parts = result.OutListRecursive
+    if outside or rg.group_of(source) is not None or any(link not in parts for link in _links_to(doc, source)):
+        _follow(ctx, source, result, shown)
+
+
 def propagate(ctx, shown: dict) -> None:
+    if ctx.command.command_id in _PLACED_EDITS:
+        return  # a hole's result is the Body it makes: facade.succession knows it and calls `follow_result`
     doc = ctx.document
     created = [doc.getObject(ref.identifier) for ref in ctx.created if ref.kind == "object"]
     created = [o for o in created if o is not None]
@@ -453,10 +721,11 @@ def members_shown(copies, source_shown: bool) -> int:
 def _follow(ctx, source, tip, shown: dict) -> None:
     """Every instance of `source` shows `tip` now; `tip` takes `source`'s place and visibility."""
     from ..facade.envelope import EntityRef  # noqa: PLC0415
+    from ..facade.result_names import BODY_LABEL  # noqa: PLC0415
     from .handlers import _recompute  # noqa: PLC0415
 
     doc = ctx.document
-    copies, links = repoint(source, tip, doc)
+    copies, links = repoint(source, tip, doc, ctx.warnings)
     part, part_links = (source, links) if links else _definition(source, doc)
     if part_links and not links:
         _join_definition(ctx, part, source, tip)
@@ -477,7 +746,9 @@ def _follow(ctx, source, tip, shown: dict) -> None:
         count = members_shown(copies, shown.get(source.Name, True))
         ctx.warnings.append(f"Applied to the {count} linked members of {group.Label}")
     if part_links:
-        ctx.warnings.append(f"Edited part {part.Label} ({len(part_links)} instances)")
+        # an edit that named its result labelled the replaced body "<name> original"
+        label = (getattr(part, BODY_LABEL, None) or [part.Label])[0]
+        ctx.warnings.append(f"Edited part {label} ({len(part_links)} instances)")
 
 
 #: D23 (owner 2026-11-24): CAD.SCALE on a member of a Symmetry / Pattern group scales the group's source about the
@@ -748,14 +1019,14 @@ def current_body(source):
 FOLLOWED = "FoamCADFollowed"
 
 
-def stored_file(link) -> str:
+def stored_file(link, prop="LinkedObject") -> str:
     """The absolute path of the file a link's part is stored in, read from the link itself ('' for this document)."""
     import io  # noqa: PLC0415
     import os  # noqa: PLC0415
     import zipfile  # noqa: PLC0415
     from xml.etree import ElementTree  # noqa: PLC0415
 
-    with zipfile.ZipFile(io.BytesIO(bytes(link.dumpPropertyContent("LinkedObject")))) as content:
+    with zipfile.ZipFile(io.BytesIO(bytes(link.dumpPropertyContent(prop)))) as content:
         xlink = ElementTree.fromstring(content.read("Persistence.xml")).find("XLink")
     path = xlink.get("file", "") if xlink is not None else ""
     return os.path.abspath(os.path.join(os.path.dirname(link.Document.FileName), path)) if path else ""
@@ -780,6 +1051,7 @@ def follow_files(ctx, links) -> bool:
     """D17: point each of `links` at the current body of its part, when the part was edited in another file. True
     when one changed."""
     from ..facade.envelope import EntityRef  # noqa: PLC0415
+    from . import joint_data  # noqa: PLC0415
     from .handlers import _recompute  # noqa: PLC0415
 
     followed = False
@@ -794,7 +1066,11 @@ def follow_files(ctx, links) -> bool:
                 link.setEditorMode(FOLLOWED, 2)
             earlier = [name for name in getattr(link, FOLLOWED)[1:] if name not in (source.Name, current.Name)]
             setattr(link, FOLLOWED, [source.Document.FileName] + earlier + [source.Name])
+            shown = link.LinkedObject
             link.LinkedObject = current
+            if shown is not None:  # PLAN-038 F-6-16: its joints stay on their faces
+                link.recompute()  # until then a link to another file answers with the body it showed before
+                joint_data.follow_source(link, shown.Shape, current.Shape, ctx.warnings)
         elif "Touched" not in link.State:
             continue
         followed = True

@@ -32,6 +32,7 @@
 #include "Document.h"
 #include "DocumentObject.h"
 #include "Property.h"
+#include "SavedValues.h"
 
 
 FC_LOG_LEVEL_INIT("App", true, true)
@@ -370,7 +371,8 @@ void TransactionObject::applyChn(Document& /*Doc*/, TransactionalObject* pcObj, 
             //     continue;
             // }
             try {
-                prop->Paste(*data.property);
+                const auto displayed = SavedValues::displayed(*prop, *data.property);  // FoamCAD (F-20-3)
+                prop->Paste(displayed ? *displayed : *data.property);
             }
             catch (Base::Exception& e) {
                 e.reportException();
@@ -392,7 +394,8 @@ void TransactionObject::setProperty(const Property* pcProp)
         static_cast<DynamicProperty::PropData&>(data) =
             pcProp->getContainer()->getDynamicPropertyData(pcProp);
         data.propertyOrig = pcProp;
-        data.property = pcProp->Copy();
+        const Property* user = SavedValues::of(*pcProp);  // FoamCAD (F-20-3): never a temporary display's value
+        data.property = (user ? user : pcProp)->Copy();
         data.propertyType = pcProp->getTypeId();
         data.property->setStatusValue(pcProp->getStatus());
     }

@@ -186,6 +186,8 @@ def install_status_toggle(body, layout, before, menu):  # pragma: no cover - GUI
     import FoamGui
     from PySide import QtCore, QtWidgets
 
+    from .input_context import current_tab
+
     chip = QtWidgets.QLabel(tr("frames: waiting"), body)
     chip.setObjectName("FoamCADFrameTime")
     chip.setToolTip(tr("Frame time of the active view: frames per second, 95th-percentile and worst frame "
@@ -205,8 +207,7 @@ def install_status_toggle(body, layout, before, menu):  # pragma: no cover - GUI
 
     def active_widget():
         mdi = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
-        # currentSubWindow, not activeSubWindow: the latter is None while another application is in front
-        sub = mdi.currentSubWindow() if mdi is not None else None
+        sub = current_tab(mdi) if mdi is not None else None  # also while another application is in front
         return sub.widget() if sub is not None else None
 
     def refresh():

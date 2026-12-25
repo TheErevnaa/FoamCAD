@@ -38,6 +38,7 @@ from typing import Any, Callable
 from xml.sax.saxutils import escape, unescape
 
 from ..facade.envelope import OperationArtifact
+from ..support import file_stamps, open_files
 
 MANIFEST_NAME = "pack_and_go_manifest.json"
 DOCUMENT_XML = "Document.xml"
@@ -573,6 +574,31 @@ def _write_rewritten(source: str, dest: str, mapping: Callable[[str], str] | Non
     seal_like(dest, source)  # the copy of an encrypted document stays encrypted (F10)
 
 
+def copy_for_folder(source, dest, owner, new_owner) -> bool:
+    """F-22-15: write to *dest* the document *source*, a stand-in for the file *owner* (a checkpoint), as the file
+    *new_owner* of another folder: its links still lead to the files that those of *owner* lead to. False, with
+    nothing written, when no path has to change."""
+    folder = os.path.dirname(os.path.abspath(str(new_owner)))
+    if _key(folder) == _key(os.path.dirname(os.path.abspath(str(owner)))) or not _drain(
+            _iter_names_other_files(str(source), _READ_BYTES)):
+        return False
+
+    def mapping(old: str) -> str:
+        if not old or old.startswith("https://"):  # an object of the document itself; not a file
+            return old
+        path = _resolve(str(owner), old)
+        try:
+            return os.path.relpath(path, folder).replace("\\", "/")
+        except ValueError:  # on another drive
+            return path.replace("\\", "/")
+
+    try:
+        _write_rewritten(str(source), str(dest), mapping)
+    except zipfile.BadZipFile:  # no document: the reader says what it is
+        return False
+    return True
+
+
 def _sha256(path: str) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -620,6 +646,10 @@ def pack(top, target, *, flatten: bool = False, prefix: str = "", suffix: str = 
     if existing and not overwrite:
         raise PackError("%d file(s) already exist in the target (%s ...); pass overwrite=true or choose an empty "
                         "folder." % (len(existing), existing[0]))
+    for path in existing:
+        refused = open_files.refusal(path)
+        if refused:
+            raise PackError(refused)
     by_key = {n.key: n for n in nodes}
     for node in nodes:
         if node.status == "unreadable":
@@ -632,7 +662,17 @@ def pack(top, target, *, flatten: bool = False, prefix: str = "", suffix: str = 
 
     created_dirs: list[str] = []
     moved: list[str] = []
+    set_aside: list[tuple[str, str]] = []
     stage = ""
+
+    def put(temp: str, path: str) -> None:
+        if os.path.isfile(path):  # F-25-1: kept in the stage folder until the whole pack is written
+            aside = os.path.join(stage, "%d.old" % len(set_aside))
+            os.replace(path, aside)
+            set_aside.append((aside, path))
+        os.replace(temp, path)
+        moved.append(path)
+
     try:
         for directory in {os.path.dirname(n.target) for n in nodes if n.exists} | {out}:
             _makedirs(directory, created_dirs)
@@ -661,16 +701,23 @@ def pack(top, target, *, flatten: bool = False, prefix: str = "", suffix: str = 
         manifest_temp = os.path.join(stage, "manifest.tmp")
         Path(manifest_temp).write_text(json.dumps(result, indent=2), encoding="utf-8")
         for temp, node in staged:
-            os.replace(temp, node.target)
-            moved.append(node.target)
-        os.replace(manifest_temp, manifest_path)
-        moved.append(manifest_path)
+            put(temp, node.target)
+        put(manifest_temp, manifest_path)
     except (OSError, zipfile.BadZipFile, ValueError, UnicodeError) as exc:
         for path in moved:
             try:
                 os.remove(path)
             except OSError:
                 pass
+        lost = []
+        for aside, path in set_aside:
+            try:
+                os.replace(aside, path)
+            except OSError:
+                lost.append(os.path.basename(path))
+        if lost:  # the stage folder holds the only copies
+            raise PackError("Pack and Go failed: %s. The earlier files %s could not be put back; they are in %s"
+                            % (exc, ", ".join(lost), stage)) from exc
         _cleanup(stage, created_dirs)
         raise PackError("Pack and Go failed and removed what it had written: %s" % exc) from exc
     shutil.rmtree(stage, ignore_errors=True)
@@ -771,17 +818,16 @@ def _saved_path(ctx, op: str, given=None) -> str:
     return path
 
 
-def unsaved_open_documents(paths: list[str]) -> list[str]:
-    """Base names of the given files that are open in this session with unsaved (touched) objects."""
+def unsaved_open_documents(paths: list[str]) -> list:
+    """The open documents of the given files that have edits their file does not hold (F-1-5)."""
     try:
         import FoamApp  # noqa: PLC0415
         opened = list(FoamApp.listDocuments().values())
     except Exception:  # noqa: BLE001 - headless without FoamCAD: nothing is open
         return []
     wanted = {_key(p) for p in paths}
-    return sorted(os.path.basename(d.FileName) for d in opened
-                  if getattr(d, "FileName", "") and _key(d.FileName) in wanted
-                  and any("Touched" in (getattr(o, "State", ()) or ()) for o in getattr(d, "Objects", ())))
+    return sorted((d for d in opened if getattr(d, "FileName", "") and _key(d.FileName) in wanted
+                   and file_stamps.unsaved(d)), key=lambda d: os.path.basename(d.FileName))
 
 
 def pack_and_go(ctx) -> None:
@@ -792,7 +838,7 @@ def pack_and_go(ctx) -> None:
     source = _saved_path(ctx, op, params.get("source"))
     if not params.get("source"):
         document = _doc(ctx)
-        if any("Touched" in getattr(o, "State", ()) for o in getattr(document, "Objects", ())):
+        if file_stamps.unsaved(document):
             ctx.warnings.append("%s: the document has unsaved changes; the pack copies the saved file." % op)
     try:
         result = pack(source, params.get("target"), flatten=bool(params.get("flatten", False)),
@@ -811,7 +857,8 @@ def pack_and_go(ctx) -> None:
                                os.path.basename(who.get("document", ""))))
     for text in result["warnings"]:
         ctx.warnings.append("%s: %s" % (op, text))
-    result["unsaved_documents"] = unsaved_open_documents([f["source"] for f in result["files"]])
+    result["unsaved_documents"] = [
+        os.path.basename(d.FileName) for d in unsaved_open_documents([f["source"] for f in result["files"]])]
     for name in result["unsaved_documents"]:  # BUG-720: linked documents edited in this session
         if not params.get("source") and name == os.path.basename(source):
             continue  # the top document is already warned about above
@@ -823,7 +870,12 @@ def pack_and_go(ctx) -> None:
 def _live_resolved(document: Any, row: dict) -> bool:
     """True when the open document already holds a resolved link there (re-pointed in this session)."""
     obj = document.getObject(row["owner"]) if document is not None else None
-    if obj is None or row["property"] != "LinkedObject":
+    if obj is None:
+        return False
+    if row["property"] in ("ExpressionEngine", "cells"):
+        formulas = _formulas(obj, row["property"])
+        return bool(formulas) and not _missing_words(formulas, row["expected_path"])
+    if row["property"] != "LinkedObject":
         return False
     try:
         return getattr(obj, "LinkedObject", None) is not None
@@ -842,6 +894,8 @@ def query_references(ctx) -> None:
         rows = reference_rows(path)
     except PackError as exc:
         raise GeometryError("%s: %s" % (op, exc)) from exc
+    if document is not None:
+        rows += _lost_formula_rows(document, rows)
     for row in rows:
         if row["reason"] != "ok" and _live_resolved(document, row):
             row["reason"] = "ok"
@@ -879,17 +933,96 @@ def _open_document(path: str):
     return opened
 
 
+_DOCUMENT_WORD = re.compile(r"(?:<<([^<>]+)>>|(\w+))#")
+
+
+def _formulas(owner: Any, prop: str) -> list:
+    """(place, text, function that enters a text there) of the formulas of *owner*: its properties' or its cells'."""
+    if prop == "ExpressionEngine":
+        def enter(path, text):
+            owner.setExpression(path, None)      # the same text again would change nothing
+            owner.setExpression(path, text)
+        return [(path, text, enter) for path, text in list(owner.ExpressionEngine)]
+    if prop == "cells":
+        return [(cell, text, owner.set) for cell in owner.getNonEmptyCells()
+                for text in [owner.getContents(cell)] if text.startswith("=")]
+    return []
+
+
+def _unknown_words(formulas: list, skip: Any = None) -> set:
+    """What the formulas call documents that are not open (*skip* counts as not open)."""
+    import FoamApp  # noqa: PLC0415
+
+    known = {word for d in FoamApp.listDocuments().values() if d is not skip for word in (d.Name, d.Label)}
+    return {a or b for _place, text, _enter in formulas for a, b in _DOCUMENT_WORD.findall(text)} - known
+
+
+def _missing_words(formulas: list, was: str, skip: Any = None) -> list:
+    """What the formulas may call the document of the missing file *was*; [] when they name open documents only."""
+    unknown = _unknown_words(formulas, skip)
+    old = os.path.splitext(os.path.basename(was))[0]
+    if old in unknown:  # a model FoamCAD up to 1.1.6 saved
+        return [old]
+    # App::PropertyLinks calls the document of a missing file by its name with "_missing"
+    called = re.compile(r"(?:%s|%s)\d*_missing\d*" % (re.escape(old), re.escape(re.sub(r"\W", "_", old))))
+    return sorted(filter(called.fullmatch, unknown)) or (list(unknown) if len(unknown) == 1 else [])
+
+
+def _lost_formula_rows(document: Any, rows: list) -> list:
+    """Rows for the formulas that name a document neither open nor linked in the file: a FoamCAD up to 1.1.6 dropped
+    the path when the model was saved while the file was missing (F-1-6), so Locate is the way to connect them again."""
+    listed = {(r["owner"], r["property"]) for r in rows}
+    lost = []
+    for obj in document.Objects:
+        for prop in ("ExpressionEngine", "cells"):
+            if prop not in obj.PropertiesList or (obj.Name, prop) in listed:
+                continue
+            formulas = _formulas(obj, prop)
+            for word in sorted(_unknown_words(formulas)):
+                target = re.compile(r"(?:<<%s>>|\b%s)#(?:<<([^<>]+)>>|(\w+))" % (re.escape(word), re.escape(word)))
+                named = next(filter(None, (target.search(text) for _place, text, _enter in formulas)), None)
+                if named:
+                    lost.append({"document": document.FileName, "owner": obj.Name, "property": prop,
+                                 "name": named.group(1) or named.group(2), "file": "", "expected_path": word + ".foamcad",
+                                 "reason": "file_missing"})
+    return lost
+
+
+def _relink_formulas(owner: Any, prop: str, was: str, other: Any) -> int:
+    """F-1-7: enter the formulas that name the missing file *was* again, now that its document *other* is open; under
+    that document's label, or its name when another open document has the label too. The number of formulas entered."""
+    import FoamApp  # noqa: PLC0415
+
+    formulas = _formulas(owner, prop)
+    words = _missing_words(formulas, was, skip=other)
+    word = words[0] if len(words) == 1 else None  # two missing files of one name: which one is not known
+    found = 0
+    shared = sum(d.Label == other.Label for d in FoamApp.listDocuments().values()) > 1
+    called = other.Name + "#" if shared else "<<%s>>#" % other.Label
+    for place, text, enter in formulas if word else ():
+        new = _DOCUMENT_WORD.sub(lambda m: called if word in m.groups() else m.group(), text)
+        if new != text or word == other.Label:
+            enter(place, new)
+            found += 1
+    return found
+
+
 def locate_references(ctx) -> None:
     """DOC.REFERENCES.LOCATE: re-point a missing external link at a chosen file (or search a folder for them)."""
     GeometryError, _doc, _object, _record, _recompute = _helpers()
     op = "DOC.REFERENCES.LOCATE"
+    import FoamApp  # noqa: PLC0415
+
     params = ctx.command.params
     chosen = str(params.get("path") or "")
     if not chosen or not os.path.exists(chosen):
         raise GeometryError("%s: %s does not exist" % (op, chosen or "path"))
     document = _doc(ctx)
     saved = _saved_path(ctx, op)
-    rows = [r for r in reference_rows(saved) if r["reason"] != "ok" and not _live_resolved(document, r)]
+    rows = reference_rows(saved)
+    rows = [r for r in rows + _lost_formula_rows(document, rows)
+            if r["reason"] != "ok" and not _live_resolved(document, r)]
+    missing = {r["owner"] for r in rows}
     wanted_owner = params.get("object")
     if wanted_owner:
         rows = [r for r in rows if r["owner"] == str(wanted_owner)]
@@ -911,6 +1044,12 @@ def locate_references(ctx) -> None:
         if not scan.readable:
             raise GeometryError("%s: %s is not a readable FoamCAD document (%s)" % (op, found, scan.error))
         name = str(params.get("name") or row["name"] or "")
+        before = set(FoamApp.listDocuments())
+
+        def refuse(why):
+            for opened in set(FoamApp.listDocuments()) - before:  # F-1-8: the wrong file does not stay open
+                FoamApp.closeDocument(opened)
+            raise GeometryError("%s: %s" % (op, why))
         try:
             other = _open_document(found)
         except Exception as exc:  # noqa: BLE001 - FoamCAD raises plain RuntimeError/OSError
@@ -920,20 +1059,28 @@ def locate_references(ctx) -> None:
             hits = other.getObjectsByLabel(name)
             target = hits[0] if hits else None
         if target is None:
-            raise GeometryError("%s: %s has no object %r (last known name of the link target)"
-                                % (op, found, name or "?"))
+            refuse("%s has no object %r (last known name of the link target)" % (found, name or "?"))
         owner = document.getObject(row["owner"])
-        if owner is None or row["property"] != "LinkedObject" or not hasattr(owner, "LinkedObject"):
-            raise GeometryError("%s: only a LinkedObject link can be re-pointed here (%s.%s)"
-                                % (op, row["owner"], row["property"]))
-        owner.LinkedObject = target
-        changed.append({"owner": owner.Name, "property": "LinkedObject", "was": row["expected_path"],
+        if owner is not None and row["property"] in ("ExpressionEngine", "cells"):
+            if not _relink_formulas(owner, row["property"], row["expected_path"], other):
+                refuse("no formula of %s names %s" % (row["owner"], os.path.basename(row["expected_path"])))
+        elif owner is None or row["property"] != "LinkedObject" or not hasattr(owner, "LinkedObject"):
+            refuse("only a LinkedObject link or a formula can be re-pointed here (%s.%s)"
+                   % (row["owner"], row["property"]))
+        else:
+            owner.LinkedObject = target
+        changed.append({"owner": owner.Name, "property": row["property"], "was": row["expected_path"],
                         "now": found, "object": target.Name})
         _record(ctx, owner, created=False)
     if not changed:
         raise GeometryError("%s: nothing named %s was found under %s" % (
             op, ", ".join(sorted({os.path.basename(r["expected_path"]) for r in unresolved})), chosen))
-    _recompute(ctx, document.getObject(changed[0]["owner"]))
+    broken = set()  # what still misses its file fails in this recompute too, and what depends on it
+    for name in missing - {row["owner"] for row in changed}:
+        left = document.getObject(name)
+        if left is not None:
+            broken.update(o.Name for o in [left, *left.InListRecursive])
+    _recompute(ctx, document.getObject(changed[0]["owner"]), known_broken=broken)
     ctx.artifacts.append(OperationArtifact(kind="document_references_located", payload={
         "changed": changed, "still_unresolved": unresolved}))
     for row in unresolved:

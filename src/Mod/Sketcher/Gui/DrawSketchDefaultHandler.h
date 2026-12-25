@@ -24,11 +24,14 @@
 #ifndef SKETCHERGUI_DrawSketchDefaultHandler_H
 #define SKETCHERGUI_DrawSketchDefaultHandler_H
 
+#include <algorithm>
+
 #include <Inventor/events/SoKeyboardEvent.h>
 
 #include <App/AutoTransaction.h>
 #include <Base/Exception.h>
 #include <Base/Console.h>
+#include <Base/Tools.h>
 #include <Gui/Command.h>
 
 #include <Mod/Sketcher/App/GeoEnum.h>
@@ -1350,6 +1353,32 @@ protected:
         );
 
         reassignVirtualSpace(initialConstraintCount);
+        passConstraintNamesOn();
+    }
+
+    /** @brief FoamCAD (BUG-4928): give the constraints added last, those of ShapeConstraints, the names of the
+     * constraints they were copied from.
+     *
+     * @details The Python text leaves the names out. A name still in use stays with its owner, so call this again
+     * after the originals were deleted: Move and Rotate lost the names, and with them what refers to them.*/
+    void passConstraintNamesOn()
+    {
+        auto* sketch = sketchgui->getSketchObject();
+        const int start = sketch->Constraints.getSize() - static_cast<int>(ShapeConstraints.size());
+        for (int i = 0; start >= 0 && i < static_cast<int>(ShapeConstraints.size()); ++i) {
+            const auto& name = ShapeConstraints[i]->Name;
+            const auto& stored = sketch->Constraints.getValues();
+            if (name.empty() || stored[start + i]->Type != ShapeConstraints[i]->Type
+                || std::ranges::any_of(stored, [&name](const auto* c) { return c->Name == name; })) {
+                continue;
+            }
+            Gui::cmdAppObjectArgs(
+                sketch,
+                "renameConstraint(%d, u'%s')",
+                start + i,
+                Base::Tools::escapeEncodeString(name)
+            );
+        }
     }
 
     /** @brief Function to draw as an edit curve all the geometry in the ShapeGeometry vector.*/

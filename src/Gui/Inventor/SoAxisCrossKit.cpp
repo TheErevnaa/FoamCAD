@@ -32,14 +32,24 @@
 # include <GL/gl.h>
 #endif
 
+#include <cmath>
 #include <sstream>
 
+#include <QGuiApplication>
+
+#include <Inventor/SbVec3d.h>
+#include <Inventor/actions/SoCallbackAction.h>
 #include <Inventor/actions/SoGetBoundingBoxAction.h>
+#include <Inventor/actions/SoGetMatrixAction.h>
+#include <Inventor/actions/SoGetPrimitiveCountAction.h>
 #include <Inventor/actions/SoGLRenderAction.h>
+#include <Inventor/actions/SoPickAction.h>
 #include <Inventor/bundles/SoMaterialBundle.h>
 #include <Inventor/bundles/SoTextureCoordinateBundle.h>
+#include <Inventor/elements/SoCacheElement.h>
 #include <Inventor/elements/SoLazyElement.h>
 #include <Inventor/elements/SoModelMatrixElement.h>
+#include <Inventor/elements/SoShapeStyleElement.h>
 #include <Inventor/elements/SoViewportRegionElement.h>
 #include <Inventor/elements/SoViewVolumeElement.h>
 #include <Inventor/nodekits/SoShapeKit.h>
@@ -62,6 +72,142 @@
 
 using namespace Gui;
 
+namespace
+{
+
+//! An action that meets no camera finds the cube from -1 to 1.
+bool hasCamera(const SbViewVolume& volume)
+{
+    return volume.getProjectionType() == SbViewVolume::PERSPECTIVE || volume.getNearDist() != -1.0F
+        || volume.getDepth() != 2.0F || volume.getWidth() != 2.0F;
+}
+
+/** The length at \a center that takes the given part of the width of the view.
+ * The geometry is that of SbViewVolume::getWorldToScreenScale(): the line of sight beside the one to \a center meets
+ * the plane across it. That one goes through the near plane in single precision, so its last digits follow the near
+ * plane; the box of the mark follows them, and the near plane follows the box: a perspective view was drawn without
+ * end. Here the near plane cancels out.
+ */
+double lengthAt(const SbDPViewVolume& volume, const SbVec3d& center, double part)
+{
+    if (volume.getProjectionType() == SbDPViewVolume::ORTHOGRAPHIC) {
+        return volume.getWidth() * part;
+    }
+    const SbVec3d sight = center - volume.getProjectionPoint();
+    const SbVec3d& ahead = volume.getProjectionDirection();
+    const SbVec3d right = ahead.cross(volume.getViewUp());
+    const double across = part * volume.getWidth() / volume.getNearDist() * std::fabs(sight.dot(ahead));
+    const double length = across * sight.length() * sight.cross(right).length()
+        / (sight.dot(sight) + across * sight.dot(right));
+    return length > 0.0 ? length : 1.0;  // a mark in the eye itself has no size
+}
+
+}  // namespace
+
+SO_NODE_SOURCE(SoScreenScale)
+
+SoScreenScale::SoScreenScale()
+    : drawnRatio(qGuiApp ? static_cast<float>(qGuiApp->devicePixelRatio()) : 1.0F)
+{
+    SO_NODE_CONSTRUCTOR(SoScreenScale);
+
+    SO_NODE_ADD_FIELD(active, (true));
+    SO_NODE_ADD_FIELD(scaleFactor, (1.0f));
+}
+
+SoScreenScale::~SoScreenScale() = default;
+
+void SoScreenScale::initClass()
+{
+    SO_NODE_INIT_CLASS(SoScreenScale, SoTransformation, "Transformation");
+}
+
+float SoScreenScale::sizeIn(SoState* state, float pixelRatio) const
+{
+    SbVec3f center(0.0f, 0.0f, 0.0f);
+    SoModelMatrixElement::get(state).multVecMatrix(center, center);  // world coords
+    const double width = SoViewportRegionElement::get(state).getViewportSizePixels()[0];
+    const SbDPViewVolume& volume = SoViewVolumeElement::get(state).getDPViewVolume();
+    return static_cast<float>(lengthAt(volume, SbVec3d(center), scaleFactor.getValue() / width) * pixelRatio);
+}
+
+float SoScreenScale::sizeFor(SoState* state) const
+{
+    if (hasCamera(SoViewVolumeElement::get(state))) {
+        return sizeIn(state, drawnRatio);  // a box kept above goes by the camera, the viewport and the place read here
+    }
+    SoCacheElement::invalidate(state);  // a box kept above would keep this size after the next drawing
+    return drawnSize;
+}
+
+void SoScreenScale::doAction(SoAction* action)
+{
+    if (active.getValue()) {
+        SoState* state = action->getState();
+        const float size = sizeFor(state);
+        SoModelMatrixElement::scaleBy(state, this, SbVec3f(size, size, size));
+    }
+}
+
+void SoScreenScale::GLRender(SoGLRenderAction* action)
+{
+    if (!active.getValue()) {
+        return;
+    }
+    SoState* state = action->getState();
+    SoCacheElement::invalidate(state);  // the size is worked out at each drawing
+    const float ratio = SoDevicePixelRatioElement::get(state);
+    const float size = sizeIn(state, ratio);
+    // the light of a shadow map sees the mark in a size of its own, which is not the size on the screen
+    if ((SoShapeStyleElement::get(state)->getFlags() & SoShapeStyleElement::SHADOWMAP) == 0) {
+        drawnSize = size;
+        drawnRatio = ratio;
+    }
+    SoModelMatrixElement::scaleBy(state, this, SbVec3f(size, size, size));
+}
+
+void SoScreenScale::callback(SoCallbackAction* action)
+{
+    if (!active.getValue()) {
+        return;
+    }
+    // The converters to VRML and X3D go by the types of Coin: they meet an SoScale of this size.
+    const float size = sizeFor(action->getState());
+    auto* scale = new SoScale;
+    scale->ref();
+    scale->scaleFactor.setValue(size, size, size);
+    action->traverse(scale);
+    scale->unref();
+}
+
+void SoScreenScale::getBoundingBox(SoGetBoundingBoxAction* action)
+{
+    SoScreenScale::doAction(action);
+}
+
+void SoScreenScale::getMatrix(SoGetMatrixAction* action)
+{
+    if (!active.getValue()) {
+        return;
+    }
+    SbMatrix scale;
+    scale.setScale(drawnSize);  // no camera is met on this way
+    action->getMatrix().multLeft(scale);
+    action->getInverse().multRight(scale.inverse());
+}
+
+void SoScreenScale::getPrimitiveCount(SoGetPrimitiveCountAction* action)
+{
+    SoScreenScale::doAction(action);
+}
+
+void SoScreenScale::pick(SoPickAction* action)
+{
+    SoScreenScale::doAction(action);
+}
+
+// --------------------------------------------------------------
+
 SO_KIT_SOURCE(SoShapeScale)
 
 //  Constructor.
@@ -74,9 +220,13 @@ SoShapeScale::SoShapeScale()
 
     SO_KIT_ADD_CATALOG_ENTRY(topSeparator, SoSeparator, false, this, "", false);
     SO_KIT_ADD_CATALOG_ABSTRACT_ENTRY(shape, SoNode, SoCube, true, topSeparator, "", true);
-    SO_KIT_ADD_CATALOG_ENTRY(scale, SoScale, false, topSeparator, shape, false);
+    SO_KIT_ADD_CATALOG_ENTRY(scale, SoScreenScale, false, topSeparator, shape, false);
 
     SO_KIT_INIT_INSTANCE();
+
+    auto* scale = static_cast<SoScreenScale*>(this->getAnyPart(SbName("scale"), true));
+    scale->active.connectFrom(&active);
+    scale->scaleFactor.connectFrom(&scaleFactor);
 }
 
 // Destructor.
@@ -84,37 +234,8 @@ SoShapeScale::~SoShapeScale() = default;
 
 void SoShapeScale::initClass()
 {
+    SoScreenScale::initClass();
     SO_KIT_INIT_CLASS(SoShapeScale, SoBaseKit, "BaseKit");
-}
-
-void SoShapeScale::GLRender(SoGLRenderAction* action)
-{
-    auto* scale = static_cast<SoScale*>(this->getAnyPart(SbName("scale"), true));
-    if (!this->active.getValue()) {
-        SbVec3f v(1.0f, 1.0f, 1.0f);
-        if (scale->scaleFactor.getValue() != v) {
-            scale->scaleFactor = v;
-        }
-    }
-    else {
-        SoState* state = action->getState();
-        const SbViewportRegion& vp = SoViewportRegionElement::get(state);
-        const SbViewVolume& vv = SoViewVolumeElement::get(state);
-
-        SbVec3f center(0.0f, 0.0f, 0.0f);
-        float nsize = this->scaleFactor.getValue() / float(vp.getViewportSizePixels()[0]);
-        SoModelMatrixElement::get(state).multVecMatrix(center, center);  // world coords
-        float sf = vv.getWorldToScreenScale(center, nsize);
-
-        sf *= SoDevicePixelRatioElement::get(state);
-
-        SbVec3f v(sf, sf, sf);
-        if (scale->scaleFactor.getValue() != v) {
-            scale->scaleFactor = v;
-        }
-    }
-
-    inherited::GLRender(action);
 }
 
 // --------------------------------------------------------------

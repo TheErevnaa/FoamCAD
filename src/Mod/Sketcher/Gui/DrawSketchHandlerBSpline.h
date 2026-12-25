@@ -598,11 +598,16 @@ private:
         if (state() == SelectMode::SeekSecond) {
             if (geoIds.size() > 1) {
                 // create B-spline from existing poles/knots
-                setState(SelectMode::End);
-                finish();
+                // FoamCAD BUG-4742: the change of mode calls finish(), which deletes this handler when
+                // the tool works once; a second finish() here then used the deleted handler
+                setState(SelectMode::End);  // no code after this line
             }
             else {
                 // We don't want to finish() as that'll create auto-constraints
+                // FoamCAD BUG-4742: the first pole is taken back here; only the continuous mode
+                // comes to onReset(), and without it the pole and its open command were left
+                Gui::Command::abortCommand();
+                tryAutoRecomputeIfNotSolve(sketchgui->getSketchObject());
                 handleContinuousMode();
             }
         }
@@ -740,7 +745,7 @@ private:
                 if (firstPoint) {  // First pole defaults to 1.0 weight
                     Gui::cmdAppObjectArgs(
                         sketchgui->getObject(),
-                        "addConstraint(Sketcher.Constraint('Weight',%d,%f)) ",
+                        "addConstraint(Sketcher.Constraint('Weight',%d,%.17g)) ",
                         geoId,
                         1.0
                     );
@@ -1182,7 +1187,9 @@ void DSHBSplineController::computeNextDrawSketchHandlerMode()
             auto& firstParam = onViewParameters[OnViewParameter::First];
             auto& secondParam = onViewParameters[OnViewParameter::Second];
 
-            if (firstParam->hasFinishedEditing || secondParam->hasFinishedEditing) {
+            // FoamCAD F-4-9: both, as in every other tool. With one of them, Tab from X placed the point at the
+            // pointer's Y and the typed Y became the next length.
+            if (firstParam->hasFinishedEditing && secondParam->hasFinishedEditing) {
                 double x = firstParam->getValue();
                 double y = secondParam->getValue();
                 handler->onButtonPressed(Base::Vector2d(x, y));
@@ -1273,7 +1280,7 @@ void DSHBSplineController::addConstraints()
             if (handler->distances[i + 1] > 0 && dofOk) {
                 Gui::cmdAppObjectArgs(
                     obj,
-                    "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
                     handler->geoIds[i],
                     static_cast<int>(pPos),
                     handler->geoIds[i + 1],

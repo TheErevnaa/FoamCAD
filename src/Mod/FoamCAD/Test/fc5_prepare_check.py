@@ -88,6 +88,12 @@ def run(facade, graph, command_id, **params):
     )
 
 
+def _landed(result):
+    """Committed; a review an earlier section left open is told with each later step and isn't the step's own."""
+    return result.status is LifecycleState.COMMITTED or (
+        result.status is LifecycleState.REQUIRES_REVIEW and "all of them pre-date this command" in result.message)
+
+
 def _artifact(result, kind):
     return next((a.payload for a in result.artifacts if a.kind == kind), None)
 
@@ -171,7 +177,7 @@ def certify_obj_import(facade, graph, workdir):
 
         result = run(facade, graph, truth["operation"], path=str(ref))
         if not check(
-            result.status is LifecycleState[expect["status"]],
+            _landed(result) if expect["status"] == "COMMITTED" else result.status is LifecycleState[expect["status"]],
             f"obj/{name}: lands in {result.status.value} "
             f"(expected {expect['status']})",
         ):
@@ -264,7 +270,7 @@ def certify_obj_import(facade, graph, workdir):
         encoding="utf-8",
     )
     result = run(facade, graph, "DOC.IMPORT.OBJ", path=str(quad))
-    if check(result.succeeded, f"a quad-faced OBJ imports: {result.status.value}"):
+    if check(_landed(result), f"a quad-faced OBJ imports: {result.status.value}"):
         translation = (_artifact(result, "import_report") or {}).get("mesh_translation", {})
         # 6 quads -> 6*(4-2) = 12 triangles, i.e. 6 added. Closed form.
         check(

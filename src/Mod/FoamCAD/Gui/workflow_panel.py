@@ -9,8 +9,10 @@ from .workflow_tree import recipe_tree, step_label, step_alias, suppress_refusal
 from .native_calls import fit_active as _fit_active
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 def adopt_branch(facade):
@@ -140,7 +142,7 @@ def show(facade):
             loaded["dirty"] = True
         for key, value in step.params.items():
             if isinstance(value, Quantity):
-                widget = QtWidgets.QDoubleSpinBox()
+                widget = number_spin_box()
                 widget.setRange(-1e12, 1e12)
                 widget.setDecimals(8)
                 widget.setSuffix(" " + value.unit)
@@ -151,7 +153,7 @@ def show(facade):
                 widget.setChecked(value)
                 editors[key] = widget.isChecked
             elif isinstance(value, (int, float)):
-                widget = QtWidgets.QSpinBox() if isinstance(value, int) else QtWidgets.QDoubleSpinBox()
+                widget = QtWidgets.QSpinBox() if isinstance(value, int) else number_spin_box()
                 widget.setRange(-1000000, 1000000)
                 widget.setValue(value)
                 editors[key] = widget.value
@@ -161,7 +163,7 @@ def show(facade):
                 coordinates.setContentsMargins(0, 0, 0, 0)
                 components = []
                 for item in value:
-                    component = QtWidgets.QDoubleSpinBox()
+                    component = number_spin_box()
                     component.setRange(-1e12, 1e12)
                     component.setDecimals(8)
                     component.setSuffix(' ' + item.unit)

@@ -234,15 +234,16 @@ def wait_undo(live, want, seconds=20.0):
         time.sleep(0.4)
 
 
-def choose(live, key, text):
-    """Pick *text* in the choice field *key*: click the box (its list pops up), click the entry."""
+def choose(live, key, text, shown=None):
+    """Pick *text* in the choice field *key*: click the box (its list pops up), click the entry (*shown*: the
+    words on it, where they are not the value)."""
     name, f = live.scroll_to(key)
     if f is None:
         return False
     for _ in range(3):
         live.ptr(action="click", widget=name, point=live.inside(f, live.geometry(name).get("width") or 270),
                  wait_ms=500)
-        live.ptr(action="click", item=text, wait_ms=500)
+        live.ptr(action="click", item=shown or text, wait_ms=500)
         if str((live.field(key) or {}).get("value")) == text:
             return True
         live.keys("Escape", wait_ms=200) if live.ui().get("menus") else None
@@ -338,12 +339,15 @@ def offset_curve(live, lane):
                "BUG-3030: Offset Curve opens on a 20 x 5 rectangle with a distance under half its width (2.5)",
                "distance=%r" % value)
     before, objects = live.undo() or 0, live.gui(names)
+    live.keys("Return", wait_ms=1500)  # PLAN-027 D5: the first Enter on untouched defaults asks, the next commits
+    lane.check((live.undo() or 0) == before, "D5: the first Enter on untouched defaults commits nothing",
+               "undo %s->%s" % (before, live.undo()))
     live.keys("Return", wait_ms=1500)
     after = wait_undo(live, before + 1)
     made = [n for n in live.gui(names) if n not in objects]
     lengths = live.gui(edge_lengths(made[-1])) if made else None
     lane.check(after == before + 1 and bool(made) and bool(lengths) and min(lengths) > 0.5,
-               "BUG-3030: Enter commits one undo step and the offset rectangle keeps every side",
+               "BUG-3030: the second Enter commits one undo step and the offset rectangle keeps every side",
                "undo %s->%s made=%s edge lengths=%s" % (before, after, made, lengths))
     live.shot("bug3030-offset")
     live.esc_to_idle()
@@ -453,11 +457,12 @@ def bulk_rename(live, lane):
     lane.note("Bulk Rename rows: %s" % rows)
     picked = [text for text, _on in rows if "Inlet" in text][:1] or [t for t, _ in rows][:1]
     for text in picked:
-        live.ptr(action="click", widget="FoamCADBulkRenameRegions", item=text, wait_ms=400)
-        live.keys("Space", wait_ms=300)
+        clicked = live.ptr(action="click", widget="FoamCADBulkRenameRegions", item=text, wait_ms=400)
+        pressed = live.keys("Space", wait_ms=300)
+        lane.note("click: %s; Space: %s" % (str(clicked)[:300], str(pressed)[:300]))
     ticked = [t for t, on in (live.gui(checklist_texts) or []) if on]
     lane.check(bool(ticked), "T350: a region is ticked in Bulk Rename by click and Space", str(ticked))
-    chose = choose(live, "operation", "number_sequentially")
+    chose = choose(live, "operation", "number_sequentially", "Number sequentially")  # M7: words, not the key
     lane.check(chose, "T350: number_sequentially chosen", str((live.field("operation") or {}).get("value")))
     live.set_field("start", "5", then="Tab", group="Advanced")
     before = live.undo() or 0
@@ -492,8 +497,13 @@ def check_references(live, lane):
                                               for f in live.panel().get("fields") or [] if f.get("visible")][:30])
     live.commit("Done")
     after = wait_undo(live, before + 1, seconds=30)
-    lane.check(after == before + 1, "T360: Check References Done refreshes the moved reference in one undo step",
-               "undo %s->%s" % (before, after))
+    # PLAN-038: a moved face keeps its name by itself, and Done then has nothing to do
+    rows = [str(row) for f in live.panel().get("fields") or [] if isinstance(f.get("value"), list)
+            for row in f["value"]]
+    followed = bool(rows) and all("| SAME |" in row for row in rows if row.startswith("RefTop"))
+    lane.check(after == before + 1 or followed and after == before,
+               "T360: Check References Done refreshes the moved reference in one undo step, or it already followed",
+               "undo %s->%s %s" % (before, after, rows))
     live.shot("t360-check-references")
     live.esc_to_idle()
 

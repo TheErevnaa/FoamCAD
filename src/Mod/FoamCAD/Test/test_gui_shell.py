@@ -111,6 +111,13 @@ def _option_fields(method: ast.FunctionDef) -> dict[str, bool]:
     return found
 
 
+def _form_node(path: str, owner: str) -> ast.FunctionDef:
+    """The method that opens the tool's form: ``open_form`` where a re-edit opens the same one (BUG-4818: Hole,
+    Shell; ``Activated`` only reads the selection and calls it), else ``Activated``."""
+    named = {member.name for member in _class_node(path, owner).body if isinstance(member, ast.FunctionDef)}
+    return _method_node(path, owner, "open_form" if "open_form" in named else "Activated")
+
+
 def _show_options_call(method: ast.FunctionDef) -> ast.Call:
     calls = [
         node for node in ast.walk(method)
@@ -312,7 +319,7 @@ class GuiShellContractTests(unittest.TestCase):
         self.assertEqual(len(_GP2_EXACT_ENTRY), 23)
         for label, path, owner, expected_fields, _flow in _GP2_EXACT_ENTRY:
             with self.subTest(command=label):
-                method = _method_node(path, owner, "Activated")
+                method = _form_node(path, owner)
                 actual_fields = _option_fields(method)
                 self.assertTrue(set(expected_fields) <= set(actual_fields), actual_fields)
                 self.assertTrue(
@@ -348,7 +355,7 @@ class GuiShellContractTests(unittest.TestCase):
         """GP2 Apply uses the host's live ``values`` mapping, never constants."""
         for label, path, owner, _expected_fields, flow in _GP2_EXACT_ENTRY:
             with self.subTest(command=label):
-                method = _method_node(path, owner, "Activated")
+                method = _form_node(path, owner)
                 show = _show_options_call(method)
                 self.assertGreaterEqual(len(show.args), 4)
                 apply = show.args[3]

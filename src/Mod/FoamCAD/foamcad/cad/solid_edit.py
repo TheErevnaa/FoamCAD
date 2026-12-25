@@ -35,7 +35,7 @@ from __future__ import annotations
 import math
 
 from ..facade.envelope import EntityRef
-from .handlers import GeometryError, HandlerContext, _doc, _object, _record, _recompute
+from .handlers import GeometryError, HandlerContext, _doc, _object, _record, _recompute, input_error
 from .units import to_mm
 
 _THIN_SIDES = ("inside", "outside", "both")
@@ -98,7 +98,8 @@ def profile_normal(profile):
                 if vec is not None and vec.Length > 1e-9:
                     out = FoamApp.Vector(vec.x, vec.y, vec.z)
                     out.normalize()
-                    return out
+                    holder = getattr(profile, "getParentGeoFeatureGroup", lambda: None)()
+                    return holder.getGlobalPlacement().Rotation.multVec(out) if holder is not None else out
         except Exception:  # noqa: BLE001 - a non-planar or empty shape: fall back to the placement
             pass
     return travel(profile, "pad", False)[1]
@@ -128,7 +129,9 @@ def _target_shape(ctx: HandlerContext, ref):
         raise GeometryError(f"{ctx.command.command_id}: {obj.Name} has no {sub!r}") from exc
     if shape.isNull():
         raise GeometryError(f"{ctx.command.command_id}: {ref!r} is not a shape")
-    return obj, sub, shape
+    from .partdesign import to_world  # noqa: PLC0415
+
+    return obj, sub, to_world(obj, shape)
 
 
 def _in_body(body, obj) -> bool:
@@ -187,9 +190,11 @@ def vertex_limit(ctx: HandlerContext, body, profile, kind: str, reversed_: bool,
 
 def body_distance(target, profile, kind: str, reversed_: bool, who: str) -> float:
     """Distance from the profile to the nearest surface of `target` along the feature direction."""
-    shape = getattr(target, "Shape", None)
-    if shape is None or not shape.Solids:
+    from .partdesign import world_shape  # noqa: PLC0415
+
+    if getattr(target, "Shape", None) is None or not target.Shape.Solids:
         raise GeometryError(f"{who}: up_to_body {target.Name!r} has no solid")
+    shape = world_shape(target)
     origin, direction = travel(profile, kind, reversed_)
     face = _profile_face(profile)
     reach = 10.0 * max(shape.BoundBox.DiagonalLength, face.BoundBox.DiagonalLength, 1.0)
@@ -545,6 +550,8 @@ def _body_target_state(target, profile) -> str:
 def _refresh_body_length(doc, feature, problems: list) -> bool:
     target = doc.getObject(feature.FoamUpToBody)
     profile = feature.Profile[0] if feature.Profile else None
+    if target is None:
+        lock_length(feature)
     if target is None or profile is None or target.Shape.isNull():
         return False
     state = _body_target_state(target, profile)
@@ -573,6 +580,58 @@ def tag_body_limit(feature, profile, target, offset_mm: float, kind: str, revers
     _tag(feature, "FoamUpToOffset", repr(float(offset_mm)))
     _tag(feature, "FoamUpToReversed", "1" if reversed_ else "0")
     _tag(feature, "FoamUpToState", _body_target_state(target, profile))
+
+
+def limit_body(obj):
+    """The body a pad or pocket ends at (`tag_body_limit`), or None."""
+    name = getattr(obj, "FoamUpToBody", "")
+    return obj.Document.getObject(name) if name else None
+
+
+def lock_length(obj) -> bool:
+    """Make the Length of a pad or pocket read-only in the property editor while it ends at a body, and editable again
+    after; True when that changed. The window calls it (Gui/body_limit_lock.py)."""
+    mode = 1 if limit_body(obj) is not None else 0
+    if (1 if "ReadOnly" in obj.getEditorMode("Length") else 0) == mode:
+        return False
+    obj.setEditorMode("Length", mode)
+    return True
+
+
+def length_follows(obj) -> str:
+    """Why the Length of `obj` cannot be typed, or ""."""
+    target = limit_body(obj)
+    if target is None:
+        return ""
+    reason = (f"{obj.Label} ends at {target.Label}, so its length follows from that body. Change its UpToOffset, or "
+              f"set FollowBody to false (a blind end) first and then type a length.")
+    return reason
+
+
+def set_body_limit(obj, prop: str, value) -> str:
+    """PLAN-038 F-3-10: edit the end of a pad or pocket that ends at a body; the text of the change, "" for any other
+    property. Its Length follows from the body, so one typed there is refused: the next edit would undo it.
+
+    ``UpToOffset`` is the distance from the body; ``FollowBody`` false releases it, at the length it has."""
+    target = limit_body(obj)
+    if target is None or prop not in ("Length", "UpToOffset", "FollowBody"):
+        return ""
+    if prop == "Length":
+        raise input_error(GeometryError(length_follows(obj)))
+    if prop == "FollowBody":
+        if not isinstance(value, bool):
+            raise input_error(GeometryError("A Boolean property requires true or false"))
+        if not value:
+            obj.FoamUpToBody = ""
+            lock_length(obj)
+        return f"{prop} True -> {value}"
+    old, new = float(obj.FoamUpToOffset), to_mm(value)
+    obj.FoamUpToOffset, obj.FoamUpToState = repr(new), ""
+    problems: list = []
+    _refresh_body_length(obj.Document, obj, problems)
+    if problems:
+        raise input_error(GeometryError(problems[0]))
+    return f"{prop} {old:g} -> {new:g} mm"
 
 
 def _derived_sources(obj, kind: str, props) -> set:

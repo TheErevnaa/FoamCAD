@@ -396,9 +396,9 @@ def main():
                     check("F24: selecting a row draws it in the 3D view", drawn)
                 else:
                     skip("F24 3D marks: the measurement of this fixture has no rows")
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - the record names it
         traceback.print_exc()
-        check("GUI fixture completes without exception", False)
+        check("GUI fixture completes without exception (%s)" % exc, False)
     finally:
         check("no unexpected modal dialog opened (%s)" % modals, not modals)
         modal_guard.stop()

@@ -8,8 +8,10 @@ Gui/open_session.open_from_gui (Std_Open / drop entry, queue).
 import os
 import sys
 import tempfile
+import threading
 import types
 import unittest
+import unittest.mock
 import zipfile
 from dataclasses import replace
 from pathlib import Path
@@ -326,6 +328,25 @@ class TestWorkerSave(unittest.TestCase):
         self.assertFalse(os.path.exists(backend.sidecar))
         self.assertEqual(self.finished, [job])
 
+    def test_a_display_change_during_the_save_leaves_the_document_dirty(self):
+        """BUG-4967: a colour set while the worker wrote was in no file, and the document was marked saved."""
+        for state, clean in (("sidecar", False), ("waiting", False), ("no change", True)):
+            doc, backend, watched = EngineDoc(self.tmp.name, seq=5), Backend(5), []
+
+            def watch(job, watched=watched):
+                watched.append(job)
+                return lambda: watched.remove(job)
+            job = self.job(doc, backend, watch_view=watch)
+            job.start()
+            self.assertEqual((job.state, watched), ("sidecar", [job]))
+            if state == "waiting":
+                self.sched.run()
+            if state != "no change":
+                job.view_changed = True
+            self.sched.run()
+            backend.deliver()
+            self.assertEqual((job.state, job.clean, watched), ("finished", clean, []), state)
+
     def test_edit_during_the_save_leaves_the_document_dirty(self):
         doc, backend = EngineDoc(self.tmp.name, seq=5), Backend(5)
         job = self.job(doc, backend)
@@ -496,6 +517,53 @@ class TestWorkerSave(unittest.TestCase):
         backend.deliver()
         self.assertEqual((job.state, doc.finished), ("dropped", []))
         self.assertFalse(os.path.exists(backend.tmp))
+
+    def test_document_closed_before_an_interrupted_sidecar_begins_again_drops_the_result(self):
+        """BUG-4967: it asked the deleted document for its name, raised, and cleaned nothing up."""
+        doc, backend, dropped = EngineDoc(self.tmp.name, sidecar_script=("aborted",), seq=5), Backend(5), []
+        job = self.job(doc, backend, on_dropped=dropped.append)
+        job.start()
+        self.sched.run(1)               # interrupted by the close's own save: begins again on the next turn
+        job.closed = True
+        del doc.Name                    # what is left of a deleted document answers nothing
+        self.sched.run()
+        self.assertEqual((job.state, dropped, doc.began_sidecar), ("dropped", [job], 1))
+
+    def test_the_time_limit_of_a_closed_document_ends_nobody_elses_save(self):
+        """BUG-5022: the claim on the worker was another document's by then, and the inline save asked for this one."""
+        doc, backend = EngineDoc(self.tmp.name, seq=5), Backend(5)
+        job = self.job(doc, backend, timeout_s=1.0)
+        job.start()
+        self.sched.run()
+        job.closed = True
+        self.sched.timers[0]()
+        self.assertEqual((job.state, backend.aborted, self.fell), ("dropped", False, []))
+        self.assertFalse(os.path.exists(backend.sidecar))
+        backend.deliver()                   # the worker ends after all
+        self.assertEqual(os.listdir(self.tmp.name), [])
+
+    def test_a_file_the_worker_still_has_open_is_removed_when_it_is_let_go(self):
+        """BUG-5022; also what a killed worker had begun (`<archive>.<8 digits>`)."""
+        doc, backend = EngineDoc(self.tmp.name, seq=5), Backend(5)
+        job = self.job(doc, backend)
+        job.start()
+        self.sched.run()
+        for path in (backend.tmp, backend.tmp + ".0123abcd", doc.FileName):
+            Path(path).write_bytes(b"x")
+        stock, held = os.remove, [True]
+
+        def remove(path):
+            if held[0] and path == backend.tmp:
+                raise PermissionError(13, "in use", path)
+            stock(path)
+        with unittest.mock.patch.object(save_driver.os, "remove", remove):
+            job.closed = True
+            self.sched.timers.clear()
+            backend.on_reply(RuntimeError("the worker process ended"))
+            self.assertEqual(sorted(os.listdir(self.tmp.name)), ["model.foamcad", "model.foamcad.abcd1234"])
+            held[0] = False
+            self.sched.timers.pop()()
+        self.assertEqual(os.listdir(self.tmp.name), ["model.foamcad"])
 
     def test_hung_worker_times_out_to_the_inline_save(self):
         doc, backend = EngineDoc(self.tmp.name, seq=5), Backend(5)
@@ -922,3 +990,86 @@ class TestClaimReplyAfterAbort(unittest.TestCase):
         backend._reply(types.SimpleNamespace(status="done"))     # raised KeyError before
         self.assertEqual(aborted, ["w0"])
         self.assertEqual(released, ["w0"])                     # released once, by the abort
+
+    def test_the_answer_of_a_closed_documents_save_reaches_the_save(self):
+        """BUG-5022: nobody heard it, so its files stayed beside the model until the time limit."""
+        released, heard = [], []
+        executor = types.SimpleNamespace(release_slot=released.append, claimed={"w0": "save"})
+        backend = save_driver.ClaimBackend(object(), executor, post=lambda fn: fn(), current=lambda: True)
+        backend._active, backend.slot = backend, "w0"
+        backend._last = {"request": None, "collected": {}, "on_reply": heard.append}
+        backend.close()
+        self.assertEqual((released, heard), (["w0"], []))
+        backend.close(wait=True)                                # quitting closes it once more
+        backend._reply("answer")
+        backend._reply("answer")
+        self.assertEqual((released, heard), (["w0"], ["answer"]))
+
+    def test_closing_a_document_leaves_another_documents_claim(self):
+        """BUG-5022: a backend kept the name of the worker it once used and gave up whatever claim was on it later."""
+        released = []
+        executor = types.SimpleNamespace(release_slot=released.append, claimed={"w0": "save"})
+        backend = save_driver.ClaimBackend(object(), executor, post=lambda fn: fn(), current=lambda: True)
+        backend.slot = "w0"
+        backend._release()                                      # its own save ended; the next claim is another's
+        backend.close()
+        self.assertEqual(released, ["w0"])
+
+
+class TestCloseWithASaveUnderWay(unittest.TestCase):
+    """BUG-5022: a Save, the document closed at once and "Discard" answered: the edit that was saved was lost."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder, self.fell = folder.name, []
+        self.sched, self.doc, self.backend = Sched(), EngineDoc(folder.name, seq=5), Backend(5)
+        self.driver = save_driver.SaveDriver()
+        self.job = save_driver.WorkerSave(
+            self.doc, self.backend, schedule=self.sched, after=self.sched.after, docs=lambda: {"Doc": self.doc},
+            on_finished=lambda job: self.driver.jobs.pop("Doc"), on_fallback=self.fell.append)
+        self.job.start()
+        self.driver.jobs["Doc"] = self.job
+
+    def test_the_worker_is_waited_for(self):
+        self.sched.run()
+        later = threading.Timer(0.2, lambda: self.driver.inbox.append(self.backend.deliver))
+        later.start()
+        self.driver.finish_now("Doc")
+        later.join()
+        self.assertEqual((self.job.state, self.fell, os.listdir(self.folder)), ("finished", [], ["model.foamcad"]))
+
+    def test_a_save_no_worker_has_begun_is_written_in_the_window(self):
+        self.driver.finish_saves()
+        self.assertEqual((self.job.state, len(self.fell)), ("fallback", 1))
+
+    def test_a_worker_that_does_not_end_is_not_waited_for_without_end(self):
+        self.sched.run()
+        with unittest.mock.patch.object(save_driver, "CLOSE_WAIT_S", 0.05):
+            self.driver.finish_now("Doc")
+        self.assertEqual((self.job.state, len(self.fell)), ("fallback", 1))
+        self.backend.deliver()
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def test_a_file_the_close_has_just_saved_is_newer(self):
+        self.sched.run()
+        self.job.superseded = True
+        self.driver.finish_now("Doc")
+        self.assertEqual((self.job.state, self.fell), ("waiting", []))
+
+
+class TestQuitWithASaveUnderWay(unittest.TestCase):
+    def test_the_files_go_with_the_program(self):
+        """BUG-5022: no answer and no timer comes any more when FoamCAD quits."""
+        with tempfile.TemporaryDirectory() as folder:
+            sched, closed = Sched(), []
+            doc, backend = EngineDoc(folder, seq=5), Backend(5)
+            backend.close = lambda wait=False: closed.append(wait)
+            driver = save_driver.SaveDriver()
+            job = save_driver.WorkerSave(doc, backend, schedule=sched, after=sched.after, docs=lambda: {doc.Name: doc})
+            job.start()
+            sched.run()
+            Path(backend.tmp).write_bytes(b"half")
+            driver.jobs[doc.Name], driver.backends[doc.Name] = job, backend
+            driver.shutdown()
+            self.assertEqual((job.state, closed, os.listdir(folder)), ("dropped", [False, True], []))

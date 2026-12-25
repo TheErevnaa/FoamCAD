@@ -286,6 +286,9 @@ class TestPullOptionParams(unittest.TestCase):
         self.assertEqual(values, {"distance": Quantity(-5.0, "mm")})
         self.assertEqual(curated.pull_flipped({"distance": Quantity(5.0, "mm")}),
                          {"distance": Quantity(5.0, "mm")})
+        # PLAN-037: the box is hidden for Face normal, so a tick left in it turns nothing round
+        hidden = {"distance": Quantity(5.0, "mm"), "direction_flip": True, "direction": "Face normal"}
+        self.assertEqual(curated.pull_flipped(hidden)["distance"], Quantity(5.0, "mm"))
 
     def test_facade_recognises_every_mapped_key(self):
         from foamcad.direct.pull_result import OPTION_KEYS, has_options

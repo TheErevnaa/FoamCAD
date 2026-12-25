@@ -28,8 +28,13 @@ def _guards(path: Path):
 
 def _fires(node: ast.If, path: Path, name: str, spec, argv) -> bool:
     fake_sys = types.SimpleNamespace(argv=list(argv))
+
+    def is_main(module, *_spec):  # the guard the p38 checks share
+        return module == "__main__" or any(Path(a).name == module + ".py" for a in argv)
+
     scope = {"__name__": name, "__spec__": spec, "__file__": str(path), "Path": Path,
-             "FoamApp": object(), "App": object()}
+             "FoamApp": object(), "App": object(), "sys": fake_sys,
+             "is_main": is_main, "cases": types.SimpleNamespace(wanted_to_run=is_main)}
     builtins = {"__import__": lambda mod, *a, **k: fake_sys if mod == "sys" else __import__(mod, *a, **k),
                 "any": any, "str": str, "globals": lambda: scope}
     while True:

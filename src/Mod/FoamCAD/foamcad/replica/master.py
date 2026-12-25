@@ -24,13 +24,16 @@ import uuid
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 
+from ..support import file_stamps
 from . import digest, messages
 from .changeset_api import ApiConflict, ApiResyncRequired, ChangeSetApi
 from .errors import (
     ChangeSetConflict, DigestMismatch, RESYNC_DIGEST, RESYNC_NO_DOCUMENT, RESYNC_SEQ,
     RESYNC_TOMBSTONES, ReplicaError,
 )
+from .linked_files import LinkedFiles
 from .messages import Ack, ChangeSetMsg, Hello, ResyncRequest, Snapshot, TaskResult
+from .sliced_snapshot import register_copy_dir, unregister_copy_dir
 
 
 class LoopbackTransport:
@@ -288,8 +291,28 @@ class ReplicaMaster:
         #: (`FileInfo::isWritable`, an open with no sharing) then refused the first save of a just reopened document
         #: as "read-only" (B392 run3). The copy is made while `_FileDigest` reads the file; (key, path) of it.
         self._file_copy: tuple = ()
+        self.linked = LinkedFiles(doc, self.snapshot_dir)   # BUG-4773: copies of the files the document links to
+        self.companions: list = []     # what goes with every snapshot: `linked.companions` once they stand
+        self._home = self.snapshot_dir
 
     # -- helpers -----------------------------------------------------------------------------------------
+    def link_state(self) -> tuple[str, str]:
+        """BUG-4773: `LinkedFiles.state`. When new copies stand, every replica is made again beside them."""
+        state, why = self.linked.state()
+        if state == "ready" and self.linked.folder != self.snapshot_dir:
+            armed = self._file_armed
+            self._drop_file_job()
+            self._drop_file_copy()
+            unregister_copy_dir(self.snapshot_dir)
+            self.snapshot_dir, self.companions = self.linked.folder, self.linked.companions
+            register_copy_dir(self.snapshot_dir)
+            for rs in self.replicas.values():
+                rs.acked_seq = None
+            if self.file_base:
+                self.arm_file_base()
+                self.file_base = not armed or armed == self._file_armed
+        return state, why
+
     def _log(self, **event):
         self.events.append(event)
 
@@ -373,7 +396,7 @@ class ReplicaMaster:
         with open(path, "rb") as handle:
             for block in iter(lambda: handle.read(1 << 20), b""):
                 h.update(block)
-        reply = rs.transport.request(Snapshot(seq, path, h.hexdigest()))
+        reply = rs.transport.request(Snapshot(seq, path, h.hexdigest(), companions=self.companions))
         root = self.root_digest()
         bad = self._check_ack(reply, seq, root)
         try:
@@ -526,8 +549,8 @@ class ReplicaMaster:
         with open(path, "rb") as handle:
             for block in iter(lambda: handle.read(1 << 20), b""):
                 h.update(block)
-        return SyncPlan(name, "snapshot", cur, -1, [Snapshot(cur, path, h.hexdigest())], digest_now,
-                        seconds=time.perf_counter() - started, cleanup=path)
+        return SyncPlan(name, "snapshot", cur, -1, [Snapshot(cur, path, h.hexdigest(), companions=self.companions)],
+                        digest_now, seconds=time.perf_counter() - started, cleanup=path)
 
     def begin_plan(self, name: str, digest_now: str | None = None):
         """BUG-3299: `plan_sync(name, allow_snapshot=False)` for the background warmer, without writing a change set
@@ -625,7 +648,8 @@ class ReplicaMaster:
         slices (`sliced_snapshot`), to replica `name`; the file is removed when the replica acknowledges it.
         BUG-2652: *sha256* is the file's `snapshot_digest`, read off the owner thread; without it the file is read
         here."""
-        return SyncPlan(name, "snapshot", seq, -1, [Snapshot(seq, path, sha256 or snapshot_digest(path))],
+        return SyncPlan(name, "snapshot", seq, -1,
+                        [Snapshot(seq, path, sha256 or snapshot_digest(path), companions=self.companions)],
                         self.root_digest(), cleanup=path)
 
     def _export_shared(self, from_seq: int, cur: int):
@@ -641,7 +665,7 @@ class ReplicaMaster:
     def arm_file_base(self) -> None:
         """Switch the file basis on and remember the file as it is now; a later change disables it (guard)."""
         self.file_base = True
-        path = getattr(self.doc, "FileName", "") or ""
+        path = self._base_file()
         try:
             st = os.stat(path)
             self._file_armed = (path, st.st_size, st.st_mtime_ns)
@@ -652,6 +676,15 @@ class ReplicaMaster:
         self._drop_file_job()
         copy = self._copy_name(self._file_armed[0]) if self._file_armed else ""
         self._file_job = _FileDigest(self._file_armed, copy) if self._file_armed else None
+
+    def _base_file(self) -> str:
+        """The file the model was read from or last saved to, or "" when somebody else wrote it since: the delta
+        would then be laid over another model (F-26-3)."""
+        known = file_stamps.base(self.doc)
+        if known is None:                # not followed: the file the document is named after
+            return getattr(self.doc, "FileName", "") or ""
+        path, was = known
+        return path if was is not None and file_stamps.same(file_stamps.stamp(path), was) else ""
 
     def _copy_name(self, path: str) -> str:
         """A new name for a private copy of *path* in the snapshot folder (same extension: it is opened by type)."""
@@ -681,7 +714,12 @@ class ReplicaMaster:
                 _remove_quietly(dest)
                 raise OSError(f"{key[0]} changed while it was copied")
             self._file_copy = (key, dest)
-        return Snapshot(0, self._file_copy[1], sha)
+        known = file_stamps.base(self.doc)
+        if known is not None and not file_stamps.same(file_stamps.stamp(self._file_copy[1]), known[1]):
+            # F-26-3: the copy the worker starts from is judged, so nobody can write the file after the look at it
+            self._drop_file_copy()
+            raise OSError(f"{key[0]} was written by another program or window")
+        return Snapshot(0, self._file_copy[1], sha, companions=self.companions)
 
     def _file_digest(self, key: tuple) -> str:
         """The `snapshot_digest` of the file at key (path, size, mtime_ns): the one `arm_file_base` started reading
@@ -710,16 +748,19 @@ class ReplicaMaster:
         """The document's file plus the delta from seq 0, or None when that is not safe (no file, tombstones past 0).
 
         A save in the session does not change ChangeSeq, and a delta overwrites every object it names, so a file
-        that is newer than the open state still converges; a file changed by another program does not (KNOWN_ISSUES).
+        that is newer than the open state still converges; a file changed by another program does not, and is no base.
 
         BUG-2586: a document that never had a file starts empty at seq 0, so with `blank_base` an empty document is its
         base (no `saveCopy` at all).
 
         `defer` (BUG-3299): a PendingPlan when the delta or the file's digest is still being written / read."""
         path = getattr(self.doc, "FileName", "") or ""
-        if not path and self.blank_base:
+        read_from = file_stamps.base(self.doc)
+        if not path and self.blank_base and not (read_from and read_from[0]):  # a sample was read and has no name
             return self._blank_base_plan(name, cur, digest_now, started, defer)
-        if path and self._file_armed and not os.path.isfile(path):
+        if read_from is not None:
+            path = self._base_file()        # F-26-3: also after a Save As over a file that was there already
+        elif path and self._file_armed and not os.path.isfile(path):
             path = self._file_armed[0]      # BUG-1483 Save As: the name moved before its file exists; the armed one is the base
         try:
             if not path or not os.path.isfile(path) or self.api.tomb_floor(self.doc) > 0:
@@ -794,8 +835,9 @@ class ReplicaMaster:
     def close(self):
         self._drop_file_job()
         self._drop_file_copy()
+        self.linked.close()
         if self._own_dir:
             try:
-                os.rmdir(self.snapshot_dir)
+                os.rmdir(self._home)
             except OSError:
                 pass

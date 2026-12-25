@@ -780,15 +780,6 @@ def periodic_transform(sigs_a, sigs_b) -> dict | None:
     ca, cb = _area_centroid(sigs_a), _area_centroid(sigs_b)
 
     shift = _sub(cb, ca)
-    worst = _match_under(
-        sigs_a, sigs_b, lambda p: tuple(p[i] + shift[i] for i in range(3)), lambda n: n, tolerance
-    )
-    if worst is not None:
-        return {
-            "type": "translation",
-            "vector": [round(x, 9) for x in shift],
-            "max_deviation": round(worst, 9),
-        }
 
     def mean_normal(sigs):
         if any(s.normal is None for s in sigs):
@@ -814,12 +805,28 @@ def periodic_transform(sigs_a, sigs_b) -> dict | None:
         }
 
     na, nb = mean_normal(sigs_a), mean_normal(sigs_b)
+    middle = tuple((a + b) / 2.0 for a, b in zip(ca, cb))
+    if na and nb and _dot(na, nb) > 0.0 and abs(_dot(na, shift)) <= tolerance:
+        # BUG-4817: two sides in one plane facing the same way are a half turn apart (the far sides of a translation
+        # face opposite ways); with one face a side the translation below would fit as well.
+        axis = _unit(_cross(na, shift))
+        found = axis and rotation(middle, axis, math.pi)
+        if found:
+            return found
+    worst = _match_under(
+        sigs_a, sigs_b, lambda p: tuple(p[i] + shift[i] for i in range(3)), lambda n: n, tolerance
+    )
+    if worst is not None:
+        return {
+            "type": "translation",
+            "vector": [round(x, 9) for x in shift],
+            "max_deviation": round(worst, 9),
+        }
     if na is None or nb is None:
         return None
     u = _cross(na, nb)
     axis = _unit(u)
     if axis is None:
-        middle = tuple((a + b) / 2.0 for a, b in zip(ca, cb))
         for half_turn in (_unit(_cross(na, shift)), na):
             found = half_turn and rotation(middle, half_turn, math.pi)
             if found:
@@ -838,7 +845,7 @@ def periodic_transform(sigs_a, sigs_b) -> dict | None:
 
 
 def check_pairs_geometrically_plausible(
-    table: RegionTable, revision: SemanticId
+    table: RegionTable, revision: SemanticId, frames=None
 ) -> list[Finding]:
     """12.16: periodic and coupled pairs are geometrically plausible.
 
@@ -937,10 +944,10 @@ def check_pairs_geometrically_plausible(
         # size passes them -- so the transform is found and every face checked
         # against it.
         if pair.kind in ("periodic", "cyclic"):  # "cyclic": the FoamMesh name of a conformal periodic pair
-            transform = periodic_transform(
-                table.memberships[(pair.side_a, revision)].signatures.values(),
-                table.memberships[(pair.side_b, revision)].signatures.values(),
-            )
+            from .pair_checks import side_signatures  # noqa: PLC0415 - it imports this module
+
+            transform = periodic_transform(side_signatures(table, pair.side_a, revision, frames),
+                                           side_signatures(table, pair.side_b, revision, frames))
             if transform is None:
                 findings.append(
                     Finding(
@@ -977,6 +984,26 @@ def check_pairs_geometrically_plausible(
                     )
                 )
     return findings
+
+
+def check_pair_checks_current(table: RegionTable, revision: SemanticId, frames=None) -> list[Finding]:
+    """F-11-11: a pair that passed its check and whose faces moved since is not a checked pair."""
+    from .pair_checks import check_status  # noqa: PLC0415 - it imports this module
+
+    return [
+        Finding(
+            finding_id="INTERFACE.PAIR_CHECK_STALE",
+            severity=Severity.BLOCKING,
+            entity=str(region.sem_id),
+            explanation=(f"interface {region.display_name!r} changed since it was checked: a side has other faces, "
+                         "another size or another place"),
+            evidence={"sem_id": str(region.sem_id), "export_name": region.export_name},
+            suggested_action="Check the pair again (SEM.INTERFACE.CHECK)",
+            auto_repair_available=False,
+        )
+        for region in _interface_regions(table, revision)
+        if check_status(table, region, revision, frames) == "stale"
+    ]
 
 
 def check_thin_surfaces_interpreted(
@@ -1246,7 +1273,7 @@ GATES: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
      ("INTERFACE.WRONG_PARENT", "INTERFACE.PARENT_UNVERIFIED"), False),
     ("pairs_plausible", "Periodic and coupled pairs are geometrically plausible",
      ("INTERFACE.AREA_MISMATCH", "INTERFACE.DEGENERATE_PAIR",
-      "INTERFACE.PLAUSIBILITY_UNVERIFIED"), False),
+      "INTERFACE.PLAUSIBILITY_UNVERIFIED", "INTERFACE.PAIR_CHECK_STALE"), False),
     ("thin_surfaces_interpreted",
      "Thin surfaces and baffles have an explicit downstream interpretation",
      ("THIN.NO_INTERPRETATION", "THIN.UNKNOWN_INTERPRETATION"), False),
@@ -1297,6 +1324,7 @@ def validate_publication(
     required_external_faces: set[TopologicalEntityRef] | None = None,
     require_fluid_volume: bool = True,
     stage: str = "publication",
+    frames=None,
 ) -> ValidationReport:
     """Run every 12.16 gate for one revision.
 
@@ -1317,6 +1345,9 @@ def validate_publication(
     thing as work that is wrong. Nothing is hidden: the findings are still in
     the report, so a caller that cares can read them, and publication re-runs
     the same gates for real.
+
+    `frames` (`cad.partdesign.member_frames`) says where the bodies of the
+    two sides of a periodic pair stand; see `pair_checks.side_signatures`.
     """
     report = ValidationReport(revision=revision)
     report.findings.extend(check_export_names_unique(table, revision))
@@ -1326,9 +1357,12 @@ def validate_publication(
     report.findings.extend(check_critical_regions_reviewed(table, revision))
     report.findings.extend(check_interfaces_have_two_sides(table, revision))
     report.findings.extend(check_interface_side_parents(table, revision))
-    report.findings.extend(check_pairs_geometrically_plausible(table, revision))
+    report.findings.extend(check_pairs_geometrically_plausible(table, revision, frames))
     report.findings.extend(check_thin_surfaces_interpreted(table, revision))
     report.findings.extend(check_default_wall_is_reviewed(table, revision))
+
+    if stage != "authoring":
+        report.findings.extend(check_pair_checks_current(table, revision, frames))
 
     if require_fluid_volume:
         report.findings.extend(check_required_volumes_named(table, revision))

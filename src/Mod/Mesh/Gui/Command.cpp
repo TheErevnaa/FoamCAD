@@ -41,6 +41,7 @@
 
 #include <App/DocumentObject.h>
 #include <App/DocumentObjectGroup.h>
+#include <App/DocumentObserver.h>
 #include <Base/Console.h>
 #include <Base/Tools.h>
 #include <Gui/Application.h>
@@ -365,6 +366,8 @@ void CmdMeshImport::activated(int)
     filter << QStringLiteral("%1 (*.nas *.bdf)").arg(QObject::tr("NASTRAN"));
     filter << QStringLiteral("%1 (*.*)").arg(QObject::tr("All Files"));
 
+    // FoamCAD BUG-5047: the document can be closed in the dialog's loop
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());
     // Allow multi selection
     QStringList fn = Gui::FileDialog::getOpenFileNames(
         Gui::getMainWindow(),
@@ -372,6 +375,9 @@ void CmdMeshImport::activated(int)
         QString(),
         filter.join(QLatin1String(";;"))
     );
+    if (fn.isEmpty() || Gui::FileDialog::documentLeft(before)) {
+        return;
+    }
     for (const auto& it : fn) {
         std::string unicodepath = Base::Tools::escapedUnicodeFromUtf8(it.toUtf8().data());
         unicodepath = Base::Tools::escapeEncodeFilename(unicodepath);
@@ -444,6 +450,7 @@ void CmdMeshExport::activated(int)
     }
 
     QString format;
+    const App::DocumentObjectWeakPtrT exported(docObj);  // FoamCAD BUG-5047: as Mesh_Import
     QString fn = Gui::FileDialog::getSaveFileName(
         Gui::getMainWindow(),
         QObject::tr("Export Mesh"),
@@ -451,6 +458,10 @@ void CmdMeshExport::activated(int)
         filter.join(QLatin1String(";;")),
         &format
     );
+    if (!fn.isEmpty() && exported.expired()) {
+        Gui::FileDialog::say(QObject::tr("Not exported: the object was closed or deleted"));
+        return;
+    }
     if (!fn.isEmpty()) {
         QFileInfo fi(fn);
         QByteArray extension = fi.suffix().toLatin1();
@@ -1591,6 +1602,7 @@ void CmdMeshFillupHoles::activated(int)
         Mesh::Feature::getClassTypeId()
     );
     bool ok {};
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     int FillupHolesOfLength = QInputDialog::getInt(
         Gui::getMainWindow(),
         QObject::tr("Fill Holes"),
@@ -1602,7 +1614,7 @@ void CmdMeshFillupHoles::activated(int)
         &ok,
         Qt::MSWindowsFixedSizeDialogHint
     );
-    if (!ok) {
+    if (!ok || Gui::FileDialog::documentLeft(before)) {
         return;
     }
     openCommand(QT_TRANSLATE_NOOP("Command", "Fill up holes"));

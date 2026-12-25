@@ -199,6 +199,7 @@ SET(Document_CPP_SRCS
 SET(Document_HPP_SRCS
     Annotation.h
     BackupPolicy.h
+    SavedValues.h
     Document.h
     DocumentObject.h
     Extension.h
@@ -253,6 +254,7 @@ SET(Properties_CPP_SRCS
     ObjectIdentifier.cpp
     Property.cpp
     PropertyContainer.cpp
+    SavedValues.cpp
     PropertyContainerPyImp.cpp
     PropertyFile.cpp
     PropertyGeo.cpp
@@ -306,6 +308,7 @@ SET(FoamCADApp_CPP_SRCS
     MeasureManagerPyImp.cpp
     Metadata.cpp
     MetadataPyImp.cpp
+    ElementNameChange.cpp
     ElementNamingUtils.cpp
     SafeMode.cpp
     Services.cpp
@@ -332,6 +335,7 @@ SET(FoamCADApp_HPP_SRCS
     Material.h
     MeasureManager.h
     Metadata.h
+    ElementNameChange.h
     ElementNamingUtils.h
     Services.h
     StringHasher.h

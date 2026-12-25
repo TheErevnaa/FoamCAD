@@ -95,9 +95,10 @@ _FEATURE_ANGLE = Refused('only DOC.EXPORT.STL and DOC.EXPORT.OBJ split patches b
 _FIRST = AnyOf(DOTTED, Mapping({'object': OBJECT, 'face': INDEX}, required=('object',)))
 #: BUG-2491: the frame an op on several objects reads its point and direction numbers in.
 _OP_FRAME = Enum(source='cad.partdesign:FRAMES', case_insensitive=True)
-_OP_FRAME_TEXT = ("target: the numbers are in the Shape frame of the objects (the containers above them; the world for "
-               "top-level ones); world: they are world coordinates, every input is taken to the world and the result "
-               "back into its own container -- for inputs in different App::Parts.")
+_OP_FRAME_TEXT = ("target: the numbers are in the Shape frame of the first input (the containers above it; the world "
+               "for a top-level one), also for inputs held in other App::Parts, which stand where the model shows them; "
+               "world: they are world coordinates, as the window sends them for inputs in different App::Parts. The "
+               "result belongs to the App::Part of the first input.")
 _FRAME = Enum(source='cad.reference_frames:FRAMES')
 _GUIDES = ListOf(AnyOf(DOTTED, OBJECT), min_items=1, single_ok=True)
 _GUIDE_TANGENTS = ListOf(Mapping({'guide': DOTTED, 'face': DOTTED, 'weight': NUMBER}, required=('guide', 'face'), extra=False), min_items=1)
@@ -432,8 +433,8 @@ SPEC: dict[str, dict[str, Param]] = {
     'CAD.ASSEMBLY.DELETE.OCCURRENCE': {
         'assembly': P(OBJECT, 'Native Assembly::AssemblyObject the operation acts on.', required=True),
         'target': P(OBJECT,
-                    'Link occurrence (direct child of assembly, without joints or dependents) to '
-                    'delete.',
+                    'Link occurrence (direct child of assembly, nothing else built on it) to delete; its '
+                    'groundings and joints go with it.',
                     required=True),
     },
     'CAD.ASSEMBLY.DOF': {
@@ -1204,7 +1205,8 @@ SPEC: dict[str, dict[str, Param]] = {
         'points': P(Enum(source='cad.datum_analysis:BBOX_POINTS', case_insensitive=True),
                     'Datum points to create: corners (eight), centre, all or none.',
                     default="'centre'"),
-        'targets': P(OBJECTS, 'Bodies whose combined world bounding box the datums sit on.', required=True),
+        'targets': P(ListOf(OBJECT, min_items=1, single_ok=True),
+                     'Bodies whose combined world bounding box the datums sit on.', required=True),
         'tight': P(BOOLEAN,
                    'Use the tight box where the build can compute it, not the guaranteed-enclosing one.',
                    default='True'),
@@ -1350,7 +1352,8 @@ SPEC: dict[str, dict[str, Param]] = {
                         default='None (typed points only)'),
     },
     'CAD.DELETE': {
-        'objects': P(OBJECTS, 'Bodies to delete.', required=True),
+        'objects': P(OBJECTS, 'Bodies to delete; the groundings and joints of an assembly part go with it.',
+                     required=True),
         'operands': P(BOOLEAN,
                       'Also delete the boolean operands only these bodies consume.',
                       default='False'),
@@ -1570,10 +1573,15 @@ SPEC: dict[str, dict[str, Param]] = {
         'group': P(String('a folder label, internal name or label path', 1024),
                    "Folder to fill: a label, an internal name, a 'Parent/Child' label path from "
                    "the root, or '/' for the top level (no folder; an object in no folder leaves its "
-                   "component, not an assembly, for the component's container).",
+                   "component, not an assembly, for the component's container). The internal name of a component "
+                   "or assembly moves the objects into it. Everything keeps its place in the model.",
                    required=True),
         'label': P(NAME, 'New label for the group (renames it).', default='None (label unchanged)'),
         'objects': P(OBJECTS, 'Objects to move into the group.', default='[] (no objects moved)'),
+        'across_parts': P(Boolean(strict=True),
+                          "Also take the objects out of the parts they are in: to the part the folder is in, or with "
+                          "'/' to the top level of the model. They keep their place in the model.",
+                          default='False (within one part; with / one part up)'),
         'parent': P(STRING,
                     "Folder to nest the group in (label, name or path), or '/' to take it out of "
                     'its parent folder.',
@@ -2099,7 +2107,7 @@ SPEC: dict[str, dict[str, Param]] = {
                    default='a Body feature: what it added or removed; else the whole solid'),
         'feature': P(STRING, 'With faces: auto decides boss (material, fused) or pocket (empty space, cut) from the volume; give boss or pocket to state it.',
                      default="'auto'"),
-        'count': P(Integer(2, None, quantity_ok=True),
+        'count': P(Integer(2, 10000, quantity_ok=True),
                    'Number of instances including the original (not needed with up_to).'),
         'name': P(NAME,
                   'Name for the created pattern feature.',
@@ -2112,7 +2120,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'align': P(BOOLEAN, 'Curve driver: turn each instance to follow the curve tangent.', default='False'),
         'axis': P(_AXIS_2, 'Fill driver: the in-plane direction of the grid rows.', default="'X'"),
         'base': P(OBJECT, 'Solid, Body or Body feature to pattern.', required=True),
-        'count': P(Integer(2, None, quantity_ok=True), 'Curve driver: instances along the curve (seed at its start).'),
+        'count': P(Integer(2, 10000, quantity_ok=True), 'Curve driver: instances along the curve (seed at its start).'),
         'driver': P(Enum(source='cad.pattern_ext:DRIVERS', case_insensitive=True),
                     'What places the instances: curve (equally spaced along it), points (at the vertices of a'
                     ' sketch/object or a points list), table (offsets from the seed) or fill (a grid over a planar face).',
@@ -2149,9 +2157,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'centre': P(Refused('a linear pattern steps by spacing; the sweep angle and the centre point belong to CAD.PATTERN.CIRCULAR'),
                    "Not accepted by CAD.PATTERN.LINEAR: a linear pattern steps by spacing; the sweep angle and the centre point belong to CAD.PATTERN.CIRCULAR."),
         'base': P(OBJECT, 'Solid, Body or Body feature to pattern.', required=True),
-        'count': P(Integer(1, None, quantity_ok=True),
+        'count': P(Integer(1, 10000, quantity_ok=True),
                    'Number of instances including the original (not needed with up_to or spacings).'),
-        'count2': P(Integer(1, None, quantity_ok=True),
+        'count2': P(Integer(1, 10000, quantity_ok=True),
                     'Instances in the second direction (needs spacing2 or spacings2).'),
         'faces': P(INDICES, '1-based faces of base whose enclosed volume (a boss or pocket) is patterned instead of the whole solid.',
                    default='a Body feature: what it added or removed; else the whole solid'),
@@ -2203,7 +2211,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'reversed': P(BOOLEAN,
                       'Cut in the opposite direction of the profile normal.',
                       default='True on the Part path; the PartDesign feature default (False) on the Body path'),
-        'scope': P(OBJECTS,
+        'scope': P(AnyOf(Enum(('all',)), OBJECT, ListOf(OBJECT)),
                    "Bodies the pocket cuts: 'all', or the Body/solid names. Absent cuts base only. A "
                    'scoped pocket is one tool Body plus a Boolean Cut in each target; it takes '
                    'dimension, symmetric, two_sides or through_all depths.',
@@ -2627,9 +2635,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'geometry': P(Integer(0, None),
                       '0-based index of the sketch geometry the constraint applies to.',
                       required=True),
-        'about_geometry': P(Integer(0, None),
+        'about_geometry': P(Integer(None, None),
                             'Symmetric constraint: the line (or, with about_point, the geometry) the '
-                            'two points are mirrored about.'),
+                            'two points are mirrored about; -3 and down name linked geometry, as in other_geometry.'),
         'about_point': P(Integer(1, 3), 'Symmetric constraint: point on about_geometry to mirror about.'),
         'knot': P(Integer(0, None),
                   'geometry is a B-spline: 0-based knot the constraint applies to (instead of point). For a '
@@ -2639,10 +2647,11 @@ SPEC: dict[str, dict[str, Param]] = {
         'name': P(NAME,
                   'Name given to the new constraint (renameConstraint).',
                   default='None (unnamed)'),
-        'other_geometry': P(Integer(-2, None),
+        'other_geometry': P(Integer(None, None),
                             '0-based index of the second geometry; for point_on_object -1 is the sketch\'s '
                             'horizontal axis and -2 its vertical axis, for coincident -1 with other_point 1 is '
-                            'the sketch origin.'),
+                            'the sketch origin. -3, -4, ... name the linked edges of the model (CAD.SKETCH.CONVERT '
+                            'with link answers their numbers in external_geometry).'),
         'other_point': P(AnyOf(Integer(1, 2), Integer(1, 3)),
                          'Point on other_geometry: 1 start, 2 end (3 centre for distance_x/y).'),
         'other_knot': P(Integer(0, None),
@@ -2691,7 +2700,8 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'CAD.SKETCH.CONVERT': {
         'link': P(BOOLEAN,
-                  'project only: attach the edges as external geometry that follows the model instead of copying them.',
+                  'project only: attach the edges as external geometry that follows the model instead of copying '
+                  'them. The answer lists their numbers in external_geometry, for CAD.SKETCH.CONSTRAINT.ADD.',
                   default='False'),
         'mode': P(Enum(source='cad.sketch_edit:_CONVERT_MODES', case_insensitive=True),
                   'project drops the edges onto the sketch plane; intersect cuts the sources with the plane.',
@@ -3332,9 +3342,9 @@ SPEC: dict[str, dict[str, Param]] = {
         'degree': P(COUNT,
                     'Surface::Filling starting degree.',
                     default='3 (retried at 2 on overshoot)'),
-        'frame': P(_OP_FRAME, "method filling: target: [x, y, z] points are in the frame of the boundaries' container; "
-                              'world: they are world coordinates. Boundaries, guides and points in containers with '
-                              'different placements are refused.', default="'target'"),
+        'frame': P(_OP_FRAME, "method filling: target: [x, y, z] points are in the frame of the first boundary's container; "
+                              'world: they are world coordinates. Boundaries, guides and points of other App::Parts '
+                              'are used where the model shows them.', default="'target'"),
         'guides': P(_BOUNDARIES,
                     'Interior (unbound) curve constraints, same form as boundaries.',
                     default='None'),
@@ -4540,8 +4550,8 @@ SPEC: dict[str, dict[str, Param]] = {
         'degree': P(COUNT,
                     'Surface::Filling Degree of the plate.',
                     default='3 (Surface::Filling default; may be retried at 2 when every constraint is G0)'),
-        'frame': P(_OP_FRAME, "As CAD.SURFACE.FILL: target: [x, y, z] points are in the frame of the boundaries' "
-                              'container; world: they are world coordinates.', default="'target'"),
+        'frame': P(_OP_FRAME, "As CAD.SURFACE.FILL: target: [x, y, z] points are in the frame of the first "
+                              "boundary's container; world: they are world coordinates.", default="'target'"),
         'guides': P(ListOf(AnyOf(DOTTED, Mapping({'edge': DOTTED, 'continuity': Enum(source='cad.filling:ORDERS', case_insensitive=True), 'support': AnyOf(DOTTED, SUBELEMENT)}, required=('edge',), extra=False))),
                     'Extra free (unbound) constraint edges the fill must pass through, in the same'
                     ' forms as boundaries.',
@@ -5991,26 +6001,33 @@ SPEC: dict[str, dict[str, Param]] = {
     },
     'DOC.REIMPORT.DXF': {
         'anchor': P(Enum(source='cad.dxf_import:ANCHORS'),
-                    "Which drawing point lands on origin: 'origin', 'center' or 'min' (as SKETCH.IMPORT.DXF).",
+                    "Which drawing point lands on origin: 'origin', 'center' or 'min' (as SKETCH.IMPORT.DXF). "
+                    "Left out: as at the last (re)import.",
                     default="'origin'"),
         'file': P(PATH, 'Changed DXF file (DWG through a configured converter). Default: the file recorded '
                         'on the sketch by its last (re)import.',
                   default='the sketch ImportSource'),
-        'layers': P(ListOf(STRING, min_items=1), 'Layer names to read.', default='all layers'),
+        'layers': P(ListOf(STRING), 'Layer names to read; an empty list: all layers. Left out: as at the last '
+                                      '(re)import.', default='all layers'),
         'open_chains': P(Enum(source='cad.dxf_import:OPEN_CHAINS'),
-                         "Open chains become 'construction' (default) or stay 'model' geometry.",
+                         "Open chains become 'construction' (default) or stay 'model' geometry. "
+                         "Left out: as at the last (re)import.",
                          default="'construction'"),
-        'origin': P(Vector(LENGTH, 2), 'Position [x, y] in the sketch plane where the anchor point lands.',
+        'origin': P(Vector(LENGTH, 2), 'Position [x, y] in the sketch plane where the anchor point lands. '
+                    'Left out: as at the last (re)import.',
                     default='[0, 0]'),
-        'scale': P(Number(1e-9, 1e9), 'Extra scale factor applied on top of the unit conversion.', default='1'),
+        'scale': P(Number(1e-9, 1e9), 'Extra scale factor applied on top of the unit conversion. '
+                   'Left out: as at the last (re)import.', default='1'),
         'sync_regions': P(BOOLEAN, 'Refresh the derived region object after the update.',
                           default='True when the sketch has one'),
         'target': P(OBJECT, 'Sketch to update in place (its name, constraints and dependents stay).',
                     required=True),
         'tolerance': P(LENGTH, 'Merge tolerance (mm) for the file, and the match tolerance for joints on '
-                               'features built from the sketch.', default='0.01 mm'),
+                               'features built from the sketch. Left out: the merge tolerance of the last '
+                               '(re)import.', default='0.01 mm'),
         'units': P(Enum(source='cad.dxf_import:UNIT_CHOICES', case_insensitive=True),
-                   "Drawing units: 'auto' reads $INSUNITS and refuses a unitless file; or a name.",
+                   "Drawing units: 'auto' reads $INSUNITS and refuses a unitless file; or a name. "
+                   "Left out: as at the last (re)import.",
                    default="'auto'"),
         'unmapped': P(Enum(source='cad.assembly_tools:UNMAPPED_ACTIONS'),
                       'What to do with associations that are ambiguous or lost: suspend (update, joints '
@@ -6021,6 +6038,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'path': P(PATH, 'Changed .step/.stp file. Default: the file recorded on the object by its last '
                         '(re)import.',
                   default='the object ImportSource'),
+        'scale': P(Number(1e-9, 1e9), 'Scale factor for the file. Left out: as at the last (re)import.', default='1'),
         'solid': P(Integer(1, None), 'Which solid of the file this object comes from when the file holds '
                                      'several (1-based).', default='the only solid'),
         'target': P(OBJECT, 'Imported solid (a plain Part::Feature) to update in place; its name, mates, '
@@ -6208,7 +6226,7 @@ SPEC: dict[str, dict[str, Param]] = {
                                                  "baseline or ordinate series.", required=True),
         'side': P(Enum(source='drawing.bom:SECTION_SIDES'),
                   "'-' puts the dimensions below (horizontal) or left of (vertical) the part, '+' above or right.",
-                  default="'-' horizontal, '+' vertical"),
+                  default="'-'"),
         'spacing': P(LENGTH, 'Distance between stacked baseline rows.', default='8 mm'),
         'view': P(OBJECT, 'Drawing view that shows the vertices.', required=True),
     },
@@ -6268,7 +6286,8 @@ SPEC: dict[str, dict[str, Param]] = {
         'closed': P(BOOLEAN, 'Wire, B-spline or Bezier: join the last point back to the first.', default='False'),
         'end_angle': P(ANGLE, 'Circle: where an arc of it ends, counter-clockwise from the x axis of its plane.',
                        default='none: a full circle'),
-        'face': P(BOOLEAN, 'Rectangle, circle, arc, polygon, ellipse, or a closed wire or B-spline: fill it with a face.',
+        'face': P(BOOLEAN, 'Rectangle, circle, arc, polygon, ellipse, or a closed wire, B-spline or Bezier '
+                  'curve: fill it with a face.',
                   default='the Draft "Make face" setting (on), as the Draft tools (BUG-3361)'),
         'font': P(STRING, 'shapestring: a .ttf/.otf path or a file in the Windows Fonts folder. The Shape from '
                           "text panel starts with the system's arial.ttf; give font 'arial.ttf' for the same shape "
@@ -6317,7 +6336,7 @@ SPEC: dict[str, dict[str, Param]] = {
                    default='2; 4 for a path array, as the Path array button (BUG-3360)'),
         'delta': P(ListOf(LENGTH, 2, 3), 'Move vector, the column step of an orthogonal array, or the stretch.',
                    default='required for move, array_ortho and stretch'),
-        'delete': P(BOOLEAN, 'fillet: remove the two source objects (the fillet keeps their trimmed edges), default False; upgrade, downgrade: remove the sources, default True as the Draft buttons do (BUG-2939).',
+        'delete': P(BOOLEAN, 'fillet: remove the two source objects (the fillet keeps their trimmed edges), default False (the Fillet card in the window starts with it on); upgrade, downgrade: remove the sources, default True as the Draft buttons do (BUG-2939).',
                     default='False'),
         'distance': P(LENGTH, "Offset distance; positive is to the left of the first segment's direction (inward on a counter-clockwise outline), negative to the right. trim_extend: how far the end moves on (negative shortens).", default='required for offset'),
         'end': P(Enum(source='cad.draft_2d:WIRE_ENDS'), 'trim_extend: which end of the wire moves.', default="'end'"),
@@ -6333,6 +6352,11 @@ SPEC: dict[str, dict[str, Param]] = {
         'name': P(NAME, 'Label of a single new object.', default='the Draft default'),
         'objects': P(OBJECTS, 'Draft objects to edit (fillet takes two, join two or more, offset one).', required=True),
         'path': P(OBJECT, 'array_path: the wire or edge the copies follow.', default='required for array_path'),
+        'path_edges': P(ListOf(STRING), "array_path: the edges of the path to follow, for example ['Edge1', 'Edge2'].",
+                        default='the whole path'),
+        'picked': P(ListOf(ListOf(LENGTH, 2, 3)),
+                    'stretch: move only the points in the region that are at one of these [x, y, z] (an upright wire: '
+                    'the region has no height).', default='every point in the region'),
         'point_object': P(OBJECT, 'array_point: the object whose points the copies are placed on.',
                           default='required for array_point'),
         'row_delta': P(ListOf(LENGTH, 2, 3), 'Orthogonal array row step.', default='[0, |delta|, 0]'),
@@ -6399,7 +6423,7 @@ SPEC: dict[str, dict[str, Param]] = {
                    "Paper size, or 'sheet' for the sheet's own size.", default="'sheet'"),
         'path': P(PATH, 'Output file; the extension must be .pdf.', required=True),
         'scale': P(STRING, "Print scale: 'fit', a ratio (1:1 keeps the sheet's size, 1:2 prints it half size, 2:1 double), "
-                           "a percentage (50%) or a factor.", default="'1:1' on the sheet's own paper, else 'fit'"),
+                           "a percentage (50%) or a factor.", default="'1:1'"),
         'send_to_printer': P(BOOLEAN, 'After the PDF is written, also print the sheet on a real printer (the GUI '
                                       'session opens the system print dialog). A session with no GUI warns and '
                                       'keeps the PDF.', default='False'),
@@ -6725,6 +6749,12 @@ SPEC: dict[str, dict[str, Param]] = {
                         'Directory to write study-contract.json into; absent returns the contract '
                         'only in the artifact.',
                         default='None (no file written)'),
+    },
+    'PARAM.UNBIND': {
+        'object': P(STRING, 'Name of the object the parameter stops driving; it need not exist any more. Absent: every '
+                    'object.'),
+        'parameter': P(STRING, 'Registered parameter that loses the binding (PLAN-038).', required=True),
+        'target': P(STRING, 'Property path, constraint name or cell alias of the binding to remove. Absent: every one.'),
     },
     'PARAM.UNREGISTER': {
         'parameter': P(STRING, 'Registered parameter to remove.', required=True),
@@ -7131,6 +7161,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'name': P(NAME,
                   'Name of the new tessellated envelope object.',
                   default="'Envelope'"),
+        'overwrite': P(BOOLEAN, 'Replace an existing file at export_path.', default='False'),
         'passages': P(ListOf(Mapping({'name': STRING, 'point': Vector(LENGTH, 3), 'min': Vector(LENGTH, 3),
                                       'max': Vector(LENGTH, 3)}, extra=False)),
                       'Protected passages that must stay open to the exterior: each is a name plus a '
@@ -7414,7 +7445,8 @@ SPEC: dict[str, dict[str, Param]] = {
                          'Per object: {"Wall1": {"class": "IfcWall", "storey": "Level 1", "name": "...", '
                          '"psets": {"Pset_X": {"Prop": value}}, "classifications": [{"system": "...", '
                          '"reference": "...", "name": "..."}]}}. Class, storey and the other settings are '
-                         'stored on the object and used again on the next export.',
+                         'stored on the object and used again on the next export; an empty storey '
+                         'takes the stored one away.',
                          default='none: every object is an IfcBuildingElementProxy unless it carries an '
                                  'IfcClass or stock IfcType property'),
         'building_name': P(STRING, 'Name of the IfcBuilding.', default="'Building'"),
@@ -7800,7 +7832,8 @@ SPEC: dict[str, dict[str, Param]] = {
     'SEM.REGION.DELETE': {
         'force': P(BOOLEAN,
                    'Delete a region an interface pairs, or whose faces record it as their parent volume; '
-                   'that reference is left for SEM.VALIDATE to report. A locked region is never deleted.',
+                   'an interface that loses a side is deleted with it, any other such reference is cleared. '
+                   'A locked region is never deleted.',
                    default='False'),
         'regions': P(ListOf(SEMANTIC_ID, min_items=1, single_ok=True),
                      'Stable IDs of the regions to delete; their faces that no other region names become '
@@ -8189,6 +8222,7 @@ RULES: dict[str, tuple[Rule, ...]] = {
     ),
     'CAD.CHAMFER': (
         RequiredWhen('mode', ('distance_angle',), ('angle',), case_insensitive=True),
+        OnlyWhen('angle', 'mode', ('distance_angle',), default='equal', case_insensitive=True),
     ),
     'CAD.FILLET': (
         AnyRequired('radius', 'width', 'rows', 'full_round', 'distances', 'hold_line', 'face_fillet'),

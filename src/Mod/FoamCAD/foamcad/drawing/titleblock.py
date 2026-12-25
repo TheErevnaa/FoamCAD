@@ -108,7 +108,9 @@ def linked(field: str):
 
 
 def _part_of(obj):
-    return getattr(obj, "LinkedObject", None) or obj
+    from ..cad.assembly_scale import definition  # noqa: PLC0415
+
+    return definition(obj) or obj
 
 
 def fill_sheet(page, sources, first_only: bool, today: str | None = None) -> list:
@@ -148,6 +150,8 @@ def fill_sheet(page, sources, first_only: bool, today: str | None = None) -> lis
         # read as real entries on a fresh sheet.
         for field, value in STOCK_PLACEHOLDERS.items():
             wanted.setdefault(field, value)
+    elif str(current.get("date_of_issue", "") or "").strip():
+        del wanted["date_of_issue"]  # BUG-4851: a refresh put today over the date the user had typed
     merged, changed = merge(current, wanted, only_empty=False)
     if changed:
         template.EditableTexts = merged
@@ -173,12 +177,14 @@ def scale_field(scale) -> str:
 
 def sheet_sources(page) -> list:
     """The model objects the sheet's views draw (each once)."""
+    from . import kept_lines  # noqa: PLC0415
+
     seen, out = set(), []
     for view in getattr(page, "Views", None) or []:
         # Only part views draw a model list; a BOM view's Source is one Spreadsheet::Sheet (BUG-1043).
         if "Source" not in getattr(view, "PropertiesList", ()) or view.getTypeIdOfProperty("Source") != "App::PropertyLinkList":
             continue
-        for source in view.Source or []:
+        for source in kept_lines.sources(view):
             if source.Name not in seen:
                 seen.add(source.Name)
                 out.append(source)

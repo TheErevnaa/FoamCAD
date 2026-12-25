@@ -38,8 +38,9 @@ class TestSheetRefs(unittest.TestCase):
         self.assertTrue(str(raised.exception).startswith("DRAWING.VIEW.AUXILIARY: View.Edge9:"), str(raised.exception))
 
     def test_resolve_scales_the_drawn_element_to_the_sheet(self):  # PLAN-024 BUG-2753
-        """getEdgeByIndex / getVertexByIndex give the drawn element unscaled and Y down; at Scale 5 the 20 mm edge
-        of a 10x10x20 box was compared, unscaled, with the 100 mm projections ("80.2 mm away")."""
+        """getEdgeByIndex / getVertexByIndex give the drawn element unscaled and Y up; at Scale 5 the 20 mm edge
+        of a 10x10x20 box was compared, unscaled, with the 100 mm projections ("80.2 mm away").  This mock drew it
+        Y down, which hid BUG-4849 (TechDraw inverts Y only in the edges it stores, not in what it hands out)."""
         from types import SimpleNamespace as NS
         from unittest import mock
 
@@ -57,16 +58,23 @@ class TestSheetRefs(unittest.TestCase):
         def V(x, y, z):
             return NS(x=x, y=y, z=z)
 
-        # what TechDraw hands back: unscaled, Y down (the top edge v = +10 drawn at y = -10)
-        drawn = {0: edge((-5, -10, 0), (5, -10, 0)), 1: edge((-5, 10, 0), (-5, -10, 0))}
+        # what TechDraw hands back: unscaled, Y up (the top edge v = +10 drawn at y = +10)
+        drawn = {0: edge((-5, 10, 0), (5, 10, 0)), 1: edge((-5, -10, 0), (-5, 10, 0))}
         view = NS(Name="VB", Scale=5.0, Direction=V(0, -1, 0), XDirection=V(1, 0, 0), Source=[part],
-                  getEdgeByIndex=lambda i: drawn[i], getVertexByIndex=lambda i: NS(Point=V(5, 10, 0)))
+                  getEdgeByIndex=lambda i: drawn[i], getVertexByIndex=lambda i: NS(Point=V(5, -10, 0)))
 
         def local(box, direction, xdirection, point):
             return point[0] - 5.0, point[2] - 10.0
 
         with mock.patch.object(dims_ext, "view_box", return_value=(0, 0, 0, 10, 10, 20)), \
                 mock.patch.object(BOM, "view_local", side_effect=local):
+            self.assertEqual(S.resolve(view, "Edge", 0), "PartC.Edge2")
+            self.assertEqual(S.resolve(view, "Edge", 1), "PartC.Edge1")
+            self.assertEqual(S.resolve(view, "Vertex", 0), "PartC.Vertex1")
+            # BUG-4848: a view turned a quarter counterclockwise hands the same elements back turned
+            drawn = {0: edge((-10, -5, 0), (-10, 5, 0)), 1: edge((10, -5, 0), (-10, -5, 0))}
+            view.Rotation = 90.0
+            view.getVertexByIndex = lambda i: NS(Point=V(10, 5, 0))
             self.assertEqual(S.resolve(view, "Edge", 0), "PartC.Edge2")
             self.assertEqual(S.resolve(view, "Edge", 1), "PartC.Edge1")
             self.assertEqual(S.resolve(view, "Vertex", 0), "PartC.Vertex1")
@@ -81,9 +89,11 @@ class TestSheetRefs(unittest.TestCase):
         self.assertEqual(S.match_view_edge((25.0, 0.0), 20.0, self.CANDIDATES, 0.5), "Box.Edge3")
         self.assertEqual(S.match_view_edge((0.0, -10.0), 50.0, self.CANDIDATES, 0.5), "Box.Edge4")
 
-    def test_page_y_down_is_matched_too(self):
-        # the page stores Y downwards: the top edge (v = +20) is drawn at y = -10
-        self.assertEqual(S.match_view_edge((0.0, -10.0), 50.0, self.CANDIDATES[:3], 0.5), "Box.Edge2")
+    def test_the_mirrored_edge_is_refused(self):
+        # BUG-4849: this test held that a pick at y = -10 is the edge at v = +20; an outline drawn there then
+        # resolved to the edge opposite it.  Nothing in the list lies at v = -20, so there is no answer.
+        with self.assertRaises(S.SheetRefError):
+            S.match_view_edge((0.0, -10.0), 50.0, self.CANDIDATES[:3], 0.5)
 
     def test_hidden_twin_resolves_to_the_first(self):
         self.assertEqual(S.match_view_edge((0.0, 10.0), 50.0, self.CANDIDATES, 0.5), "Box.Edge2")
@@ -93,6 +103,27 @@ class TestSheetRefs(unittest.TestCase):
             S.match_view_edge((7.0, 3.0), 12.0, self.CANDIDATES, 0.5)
         with self.assertRaises(S.SheetRefError):
             S.match_view_edge((0.0, 0.0), 1.0, [], 1.0)
+
+    def test_a_break_closes_up_and_opens_again(self):  # BUG-4880
+        from foamcad.drawing import bom as BOM
+
+        spans, gap = [(-20.0, 0.0), (30.0, 40.0)], 2.0
+        # above every break nothing moves; each break pulls what lies below it up by its length less the gap
+        for at, want in ((45.0, 45.0), (40.0, 40.0), (35.0, 39.0), (30.0, 38.0), (10.0, 18.0), (0.0, 8.0),
+                         (-20.0, 6.0), (-50.0, -24.0)):
+            drawn = BOM.closed_up(at, spans, gap)
+            self.assertAlmostEqual(drawn, want)
+            self.assertAlmostEqual(BOM.opened_up(drawn, spans, gap), at)
+        self.assertEqual(BOM.closed_up(7.0, [], gap), 7.0)
+
+    def test_a_piece_of_an_edge(self):  # BUG-4880: a detail or a break draws only a stretch of it
+        lines = [(name, line, lambda line=line: line) for name, line in (
+            ("Box.Edge2", [(-50.0, 20.0), (50.0, 20.0)]), ("Box.Edge3", [(50.0, -20.0), (50.0, 20.0)]),
+            ("Box.Edge7", [(-10.0, 20.0), (30.0, 20.0)]))]
+        self.assertEqual(S.match_piece([(-30.0, 20.0), (-20.0, 20.0)], lines, 1.0), "Box.Edge2")
+        self.assertEqual(S.match_piece([(0.0, 20.0), (20.0, 20.0)], lines, 1.0), "Box.Edge7")  # the closest in length
+        self.assertIsNone(S.match_piece([(-30.0, 19.0), (-20.0, 19.0)], lines, 1.0))
+        self.assertIsNone(S.match_piece([(40.0, 20.0), (60.0, 20.0)], lines, 1.0))  # runs past the end
 
     def test_vertex(self):
         vertices = [("Box.Vertex1", (-50.0, -20.0), 0.0), ("Box.Vertex2", (50.0, -20.0), 0.0)]

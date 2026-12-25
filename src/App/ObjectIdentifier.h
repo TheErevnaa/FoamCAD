@@ -1146,6 +1146,20 @@ public:
                            const std::string& newLabel);
 
     /**
+     * @brief Call the document by another name (FoamCAD F-26-5).
+     *
+     * @param[in] name The name an unquoted reference has now.
+     * @param[in] label The label a quoted reference has now.
+     * @param[in] newName The name to set.
+     * @param[in] newLabel The label to set in a quoted reference, or empty to use the name there too.
+     * @return Whether this identifier named the document.
+     */
+    bool renameDocument(const std::string& name,
+                        const std::string& label,
+                        const std::string& newName,
+                        const std::string& newLabel);
+
+    /**
      * @brief A type for storing dependencies of an ObjectIdentifier.
      *
      * It is a map from document object to a set of property names.  An object

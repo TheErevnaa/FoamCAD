@@ -225,6 +225,14 @@ class TrimStretchRequestTests(unittest.TestCase):
         self.assertTrue(x0 < 1 < x1 and y0 < 2 and y1 > 5)
         self.assertEqual(delta, [3.0, 0.0, 0.0])
 
+    def test_path_array_sends_the_picked_edges(self):  # BUG-4791
+        from test_draft_helpers_install import _drafting_module  # noqa: PLC0415 - with stand-ins for the application
+        path_array_params = _drafting_module()[0].path_array_params
+        values = {"count": 4, "align": "Off (keep the base's orientation)", "link": True}
+        params = path_array_params(values, "Peg", "Body", ["Edge2"])
+        self.assertEqual((params["path"], params["path_edges"], params["link"]), ("Body", ["Edge2"], True))
+        self.assertNotIn("path_edges", path_array_params(values, "Peg", "Body"))
+
 
 class LayerLockTests(unittest.TestCase):
     """PLAN-021 layer lock: DRAFT.LAYER lock / unlock; DRAFT.MODIFY refuses a locked layer's objects."""

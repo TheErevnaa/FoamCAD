@@ -96,6 +96,9 @@ def read_occt(path, tag="read"):
     # FoamCADCmd runs a .py as a module named after the file; the script does its work at import time.
     proc = subprocess.run([exe, str(HERE / "w4_n926_occt_reader.py")], capture_output=True, text=True, env=env, timeout=300)
     if not out.exists():
+        # said here: a caller that only compares volumes showed an empty list, as if the STEP file were empty
+        print("[INFO] the reader process gave no answer for %s: exit 0x%X\nstderr: %s\nstdout: %s" % (
+            path, proc.returncode & 0xFFFFFFFF, proc.stderr[-1500:], proc.stdout[-1500:]), flush=True)
         return {"process_error": (proc.stderr or proc.stdout)[-500:], "returncode": proc.returncode}
     return json.loads(out.read_text(encoding="utf-8"))
 

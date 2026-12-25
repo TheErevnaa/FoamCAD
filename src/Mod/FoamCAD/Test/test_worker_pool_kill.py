@@ -69,6 +69,24 @@ class KillWindow(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertIsInstance(got[0], wp.WorkerGone)
 
+    def test_a_worker_stopped_with_the_kernel_says_so_and_is_not_tried_again(self):
+        """BUG-5121: a crashed worker's task is sent again, and a thick solid without end would run once more."""
+        import types
+
+        from foamcad.sched.pool_executor import PoolExecutor
+
+        for code, again in ((wp.KERNEL_STOP_EXIT, False), (1, True)):
+            got, reports = [], []
+            self.slot.pending = {1: got.append}
+            outcome = types.SimpleNamespace(state="failed", detail="worker exited", returncode=code)
+            self.pool._ended(self.slot, self.slot.generation, "tok", outcome, None, {}, 1)
+            executor = types.SimpleNamespace(
+                busy={}, master=types.SimpleNamespace(replicas={"p0": types.SimpleNamespace(acked_seq=1)}),
+                scheduler=types.SimpleNamespace(on_report=lambda _task, report: reports.append(report)))
+            PoolExecutor._reply(executor, "t1", "p0", got[0])
+            self.assertEqual((reports[0].kind, reports[0].retriable), ("crashed", again))
+            self.assertEqual("found no answer for a wall or an offset within 120 s" in reports[0].detail, not again)
+
 
 if __name__ == "__main__":
     unittest.main()

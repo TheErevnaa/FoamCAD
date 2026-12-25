@@ -10,9 +10,16 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import p24_live as L  # noqa: E402
 
 
+def _in_hidden_body(o):
+    """BUG-3680/3919: a face edit on a Body's tip hides the Body; nothing in a hidden Body is drawn, whatever its
+    features' own Visibility (the same rule as in w7x23_fill_visibility_check)."""
+    body = o.getParentGeoFeatureGroup() if hasattr(o, "getParentGeoFeatureGroup") else None
+    return getattr(body, "TypeId", "") == "PartDesign::Body" and not body.Visibility
+
+
 def _shown(live):
     def read(doc):
-        return {o.Name: bool(o.Visibility) for o in doc.Objects
+        return {o.Name: bool(o.Visibility) and not _in_hidden_body(o) for o in doc.Objects
                 if hasattr(o, "Shape") and not o.TypeId.startswith("App::") and o.TypeId != "PartDesign::Body"}
     return live.gui(read)
 

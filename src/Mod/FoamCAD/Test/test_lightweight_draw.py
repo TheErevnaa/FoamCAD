@@ -173,5 +173,54 @@ class ObserverTest(unittest.TestCase):
         self.assertEqual(watched.version, 3)
 
 
+class _Node:
+    def __init__(self):
+        self.refs = 0
+
+    def ref(self):
+        self.refs += 1
+
+    def unref(self):
+        self.refs -= 1
+
+
+class OvertakenBuildTest(unittest.TestCase):
+    """BUG-5024: a build keeps scene nodes over its slices, so it holds them; a changed model ends it."""
+
+    def setUp(self):
+        self.lw = _module()
+        self.node, self.before = _Node(), _Node()
+        state = self.state = self.lw.MergedDraw.__new__(self.lw.MergedDraw)
+        state.version = state.build_for = 1
+        state.held = [self.lw._ds.hold(self.before)]
+
+        def slices(held):
+            held.append(self.lw._ds.hold(self.node))
+            yield
+            yield
+
+        state._slices = slices
+
+    def test_nodes_are_held_until_the_next_build_is_done(self):
+        build = self.state._build()
+        next(build)
+        self.assertEqual((self.node.refs, self.before.refs), (1, 1))
+        self.assertEqual(len(list(build)), 1)
+        self.assertEqual((self.node.refs, self.before.refs, self.state.held), (1, 0, [self.node]))
+
+    def test_a_changed_model_ends_the_build(self):
+        build = self.state._build()
+        next(build)
+        self.state.version += 1
+        self.assertRaises(self.lw._Changed, next, build)
+        self.assertEqual((self.node.refs, self.before.refs, self.state.held), (0, 1, [self.before]))
+
+    def test_a_dropped_build_lets_go(self):
+        build = self.state._build()
+        next(build)
+        build.close()
+        self.assertEqual((self.node.refs, self.before.refs), (0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

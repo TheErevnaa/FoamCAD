@@ -18,6 +18,16 @@ def is_text_input(widget):
     return False
 
 
+def ticks_with_space(widget, QtCore):
+    """BUG-5029: a list, table or tree whose chosen row has a check box: Space ticks it. The model tree keeps
+    Space for Toggle Visibility (its boxes, an option, show the selection)."""
+    if not widget.inherits('QAbstractItemView') or widget.inherits('Gui::TreeWidget'):
+        return False
+    index = widget.currentIndex()
+    return index.isValid() and bool(index.flags() & QtCore.Qt.ItemIsUserCheckable) \
+        and index.data(QtCore.Qt.CheckStateRole) is not None
+
+
 def is_model_viewport(widget):
     """Only the render surface receives model gestures (one event, once).
 
@@ -35,6 +45,21 @@ def is_model_viewport(widget):
             return True
         parent = parent.parentWidget()
     return False
+
+
+def current_tab(area):
+    """The sub-window *area* shows, or None when it has none. BUG-5114: ``currentSubWindow()`` alone is None while Qt
+    takes the main window for active but no sub-window for it: the keyboard was on the ribbon or in a panel when
+    another program came in front, and FoamCAD became Qt's active window again. The one activated last is shown."""
+    sub = area.currentSubWindow()
+    if sub is None:
+        from PySide6 import QtWidgets  # noqa: PLC0415
+
+        # subWindowList() alone gives wrappers that die with the list, and a widget() taken from one dies with it
+        tabs = area.findChildren(QtWidgets.QMdiSubWindow)
+        history = area.subWindowList(area.WindowOrder.ActivationHistoryOrder) if tabs else []
+        sub = history[-1] if history else None
+    return sub
 
 
 #: BUG-3415: the global point the GUI input tools last aimed a mouse event at, and where the real cursor was then.
@@ -166,10 +191,11 @@ def pointer_help_text():
     menu = tr("FoamCAD actions") if viewport_context_actions_enabled() else tr("the standard view menu")
     return (
         tr("LMB: select a visible target. Shift+LMB adds a pick and never removes one; Ctrl+LMB toggles a "
-           "pick.\nBlank-canvas drag: left to right selects enclosed objects; right to left selects touched "
-           "objects.\nAlt+LMB: cycle overlapping targets. Double-click a face: tangent selection; triple-click: "
-           "whole object.\nRMB: {menu}. Right-click on something outside the selection selects it first (the "
-           "selection filter applies); right-click on a selected item keeps the selection. Ctrl+RMB and "
+           "pick.\nBox selection: status bar, More > Box select, then drag. Left to right selects what is enclosed; right to "
+           "left what is touched; with a Face, Edge or Vertex filter, those elements.\nAlt+LMB: cycle overlapping "
+           "targets. Double-click a face: tangent selection; triple-click: whole object.\nRMB: {menu}. "
+           "Right-click on something outside the selection selects it first (the selection filter applies); "
+           "right-click on a selected item keeps the selection. Ctrl+RMB and "
            "Shift+RMB clicks open the same menu; Ctrl/Shift+RMB drags pan and rotate. Enter or Done applies "
            "a value, and Esc cancels it before it closes the tool. Pull, Move, Offset, Fillet, Chamfer, Measure, "
            "naming and sketch-dimension tools also apply it when you click away, pick the next target, release a "
@@ -199,8 +225,10 @@ def install_text_input_guard(window):
             if (event.type() if kind is None else kind) != QtCore.QEvent.ShortcutOverride:
                 return False
             # A focused button keeps Space (it presses it); the window's Space is Toggle Visibility (BUG-2950).
-            button_space = isinstance(watched, QtWidgets.QAbstractButton) and event.key() == QtCore.Qt.Key_Space
-            if is_text_input(watched) or button_space:
+            # So does a list whose chosen row has a check box (BUG-5029).
+            own_space = event.key() == QtCore.Qt.Key_Space and (
+                isinstance(watched, QtWidgets.QAbstractButton) or ticks_with_space(watched, QtCore))
+            if is_text_input(watched) or own_space:
                 if not event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier):
                     event.accept()
                     return True

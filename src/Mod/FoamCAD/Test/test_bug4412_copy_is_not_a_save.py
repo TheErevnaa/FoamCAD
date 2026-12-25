@@ -119,6 +119,7 @@ class CopyIsNotASaveTests(unittest.TestCase):
         self.observer.state(document)
         self.observer.slotFinishSaveDocument(document, own)                 # saved: at the saved state
         self.observer.slotChangedObject(types.SimpleNamespace(Document=document), "Length")  # the sketch entered
+        self.mark.modified["Doc"] = True                                    # the core marks every change
         self.checkpoint(document)
         self.read_under_the_session(document)
         self.assertTrue(self.mark.modified["Doc"], "the session checkpoint's copy cleared the '*'")
@@ -131,6 +132,14 @@ class CopyIsNotASaveTests(unittest.TestCase):
         self.assertFalse(self.observer.unsaved_changes(document))
         self.assertEqual(len(self.retired), 1)
         self.assertEqual(self.observer.saved_at["Doc"], 0)
+        self.assertFalse(self.mark.modified["Doc"], "BUG-5030: a facade or script save left the '*'")
+
+    def test_a_worker_save_decides_the_mark_itself(self):  # BUG-5030: edits made while it wrote are not in the file
+        own = os.path.join(self.tmp.name, "sk.foamcad")
+        document = self.edited(_Doc(own))
+        self.observer.save_running = lambda doc: doc is document
+        self.observer.slotFinishSaveDocument(document, own)
+        self.assertTrue(self.mark.modified["Doc"])
 
 
 if __name__ == "__main__":

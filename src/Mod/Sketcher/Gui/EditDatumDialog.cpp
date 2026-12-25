@@ -43,6 +43,7 @@
 #include <Gui/View3DInventor.h>
 #include <Gui/View3DInventorViewer.h>
 #include <Gui/Document.h>
+#include <Mod/Part/App/Geometry.h>
 #include <Mod/Sketcher/App/GeometryFacade.h>
 #include <Mod/Sketcher/App/SketchObject.h>
 #include <App/AutoTransaction.h>
@@ -417,9 +418,13 @@ void EditDatumDialog::finishInPlace(bool apply)
 // feedback then reported the dropped dimension as "redundant constraint(s) removed (Auto remove redundants)". The
 // refusal also goes to FoamCAD's prompt zone and Notices through the main-window property FoamCAD's status bar
 // watches (Mod/FoamCAD/Gui/statusbar.py, REFUSAL_PROPERTY), as refuseHorVer does.
-static void refuseDimension(Sketcher::SketchObject* sketch, const QString& text)
+static void refuseDimension(
+    Sketcher::SketchObject* sketch,
+    const QString& text,
+    const QString& title = QObject::tr("Dimension not added")
+)
 {
-    Gui::TranslatedUserWarning(sketch, QObject::tr("Dimension not added"), text);
+    Gui::TranslatedUserWarning(sketch, title, text);
     if (auto window = Gui::getMainWindow()) {
         window->setProperty("foamcadRefusal", text);
     }
@@ -462,14 +467,66 @@ bool EditDatumDialog::dropRedundantNewDimension()
     return true;
 }
 
+// FoamCAD F-4-2: a size below this collapses the curve (the Pad on it had no volume and read "Up-to-date"). The same
+// floor and rule as MIN_SIZE and datum_problem() in Mod/FoamCAD/foamcad/cad/sketch_datum.py. A DistanceX/Y may be 0
+// or negative, but not 0 between the ends of a line that has no other extent. Returns the reason, or "".
+static QString collapses(
+    const Sketcher::SketchObject* sketch,
+    const Sketcher::Constraint* constr,
+    double value,
+    const QString& typed
+)
+{
+    constexpr double minSize = 1e-6;
+    switch (constr->Type) {
+        case Sketcher::Distance:
+        case Sketcher::Radius:
+        case Sketcher::Diameter:
+            if (value >= minSize) {
+                return {};
+            }
+            break;
+        case Sketcher::DistanceX:
+        case Sketcher::DistanceY: {
+            const bool whole = constr->Second == Sketcher::GeoEnum::GeoUndef
+                && constr->FirstPos == Sketcher::PointPos::none;
+            const bool ends = constr->Second == constr->First
+                && constr->FirstPos != constr->SecondPos
+                && constr->FirstPos != Sketcher::PointPos::mid
+                && constr->SecondPos != Sketcher::PointPos::mid;
+            if (std::abs(value) >= minSize || constr->First < 0 || !(whole || ends)) {
+                return {};
+            }
+            const Part::Geometry* geo = sketch->getGeometry(constr->First);
+            if (!geo || !geo->is<Part::GeomLineSegment>()) {
+                return {};
+            }
+            const Base::Vector3d across = sketch->getPoint(constr->First, Sketcher::PointPos::end)
+                - sketch->getPoint(constr->First, Sketcher::PointPos::start);
+            if (std::abs(constr->Type == Sketcher::DistanceX ? across.y : across.x) >= minSize) {
+                return {};
+            }
+            break;
+        }
+        default:
+            return {};
+    }
+    return QObject::tr("%1 is too small for a sketch size, which must be at least 1e-06 mm").arg(typed);
+}
+
 void EditDatumDialog::applyInPlace()
 {
+    QString refusal;
     try {
         if (inPlace->hasExpression()) {
             inPlace->apply();
         }
         else {
             Base::Quantity newQuant = inPlace->value();
+            refusal = collapses(sketch, sketch->Constraints[ConstrNbr], newQuant.getValue(), inPlace->text());
+            if (!refusal.isEmpty()) {
+                throw Base::ValueError(refusal.toStdString());
+            }
             auto unitString = Base::Tools::escapeQuotesFromString(newQuant.getUnit().getString());
             performAutoScale(newQuant.getValue());
             Gui::cmdAppObjectArgs(
@@ -491,16 +548,25 @@ void EditDatumDialog::applyInPlace()
     }
     catch (const Base::Exception& e) {
         // FoamCAD BUG-4192/4267 (R12-B): read why before the abort resets the solver's last result.
-        const bool conflicts = sketch->getLastHasConflicts() || sketch->getLastDoF() < 0;
-        const bool repeats = !conflicts && !sketch->getLastRedundant().empty();
-        if (!inPlacePlaced) {
-            Gui::NotifyUserError(sketch, QT_TRANSLATE_NOOP("Notifications", "Value Error"), e.what());
-        }
+        const bool conflicts = refusal.isEmpty()
+            && (sketch->getLastHasConflicts() || sketch->getLastDoF() < 0);
+        const bool repeats = refusal.isEmpty() && !conflicts && !sketch->getLastRedundant().empty();
         Gui::Command::abortCommand();
         if (sketch->noRecomputes) {
             sketch->solve();
         }
-        if (inPlacePlaced) {
+        if (!inPlacePlaced) {
+            // FoamCAD F-4-2: the refusal of an existing dimension's value was not shown at all
+            refuseDimension(
+                sketch,
+                conflicts ? QObject::tr("%1 conflicts with the constraints already on the sketch. The dimension "
+                                        "keeps its value.")
+                                .arg(inPlace->text())
+                          : QObject::tr("%1. The dimension keeps its value.").arg(QString::fromUtf8(e.what())),
+                QObject::tr("Dimension not changed")
+            );
+        }
+        else {
             settleAfterAbort(sketch);
             // FoamCAD BUG-4192: the abort above takes the new dimension out; say so and why.
             QString why;
@@ -536,6 +602,12 @@ void EditDatumDialog::accepted()
         double newDatum = newQuant.getValue();
 
         try {
+            const QString refusal = ui_ins_datum->cbDriving->isChecked() || ui_ins_datum->labelEdit->hasExpression()
+                ? QString()
+                : collapses(sketch, Constr, newDatum, ui_ins_datum->labelEdit->text());
+            if (!refusal.isEmpty()) {
+                throw Base::ValueError(refusal.toStdString());
+            }
 
             /*if (ui_ins_datum->cbDriving->isChecked() == Constr->isDriving) {
                 Gui::cmdAppObjectArgs(sketch, "toggleDriving(%i)", ConstrNbr);
@@ -573,7 +645,7 @@ void EditDatumDialog::accepted()
                     sketch,
                     "renameConstraint(%d, u'%s')",
                     ConstrNbr,
-                    constraintName.c_str()
+                    Base::Tools::escapeEncodeString(constraintName).c_str()
                 );
             }
 
@@ -741,6 +813,9 @@ void EditDatumDialog::performAutoScale(double newDatum)
 
             double oldDatum = sketch->getDatum(ConstrNbr);
             double scaleFactor = newDatum / oldDatum;
+            if (scaleFactor <= 0) {
+                return;  // FoamCAD F-4-2: 0 or a turned DistanceX/Y is no scale; the solver takes or refuses it
+            }
             centerScale(scaleFactor);
 
             // Some constraints cannot be scaled so the actual datum constraint

@@ -25,6 +25,7 @@ The pure helpers at the top have no FoamCAD dependency and are unit-tested.
 from __future__ import annotations
 
 from ..facade.envelope import OperationArtifact
+from .face_links import followed, remember
 from .handlers import GeometryError, HandlerContext, _doc, _object, _recompute, _record
 from .units import UnitError, to_mm, to_scalar
 
@@ -533,6 +534,7 @@ class BlendSurfaceFeature:
                 "radius": float(obj.Radius.Value), "ball_side": obj.BallSide,
                 "held": tuple(bool(getattr(obj, p + "Hold", None)) for p in ("First", "Second"))}
 
+    @followed("FirstEdge", "FirstFace", "FirstHold", "SecondEdge", "SecondFace", "SecondHold")
     def execute(self, obj):
         sides, spec = self.sides(obj), self.spec(obj)
         face, report = blend(sides, obj.Continuity, (obj.FirstTension, obj.SecondTension), obj.Reversed,
@@ -545,6 +547,7 @@ class BlendSurfaceFeature:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None

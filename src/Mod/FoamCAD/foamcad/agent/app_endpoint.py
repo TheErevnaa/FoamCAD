@@ -2,12 +2,12 @@
 """App-level agent endpoint (live-agent-recipes plan 2.5, 2.6).
 
 While "Allow agent sessions automatically" is on, a running FoamCAD publishes
-one endpoint for its whole lifetime. It answers exactly nine calls --
+one endpoint for its whole lifetime. It answers exactly ten calls --
 ``list``, ``create`` (optionally named), ``open``, ``activate``, ``save``
 (optionally to a new path), ``close`` (saving or discarding, said explicitly),
 ``quit`` (close the window, discarding unsaved changes), ``files`` (the recent,
-project or sample files) and ``project`` (the project folder, or another one)
--- and refuses anything else.
+project or sample files), ``project`` (the project folder, or another one) and
+``addons`` (the installed add-ons, read only) -- and refuses anything else.
 It never touches a document itself: a *host* (the GUI adapter in
 ``Gui/agent_session.py``) does, on the GUI thread, through the dispatcher.
 
@@ -28,11 +28,11 @@ from typing import Any, Callable
 
 from .errors import CadApiError, ErrorCode
 from .session import (SessionClient, SessionServer, _get_discovery_dir, list_active_sessions,
-                      pipe_alive, write_discovery)
+                      pipe_alive)
 
-METHODS = ("list", "create", "open", "activate", "save", "close", "quit", "files", "project")
+METHODS = ("list", "create", "open", "activate", "save", "close", "quit", "files", "project", "addons")
 _ARGS = {"list": (), "create": (), "open": ("path",), "activate": ("document",), "save": ("document",),
-         "close": ("document",), "quit": (), "files": (), "project": ()}
+         "close": ("document",), "quit": (), "files": (), "project": (), "addons": ()}
 #: Optional arguments and their types (ISSUE-31: named create, save and close).
 _OPTIONAL = {"create": {"name": str}, "save": {"path": str}, "close": {"save": bool, "discard_unsaved": bool},
              "files": {"scope": str}, "project": {"path": str}}
@@ -94,7 +94,7 @@ def save_failure_text(document: str, path: str, exc: BaseException) -> str:
 
 
 class AppEndpoint:
-    """The nine app calls over a host; SessionServer serves it as its "service".
+    """The ten app calls over a host; SessionServer serves it as its "service".
 
     A host provides ``documents()`` (dicts with ``document``, ``file_path``,
     ``active``, ``session_id``), ``start_session(name) -> session_id``,
@@ -103,7 +103,8 @@ class AppEndpoint:
     ``close_document(name)`` (no prompt) and ``quit()`` (close every document
     unsaved, then exit once this reply has gone out). ``new_document`` takes
     an optional ``name``; an optional ``revision(name)`` gives the document's
-    agent-session revision, reported by save and close (SM-52).
+    agent-session revision, reported by save and close (SM-52); an optional ``refuse_beside_dialog()`` raises
+    BUSY_DOCUMENT while a dialog of the user must not lose its change (F-29-1): then nothing is saved or closed.
     """
 
     owner_mode = "app"
@@ -232,9 +233,15 @@ class AppEndpoint:
             raise CadApiError(ErrorCode.MISSING_REFERENCE, f"No open document named {document!r}")
         return found
 
+    def _refuse_beside_dialog(self) -> None:
+        refuse = getattr(type(self.host), "refuse_beside_dialog", None)  # a class method, not a Mock attribute
+        if refuse is not None:
+            refuse(self.host)
+
     def _save(self, document: str, path: str | None = None) -> dict[str, Any]:
         """Save ``document``; ``path`` (absolute .foamcad or .FCStd) saves it there and keeps that name."""
         entry = self._document(document)
+        self._refuse_beside_dialog()
         if path is not None:
             if not os.path.isabs(path) or not path.lower().endswith((".foamcad", ".fcstd")):
                 raise CadApiError(ErrorCode.INVALID_INPUT, "save path must be an absolute .foamcad path")
@@ -276,6 +283,7 @@ class AppEndpoint:
             raise CadApiError(ErrorCode.INVALID_INPUT,
                               "close needs one of save=true or discard_unsaved=true, not both")
         entry = self._document(document)
+        self._refuse_beside_dialog()
         if not save and not discard_unsaved and not (entry["file_path"] and entry.get("modified") is False):
             why = ("has never been saved" if not entry["file_path"] else
                    "has unsaved changes" if entry.get("modified") else "may have unsaved changes (not known)")
@@ -297,12 +305,22 @@ class AppEndpoint:
             changed()
         return result
 
+    def _addons(self) -> dict[str, Any]:
+        return addon_list(self.host.app)
+
     def _quit(self) -> dict[str, Any]:
+        self._refuse_beside_dialog()
         # BUG-3660: a saved, unchanged document loses nothing, so it is not listed as discarded
         discarded = [d["document"] for d in self.host.documents()
                      if not (d.get("file_path") and d.get("modified") is False)]
         self.host.quit()
         return {"quitting": True, "pid": os.getpid(), "discarded": discarded}
+
+
+def addon_list(app: Any) -> dict[str, Any]:
+    """PLAN-034 R3b: the add-ons installed for *app* (a FoamApp) and their state."""
+    from .. import addons
+    return {"addons": addons.report(os.path.join(app.getUserAppDataDir(), "Mod"), app.ParamGet(addons.DISABLED_GROUP))}
 
 
 def file_list(app: Any, scope: str | None = None, opened: Any = ()) -> dict[str, Any]:
@@ -346,14 +364,22 @@ def _refusal(err: CadApiError) -> dict[str, Any]:
 class AppEndpointServer(SessionServer):
     """SessionServer publishing an AppEndpoint under the ``app`` discovery kind."""
 
+    record_extra = {"kind": "app"}
+    #: BUG-5111: False while Windows refuses the record; the endpoint serves, and its owner calls publish() again.
+    published = False
+
     def __init__(self, endpoint: AppEndpoint, **kwargs: Any) -> None:
         super().__init__(endpoint, **kwargs)
         self.discovery_file = app_discovery_dir() / f"{endpoint.session_id}.json"
 
-    def start(self) -> None:
-        super().start()
-        meta = json.loads(self.discovery_file.read_text(encoding="utf-8"))
-        write_discovery(self.discovery_file, {**meta, "kind": "app", "pid": os.getpid()})
+    def publish(self, attempts: int = 5) -> bool:
+        try:
+            super().publish(attempts)
+        except OSError:
+            self.published = False
+        else:
+            self.published = True
+        return self.published
 
 
 class AppClient:
@@ -382,7 +408,10 @@ def find_app_endpoints() -> list[dict[str, Any]]:
         except (OSError, ValueError):
             continue
         if not pipe_alive(meta.get("pipe_name", "")):
-            file.unlink(missing_ok=True)
+            try:
+                file.unlink(missing_ok=True)
+            except OSError:  # BUG-5110: Windows refuses while another process reads it; the next look removes it
+                pass
         elif meta.get("kind") == "app":  # BUG-3995: a starting server's first write has no kind yet; keep it
             found.append(meta)
     return found
@@ -414,20 +443,32 @@ HOSTED_REFUSAL = ("FoamCAD is not open in Erevnaa.AI. Open the FoamCAD tab (the 
                   "and call this tool again.")
 
 
+#: BUG-4907: several FoamCAD tabs are open in Erevnaa.AI and none is chosen (its own sentence).
+CHOOSE_REFUSAL = "Several FoamCAD tabs are open. Call `open_app` with app `foamcad` to choose one."
+
+
 def hosted() -> bool:
     return os.environ.get(HOSTED_ENV) == "1"
 
 
-def host_window_pid() -> int | None:
-    """The process the host started for its FoamCAD tab; None when no file, no pid or an unreadable file."""
+def host_window() -> tuple[int | None, bool]:
+    """``(pid, choose)`` of the host's file, read now: the process it started for the FoamCAD tab the agent works in
+    (None: no file, no pid or an unreadable file), and whether several tabs are open with none chosen (BUG-4907)."""
     path = os.environ.get(HOST_WINDOW_FILE_ENV)
     if not path:
-        return None
+        return None, False
     try:
-        pid = json.loads(Path(path).read_text(encoding="utf-8-sig")).get("pid")
+        found = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+        pid, choose = found.get("pid"), found.get("choose") is True
     except (OSError, ValueError, AttributeError):
-        return None
-    return pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 else None
+        return None, False
+    pid = pid if isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 else None
+    return pid, choose and pid is None
+
+
+def host_window_pid() -> int | None:
+    """The process the host started for its FoamCAD tab; None when no file, no pid or an unreadable file."""
+    return host_window()[0]
 
 
 def process_tree(pid: int) -> set[int]:
@@ -481,7 +522,9 @@ def _host_choice(document: str | None, running: bool, pid: int | None) -> dict[s
     """Erevnaa.AI hosting: the host's window only, and never a start under the host (None: no host rule applies)."""
     if pid is not None or not os.environ.get(HOST_WINDOW_FILE_ENV):
         return None  # -ProcessId names the window itself; without the file nothing changes
-    host = host_window_pid()
+    host, choose = host_window()
+    if choose:
+        return {"action": "refuse", "hosted": True, "message": CHOOSE_REFUSAL}
     if host is None:  # the FoamCAD tab is closed
         return {"action": "refuse", "hosted": True, "message": HOSTED_REFUSAL} if hosted() else None
     tree = process_tree(host)
@@ -617,6 +660,6 @@ def main(argv: list[str] | None = None) -> None:
     print(json.dumps(choose_with_timeout(args.document, args.running, args.pid, args.timeout)))
 
 
-__all__ = ["HOSTED_ENV", "HOSTED_REFUSAL", "HOST_WINDOW_FILE_ENV", "METHODS", "AppClient", "AppEndpoint",
+__all__ = ["CHOOSE_REFUSAL", "HOSTED_ENV", "HOSTED_REFUSAL", "HOST_WINDOW_FILE_ENV", "METHODS", "AppClient", "AppEndpoint",
            "AppEndpointServer", "active_session", "app_discovery_dir", "choose_with_timeout", "find_app_endpoint",
-           "find_app_endpoints", "host_window_pid", "hosted", "launcher_choice", "main", "process_tree"]
+           "find_app_endpoints", "host_window", "host_window_pid", "hosted", "launcher_choice", "main", "process_tree"]

@@ -16,11 +16,20 @@ from __future__ import annotations
 
 import FoamApp
 
+from .containers import placed
+
 
 _DERIVED_KIND = "FoamCADDerivedKind"
 _SOURCE = "SourceSketch"
 _BASE = "Base"
 _TOOL = "Tool"
+
+
+def local_shape(sketch):
+    """The sketch's shape in the sketch's own frame (its Shape is placed in the model)."""
+    shape = sketch.Shape.copy()
+    shape.Placement = sketch.Placement.inverse().multiply(shape.Placement)
+    return shape
 
 
 def _axis_lines(shape, closed):
@@ -262,7 +271,8 @@ def _derived_feature(document, name, sketch, kind):
     source-link lookup is primary.  A same-name user feature is never reused.
     """
     for candidate in getattr(document, "Objects", ()):
-        if _same_document_object(getattr(candidate, _SOURCE, None), sketch):
+        if (_same_document_object(getattr(candidate, _SOURCE, None), sketch)
+                and not hasattr(candidate, "UsedAreas")):  # BUG-4736: what a Pull left shows that surface's faces
             return candidate
     candidate = document.getObject(name)
     if candidate is not None and _same_document_object(getattr(candidate, _SOURCE, None), sketch):
@@ -437,7 +447,7 @@ class MergedProfile:
             return
         if merged.Faces:
             obj.Shape = merged
-            obj.Placement = merged.Placement  # a 2D feature's Placement is not taken from its Shape here
+            obj.Placement = placed(obj, merged.Placement)  # a 2D feature's Placement is not taken from its Shape here
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
@@ -475,6 +485,185 @@ def _points_inside(face):
                                      first_v + (last_v - first_v) * j / steps)
                 if face.isInside(point, 1e-7, False):
                     yield point
+
+
+_REGION_SOURCE = "RegionSource"
+
+
+def _outline_ids(sketch, faces):
+    """For each face (in the sketch's frame) the ids of the sketch lines its outer outline runs along. A line keeps
+    its id when it is dragged, dimensioned or renumbered."""
+    import Part  # noqa: PLC0415
+
+    lines = []
+    for index, geometry in enumerate(sketch.Geometry):
+        if sketch.getConstruction(index):
+            continue
+        shape = geometry.toShape()
+        box = shape.BoundBox
+        lines.append((box.XMin - 1e-5, box.XMax + 1e-5, box.YMin - 1e-5, box.YMax + 1e-5,
+                      sketch.getGeometryId(index), shape))
+    found = []
+    for face in faces:
+        ids = set()
+        for edge in face.OuterWire.Edges:
+            middle = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2)
+            for x0, x1, y0, y1, number, shape in lines:
+                if (x0 <= middle.x <= x1 and y0 <= middle.y <= y1 and number not in ids
+                        and shape.distToShape(Part.Vertex(middle))[0] < 1e-5):
+                    ids.add(number)
+        found.append(ids)
+    return found
+
+
+def match_regions(wanted, regions, distance):
+    """{wanted number: region number} by the outline ids both have (sets), the most alike first; ``distance(w, r)``
+    decides between equals. A wanted region that shares no line with any region is left out."""
+    users = {}
+    for number, ids in enumerate(regions):
+        for name in ids:
+            users.setdefault(name, set()).add(number)
+    pairs = []
+    for w, ids in enumerate(wanted):
+        for r in set().union(*(users.get(name, ()) for name in ids)):
+            pairs.append((-len(ids & regions[r]) / len(ids | regions[r]), distance(w, r), w, r))
+    result, taken = {}, set()
+    for _score, _gap, w, r in sorted(pairs):
+        if w not in result and r not in taken:
+            result[w] = r
+            taken.add(r)
+    return result
+
+
+class ChosenRegions:
+    """BUG-4847: some closed regions of a sketch (or all of them, when outlines overlap), following its edits.
+
+    ``RegionOutlines`` holds one text per region: the ids of its outer lines, then a point on it ("3 4 5 6@10.0,5.0");
+    empty means every region. A region is found again by those lines; when they are all new (Update from File), by
+    the area it had."""
+
+    def __init__(self, obj):
+        obj.Proxy = self
+
+    def execute(self, obj):
+        sketch = getattr(obj, _REGION_SOURCE, None)
+        if sketch is None:
+            return
+        try:
+            faces = self._faces(obj, sketch)
+        except Exception as exc:  # noqa: BLE001 - an outline that cannot be read keeps the last valid regions
+            faces, why = None, str(exc)
+        else:
+            why = "a chosen outline is open or gone"
+        if not faces:
+            FoamApp.Console.PrintWarning(f"[FoamCAD] {obj.Label}: the regions of {sketch.Label} were not found again "
+                                         f"({why}); the last ones are kept.\n")
+            return
+        self._show(obj, sketch, faces)
+
+    @staticmethod
+    def _show(obj, sketch, faces):
+        import Part  # noqa: PLC0415
+
+        shape = Part.Compound(faces)
+        shape.Placement = sketch.Placement
+        obj.Shape = shape
+        obj.Placement = sketch.Placement
+
+    @staticmethod
+    def _entry(face, ids):
+        point = next(_points_inside(face), face.CenterOfMass)
+        return "%s@%r,%r" % (" ".join(str(number) for number in sorted(ids)), point.x, point.y)
+
+    def _faces(self, obj, sketch):
+        """The chosen faces in the sketch's frame, or None when one of them is open or not a region any more."""
+        from .dxf_import import sketch_regions  # noqa: PLC0415
+
+        faces = [region["face"] for region in sketch_regions(sketch, obj.RegionTolerance)]
+        entries = list(obj.RegionOutlines)
+        if not entries:
+            return faces
+        wanted, points = [], []
+        for entry in entries:
+            ids, _, at = entry.partition("@")
+            wanted.append({int(number) for number in ids.split()})
+            points.append(FoamApp.Vector(*(float(value) for value in at.split(",")), 0))
+        outlines = _outline_ids(sketch, faces)
+
+        def distance(w, r):
+            on_face = faces[r].isInside(points[w], 1e-7, True)  # isInside-ok: a face, not a solid
+            return 0.0 if on_face else faces[r].CenterOfMass.distanceToPoint(points[w])
+
+        found = match_regions(wanted, outlines, distance)
+        present = {sketch.getGeometryId(index) for index in range(sketch.GeometryCount)}
+        before = obj.Shape.copy()
+        before.Placement = FoamApp.Placement()
+        for w, ids in enumerate(wanted):
+            if w in found:
+                continue
+            if ids & present:
+                return None
+            had = next((face for face in before.Faces if face.isInside(points[w], 1e-6, True)), None)
+            shared = [(face.common(had).Area, r) for r, face in enumerate(faces)
+                      if had is not None and r not in found.values()]
+            area, r = max(shared, default=(0.0, None))
+            if area > 1e-9:
+                found[w] = r
+        kept = [self._entry(faces[found[w]], outlines[found[w]]) if w in found else entries[w]
+                for w in range(len(entries))]
+        if kept != entries:
+            obj.RegionOutlines = kept
+        return [faces[found[w]] for w in sorted(found)]
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        pass
+
+
+def left_behind(sketch):
+    """What to say about the chosen regions of *sketch* that Update from File did not find again: those whose
+    outer lines are all gone (a region found again has the new ones)."""
+    present = {sketch.getGeometryId(index) for index in range(sketch.GeometryCount)}
+    said = []
+    for feature in sketch.InList:
+        if not isinstance(getattr(feature, "Proxy", None), ChosenRegions):
+            continue
+        entries = [entry.partition("@") for entry in feature.RegionOutlines]
+        gone = ["(" + ", ".join("%g" % round(float(value), 3) for value in at.split(",")) + ")"
+                for ids, _, at in entries if not {int(number) for number in ids.split()} & present]
+        if not gone:
+            continue
+        users = ", ".join(user.Label for user in feature.InList) or feature.Label
+        end = (f"{users} keeps its old shape" if len(gone) == len(entries) else f"left out of {users}")
+        said.append(f"{len(gone)} of the {len(entries)} chosen regions, at {', '.join(gone)} in the sketch, not found "
+                    f"in the changed file (gone, or moved clear of the old place): {end}; import the file again to "
+                    f"choose the regions")
+    return said
+
+
+def chosen_regions(document, sketch, faces, tolerance, every=False):
+    """BUG-4847: a hidden feature holding ``faces`` (regions in the sketch's frame) that follows the sketch;
+    ``every``: all its regions, whatever they become."""
+    feature = document.addObject("Part::FeaturePython", f"{sketch.Name}_Regions")
+    feature.addProperty("App::PropertyLink", _REGION_SOURCE, "Profile")
+    feature.addProperty("App::PropertyStringList", "RegionOutlines", "Profile", "", 0, False, True)
+    feature.addProperty("App::PropertyFloat", "RegionTolerance", "Profile", "", 0, False, True)
+    setattr(feature, _REGION_SOURCE, sketch)
+    feature.RegionTolerance = tolerance
+    ChosenRegions(feature)
+    if not every:
+        feature.RegionOutlines = [ChosenRegions._entry(face, ids)
+                                  for face, ids in zip(faces, _outline_ids(sketch, faces))]
+    ChosenRegions._show(feature, sketch, faces)
+    if getattr(feature, "ViewObject", None) is not None:
+        feature.ViewObject.Proxy = 0
+    feature.Visibility = False
+    return feature
 
 
 def _selected_imprint_face(shape, wires, normal):

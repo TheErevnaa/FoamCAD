@@ -20,9 +20,9 @@ except ImportError:  # pragma: no cover
     from commands import _FoamCADCommand, invoke  # type: ignore[no-redef]
     from statusbar import user_error, user_message  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 ROLES = ("primary", "secondary", "tertiary")
 MATE_TYPES = ("Auto", "Coincident", "Concentric", "Tangent", "Parallel", "Perpendicular", "Distance", "Angle", "Lock")
@@ -133,8 +133,8 @@ class MateReference(_FoamCADCommand):
             return invoke(self.operation_id, then=done, **params)
 
         show_options("MateReference", "Mate Reference", fields, apply,
-                     instructions="Pick an element, name it, Enter sets it (one undo step) and picks the next. "
-                                  "Esc closes.",
+                     instructions=tr("Pick an element, name it, Enter sets it (one undo step) and picks the next. "
+                                  "Esc closes."),
                      prompt=tr("Pick a face, edge or point, name it, then Enter."))
 
 
@@ -259,13 +259,13 @@ class MateReferenceApply(_FoamCADCommand):
             def done(result):
                 if result is not None and not result.succeeded:
                     user_error(tr("[FoamCAD] Apply Mate References refused: %s\n")
-                               % (result.message or result.status))
+                               % kernel_words(result.message or result.status))
 
             return invoke(self.operation_id, then=done, **params)
 
         show_options("MateReferenceApply", "Apply Mate References", fields, apply,
-                     instructions="Pick the component(s) to mate; optionally the components to mate to and the "
-                                  "reference names. Enter or Done applies (one undo step); Esc closes.",
+                     instructions=tr("Pick the component(s) to mate; optionally the components to mate to and the "
+                                  "reference names. Enter or Done applies (one undo step); Esc closes."),
                      prompt=tr("Pick the components to mate, then Enter."))
 
 
@@ -283,7 +283,8 @@ class MateReferenceList(_FoamCADCommand):
         part = picked_part(rows[0].Object.Name, rows[0].SubElementNames)
         def done(result):
             if result is None or not result.succeeded:
-                user_error(tr("[FoamCAD] Mate References: %s\n") % (getattr(result, "message", "") or tr("refused")))
+                user_error(tr("[FoamCAD] Mate References: %s\n") % (
+                    kernel_words(getattr(result, "message", "")) or tr("refused")))
                 return
             payload = next(a.payload for a in result.artifacts if a.kind == "mate_reference")
             user_message("[FoamCAD] %s\n" % listing_text(payload))
@@ -313,7 +314,7 @@ def _list_card(part, payload):  # pragma: no cover - requires a GUI session
                  (OptionField("name", "Delete", "choice", names[0], names, help="The reference Done deletes",
                               remember=False),),
                  apply, header=header,
-                 instructions="Done deletes the chosen reference (one undo step); Esc keeps them all.",
+                 instructions=tr("Done deletes the chosen reference (one undo step); Esc keeps them all."),
                  prompt=tr("Choose a reference to delete, then Done."))
 
 

@@ -49,6 +49,7 @@
 #include <App/Application.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/ElementNameChange.h>
 #include <App/ObjectIdentifier.h>
 #include <Base/Console.h>
 #include <Base/Exception.h>
@@ -77,6 +78,7 @@ PropertyPartShape::~PropertyPartShape() = default;
 void PropertyPartShape::setValue(const TopoShape& sh)
 {
     aboutToSetValue();
+    const TopoShape before(_Shape);
     _Shape = sh;
     auto obj = foam_cast<App::DocumentObject*>(getContainer());
     if (obj) {
@@ -100,6 +102,7 @@ void PropertyPartShape::setValue(const TopoShape& sh)
             _Shape.hashChildMaps();
         }
     }
+    Data::ElementNameChange change(getContainer(), before, _Shape);  // FoamCAD BUG-5054
     hasSetValue();
     _Ver.clear();
 }
@@ -107,11 +110,13 @@ void PropertyPartShape::setValue(const TopoShape& sh)
 void PropertyPartShape::setValue(const TopoDS_Shape& sh, bool resetElementMap)
 {
     aboutToSetValue();
+    const TopoShape before(_Shape);
     auto obj = dynamic_cast<App::DocumentObject*>(getContainer());
     if (obj) {
         _Shape.Tag = obj->getID();
     }
     _Shape.setShape(sh, resetElementMap);
+    Data::ElementNameChange change(getContainer(), before, _Shape);  // FoamCAD BUG-5054
     hasSetValue();
     _Ver.clear();
 }

@@ -222,10 +222,14 @@ if dock is not None:
     result = resolve(dock._foamcad_apply())
     wait(500)
     check(result is not None and result.succeeded, "Body: Pull applied")
-    tip = body.Tip
-    check(tip is not None and tip.TypeId == "PartDesign::FeaturePython" and tip in body.Group,
-          "Body: the Pull is the Body's Tip feature (%s %s)" % (tip and tip.Name, tip and tip.TypeId))
-    shape = body.Shape
+    # BUG-3680/3919: a face edit on a Body's tip is made on the Body, in its placement: a Direct Edit node outside
+    # it that hides the Body; the Body keeps its features and Tip (import_carryover_check.py)
+    edit = doc.getObject(result.created[0].identifier) if result.created else None
+    check(edit is not None and edit.TypeId == "Part::FeaturePython" and getattr(edit, "Base", None) == body,
+          "Body: the Pull is a Direct Edit node on the Body (%s %s)" % (edit and edit.Name, edit and edit.TypeId))
+    check(edit not in body.Group and body.Tip == box and not body.Visibility and edit.Visibility,
+          "Body: the Body keeps its features and Tip; the Pull is shown in its place (%s)" % body.Tip.Name)
+    shape = edit.Shape if edit is not None else body.Shape
     check(shape.isValid() and len(shape.Solids) == 1 and abs(shape.Volume - 1500) < 1e-6,
           "Body: one valid solid of 10x10x15 (%.3f)" % shape.Volume)
     check(abs(shape.BoundBox.XMin - 100) < 1e-6 and abs(shape.BoundBox.ZMax - 15) < 1e-6,

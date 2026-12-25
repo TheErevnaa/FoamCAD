@@ -256,11 +256,11 @@ class OffloadHost:
             except Exception:  # noqa: BLE001 - recording never blocks the commit
                 pass
         if job.outcome is JobOutcome.COMMITTED and result is not None:
-            _decorate_direct_edits(result)
-            if result.new_revision:
-                from foamcad.agent.persistence import save_to_document  # noqa: PLC0415
-                service = next((s for s in self._services.values() if job.job_id in {j.job_id for j in s.jobs()}), None)
-                if service is not None:
+            service = next((s for s in self._services.values() if job.job_id in {j.job_id for j in s.jobs()}), None)
+            if service is not None:
+                _decorate_direct_edits(result, service.facade.document)
+                if result.new_revision:
+                    from foamcad.agent.persistence import save_to_document  # noqa: PLC0415
                     save_to_document(service.facade)
             _report(result)
             try:

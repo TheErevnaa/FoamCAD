@@ -41,6 +41,13 @@ class KeepRecoveryOnCloseTests(unittest.TestCase):
             self.observer.slotDeletedDocument(self.document)
         self.assertEqual(self.calls, [("forget", self.document)])
 
+    def test_a_close_after_a_save_that_failed_keeps_them_once(self):
+        """F-1-11: the user wanted this model saved; the next close, of a model of the same name, retires again."""
+        history_observer.keep_recovery(self.document)
+        self.observer.slotDeletedDocument(self.document)
+        self.observer.slotDeletedDocument(self.document)
+        self.assertEqual(self.calls, [("forget", self.document), ("retire_closed", self.document)])
+
     def test_only_the_value_1_turns_it_on(self):
         for value in ("", "0", "true", "yes"):
             with patch.dict("os.environ", {history_observer.KEEP_RECOVERY_ENV: value}):

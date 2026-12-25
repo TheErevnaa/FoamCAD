@@ -87,9 +87,24 @@ def cap_occt_threads(count=None):
     return workers
 
 
+def cap_for_task(share: int):
+    """BUG-4774: a pool worker takes the share of the core budget its task came with; the documented override wins."""
+    return cap_occt_threads(None if os.environ.get(ENV, "").strip() else share)
+
+
+def _kernel_default() -> int:
+    """The pool the kernel sizes for itself when nothing was applied here (`FCBRepAlgoAPIHelper::boundThreadPool`)."""
+    try:
+        wanted = int(os.environ.get(ENV, "").strip() or 0)
+    except ValueError:
+        wanted = 0
+    return wanted if wanted > 0 else max(2, min(os.cpu_count() or 4, 8))
+
+
 def worker_count() -> int:
-    """How many threads one OCCT parallel loop fans out over: the capped pool, else one per logical processor."""
-    return max(_APPLIED or os.cpu_count() or 1, 1)
+    """How many threads one OCCT parallel loop fans out over: the capped pool, else the kernel's own (BUG-4775: not
+    one per logical processor, a count `load_limited` then "restored" although it had never been in use)."""
+    return max(_APPLIED or _kernel_default(), 1)
 
 
 def iges_guard(path):
@@ -167,6 +182,24 @@ def load_limited(busy=None):
 KERNEL_DEADLINE_S = 60.0
 #: What the kernel's error says when the deadline stopped it (`Part.setKernelDeadline`).
 STOPPED_TEXT = "stopped at its time budget"
+#: BUG-5121: OCCT can offset some faces for good without asking for the deadline (the side of an imported cone). A
+#: background worker ends itself when one offset or thick solid ran this long; the master knows it by the exit code.
+KERNEL_STOP_S = 120.0
+KERNEL_STOP_EXIT = 86  # Part::KernelStop::exitCode
+
+
+def stop_with_the_kernel() -> None:
+    """For a worker process at its start (`Host/worker_pool_entry.py`)."""
+    import Part  # noqa: PLC0415
+
+    if hasattr(Part, "setKernelStop"):
+        Part.setKernelStop(KERNEL_STOP_S)
+
+
+def kernel_stop_detail() -> str:
+    """Why a worker that ended itself gave no result (BUG-5121)."""
+    return (f"The geometry kernel found no answer for a wall or an offset within {KERNEL_STOP_S:g} s, so it was stopped "
+            f"and its result was not applied. Try another thickness or distance, or other faces.")
 
 
 @contextlib.contextmanager

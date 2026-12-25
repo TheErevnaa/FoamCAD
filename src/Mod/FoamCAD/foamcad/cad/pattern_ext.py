@@ -22,10 +22,12 @@ from __future__ import annotations
 import json
 import math
 
+from .face_links import followed, listed, remember, unrecorded
+
 KINDS = ("linear", "circular", "curve", "points", "table", "fill")
 DRIVERS = KINDS[2:]  # CAD.PATTERN.DRIVEN drivers (the spec's enum reads this table)
 LAYOUTS = ("square", "hex")
-MAX_INSTANCES = 5000
+MAX_INSTANCES = 10000  # as the Count fields of the pattern panels
 
 
 class PatternExtError(Exception):
@@ -203,6 +205,12 @@ def _vec(value):
     return FoamApp.Vector(*(float(getattr(c, "Value", c)) for c in value))
 
 
+def _room(count) -> None:
+    """Refuse more instances than a pattern may hold, before any list of them is built (F-16-1, F-16-15)."""
+    if not count <= MAX_INSTANCES:  # written so that a NaN is refused too
+        raise PatternExtError(f"{count:.6g} instances is more than the {MAX_INSTANCES} a pattern may hold")
+
+
 def parse_skip(value) -> list[int]:
     """Instance numbers to leave out: a list, or a string such as "2, 5-7"."""
     if value in (None, "", [], ()):
@@ -214,11 +222,14 @@ def parse_skip(value) -> list[int]:
         part = part.strip()
         if not part:
             continue
-        if "-" in part[1:]:
-            low, _, high = part.partition("-")
-            out.update(range(int(low), int(high) + 1))
-        else:
-            out.add(int(part))
+        low, dash, high = part.partition("-") if "-" in part[1:] else (part, "", part)
+        try:
+            low, high = int(low), int(high)
+        except ValueError:
+            raise PatternExtError(f"skip: '{part}' is not a number or a range such as 2-4") from None
+        if dash and high >= MAX_INSTANCES:
+            raise PatternExtError(f"skip {part} is outside 1..{MAX_INSTANCES - 1} (the instances after the seed)")
+        out.update(range(low, high + 1))
     return sorted(out)
 
 
@@ -236,6 +247,7 @@ def linear_offsets(count: int, spacing: float, spacings=None) -> list[float]:
         return offsets
     if count < 1:
         raise PatternExtError(f"count must be at least 1, got {count}")
+    _room(count)
     return [i * spacing for i in range(count)]
 
 
@@ -246,6 +258,7 @@ def count_up_to(distance: float, spacing: float) -> int:
     if distance <= 1e-9:
         raise PatternExtError("the up-to reference is not ahead of the seed along the pattern direction; "
                               "flip the direction or pick a reference beyond the seed")
+    _room(distance / spacing)
     return int(math.floor(distance / spacing + 1e-9)) + 1
 
 
@@ -307,8 +320,7 @@ def grid_placements(direction, offsets, direction2=None, offsets2=None, skip=())
     if 0 in skipped:
         raise PatternExtError("instance 0 is the seed and cannot be skipped")
     total = len(offsets) * len(offsets2)
-    if total > MAX_INSTANCES:
-        raise PatternExtError(f"{total} instances is more than the {MAX_INSTANCES} a pattern may hold")
+    _room(total)
     bad = [s for s in skipped if not 0 < s < total]
     if bad:
         raise PatternExtError(f"skip {bad} is outside 1..{total - 1} (the instances after the seed)")
@@ -330,6 +342,7 @@ def circular_placements(axis, center, count: int, total_angle: float, skip=()):
     FoamApp = _fc()
     if count < 2:
         raise PatternExtError(f"count must be at least 2, got {count}")
+    _room(count)
     divisor = count if abs(total_angle - 360.0) < 1e-9 else count - 1
     skipped = set(skip)
     if 0 in skipped:
@@ -352,6 +365,7 @@ def curve_placements(edges, count: int, align: bool = False, skip=()):
     FoamApp = _fc()
     if count < 2:
         raise PatternExtError(f"count must be at least 2, got {count}")
+    _room(count)
     wire = edges if isinstance(edges, Part.Wire) else Part.Wire(Part.__sortEdges__(list(edges)))
     length = wire.Length
     if length <= 1e-9:
@@ -452,7 +466,7 @@ def fill_placements(face, spacing: float, seed_point, direction=None, layout: st
     row_step = spacing * (math.sqrt(3) / 2.0 if layout == "hex" else 1.0)
     rows = int(reach / row_step) + 1
     cols = int(reach / spacing) + 1
-    if (2 * rows + 1) * (2 * cols + 1) > 4 * MAX_INSTANCES * 10:
+    if (2 * rows + 1) * (2 * cols + 1) > 200000:
         raise PatternExtError("the fill spacing is too small for this face")
     outline = face.OuterWire
     out = []
@@ -474,6 +488,32 @@ def fill_placements(face, spacing: float, seed_point, direction=None, layout: st
     if not out:
         raise PatternExtError("no grid position fits inside the face (with its margin); reduce the spacing or margin")
     return out
+
+
+def driven_placements(spec: dict, skip, ref_shape, seed_point):
+    """The placements of a driven pattern (kind curve, points, table or fill), its reference's shape given."""
+    kind = spec["kind"]
+    if kind == "curve":
+        if ref_shape is None:
+            raise PatternExtError("a curve pattern needs its driving curve (Reference)")
+        return curve_placements(ref_shape.Edges, int(spec["count"]), bool(spec.get("align")), skip)
+    if kind == "points":
+        if ref_shape is not None:
+            points = [v.Point for v in ref_shape.Vertexes]
+        else:
+            points = [_vec(p) for p in spec.get("points", ())]
+        if not points:
+            raise PatternExtError("a points pattern needs points (a sketch/object with vertices, or a list)")
+        return point_placements(points, seed_point, skip)
+    if kind == "table":
+        return table_placements(spec.get("rows", ()), seed_point, skip)
+    if kind == "fill":
+        if ref_shape is None or not ref_shape.Faces:
+            raise PatternExtError("a fill pattern needs a planar face to fill (Reference)")
+        direction = _vec(spec["direction"]) if spec.get("direction") is not None else None
+        return fill_placements(ref_shape.Faces[0], float(spec["spacing"]), seed_point, direction,
+                               spec.get("layout", "square"), float(spec.get("margin", 0.0)))
+    raise PatternExtError(f"unknown pattern kind {kind!r}")
 
 
 def _cap_on_neighbour(shape, picked, group, wire):
@@ -628,7 +668,6 @@ class ShapePattern:
         ShapePattern(obj)
 
     def _placements(self, obj, seed, seed_point):
-        FoamApp = _fc()
         spec = json.loads(obj.Spec)
         kind = spec["kind"]
         skip = parse_skip(obj.Skip)
@@ -636,8 +675,14 @@ class ShapePattern:
         link = getattr(obj, "Reference", None)
         if link and link[0] is not None:
             ref_obj, subs = link
+            whole = ref_obj.Shape
+            if kind in ("linear", "circular") and (
+                    whole.isNull() or not (whole.Vertexes or whole.Edges or whole.Faces)):
+                # F-16-1: the box of an empty shape is 1e306 mm wide, and the pattern asked for that many places
+                raise PatternExtError(f"{ref_obj.Label} has no geometry, so the pattern has no distance to fill; draw "
+                                      f"something in it or pick another reference")
             sub = subs[0] if subs else ""
-            ref_shape = ref_obj.Shape.getElement(sub) if sub else ref_obj.Shape
+            ref_shape = whole.getElement(sub) if sub else whole
         if kind == "linear":
             d1 = _vec(spec["direction"]).normalize()
             count = int(obj.Count)
@@ -658,41 +703,20 @@ class ShapePattern:
             if count < 2:
                 raise PatternExtError(f"the up-to reference is less than one angle_spacing ({step:g} deg) from the "
                                       f"seed; nothing to pattern")
-            if count > MAX_INSTANCES:
-                raise PatternExtError(f"{count} instances exceed the limit of {MAX_INSTANCES}")
             return circular_placements(axis, center, count, step * (count - 1), skip)
         if kind == "circular":
             return circular_placements(_vec(spec["axis"]).normalize(), _vec(spec["center"]), int(obj.Count),
                                        float(spec["angle"]), skip)
-        if kind == "curve":
-            if ref_shape is None:
-                raise PatternExtError("a curve pattern needs its driving curve (Reference)")
-            edges = ref_shape.Edges
-            return curve_placements(edges, int(obj.Count), bool(spec.get("align")), skip)
-        if kind == "points":
-            if ref_shape is not None:
-                points = [v.Point for v in ref_shape.Vertexes]
-            else:
-                points = [_vec(p) for p in spec.get("points", ())]
-            if not points:
-                raise PatternExtError("a points pattern needs points (a sketch/object with vertices, or a list)")
-            return point_placements(points, seed_point, skip)
-        if kind == "table":
-            return table_placements(spec.get("rows", ()), seed_point, skip)
-        if kind == "fill":
-            if ref_shape is None or not ref_shape.Faces:
-                raise PatternExtError("a fill pattern needs a planar face to fill (Reference)")
-            direction = _vec(spec["direction"]) if spec.get("direction") is not None else None
-            return fill_placements(ref_shape.Faces[0], float(obj.Spacing.Value), seed_point, direction,
-                                   spec.get("layout", "square"), float(spec.get("margin", 0.0)))
-        raise PatternExtError(f"unknown pattern kind {kind!r}")
+        return driven_placements({**spec, "count": int(obj.Count), "spacing": float(obj.Spacing.Value)}, skip,
+                                 ref_shape, seed_point)
 
+    @followed("Reference")
     def execute(self, obj):
         base = getattr(obj, "Base", None)
         if base is None:
             return
         shape = base.Shape
-        faces = list(obj.Faces)
+        faces = listed(obj, base, "Faces", "Face")
         delta = None if faces else feature_delta(base)
         seed = feature_volume(shape, faces) if faces else (delta[0] if delta else shape)
         seed_point = seed.CenterOfMass
@@ -724,6 +748,9 @@ class ShapePattern:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
+        if unrecorded(obj, "Faces", obj.Base):
+            listed(obj, obj.Base, "Faces", "Face")
 
     def __getstate__(self):
         return None

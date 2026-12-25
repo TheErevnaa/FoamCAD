@@ -126,7 +126,7 @@ class TestUnitsRejectNonFinite(unittest.TestCase):
 
 # -- drift guard ---------------------------------------------------------
 
-_KEY_FUNCS = {"_require", "_maybe_mm", "_maybe_mm2"}
+_KEY_FUNCS = {"_require", "_maybe_mm", "_maybe_mm2", "_opt", "_named"}  # the last two: cad/bim_ops (BUG-4996)
 
 
 def _is_params(node):

@@ -17,14 +17,14 @@ import FoamGui
 
 try:
     from .icon_map import icon_path
-    from .statusbar import user_error, user_message
+    from .statusbar import user_error, user_message, user_warning
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from icon_map import icon_path  # type: ignore[no-redef]
-    from statusbar import user_error, user_message  # type: ignore[no-redef]
+    from statusbar import user_error, user_message, user_warning  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 # (operation, filter name, extensions) in dialog order; mirrors EXPORT_FORMATS.
 FORMATS = (  # i18n-ok: file format names
@@ -331,8 +331,8 @@ class Export:
             tr("Export: %s") % os.path.basename(path),
             fields,
             lambda values: self.export(operation_id, path, values, selection),
-            instructions="Choose how the file is written, then Done. Export… without options writes "
-                         "with these values next time.",
+            instructions=tr("Choose how the file is written, then Done. Export… without options writes "
+                         "with these values next time."),
             prompt=tr("Choose how the file is written, then Done."),
         )
 
@@ -351,9 +351,16 @@ class Export:
             text, failed = export_outcome_text(path, result)
             if text:  # BUG-3750: a failed export says so too, not only a finished one
                 # After the Options dock has closed and reset the status prompt.
-                QtCore.QTimer.singleShot(0, lambda: (user_error if failed else user_message)(text))
+                say = user_error if failed else user_warning if left_out_text(result) else user_message
+                QtCore.QTimer.singleShot(0, lambda: say(text))
 
         return call(invoke, operation_id, exported, path=path, **export_params(operation_id, values, selection))
+
+
+def left_out_text(result) -> str:
+    """What the file does not hold, or holds although it is hidden, in the user's words; "" for neither (F-9-12)."""
+    return " ".join(kernel_words(text) for text in map(str, getattr(result, "warnings", None) or ())
+                    if text.startswith(("Not written: ", "Written although hidden: ")))
 
 
 def export_outcome_text(path, result) -> tuple:
@@ -362,12 +369,14 @@ def export_outcome_text(path, result) -> tuple:
     if result is None:
         return "", False
     if getattr(result, "succeeded", False):
+        if left_out_text(result):  # the line for the file covers the warnings, so it says them
+            return tr("[FoamCAD] Exported %s. %s\n") % (os.path.basename(path), left_out_text(result)), False
         # D-B026-6: the file name leads, so a status bar that cuts the line keeps it
         return tr("[FoamCAD] Exported %s to %s (receipt %s.json)\n") % (
             os.path.basename(path), os.path.dirname(path) or path, os.path.basename(path)), False
     from foamcad.facade.messages import result_user_text  # noqa: PLC0415
 
-    reason = result_user_text(result) or tr("the file was not written")
+    reason = kernel_words(result_user_text(result)) or tr("the file was not written")
     return tr("[FoamCAD] Export of %s failed: %s\n") % (os.path.basename(path), reason), True
 
 

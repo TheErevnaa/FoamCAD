@@ -24,6 +24,7 @@
 from __future__ import annotations
 
 from ..facade.envelope import EntityRef, OperationArtifact
+from .containers import placed
 from .handlers import GeometryError, HandlerContext, _doc, _object, _record, _recompute
 from .units import to_mm
 
@@ -167,7 +168,7 @@ class ThinProfileFeature:
             raise ValueError(f"{obj.Source.Name}: {exc}") from None
         # BUG-2355: an unoffset loop is the sketch's own wire, its Placement held as a Location that a recompute
         # replaces with the feature's Placement; carry it over (BUG-946 idiom).
-        placement = shape.Placement
+        placement = placed(obj, shape.Placement)
         obj.Shape = shape
         obj.Placement = placement
 

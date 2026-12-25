@@ -197,10 +197,13 @@ def surface_tools(live, lane):
                                                        last_notice(live)[:160]))
         if action == "FoamCAD_CurveIso":  # BUG-3372 stays: Enter applies the open form, one undo step
             undo0, before = undo_count(live), set(names(live))
+            live.keys("Return", wait_ms=1500)  # D5 (owner 2026-11-24): nothing typed yet, so the first Enter asks
+            lane.check(undo_count(live) == undo0 and set(names(live)) == before,
+                       "BUG-3376 Iso Curve: the first Enter on untouched values commits nothing (D5)")
             live.keys("Return", wait_ms=2500)
             made = wait_for(lambda: sorted(set(names(live)) - before), seconds=10)
             lane.check(bool(made) and undo_count(live) == undo0 + 1,
-                       "BUG-3376 Iso Curve: Enter on the opened panel makes the curve (one undo step)",
+                       "BUG-3376 Iso Curve: the second Enter on the opened panel makes the curve (one undo step)",
                        "new=%s undo %s->%s" % (made, undo0, undo_count(live)))
     live.esc_to_idle()
 

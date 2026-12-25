@@ -82,7 +82,7 @@ def main():
     refused("SEM.SURFACE.CREATE with Box.Face99", env.run("SEM.SURFACE.CREATE", quiet=True, name="Ghost face",
                                                          members=["Box.Face99"]), before, "do not exist")
     refused("SEM.SURFACE.CREATE with Ghost.Face1", env.run("SEM.SURFACE.CREATE", quiet=True, name="Ghost body",
-                                                          members=["Ghost.Face1"]), before, "do not exist")
+                                                          members=["Ghost.Face1"]), before, "no object named")
     refused("SEM.SURFACE.CREATE.BATCH with Box.Face7",
             env.run("SEM.SURFACE.CREATE.BATCH", quiet=True, regions=[{"name": "Seventh", "members": ["Box.Face7"]}]),
             before, "do not exist")

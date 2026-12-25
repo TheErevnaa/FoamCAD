@@ -928,6 +928,46 @@ int MainWindow::confirmSave(App::Document* doc, QWidget* parent, bool addCheckbo
     return res;
 }
 
+bool MainWindow::closeUnsaved(QWidget* parent, const QString& title, const std::vector<App::Document*>& documents)
+{
+    QStringList names;
+    for (App::Document* doc : documents) {
+        names << QString::fromStdString(doc->Label.getStrValue());
+    }
+    QMessageBox box(parent);
+    box.setObjectName(QStringLiteral("closeUnsaved"));
+    box.setIcon(QMessageBox::Warning);
+    box.setWindowTitle(title);
+    box.setText(QObject::tr("These documents were not saved:\n\n%1").arg(names.join(QLatin1Char('\n'))));
+    box.setInformativeText(QObject::tr("If you close them without saving, all changes in them are lost."));
+    box.setStandardButtons(QMessageBox::Discard | QMessageBox::Cancel);
+    box.button(QMessageBox::Discard)->setText(QObject::tr("Close Without Saving"));
+    box.button(QMessageBox::Cancel)->setText(QObject::tr("Keep Open"));
+    box.setDefaultButton(QMessageBox::Cancel);
+    box.setEscapeButton(QMessageBox::Cancel);
+    if (box.exec() != QMessageBox::Discard) {
+        return false;
+    }
+    // The user wanted them saved: closing does not take their recovery copies off the list
+    Base::PyGILStateLocker lock;
+    try {
+        Py::Module observer(PyImport_ImportModule("Gui.history_observer"), true);
+        if (observer.isNull()) {
+            throw Py::Exception();
+        }
+        for (App::Document* doc : documents) {
+            Py::Tuple args(1);
+            args.setItem(0, Py::asObject(doc->getPyObject()));
+            Py::Callable(observer.getAttr("keep_recovery")).apply(args);
+        }
+    }
+    catch (Py::Exception&) {
+        Base::PyException e;
+        e.reportException();
+    }
+    return true;
+}
+
 bool MainWindow::closeAllDocuments(bool close)
 {
     auto docs = App::GetApplication().getDocuments();
@@ -940,7 +980,7 @@ bool MainWindow::closeAllDocuments(bool close)
 
     bool checkModify = true;
     bool saveAll = false;
-    int failedSaves = 0;
+    std::vector<App::Document*> failedSaves;
 
     // moves the active document to the front
     MDIView* activeView = this->activeWindow();
@@ -984,21 +1024,17 @@ bool MainWindow::closeAllDocuments(bool close)
         }
 
         if (save && !gdoc->save()) {
-            failedSaves++;
+            failedSaves.push_back(doc);
         }
     }
 
-    if (failedSaves > 0) {
-        int ret = QMessageBox::question(
-            getMainWindow(),
-            QObject::tr("%1 Document(s) not saved").arg(QString::number(failedSaves)),
-            QObject::tr("Some documents could not be saved. Cancel closing?"),
-            QMessageBox::Discard | QMessageBox::Cancel,
-            QMessageBox::Discard
-        );
-        if (ret == QMessageBox::Cancel) {
-            return false;
-        }
+    if (!failedSaves.empty()
+        && !closeUnsaved(
+            this,
+            QObject::tr("%1 Document(s) not saved").arg(QString::number(failedSaves.size())),
+            failedSaves
+        )) {
+        return false;
     }
 
     if (close) {
@@ -1262,8 +1298,14 @@ void MainWindow::addWindow(MDIView* view)
         child->setWindowIcon(view->windowIcon());
         QMenu* menu = child->systemMenu();
 
-        // FoamCAD BUG-3861: Std_CloseActiveWindow is Ctrl+W now, so the sub-window keeps its own
-        // Ctrl+F4 Close (stock removed it here because both used QKeySequence::Close, #0002631)
+        // FoamCAD BUG-3861: Std_CloseActiveWindow is Ctrl+W, so the sub-window's own Close keeps Ctrl+F4
+        // only: Qt gives it Ctrl+W too, and a key that two actions hold does nothing (#0002631)
+        const QKeySequence own(Qt::CTRL | Qt::Key_F4);
+        for (QAction* entry : menu->actions()) {
+            if (entry->shortcuts().contains(own)) {
+                entry->setShortcut(own);
+            }
+        }
 
         QAction* action = menu->addAction(tr("Close All"));
         connect(action, &QAction::triggered, d->mdiArea, &QMdiArea::closeAllSubWindows);

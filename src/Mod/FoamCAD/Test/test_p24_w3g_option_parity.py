@@ -387,7 +387,7 @@ class Protect(_Coverage):
 class Wrap(_Coverage):
     def test_every_key(self):
         names = {f.name for f in commands_wrap.wrap_output_fields()}
-        self.assertEqual(names, {"name", "representation", "export_path"})
+        self.assertEqual(names, {"name", "representation", "export_path", "overwrite"})
         params = commands_wrap.wrap_params(
             {"resolution": 1.0, "gap_close": 0.5, "memory_budget_mb": 512, "max_deviation": 0.3, "name": "Env",
              "representation": "mesh", "export_path": "C:/tmp/env.stl"}, ["Body"],

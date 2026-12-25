@@ -507,7 +507,7 @@ def orient_sections(ctx: HandlerContext, sections, path, subs):
 
 def run(ctx: HandlerContext, sections, path, subs, opts, solid, transition) -> None:
     """CAD.SWEEP with guide / orientation / thin / cut / merge_faces."""
-    from . import sweep_laws  # noqa: PLC0415
+    from . import sweep_laws, sweep_span  # noqa: PLC0415
     from .features import _build_sweep  # noqa: PLC0415
     from .handlers import _hide_consumed  # noqa: PLC0415
 
@@ -531,6 +531,7 @@ def run(ctx: HandlerContext, sections, path, subs, opts, solid, transition) -> N
     sources = list(sections)
     if orientation == "normal_to_path":
         sources = orient_sections(ctx, sections, path, subs)
+    path, subs = sweep_span.between(ctx, sources, path, subs)
 
     report = {"orientation": orientation}
     guide = guide_obj = None

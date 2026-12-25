@@ -28,7 +28,7 @@ def main():
     from PySide6 import QtCore, QtTest, QtWidgets
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-    from Gui import options_host, toolmode
+    from Gui import i18n, options_host, toolmode
     from Gui.commands import invoke, session
     from Gui.history_observer import install as install_history
     from foamcad.facade import Quantity
@@ -93,16 +93,6 @@ def main():
         found = options_host._find()
         return found if found is not None and found.isVisible() else None
 
-    def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
-
     def top_z(doc):
         solids = [o for o in doc.Objects if hasattr(o, "Shape") and o.Shape.Solids
                   and getattr(getattr(o, "ViewObject", None), "Visibility", True)]
@@ -129,6 +119,9 @@ def main():
     skipped = []
     window.activateWindow()
     window.raise_()
+    # BUG-5002: a sketch edited before leaves the Sketch tab in front; Pull is on Design
+    ribbon = window.findChild(QtWidgets.QTabWidget, "FoamCADRibbonTabs")
+    ribbon.setCurrentIndex(next(i for i in range(ribbon.count()) if i18n.tab_key(ribbon, i) == "Design"))
     for run in range(RUNS):
         run_no[0] = run
         options_host.save_options("Pull", {})
@@ -145,7 +138,7 @@ def main():
                                                  height=mm(20))).created[0].identifier)
             view.fitAll()
             settle(500)
-            canvas = canvas_widget()
+            canvas = view.graphicsView().viewport()  # BUG-5002: not the view of a document left open
             z0, undo0 = top_z(doc), doc.UndoCount
             FoamGui.Selection.clearSelection()
             settle(100)

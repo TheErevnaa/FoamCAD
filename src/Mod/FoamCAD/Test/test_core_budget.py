@@ -60,6 +60,16 @@ class BudgetFormula(unittest.TestCase):
         self.assertEqual(budget.threads_for(64, 8), 1)
         self.assertEqual(budget.threads_for(0, 4), 4)
 
+    def test_shares_of_pool_tasks_add_up_to_the_budget(self):
+        """BUG-4808: the count ignored previews and other documents, so two heavy tasks got 8 + 8 threads of 8."""
+        for total in (4, 6, 8, 14, 32):
+            given = []
+            while sum(given) < total:
+                given.append(budget.share_beside(sum(given), total))
+            self.assertEqual(sum(given), total, given)
+            self.assertGreaterEqual(given[0], 4)
+        self.assertEqual([budget.share_beside(0, 8), budget.share_beside(4, 8), budget.share_beside(8, 8)], [4, 4, 1])
+
 
 class MemoryCap(unittest.TestCase):
     def test_base_follows_the_budget_with_a_floor(self):
@@ -100,6 +110,26 @@ class MemoryRefusal(unittest.TestCase):
         text = memory_limit_detail(4 * GIB, int(3.9 * GIB))
         self.assertTrue(text.startswith("Memory limit"))
         self.assertNotIn("Null shape", text)
+
+    def test_a_pool_worker_is_advised_the_setting_that_gives_it_more(self):
+        """BUG-4776: more cores start more pool workers on the same memory; the advice said to raise them."""
+        from Host.worker_pool import memory_limit_detail
+        small = {"physical": 16 * GIB, "logical": 8}
+        cap8 = budget.worker_memory_cap(budget=8, running_tasks=4, **{"physical": 16 * GIB})
+        cap4 = budget.worker_memory_cap(budget=4, running_tasks=2, **{"physical": 16 * GIB})
+        self.assertAlmostEqual(cap8 / GIB, 2.4, 1)
+        self.assertAlmostEqual(cap4 / GIB, 4.8, 1)
+        at8 = memory_limit_detail(cap8, cap8, **small)
+        self.assertIn("computing to 4 ", at8)
+        self.assertIn("4.8 GiB", at8)
+        self.assertNotIn("Raise the core budget", at8)
+        at4 = memory_limit_detail(cap4, cap4, **small)       # nothing gives more: only smaller parts help
+        self.assertNotIn("Preferences", at4)
+        self.assertIn("smaller parts", at4)
+        large = memory_limit_detail(6 * GIB, 6 * GIB, physical=128 * GIB, logical=16)   # here more cores do give more
+        self.assertRegex(large, r"computing to (1\d|[89]) ")
+        from Host.offload_launcher import memory_limit_detail as offload
+        self.assertIn("Raise the core budget", offload(4 * GIB, 4 * GIB))    # one worker at a time: still right
 
 
 if __name__ == "__main__":

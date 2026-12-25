@@ -221,7 +221,7 @@ def s_split_merge_replace_remove():
     o = sc.face_out()
     grade("split by a slot: blocked with candidates", o, truth_ok=lambda k: False, expect_blocked=True, truth_exists=False)
     check("split: the two fragments are listed", o.change.value == "split" and len(o.candidates) == 2, str([c.key for c in o.candidates]))
-    check("split: every consumer is blocked", all(e.blocking for e in sc.events if e.ref_id == sc.face.ref_id) and len(sc.reg.blocked()) >= 3)
+    check("split: every consumer is blocked", any(e.ref_id == sc.face.ref_id for e in sc.events) and all(e.blocking for e in sc.events if e.ref_id == sc.face.ref_id) and len(sc.reg.blocked()) >= 3)
     eo = sc.edge_out()
     grade("split: the dimensioned edge is blocked too", eo, truth_ok=lambda k: False, expect_blocked=True, truth_exists=False)
     # the person decides: re-attach to a listed candidate, and only a listed one

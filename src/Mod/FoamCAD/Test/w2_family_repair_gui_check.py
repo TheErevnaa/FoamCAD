@@ -473,14 +473,8 @@ def main():
             closed_shape = (result.Shape if result is not None else hole.Shape)
             check("Fill Holes: the committed body has no free edges (closed shell/solid) (%s)" % names,
                   closed_shape.isValid() and len(closed_shape.Faces) >= 6)
-            # D9 (C14): after Done the tool stays open and armed for the next pick, as Pull does; Esc closes it
-            check("Fill Holes: the tool stays open and armed after Done (D9)", dock() is not None)
-            if dock() is not None:
-                count_open = doc.UndoCount
-                key_click(dock(), Q.Key_Escape)
-                settle(0.6)
-                check("Fill Holes: Esc then closes the tool with no undo step", dock() is None
-                      and doc.UndoCount == count_open)
+            # OD-1 (owner 2026-12-19, replaces D9 C14): one click on the ribbon is one use; the repeat row keeps it open
+            check("Fill Holes: the tool closes after Done (OD-1)", dock() is None)
             # undo / redo with real keystrokes
             c = canvas()
             if c is not None:
@@ -517,9 +511,9 @@ def main():
                 settle(0.3)
             note("Keep tool open: visible=%s geometry-in-viewport=%s" % (keep.isVisible(), area is not None and
                  area.viewport().rect().contains(keep.mapTo(area.viewport(), keep.rect().center()))))
-            check("Fill Holes: 'Keep tool open' is ticked by default (D9)", keep.isChecked())
-            check("Fill Holes: 'Keep tool open' can be unticked and ticked with the mouse",
-                  toggle_box(keep, False) == "click on indicator" and toggle_box(keep, True) == "click on indicator")
+            check("Fill Holes: 'Keep tool open' is unticked after one click (OD-1)", not keep.isChecked())
+            check("Fill Holes: 'Keep tool open' can be ticked and unticked with the mouse",
+                  all(toggle_box(keep, want) == "click on indicator" for want in (True, False, True)))
             b0 = doc.UndoCount
             enter_twice(lambda: first_field(dock())[1], "Fill Holes repeat")
             wait_until(lambda: doc.UndoCount > b0, 20.0)
@@ -540,6 +534,11 @@ def main():
             settle(1.0)
             check("Fill Holes repeat: second Enter is one more undo step (%d)" % (doc.UndoCount - b1),
                   doc.UndoCount - b1 == 1)
+            check("Fill Holes repeat: the tool is still open after the second use", dock() is not None)
+            count_open = doc.UndoCount
+            key_click(dock() or window, Q.Key_Escape)
+            settle(0.6)
+            check("Fill Holes repeat: Esc then closes the tool with no undo step", dock() is None and doc.UndoCount == count_open)
             names = sorted(o.Name for o in doc.Objects)
             note("objects after repeat: %s" % names)
             # save and reopen: the repaired bodies survive
@@ -692,7 +691,7 @@ def main():
             n = len(notices)
             st = d.findChild(QtWidgets.QLabel, "FoamCADOptionsStatus")
             keep = next((c for c in d.findChildren(QtWidgets.QCheckBox) if c.text() == "Keep tool open"), None)
-            if keep is not None and keep.isChecked():  # D9 is Fill Holes' row: no re-preview of the whole repair
+            if keep is not None and keep.isChecked():  # repeated use is Fill Holes' row: no re-preview of the whole repair
                 toggle_box(keep, False)
                 settle(0.3)
             enter_twice(lambda: first_field(dock())[1], "Inexact Edges")
@@ -709,7 +708,7 @@ def main():
                 except RuntimeError:  # the form was deleted
                     shown = ""
                 text = " | ".join(t for t in (shown, say(n)) if t)
-                if "largest tolerance" in text or "FAILED" in text or "nothing to change" in text.lower():
+                if "largest tolerance" in text or "failed" in text.lower() or "not applied" in text.lower() or "nothing to change" in text.lower():
                     break
             note("Inexact Edges status %r" % text)
             found = re.search(r"largest tolerance (\S+) mm -> (\S+) mm; (\d+) edge\(s\)", text)

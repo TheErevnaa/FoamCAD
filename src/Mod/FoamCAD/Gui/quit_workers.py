@@ -23,6 +23,12 @@ def stop_workers(modules=None) -> list:
     Returns the error strings (empty when all stopped)."""
     modules = sys.modules if modules is None else modules
     errors = []
+    saves = getattr(modules.get("Gui.save_driver"), "_DRIVER", None)
+    if saves and saves[0] is not None:
+        try:
+            saves[0].finish_saves()    # BUG-5022: a Save under way needs its worker to the end
+        except Exception as exc:  # noqa: BLE001
+            errors.append("Gui.save_driver: %s: %s" % (type(exc).__name__, exc))
     for name, attr in _HOLDERS:
         holder = getattr(modules.get(name), attr, None)
         instance = holder[0] if holder else None

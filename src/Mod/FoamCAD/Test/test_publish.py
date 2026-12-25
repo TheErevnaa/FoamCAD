@@ -28,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from foamcad.capability import CapabilityRegistry  # noqa: E402
+from foamcad.direct import stack  # noqa: E402
 from foamcad.facade import (  # noqa: E402
     Actor,
     Command,
@@ -110,6 +111,7 @@ class _FakeDocument:
 
 class _Publish(unittest.TestCase):
     def setUp(self):
+        stack._VALID.clear()  # a stand-in another module left there is a partner of every shape
         self.document = _FakeDocument([_FakeObject("Body", 2)])
         self.regions = RegionTable()
         self.graph = RevisionGraph(root_actor="user")
@@ -233,10 +235,10 @@ class TestFindingCategories(unittest.TestCase):
     """Every ID the composed validator can emit has one deliberate owner."""
 
     ACTUAL_FINDING_IDS = {
-        "GEOM.INVALID_SHAPE", "GEOM.EMPTY", "GEOM.FREE_EDGES", "GEOM.NO_SOLID",
+        "GEOM.INVALID_SHAPE", "GEOM.REBUILD_FAILED", "GEOM.EMPTY", "GEOM.FREE_EDGES", "GEOM.NO_SOLID",
         "GEOM.OPEN_SHELL", "GEOM.ZERO_VOLUME", "GEOM.SLIVER_FACES",
         "GEOM.SHORT_EDGES", "GEOM.MULTIPLE_SOLIDS",
-        "VOLUME.NO_FLUID_VOLUME", "CFD.STALE_FLUID", "CFD.STALE_ZONE", "PARTITION.OVERLAP",
+        "VOLUME.NO_FLUID_VOLUME", "CFD.STALE_FLUID", "CFD.STALE_ZONE", "CFD.STALE_BODY", "PARTITION.OVERLAP",
         "PARTITION.UNASSIGNED_FACE", "PARTITION.UNREVIEWED_DEFAULT_WALL",
         "NAME.DUPLICATE_EXPORT", "NAME.EMPTY", "NAME.MUST_START_WITH_LETTER",
         "NAME.ILLEGAL_CHARACTERS", "NAME.TOO_LONG", "NAME.RESERVED",
@@ -246,12 +248,14 @@ class TestFindingCategories(unittest.TestCase):
         "INTERFACE.SIDE_ROLE", "INTERFACE.EMPTY_SIDE", "INTERFACE.SHARED_FACE",
         "INTERFACE.PARENT_UNVERIFIED", "INTERFACE.WRONG_PARENT",
         "INTERFACE.PLAUSIBILITY_UNVERIFIED", "INTERFACE.DEGENERATE_PAIR",
-        "INTERFACE.AREA_MISMATCH", "THIN.NO_INTERPRETATION",
+        "INTERFACE.AREA_MISMATCH", "INTERFACE.PAIR_CHECK_STALE", "THIN.NO_INTERPRETATION",
         "INTERFACE.PERIODIC_NO_TRANSFORM", "INTERFACE.PERIODIC_TRANSFORM",
         "THIN.UNKNOWN_INTERPRETATION", "SCALE.SUSPICIOUSLY_SMALL",
         "SCALE.SUSPICIOUSLY_LARGE", "UNITS.INVALID_FRAME",
         # IB-06 interference keys, owned by prep.diagnose (A2).
         "GEOM.SELF_INTERSECT", "GEOM.OVERLAP", "GEOM.THIN_GAP",
+        # BUG-4909: two bodies the kernel could not compare.
+        "GEOM.OVERLAP_UNCHECKED",
         # D1 (R4-m13): an edge shared by more than two faces.
         "GEOM.NON_MANIFOLD",
     }

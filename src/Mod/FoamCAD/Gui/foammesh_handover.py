@@ -6,13 +6,18 @@
    here would replace a section FoamMesh opens with a failed one (FC-5); the file on disk is left as it was.
 3. Otherwise save by the normal path (Std_Save; Std_SaveAs when it was never saved). Ctrl+S itself is never blocked
    by a check.
-4. Then ``PUB.FOAMMESH_HANDOVER`` (``{path}``) runs ``FoamMesh.exe --import <path>`` and its message is shown
-   (way A; when FoamMesh is not found the message says to open the file with File > Import, way B).
+4. Then ``PUB.FOAMMESH_HANDOVER`` (``{path}``). BUG-4887: inside Erevnaa.AI it asks Erevnaa.AI to open the file in
+   FoamMesh's tab; the answer is waited for here on a timer. On its own it runs ``FoamMesh.exe --import <path>``;
+   when FoamMesh is not found, a box asks for FoamMesh.exe, remembers it and opens the file with it (Cancel: the
+   message says to open the file with File > Import).
 
 No decision is made here: the operations decide, this sequences them and words the outcome.
 """
 
 from __future__ import annotations
+
+import os
+import time
 
 import FoamApp
 import FoamGui
@@ -58,23 +63,38 @@ def _commands():
 
 #: objectName of the outcome box; it is non-modal, so a script or harness never blocks on it.
 OUTCOME_NAME = "FoamCADFoamMeshOutcome"
-#: The open outcome box (kept so Qt does not collect it), or None.
+#: objectNames of the box that asks for FoamMesh.exe (non-modal too) and of its file dialog.
+ASK_NAME = "FoamCADFoamMeshAsk"
+PICK_NAME = "FoamCADFoamMeshPick"
+#: The open box or file dialog (kept so Qt does not collect it), or None.
 _BOX = [None]
+
+
+def _replace(dialog):  # pragma: no cover - GUI
+    """*dialog* takes the place of the one that is open, which goes without an outcome of its own."""
+    old, _BOX[0] = _BOX[0], dialog
+    if old is not None:
+        try:
+            old.blockSignals(True)
+            old.close()
+            old.deleteLater()
+        except RuntimeError:  # Qt has deleted it
+            pass
+
+
+def _box(name):  # pragma: no cover - GUI
+    _QtCore, QtGui = _qt()
+    box = QtGui.QMessageBox(FoamGui.getMainWindow())
+    box.setObjectName(name)
+    box.setModal(False)
+    box.setWindowTitle(tr(TITLE))
+    return box
 
 
 def show_message(kind, text, detail=""):  # pragma: no cover - GUI
     """One non-modal box for the outcome; ``kind`` is "info" | "warning" | "error"."""
     _QtCore, QtGui = _qt()
-    old = _BOX[0]
-    if old is not None:
-        try:
-            old.close()
-        except RuntimeError:
-            pass
-    box = QtGui.QMessageBox(FoamGui.getMainWindow())
-    box.setObjectName(OUTCOME_NAME)
-    box.setModal(False)
-    box.setWindowTitle(tr(TITLE))
+    box = _box(OUTCOME_NAME)
     box.setIcon({"info": QtGui.QMessageBox.Information, "warning": QtGui.QMessageBox.Warning}.get(
         kind, QtGui.QMessageBox.Critical))
     box.setText(text)
@@ -83,11 +103,12 @@ def show_message(kind, text, detail=""):  # pragma: no cover - GUI
         box.setInformativeText(detail if len(detail) < 600 else detail[:600] + " ...")
     box.setStandardButtons(QtGui.QMessageBox.Ok)
     box.finished.connect(lambda _r: box.deleteLater())
-    _BOX[0] = box
+    _replace(box)
     box.show()
 
 
-#: The last outcome, for the live check: ("blocked" | "sent" | "saved" | "not_saved" | "refused", text).
+#: The last outcome, for the live check: ("blocked" | "sent" | "saved" | "not_saved" | "refused", text), or
+#: ("ask", text) while the box asks for FoamMesh.exe.
 LAST = [None]
 
 
@@ -107,7 +128,43 @@ def publish_to_foammesh():  # pragma: no cover - requires a GUI session
     if reason:
         _finish("refused", "error", reason)
         return
-    _validate(doc)
+    _after_open_tool(lambda: _validate(doc))
+
+
+def _after_open_tool(then):  # pragma: no cover - requires a GUI session
+    """F-11-17: leave the open tool as every other tool of the ribbon does (its value on screen is applied), then call
+    ``then()``. The save applied that value after the check, so the file was older than the window: nothing was sent.
+    A value that is not applied (only Done applies it, or it was refused) stops the hand-over."""
+    try:
+        from . import options_host as host  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        import options_host as host  # type: ignore[no-redef]  # noqa: PLC0415
+    QtCore, _QtGui = _qt()
+    dock = host._find()
+    leave = getattr(dock, "_foamcad_leave", None)
+    left = leave("tool_switch") if leave is not None else "none"
+    if left == "notice":
+        _finish("refused", "error", tr("The value in the open tool is not applied, so nothing was sent. Press Done or "
+                                       "Esc in its panel, then publish again."))
+        return
+    receipt = getattr(dock, "_foamcad_receipt", lambda: None)() if left in ("commit", "detach") else None
+    if host.lifecycle.armed() is not None:
+        host.lifecycle.disarm("Publish to FoamMesh", close_options=False)
+    host._dispose_existing("cancel")  # its value is in the model, or it had none
+
+    def go(*_args):
+        result = _commands().receipt_result(receipt) if receipt is not None else None
+        if result is not None and result.status.value not in ("COMMITTED", "REQUIRES_REVIEW"):  # not in the model
+            _finish("refused", "error", host._result_text(result))
+        else:
+            then()
+
+    if receipt is not None and not receipt.done:
+        receipt.add_done_callback(lambda *_: QtCore.QTimer.singleShot(0, go))
+    elif left == "commit":
+        QtCore.QTimer.singleShot(0, go)
+    else:
+        go()
 
 
 def _save_then(doc, then):  # pragma: no cover - requires a GUI session
@@ -173,7 +230,107 @@ def _handover(path, warnings):  # pragma: no cover - requires a GUI session
         if not payload and not getattr(result, "succeeded", False):
             _finish("refused", "error", tr("The hand-over failed; the file is saved."), model.result_message(result))
             return
-        text = model.handover_text(payload, path)
-        _finish("sent" if payload.get("launched") else "saved", "info", text, "\n".join(warnings))
+        if payload.get("request"):
+            _await_answer(payload["request"], path, warnings)
+        elif payload.get("not_found"):
+            _ask_for_exe(payload, path, warnings)
+        else:
+            _handed_over(payload, path, warnings)
 
     call(_commands().invoke, model.HANDOVER, done, path=path)
+
+
+def _handed_over(payload, path, warnings):  # pragma: no cover - requires a GUI session
+    _finish("sent" if payload.get("launched") else "saved", "info", model.handover_text(payload, path),
+            "\n".join(warnings))
+
+
+def _await_answer(request, path, warnings):  # pragma: no cover - requires a GUI session
+    """Inside Erevnaa.AI: look for its answer on a timer (the window stays free), at most `ANSWER_LIMIT_S`."""
+    from foamcad.publish import foammesh_handover as app  # noqa: PLC0415
+
+    QtCore, _QtGui = _qt()
+    folder = os.environ[app.REQUESTS_ENV].strip()
+    name, where = os.path.basename(path), os.path.abspath(path)
+    detail = "\n".join(warnings)
+    until = time.monotonic() + app.ANSWER_LIMIT_S
+    user_message(tr("[FoamCAD] Asking Erevnaa.AI to open {name} in FoamMesh...\n").format(name=name))
+
+    def poll():
+        answer = app.read_answer(folder, request)
+        if answer is None and time.monotonic() < until:
+            QtCore.QTimer.singleShot(POLL_MS, poll)
+        elif answer is None:
+            app.withdraw_request(folder, request)
+            _finish("saved", "warning", tr("The model is saved as {path}, but Erevnaa.AI did not answer. To open it, "
+                                           "go to FoamMesh's tab and choose File > Import.").format(path=where), detail)
+        elif answer["ok"]:
+            _finish("sent", "info", tr("Sent to FoamMesh: {name}.").format(name=name), detail)
+        else:
+            _finish("saved", "warning", answer["message"] or
+                    tr("The model is saved as {path}, but Erevnaa.AI could not open it. To open it, go to FoamMesh's "
+                       "tab and choose File > Import.").format(path=where), detail)
+
+    poll()
+
+
+def _ask_for_exe(payload, path, warnings, note=""):  # pragma: no cover - requires a GUI session
+    """FoamMesh was not found: ask for its .exe. *note* says why the last choice was not taken."""
+    _QtCore, QtGui = _qt()
+    text = note or tr(model.NOT_FOUND)
+    box = _box(ASK_NAME)
+    box.setIcon(QtGui.QMessageBox.Question)
+    box.setText(text)
+    box.setInformativeText(tr("{name} is saved. Choose FoamMesh.exe to open it now; FoamCAD remembers the choice.")
+                           .format(name=os.path.basename(path)))
+    choose = box.addButton(tr("Choose FoamMesh.exe..."), QtGui.QMessageBox.AcceptRole)
+    box.setDefaultButton(choose)
+    box.setEscapeButton(box.addButton(QtGui.QMessageBox.Cancel))
+
+    def answered(_result):
+        chosen = box.clickedButton() == choose
+        box.deleteLater()
+        if chosen:
+            _pick_exe(payload, path, warnings)
+        else:
+            _handed_over(payload, path, warnings)
+
+    box.finished.connect(answered)
+    LAST[0] = ("ask", text)
+    _replace(box)
+    box.show()
+
+
+def _pick_exe(payload, path, warnings):  # pragma: no cover - requires a GUI session
+    """The file dialog for FoamMesh.exe; the saved file opens with the choice at once."""
+    from foamcad.publish import foammesh_handover as app  # noqa: PLC0415
+
+    try:
+        from . import options_host as host  # noqa: PLC0415
+    except ImportError:  # pragma: no cover
+        import options_host as host  # type: ignore[no-redef]  # noqa: PLC0415
+    _QtCore, QtGui = _qt()
+    dialog = QtGui.QFileDialog(FoamGui.getMainWindow(), tr("Choose FoamMesh.exe"),
+                               os.environ.get("ProgramFiles") or host.default_dialog_folder(),
+                               "FoamMesh (%s)" % app.EXE)  # i18n-ok: the program's name
+    dialog.setObjectName(PICK_NAME)
+    dialog.setFileMode(QtGui.QFileDialog.ExistingFile)
+    # BUG-3002, BUG-3348: Qt's own dialog where the preference or the input tools ask for it
+    dialog.setOption(QtGui.QFileDialog.DontUseNativeDialog,
+                     host.qt_file_dialog_wanted(host._dont_use_native_dialog(), host._input_enabled()))
+
+    def picked(result):
+        files = dialog.selectedFiles() if result else []
+        dialog.deleteLater()
+        if not files:
+            _handed_over(payload, path, warnings)
+        elif not app.is_foammesh(files[0]):
+            _ask_for_exe(payload, path, warnings, tr("{name} is not FoamMesh.exe.").format(
+                name=os.path.basename(str(files[0]))))
+        else:
+            app.remember_exe(str(files[0]))
+            _handed_over({**app.launch(path, app.remembered_exe()), "not_found": False}, path, warnings)
+
+    dialog.finished.connect(picked)
+    _replace(dialog)
+    dialog.open()  # returns at once; show() would never give Windows' own dialog

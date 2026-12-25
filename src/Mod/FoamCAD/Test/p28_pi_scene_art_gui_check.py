@@ -12,6 +12,7 @@ import os as _os_bug4533  # BUG-4533: GUI checks walk top-level widgets / item-v
 import sys as _sys_bug4533
 _sys_bug4533.path.insert(0, _os_bug4533.path.dirname(_os_bug4533.path.abspath(__file__)))
 import _qt_live  # noqa: E402
+import hashlib
 import os
 import sys
 import tempfile
@@ -20,6 +21,25 @@ import traceback
 from pathlib import Path
 
 from job_wait import resolve, wait_idle  # noqa: E402
+
+#: sha256 of ShowRoom 1.3.0's own files (its commit f410a79478, Resources/Icons): no checkout is needed to compare
+SHOWROOM_SHA256 = {
+    "Appearance.svg": "f41bcdf168cd2ffeed27dd8d3c14fdcee7cd23055ea8cae8bd3927ce979aa078",
+    "CreateCustomScene.svg": "c34722545f6cfd05f0b4db7b6b8365e8b6ffef640d69a4b14fc15fb6a75f2b93",
+    "CreateDirectionalLight.svg": "a5b1140b8e643eff9a589ab9307add949aed13cc9ce7bd1602ec5f4f7d6514a9",
+    "CreateDynamicGrid.svg": "f932d96c79f58fcb7c5832030e97ca951da43231ad251c2e8cd22225c6015fbe",
+    "CreatePointLight.svg": "c0ba188b34b4c13159793cca812169662d4dc57c0ac04237327910821a44c5c5",
+    "CreateSpotLight.svg": "6b27c9cbc124a6815127448793b928f3743fcc414669ea6fe8284914ab0f33fa",
+    "FolderTreeIcon.svg": "0fd788fd61f7d149d511f99843a43acc7d5846993d1db2f3f6301dc8506e0759",
+    "RigStudio.svg": "353f0a8c7fffc3d979831b0d15f457f5b6379605a9b3796ed53d2955856194b8",
+    "RigSun.svg": "eb8ffedfc082e412f427c439ae8c738c3025ef6d394f3d2ab63e4cd2edd1047a",
+    "RigThreePoint.svg": "eafc09f4d7b1d883fadcfc75dd7227a835e945a2606c4c6ee027d562a36f9511",
+    "Settings.svg": "df46ac135ce03370cf4a6b79cd282e59394f93c67a184d0ce3d6897d0f63dd05",
+    "ToggleAmbientOcclusion.svg": "fec725c1364c6eaeafca5cc1ba04d1b22d750b7a86d7276e4bfa889cc54b095c",
+    "ToggleShadowCatcher.svg": "6cf382faff7031b3846fb2252def79b0b097cad99cae2b789022f4a5233e340c",
+    "ToggleShadows.svg": "840577d5c1f5de91c307cba90a9bc6a6463bf95c601c4ce253abc2746e949236",
+    "Turntable.svg": "b0d228d1a9717b2a83a344061c2accd5ae949dd42719b041235b0b8089924868",
+}
 
 
 def main():
@@ -72,13 +92,10 @@ def main():
         got = icon.pixmap(side, side).toImage().convertToFormat(want.format())
         return not icon.isNull() and got == want
 
-    showroom = Path(os.environ.get("FOAMCAD_SHOWROOM_SRC", "F:/fOAMcad WORKTREES/showroom-upstream"))
-
     def showroom_file(key):
         """True when the file the GUI loads for `key` is byte-for-byte ShowRoom's own icon of that name."""
         loaded = Path(icon_path(key))
-        original = showroom / "Resources" / "Icons" / loaded.name
-        return loaded.is_file() and original.is_file() and loaded.read_bytes() == original.read_bytes()
+        return loaded.is_file() and hashlib.sha256(loaded.read_bytes()).hexdigest() == SHOWROOM_SHA256.get(loaded.name)
 
     def keep(icon, key):
         for side in (16, 24, 32):  # the real widget's pictures, for the ShowRoom-vs-FoamCAD sheet

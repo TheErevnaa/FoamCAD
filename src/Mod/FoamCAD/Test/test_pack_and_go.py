@@ -274,6 +274,35 @@ class Pack(Base):
         self.assertEqual(pg.missing_references(self.out / "T.FCStd"), [])
 
 
+class OverAnEarlierPackage(Base):
+    """F-26-2: a package that cannot be replaced stays as it was."""
+
+    def package(self):
+        return {p.relative_to(self.out).as_posix(): p.read_bytes() for p in self.out.rglob("*") if p.is_file()}
+
+    def test_control_the_earlier_package_is_replaced(self):
+        top = self.tree()
+        pg.pack(top, self.out)
+        make_fcstd(self.src / "lib" / "B.FCStd", {"Body": []}, payload=b"newer")
+        pg.pack(top, self.out, overwrite=True)
+        with zipfile.ZipFile(self.out / "lib" / "B.FCStd") as archive:
+            self.assertEqual(archive.read("PlacementList"), b"newer")
+
+    @unittest.skipUnless(os.name == "nt", "an open file blocks its replacement on Windows only")
+    def test_a_file_in_use_leaves_every_file_of_the_earlier_package(self):
+        top, folder = self.tree(), self.out
+        for name in ("proj/Top.FCStd", "lib/B.FCStd", pg.MANIFEST_NAME):  # the first, a later and the last one
+            self.out = folder / Path(name).stem
+            pg.pack(top, self.out)
+            (self.out / "notes.txt").write_text("the user's own")
+            before = self.package()
+            with self.subTest(in_use=name), open(self.out / name, "rb"):
+                with self.assertRaises(pg.PackError):
+                    pg.pack(top, self.out, overwrite=True)
+                self.assertEqual(sorted(self.package()), sorted(before))
+                self.assertEqual(self.package(), before)
+
+
 class Wiring(unittest.TestCase):
     def test_operations_are_registered_everywhere(self):
         from foamcad.cad import features
@@ -284,6 +313,16 @@ class Wiring(unittest.TestCase):
             self.assertIn(op, features.FEATURE_HANDLERS)
             self.assertIn(op, param_spec.SPEC)
             self.assertIn("\n%s," % op, matrix)
+
+    def test_locate_runs_where_the_document_is_open(self):
+        """Locate opens the file it links to; in a worker the user's own link stayed unresolved."""
+        from types import SimpleNamespace
+
+        from foamcad.facade.envelope import ExecutionMode
+        from foamcad.sched.scheduler import Scheduler
+        command = SimpleNamespace(command_id="DOC.REFERENCES.LOCATE", mode=ExecutionMode.EXECUTE,
+                                  params={"path": "C:/work/PartB.FCStd"})
+        self.assertEqual(Scheduler.classify(SimpleNamespace(facade=None), command), "pinned")
 
 
 class SaveFirstWithAPendingReceipt(unittest.TestCase):

@@ -153,9 +153,24 @@ def _same_context(owners) -> bool:
     return len(sketch) > 1 or len(owners) - len(sketch) > 1
 
 
-def conflicts_text(clashes) -> str:
+def taken_sequences(shortcut_rows) -> list[str]:
+    """PLAN-038 F-19-10: the keys pressed in turn whose first key is a single-key tool of the 3D view, which takes it
+    there. The Sketcher's stay out: the single-key tools step aside in a sketch."""
+    single = {normalize(keys) for section, keys, _label, _name in shortcut_rows if section == _VIEWPORT}
+    out = []
+    for section, keys, _label, name in shortcut_rows:
+        chords = [chord.strip() for chord in _chords(normalize(keys))]
+        if section != _VIEWPORT and not name.startswith("Sketcher_") and len(chords) > 1 and chords[0] in single:
+            out.append(spoken(keys))
+    return sorted(set(out))
+
+
+def conflicts_text(clashes, taken=()) -> str:
     """The shortcut dialog's Conflicts line for what ``find_conflicts`` returned; keys pressed in turn read
-    "G then A", as in the list and the menus (PLAN-034 item 4)."""
+    "G then A", as in the list and the menus (PLAN-034 item 4). *taken*: what ``taken_sequences`` returned."""
+    if taken:
+        return conflicts_text(clashes) + " " + tr(
+            "Not in the 3D view, where the first key already starts a tool: {items}.").format(items=", ".join(taken))
     if not clashes:
         return tr("No shortcut conflicts.")
     return tr("Conflicts: {items}").format(items="; ".join(
@@ -397,8 +412,8 @@ def show_dialog(window=None):  # pragma: no cover - GUI
                 item.setToolTip(0, tr("Press one key after the other"))
             item.setToolTip(1, name)
             item.setData(0, QtCore.Qt.UserRole, name)
-        clashes = find_conflicts(rows())
-        conflicts.setText(conflicts_text(clashes))
+        bound = rows()
+        conflicts.setText(conflicts_text(find_conflicts(bound), taken_sequences(bound)))
 
     def toggle(on):
         group.SetBool("ViewportKeys", bool(on))

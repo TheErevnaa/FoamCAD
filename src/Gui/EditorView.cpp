@@ -206,15 +206,22 @@ void EditorView::checkTimestamp()
     QFileInfo fi(d->fileName);
     qint64 timeStamp = fi.lastModified().toSecsSinceEpoch();
     if (timeStamp != d->timeStamp) {
-        switch (QMessageBox::question(
-            this,
+        // FoamCAD BUG-5047: as saveAs
+        QPointer<EditorView> self(this);
+        const auto answer = QMessageBox::question(
+            getMainWindow(),
             tr("Modified file"),
             tr("%1.\n\nThis has been modified outside of the source "
                "editor. Reload it?")
                 .arg(d->fileName),
             QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::Yes
-        )) {
+            // FoamCAD F-1-11: Enter does not drop what was typed here
+            d->textEdit->document()->isModified() ? QMessageBox::No : QMessageBox::Yes
+        );
+        if (!self) {
+            return;
+        }
+        switch (answer) {
             case QMessageBox::Yes:
                 // updates time stamp and timer
                 open(d->fileName);
@@ -374,12 +381,19 @@ void EditorView::setDisplayName(EditorView::DisplayName type)
  */
 bool EditorView::saveAs()
 {
+    // FoamCAD BUG-5047: the dialog's modal loop deletes a view closed in it; the dialog is not the view's child, and
+    // the view is checked before it is saved.
+    QPointer<EditorView> self(this);
     QString fn = FileDialog::getSaveFileName(
-        this,
+        getMainWindow(),
         QObject::tr("Save Macro"),
         QString(),
         QStringLiteral("%1 (*.foammacro *.FCMacro);;Python (*.py)").arg(tr("FoamCAD macro"))
     );
+    if (!self) {
+        FileDialog::say(tr("Not saved: the view was closed"));
+        return false;
+    }
     if (fn.isEmpty()) {
         return false;
     }
@@ -520,7 +534,7 @@ void EditorView::printPdf()
         QStringLiteral("%1 (*.pdf)").arg(tr("PDF file"))
     );
     if (!self) {
-        getMainWindow()->showMessage(tr("Export cancelled: the view was closed"), 5000);
+        FileDialog::say(tr("Export cancelled: the view was closed"));
         return;
     }
     if (!filename.isEmpty()) {

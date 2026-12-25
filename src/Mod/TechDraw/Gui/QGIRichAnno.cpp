@@ -178,7 +178,7 @@ void QGIRichAnno::setTextItem()
     m_rect->setBrush(Qt::NoBrush);
     if (!getExportingSvg()) {
         m_rect->setRect(outRect);
-        m_rect->setPos(m_text->pos().x() - frameMargin, m_text->pos().y() - frameMargin);
+        m_rect->setPos(m_text->pos());  // FoamCAD BUG-4948: outRect already starts at the margin
     }
 
     if (annoFeat->ShowFrame.getValue()) {

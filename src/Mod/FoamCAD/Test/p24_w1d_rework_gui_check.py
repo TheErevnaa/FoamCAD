@@ -133,7 +133,7 @@ def delete_face_case(run, lane, multi):
         time.sleep(1.0)
         st = settle(run)
     status = st["status"] or ""
-    lane.check("already has" in status and "patch='none'" in status and "not a closed loop" not in status,
+    lane.check("already has" in status and "Patch: None" in status and "not a closed loop" not in status,
                "%s: the preview says why Auto cannot patch (the opening joins the existing one)" % label, status)
     run.live.shot(label.replace(" ", "_") + "-auto")
     # Enter on Auto: refused, no undo step, the panel stays with the reason

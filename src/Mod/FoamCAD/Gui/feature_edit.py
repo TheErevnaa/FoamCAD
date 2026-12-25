@@ -25,8 +25,10 @@ import FoamApp
 import FoamGui
 
 try:
+    from . import temp_display
     from .statusbar import user_error
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
+    import temp_display  # type: ignore[no-redef]
     from statusbar import user_error  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -186,7 +188,7 @@ def fields_for(obj):
         if kind == "int":
             extra = {"minimum": -1000000, "maximum": 1000000}
         fields.append(OptionField(prop, prop, kind, _current(obj, prop, kind),
-                                  help=f"{obj.Operation} parameter {key}", **extra))
+                                  help=tr("%s parameter %s") % (obj.Operation, key), **extra))
     return tuple(fields)
 
 
@@ -233,11 +235,12 @@ def edited_params(obj, values) -> dict:
     return params
 
 
-def set_shown(obj, visible):  # pragma: no cover - GUI
-    """Show or hide ``obj`` in the view (an edit form hides the committed result while its preview stands in)."""
+def set_shown(obj, visible, temporary=None):  # pragma: no cover - GUI
+    """Show or hide ``obj`` in the view (an edit form hides the committed result while its preview stands in).
+    ``temporary``: for the time of the form only, a file gets what it was before (F-20-3); a hide is by default."""
     try:
         if obj.ViewObject is not None:
-            obj.ViewObject.Visibility = visible
+            temp_display.show("feature_edit", obj.ViewObject, visible, not visible if temporary is None else temporary)
     except Exception:  # noqa: BLE001 - the object may be gone
         pass
 
@@ -284,8 +287,8 @@ def open_parameter_edit(obj):  # pragma: no cover - GUI
 
     _show(obj, False)  # the preview stands in for the committed feature while editing
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
-                        preview=show, instructions="Change the parameters %s was made with; the preview reruns %s, Done "
-                                     "commits the edit as one undo step" % (obj.Label, obj.Operation),
+                        preview=show, instructions=tr("Change the parameters %s was made with; the preview reruns %s, Done "
+                                     "commits the edit as one undo step") % (obj.Label, obj.Operation),
                         prompt=tr("Change the values, then Done."))
     if dock is None:
         _show(obj, True)
@@ -401,8 +404,8 @@ def open_primitive_edit(obj, stored=None):  # pragma: no cover - GUI
 
     _show(obj, False)  # the preview stands in for the primitive while editing
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
-                        preview=show, instructions="The %s form on %s: Done commits the new sizes as one undo step, Esc "
-                                     "keeps the old ones" % (kind, obj.Label),
+                        preview=show, instructions=tr("The %s form on %s: Done commits the new sizes as one undo step, Esc "
+                                     "keeps the old ones") % (tr(PRIMITIVE_TYPES[obj.TypeId]), obj.Label),
                         prompt=tr("Type the new sizes, then Done."))
     if dock is None:
         _show(obj, True)
@@ -563,6 +566,160 @@ def hole_record_on_seat(obj, record):
     return record
 
 
+#: BUG-4818: a stored Pad / Pocket direction the create form's list has no entry for (a vector).
+AS_MADE = "As made"
+
+
+def with_stored(fields, stored) -> tuple:
+    """BUG-4818: the create form's ``fields`` opened on the ``stored`` values; there is no Name (the label stays)."""
+    out = []
+    for field in fields:
+        if field.name == "name":
+            continue
+        if field.name in stored:
+            value = stored[field.name]
+            choices = field.choices
+            if field.kind == "choice" and value not in choices:
+                choices = tuple(choices) + (value,)
+            field = dataclasses.replace(field, default=value, choices=choices)
+        out.append(field)
+    return tuple(out)
+
+
+def _numbers(record, *names) -> dict:
+    """The stored sizes among ``names`` in mm / deg, as the form's fields start."""
+    return {name: float(record[name]) for name in names if record.get(name) is not None}
+
+
+def prism_values(kind, record) -> dict:
+    """BUG-4818: a decoded CAD.PAD / CAD.POCKET record (``kind`` "pad" / "pocket") as the create form's values."""
+    from . import solid_options as so  # noqa: PLC0415
+
+    out = _numbers(record, so._size_key(kind), so._second_key(kind), "start_offset", "taper", "taper2",
+                   "up_to_offset", "thin_thickness")
+    token = str(record.get("end_condition") or "dimension").strip().lower().replace(" ", "_").replace("-", "_")
+    token = {"up_to_next": "up_to_first", "mid_plane": "symmetric"}.get(token, token)
+    ends = {end.lower().replace(" ", "_"): end for end in so.END_CONDITIONS}
+    out["end_condition"] = ends.get(token, "Dimension")
+    for end, (key, _noun, _prefix) in so._PICKED_LIMITS.items():
+        if record.get(key):
+            out["end_condition"], out["up_to"] = end, str(record[key])
+    if record.get(so._second_key(kind)) is not None:
+        out["end_condition"] = "Two Sides"
+    # the plain Part pocket cuts into the part with reversed=True, its default; the form's box means the other way
+    out["reversed"] = bool(record.get("reversed")) if kind == "pad" else not record.get("reversed", True)
+    out["symmetric"], out["thin"] = bool(record.get("symmetric")), bool(record.get("thin"))
+    if record.get("thin_side"):
+        out["thin_side"] = str(record["thin_side"]).capitalize()
+    direction = record.get("direction")
+    if isinstance(direction, str) and "." in direction:
+        out["direction"], out["direction_ref"] = so.REFERENCE, direction
+    elif direction is not None:
+        named = str(direction).upper()
+        out["direction"] = named if named in so.DIRECTIONS else AS_MADE
+    if kind == "pad":
+        out["merge"] = record.get("merge") is not False
+    elif record.get("scope"):
+        every = record["scope"] == "all"
+        out["scope"] = so.SCOPES[1] if every else so.SCOPES[2]
+        out["scope_bodies"] = () if every else tuple(record["scope"])
+    return out
+
+
+def prism_request(kind, record, values) -> dict:
+    """BUG-4818: the re-edited Pad / Pocket form as CAD.PAD / CAD.POCKET parameters. A result whose options the
+    plain Part feature can hold stays one (``body=False``); any other option builds in a Body, as the tool does."""
+    from . import solid_options as so  # noqa: PLC0415
+
+    params = so.build_params(kind, values)
+    if params.get("direction") == AS_MADE:
+        params["direction"] = record["direction"]
+    if kind == "pad":
+        params["body"] = False  # CAD.PAD goes to a Body by itself for an option that needs one
+    elif set(params) <= {"body", "end_condition", "depth", "reversed"} and params["end_condition"] == "dimension":
+        params.update(body=False, reversed=not values.get("reversed"))
+    for key in ("profile", "base", "profile_faces"):
+        if record.get(key):
+            params[key] = record[key]
+    return params
+
+
+def hole_values(record) -> dict:
+    """BUG-4818: a decoded CAD.HOLE record (with ``face``) as the create form's values. It is a Part hole, so
+    "In PartDesign Body" opens off; a standard size or a screw cut still builds in a Body, as the tool does."""
+    from foamcad.cad.hole import default_end_condition  # noqa: PLC0415
+
+    from .commands import Hole  # noqa: PLC0415
+
+    token = str(record.get("hole_type") or ("tapped" if record.get("threaded") else "simple")).lower()
+    out = {"tip_angle": 0.0, "body": False, "cut_type": "By type", "modelled_thread": False,
+           "face": shown_ref(record["face"], str(record.get("base") or "")), "up_to": str(record.get("up_to") or ""),
+           "hole_type": {t.lower().replace(" ", "_"): t for t in Hole.TYPES}[token],
+           "end_condition": {e.lower().replace(" ", "_"): e for e in Hole.ENDS}[default_end_condition(record)]}
+    out.update(_numbers(record, "diameter", "depth", "tip_angle", "cbore_diameter", "cbore_depth", "csink_diameter",
+                        "csink_angle", "slot_length", "slot_angle", "end_offset", "start_offset"))
+    if token in ("tapped", "pipe_tap"):
+        out["pipe_thread" if token == "pipe_tap" else "thread"] = str(record.get("thread") or "")
+    out["series"] = "; ".join("%r" % float(stage["diameter"]) + (
+        ":%r" % float(stage["depth"]) if stage.get("depth") is not None else "") for stage in record.get("series") or ())
+    centres = [tuple(float(c) for c in point)
+               for point in record.get("positions") or ([record["position"]] if record.get("position") else [])]
+    out["centre"] = "Picked point" if centres else "Face centre"
+    if centres:
+        out["position"] = centres[0]
+        out["more_points"] = "; ".join("%r,%r,%r" % point for point in centres[1:])
+    if record.get("from_edges"):
+        out["centre"] = "From edges"
+        for index, row in enumerate(record["from_edges"], 1):
+            out["edge%d" % index], out["edge%d_distance" % index] = str(row["edge"]), float(row["distance"])
+    return out
+
+
+def shell_values(record) -> dict:
+    """BUG-4818: a decoded CAD.SHELL record as the create form's values."""
+    base, faces = str(record.get("base") or ""), list(record.get("faces") or ())
+    return {"thickness": float(record["thickness"]),
+            "direction": "Inward" if record.get("inward", True) else "Outward",
+            "openings": "Selected faces" if faces else "None (closed skin)",
+            "open_faces": tuple("%s.Face%d" % (base, int(f)) for f in faces),
+            "face_thickness": "; ".join("%d:%r" % (int(row["face"]), float(row["thickness"]))
+                                        for row in record.get("face_thickness") or ())}
+
+
+def open_create_form(obj, operation, record):  # pragma: no cover - GUI
+    """BUG-4818: re-open a recorded Hole, Pad, Pocket or Shell in its create form, every option of it, on the stored
+    values. None for another operation, or a record that form cannot show (a hole placed without a face)."""
+    base = obj.Document.getObject(str(record.get("base") or ""))
+    name = {"name": record["name"]} if record.get("name") else {}
+    if operation in ("CAD.PAD", "CAD.POCKET"):
+        from . import solid_options as so  # noqa: PLC0415
+
+        kind = "pad" if operation == "CAD.PAD" else "pocket"
+        dock = open_rerun_form(
+            obj, operation, with_stored(so.fields(kind), prism_values(kind, record)),
+            lambda values: rerun_request(obj, operation, name, prism_request(kind, record, dict(values))))
+        so._wire(dock, kind)
+        return dock
+    from . import commands  # noqa: PLC0415
+
+    if operation == "CAD.HOLE" and base is not None and record.get("face"):
+        stored = hole_values(record)
+        command = commands.Hole()
+    elif operation == "CAD.SHELL" and base is not None:
+        stored = shell_values(record)
+        command = commands.Shell()
+    else:
+        return None
+
+    def show(fields, params):
+        return open_rerun_form(obj, operation, with_stored(fields, stored),
+                               lambda values: rerun_request(obj, operation, name, params(dict(values))))
+
+    if operation == "CAD.HOLE":
+        return command.open_form(base, str(record["face"]), None, show)
+    return command.open_form(base, [int(f) for f in record.get("faces") or ()], show)
+
+
 def open_recorded_edit(obj, stored=None):  # pragma: no cover - GUI
     """The re-edit form of a recorded Hole / Pocket / Pad / pattern / Shell result (A2-07)."""
     try:
@@ -575,6 +732,9 @@ def open_recorded_edit(obj, stored=None):  # pragma: no cover - GUI
     names, picks = RECORDED_EDITORS[operation]
     base = str(record.get("base") or "")
     every = {key: decode_stored(value) for key, value in record.items()}
+    dock = open_create_form(obj, operation, every)
+    if dock is not None:
+        return dock
     fields, given = [], {}
     for name in names:
         if name not in every:
@@ -612,7 +772,10 @@ def open_rerun_form(obj, operation, fields, request):  # pragma: no cover - GUI
     the stored values as defaults) under tool id "FeatureEdit"; ``request(values)`` returns the edited
     (operation, params), usually through ``rerun_request``. The preview runs that request while ``obj`` is
     hidden; Done commits it as one CAD.BATCH (delete ``obj``, re-run: ``rerun_steps``), one undo step; Esc
-    keeps ``obj``. Returns the dock, or None."""
+    keeps ``obj``. Returns the dock, or None.
+
+    BUG-4818: the hidden part ``obj`` was made from is shown while the form is open, as when the feature was first
+    made (the preview covers it, still pickable), so a limit or an edge can be picked on it in the view."""
     try:
         from .commands import invoke, preview  # noqa: PLC0415
         from .options_host import show_options  # noqa: PLC0415
@@ -620,24 +783,45 @@ def open_rerun_form(obj, operation, fields, request):  # pragma: no cover - GUI
         from commands import invoke, preview  # type: ignore
         from options_host import show_options  # type: ignore
 
+    base = obj.Document.getObject(str((creating_record(obj) or ("", {}))[1].get("base") or ""))
+    if base is not None and base.Visibility:
+        base = None  # in view already
+
     def apply(values):
         op, params = request(values)
+        leave()  # the view as the model stood, so one Undo brings that back, not a hidden result
         return invoke("CAD.BATCH", steps=rerun_steps(obj, op, params))
 
     def show(values):
         op, params = request(values)
+        if dock is None or dock.isVisible():
+            set_shown(obj, False)  # both put back by a refused Done
+            set_shown(base, True, temporary=True)
         return preview(op, **params)
 
+    def leave(*_args):
+        set_shown(obj, True)
+        set_shown(base, False, temporary=False)
+
+    dock = None
     set_shown(obj, False)  # the preview stands in for the result while editing
+    set_shown(base, True, temporary=True)
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply, preview=show,
-                        instructions="%s on %s with its stored values: Done re-runs it in one undo step (the old "
-                                     "result is replaced), Esc keeps it." % (operation, obj.Label),
+                        instructions=tr("%s on %s with its stored values: Done re-runs it in one undo step (the old "
+                                     "result is replaced), Esc keeps it.") % (operation, obj.Label),
                         prompt=tr("Change the stored values; Done re-runs the feature."))
     if dock is None:
-        set_shown(obj, True)
+        leave()
         return None
-    dock.destroyed.connect(lambda *_a: set_shown(obj, True))
-    dock.visibilityChanged.connect(lambda visible: None if visible else set_shown(obj, True))
+    hidden = []
+
+    def on_visible(visible):
+        if not visible:
+            hidden.append(True)
+            leave()
+
+    dock.visibilityChanged.connect(on_visible)
+    dock.destroyed.connect(lambda *_a: hidden or leave())  # it comes late, when the next form may show the part
     return dock
 
 

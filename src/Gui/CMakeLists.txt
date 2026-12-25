@@ -1226,6 +1226,7 @@ SET(Widget_CPP_SRCS
     MainWindowPy.cpp
     NotificationBox.cpp
     NotificationArea.cpp
+    NumberText.cpp
     PrefWidgets.cpp
     InputField.cpp
     ProgressBar.cpp
@@ -1251,6 +1252,7 @@ SET(Widget_HPP_SRCS
     MainWindowPy.h
     NotificationBox.h
     NotificationArea.h
+    NumberText.h
     PrefWidgets.h
     InputField.h
     ProgressBar.h

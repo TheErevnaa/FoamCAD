@@ -9,9 +9,9 @@ Outlet, Walls (+ a fluid volume). Closed forms: inlet = outlet = 800 mm2, walls 
 1. The ribbon has the CFD Geometry... entry and FoamCAD_PublishCfdGeometry is a registered command.
 2. The panel opens with the region checklist (3 regions, all ticked), folder row, and the options
    preset / format / units / deviation / combined.
-3. Choosing the per_patch preset sets ascii / mm; unticking Outlet and pressing Enter in a field writes
-   inlet.stl, walls.stl, combined.stl and cfd_geometry.json with the closed-form areas, closes the panel and
-   leaves the model alone.
+3. Choosing the per_patch preset sets ascii / mm; unticking Outlet and pressing Enter in a field asks once (D5:
+   choices only, nothing typed) and writes nothing; the second Enter writes inlet.stl, walls.stl, combined.stl and
+   cfd_geometry.json with the closed-form areas, closes the panel and leaves the model alone.
 4. Esc closes the panel and writes nothing.
 5. Refusals stay in the panel: nothing ticked; and (second document) an unnamed face, located by name.
 """
@@ -135,12 +135,18 @@ def run():
     field.setFocus()
     settle()
     QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
+    settle()
+    target = dock.findChild(QtWidgets.QLabel, 'FoamCADOptionsTarget')
+    hint = target.text() if target is not None else ''
+    check(option_dock() is not None and dock.isVisible() and not any(out.iterdir()) and 'press Enter again' in hint,
+          'the first Enter asks and writes nothing (%r)' % hint[:120])
+    QtTest.QTest.keyClick(QtWidgets.QApplication.focusWidget() or field, QtCore.Qt.Key_Return)
     for _ in range(20):
         settle()
         QtTest.QTest.qWait(50)
     names = sorted(p.name for p in out.iterdir())
     check(names == ['cfd_geometry.json', 'combined.stl', 'inlet.stl', 'walls.stl'],
-          'Enter wrote inlet, walls, combined and the manifest, not outlet (%s)' % names)
+          'the second Enter wrote inlet, walls, combined and the manifest, not outlet (%s)' % names)
     if 'inlet.stl' in names and 'walls.stl' in names:
         inlet = sum(tri_area(t) for t in solids(out / 'inlet.stl')['inlet'])
         walls = sum(tri_area(t) for t in solids(out / 'walls.stl')['walls'])
@@ -155,7 +161,7 @@ def run():
     print('[INFO] after Enter: dock=%r visible=%r status=%r' % (
         left, left.isVisible() if left else None,
         left._foamcad_status.text() if left is not None and getattr(left, '_foamcad_status', None) else None), flush=True)
-    check(left is None or not left.isVisible(), 'Enter closes the panel')
+    check(left is None or not left.isVisible(), 'the second Enter closes the panel')
     check(len(doc.Objects) == objects, 'the model is untouched (%d objects)' % len(doc.Objects))
     print('[INFO] undo count %d -> %d (an export changes no model object)' % (undo, doc.UndoCount), flush=True)
 

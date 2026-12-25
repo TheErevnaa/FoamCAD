@@ -249,6 +249,11 @@ public:
 #endif
     const TopTools_ListOfShape& Modified(const TopoDS_Shape& S) override;
     Standard_Boolean IsDeleted(const TopoDS_Shape& S) override;
+    /// Every face, edge and vertex that was replaced, with what it became
+    const TopTools_DataMapOfShapeListOfShape& modifications() const
+    {
+        return myModified;
+    }
 
 private:
     void LogModifications(const ModelRefine::FaceUniter& uniter);
@@ -258,6 +263,15 @@ protected:
     TopTools_ListOfShape myEmptyList;
     TopTools_ListOfShape myDeleted;
 };
+
+class TopoShape;
+/// FoamCAD BUG-5115: \c refined becomes the shape \c maker made of \c source, with names that follow the merged elements
+PartExport void nameRefined(
+    TopoShape& refined,
+    const TopoShape& source,
+    BRepBuilderAPI_RefineModel& maker,
+    const char* op = nullptr
+);
 }  // namespace Part
 
 #endif  // MODELREFINE_H

@@ -90,7 +90,7 @@ def main():
     FoamGui.Selection.clearSelection()
     FoamGui.Selection.addSelection(doc.Name, box.Name)
     check("a selection change is activity", gate.generation > generation)
-    check("it starts the sleeping timers", all(t.isActive() for t in managed.values()))
+    check("it starts the sleeping timers", bool(managed) and all(t.isActive() for t in managed.values()))
     check("and realTime runs again", real_time_ticks(0.3))
     seen = []
     original = ribbon._sync_active_tab
@@ -118,7 +118,7 @@ def main():
     move = QtGui.QMouseEvent(QtCore.QEvent.Type.MouseMove, point, widget.mapToGlobal(point), QtCore.Qt.NoButton,
                              QtCore.Qt.NoButton, QtCore.Qt.NoModifier)
     QtWidgets.QApplication.sendEvent(widget, move)
-    check("a mouse move over the 3D view starts them", all(t.isActive() for t in managed.values()))
+    check("a mouse move over the 3D view starts them", bool(managed) and all(t.isActive() for t in managed.values()))
     check("the timers sleep again after the move", wait_asleep())
 
     # a document change made while asleep (an agent or a script)

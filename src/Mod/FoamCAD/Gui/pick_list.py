@@ -16,8 +16,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 @dataclass(frozen=True)
@@ -630,7 +632,7 @@ class Chip:  # pragma: no cover - GUI
         handle.setObjectName("FoamCADChipScrub_" + name)
         handle.setCursor(QtCore.Qt.SizeHorCursor)
         handle.setToolTip(tr("Drag sideways to change %s") % label.lower())
-        mirror = QtWidgets.QDoubleSpinBox(self.frame)
+        mirror = number_spin_box(self.frame)
         mirror.setObjectName("FoamCADChipValue_" + name)
         mirror.setDecimals(spin.decimals())
         mirror.setRange(spin.minimum(), spin.maximum())

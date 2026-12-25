@@ -225,7 +225,7 @@ def main():
 
         # ---- depth list -----------------------------------------------------------
         print("-- depth list", flush=True)
-        picked = [{"Document": doc.Name, "Object": "Box", "SubName": "Face%d" % n} for n in (1, 3, 5)]
+        picked = [{"Document": doc.Name, "Object": "Box", "Component": "Face%d" % n} for n in (1, 3, 5)]
         keys = ["Box.Face%d" % n for n in (1, 3, 5)]
         select(doc, "Box.Face1")
         widget = gestures.show_depth_list(picked, keys, keys[0])

@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
+import py_compile
 import re
 import shutil
 import subprocess
@@ -84,6 +86,8 @@ SYSTEM_DLLS = {
     "d2d1.dll", "d3d9.dll", "setupapi.dll", "uiautomationcore.dll", "wtsapi32.dll",
     # BUG-4598: the Schannel TLS backend (bin/plugins/tls/qschannelbackend.dll) imports Windows CNG.
     "ncrypt.dll",
+    # BUG-5088: saving replaces the file in one Windows transaction (src/App/BackupPolicy.cpp).
+    "ktmw32.dll",
 }
 _DLL = re.compile(r"^\s*([A-Za-z0-9_.+-]+\.dll)\s*$", re.IGNORECASE)
 
@@ -217,6 +221,74 @@ def copy_dependency_closure(stage_bin: Path, search_roots: list[Path], inspector
     return sorted(Path(item).name for item in inspected)
 
 
+#: BUG-4957: the folders of a bundle that modules are imported from.
+BYTECODE_DIRS = ("Mod", "Ext", "Lib")
+#: Shipped as source only: 45 MB of bytecode that no start reads.
+NO_BYTECODE = "Mod/FoamCAD/Test/"
+
+
+def _bytecode_sources(stage: Path):
+    for folder in BYTECODE_DIRS:
+        for source in sorted((stage / folder).rglob("*.py")):
+            relative = source.relative_to(stage).as_posix()
+            if not relative.startswith(NO_BYTECODE):
+                yield source, relative
+
+
+def compile_bytecode(stage: Path) -> list[str]:
+    """BUG-4957: replace the bundle's .pyc files by ones that stay valid; return the sources that do not compile.
+
+    A normal .pyc names its source's time and size. Unpacking shifts the times, and the library had no .pyc at all,
+    so an install in a read-only folder compiled everything again at every start (window after 6.5 s, not 3.6 s).
+    These are hash-based and unchecked: Python loads them without looking at the source. So a .py changed after
+    this step has no effect until its .pyc is gone; ``bytecode_problems`` finds such a file.
+    """
+    for folder in BYTECODE_DIRS:
+        for cache in list((stage / folder).rglob("__pycache__")):
+            shutil.rmtree(cache)
+    skipped = []
+    for source, relative in _bytecode_sources(stage):
+        try:
+            py_compile.compile(str(source), dfile=relative, doraise=True,
+                               invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+        except Exception:  # noqa: BLE001 - three stock schema files are too large for the compiler; they ship as source
+            skipped.append(relative)
+    return skipped
+
+
+def bytecode_problems(stage: Path) -> list[str]:
+    """The sources whose .pyc is not the unchecked hash-based one of their present content (BUG-4957)."""
+    problems = []
+    for source, relative in _bytecode_sources(stage):
+        data = source.read_bytes()
+        cached = Path(importlib.util.cache_from_source(str(source)))
+        if cached.is_file():
+            header = importlib.util.MAGIC_NUMBER + (1).to_bytes(4, "little") + importlib.util.source_hash(data)
+            if cached.read_bytes()[:16] != header:
+                problems.append(relative)
+            continue
+        try:
+            compile(data, relative, "exec", dont_inherit=True)
+        except Exception:  # noqa: BLE001 - as in compile_bytecode
+            continue
+        problems.append(relative)
+    return problems
+
+
+def _in_bundle_python(stage: Path, function: str) -> list[str]:
+    """Run ``function(stage)`` of this file in the bundle's own Python: bytecode belongs to one Python version."""
+    code = ("import json, pathlib, sys; sys.path.insert(0, sys.argv[1]); import package_windows; "
+            f"print(json.dumps(package_windows.{function}(pathlib.Path(sys.argv[2]))))")
+    completed = subprocess.run(
+        [str(stage / "bin" / "python.exe"), "-I", "-B", "-W", "ignore", "-c", code,
+         str(Path(__file__).resolve().parent), str(stage.resolve())],
+        env=_clean_environment(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if completed.returncode:
+        raise RuntimeError(f"{function} failed in the bundle's Python:\n" + completed.stderr[-4000:])
+    return json.loads(completed.stdout)
+
+
 def stage_bundle(
     build_dir: Path,
     dependency_root: Path,
@@ -321,6 +393,9 @@ def stage_bundle(
             + sorted((output / "bin" / "plugins").rglob("*.dll")),
         )
 
+    if (output / "bin" / "python.exe").is_file():
+        for relative in _in_bundle_python(output, "compile_bytecode"):
+            print(f"no bytecode, does not compile: {relative}")
     refresh_build_manifest(output)
     files = []
     for path in sorted(p for p in output.rglob("*") if p.is_file()):
@@ -401,6 +476,9 @@ def verify_relocated(stage: Path) -> None:
     stale = refresh_build_manifest(stage, check_only=True)
     if stale:
         raise RuntimeError(f"{BUILD_MANIFEST.as_posix()} does not match the staged files: {', '.join(stale)}")
+    problems = _in_bundle_python(stage, "bytecode_problems")
+    if problems:
+        raise RuntimeError(f"bytecode missing or not of the staged sources: {', '.join(problems[:20])}")
     with tempfile.TemporaryDirectory(prefix="foamcad_relocate_") as temporary:
         moved = Path(temporary) / "FoamCAD"
         shutil.copytree(stage, moved)

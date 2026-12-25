@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import functools
 import hashlib
 import json
 import math
@@ -58,10 +59,9 @@ def _box(shape):
         return shape.BoundBox
 
 
-def _scale(shape):
+def _scale(box):
     try:
-        bb = _box(shape)
-        diag = float(bb.DiagonalLength)
+        diag = float(box().DiagonalLength)
     except Exception:
         diag = 0.0
     return diag if diag > 1e-12 else 1.0
@@ -98,7 +98,8 @@ def shape_signature(shape):
     """
     if shape is None or _guard(shape.isNull) is True:
         return {"null": True}
-    s = _scale(shape)
+    box = functools.lru_cache(maxsize=None)(lambda: _box(shape))  # the slowest measure: once per shape, not twice
+    s = _scale(box)
     sig = {"type": _guard(lambda: shape.ShapeType)}
     for attr in ("Compounds", "CompSolids", "Solids", "Shells", "Faces", "Wires",
                  "Edges", "Vertexes"):
@@ -113,7 +114,7 @@ def shape_signature(shape):
     sig["com"] = _guard(com) if sig["volume"] not in (0, "ERR:AttributeError") else None
 
     def bbox():
-        b = _box(shape)
+        b = box()
         return [quantise(v, s) for v in (b.XMin, b.YMin, b.ZMin, b.XMax, b.YMax, b.ZMax)]
     sig["bbox"] = _guard(bbox)
     sig["face_areas"] = _guard(lambda: _digest_ints(sorted(

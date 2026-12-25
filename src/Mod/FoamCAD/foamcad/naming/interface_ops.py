@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..facade.dispatch import HandlerContext
+from ..facade.dispatch import HandlerContext, member_frames
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
 from ..semantic import bulk, foammesh_defaults, pair_checks, pair_search
@@ -26,6 +26,7 @@ from .handlers import (
     _length_mm,
     _locked,
     _pair_kind,
+    _refuse_missing_members,
     _region,
     _require,
     _revision,
@@ -48,7 +49,7 @@ def _interface(ctx: HandlerContext, value):
 
 
 def _recheck(ctx: HandlerContext, region) -> dict:
-    check = pair_checks.refresh_check(ctx.regions, region, _revision(ctx))
+    check = pair_checks.refresh_check(ctx.regions, region, _revision(ctx), frames=member_frames(ctx.document))
     if check["status"] != "passed":
         ctx.warnings.append(f"{region.display_name!r}: the {region.pair.kind} match check failed: {check['reason']}")
     return check
@@ -148,7 +149,7 @@ def interface_check(ctx: HandlerContext) -> None:
     rules = pair_checks.pair_rule_failures(ctx.regions, revision)
     results = []
     for region in regions:
-        check = pair_checks.refresh_check(ctx.regions, region, revision, rules)
+        check = pair_checks.refresh_check(ctx.regions, region, revision, rules, member_frames(ctx.document))
         if check["status"] != "passed":
             ctx.warnings.append(f"{region.display_name!r}: {check['reason']}")
         results.append({"interface": str(region.sem_id), "name": region.display_name, **check})
@@ -160,10 +161,15 @@ def interface_check(ctx: HandlerContext) -> None:
 
 
 def _signatures(ctx: HandlerContext) -> dict:
-    """{"Obj.FaceN": GeometricSignature} for the document's faces (empty without a document)."""
+    """{"Obj.FaceN": GeometricSignature} for the document's faces, in the world (empty without a document)."""
     from ..facade.dispatch import document_signatures  # noqa: PLC0415 - cycle
 
-    return {key.split("#", 1)[-1]: sig for key, sig in (document_signatures(ctx.document) or {}).items()}
+    frames = member_frames(ctx.document)
+    out = {}
+    for key, sig in (document_signatures(ctx.document) or {}).items():
+        ref = key.split("#", 1)[-1]
+        out[ref] = pair_checks.placed(sig, frames(ref.rsplit(".", 1)[0]) if frames else None)
+    return out
 
 
 def _body_types(ctx: HandlerContext) -> dict:
@@ -362,6 +368,9 @@ def interface_from_report(ctx: HandlerContext) -> None:
         else:
             skipped.append({"a": row.get("a"), "b": row.get("b"), "kind": row.get("kind"),
                             "reason": "no face to pair"})
+    if not proposals:  # F-16-18
+        ctx.no_change = (f"{ctx.command.command_id}: No change: the rows hold no faces to pair, so nothing was "
+                         f"committed.")
     _finish(ctx, "interface_proposals", proposals, _accepted(ctx, proposals), skipped=skipped)
 
 
@@ -386,6 +395,8 @@ def volume_set_cad_picks(ctx: HandlerContext) -> None:
     if source is not None:
         if not isinstance(source, str) or not source:
             raise input_error(NamingError(f"{ctx.command.command_id}: axis_source is a face or joint name"))
+        if "." in source:
+            _refuse_missing_members(ctx, [source])  # F-20-6: a face its object does not have
         picks["axis_source"] = source
     region.cad = picks or None
     _impact(ctx, region, "modified", "cad picks " + (", ".join(sorted(picks)) if picks else "cleared"))

@@ -116,7 +116,7 @@ class _Base(unittest.TestCase):
 
     def ctx(self):
         return types.SimpleNamespace(command=types.SimpleNamespace(command_id="CAD.BOOLEAN.CUT", params={}),
-                                     precomputed=None, document=types.SimpleNamespace(Objects=[]),
+                                     precomputed=None, document=types.SimpleNamespace(Objects=[], getObject=lambda _name: None),
                                      warnings=[], artifacts=[])
 
     def cut(self, shape, refine=False, state=("Up-to-date",), type_id="Part::Cut"):
@@ -352,6 +352,19 @@ class LocalFaceScanTest(_Base):
         before = [f.measured for f in result.Faces]
         self.assertEqual(fuzzy_boolean.thin_faces(result, 1.0), ["Face3", "Face6"])
         self.assertEqual([f.measured - b for f, b in zip(result.Faces, before)], [0, 0, 0, 0, 0, 1])
+
+    def test_a_large_body_is_measured_on_threads_with_the_same_answer(self):
+        from foamcad.cad import fuzzy_boolean
+        in_turn, body = _Shape("in turn"), _Shape("threaded")
+        body.Faces[2].area = in_turn.Faces[2].area = 1.0
+        widths = fuzzy_boolean.face_widths(in_turn)
+        fuzzy_boolean.face_fact(body.Faces[0], "width", lambda _face: widths[0])     # known: not measured again
+        with mock.patch.object(fuzzy_boolean, "THREADED_FACES", 6), \
+                mock.patch("foamcad.cad.occt_threads.side_by_side",
+                           side_effect=lambda *calls: [call() for call in calls]) as threads:
+            self.assertEqual(fuzzy_boolean.face_widths(body), widths)
+        self.assertEqual(len(threads.call_args.args), 5)
+        self.assertEqual([f.measured for f in body.Faces], [0, 1, 1, 1, 1, 1])
 
     def test_widths_cross_to_the_worker_and_back(self):
         from foamcad.cad import fuzzy_boolean

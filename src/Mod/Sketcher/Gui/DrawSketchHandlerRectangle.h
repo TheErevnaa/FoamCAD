@@ -2930,7 +2930,7 @@ void DSHRectangleController::addConstraints()
 
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
             curveId,
             1,
             curveId + 2,
@@ -2944,7 +2944,7 @@ void DSHRectangleController::addConstraints()
 
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
             curveId,
             1,
             curveId + 2,
@@ -3034,7 +3034,7 @@ void DSHRectangleController::addConstraints()
                 // if 90? then perpendicular already created.
                 Gui::cmdAppObjectArgs(
                     obj,
-                    "addConstraint(Sketcher.Constraint('Angle',%d,%d,%d,%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Angle',%d,%d,%d,%d,%.17g)) ",
                     firstCurve + 1,
                     1,
                     firstCurve,
@@ -3066,7 +3066,7 @@ void DSHRectangleController::addConstraints()
                 // if 90? then perpendicular already created.
                 Gui::cmdAppObjectArgs(
                     obj,
-                    "addConstraint(Sketcher.Constraint('Angle',%d,%d,%d,%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Angle',%d,%d,%d,%d,%.17g)) ",
                     firstCurve,
                     1,
                     firstCurve + 3,
@@ -3080,7 +3080,7 @@ void DSHRectangleController::addConstraints()
     if (radiusSet && radius > Precision::Confusion()) {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
             firstCurve + 5,  // NOLINT
             radius
         );
@@ -3092,7 +3092,7 @@ void DSHRectangleController::addConstraints()
     if (thicknessSet && !negThicknessEqualRadius) {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%.17g)) ",
             firstCurve + (handler->roundCorners == true ? 8 : 4),  // NOLINT
             1,
             firstCurve,

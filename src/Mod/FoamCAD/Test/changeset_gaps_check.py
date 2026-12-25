@@ -202,6 +202,28 @@ def flexible(side):
     return out
 
 
+def suppressed(side):
+    """F-12-27: the placement a suppressed PartDesign primitive keeps, over two presses, Undo and Redo."""
+    made = side.doc.addObject("PartDesign::Body", "Body")
+    box = made.newObject("PartDesign::AdditiveBox", "Box")
+    box.Length, box.Width, box.Height = 20, 20, 10
+    boss = made.newObject("PartDesign::AdditiveCylinder", "Boss")
+    boss.Radius, boss.Height = 3, 8
+    boss.Placement = FoamApp.Placement(V(10, 10, 10), FoamApp.Rotation(V(0, 0, 1), 30))
+    side.doc.recompute()
+    state = lambda: (round(made.Shape.Volume, 6), list(boss.Placement.Base), bool(boss.Suppressed))  # noqa: E731
+    out = {"before": state()}
+    out["ok"] = [side.run("CAD.FEATURE.SUPPRESS", object="Boss", suppressed=True).succeeded]
+    out["off"] = state()
+    out["ok"].append(side.run("CAD.FEATURE.SUPPRESS", object="Boss", suppressed=False).succeeded)
+    out["on"] = state()
+    side.doc.undo()
+    out["undo"] = state()
+    out["ok"].append(side.run("CAD.FEATURE.SUPPRESS", object="Boss", suppressed=False).succeeded)
+    out["on again"] = state()
+    return out
+
+
 def drawing(side):
     """BUG-2458 gate coverage for TechDraw (DrawProjGroup/DrawView onChanged return early): sheet, views, dimension."""
     side.run("CAD.PRIMITIVE.CREATE", kind="box", name="Block", length=mm(40), width=mm(20), height=mm(10))
@@ -291,7 +313,7 @@ def same(a, b):
 try:
     for name, case in (("CAD.ANALYZE.CONTINUITY", continuity), ("PREP.AUTO", autoprep),
                        ("CFD.PERIODIC_SECTOR", periodic), ("CAD.ASSEMBLY.FLEXIBLE", flexible),
-                       ("DRAWING.VIEW.BASE", drawing)):
+                       ("CAD.FEATURE.SUPPRESS", suppressed), ("DRAWING.VIEW.BASE", drawing)):
         inline_side = Inline()
         inline = case(inline_side)
         # W7-X22: closed before the routed run. Left open it held the same names, so a plain source name (the
@@ -318,6 +340,9 @@ try:
                       "False (got %s)" % (side, {k: r[k] for k in ("inserted", "first", "second", "undo", "redo",
                                                                   "reopened")}))
                 check(r["insert_rigid_false"] is False, "INSERT rigid=False gives a flexible link %s" % side)
+        if name == "CAD.FEATURE.SUPPRESS":
+            for side, r in (("in process", inline), ("on a worker", routed)):
+                check(r["on"] == r["before"] == r["on again"], "F-12-27 the boss comes back at its place %s (got %s)" % (side, r))
         if name == "CFD.PERIODIC_SECTOR":
             for side, result in (("in process", inline), ("on a worker", routed)):
                 check(bool(result["pairing"]) and result["pairing"]["kind"] == "cyclic"  # FoamMesh F3: the sector pair is a cyclic

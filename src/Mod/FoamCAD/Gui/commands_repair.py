@@ -14,11 +14,11 @@ import FoamApp
 import FoamGui
 
 try:
-    from .commands import _FoamCADCommand, _arm_tool, invoke, scheduled, preview
+    from .commands import _FoamCADCommand, _arm_tool, invoke, refuse_without_geometry, scheduled, preview
     from .statusbar import user_error
     from . import surface_keys_params as kp
 except ImportError:  # pragma: no cover - FoamCAD's flat import path
-    from commands import _FoamCADCommand, _arm_tool, invoke, scheduled, preview  # type: ignore
+    from commands import _FoamCADCommand, _arm_tool, invoke, refuse_without_geometry, scheduled, preview  # type: ignore
     from statusbar import user_error  # type: ignore[no-redef]
     import surface_keys_params as kp  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
@@ -120,6 +120,9 @@ class RepairFixAll(_FoamCADCommand):
         if len(selection) != 1:
             _refuse_and_arm(self, tr("[FoamCAD] select the one body to fix\n"))
             return None
+        if refuse_without_geometry(self.menu_text, selection):
+            _arm_tool(self)
+            return None
         from .options_host import FieldError, OptionField, show_options
 
         target = selection[0].Name
@@ -144,8 +147,8 @@ class RepairFixAll(_FoamCADCommand):
 
         dock = show_options(
             "RepairFix", self.menu_text, fields, apply,
-            instructions="Fixes what Check lists, within the declared deviation. Enter commits one undo step "
-            "and keeps the original; Esc cancels.",
+            instructions=tr("Fixes what Check lists, within the declared deviation. Enter commits one undo step "
+            "and keeps the original; Esc cancels."),
             prompt=tr("Fix what Check lists; Enter applies and keeps the original."),
         )
         if dock is not None:
@@ -162,11 +165,13 @@ class RepairAdvanced(_FoamCADCommand):
     def Activated(self):  # pragma: no cover - GUI
         from PySide import QtGui, QtWidgets  # noqa: PLC0415
 
+        from .options_host import run_once  # noqa: PLC0415 - OD-1: one use
+
         menu = QtWidgets.QMenu(FoamGui.getMainWindow())
         menu.setObjectName("FoamCADRepairAdvancedMenu")
         for label, command in ADVANCED_TOOLS:
             action = menu.addAction(tr(label))
-            action.triggered.connect(lambda _c=False, name=command: FoamGui.runCommand(name))
+            action.triggered.connect(lambda _c=False, name=command: run_once(name))
         menu.exec(QtGui.QCursor.pos())
 
 
@@ -228,6 +233,9 @@ class PrepFillHoles(_FoamCADCommand):
         if len(selection) != 1:
             _refuse_and_arm(self, tr("[FoamCAD] select the one body whose holes to fill\n"))
             return None
+        if refuse_without_geometry(self.menu_text, selection):
+            _arm_tool(self)
+            return None
         from .options_host import OptionField, show_options
 
         target = selection[0].Name
@@ -246,8 +254,8 @@ class PrepFillHoles(_FoamCADCommand):
             "FillHoles", self.menu_text, fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="Fills the holes and shows the result in the Check dock. Enter commits one undo step; "
-            "Esc cancels.",
+            instructions=tr("Fills the holes and shows the result in the Check dock. Enter commits one undo step; "
+            "Esc cancels."),
             prompt=tr("Type the largest hole to fill, then press Enter."),
         )
 
@@ -266,6 +274,9 @@ class PrepFixTopology(_FoamCADCommand):
         if len(selection) != 1:
             _refuse_and_arm(self, tr("[FoamCAD] select the one body to repair\n"))
             return None
+        if refuse_without_geometry(self.menu_text, selection):
+            _arm_tool(self)
+            return None
         from .options_host import OptionField, show_options
 
         target = selection[0].Name
@@ -278,9 +289,9 @@ class PrepFixTopology(_FoamCADCommand):
                              "surface lumps; overlap: trim later bodies against earlier ones; gap: snap "
                              "bodies together."),
             OptionField("close_gaps", "Close gaps up to (mode gap)", default=limit, minimum=0.0,
-                        help="Defaults to the widest gap measured between the body's solids "
-                             + (f"({gap[0]:.6g} mm)" if gap else "(none found)")
-                             + "; drag the arrow across the gap or type a limit."),
+                        help=tr("Defaults to the widest gap measured between the body's solids {gap}; "
+                                "drag the arrow across the gap or type a limit.").format(
+                                    gap=f"({gap[0]:.6g} mm)" if gap else tr("(none found)"))),  # i18n-ok: unit
             OptionField("anchor", "Anchor solid (mode gap; 0 = first)", "int", 0, minimum=0,
                         maximum=max(solids, 1),
                         help="The solid that stays put; the others snap nearest-first onto it."),
@@ -296,8 +307,8 @@ class PrepFixTopology(_FoamCADCommand):
             "FixTopology", self.menu_text, fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="Each repair keeps the original and refuses when it cannot make the body better. "
-            "Enter commits one undo step; Esc cancels.",
+            instructions=tr("Each repair keeps the original and refuses when it cannot make the body better. "
+            "Enter commits one undo step; Esc cancels."),
             prompt=tr("Choose the repair, then press Enter."),
         )
         if dock is not None:
@@ -346,7 +357,7 @@ class MeshToSolid(_FoamCADCommand):
 
         return show_options(
             "MeshToSolid", tr("Mesh to Solid: %s") % path.replace("\\", "/").rsplit("/", 1)[-1], fields, apply,
-            instructions="Repairs the mesh and builds a solid, then Done. Esc cancels.",
+            instructions=tr("Repairs the mesh and builds a solid, then Done. Esc cancels."),
             prompt=tr("Set the largest hole to fill; Done builds the solid."),
         )
 

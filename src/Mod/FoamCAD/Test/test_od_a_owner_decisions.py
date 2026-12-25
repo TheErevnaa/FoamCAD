@@ -237,6 +237,7 @@ class Bug2683LoadSync(unittest.TestCase):
         self.assertEqual(steps, [0, 1, 2, 3, 4])  # the whole pass ran in this call, not one slice
         source = (_MODULE / "Gui" / "ribbon.py").read_text(encoding="utf-8")
         self.assertIn("open_session.AFTER_OPEN.append(trigger.load_finished)", source)
+        self.assertTrue(trigger.load_finished.at_once)  # BUG-5034
 
     def test_the_session_trigger_is_given_the_sync(self):
         source = (_MODULE / "Gui" / "ribbon.py").read_text(encoding="utf-8")

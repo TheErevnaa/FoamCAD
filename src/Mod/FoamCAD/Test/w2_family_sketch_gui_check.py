@@ -57,16 +57,8 @@ def main():
         return d if d is not None and d.isVisible() else None
 
     def canvas_widget():
-        best = None
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None and (best is None or widget.width() * widget.height()
-                                           > best.width() * best.height()):
-                    best = widget
-        return best
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def ribbon_button(command):
         name = "FoamCADRibbon_" + command
@@ -83,7 +75,7 @@ def main():
                         return w
         return None
 
-    def click_ribbon(command):
+    def click_ribbon(command, double=False):
         button = ribbon_button(command)
         if button is None:
             # PLAN-021 A3-02: a tool in a button's drop-down menu (Polyline under Line)
@@ -95,6 +87,8 @@ def main():
             settle(500)
             return True
         QtTest.QTest.mouseClick(button, Q.LeftButton)
+        if double:  # QTest sends the second press only: the first click, which starts the tool, comes before it
+            QtTest.QTest.mouseDClick(button, Q.LeftButton)
         settle(500)
         return True
 
@@ -448,12 +442,27 @@ def main():
         scale_probe("after rect", sk)
         check("S4 rectangle: one undo step (%d -> %d)" % (u0, doc.UndoCount), doc.UndoCount == u0 + 1)
 
-        # repeat: a persistent tool rearms (contract). Second rectangle without re-clicking the button.
+        # OD-1 (owner 2026-12-19): a single click on the button gives one rectangle, a double click one after another.
         n1 = len(sk.Geometry)
-        canvas_click(to_world(sk, -20, -15))
-        canvas_move(to_world(sk, -8, -5))
-        canvas_click(to_world(sk, -8, -5))
+
+        def second_rectangle():
+            canvas_click(to_world(sk, -20, -15))
+            canvas_move(to_world(sk, -8, -5))
+            canvas_click(to_world(sk, -8, -5))
+            settle(500)
+
+        second_rectangle()
+        check("S4 one use: after a single click on the button the tool ends with its rectangle (%d -> %d)"
+              % (n1, len(sk.Geometry)), len(sk.Geometry) == n1)
+        click_ribbon("Sketcher_CreateRectangle", double=True)
+        canvas_click(to_world(sk, -20, 5))
+        canvas_move(to_world(sk, -8, 12))
+        canvas_click(to_world(sk, -8, 12))
         settle(500)
+        check("S4 double click: the first rectangle is drawn (%d -> %d)" % (n1, len(sk.Geometry)),
+              len(sk.Geometry) == n1 + 4)
+        n1 = len(sk.Geometry)
+        second_rectangle()
         check("S4 repeat: the rectangle tool rearms for a second rectangle (%d -> %d)" % (n1, len(sk.Geometry)),
               len(sk.Geometry) == n1 + 4)
 

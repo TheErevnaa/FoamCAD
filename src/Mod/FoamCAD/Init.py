@@ -381,10 +381,21 @@ except Exception as _exc:
 # on recompute (BUG-067); App-side so FoamCADCmd and the GUI behave alike.
 try:
     from foamcad.cad.assembly_configs import install as _install_exploded_observer
+    from foamcad.cad.assembly_scale import install as _install_suppressed_observer
 
     _install_exploded_observer()
+    _install_suppressed_observer()
 except Exception as _exc:
     FoamApp.Console.PrintWarning("[FoamCAD] exploded-state observer unavailable: %s\n" % _exc)
+
+# F-10-3: face colours and hidden faces are stored by number; they follow their face when an edit numbers the faces
+# anew. App-side so FoamCADCmd, a worker and the GUI behave alike.
+try:
+    from foamcad.cad.face_values import install as _install_face_values
+
+    _install_face_values()
+except Exception as _exc:
+    FoamApp.Console.PrintWarning("[FoamCAD] face colours will not follow their faces: %s\n" % _exc)
 
 # PLAN-034 R4b: a file saved before the material library names a material of the earlier table; on open each
 # such part gets its library id once, and the mapping (with every density that changed) goes to the Report view.
@@ -394,6 +405,23 @@ try:
     _install_material_mapping()
 except Exception as _exc:
     FoamApp.Console.PrintWarning("[FoamCAD] material name mapping unavailable: %s\n" % _exc)
+
+# F-1-4: the state of every document's file is noted, so that a save sees when another window or program wrote it.
+try:
+    from foamcad.support.file_stamps import install as _install_file_stamps
+
+    _install_file_stamps(FoamApp)
+except Exception as _exc:
+    FoamApp.Console.PrintWarning("[FoamCAD] files changed by other programs are not noticed: %s\n" % _exc)
+
+# BUG-5054: a file saved up to 1.1.6 can hold shapes whose element names nobody can read, so that the next edit loses
+# the rounds on them; on open those shapes, and only those, are computed again.
+try:
+    from foamcad.cad.name_repair import install as _install_name_repair
+
+    _install_name_repair()
+except Exception as _exc:
+    FoamApp.Console.PrintWarning("[FoamCAD] repair of element names unavailable: %s\n" % _exc)
 
 # Ribbon extension load gate (ISSUE-27). Add-ons unticked in Preferences >
 # FoamCAD > Add-ons (the "Disabled extensions" setting) get FoamCAD's own --disable-addon treatment
@@ -414,9 +442,12 @@ try:
     _user_mod = os.path.join(FoamApp.getUserAppDataDir(), "Mod")
     # PLAN-034 R3b: an add-on whose removal waited for this start (its files were in use) is deleted now;
     # one that is still in use stays scheduled and its GUI is not loaded.
-    from foamcad.addons import apply_pending as _apply_pending_addons
+    # An update that waited for this start takes its place now.
+    from foamcad.addons import apply_pending as _apply_pending_addons, note_start as _note_addons
     for _name in _apply_pending_addons(_user_mod):
         _disabled.add(_name.lower())
+    _note_addons(_user_mod, getattr(FoamApp, "__ModDirs__", ()),
+                 _disabled.union(FoamApp.ConfigGet("DisabledAddons").split(";")))
     if _disabled and os.path.isdir(_user_mod):
         _gated = []
         for _folder in os.listdir(_user_mod):
@@ -431,3 +462,12 @@ try:
             FoamApp.Console.PrintLog("[FoamCAD] add-ons disabled in preferences: %s\n" % ", ".join(_gated))
 except Exception as _exc:
     FoamApp.Console.PrintWarning("[FoamCAD] extension load gate unavailable: %s\n" % _exc)
+
+# BUG-4908: before the first workbench's InitGui.py imports PySide, whose import hook reads the whole source of each
+# module it has not met (the 39 MB Arch_rc.py and 27 MB Draft_rc.py among them).
+try:
+    from foamcad.support.import_marks import install_marker as _install_marker
+
+    _install_marker()
+except Exception as _exc:
+    FoamApp.Console.PrintWarning("[FoamCAD] import marker unavailable: %s\n" % _exc)

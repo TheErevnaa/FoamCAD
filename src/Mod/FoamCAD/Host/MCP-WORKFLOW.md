@@ -129,7 +129,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 
 | Tool | What it does | Arguments |
 |---|---|---|
-| `capabilities` | Read registered operations and declared limitations | `family`?, `automation_safe_only`? |
+| `capabilities` | Read registered operations and declared limitations; `compact`: only id, availability and a one-line summary per operation | `family`?, `automation_safe_only`?, `compact`? |
 | `workflow_suppress` | Suppress a recipe step | `name`, `step_id`, `expected_revision`, `expected_version`? |
 | `document_inspect` | Inspect native geometry and dependencies | none |
 | `workflow_export` | Export native model, recipe and checkpoint bundle | `directory` |
@@ -151,7 +151,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `query` | Answer a read-only QUERY.* read model (see the capabilities tool, family 'query') | `query_id`, `params`?, `as_of`? |
 | `session_list` | List active live FoamCAD document sessions discoverable via IPC | none |
 | `session_status` | Read active session ownership and connection status | none |
-| `session_attach` | Attach to a live FoamCAD GUI session (see session_list) | `session_id` |
+| `session_attach` | Attach to a live FoamCAD GUI session (see session_list); `pid` names the window when several have sessions | `session_id`, `pid`? |
 | `session_detach` | Detach from the live GUI session | none |
 | `app_quit` | Close a FoamCAD window and every document in it WITHOUT saving (unsaved changes are discarded; no Save prompt) | `discard_unsaved`, `pid`? |
 | `document_create` | Create a new document in a FoamCAD window (`pid`, default the attached session's window) | `name`?, `pid`? |
@@ -165,8 +165,8 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `session_cancel` | Terminate the background worker of a running session_execute, by job_id or request_id | `job_id`?, `request_id`? |
 | `view_capture` | Save a PNG of the attached live document's 3D view: camera `view` (default iso), fit to the visible bodies, optional section `clip` plane {point, normal} in mm that hides the side the normal points to | `path`, `target`?, `view`?, `width`?, `height`?, `fit`?, `background`?, `clip`?, `display`?, `zebra`?, `curvature`?, `direction`?, `up`?, `fit_target`?, `camera`?, `scale`?, `scale_bar`?, `save_camera`?, `setup`? |
 | `view_set` | Set the attached live document's 3D camera (Display › Orient); `fit` frames the shapes that are shown | `projection`?, `camera`?, `align_to`?, `rotate`?, `fit`?, `objects`?, `region`?, `zoom`? |
-| `view_style` | Set the attached live document's draw style (Display › Style), make objects translucent (Translucent) and/or give them random colours (Random Color) | `style`?, `translucent`?, `random_color`?, `objects`? |
-| `view_overlay` | Show or hide 3D view overlays (Display › Show): the Draft grid, the axis cross, and per-object bounding boxes | `grid`?, `axes`?, `bounding_box`?, `objects`? |
+| `view_style` | Set the attached live document's draw style (Display › Style), make objects translucent (Translucent) and/or give them random colours (Random Color); switch the shadows, shadow catcher and ambient occlusion of Display › Scene | `style`?, `translucent`?, `random_color`?, `objects`?, `shadows`?, `shadow_catcher`?, `ambient_occlusion`? |
+| `view_overlay` | Show or hide 3D view overlays (Display › Show): the Draft grid, the axis cross, and per-object bounding boxes; and drawing sheets' Screen Mode | `grid`?, `axes`?, `bounding_box`?, `objects`?, `drawing_screen_mode`? |
 | `view_regions` | Turn the region display modes on or off (Display › Region Display) | `color_by_region`?, `show_unassigned`?, `isolate_domain`?, `interface_xray`?, `restore`? |
 | `view_section` | Section the 3D view with a clipping plane (Display › Section View, Sketch › View Section) | `enabled`, `point`?, `normal`?, `at`?, `offset`?, `flip`?, `cap`? |
 | `view_focus` | Focus on faces (Display › Focus): show only the faces given and hide, outline or ghost every other face, as the Focus buttons do | `faces`?, `mode`?, `scope`?, `exit`? |
@@ -174,7 +174,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `view_turntable` | Turntable capture (Display › Turntable): orbit the camera about the vertical axis through the point looked at and write one PNG per step, turntable_001.png..., into directory, then optionally an animated GIF or an MP4 (ffmpeg, encoded in the background) | `directory`, `frames`?, `degrees`?, `width`?, `height`?, `background`?, `video`?, `fps`? |
 | `scene_set` | Scene settings of the attached live document (Display › Scene › Scene Settings): shadows, shadow catcher, ambient occlusion, navigation pause, turntable speed; one CAD.SCENE.SET (one undo step), or `reset` to the preference or factory defaults | `shadows`?, `shadow_darkness`?, `shadow_softness`?, `shadow_quality`?, `shadow_catcher`?, `ambient_occlusion`?, `ao_intensity`?, `ao_radius`?, `ao_quality`?, `while_navigating`?, `navigation_resume_delay`?, `turntable_period`?, `reset`? |
 | `scene_light` | Scene lights (Display › Scene › Lights): add a Sun, Spot or Point light placed round the model, set or delete one, or add a Three-point / Studio rig for the current view; `from_view` places it for the camera; one CAD.SCENE.* step each | `action`, `light`?, `lights`?, `kind`?, `label`?, `on`?, `intensity`?, `color`?, `location`?, `target`?, `direction`?, `azimuth`?, `elevation`?, `cut_off_angle`?, `drop_off_rate`?, `cast_shadows`?, `show_manipulator`?, `rig`?, `from_view`?, `sun_preset`? (set: the light card's Morning / Noon / Evening) |
-| `view_select` | Select in the attached live document as Select All (Ctrl+A, no datums), Select visible or Clear do | `select` |
+| `view_select` | Select in the attached live document as Select All (Ctrl+A, no datums), Select visible or Clear do, and/or set the selection filter of the status bar | `select`?, `filter`? |
 | `input_pointer` | Simulated mouse input to the attached live FoamCAD window (Qt events, not the OS mouse; off unless FoamCAD and the server were started with FOAMCAD_MCP_INPUT=1) | `action`, `button`?, `modifiers`?, `point`?, `path`?, `steps`?, `delta`?, `widget`?, `item`?, `wait_ms`? |
 | `input_keys` | Simulated key input to the attached live FoamCAD window (Qt events, not the OS keyboard; off unless enabled as input_pointer) | `keys`?, `text`?, `target`?, `widget`?, `wait_ms`? |
 | `input_probe` | Read what is under a point of the attached live FoamCAD window, without input: for a 3D view `point` the object, sub-element (FaceN/EdgeN/VertexN) and 3D point picked there, and the view pixel | `point`?, `window_point`?, `widget`? |

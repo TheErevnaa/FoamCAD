@@ -101,6 +101,21 @@ def quantity(value, dimension="length") -> str:
     return "%s %s" % (text, unit) if text else ""
 
 
+def system_unit(dimension, stored) -> tuple:
+    """F-10-9: (factor, unit) that takes a value in *stored* units (mm, mm^3, kg) to the unit system in force.
+
+    The unit is the system's own for one stored unit, whatever the value: 1e-07 mm stays in mm, never 0.1 nm."""
+    convert = UNIT[0]
+    if convert is not _millimetres:
+        try:
+            factor, unit = convert(1.0, dimension)
+            if factor != 1.0:
+                return float(factor), unit
+        except Exception:  # noqa: BLE001 - a schema that cannot convert keeps the stored unit
+            pass
+    return 1.0, stored
+
+
 def radius_of(entity):
     """The radius of a face or edge, or `None` when it does not have one.
 
@@ -280,11 +295,14 @@ def shown_value(value) -> str:
 
 
 def inertia_text(reading) -> str:
-    """P29-199: the inertia about the picked line in kg·mm² when the body has a density, else the volume moment."""
-    density = reading.get("density_kg_m3")
+    """P29-199: the inertia about the picked line (kg·mm², lb·in²) when the body has a density, else the volume
+    moment (mm⁵, in⁵), in the unit system in force."""
+    moment, density = reading["inertia_about_mm5"], reading.get("density_kg_m3")
+    length, unit = system_unit("length", "mm")
     if density:
-        return "%s kg·mm²" % number(reading["inertia_about_mm5"] * float(density) * 1e-9)  # i18n-ok: unit symbol
-    return "%s mm⁵" % number(reading["inertia_about_mm5"])  # i18n-ok: unit symbol (no density on the body)
+        mass, mass_unit = system_unit("mass", "kg")
+        return "%s %s·%s²" % (number(moment * float(density) * 1e-9 * mass * length ** 2), mass_unit, unit)
+    return "%s %s⁵" % (number(moment * length ** 5), unit)  # no density on the body
 
 
 def reading_rows(reading) -> list:
@@ -628,7 +646,11 @@ def measurement_text():  # pragma: no cover - requires a GUI session
     _PENDING[0] = False
     try:
         _use_user_units()
-        selected = FoamGui.Selection.getSelectionEx()
+        try:
+            from .placed_picks import placed_items  # noqa: PLC0415
+        except ImportError:  # FoamCAD's flat module path
+            from placed_picks import placed_items  # type: ignore[no-redef]  # noqa: PLC0415
+        selected = placed_items(FoamGui.Selection.getSelectionEx())
         key, held = _reading_key(selected)
         last = _LAST_READING[0]
         if last is not None and key is not None and last[0] == key and _same_shapes(last[1], held):
@@ -651,7 +673,8 @@ def _reading_key(selected):  # pragma: no cover - requires the application
         if shape is None or not hasattr(shape, "isSame"):
             return None, []
         names.append((getattr(item, "DocumentName", None), getattr(item, "ObjectName", None),
-                      tuple(getattr(item, "SubElementNames", ()) or ())))
+                      tuple(getattr(item, "SubElementNames", ()) or ()),
+                      str(getattr(item, "Frame", ""))))
         held.append(shape)
     try:
         import FoamApp  # noqa: PLC0415
@@ -676,7 +699,7 @@ def _read_selection(selected):  # pragma: no cover - requires a GUI session
     if not subobjects:
         for item in selected:
             obj = getattr(item, "Object", None)
-            shape = getattr(obj, "Shape", None) if obj is not None else None
+            shape = getattr(item, "PlacedShape", None) or (getattr(obj, "Shape", None) if obj is not None else None)
             if shape is not None:
                 shapes.append(shape)
     picks = subobjects or shapes

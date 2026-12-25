@@ -410,7 +410,7 @@ class TestTheFilletCard(unittest.TestCase):
                 card.assert_called_once_with()
         source = (_MODULE / "Gui" / "commands_drafting.py").read_text(encoding="utf-8")
         self.assertIn('invoke("DRAFT.MODIFY", action="fillet", objects=[o.Name for o in objects],', source)  # BUG-2604
-        self.assertIn('chamfer=params["chamfer"], delete=params["delete"])', source)
+        self.assertIn('chamfer=params["chamfer"], delete=params["delete"],', source)
         self.assertIn('OptionField("edges", "Edges", "pick", picked[:2], kinds=("Edge",), limit=2,', source)
         self.assertIn("preview=ghost", source)
 

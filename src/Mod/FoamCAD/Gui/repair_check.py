@@ -28,9 +28,11 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from panel import _dock, _qt, follow_document  # type: ignore[no-redef]
     import surface_keys_params as kp  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 DOCK_NAME = "FoamCADRepairCheck"
 #: D-B048-4: the Fix button is the first column, so it is in view at the dock's default width.
@@ -116,7 +118,7 @@ def refusal_text(result) -> str:
     """A PREP.FIX refusal as the panel says it: an instance fix the stage cannot limit acts on the whole body."""
     if getattr(result, "error_code", "") == "UNSUPPORTED_OPERATION":
         return tr("this fix works on the whole body")
-    return str(getattr(result, "message", "") or "")
+    return str(kernel_words(getattr(result, "message", "")) or "")
 
 
 def limited_text(report: dict) -> str:
@@ -163,7 +165,7 @@ def show_check_panel():  # pragma: no cover - requires a GUI session
         for label, _level in SEVERITY_FILTERS:
             severity.addItem(tr(label))
         severity.setToolTip(tr("Show only findings at this severity or worse"))
-        min_feature = QtWidgets.QDoubleSpinBox(body)
+        min_feature = number_spin_box(body)
         min_feature.setObjectName("FoamCADRepairMinFeature")
         min_feature.setDecimals(4)
         min_feature.setRange(0.0, 1.0e6)
@@ -308,7 +310,7 @@ def run_check(dock):  # pragma: no cover - requires a GUI session
     try:
         params = _analyze_params(dock)
     except ValueError as exc:  # a typed Advanced value that is not one: said, nothing run
-        dock._foamcad_status.setText(tr("refused: %s") % exc)
+        dock._foamcad_status.setText(tr("refused: %s") % kernel_words(exc))
         return None
     return call(invoke, "PREP.ANALYZE", done, target=name, **params)
 
@@ -335,13 +337,13 @@ def _advanced_options(body, QtCore, QtWidgets):  # pragma: no cover - requires a
             widget.setRange(int(key.minimum), int(key.maximum))
             widget.setValue(int(key.default))
         elif key.kind == "angle":
-            widget = QtWidgets.QDoubleSpinBox(box)
+            widget = number_spin_box(box)
             widget.setRange(float(key.minimum), float(key.maximum))
             widget.setDecimals(2)
             widget.setSuffix(" deg")
             widget.setSpecialValueText(tr("default"))
         elif key.kind == "length":  # BUG-3491: target_size, gap (0 = the size-relative default, nothing sent)
-            widget = QtWidgets.QDoubleSpinBox(box)
+            widget = number_spin_box(box)
             widget.setRange(0.0, float(key.maximum))
             widget.setDecimals(4)
             widget.setSuffix(" mm")

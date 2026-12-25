@@ -11,9 +11,9 @@ import types
 import FoamApp
 import FoamGui
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 BAR_NAME = "FoamCADStatusZones"
@@ -106,6 +106,11 @@ def set_selection_filter(mode: str, body=None):  # pragma: no cover - GUI
         raise ValueError(tr("unknown selection filter {mode!r}; expected {choices}").format(
                              mode=mode, choices=choices)) from None  # i18n-ok: codes in a programming-error message
     _SELECTION_FILTER[0] = mode
+    # PLAN-038 F-14-7: with an element filter the box (Std_BoxElementSelection) takes these elements; it offered whole
+    # bodies, which the filter refused
+    kinds = mode.split("+")
+    FoamGui.getMainWindow().setProperty(
+        "foamcadElementFilter", kinds if set(kinds) <= {"Face", "Edge", "Vertex"} else [])
     if "Face" in mode:
         _warm_self_hiding()
     body = body or _BODY[0]
@@ -1709,7 +1714,61 @@ def set_tool_context(tool_id="", instructions="", *, hint=False):  # pragma: no 
     if keeps_notice(tool_id, hint, timer is not None and timer.isActive(), _NOTICE_LEVEL[0]):
         return  # the restore paints the context
     if _BODY[0] is not None:
-        _BODY[0]._foamcad_prompt.setText(prompt)
+        _BODY[0]._foamcad_prompt.setText(prompt if tool_id and not hint else _resting_text())
+
+
+#: BUG-5006: the line of `say` on show or waiting behind a notice, and whether it may cover a tool's instructions
+_SAID = ["", False]
+_SAID_TIMER = [None]
+
+
+def _resting_text() -> str:
+    """What the prompt zone shows when no notice covers it: the line of `say`, else the tool's prompt."""
+    if _SAID[0] and (_SAID[1] or not _TOOL_CONTEXT[0]):
+        return _SAID[0]
+    return tr(_TOOL_CONTEXT[1])
+
+
+def say(text, ms=5000, over_tool=None):  # pragma: no cover - GUI
+    """BUG-5006: show a line about work under way ("Saving Plate: ...") for ``ms``; 0 stays until the next line, and an
+    empty text ends it. The native message place has no width beside FoamCAD's zone, so the line goes to the prompt
+    zone. It covers a plain notice, never a warning or an error, and not a tool's instructions when it stays
+    (``over_tool`` decides otherwise). It is no notice: the Notices history does not keep it."""
+    import FoamGui  # noqa: PLC0415 - the one of now: a test's stand-in must not outlive it here
+
+    window = FoamGui.getMainWindow()
+    if window is None:
+        return
+    window.statusBar().showMessage(text, ms)
+    body = _BODY[0]
+    if body is None:
+        return
+    try:
+        QtCore, _, _ = _qt()
+        _SAID[:] = [text, ms > 0 if over_tool is None else over_tool]
+        timer = _SAID_TIMER[0]
+        if timer is None:
+            timer = _SAID_TIMER[0] = QtCore.QTimer(body)
+            timer.setSingleShot(True)
+            timer.timeout.connect(lambda: _paint_said(clear=True))
+        timer.stop()
+        if text and ms:
+            timer.start(ms)
+        _paint_said()
+    except (AttributeError, RuntimeError):  # the bar is being torn down
+        _SAID_TIMER[0] = None
+
+
+def _paint_said(clear=False):  # pragma: no cover - GUI
+    """Bring the prompt zone in line with `_SAID`; a notice goes on: a plain one only when no line is said."""
+    if clear:
+        _SAID[0] = ""
+    notice = _NOTICE_TIMER[0]
+    if notice is not None and notice.isActive() and (_NOTICE_LEVEL[0] in _NOTICE_STYLE or not _SAID[0]):
+        return
+    end_notice()
+    if _SAID[0] and _resting_text() == _SAID[0]:
+        _make_room(_BODY[0], _BODY[0]._foamcad_prompt, _SAID[0])
 
 
 _NOTICE_MS = 8000
@@ -1818,7 +1877,7 @@ def notify(text, level="message", whole=False):  # pragma: no cover - GUI
                 _give_back_room()
                 if current is not None:
                     current.setStyleSheet("")
-                    current.setText(tr(_TOOL_CONTEXT[1]))
+                    current.setText(_resting_text())
 
             timer.timeout.connect(restore)
             _NOTICE_TIMER[0] = timer
@@ -1839,7 +1898,7 @@ def end_notice():  # pragma: no cover - GUI
     _give_back_room()
     if current is not None:
         current.setStyleSheet("")
-        current.setText(tr(_TOOL_CONTEXT[1]))
+        current.setText(_resting_text())
 
 
 #: BUG-2628: warnings still to be written to the Report view, and how many to write per event-loop turn
@@ -1862,7 +1921,7 @@ def withdraw_notice(text):  # pragma: no cover - GUI
         timer.stop()
         _give_back_room()
         body._foamcad_prompt.setStyleSheet("")
-        body._foamcad_prompt.setText(tr(_TOOL_CONTEXT[1]))
+        body._foamcad_prompt.setText(_resting_text())
     except (AttributeError, RuntimeError):  # the bar is being torn down
         pass
 
@@ -1961,6 +2020,9 @@ def user_message(text, whole=False):
 
 def recompute_failures(doc):
     """``(name, "Label: reason")`` for each feature the last recompute left invalid."""
+    from foamcad.cad import history  # noqa: PLC0415
+    from foamcad.facade.messages import element_text  # noqa: PLC0415
+
     failures = []
     for obj in getattr(doc, "Objects", ()) or ():
         try:
@@ -1970,10 +2032,14 @@ def recompute_failures(doc):
         if "Invalid" not in state and "Error" not in state:
             continue
         try:
-            reason = obj.getStatusString()
+            reason = kernel_words(element_text(obj.getStatusString()))
         except (AttributeError, RuntimeError):
             reason = ""
-        failures.append((obj.Name, f"{obj.Label}: {reason or tr('recompute failed')}"))
+        text = f"{obj.Label}: {reason or tr('recompute failed')}"
+        # F-2-2: the feature that failed is often hidden; the body on screen comes first
+        body = None if getattr(obj, "Visibility", True) else next(
+            (o for o in getattr(obj, "InListRecursive", ()) if o.Visibility and history.waits_for(o) is not None), None)
+        failures.append((obj.Name, f"{kernel_words(history.waiting_text(body, obj))} {text}" if body else text))
     return failures
 
 
@@ -2045,6 +2111,8 @@ def retire_stock_quick_measure(label, group) -> bool:
 #: BUG-3587 (R717): a C++ tool sets this main-window property to the text of a value it took back (the Sketcher
 #: Line tool's "The length of a line can't be 0."); its stock notification never reached FoamCAD's notice area.
 REFUSAL_PROPERTY = "foamcadRefusal"
+#: BUG-5047: the same way for a line that is no sketch refusal: the C++ core's FileDialog::say ("Not saved: ...")
+SAY_PROPERTY = "foamcadSay"
 
 
 #: How many REFUSAL_PROPERTY refusals were shown so far; draw_session.solver_feedback_step reads it so a refused
@@ -2074,7 +2142,12 @@ def _watch_refusals(window):  # pragma: no cover - GUI
     def changed(watched, event):
         if event.type() != QtCore.QEvent.DynamicPropertyChange:
             return False
-        if bytes(event.propertyName()).decode("latin-1") != REFUSAL_PROPERTY:
+        name = bytes(event.propertyName()).decode("latin-1")
+        if name == SAY_PROPERTY and watched.property(SAY_PROPERTY):
+            text = watched.property(SAY_PROPERTY)
+            QtCore.QTimer.singleShot(0, lambda: watched.setProperty(SAY_PROPERTY, None))
+            say(text)
+        if name != REFUSAL_PROPERTY:
             return False
         value = watched.property(REFUSAL_PROPERTY)
         notice = refusal_notice(value)

@@ -289,7 +289,7 @@ class TestRepairNoOps(unittest.TestCase):
         healed = self.created(result)
         real = handlers._heal_result
 
-        def displaced(shape, tolerance):
+        def displaced(shape, tolerance, label=""):
             shape = real(shape, tolerance)[0].copy()
             shape.translate(FoamApp.Vector(0.5, 0, 0))
             return shape, None

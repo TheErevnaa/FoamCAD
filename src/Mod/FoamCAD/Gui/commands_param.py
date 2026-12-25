@@ -68,9 +68,9 @@ try:  # pragma: no cover
 except ImportError:  # pragma: no cover
     from statusbar import user_warning
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 # ----------------------------------------------------------- pure helpers
@@ -162,8 +162,11 @@ def cell_value(row: dict, text: str):
         if choices and choice not in choices:
             raise ValueError(tr("choose one of: %s") % ", ".join(choices))
         return choice, choice
+    from .number_box import cell_text  # noqa: PLC0415
+
+    words = re.sub(r"^([-+]?[0-9.]+(?:[eE][-+]?[0-9]+)?)(?=[^\s0-9.])", r"\1 ", cell_text(text)).split()  # 70mm
     if kind == "integer":
-        if len(words) != 1:
+        if len(words) != 1 or not re.fullmatch("[-+]?[0-9]+", words[0]):
             raise ValueError(tr("enter a whole number"))
         return int(words[0]), words[0]
     if len(words) > 2:
@@ -172,7 +175,10 @@ def cell_value(row: dict, text: str):
     allowed = units_for(row)
     if unit not in allowed:
         raise ValueError(tr("unit must be one of: %s") % ", ".join(u or "(none)" for u in allowed))
-    number = float(words[0])
+    try:
+        number = float(words[0])
+    except ValueError:
+        raise ValueError(tr("'{text}' is not a number.").format(text=words[0])) from None
     return value_payload(row, number, unit), "%g %s" % (number, unit or "(dimensionless)")
 
 
@@ -329,7 +335,7 @@ def comparison_lines(payload: dict) -> list[str]:
     for name in sorted(payload.get("objects", {})):
         delta = payload["objects"][name]
         if "status" in delta and len(delta) == 1:
-            lines.append("%s: %s" % (name, delta["status"]))
+            lines.append("%s: %s" % (name, tr(delta["status"])))
             continue
         lines.append(
             (tr("%s: %s  dV %+.6g mm^3  dA %+.6g mm^2  faces %+d  TOPOLOGY CHANGED")
@@ -386,7 +392,7 @@ def outcome_text(result) -> str:
     if result.succeeded:
         return tr("committed")
     if result.needs_review:
-        return tr("requires review — %s") % (result.message or tr("see the report view"),)
+        return tr("requires review — %s") % (kernel_words(result.message) or tr("see the report view"),)
     return "%s — %s" % (
         getattr(result.status, "value", result.status),
         result.message or tr("see the report view"),
@@ -832,10 +838,13 @@ def spreadsheet_alias():  # pragma: no cover - GUI
     cell = str(cells[0])
     from PySide import QtWidgets  # noqa: PLC0415
 
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     alias, accepted = QtWidgets.QInputDialog.getText(
         FoamGui.getMainWindow(), tr("Set Alias"), tr("Alias of %s (empty clears it):") % cell,
         QtWidgets.QLineEdit.Normal, sheet.getAlias(cell) or "")
-    if not accepted:
+    if not accepted or document_left(before):
         return None
     return invoke("CAD.SPREADSHEET.ALIAS", sheet=sheet.Name, cell=cell, alias=alias.strip())
 
@@ -899,7 +908,7 @@ def configuration_rows():  # pragma: no cover - requires an active document
         return []
     from foamcad.param import configs  # noqa: PLC0415
 
-    return configs.rows(session(document)._regions)
+    return configs.rows(session(document)._regions, document)
 
 
 def suppressible_features():  # pragma: no cover - requires an active document
@@ -1024,11 +1033,11 @@ def config_matrix(param_rows: list[dict], config_rows: list[dict], features: lis
                               for c in config_rows}})
     names = sorted(set(features) | {n for c in config_rows for n in c["suppressed"]})
     for name in names:
-        out.append({"kind": "suppress", "key": name, "label": "Suppress " + name,
+        out.append({"kind": "suppress", "key": name, "label": tr("Suppress") + " " + name,
                     "cells": {c["name"]: name in c["suppressed"] for c in config_rows}})
     for key, label in (("part_number", "Part number"), ("description", "Description"),
                        ("material", "Material")):
-        out.append({"kind": "property", "key": key, "label": label,
+        out.append({"kind": "property", "key": key, "label": tr(label),
                     "cells": {c["name"]: c["properties"].get(key, "") for c in config_rows}})
     return out
 
@@ -1093,7 +1102,7 @@ def assignment_map(text: str, param_rows: list[dict]) -> dict:
     Raises ValueError naming the pair that cannot be read.
     """
     out: dict = {}
-    for part in re.split(r"[,\n;]", str(text or "")):
+    for part in re.split(r"[\n;]|,(?=[^,=]*=|\s*$)", str(text or "")):  # the comma in "Width = 2,5" is decimal
         if not part.strip():
             continue
         name, sep, raw = part.partition("=")

@@ -14,11 +14,13 @@ import FoamApp
 try:
     from .commands_surface import _ListTool, _SurfaceTool, _picks_of, _toggle
     from . import pick_list as pl
+    from .i18n import tr
     from .options_host import OptionField
     from . import surface_b3_params as p3
 except ImportError:  # pragma: no cover - FoamCAD flat import path
     from commands_surface import _ListTool, _SurfaceTool, _picks_of, _toggle  # type: ignore
     import pick_list as pl  # type: ignore
+    from i18n import tr  # type: ignore[no-redef]
     from options_host import OptionField  # type: ignore
     import surface_b3_params as p3  # type: ignore
 
@@ -59,11 +61,10 @@ class SurfaceBoundary(_ListTool):
         return {name for name in values if not (name[0] == "c" and name[1:].isdigit() and int(name[1:]) > count)}
 
     def fields(self, picks):
-        count = len([p for p in picks if p[1].startswith("Edge")]) or 4
-        count = min(max(count, 4), p3.MAX_BOUNDARY_EDGES)  # the armed panel declares four+; shown() hides the unused
-        levels = [OptionField(f"c{i}", f"Edge {i} continuity", "choice", "G0", p3.LEVELS,
+        # BUG-4751: every edge the patch takes has its box from the start; edges are picked with the panel open
+        levels = [OptionField(f"c{i}", tr("Edge {i} continuity").format(i=i), "choice", "G0", p3.LEVELS,
                               help="G1: tangent to the face the edge lies on; G2: also its curvature")
-                  for i in range(1, count + 1)]
+                  for i in range(1, p3.MAX_BOUNDARY_EDGES + 1)]
         return tuple(levels) + (
             OptionField("scale", "Tangent scale", "number", 1.0, minimum=0.05, maximum=5.0, handle_scale=0.25,
                         help="Magnitude of the cross-boundary tangents (1 = the chord to the far side)"),

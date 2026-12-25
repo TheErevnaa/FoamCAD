@@ -334,7 +334,13 @@ public:
     /// Save the document to the file in Property Path
     bool save();
     bool saveAs(const char* file);
-    bool saveCopy(const char* file) const;
+    /** FoamCAD (F-22-15): with \a ownFolder the links to other files are written relative to the folder of the copy,
+     * for a file the user opens there. Without it they stay as they are in the document: a checkpoint or a snapshot
+     * stands in for the document's own file.
+     */
+    bool saveCopy(const char* file, bool ownFolder = false) const;
+    /// FoamCAD (F-22-15): the file being written by saveCopy(file, true), else empty
+    const std::string& getCopyFile() const;
 
     /** @name Cooperative (sliced) save-copy session (FoamCAD)
      * Writes the same bytes as saveCopy() but in slices of bounded duration so the

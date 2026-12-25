@@ -32,6 +32,9 @@ class _FakeChamfer:
         self.State = []
         self.PropertiesList = ["Suppressed", "Size"]
 
+    def isDerivedFrom(self, _type):
+        return False
+
 
 class _Configured(_Param):
     def setUp(self):

@@ -13,7 +13,8 @@ either free ``[x, y, z]`` or a snap that stays live:
   on a datum plane or a planar face.
 
 Specs are stored as JSON in ``Definition`` and the referenced objects are also linked in
-``References``, so a recompute follows the source geometry; a source that is gone makes the
+``References``, so a recompute follows the source geometry (wherever its App::Part or Body stands; positions
+given to the operations are places in the model, BUG-4826); a source that is gone makes the
 recompute fail naming the element and point. The compound's edges are ordinary ``Obj.EdgeN``
 edges, so a 3D sketch is a sweep path or a boundary curve as it stands.
 
@@ -39,6 +40,8 @@ ELEMENT_KINDS = ("line", "polyline", "spline", "point")
 EDIT_ACTIONS = ("add", "move_point", "delete", "constrain", "unconstrain")
 #: The snap keys of a point spec, one per kind.
 SNAP_KINDS = ("vertex", "edge", "face", "plane")
+#: Starts ``Frames`` of a sketch whose shape was made since BUG-4826 (points of geometry in a moved Part stand right).
+_FRAMES_MARK = "placed;"
 #: Gap (mm) between a snapped point and its entity that a check accepts.
 SNAP_TOLERANCE_MM = 1e-7
 _SPEC_KEYS = {"vertex": ("vertex",), "edge": ("edge", "t", "near"), "face": ("face", "near", "uv"),
@@ -152,6 +155,44 @@ def parse_element(element):
 # ------------------------------------------------------------------ kernel side
 
 
+def _frame_of(obj):
+    """The world placement of the frame a 3D sketch *obj* stores its points in, None for the world: that of its
+    containers, or of those it was in when it was drawn (`containers.move_to`; its Placement makes up for it)."""
+    from .partdesign import container_frame  # noqa: PLC0415
+
+    if not hasattr(obj, "getParentGeoFeatureGroup"):
+        return None
+    frame = container_frame(obj)
+    if hasattr(obj, "InputsShift"):
+        frame = frame.multiply(obj.InputsShift)
+    return None if frame.isIdentity() else frame
+
+
+def _relative(obj, frame):
+    """What takes a point of *obj*'s shape into *frame* (None: the world); None when nothing does."""
+    from .partdesign import container_frame  # noqa: PLC0415
+
+    if not hasattr(obj, "getParentGeoFeatureGroup"):
+        own = None
+    else:
+        own = container_frame(obj)
+        own = None if own.isIdentity() else own
+    if frame is None:
+        return own
+    into = frame.inverse() if own is None else frame.inverse().multiply(own)
+    return None if into.isIdentity(1e-9) else into
+
+
+def _placed(spec, placement):
+    """A normalised point spec with the positions it holds taken through *placement* (None: as it is)."""
+    out = dict(spec)
+    for key in ("xyz", "near", "point"):
+        if placement is not None and key in out:
+            p = placement.multVec(_foamcad().Vector(*out[key]))
+            out[key] = [p.x, p.y, p.z]
+    return out
+
+
 def _element_of(doc, ref):
     name, sub = parse_ref(ref)
     obj = doc.getObject(name)
@@ -168,72 +209,80 @@ def _element_of(doc, ref):
         raise ValueError(f"{ref} does not exist (topology changed?)") from None
 
 
-def _plane_frame(doc, ref):
-    """(origin, x axis, y axis, normal) of a datum plane object or a planar face."""
+def _plane_frame(doc, ref, frame):
+    """(origin, x axis, y axis, normal) of a datum plane object or a planar face, in *frame* (None: the world)."""
     FoamApp = _foamcad()
     obj, element = _element_of(doc, ref)
     if element is not None:
         surface = getattr(element, "Surface", None)
         if surface is None or surface.TypeId != "Part::GeomPlane":
             raise ValueError(f"{ref} is not planar")
-        rotation = surface.Rotation
-        origin = surface.Position
+        placement, into = FoamApp.Placement(surface.Position, surface.Rotation), _relative(obj, frame)
     else:
         placement = obj.getGlobalPlacement() if hasattr(obj, "getGlobalPlacement") else obj.Placement
-        rotation, origin = placement.Rotation, placement.Base
+        into = None if frame is None else frame.inverse()
+    if into is not None:
+        placement = into.multiply(placement)
+    rotation, origin = placement.Rotation, placement.Base
     V = FoamApp.Vector
     return origin, rotation.multVec(V(1, 0, 0)), rotation.multVec(V(0, 1, 0)), rotation.multVec(V(0, 0, 1))
 
 
-def resolve_point(doc, spec):
-    """The 3D position of a normalised point spec, from the document as it is now."""
+def resolve_point(doc, spec, frame=None):
+    """The 3D position of a normalised point spec, from the document as it is now.
+
+    *frame* is the placement of the frame the spec's own numbers and the answer are in (None: the world)."""
     FoamApp = _foamcad()
     kind = spec["kind"]
     if kind == "free":
         return FoamApp.Vector(*spec["xyz"])
-    if kind == "vertex":
-        return _element_of(doc, spec["ref"])[1].Point
-    if kind == "edge":
-        edge = _element_of(doc, spec["ref"])[1]
-        u = edge.FirstParameter + spec["t"] * (edge.LastParameter - edge.FirstParameter)
-        return edge.valueAt(u)
-    if kind == "face":
-        face = _element_of(doc, spec["ref"])[1]
-        return face.valueAt(*spec["uv"])
-    origin, ex, ey, normal = _plane_frame(doc, spec["ref"])
+    if kind in ("vertex", "edge", "face"):
+        obj, element = _element_of(doc, spec["ref"])
+        if kind == "vertex":
+            p = element.Point
+        elif kind == "edge":
+            p = element.valueAt(element.FirstParameter + spec["t"] * (element.LastParameter - element.FirstParameter))
+        else:
+            p = element.valueAt(*spec["uv"])
+        into = _relative(obj, frame)
+        return p if into is None else into.multVec(p)
+    origin, ex, ey, normal = _plane_frame(doc, spec["ref"], frame)
     if "uv" in spec:
         return origin + ex * spec["uv"][0] + ey * spec["uv"][1]
     p = FoamApp.Vector(*spec["point"])
     return p - normal * (p - origin).dot(normal)
 
 
-def freeze_point(doc, spec):
-    """*spec* with ``near`` resolved to the parameter it stands for, and the snap distance (mm)."""
+def freeze_point(doc, spec, frame=None):
+    """*spec* with ``near`` resolved to the parameter it stands for, and the snap distance (mm); *frame* as in
+    `resolve_point`."""
     FoamApp = _foamcad()
     if spec["kind"] in ("edge", "face") and "near" in spec:
         near = FoamApp.Vector(*spec["near"])
-        element = _element_of(doc, spec["ref"])[1]
+        obj, element = _element_of(doc, spec["ref"])
+        into = _relative(obj, frame)
+        local = near if into is None else into.inverse().multVec(near)
         if spec["kind"] == "edge":
-            u = element.Curve.parameter(near)
+            u = element.Curve.parameter(local)
             u = min(max(u, element.FirstParameter), element.LastParameter)
             span = element.LastParameter - element.FirstParameter
             frozen = {"kind": "edge", "ref": spec["ref"], "t": (u - element.FirstParameter) / span}
         else:
             import Part  # noqa: PLC0415
 
-            info = element.distToShape(Part.Vertex(near))[2][0]
+            info = element.distToShape(Part.Vertex(local))[2][0]
             frozen = {"kind": "face", "ref": spec["ref"], "uv": [float(info[2][0]), float(info[2][1])]}
-        return frozen, (resolve_point(doc, frozen) - near).Length
+        return frozen, (resolve_point(doc, frozen, frame) - near).Length
     if spec["kind"] == "plane" and "point" in spec:
-        return spec, (resolve_point(doc, spec) - FoamApp.Vector(*spec["point"])).Length
+        return spec, (resolve_point(doc, spec, frame) - FoamApp.Vector(*spec["point"])).Length
     return spec, 0.0
 
 
-def _points_of(doc, element, index):
+def _points_of(doc, element, index, frame=None):
     out = []
     for n, spec in enumerate(element["points"], 1):
         try:
-            out.append(resolve_point(doc, spec))
+            out.append(resolve_point(doc, spec, frame))
         except (ValueError, RuntimeError) as exc:
             raise ValueError(f"element {index} ({element['kind']}) point {n}: {exc}") from None
     return out
@@ -416,13 +465,13 @@ def solve_points(elements, positions, constraints):
     return out, len(x) - rank
 
 
-def build_shape(doc, elements, constraints=()):
+def build_shape(doc, elements, constraints=(), frame=None):
     """The compound of *elements* (normalised) and the edge count of each, in order; *constraints*
-    (normalised) are solved first, moving free points only."""
+    (normalised) are solved first, moving free points only. *frame* is the 3D sketch's own (`_frame_of`)."""
     import Part  # noqa: PLC0415
 
     FoamApp = _foamcad()
-    resolved = [_points_of(doc, element, index) for index, element in enumerate(elements, 1)]
+    resolved = [_points_of(doc, element, index, frame) for index, element in enumerate(elements, 1)]
     if constraints:
         solved, _dof = solve_points(elements, [[(p.x, p.y, p.z) for p in pts] for pts in resolved], constraints)
         resolved = [[FoamApp.Vector(*p) for p in pts] for pts in solved]
@@ -473,7 +522,7 @@ class Sketch3DFeature(_Proxy):
         obj.addProperty("App::PropertyString", "Definition", "Sketch3D", "Elements and point specs (JSON)")
         obj.addProperty("App::PropertyLinkSubList", "References", "Sketch3D",
                         "Objects the snapped points depend on")
-        obj.addProperty("App::PropertyString", "Frames", "Sketch3D", "Datum plane placements at the last recompute", 4)
+        obj.addProperty("App::PropertyString", "Frames", "Sketch3D", "Where the sources stood at the last recompute", 4)
         _constraints_property(obj)
         obj.Definition = json.dumps(elements)
         obj.References = links
@@ -481,21 +530,59 @@ class Sketch3DFeature(_Proxy):
 
     @staticmethod
     def _frames(obj):
-        """Where the datum planes the points snap to are now (an App::Plane has no Shape to touch)."""
-        out = []
+        """Where the datum planes the points snap to are now (an App::Plane has no Shape to touch), and the containers
+        of the other sources when they are not this sketch's own (BUG-4826: moving a Part touches no shape in it)."""
+        out, frame = [], _frame_of(obj)
         for source, subs in obj.References:
             if not subs or not subs[0]:
                 placement = source.getGlobalPlacement() if hasattr(source, "getGlobalPlacement") else source.Placement
+                if frame is not None:
+                    placement = frame.inverse().multiply(placement)
+            else:
+                placement = _relative(source, frame)
+            if placement is not None:
                 out.append(f"{source.Name}:{placement.toMatrix()}")
         return ";".join(out)
 
     def mustExecute(self, obj):
-        return hasattr(obj, "Frames") and obj.Frames != self._frames(obj)
+        return hasattr(obj, "Frames") and obj.Frames.removeprefix(_FRAMES_MARK) != self._frames(obj)
+
+    def onDocumentRestored(self, obj):
+        super().onDocumentRestored(obj)
+        self._from_older_version(obj)
+
+    def _from_older_version(self, obj):
+        """BUG-4826: a file saved before it holds this sketch where geometry in a moved Part does not stand.
+
+        A sketch nothing is built on is put right here: a change made while a file opens does not mark the document.
+        One that something is built on is left to the next recompute, which moves both (here the other would stay
+        behind), and the person is told before the model jumps."""
+        if not hasattr(obj, "Frames") or obj.Frames.startswith(_FRAMES_MARK):
+            return
+        frame = _frame_of(obj)
+        if frame is None and all(_relative(source, None) is None for source, _subs in obj.References):
+            return
+        try:
+            shape, _counts = build_shape(obj.Document, json.loads(obj.Definition), constraints_of(obj), frame)
+        except Exception:  # noqa: BLE001 - a source is gone; the recompute says which
+            return
+        if len(shape.Vertexes) == len(obj.Shape.Vertexes) and all(
+                (a.Point - b.Point).Length < 1e-6 for a, b in zip(shape.Vertexes, obj.Shape.Vertexes)):
+            return
+        users = [o.Label for o in obj.InList if not o.hasExtension("App::GroupExtension")]
+        said = f"3D sketch {obj.Label}: an older version of FoamCAD put it beside the geometry it is snapped to. "
+        if users:
+            said += f"The next recompute moves it, and what is built on it ({', '.join(users)}), to the right place.\n"
+        else:
+            obj.Shape = shape
+            said += "It now stands in the right place.\n"
+        _foamcad().Console.PrintWarning(said)
 
     def execute(self, obj):
-        obj.Shape, _counts = build_shape(obj.Document, json.loads(obj.Definition), constraints_of(obj))
+        obj.Shape, _counts = build_shape(obj.Document, json.loads(obj.Definition), constraints_of(obj),
+                                         _frame_of(obj))
         if hasattr(obj, "Frames"):
-            obj.Frames = self._frames(obj)
+            obj.Frames = _FRAMES_MARK + self._frames(obj)
 
 
 def _links(doc, elements, own):
@@ -512,8 +599,8 @@ def _links(doc, elements, own):
     return out
 
 
-def _freeze_element(ctx, element):
-    """Normalise an element and resolve its snaps now; returns (element, snap report)."""
+def _freeze_element(ctx, element, frame=None):
+    """Normalise an element and resolve its snaps now; returns (element, snap report). *frame* as in `resolve_point`."""
     doc = _doc(ctx)
     element = parse_element(element)
     snaps, frozen = [], []
@@ -523,8 +610,8 @@ def _freeze_element(ctx, element):
                 if doc.getObject(name) is None:
                     raise input_error(GeometryError(f"point {n}: {spec['ref']!r} is not in the document"))
         try:
-            spec, distance = freeze_point(doc, spec)
-            resolve_point(doc, spec)
+            spec, distance = freeze_point(doc, spec, frame)
+            resolve_point(doc, spec, frame)
         except (ValueError, RuntimeError) as exc:
             raise GeometryError(f"point {n}: {exc}") from None
         frozen.append(spec)
@@ -553,11 +640,11 @@ def _report(obj, elements, counts, snaps):
             "snap_distance_max_mm": max([s["distance_mm"] for v in snaps.values() for s in v] or [0.0])}
 
 
-def _solved(doc, elements, constraints):
+def _solved(doc, elements, constraints, frame=None):
     """*elements* with their free points moved to where *constraints* put them, and the free DOF left."""
     if not constraints:
         return elements, None
-    positions = [[(p.x, p.y, p.z) for p in _points_of(doc, element, index)]
+    positions = [[(p.x, p.y, p.z) for p in _points_of(doc, element, index, frame)]
                  for index, element in enumerate(elements, 1)]
     solved, dof = solve_points(elements, positions, constraints)
     out = []
@@ -574,10 +661,16 @@ def solved_points(doc, obj):
 
     Read-only; the GUI's pick-to-number reads this (PLAN-021 A4-18).
     """
-    elements = [parse_element(e) for e in json.loads(getattr(obj, "Definition", "") or "[]")]
-    solved, _dof = _solved(doc, elements, constraints_of(obj))
-    return [(e["kind"], e["closed"], [(p.x, p.y, p.z) for p in _points_of(doc, e, i)])
-            for i, e in enumerate(solved, 1)]
+    elements = [parse_element({**e, "points": [_unparse(s) if isinstance(s, dict) else s for s in e["points"]]})
+                for e in json.loads(getattr(obj, "Definition", "") or "[]")]
+    frame = _frame_of(obj)
+    solved, _dof = _solved(doc, elements, constraints_of(obj), frame)
+    out = []
+    for i, e in enumerate(solved, 1):
+        points = _points_of(doc, e, i, frame)
+        out.append((e["kind"], e["closed"], [(p.x, p.y, p.z) for p in (
+            points if frame is None else [frame.multVec(p) for p in points])]))
+    return out
 
 
 def _update(ctx, obj, elements, created, constraints=None):
@@ -614,13 +707,20 @@ def sketch3d_create(ctx) -> None:
     obj = doc.addObject("Part::FeaturePython", params.get("name", "Sketch3D"))
     Sketch3DFeature.setup(obj, elements, _links(doc, elements, obj.Name))
     _proxy_view(obj)
+    from .partdesign import join_container  # noqa: PLC0415
+
+    join_container(ctx, obj)  # a sketch on one App::Part goes into it, and its own numbers with it
+    frame = _frame_of(obj)
+    if frame is not None:
+        elements = [{**e, "points": [_placed(s, frame.inverse()) for s in e["points"]]} for e in elements]
+        obj.Definition = json.dumps(elements)
     try:
         _recompute(ctx, obj)
     except GeometryError:
         doc.removeObject(obj.Name)
         raise
     _record(ctx, obj)
-    _shape, counts = build_shape(doc, elements)
+    _shape, counts = build_shape(doc, elements, frame=frame)
     ctx.artifacts.append(OperationArtifact(kind="sketch3d", payload=_report(obj, elements, counts, snaps)))
 
 
@@ -658,10 +758,14 @@ def sketch3d_edit(ctx) -> None:
     snaps = {}
     constraints = constraints_of(obj)
     doc = _doc(ctx)
+    frame = _frame_of(obj)  # the numbers given are places in the model, the stored ones are in this frame
+    into = None if frame is None else frame.inverse()
     if action == "add":
         element = _require(ctx, "element")
         try:
-            frozen, found = _freeze_element(ctx, element)
+            element = parse_element(element)
+            element["points"] = [_unparse(_placed(s, into)) for s in element["points"]]
+            frozen, found = _freeze_element(ctx, element, frame)
         except GeometryError as exc:
             raise GeometryError(f"element: {exc}") from None
         elements.append(frozen)
@@ -672,8 +776,8 @@ def sketch3d_edit(ctx) -> None:
         point = _index(_require(ctx, "point"), "point", len(element["points"]))
         probe = {"kind": element["kind"], "points": list(element["points"]), "closed": element["closed"]}
         try:
-            probe["points"][point - 1] = parse_point(_require(ctx, "to"))
-            frozen, found = _freeze_element(ctx, {**probe, "points": [_unparse(s) for s in probe["points"]]})
+            probe["points"][point - 1] = _placed(parse_point(_require(ctx, "to")), into)
+            frozen, found = _freeze_element(ctx, {**probe, "points": [_unparse(s) for s in probe["points"]]}, frame)
         except GeometryError as exc:
             raise GeometryError(f"to: {exc}") from None
         elements[index - 1] = frozen
@@ -700,8 +804,10 @@ def sketch3d_edit(ctx) -> None:
             e, n = constraint["a"]
             if elements[e - 1]["points"][n - 1]["kind"] != "free":
                 raise GeometryError(f"constraint: point {n} of element {e} is snapped; it already follows its source")
-            current, _dof = _solved(doc, elements, constraints)
+            current, _dof = _solved(doc, elements, constraints, frame)
             constraint["at"] = list(current[e - 1]["points"][n - 1]["xyz"])
+        elif constraint["kind"] == "fix":
+            constraint["at"] = _placed({"point": constraint["at"]}, into)["point"]
         constraints = constraints + [constraint]
     else:
         number = _require(ctx, "constraint")
@@ -709,12 +815,13 @@ def sketch3d_edit(ctx) -> None:
             raise GeometryError(f"constraint must be the 1-based number of a constraint (1..{len(constraints)})"
                                 if constraints else f"{obj.Name} has no constraints to remove")
         constraints = constraints[:number - 1] + constraints[number:]
-    elements, dof = _solved(doc, elements, constraints)
+    elements, dof = _solved(doc, elements, constraints, frame)
     _update(ctx, obj, elements, created=False, constraints=constraints)
-    _shape, counts = build_shape(doc, elements, constraints)
+    _shape, counts = build_shape(doc, elements, constraints, frame)
     payload = _report(obj, elements, counts, snaps)
     payload["action"] = action
-    payload["solver"] = {"constraints": [dict(c, number=i) for i, c in enumerate(constraints, 1)],
+    said = [{**c, "at": _placed({"point": c["at"]}, frame)["point"]} if "at" in c else c for c in constraints]
+    payload["solver"] = {"constraints": [dict(c, number=i) for i, c in enumerate(said, 1)],
                          "dof": dof}
     ctx.artifacts.append(OperationArtifact(kind="sketch3d", payload=payload))
 

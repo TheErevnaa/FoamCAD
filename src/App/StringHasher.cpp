@@ -155,7 +155,7 @@ std::string StringID::dataToText(int index) const
 
     std::string res(_data.constData());
     if (index != 0) {
-        res += std::to_string(index);
+        res += indexToBytes(index).constData();
     }
     if (_postfix.size() != 0) {
         res += _postfix.constData();
@@ -445,6 +445,15 @@ StringIDRef StringHasher::getID(const Data::MappedName& name, const QVector<Stri
     }
 
     return {insert(newStringIDRef), indexed.getIndex()};
+}
+
+StringIDRef StringHasher::find(const QByteArray& data, const QByteArray& postfix) const
+{
+    std::lock_guard<std::recursive_mutex> lock(_hashes->Mutex);
+    StringID key(0, data);
+    key._postfix = postfix;
+    auto it = _hashes->left.find(&key);
+    return it == _hashes->left.end() ? StringIDRef() : StringIDRef(it->first);
 }
 
 StringIDRef StringHasher::getID(long id, int index) const

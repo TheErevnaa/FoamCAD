@@ -57,9 +57,14 @@
 #include "Document.h"
 #include "private/DocumentP.h"
 #include "Application.h"
+#include "ComplexGeoData.h"
+#include "ElementNameChange.h"
+#include "ElementNamingUtils.h"
+#include "GeoFeature.h"
 #include "Link.h"
 #include "ObjectIdentifier.h"
 #include "PropertyExpressionEngine.h"
+#include "PropertyGeo.h"
 #include "PropertyLinks.h"
 #include "PropertyPythonObject.h"
 #include "PropertyStandard.h"
@@ -318,6 +323,96 @@ struct JournalModeScope
         journal.mode = oldMode;
         journal.fixedSeq = oldFixed;
     }
+};
+
+/** FoamCAD BUG-5054: the links of this document to elements of a shape that arrives with a change set.
+ *
+ * The set brings the shape with a string table of its own, so the names in links that are not in the set
+ * mean nothing in the new shape, or another element.
+ */
+class ElementLinks
+{
+public:
+    /// Before the shape of \c obj is restored; \c isCarried tells whether a property is in the set
+    void keep(DocumentObject* obj, const std::function<bool(const Property*)>& isCarried)
+    {
+        auto geo = foam_cast<GeoFeature*>(obj);
+        const auto prop = geo ? geo->getPropertyOfGeometry() : nullptr;
+        if (!prop || !isCarried(prop)) {
+            return;
+        }
+        carried.push_back(geo);
+        if (Data::ElementNameChange::isMisnamed(*prop->getComplexData())) {
+            Data::ElementNameChange::distrust(geo);  // BUG-5115
+        }
+        Old old {geo, {}, {}};
+        for (auto link : PropertyLinkBase::getElementReferences(geo)) {
+            if (!isCarried(link)) {
+                old.links.insert(link);
+            }
+        }
+        if (old.links.empty()) {
+            return;
+        }
+        prop->getComplexData()->getElementMapSize();  // a pending map is lost with the shape
+        old.shape.reset(static_cast<PropertyComplexGeoData*>(prop->Copy()));
+        all.push_back(std::move(old));
+    }
+
+    /// Once the set is in the document
+    void follow()
+    {
+        for (const auto& old : all) {
+            const auto prop = old.geo->getPropertyOfGeometry();
+            Data::ElementNameChange change(old.geo, *old.shape->getComplexData(), *prop->getComplexData());
+            std::vector<PropertyLinkBase*> links;  // without those the set has removed
+            std::set<DocumentObject*> clean;
+            for (auto link : PropertyLinkBase::getElementReferences(old.geo)) {
+                if (old.links.count(link) == 0) {
+                    change.upToDate.insert(link);
+                    continue;
+                }
+                links.push_back(link);
+                auto owner = foam_cast<DocumentObject*>(link->getContainer());
+                if (owner && !owner->isTouched()) {
+                    clean.insert(owner);
+                }
+            }
+            PropertyLinkBase::updateElementReferences(old.geo);
+            // another name of the same element is no change of its owner, a lost element is
+            for (auto link : links) {
+                if (isLost(*link)) {
+                    clean.erase(foam_cast<DocumentObject*>(link->getContainer()));
+                }
+            }
+            for (auto owner : clean) {
+                owner->purgeTouched();
+            }
+        }
+        for (const auto geo : carried) {
+            Data::ElementNameChange::trust(geo);
+        }
+    }
+
+private:
+    static bool isLost(const PropertyLinkBase& link)
+    {
+        std::vector<DocumentObject*> objs;
+        std::vector<std::string> subs;
+        link.getLinks(objs, true, &subs, false);
+        return std::any_of(subs.begin(), subs.end(), [](const std::string& sub) {
+            return Data::hasMissingElement(sub.c_str());
+        });
+    }
+
+    struct Old
+    {
+        GeoFeature* geo;
+        std::unique_ptr<PropertyComplexGeoData> shape;
+        std::set<PropertyLinkBase*> links;
+    };
+    std::vector<Old> all;
+    std::vector<const GeoFeature*> carried;
 };
 
 /// FoamCAD (BUG-3299): what an export takes on the owner thread. writeChangeSetZip() makes the payload from it on
@@ -810,6 +905,16 @@ std::shared_ptr<ChangeSetExport> Document::beginExportChangeSet(std::uint64_t fr
         }
         s << "</Objects>" << '\n';
 
+        // Shapes pick their hasher index here and mark their strings. All of them before the first is written
+        // (BUG-5054): a table is written with its first shape, and left out if nothing in it is marked by then.
+        for (const auto& entry : delta.objs) {
+            for (const auto& name : entry.names) {
+                if (const Property* prop = entry.obj->getPropertyByName(name.c_str())) {
+                    prop->beforeSave();
+                }
+            }
+        }
+
         s << "<ObjectData Count=\"" << delta.objs.size() << "\">" << '\n';
         writer.incInd();
         for (const auto& entry : delta.objs) {
@@ -819,11 +924,6 @@ std::shared_ptr<ChangeSetExport> Document::beginExportChangeSet(std::uint64_t fr
                 s << " Extensions=\"True\"";
             }
             s << ">" << '\n';
-            for (const auto& name : entry.names) {
-                if (const Property* prop = obj->getPropertyByName(name.c_str())) {
-                    prop->beforeSave();  // shapes pick their hasher index here
-                }
-            }
             writer.ObjectName = obj->getNameInDocument();  // as DocumentObject::Save does
             obj->saveExtensions(writer);
             obj->SaveSubset(writer, entry.names);
@@ -1144,6 +1244,16 @@ Document::ChangeSetInfo Document::applyChangeSet(const std::string& data, const 
         }
         ~WatchScope() { activeWatch = prev; }
     } watchScope(&watch);
+    const auto isCarried = [&watch](const Property* prop) {
+        auto it = watch.inSet.find(prop->getContainer());
+        return it != watch.inSet.end() && prop->getName() && it->second.count(prop->getName()) > 0;
+    };
+    ElementLinks elementLinks;
+    for (const auto& so : setObjects) {
+        if (!createdObjs.count(byName[so.name])) {
+            elementLinks.keep(byName[so.name], isCarried);
+        }
+    }
     {
         Base::XMLReader& reader = *readerPtr;
         std::unordered_map<std::string, const SetObject*> entryByName;
@@ -1274,6 +1384,7 @@ Document::ChangeSetInfo Document::applyChangeSet(const std::string& data, const 
         objs.push_back(byName[so.name]);
     }
     afterApplyChangeSet(objs, createdObjs, changedProps, touchedSet, opt.rederiveExpressions);
+    elementLinks.follow();
 
     // FoamCAD: Spreadsheet re-creates cell properties while restoring, so repeat the removals once it has settled
     for (const auto& so : setObjects) {

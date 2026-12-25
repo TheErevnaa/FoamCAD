@@ -24,6 +24,7 @@ B-Rep faces within the stated deviation. A refused call leaves no file behind.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
@@ -149,8 +150,36 @@ def _surface_kind(face) -> tuple[str, float | None]:
     return type(surface).__name__, (float(radius) if radius is not None else None)
 
 
+def _listed_files(manifest_path: str, out: str) -> set:
+    """The geometry files inside *out* that the manifest there says this command wrote."""
+    try:
+        with open(manifest_path, encoding="utf-8") as handle:
+            manifest = json.load(handle)
+        if manifest.get("schema") != SCHEMA:
+            return set()
+        rows = [*manifest["regions"].values(), manifest.get("combined") or {}]
+        found = {os.path.normcase(os.path.abspath(os.path.join(out, row["file"]))) for row in rows if row.get("file")}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return set()
+    inside = os.path.normcase(os.path.abspath(out)) + os.sep
+    return {path for path in found if path.startswith(inside)}
+
+
+@contextlib.contextmanager
+def replacing_set(out: str):
+    """The geometry set in *out* is written anew: files that only the set before it listed are deleted (F-9-19)."""
+    manifest = os.path.join(out, MANIFEST_NAME)
+    before = _listed_files(manifest, out)
+    yield
+    for stale in before - _listed_files(manifest, out):
+        if os.path.isfile(stale):
+            os.remove(stale)
+
+
 def cfd_geometry(ctx: HandlerContext) -> None:
     """PUB.CFD_GEOMETRY (CF-8): per-region STL set + combined file + manifest."""
+    from ..cad.assembly_export import check_exportable  # noqa: PLC0415
+    from ..cad.partdesign import world_shape  # noqa: PLC0415
     from . import handlers as H  # noqa: PLC0415 - handlers imports this module
 
     params = ctx.command.params
@@ -207,8 +236,11 @@ def cfd_geometry(ctx: HandlerContext) -> None:
         raise _fail(ctx, "no named surface region to export; name the boundary faces first "
                     "(Name Surface), then export")
 
-    # --- unnamed faces, located
+    # --- lightweight or missing parts: their faces are not those of the model
     face_map, _bodies, _colours = H._region_names(ctx, published_only=True)
+    check_exportable([o for o in map(ctx.document.getObject, sorted(face_map)) if o is not None], ctx.command.command_id)
+
+    # --- unnamed faces, located
     named = {f"{obj}.{face}" for obj, faces in face_map.items() for face in faces}
     external = sorted((f"{r.object_name}.{r.subelement}" for r in H._external_faces(ctx)),
                       key=_face_key)
@@ -249,8 +281,9 @@ def cfd_geometry(ctx: HandlerContext) -> None:
         name: {"triangles": [], "faces": [], "bodies": [], "brep": 0.0, "bound": 0.0,
                "modes": set()} for name in selected}
     for obj in objects:
-        H._tessellate(ctx, obj, tolerance)  # clears the cached triangulation
-        for index, face in enumerate(obj.Shape.Faces, start=1):
+        shape = world_shape(obj)
+        H._tessellate(ctx, shape, obj.Name, tolerance)  # clears the cached triangulation
+        for index, face in enumerate(shape.Faces, start=1):
             name = export_by_face.get((obj.Name, f"Face{index}"))
             if name not in per_region:
                 continue
@@ -369,8 +402,8 @@ def cfd_geometry(ctx: HandlerContext) -> None:
         with open(manifest_pending, "w", encoding="utf-8", newline="\n") as handle:
             json.dump(manifest, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        for pending, final in staged:
-            os.replace(pending, final)
+        with replacing_set(out):
+            H.put_in_place({final: pending for pending, final in staged})
     except BaseException:
         for pending, _final in staged:
             if os.path.exists(pending):

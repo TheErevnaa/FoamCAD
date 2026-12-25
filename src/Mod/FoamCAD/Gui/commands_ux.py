@@ -24,8 +24,6 @@ try:  # BUG-2459: display text follows the interface language
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
 
-_ISOLATE_CACHE = {}  # id(journal) -> (journal, its length, names the newest isolate hid)
-
 
 def isolate_hidden(entries) -> list[str]:
     """The objects the newest committed isolate in the journal `entries` hid (BUG-2782); the facade's rule, so
@@ -55,14 +53,13 @@ def isolated_names(doc=None, poll=False) -> list[str]:
         journal = facade.journal
     except Exception:  # noqa: BLE001 - a document closing under a command poll: not isolated
         return []
-    cached = _ISOLATE_CACHE.get(id(journal))
+    cached = getattr(facade, "isolate_cache", None)
     if cached is None or cached[0] is not journal or cached[1] != len(journal):
-        cached = (journal, len(journal), isolate_hidden(journal))
-        _ISOLATE_CACHE.clear()  # one entry per poll target is enough; never holds a closed document's journal long
-        _ISOLATE_CACHE[id(journal)] = cached
+        # kept on the Facade: it goes when the document closes (BUG-5052)
+        cached = facade.isolate_cache = (journal, len(journal), isolate_hidden(journal))
     from foamcad.facade.dispatch import still_isolated  # noqa: PLC0415
 
-    return still_isolated(doc, cached[2])
+    return still_isolated(doc, cached[2], journal)
 
 
 def is_isolated(doc=None, poll=False) -> bool:
@@ -241,9 +238,12 @@ def offer_split_for_multi_solid(obj) -> bool:
     box.setInformativeText(tr("Split it into one body per solid, then pick the face again."))
     split = box.addButton(tr("Split into bodies"), QtWidgets.QMessageBox.AcceptRole)
     box.setDefaultButton(box.addButton(QtWidgets.QMessageBox.Cancel))  # BUG-3954: Return must not split the body
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     run = getattr(box, "exec", None) or box.exec_
     run()
-    if box.clickedButton() is split:
+    if box.clickedButton() is split and not document_left(before):
         try:
             from .commands import invoke
             from .family_async import call

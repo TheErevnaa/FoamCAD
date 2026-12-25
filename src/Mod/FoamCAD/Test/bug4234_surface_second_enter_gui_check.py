@@ -40,6 +40,12 @@ def dock():
     return found if found is not None and found.isVisible() else None
 
 
+def keyboard():
+    """The widget with the keyboard; while FoamCAD's window is not the active one Qt names none, and it is the one
+    that has it as soon as the window is active again."""
+    return QtWidgets.QApplication.focusWidget() or Gui.getMainWindow().focusWidget()
+
+
 def state(doc, tag):
     from Gui import toolmode
     form = dock()
@@ -79,7 +85,9 @@ def run(command, picks, label, view_enter=False):
     if view_enter:  # the canvas clicked first: the view has the focus
         viewport.setFocus(QtCore.Qt.MouseFocusReason)
         settle(100)
-    focus = QtWidgets.QApplication.focusWidget()
+    if QtWidgets.QApplication.focusWidget() is None:
+        note(label + ": FoamCAD's window is not the active one")
+    focus = keyboard()
     QtTest.QTest.keyClick(focus, QtCore.Qt.Key_Return)
     wait_for(lambda: doc.UndoCount > undo, 15.0)
     settle(1000)
@@ -87,7 +95,7 @@ def run(command, picks, label, view_enter=False):
     ok = check(doc.UndoCount == undo + 1, label + ": the second Enter (in %s) commits one undo step (%d -> %d)"
                % (type(focus).__name__, undo, doc.UndoCount))
     if not ok:
-        focus = QtWidgets.QApplication.focusWidget()
+        focus = keyboard()
         QtTest.QTest.keyClick(focus, QtCore.Qt.Key_Return)
         wait_for(lambda: doc.UndoCount > undo, 15.0)
         settle(1000)

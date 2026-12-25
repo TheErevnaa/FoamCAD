@@ -36,7 +36,7 @@ EDIT_KEYS = {
     "path": ("count", "align"),
     "point": (),
 }
-MAX_INSTANCES = 5000  # as pattern_ext.MAX_INSTANCES
+MAX_INSTANCES = 5000  # as the Count fields of the link array panels
 _HAS_SEED = ("linear", "circular")
 
 
@@ -245,6 +245,8 @@ def _base(ctx):
     shape = getattr(base, "Shape", None)
     if shape is None or shape.isNull():
         raise _fail(ctx, f"{base.Label} has no shape to repeat")
+    if not shape.Edges:  # F-7-15: the points of a point array, picked first
+        raise _fail(ctx, f"{base.Label} holds only points; pick the solid to repeat first, then the points")
     return base
 
 
@@ -273,7 +275,9 @@ def _new_array(ctx, kind, base, label):
 
 def _finish(ctx, obj, kind, base, skipped):
     features, _err, _doc, _object, _record, _recompute, _require = _helpers()
-    obj.ExpandArray = bool(ctx.command.params.get("expand", False))
+    if ctx.command.params.get("expand", False):
+        _recompute(ctx, obj)  # the elements take the places the array has when it is expanded
+        obj.ExpandArray = True
     if skipped:
         set_suppressed(obj, kind, skipped)
     _recompute(ctx, obj)
@@ -291,6 +295,56 @@ def _finish(ctx, obj, kind, base, skipped):
 
     ctx.modified.append(EntityRef("object", base.Name))
     features._relation_group(ctx, "pattern", base, obj)
+    ctx.artifacts.append(OperationArtifact(kind="link-array", payload=describe(obj)))
+
+
+def own_places(obj) -> list:
+    """The places the array's own values give its instances; an expanded array does not keep them."""
+    proxy, found = obj.Proxy, []
+    proxy.props_changed_clear()
+    proxy.buildShape = lambda _obj, _placement, places: found.extend(places)
+    try:
+        proxy.execute(obj)
+    finally:
+        del proxy.buildShape
+    return found
+
+
+def misplaced(doc) -> list:
+    """F-16-2: the expanded arrays whose elements all stand where a new element is put (0, 1, 2 mm ...) and not at
+    the places of the array, as Undo and Redo left them up to 1.1.6."""
+    import FoamApp  # noqa: PLC0415
+
+    def new_element(i):
+        return FoamApp.Placement(FoamApp.Vector(i % 10, i // 10 % 10, i // 100), FoamApp.Rotation())
+
+    out = []
+    for obj in doc.Objects:
+        if not kind_of(obj) or not getattr(obj, "ExpandArray", False):
+            continue
+        elements = obj.ElementList
+        if len(elements) < 2 or not all(e.Placement.isSame(new_element(i), 1e-7) for i, e in enumerate(elements)):
+            continue
+        touched = "Touched" in obj.State
+        places = own_places(obj)
+        if not touched:
+            obj.purgeTouched()
+        if len(places) == len(elements) and not all(e.Placement.isSame(p, 1e-7) for e, p in zip(elements, places)):
+            out.append(obj.Name)
+    return out
+
+
+def _restore_places(ctx, obj) -> None:
+    from ..facade.envelope import EntityRef, OperationArtifact  # noqa: PLC0415
+
+    if obj.Name not in misplaced(obj.Document):
+        raise _fail(ctx, f"the elements of {obj.Label} do not need to be restored")
+    for element, place in zip(obj.ElementList, own_places(obj)):
+        element.Placement = place
+        ctx.modified.append(EntityRef("object", element.Name))
+    _f, _err, _doc, _object, _record, _recompute, _require = _helpers()
+    _recompute(ctx, obj)
+    _record(ctx, obj, created=False)
     ctx.artifacts.append(OperationArtifact(kind="link-array", payload=describe(obj)))
 
 
@@ -324,11 +378,13 @@ def _follow(ctx, obj, prop, axis, prefix="Edge"):
 
 def _linear_props(ctx, obj, count, count2):
     """Write a linear array's directions, spacings and counts; a key left out keeps the stored value."""
-    from .features import _direction  # noqa: PLC0415
+    from .features import _direction, _step  # noqa: PLC0415
     from .units import to_mm  # noqa: PLC0415
     import FoamApp  # noqa: PLC0415
 
     params = ctx.command.params
+    _step(ctx, "spacing", to_mm, count)
+    _step(ctx, "spacing2", to_mm, count2)
     old_x, old_y = FoamApp.Vector(obj.IntervalX), FoamApp.Vector(obj.IntervalY)
     direction = _direction(ctx, params["axis"]) if "axis" in params else (
         FoamApp.Vector(old_x).normalize() if old_x.Length > 1e-9 else FoamApp.Vector(1, 0, 0))
@@ -431,7 +487,7 @@ def link_path(ctx) -> None:
     skipped = _skip(ctx, "path", count)
     obj = _new_array(ctx, "path", base, "LinkPathArray")
     obj.PathObject = path
-    obj.PathSubelements = [sub] if sub else []
+    obj.PathSubelements = [(path, [sub])] if sub else []
     obj.Count = count
     obj.Align = bool(ctx.command.params.get("align", False))
     _finish(ctx, obj, "path", base, skipped)
@@ -497,14 +553,20 @@ def link_suppress(ctx) -> None:
 
 
 def link_edit(ctx) -> None:
-    """CAD.PATTERN.LINK_EDIT: new counts, spacing, axis, angle, centre or align on a link array.
+    """CAD.PATTERN.LINK_EDIT: new counts, spacing, axis, angle, centre or align on a link array; or, with
+    ``restore``, only the elements back at the places of the array (F-16-2).
 
     Suppressed instances keep their place (a linear one its grid row and column) and are dropped when the array
     no longer reaches them.
     """
     _f, _err, _doc, _object, _record, _recompute, _require = _helpers()
     obj, kind = _array(ctx)
-    params = ctx.command.params
+    params = dict(ctx.command.params)
+    if params.pop("restore", False):
+        if set(params) > {"array"}:
+            raise _fail(ctx, "restore goes alone; change the array in a step of its own")
+        _restore_places(ctx, obj)
+        return
     allowed = set(EDIT_KEYS[kind]) | {"array", "expand"}
     refused = sorted(set(params) - allowed)
     if refused:
@@ -512,8 +574,11 @@ def link_edit(ctx) -> None:
                          f"{', '.join(EDIT_KEYS[kind] + ('expand',))}")
     if set(params) <= {"array"}:
         raise _fail(ctx, "nothing to change; give at least one of " + ", ".join(EDIT_KEYS[kind] + ("expand",)))
+    from .drivers import driven_values, refuse_changed  # noqa: PLC0415 - F-12-1
+
     old = counts_of(obj, kind)
     before = suppressed_of(obj)
+    driven = driven_values(obj)
     if kind == "linear":
         count = _count(ctx, "count", 1, old[0])
         count2 = _count(ctx, "count2", 1, old[1])
@@ -537,6 +602,7 @@ def link_edit(ctx) -> None:
         new = old
     if "expand" in params:
         obj.ExpandArray = bool(params["expand"])
+    refuse_changed(obj, driven)
     kept = remap(kind, before, old, new)
     try:
         kept = check_suppressed(kind, kept, *new) if kept else []

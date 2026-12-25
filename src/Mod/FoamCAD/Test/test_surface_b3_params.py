@@ -123,6 +123,7 @@ class ExtendedPanels(unittest.TestCase):
     def test_offset_per_face_distances(self):
         picks = [("Obj", "Face1", None)]
         payload = sp.offset(picks, {"distance": q(1), "tolerance": q(0.01), "face_distances": "Obj.Face1=2; Obj.Face2=-1.5"})
+        self.assertEqual(sp.face_distances("Obj.Face1=2,5; Obj.Face2=-1.5"), {"Obj.Face1": 2.5, "Obj.Face2": -1.5})
         self.assertEqual(payload["face_distances"], {"Obj.Face1": 2.0, "Obj.Face2": -1.5})
         self.assertNotIn("face_distances", sp.offset(picks, {"distance": q(1), "tolerance": q(0.01)}))
         with self.assertRaisesRegex(ValueError, "Per-face"):

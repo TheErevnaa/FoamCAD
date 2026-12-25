@@ -353,7 +353,7 @@ check("a 2 mm cap over a 20 mm top face (between the 4 x 4 probes) makes the top
       row is not None and row["class"] == "undercut" and row["undercut_method"] == "swept",
       str(row))
 info, r = draft(ringed)
-check("groove annuli are found by the exact sweep", info is not None and all(
+check("groove annuli are found by the exact sweep", info is not None and bool(info["undercut_faces"]) and all(
     f["undercut_method"] == "swept" for f in info["faces"] if f["face"] in info["undercut_faces"]),
     str(info and [(f["face"], f["undercut_method"]) for f in info["faces"]]))
 pocket = add("SidePocket", Part.makeBox(30, 20, 20).cut(

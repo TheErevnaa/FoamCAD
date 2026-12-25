@@ -150,6 +150,29 @@ class TestMoveTriadHandle(unittest.TestCase):
         MoveTriadHandle.finish(handle, dragger)
         self.assertTrue(handle.previewed)
 
+    def test_a_click_or_a_drag_back_to_its_start_keeps_a_value_between_two_steps(self):
+        """BUG-5061: the release ran the drag step without a drag, which rounded 10.3 to 10.5."""
+        from unittest.mock import patch
+        step = patch('Gui.manipulator.drag_increment', return_value=.5)  # on, as in the program
+        step.start()
+        self.addCleanup(step.stop)
+        handle = self.handle()
+        dragger = next(iter(handle.draggers))
+        box = handle.fields["position_x"][0]
+        box.setValue(10.3)
+        MoveTriadHandle.start(handle, dragger)
+        MoveTriadHandle.finish(handle, dragger)
+        self.assertEqual(box.value(), 10.3)
+        dragger.translation = _Translation()
+        MoveTriadHandle.start(handle, dragger)
+        dragger.translation.x = 4.0
+        MoveTriadHandle.motion(handle, dragger)
+        self.assertEqual(box.value(), 14.5)
+        dragger.translation.x = 0.0
+        MoveTriadHandle.motion(handle, dragger)
+        MoveTriadHandle.finish(handle, dragger)
+        self.assertEqual(box.value(), 10.3)
+
     def test_rotation_ring_selects_axis_and_updates_exact_angle(self):
         handle = self.handle()
         dragger = _RotateDragger()

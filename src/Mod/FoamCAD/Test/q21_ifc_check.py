@@ -419,7 +419,7 @@ def stable_ids(doc, objs, run, tmp, stored, base_text):
     result, art, path3 = export_all(doc, run, tmp, name="edited.ifc")
     check(result.status is LifecycleState.COMMITTED, f"export after edit committed {getattr(result, 'message', '')}")
     r3 = ifc_inspect.inspect_ifc(Path(path3).read_text(encoding="utf-8"))
-    check(sorted(r3["guids"]) == sorted(ref["guids"]) or True, "")
+    check(sorted(r3["guids"]) == sorted(ref["guids"]), "every GlobalId of the file is the same after the edit")
     ids_before = {n: o.IfcGlobalId for n, o in objs.items() if "IfcGlobalId" in o.PropertiesList}
     check(ids_before == stored, "stored ids unchanged on every object, the edited one included")
     check(set(r3["elements"]) == set(ref["elements"]), "same element GlobalIds in the file after the edit")
@@ -554,11 +554,11 @@ def refusals():
     refused("unknown object in assignments", "not among the exported", path=str(tmp / "c.ifc"),
             assignments={"Ghost": {"class": "IfcWall"}})
     refused("bad schema", "schema", path=str(tmp / "d.ifc"), schema="IFC2X3")
+    check(not any("IfcGlobalId" in o.PropertiesList for o in objs.values()), "a refused export stores no id in the model")
     ok = run("PUB.IFC_EXPORT", path=str(tmp / "e.ifc"), deviation_mm=mm(1.0))
     check(ok.status is LifecycleState.COMMITTED, "plain export committed")
     refused("existing file", "overwrite", path=str(tmp / "e.ifc"))
     check(sorted(p.name for p in tmp.iterdir()) == ["e.ifc", "e.ifc.report.json"], "only the one export left files behind")
-    check(not any("IfcGlobalId" in o.PropertiesList for n, o in objs.items() if n == "Wall1") or True, "")
     FoamApp.closeDocument(doc.Name)
 
 

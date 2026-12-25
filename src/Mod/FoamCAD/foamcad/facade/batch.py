@@ -18,7 +18,7 @@ from __future__ import annotations
 from time import perf_counter
 
 from . import params as params_contract
-from .dispatch import HandlerContext, HandlerError, LifecycleTrace
+from .dispatch import HandlerContext, HandlerError, LifecycleTrace, given_tolerance
 from .envelope import Command, OperationArtifact
 
 #: Children whose handler only edits a sketch and then recomputes, so their
@@ -58,10 +58,12 @@ BATCH_ASSEMBLY = frozenset({"CAD.ASSEMBLY.CREATE", "CAD.ASSEMBLY.INSERT"})
 
 #: BUG-4727: Remove joint and Delete occurrence on several picks (commands_assembly.one_step, and Del on occurrences,
 #: BUG-4729) are one batch, so one undo step; a refused one rolls back the others, as CAD.DELETE does in a re-edit.
-#: Del also floats a deleted occurrence's ground joint (CAD.ASSEMBLY.GROUND) in that batch. Kept out of
-#: `admitted()`: they have nothing to preview.
+#: CAD.ASSEMBLY.GROUND floats a part in such a batch. Kept out of `admitted()`: they have nothing to preview.
 BATCH_ASSEMBLY_REMOVE = frozenset({"CAD.ASSEMBLY.JOINT.REMOVE", "CAD.ASSEMBLY.DELETE.OCCURRENCE",
                                    "CAD.ASSEMBLY.GROUND"})
+
+#: PLAN-038 F-4-4: Mirror Sketch on several sketches is one undo step. Kept out of `admitted()`: nothing to preview.
+BATCH_SKETCH = frozenset({"CAD.SKETCH.MIRROR_SKETCH"})
 
 
 def admitted() -> frozenset:
@@ -125,7 +127,8 @@ def check_steps(facade, command) -> list[dict]:
         raise ValueError("CAD.BATCH: steps must be a non-empty list of {id, operation, params} objects")
     steps = [_from_job_step(number, step) if "command_id" in step else step
              for number, step in enumerate(steps)]
-    allowed = admitted() | BATCH_DISPLAY | BATCH_EDIT | BATCH_ELEMENT | BATCH_ASSEMBLY | BATCH_ASSEMBLY_REMOVE
+    allowed = (admitted() | BATCH_DISPLAY | BATCH_EDIT | BATCH_ELEMENT | BATCH_ASSEMBLY | BATCH_ASSEMBLY_REMOVE
+               | BATCH_SKETCH)
     seen = []
     for number, step in enumerate(steps):
         where = f"CAD.BATCH steps[{number}]"
@@ -204,18 +207,24 @@ def make_handler(facade):
 
     def batch(ctx: HandlerContext) -> None:
         from ..agent.codec import resolve  # noqa: PLC0415 - agent imports facade
+        from ..cad import linked_edit  # noqa: PLC0415 - Contract 7
 
         steps = check_steps(facade, ctx.command)
         outputs, pending, waiting, already = {}, [], [], None
         counters = {"barriers": 0, "deferred_edits": 0}
         outcomes = []
-        for step in steps:
+        folded = {}  # step -> the earlier step on another member of its linked set that made its edit (BUG-4747)
+        for number, step in enumerate(steps):
             if facade._cancelled(ctx.command):
                 ctx.warnings.append(f"CAD.BATCH cancelled before step {step['id']!r}; "
                                     f"nothing from this batch is kept")
                 break
             name, operation = step["id"], step["operation"]
             params = step.get("params", {})
+            if name in folded:
+                outputs[name] = outputs[folded[name]]
+                outcomes.append({"step": name, "operation": operation, "status": "done", "made_with": folded[name]})
+                continue
             deferrable = ((operation in DEFERRABLE or (operation == "CAD.LOFT" and "target" in params))
                           and "$face" not in _references(params, []))
             if not deferrable:
@@ -228,6 +237,9 @@ def make_handler(facade):
                 resolved = resolve(params, outputs, facade)
                 # BUG-277: a step's {document, object} references resolve as a single command's do.
                 resolved = params_contract.resolve_qualified(operation, resolved, getattr(ctx.document, "Name", ""))
+                later = [] if deferrable else _literal_edits(steps[number + 1:], folded)
+                resolved, joined = linked_edit.join_members(ctx.document, operation, resolved, later)
+                folded.update(dict.fromkeys(joined, name))
                 child = Command(command_id=operation, actor=ctx.command.actor,
                                 source=ctx.command.source,
                                 expected_revision=ctx.command.expected_revision,
@@ -238,15 +250,17 @@ def make_handler(facade):
                 sub = HandlerContext(command=child, revision=ctx.revision, regions=ctx.regions,
                                      policy=ctx.policy, document=ctx.document, dry_run=ctx.dry_run)
                 staged = getattr(ctx.precomputed, "take", None)  # worker-computed steps (offload)
-                if staged is not None:
+                if staged is not None and not joined:  # a worker knows this step's own picks only
                     sub.precomputed = staged(name, ctx.document)
                 if deferrable:
                     if already is None:
                         from ..cad.handlers import invalid_names  # noqa: PLC0415
-                        already = invalid_names(ctx.document)
+                        already = invalid_names(ctx.document, ctx)
                     sub.deferred = pending
                     waiting.append(name)
-                facade._handlers[operation](sub)
+                linked_edit.run(sub, facade._handlers[operation])  # BUG-4747: as a single command runs it
+                ctx.made_by = {**(ctx.made_by or {}),
+                               **{ref.identifier: sub.command for ref in sub.created if ref.kind == "object"}}
                 refusal = params_contract.unchanged(operation, resolved, sub.created, ctx.document)
                 if refusal:
                     raise HandlerError(refusal)
@@ -262,7 +276,6 @@ def make_handler(facade):
                            seconds=round(perf_counter() - started, 6))
             outputs[name] = list(sub.created)
             _merge(ctx, sub)
-            ctx.lineage.update(sub.lineage)
             for key, seconds in sub.timings.items():
                 ctx.add_time(key, seconds)
         if not facade._cancelled(ctx.command):  # a cancelled batch is rolled back unbuilt
@@ -270,6 +283,21 @@ def make_handler(facade):
         ctx.artifacts.append(OperationArtifact(kind="batch", payload=_summary(outcomes, counters)))
 
     return batch
+
+
+def _literal_edits(steps, folded):
+    """(id, operation, params) of the edits that directly follow, up to a step of another kind or one that reads an
+    earlier step's result."""
+    from ..cad.linked_edit import is_edit  # noqa: PLC0415 - Contract 7
+
+    found = []
+    for step in steps:
+        params = step.get("params", {})
+        if not is_edit(step["operation"]) or _references(params, []):
+            break
+        if step["id"] not in folded:
+            found.append((step["id"], step["operation"], params))
+    return found
 
 
 def _merge(ctx, sub):
@@ -295,6 +323,11 @@ def _merge(ctx, sub):
     ctx.impacts.extend(item for item in sub.impacts if item not in ctx.impacts)
     ctx.artifacts.extend(sub.artifacts)
     ctx.warnings.extend(item for item in sub.warnings if item not in ctx.warnings)
+    ctx.lineage.update(sub.lineage)
+    # BUG-4822: a gap given to a step is tolerance the result may carry, as it is for the step alone
+    ctx.given_tolerance_mm = max(float(getattr(ctx, "given_tolerance_mm", 0.0) or 0.0),
+                                 float(getattr(sub, "given_tolerance_mm", 0.0) or 0.0),
+                                 given_tolerance(sub.command.params))
 
 
 def _flush_step(ctx, pending, waiting, already, counters, outcomes):

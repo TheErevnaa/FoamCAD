@@ -192,6 +192,11 @@ class PhotoPairTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "line 1: numbers only"):
             panel.photo_pairs("a b c d e")
 
+    def test_a_decimal_comma(self):
+        self.assertEqual(panel.photo_pairs("1,5; 2; 3; 100,25; 200"), ([[1.5, 2, 3]], [[100.25, 200]]))
+        with self.assertRaisesRegex(ValueError, "line 1: "):
+            panel.photo_pairs("1,5, 2, 3, 100, 200")
+
     def test_format_round_trips(self):
         points, pixels = panel.photo_pairs(panel.format_pair((1, 2, 3), (10.5, 20.5)))
         self.assertEqual((points, pixels), ([[1, 2, 3]], [[10.5, 20.5]]))

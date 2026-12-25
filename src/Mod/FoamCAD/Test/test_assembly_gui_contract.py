@@ -218,6 +218,7 @@ class AssemblyGuiTests(unittest.TestCase):
             cls, "gui_active_doc", {cls.doc.Name: cls.doc, cls.other.Name: cls.other}[name])
         fake_gui.getMainWindow = lambda: None
         fake_gui.runCommand = lambda _name: None
+        fake_gui.Command = types.SimpleNamespace(update=lambda: None)  # ribbon.after_command
         fake_commands = types.ModuleType("Gui.commands")
         fake_commands._FoamCADCommand = CommandBase
         def invoke(command_id, **params):
@@ -506,16 +507,14 @@ class AssemblyGuiTests(unittest.TestCase):
             self.adapter.AssemblyIndependentCopy().Activated()
         answer = {"destination": self.nested.Name, "preserve_world": True}
         with patch.object(self.adapter, "_ask_reparent", side_effect=lambda _d, _a, _t, run, **_k: run(answer)):
-            # BoltLink carries a paired Fixed joint, so the reparent is refused.
-            self.adapter.AssemblyReparent().Activated()
-            self.assertTrue(any("Joint is a paired/unsupported relationship" in str(w)
-                                for w in self.warnings))
+            self.adapter.AssemblyReparent().Activated()  # with its paired Fixed joint (PLAN-038 F-6-24)
             free = self.doc.add("FreeLink", "App::Link", self.assembly)
             self.selection[:] = [free]
             self.adapter.AssemblyReparent().Activated()
         self.assertEqual([op for op, _ in self.calls], [
-            "CAD.ASSEMBLY.DUPLICATE", "CAD.ASSEMBLY.COPY.INDEPENDENT", "CAD.ASSEMBLY.REPARENT"])
-        self.assertEqual(self.calls[2][1], {"assembly": "AssemblyA", "target": "FreeLink",
+            "CAD.ASSEMBLY.DUPLICATE", "CAD.ASSEMBLY.COPY.INDEPENDENT", "CAD.ASSEMBLY.REPARENT", "CAD.ASSEMBLY.REPARENT"])
+        self.assertEqual(self.calls[2][1]["target"], "BoltLink")
+        self.assertEqual(self.calls[3][1], {"assembly": "AssemblyA", "target": "FreeLink",
                                              "destination": "AssemblyB", "preserve_world": True})
 
     def test_reparent_with_a_grounded_joint_states_the_impact_on_the_form_not_a_modal_box(self):  # BUG-3210
@@ -855,7 +854,7 @@ class AssemblyGuiTests(unittest.TestCase):
             source = Path(mates.__file__).read_text(encoding='utf-8')
             card = source[source.index('def interference_card('):source.index('def bom_dialog(')]
             self.assertIn('FoamCADInterferenceSelectedOnly', card)
-            self.assertIn('.common(', card)                  # the clash volume of the picked row
+            self.assertIn('overlap.measure(', card)          # the clash volume of the picked row (BUG-4909)
             self.assertIn('show_ghosts(', card)
             self.assertIn('_show(dialog, outside=True)', card)  # M7 D-B054-3: left of the view, headings whole
             self.assertIn('ResizeToContents', card)
@@ -1156,6 +1155,19 @@ class AssemblyGuiTests(unittest.TestCase):
             self.assertIn("symmetry plane", problem)
             params, _ = mates.mate_request("Angle", ["A.Face1", "B.Face2", "", ""], angle=30.0, flip=True, keep=True)
             self.assertEqual((params["angle"].value, params["flip"], params["keep_position"]), (30.0, True, True))
+            # BUG-4757: a range goes without the one value; BUG-4756: an Angle range takes its hinge axes
+            params, _ = mates.mate_request("Distance", ["A.Face1", "B.Face2", "", ""], distance=12.5,
+                                           limits={"length_min": 5.0, "length_max": None})
+            self.assertEqual((params["length_min"], "distance" in params, "length_max" in params), (5.0, False, False))
+            _params, problem = mates.mate_request("Angle", ["A.Face1", "B.Face2", "", ""], limits={"angle_max": 40.0})
+            self.assertIn("hinge axis", problem)
+            params, _ = mates.mate_request("Angle", ["A.Face1", "B.Face2", "A.Face3", "B.Face3"],
+                                           limits={"angle_max": 40.0})
+            self.assertEqual((params["reference3"], params["reference4"], "angle" in params),
+                             ("A.Face3", "B.Face3", False))
+            params, _ = mates.mate_request("Angle", ["A.Face1", "B.Face2", "A.Face3", ""], angle=30.0,
+                                           limits={"angle_min": None})
+            self.assertNotIn("reference3", params)
             from foamcad.facade.preview import GEOMETRY_COMMANDS
             self.assertIn("CAD.ASSEMBLY.MATE.CREATE", GEOMETRY_COMMANDS)  # the card's live preview is admitted
         finally:
@@ -1204,6 +1216,9 @@ class AssemblyGuiTests(unittest.TestCase):
             self.assertEqual(review.mass_overrides(rows, ["7850", ""], {"L1": 7850.0, "L2": 900.0}),
                              {"L1": 7850.0, "L2": 900.0})  # unchanged cells keep their override
             self.assertEqual(review.mass_overrides(rows, ["", ""], {"L1": 7850.0}), {})  # cleared: dropped
+            self.assertEqual(review.mass_overrides(rows, ["2,700", ""], {}), {"L1": 2700.0})  # was 2.7 kg/m³
+            with self.assertRaises(ValueError):
+                review.mass_overrides(rows, ["1,2,3", ""], {})
             with self.assertRaisesRegex(ValueError, "Nut"):
                 review.mass_overrides(rows, ["7850", "-3"], {})
             import inspect

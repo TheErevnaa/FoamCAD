@@ -43,8 +43,8 @@ def check(label, condition):
 
 def main():
     if not SOURCE.exists():
-        print("[SKIP] %s is not on this machine" % SOURCE, flush=True)
-        return 0
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % SOURCE, False)
+        return 1
     copy = os.path.join(tempfile.mkdtemp(prefix="foamcad-shell-"), "porsche.FCStd")
     shutil.copyfile(SOURCE, copy)
     doc = FoamApp.openDocument(copy)

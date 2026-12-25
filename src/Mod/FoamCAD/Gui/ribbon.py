@@ -411,10 +411,23 @@ def _toggle_property_view():  # pragma: no cover - GUI
         dock.setObjectName("FoamCADProperties")
         dock.setWidget(editor)
         editor.show()
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock)
         dock.show()
+        dock.raise_()
     else:
-        dock.setVisible(not dock.isVisible())
+        from .dock_style import toggle_dock  # noqa: PLC0415
+
+        toggle_dock(dock)
+    return dock
+
+
+def show_property_view():  # pragma: no cover - GUI
+    """Show the property editor's dock (never hide it), in front of the docks it is tabbed with."""
+    dock = FoamGui.getMainWindow().findChild(_qt()[2].QDockWidget, "FoamCADProperties")
+    if dock is None or not dock.isVisible():
+        return _toggle_property_view()
     dock.raise_()
     return dock
 
@@ -610,6 +623,7 @@ _REASON_BY_PREFIX = (
     ("Std_ToggleTransparency", "select a body first"),
     ("Std_RandomColor", "select a body first"),
     ("FoamCAD_Appearance", "select a body first"),
+    ("FoamCAD_IsolateSelection", "select what it acts on first"),
     ("Std_DlgMacroExecuteDirect", "open a macro in the editor first"),
 )
 #: Spreadsheet commands that only need a document stay on the generic reason.
@@ -667,7 +681,7 @@ def _table_reason(name):
     if reason is None:
         return None
     if name == "Std_DlgMacroExecuteDirect" or _has_active_document():
-        return reason
+        return tr(reason)
     return tr("open a document first")
 
 
@@ -690,6 +704,15 @@ def _own_command(name):
     elif name.startswith("FoamCAD_Material"):  # PLAN-034 R4b: the Material tab's commands say why they are off
         from . import commands_material  # noqa: PLC0415
         modules.append(commands_material)
+    elif name in ("FoamCAD_DynamicGrid", "FoamCAD_TurntableLive"):  # BUG-4783: these four say why they are off too
+        from . import commands_scene_display  # noqa: PLC0415
+        modules.append(commands_scene_display)
+    elif name in ("FoamCAD_Camera", "FoamCAD_MatchPhotoCamera"):
+        from . import commands  # noqa: PLC0415
+        modules.append(commands)
+    elif name in ("FoamCAD_PairsPanel", "FoamCAD_CfdDataPanel"):
+        from . import commands_foammesh  # noqa: PLC0415
+        modules.append(commands_foammesh)
     elif name.startswith(("FoamCAD_Assembly", "FoamCAD_Drawing", "FoamCAD_Part", "FoamCAD_Mate")):
         from . import (commands_assembly, commands_assembly_config, commands_assembly_mates,  # noqa: PLC0415
                        commands_assembly_occurrence, commands_assembly_review, commands_assembly_scale,
@@ -707,7 +730,8 @@ def _command_reason(name):
     """The command's own `unavailable_reason()`, or None (STALE-TOOLS rows 14, 49)."""
     command = _own_command(name) if name.startswith("FoamCAD_") else None
     reason = getattr(command, "unavailable_reason", None)
-    return (reason() or None) if reason is not None else None  # "" = the command says it can run
+    why = reason() if reason is not None else None
+    return tr(why) if why else None  # "" = the command says it can run
 
 
 #: BUG-2947: the Drafting snap toggles; each is on while its name is in the snapper's active list.
@@ -941,7 +965,7 @@ def _action_label(name):
         from .ribbon_spec import iter_buttons
         for _tab, _group, button in iter_buttons():
             if button.action == name:
-                return i18n.tr(button.label)
+                return i18n.tr_label(button)
     except Exception:  # noqa: BLE001 - a label is a courtesy, never a reason to fail
         pass
     try:
@@ -1115,21 +1139,73 @@ def _click_button(button, name):  # pragma: no cover - GUI
 
         user_message(tr("[FoamCAD] Select something to zoom to.\n"))  # M7 D-B063-12: the stock command is silent
         return None
+    if name in _ASKS_FIRST:
+        return _ask_after_click(name)
     return _launch(name, False)
+
+
+#: Stock tools that open a modal question at the click (Polygon: how many sides), over a double click's second click.
+_ASKS_FIRST = ("Sketcher_CreateRegularPolygon",)
+_ASK_TIMER = [None]
+
+
+def _ask_after_click(name):  # pragma: no cover - GUI
+    """Start *name* when the double-click time has passed, so a double click can still be told from a click (OD-1)."""
+    QtCore, _QtGui, QtWidgets = _qt()
+    timer = _ASK_TIMER[0] = QtCore.QTimer()
+    timer.setSingleShot(True)
+    timer.timeout.connect(lambda: _launch(name, False))
+    timer.start(QtWidgets.QApplication.doubleClickInterval())
 
 
 def _launch(name, stays_open):  # pragma: no cover - GUI
     """OD-1 (owner 2026-12-19): a click starts the tool to close after Done; the second click of a double click
     (which does not start it again) keeps it open after each Done. A stock Draft tool's Continue box is the same."""
-    from .options_host import launched  # noqa: PLC0415
+    from .options_host import OPENER, launched, run_once  # noqa: PLC0415
+    from .sketch_tool_settings import repeat_tool  # noqa: PLC0415
 
-    launched(stays_open)
-    result = _trigger_current_action(name) if not stays_open else None
-    bar = getattr(FoamGui, "draftToolBar", None)
-    box = getattr(bar, "continueCmd", None)
-    if getattr(FoamApp, "activeDraftCommand", None) is not None and box is not None and box.isEnabled():
-        box.setChecked(bool(stays_open))
+    if _ASK_TIMER[0] is not None:  # another tool, or the second click, before the question came up
+        _ASK_TIMER[0].stop()
+        _ASK_TIMER[0] = None
+    again = repeat_tool(name, stays_open)  # a sketch tool reads its mode when it starts, so it starts again
+    drafting = getattr(FoamApp, "activeDraftCommand", None)
+    result = None
+    OPENER[0] = name
+    try:
+        if stays_open:
+            launched(True)
+            if again or name in _ASKS_FIRST:
+                result = _trigger_current_action(name)
+        else:
+            result = run_once(name, _trigger_current_action)
+    finally:
+        OPENER[0] = ""
+    if name.startswith("Draft_") or getattr(FoamApp, "activeDraftCommand", None) is not drafting:
+        _draft_continues(stays_open)
     return result
+
+
+def _draft_continues(stays_open):  # pragma: no cover - GUI
+    """OD-1 for a stock Draft tool: its Continue box, and the stored value a panel built later (after its first pick)
+    starts from. The box of a panel already closed is a dead widget."""
+    command = getattr(FoamApp, "activeDraftCommand", None)
+    if command is None:
+        return
+    feature = getattr(command, "featureName", None)
+    if feature:
+        from draftutils import params  # noqa: PLC0415 - loaded with the running Draft tool
+
+        if feature in params.PARAM_DICT["Mod/Draft/ContinueMode"]:  # Trimex, Scale, ... have none
+            params.set_param(feature, bool(stays_open), "Mod/Draft/ContinueMode")
+    bar = getattr(FoamGui, "draftToolBar", None)
+    if bar is None:
+        return
+    bar.continueMode = bool(stays_open)
+    try:
+        if bar.continueCmd.isEnabled():
+            bar.continueCmd.setChecked(bool(stays_open))
+    except (AttributeError, RuntimeError):
+        pass
 
 
 def _double_click_filter():  # pragma: no cover - GUI
@@ -1142,6 +1218,9 @@ def _double_click_filter():  # pragma: no cover - GUI
                 if (event.type() == QtCore.QEvent.MouseButtonDblClick
                         and event.button() == QtCore.Qt.LeftButton and watched.isEnabled()):
                     name = getattr(watched, "_foamcad_action_name", "")
+                    if name in _ASKS_FIRST:
+                        QtCore.QTimer.singleShot(0, lambda: _launch(name, True))  # its question is modal
+                        return True
                     if name:
                         _launch(name, True)
                         return True  # the tool is already started by the first click
@@ -1520,6 +1599,8 @@ class RefreshTrigger:
             FoamApp.Console.PrintLog(f"[FoamCAD] ribbon load sync: {exc}\n")
         self.request()
 
+    load_finished.at_once = True  # BUG-5034: in the open's last event, before the new view is drawn
+
     @staticmethod
     def _loading(document) -> bool:
         """Whether *document* is being read; a stepped open (Gui/open_session.py) is only Restoring inside each
@@ -1742,7 +1823,7 @@ def _face_text(spec):
     `_foamcad_label` for tooltips and evidence.
     """
     # "&" is Qt's mnemonic marker: "Rack & Pinion" painted as "Rack _Pinion".
-    label = i18n.tr(spec.label).replace("&", "&&")
+    label = i18n.tr_label(spec).replace("&", "&&")
     return label.replace(" ", "\n", 1) if spec.large else label
 
 
@@ -1783,7 +1864,7 @@ def _button(spec, parent):  # pragma: no cover - GUI
     button = QtWidgets.QToolButton(parent)
     button.setObjectName("FoamCADRibbon_" + spec.action.replace(":", "_"))
     button.setText(_face_text(spec))
-    label = i18n.tr(spec.label)  # UX-6: tips and names read in the current language
+    label = i18n.tr_label(spec)  # UX-6: tips and names read in the current language
     # The spec itself, not just its name: nine commands are deliberately
     # surfaced twice (Fill is Design > Edit and Prepare > Remove > Faces), and
     # one of those pairs differs in size -- so a check that keys a widget by its
@@ -1866,7 +1947,47 @@ def _trigger_menu_action(name: str):  # pragma: no cover - GUI
     """Dispatch a variant without changing custom/workbench routing."""
     if name.startswith(("ui:", "wb:")):
         return _run(name)
-    return _launch(name, False)
+    result = _launch(name, False)
+    _MENU_DOUBLE[0] = _MenuDoubleClick(name)
+    return result
+
+
+class _MenuDoubleClick:  # pragma: no cover - GUI
+    """OD-1 for a tool that is only in a drop-down (Line): its menu closes on the first click, so the second click of
+    a double click would fall on whatever is under the menu. For the double-click time a press at the same place is
+    taken here and keeps the tool open."""
+
+    def __init__(self, name):
+        QtCore, QtGui, QtWidgets = _qt()
+        from . import event_dispatch  # noqa: PLC0415
+
+        self.name, self.at, self.taken = name, QtGui.QCursor.pos(), False
+        self.app = QtWidgets.QApplication.instance()
+        self.end = time.monotonic() + self.app.doubleClickInterval() / 1000.0
+        self.reach = 2 * self.app.startDragDistance()
+        self.kinds = (QtCore.QEvent.MouseButtonPress, QtCore.QEvent.MouseButtonDblClick,
+                      QtCore.QEvent.MouseButtonRelease)
+        event_dispatch.install(self.app, self, self.kinds)
+
+    def eventFilter(self, _watched, event):  # noqa: N802 - Qt API
+        from . import event_dispatch  # noqa: PLC0415
+
+        press, _double, release = self.kinds
+        if self.taken:
+            if event.type() == release:
+                event_dispatch.remove(self.app, self)
+            return True
+        near = (event.globalPosition().toPoint() - self.at).manhattanLength() <= self.reach
+        if event.type() == release or time.monotonic() > self.end or not near:
+            if event.type() == press:  # another click: this one was single
+                event_dispatch.remove(self.app, self)
+            return False
+        self.taken = True
+        _launch(self.name, True)
+        return True
+
+
+_MENU_DOUBLE = [None]
 
 
 def _refresh_menu_actions(menu):  # pragma: no cover - GUI
@@ -1881,13 +2002,13 @@ def _refresh_menu_actions(menu):  # pragma: no cover - GUI
         name = getattr(action, "_foamcad_action_name", "")
         if entry is None or not name:
             continue
-        fallback_tip = i18n.tr(entry.label)  # D-12: facade id moves to statusTip
+        fallback_tip = i18n.tr_label(entry)  # D-12: facade id moves to statusTip
         action.setStatusTip(entry.facade or "")
         if entry.status == "proposed":
             action._foamcad_action = None
             action.setEnabled(False)
             action.setToolTip(
-                tr("{tr}: proposed; no certified handler is registered").format(tr=i18n.tr(entry.label))
+                tr("{tr}: proposed; no certified handler is registered").format(tr=i18n.tr_label(entry))
             )
             continue
         if name.startswith(("ui:", "wb:")):
@@ -1932,7 +2053,7 @@ def _attach_menu(button, spec):  # pragma: no cover - GUI
     menu = QtWidgets.QMenu(button)
     menu.setObjectName(button.objectName() + "_Menu")
     for entry in spec.menu:
-        action = QtGui.QAction(_icon(entry.icon), i18n.tr(entry.label), menu)
+        action = QtGui.QAction(_icon(entry.icon), i18n.tr_label(entry), menu)
         action.setObjectName("FoamCADRibbonMenu_" + entry.action.replace(":", "_"))
         action.triggered.connect(
             lambda _c=False, name=entry.action: _trigger_menu_action(name)
@@ -2346,17 +2467,28 @@ def _install_minimize(dock, tabs):  # pragma: no cover - GUI
     import time
     QtCore, _, _ = _qt()
     expanded_at = [0.0]
+    shown, clicked = [tabs.currentIndex()], [-1]
+
+    def on_click(index):  # sent before the tab changes
+        clicked[0] = index
 
     def on_double_click(_index):
         if time.monotonic() - expanded_at[0] < 0.6:
             return  # the first click of this double-click already expanded it
         set_ribbon_minimized(dock, tabs, not getattr(dock, "_foamcad_minimized", False))
 
-    def on_change(_index):
-        if getattr(dock, "_foamcad_minimized", False):
-            expanded_at[0] = time.monotonic()
-            set_ribbon_minimized(dock, tabs, False)
+    def on_change(index):
+        before, shown[0] = shown[0], index
+        by_user = clicked[0] == index or tabs.tabBar().hasFocus()
+        clicked[0] = -1
+        if not getattr(dock, "_foamcad_minimized", False):
+            return
+        if not by_user and 0 <= before < tabs.count() and not tabs.isTabVisible(before):
+            return  # F-19-9: the layout hid that tab, nobody asked for the tools of the next one
+        expanded_at[0] = time.monotonic()
+        set_ribbon_minimized(dock, tabs, False, persist=by_user)  # the stored choice is the user's only
 
+    tabs.tabBarClicked.connect(on_click)
     tabs.tabBarDoubleClicked.connect(on_double_click)
     tabs.currentChanged.connect(on_change)
     tabs.tabBar().setToolTip(tr("Double-click a tab (or press %s) to minimise or restore the ribbon")
@@ -2514,6 +2646,9 @@ def build_page(scroll) -> bool:  # pragma: no cover - GUI
     if tab is None:
         return False
     scroll._foamcad_pending = None
+    if tab.label == "BIM":  # BUG-4908: its stock commands load after start-up; the page's buttons need them now
+        from . import bim_adapter
+        bim_adapter.ensure_bim_commands()
     _fill_page(scroll, tab)
     tabs = getattr(scroll, "_foamcad_tab_widget", None)
     if tabs is not None:
@@ -2544,10 +2679,9 @@ def ensure_pages(tabs=None) -> int:  # pragma: no cover - GUI
 def _build_pages_later(tabs):  # pragma: no cover - GUI
     """BUG-4459: after start-up, the deferred pages are built one per event turn, so a page is usually ready
     before it is first shown and no turn builds more than one. BUG-4509: they start once the start-up widget pass
-    has ended; a page turn between every two turns of the pass stretched it from ~0.4 s of work to 3-3.5 s."""
-    from .startup_turns import after_pass
-
-    QtCore, _, _ = _qt()
+    has ended; a page turn between every two turns of the pass stretched it from ~0.4 s of work to 3-3.5 s.
+    BUG-4908: and once the window can be used; the ~1.8 s of pages ran before and right after its first paint."""
+    from .startup_turns import when_usable
 
     def step():
         try:
@@ -2557,9 +2691,9 @@ def _build_pages_later(tabs):  # pragma: no cover - GUI
         if pages:
             build_page(pages[0])
         if len(pages) > 1:
-            QtCore.QTimer.singleShot(0, step)
+            when_usable(step)
 
-    after_pass(lambda: QtCore.QTimer.singleShot(0, step))
+    when_usable(step)
 
 
 def overflow_entries(button) -> list:
@@ -2599,7 +2733,7 @@ def _compact_design_page(parent):  # pragma: no cover - GUI
             by_group[group_name] = submenu
             submenu.aboutToShow.connect(lambda m=submenu: _refresh_menu_actions(m))
         for entry in overflow_entries(button):
-            action = QtGui.QAction(_icon(entry.icon), i18n.tr(entry.label), submenu)
+            action = QtGui.QAction(_icon(entry.icon), i18n.tr_label(entry), submenu)
             action.setObjectName('FoamCADRibbonMenu_' + entry.action.replace(':', '_'))
             action._foamcad_spec = entry
             action._foamcad_action_name = entry.action
@@ -2847,6 +2981,8 @@ def _python_command_action(command, parent):  # pragma: no cover - GUI
     source = COMMANDS.get(command)
     if source is not None:
         i18n.keep_source(action, source.menu_text, source.tool_tip)
+        action.setText(tr(source.menu_text))  # F-19-13
+        action.setToolTip(tr(source.tool_tip))
     action.triggered.connect(lambda _checked=False, name=command: run_command(name))
     return action
 
@@ -3333,19 +3469,19 @@ def retranslate(dock=None):  # pragma: no cover - GUI
             button.setText(_face_text(spec))
             if spec.large:
                 _size_large(button)  # a longer word needs more room than the English one did
-            button.setAccessibleName(i18n.tr(spec.label))
+            button.setAccessibleName(i18n.tr_label(spec))
             button._foamcad_rich_tip = None  # tips are rebuilt by the refresh below
             button._foamcad_disabled_tip = False
             button._foamcad_tip_state = None
             if spec.action.startswith(("ui:", "wb:")):  # the refresh below skips these
-                button.setToolTip(_rich_tip(spec.action, i18n.tr(spec.label)))
+                button.setToolTip(_rich_tip(spec.action, i18n.tr_label(spec)))
         elif button.objectName() == "FoamCADMoreDesignTools":
             button.setText(i18n.tr("More design tools"))
             button.setAccessibleName(i18n.tr("More design tools"))
     for action in dock.findChildren(QtGui.QAction):
         entry = getattr(action, "_foamcad_spec", None)
         if entry is not None:
-            action.setText(i18n.tr(entry.label))
+            action.setText(i18n.tr_label(entry))
     for menu in dock.findChildren(QtWidgets.QMenu):
         _refresh_menu_actions(menu)
     _refresh_button_actions(dock)
@@ -3393,7 +3529,7 @@ def _choose_mode():  # pragma: no cover - GUI
             return set_ui_mode(str(selected))
         except (TypeError, ValueError) as exc:
             QtWidgets.QMessageBox.warning(
-                FoamGui.getMainWindow(), tr("FoamCAD UI Mode"), str(exc)
+                FoamGui.getMainWindow(), tr("FoamCAD UI Mode"), i18n.kernel_words(exc)
             )
     return None
 

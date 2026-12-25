@@ -187,7 +187,7 @@ def run():
     sk = doc.getObject('CH')
     edit(doc, 'CH')
     check(Gui.ActiveDocument.getInEdit() is not None, 'the sketch is open for drawing')
-    check(ribbon_button('FoamCAD_SketchChamfer') is None or True, 'chamfer entry is in a menu')
+    check(ribbon_button('FoamCAD_SketchChamfer') is None, 'chamfer entry is in a menu')
     action = menu_actions('FoamCAD_SketchChamfer')[0]
     check(action.isEnabled(), 'Sketch Chamfer is enabled while a sketch is in edit')
     action.trigger()
@@ -223,6 +223,7 @@ def run():
         check('corner' in dock._foamcad_targets.text(), 'a picked corner is named in the dock',
               dock._foamcad_targets.text())
         undo = doc.UndoCount
+        options_host.launched(True)  # OD-1: as the double click on the button starts it, for one corner after another
         QtTest.QTest.keyClick(distance, QtCore.Qt.Key_Return)
         settle(500)
         ends = lines(sk)
@@ -230,12 +231,14 @@ def run():
         check(len(sk.Geometry) == 3 and len(cut) == 1 and doc.UndoCount == undo + 1,
               'Enter commits one undo step: lines cut 3 and 5 mm from the corner, chamfer sqrt(34) long',
               '%s undo %d -> %d' % (ends, undo, doc.UndoCount))
-        # PLAN-021 A3-07: the dock stays for the next corner (it closed after one before)
+        # PLAN-021 A3-07, OD-1 (owner 2026-12-19): started by a double click the dock stays for the next corner; started
+        # by a single click it makes one chamfer (checked below)
         kept = window().findChild(QtWidgets.QDockWidget, 'FoamCADSketchChamfer')
         check(kept is not None and kept.isVisible(), 'the dock stays open after Enter for the next corner')
         if kept is not None:
             kept._foamcad_close()
             settle(200)
+        options_host.launched(False)
         doc.undo()
         settle(200)
         check(sk.GeometryCount == 2, 'one undo restores the corner', sk.GeometryCount)
@@ -264,10 +267,13 @@ def run():
         dock = window().findChild(QtWidgets.QDockWidget, 'FoamCADSketchChamfer')
         undo = doc.UndoCount
         dock._foamcad_distance.setFocus()
-        QtTest.QTest.keyClick(dock._foamcad_distance, QtCore.Qt.Key_Minus)
-        settle(200)
-        check('positive' in dock._foamcad_status.text(), 'a typed minus is refused with the allowed range',
-              dock._foamcad_status.text())
+        # BUG-4921: the box takes the minus sign ("20 - 4"), so a negative length is refused on Enter
+        QtTest.QTest.keyClicks(dock._foamcad_distance, '-4')
+        QtTest.QTest.keyClick(dock._foamcad_distance, QtCore.Qt.Key_Return)
+        settle(300)
+        said = dock._foamcad_status.text()
+        check(('positive' in said or '0.0001' in said) and doc.UndoCount == undo,
+              'a typed negative length is refused with the allowed range', said)
         QtTest.QTest.keyClick(window(), QtCore.Qt.Key_Escape)
         settle(300)
         check(window().findChild(QtWidgets.QDockWidget, 'FoamCADSketchChamfer') is None and doc.UndoCount == undo

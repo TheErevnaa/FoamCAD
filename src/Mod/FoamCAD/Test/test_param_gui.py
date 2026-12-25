@@ -138,6 +138,7 @@ _NO_COMMAND_YET: dict[str, str] = {
     "PARAM.EDIT.BEGIN": "scripts / MCP: one undo step per coalesced drag",
     "PARAM.EDIT.COMMIT": "scripts / MCP: one undo step per coalesced drag",
     "PARAM.EDIT.CANCEL": "scripts / MCP: one undo step per coalesced drag",
+    "PARAM.UNBIND": "PLAN-038: a choice in the Unregister Parameter form, not a command of its own",
 }
 
 

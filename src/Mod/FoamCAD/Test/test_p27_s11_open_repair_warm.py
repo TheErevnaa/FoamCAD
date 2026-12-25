@@ -51,7 +51,8 @@ class WarmOnOpenTests(unittest.TestCase):
             spec.loader.exec_module(self.jobs)
 
     def open(self, objects, lane=True, extensions=(), host=None):
-        document = types.SimpleNamespace(Name="vsmall", Objects=objects)
+        document = types.SimpleNamespace(Name="vsmall", Objects=objects,
+                                         getObject={o.Name: o for o in objects}.get)
         facade = types.SimpleNamespace(_policy=types.SimpleNamespace(extensions=extensions))
         preview = types.ModuleType("Gui.preview")
         preview.lane_enabled = lambda: lane
@@ -68,7 +69,7 @@ class WarmOnOpenTests(unittest.TestCase):
             return self.jobs.warm_on_open(document, facade)
 
     def body(self, name, type_id="Part::Feature", null=False):
-        shape = types.SimpleNamespace(isNull=lambda: null)
+        shape = types.SimpleNamespace(isNull=lambda: null, hashCode=lambda: 7)
         return types.SimpleNamespace(Name=name, TypeId=type_id, Shape=shape)
 
     def test_every_legacy_body_is_named_unchecked_with_the_cache_limit(self):
@@ -77,6 +78,8 @@ class WarmOnOpenTests(unittest.TestCase):
         with mock.patch.object(th, "damaged", side_effect=AssertionError("checked on the GUI thread")):
             self.assertEqual(self.open(objects), "receipt")
         self.assertEqual(self.sent, [(["VentSmall", "Roof"], th.CACHE_KEEP)])
+        # BUG-5098: a tool opened on the body in repair does not send it again; one still waiting is sent on its own
+        self.assertEqual(self.jobs._WARMED, {("vsmall", "VentSmall", 7)})
 
     def test_nothing_is_sent_without_the_lane_with_extensions_or_without_bodies(self):
         self.assertIsNone(self.open([self.body("VentSmall")], lane=False))

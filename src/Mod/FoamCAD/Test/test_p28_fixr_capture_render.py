@@ -28,9 +28,10 @@ class _Zoom:
 
 
 class _View:
-    def __init__(self, log, zoom):
+    def __init__(self, log, zoom, minimised=False):
         self.log, self.zoom = log, zoom
-        viewport = types.SimpleNamespace(repaint=lambda: log.append(("paint", zoom.value)))
+        window = types.SimpleNamespace(deliver=lambda: log.append(("paint", zoom.value)), isMinimized=lambda: minimised)
+        viewport = types.SimpleNamespace(update=lambda: log.append(("queue", zoom.value)), window=lambda: window)
         self.graphicsView = lambda: types.SimpleNamespace(viewport=lambda: viewport)
 
     def getSize(self):
@@ -52,7 +53,11 @@ class FrameCaptureTest(unittest.TestCase):
         view = _View(log, zoom)
         group = types.SimpleNamespace(GetString=lambda *a: "", SetString=lambda *a: None)
         app = types.SimpleNamespace(ParamGet=lambda path: group)
-        with patch_modules({"FoamApp": app}), \
+        # BUG-5037: Qt only queues a paint of an OpenGL view; it comes with the window's update request
+        qt = types.SimpleNamespace(
+            QEvent=type("QEvent", (), {"Type": types.SimpleNamespace(UpdateRequest=77), "__init__": lambda *a: None}),
+            QCoreApplication=types.SimpleNamespace(sendEvent=lambda window, event: window.deliver()))
+        with patch_modules({"FoamApp": app, "PySide6": types.SimpleNamespace(QtCore=qt), "PySide6.QtCore": qt}), \
                 mock.patch.object(rig, "effects_in", return_value=["shadows"]), \
                 mock.patch.object(navigation, "resume_now", lambda v: None), \
                 mock.patch.object(navigation, "held", contextlib.nullcontext), \
@@ -61,8 +66,20 @@ class FrameCaptureTest(unittest.TestCase):
             capture.grab(view, "x.png", 1400, 1820, "Current")
         steps = [(step, round(value, 6)) for step, value in log]
         self.assertIn(("paint", 156.0), steps)
+        self.assertLess(steps.index(("queue", 156.0)), steps.index(("paint", 156.0)))
         self.assertLess(steps.index(("paint", 156.0)), steps.index(("save", 156.0)))
         self.assertEqual(zoom.value, 120.0)
+
+    def test_a_minimised_window_is_drawn_offscreen(self):
+        # BUG-5073: it paints no frame, and the frame read back was garbage
+        log = []
+        with patch_modules({"FoamApp": types.SimpleNamespace()}), \
+                mock.patch.object(rig, "effects_in", return_value=["shadows"]):
+            how = capture.grab(_View(log, _Zoom(120.0), minimised=True), "x.png", 400, 300, "Current")
+        self.assertEqual(log, [("save", 120.0)])
+        self.assertEqual(how["method"], "offscreen")
+        self.assertIn("minimised", how["note"])
+        self.assertIn("shadows", how["note"])
 
 
 if __name__ == "__main__":

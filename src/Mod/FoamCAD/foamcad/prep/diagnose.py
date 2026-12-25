@@ -521,7 +521,8 @@ def interference_findings(
     * GEOM.SELF_INTERSECT (blocking): the kernel's own `check(True)` reports a
       BOPAlgo self-intersection in one body. `isValid()` does not.
     * GEOM.OVERLAP (blocking): two bodies share volume. Located at the centre
-      of the common region; `evidence["volume_mm3"]` says how much.
+      of the common region; `evidence["volume_mm3"]` says how much (None: not known).
+    * GEOM.OVERLAP_UNCHECKED (warning): the kernel could not say whether two bodies overlap.
     * GEOM.THIN_GAP (warning): two bodies are closer than `gap_mm` without
       touching. Located midway between the closest points. `gap_mm` defaults
       to the target cell size, else `RELATIVE_GAP` of the combined diagonal.
@@ -566,6 +567,8 @@ def interference_findings(
 
     if len(items) < 2:
         return findings
+    from ..cad import overlap  # noqa: PLC0415
+    from .policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
 
     combined = items[0][1].BoundBox
     for _label, shape in items[1:]:
@@ -586,34 +589,47 @@ def interference_findings(
             if not box_i.intersect(box_j):
                 continue
             (label_a, a), (label_b, b) = sorted((items[i], items[j]), key=lambda it: it[0])
-            try:
-                common = a.common(b)
-                volume = float(common.Volume) if common.Solids else 0.0
-            except Exception:  # noqa: BLE001 - a failed boolean is no evidence
-                common, volume = None, 0.0
-            if volume > OVERLAP_VOLUME_MM3:
+            found = overlap.measure(a, b, DEFAULT_TOLERANCE_MM, contact=False)
+            volume = found.volume
+            if found.failed:  # BUG-4909: no answer is not "no overlap"
+                findings.append(
+                    Finding(
+                        finding_id="GEOM.OVERLAP_UNCHECKED",
+                        severity=Severity.WARNING,
+                        entity=entity or label_a,
+                        explanation=(f"{label_a} and {label_b} could not be compared for an overlap: "
+                                     f"{found.failed}."),
+                        evidence={"bodies": [label_a, label_b],
+                                  "location_mm": _point(a.BoundBox.intersected(b.BoundBox).Center)},
+                        suggested_action="Repair the two bodies, then check again",
+                        auto_repair_available=False,
+                    )
+                )
+                continue
+            if found.exceeds(OVERLAP_VOLUME_MM3):
                 # BUG-1861: an exact repeat (the overlap is the whole of both bodies) is a duplicate
                 # import, not two parts to fuse; point at the operation that removes it.
                 try:
-                    duplicate = (abs(volume - a.Volume) <= 1e-6 * max(volume, 1.0)
-                                 and abs(volume - b.Volume) <= 1e-6 * max(volume, 1.0))
+                    duplicate = volume is not None and (abs(volume - a.Volume) <= 1e-6 * max(volume, 1.0)
+                                                        and abs(volume - b.Volume) <= 1e-6 * max(volume, 1.0))
                 except Exception:  # noqa: BLE001
                     duplicate = False
+                by = " (the shared volume could not be measured)" if volume is None else f" by {volume:.6g} mm^3"
                 findings.append(
                     Finding(
                         finding_id="GEOM.OVERLAP",
                         severity=Severity.BLOCKING,
                         entity=entity or label_a,
                         explanation=(
-                            f"{label_a} and {label_b} overlap by {volume:.6g} mm^3. "
+                            f"{label_a} and {label_b} overlap{by}. "
                             + (f"They are identical: {label_b} is a repeat of {label_a}."
                                if duplicate else
                                "A fluid domain cannot be cut from interpenetrating bodies.")
                         ),
                         evidence={
                             "bodies": [label_a, label_b],
-                            "volume_mm3": round(volume, 9),
-                            "location_mm": _point(common.BoundBox.Center),
+                            "volume_mm3": None if volume is None else round(volume, 9),
+                            "location_mm": _point(found.point if found.common is None else found.common.BoundBox.Center),
                         },
                         suggested_action=(
                             "Run PREP.REMOVE_DUPLICATES to drop the repeated body" if duplicate

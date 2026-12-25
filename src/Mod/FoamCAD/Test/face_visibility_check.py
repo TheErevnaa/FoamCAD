@@ -104,21 +104,25 @@ def state() -> None:
         r = env.run("CAD.VISIBILITY.FACES", quiet=True, **params)
         check(not r.succeeded and (stored(a), stored(b)) == before, "refused, state kept: %s -> %s" % (label, r.message[:90]))
 
-    # topology change clears the faces; a same-topology rebuild keeps them
+    # another body in its place clears the faces (PLAN-038 F-10-3: a face that is still there keeps its state)
+    from foamcad.cad import face_values
+
+    said = []
     a.Shape = Part.makeBox(30, 20, 20)
     env.doc.recompute()
     check(stored(a) == [1], "a same-topology rebuild (a bigger box) keeps the hidden faces: %s" % stored(a))
     check(hidden.reconcile(a) == [], "reconcile finds nothing to clear on the same topology")
-    a.Shape = Part.makeCylinder(5, 10)
-    env.doc.recompute()
-    cleared = hidden.reconcile(a)
-    check(cleared == [1] and stored(a) == [], "a topology change clears them and reports which: cleared %s now %s" % (cleared, stored(a)))
+    with face_values.notes_to(said):
+        a.Shape = Part.makeCylinder(5, 10)
+        env.doc.recompute()
+    check(stored(a) == [] and any("Face(s) 1 of 'A' were hidden" in text for text in said),
+          "a body with none of the faces clears them and says which: %s now %s" % (said, stored(a)))
     r = env.run("CAD.VISIBILITY.FACES", targets=[{"object": "A", "faces": [2]}])
     check(r.succeeded and stored(a) == [2], "the new topology can hide its own faces: %s" % stored(a))
     a.Shape = Part.makeBox(5, 5, 5)
     env.doc.recompute()
     r = env.run("CAD.VISIBILITY.FACES", targets=[{"object": "A", "faces": [1]}])
-    check(r.succeeded and stored(a) == [1], "the op itself clears faces hidden on an older topology before it adds: %s" % stored(a))
+    check(r.succeeded and stored(a) == [1], "a face of the body before is not hidden on the new one: %s" % stored(a))
 
     path = os.path.join(tempfile.mkdtemp(prefix="fv_"), "fv.FCStd")
     env.doc.saveAs(path)

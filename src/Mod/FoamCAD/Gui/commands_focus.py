@@ -151,18 +151,26 @@ COMMANDS = {
 class _Observer:  # pragma: no cover - needs a live document
     """Recompute -> topology check; save -> the file gets the real look."""
 
+    @staticmethod
+    def _later(call, obj):
+        """Outside the signal: the look of the other bodies, put back there, would go into the user's undo step."""
+        from PySide import QtCore  # noqa: PLC0415
+
+        document, name = obj.Document.Name, obj.Name
+        QtCore.QTimer.singleShot(0, lambda: document in FoamApp.listDocuments() and call(document, name))
+
     def slotRecomputedObject(self, obj):  # noqa: N802 - FoamCAD API
         if face_focus.active():
-            face_focus.state().revalidate(obj.Document.Name, obj.Name)
+            self._later(face_focus.state().revalidate, obj)
 
     def slotChangedObject(self, obj, prop):  # noqa: N802 - FoamCAD API
         # A Shape written directly (no recompute) must also end focus on that part.
         if prop == "Shape" and face_focus.active():
-            face_focus.state().revalidate(obj.Document.Name, obj.Name)
+            self._later(face_focus.state().revalidate, obj)
 
     def slotDeletedObject(self, obj):  # noqa: N802 - FoamCAD API
         if face_focus.active():
-            face_focus.state().forget(obj.Document.Name, obj.Name)
+            self._later(face_focus.state().forget, obj)
 
     def slotStartSaveDocument(self, doc, _filename):  # noqa: N802 - FoamCAD API
         if is_replica_copy(_filename):  # BUG-2663: a worker's replica copy leaves the focus alone

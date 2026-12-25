@@ -119,6 +119,13 @@ class PanelValueTests(unittest.TestCase):
         self.assertEqual(ids[default], "surfreg_2")
         self.assertEqual(labels, ["A", "B"])
 
+    def test_region_choice_takes_the_picked_face_only(self):
+        """BUG-4913: Face1 was found in the region of Face12, and Box in BigBox."""
+        rows = [{"display_name": "A", "sem_id": "surfreg_1", "members": ["Doc#Box.Face12", "Doc#BigBox.Face1"]},
+                {"display_name": "B", "sem_id": "surfreg_2", "members": ["Doc#Box.Face1"]}]
+        _labels, default, ids = gui.region_choices(rows, ["Box.Face1"])
+        self.assertEqual(ids[default], "surfreg_2")
+
     def test_region_choice_shows_names_and_asks_for_a_choice(self):
         """M7 D-B032-1: "Inlet  [surfreg_01M9N74D95V69HC91SJV8" was cut off, and Done put the hint on Inlet."""
         rows = [{"display_name": "Inlet", "sem_id": "surfreg_1", "members": ["Box.Face1"]},

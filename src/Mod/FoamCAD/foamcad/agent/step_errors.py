@@ -86,7 +86,7 @@ def classify(command_id: str, message: str, error_code: str = "", artifacts=()) 
         return "INVALID_INPUT", ("a line of zero length; a corner radius of half the side leaves no straight edge "
                                  "between the arcs, so leave that line out")
     kernel = kernel_of(message, artifacts)
-    blend = command_id.startswith(("CAD.FILLET", "CAD.CHAMFER", "DIRECT.ROUND", "DIRECT.CHAMFER"))
+    blend = command_id.startswith(("CAD.FILLET", "CAD.CHAMFER", "DIRECT.PULL.EDGE_ROUND"))
     if blend and (kernel or any(f.get("kind") == "blend_failed_edges" for f in _findings(artifacts))
                   or "failed to recompute" in message):
         code = "CHAMFER_SIZE_TOO_LARGE" if "CHAMFER" in command_id else "FILLET_RADIUS_TOO_LARGE"

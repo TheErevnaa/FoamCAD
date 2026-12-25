@@ -93,7 +93,8 @@ def main():
             settle(1.0)
             dock = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
             fields = getattr(dock, "_foamcad_fields", {}) if dock is not None else {}
-            check("Combine on %s opens preset to Merge" % [o.Label for o in objs],
+            check("Combine on %s opens preset to Merge (%s, %s)" % ([o.Label for o in objs], dock and dock.windowTitle(), [
+                w.text() for w in window.findChildren(QtWidgets.QLabel) if w.isVisible() and len(w.text()) > 25][-6:]),
                   "operation" in fields and fields["operation"][0].currentText() == "Merge")
             if "operation" not in fields:
                 return None
@@ -109,16 +110,17 @@ def main():
             return settled, shown
 
         check("the Combine button is on the ribbon", tool_button("FoamCAD_DirectCombineMerge") is not None)
-        # the BIM Column with an object that has no shape: a refusal that names it, not an internal error
+        # the BIM Column with an object that has no shape: refused by name before a panel opens (PLAN-038 F-13-4)
         undo_before = doc.UndoCount
-        # the exact preview refuses in the background and the panel shows it; Done then applies nothing (D5)
-        settled, shown = combine(column, scene)
-        seen = ["%s %s %s: %s" % (kind, r.status, getattr(r, "error_code", None), r.message) for kind, r in settled]
-        check("Column + Scene is not an internal error %s %r" % (seen, shown),
-              "internal error" not in shown.lower() and all(
-                  not r.succeeded and "INTERNAL" not in str(getattr(r, "error_code", None)) for _, r in settled))
-        check("the panel shows the refusal naming %s (%r)" % (scene.Label, shown),
-              scene.Label in shown and "no shape" in shown)
+        FoamGui.Selection.clearSelection()
+        for obj in (column, scene):
+            FoamGui.Selection.addSelection(doc.Name, obj.Name)
+        settle(0.3)
+        tool_button("FoamCAD_DirectCombineMerge").click()
+        settle(1.0)
+        said = [w.text() for w in window.findChildren(QtWidgets.QLabel) if w.isVisible() and "no geometry" in w.text()]
+        check("Column + Scene is refused naming %s (%s)" % (scene.Label, said),
+              any(scene.Label in text and "select a body" in text for text in said))
         check("the refusal changed nothing (undo %d -> %d)" % (undo_before, doc.UndoCount),
               doc.UndoCount == undo_before and not any(o.TypeId == "Part::MultiFuse" for o in doc.Objects))
         try:

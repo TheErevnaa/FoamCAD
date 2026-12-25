@@ -71,6 +71,18 @@ class HostedChoice(unittest.TestCase):
             self.assertEqual(choice["message"], HOSTED_REFUSAL)
             self.assertIn("open_app", choice["message"])
 
+    def test_several_tabs_and_none_chosen_is_said(self):
+        # BUG-4907: no window is guessed, also with one endpoint only, and nothing is started
+        self.window({"A": "sid-tab"})
+        self.file.write_text(json.dumps({"pid": None, "choose": True}), encoding="utf-8")
+        for hosted in ("1", "0"):
+            os.environ["FOAMCAD_HOSTED"] = hosted
+            choice = launcher_choice()
+            self.assertEqual((choice["action"], choice["message"]), (
+                "refuse", "Several FoamCAD tabs are open. Call `open_app` with app `foamcad` to choose one."))
+        self.file.write_text(json.dumps({"pid": os.getpid(), "choose": True}), encoding="utf-8")
+        self.assertEqual(launcher_choice()["session_id"], "sid-tab", "a pid is a choice")
+
     def test_hosted_without_a_window_file_never_starts(self):
         self.env.stop()
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": self.tmp.name, "FOAMCAD_HOSTED": "1"}):
@@ -154,6 +166,44 @@ class HostedServer(unittest.TestCase):
             call(server, "session_status")
         self.assertEqual(attached, ["sid-tab"])
         self.assertEqual(answers, [])
+
+    def test_the_file_is_read_at_every_call_also_while_attached(self):
+        # BUG-4907: the person or the agent chooses another tab between two calls
+        with tempfile.TemporaryDirectory() as tmp:
+            file = Path(tmp) / "w.json"
+            ran, attached = [], []
+            server = Server(SimpleNamespace())
+            server.launch_wait = 5
+            server.resolve = lambda: ran.append(1) or {"--unavailable": "chosen again"}
+
+            def attach(pid):
+                server.live, server.live_pid, server.unavailable = SimpleNamespace(close=lambda: None), pid, None
+
+            def step(state, name="workflow_state"):
+                if state is not None:
+                    file.write_text(state if isinstance(state, str) else json.dumps(state), encoding="utf-8")
+                ran.clear()
+                call(server, name)
+                attached.append((bool(ran), server.live is not None))
+                return attached[-1]
+
+            env = {"FOAMCAD_HOST_WINDOW_FILE": str(file)}
+            with mock.patch.dict(os.environ, env), mock.patch.object(Server, "drop_gone_live"), \
+                    mock.patch.object(Server, "check_live_owner"):
+                server.dispatch(INIT)
+                attach(11)
+                self.assertEqual(step({"pid": 11}), (False, True))
+                self.assertEqual(step({"pid": 11, "updated": "later"}), (False, True))
+                self.assertEqual(step("{"), (False, True), "half a file is no choice")
+                self.assertEqual(step({"pid": None}), (False, True), "no tab chosen anew")
+                self.assertEqual(step({"pid": 22}, "session_list"), (False, True))
+                self.assertEqual(step(None), (True, False), "another tab")
+                attach(22)
+                self.assertEqual(step(None), (False, True))
+                self.assertEqual(step({"pid": None, "choose": True}), (True, False), "several, none chosen")
+                attach(33)  # session_attach by hand: kept until the file names another tab
+                self.assertEqual(step(None), (False, True))
+                self.assertEqual(step({"pid": 33}), (False, True), "the tab it is attached to")
 
     def test_no_choice_while_attached_or_after_a_detach_by_hand(self):
         ran = []

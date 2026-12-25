@@ -32,6 +32,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import p24_live as L  # noqa: E402
 
+_run, L.run = L.run, (lambda *a, **k: None)  # that module runs its scenario at import: not here
+try:
+    from sketch_corner_gui_check import open_to_stay  # noqa: E402
+finally:
+    L.run = _run
+
 NAME = "bug3590_dimension_layout_gui_check"
 LINEAR = ("Distance", "DistanceX", "DistanceY")
 
@@ -47,6 +53,10 @@ def arm(name, centre, height):
             g.resetEdit()
         g.setEdit(name)
         v = g.ActiveView
+        animated = v.isAnimationEnabled()
+        v.setAnimationEnabled(False)  # the turn onto the sketch, still running, moves the camera after it is set below
+        v.viewTop()
+        v.setAnimationEnabled(animated)
         v.setCameraType("Orthographic")
         v.getCameraNode().orientation.setValue(0, 0, 0, 1)  # looking down -Z, Y up (sketch on XY)
         v.getCameraNode().height.setValue(height)
@@ -327,11 +337,14 @@ def scenario(live, lane):
         ok, reply = live.ex("CAD.SKETCH.CREATE", name=name, plane="XY")
         lane.check(ok, "fixture sketch %s is made over MCP" % name, "" if ok else str(reply)[:300])
 
-    def start(name, tool, centre, height):
+    def start(name, tool, centre, height, stay=False):
         live.esc_to_idle()
         live.gui(arm(name, centre, height))
         time.sleep(0.4)
-        live.open_tool(tool, wait_ms=1500)
+        if stay:
+            open_to_stay(live, tool)  # OD-1: a single click draws one line
+        else:
+            live.open_tool(tool, wait_ms=1500)
         time.sleep(0.5)
         live.ptr(action="move", point=[centre[0] - height * 0.4, centre[1] - height * 0.4, 0], wait_ms=300)
         time.sleep(0.4)
@@ -376,6 +389,10 @@ def scenario(live, lane):
         time.sleep(0.6)
         live.esc_to_idle()
 
+    def edges(name, count, what):
+        got = live.gui(lambda doc: len([g for g in doc.getObject(name).Geometry if hasattr(g, "StartPoint")]))
+        lane.check(got == count, "%s has %d edges" % (what, count), got)
+
     def constraints(name):
         got = live.gui(lambda doc: [(c.Type, c.First, int(c.FirstPos), c.Second, int(c.SecondPos), round(c.Value, 4))
                                     for c in doc.getObject(name).Constraints if c.Type in LINEAR + ("Radius",
@@ -385,17 +402,19 @@ def scenario(live, lane):
     # ---------------- the owner's L, typed values (Line tool)
     def l_typed():
         new_sketch("B3590L")
-        start("B3590L", "Sketcher_CreateLine", (35, 18), 110)
+        start("B3590L", "Sketcher_CreateLine", (35, 18), 110, stay=True)
         lines((20, 0), ((40, 0), (10, 90), (25, 180), (30, 90), (15, 180), (40, 270)))
+        edges("B3590L", 6, "the typed L")
         constraints("B3590L")
         judge("L-typed", "B3590L", (35, 18), 110)
 
     # ---------------- the owner's stepped shaft, typed values
     def shaft_typed():
         new_sketch("B3590Shaft")
-        start("B3590Shaft", "Sketcher_CreateLine", (75, 8), 230)
+        start("B3590Shaft", "Sketcher_CreateLine", (75, 8), 230, stay=True)
         lines((0, 0), ((10, 90), (30, 0), (5, 90), (55, 0), (2.5, 270), (50, 0), (2.5, 270), (15, 0), (10, 270),
                        (150, 180)))
+        edges("B3590Shaft", 10, "the typed shaft")
         constraints("B3590Shaft")
         judge("shaft-typed", "B3590Shaft", (75, 8), 230)
 

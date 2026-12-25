@@ -9,8 +9,8 @@ every edge is a straight line along the view direction: a sketch on the Front (X
 seen from Top. Two GUI routes report it:
 
 * A1 a plain document: Base View runs on a pool worker, which draws inline and refuses the view at once;
-* A3 a document that links another file: Base View runs in this process, TechDraw draws on its own thread, the view
-  commits and the status line reports it when the drawing finishes (``drawing_ready.watch_pending``).
+* A3 a document that links another file: Base View runs in this process and is refused at once as well (BUG-4773,
+  BUG-5030). The report of a view that turns out empty later is held by ``test_p27s11b_bug4262_async_hlr.py``.
 
 BUG-4262 (b): R24's A1_alt fixture drew too fast to show that Export PDF waits for views still drawing. Here a
 310 mm plate with 900 holes (906 faces, isometric hidden-line removal several seconds) is drawn with Make
@@ -208,11 +208,13 @@ def main():
         notice_before = notice()
         status_before = status()
         g.click(dock._foamcad_apply_button, 100)
-        receipt = dock._foamcad_receipt()
+        # OD-1: a form started by a single click closes with its commit and gives up its receipt; a refused one stays
+        receipt_of = lambda: getattr(dock, "_foamcad_receipt", lambda: None)()  # noqa: E731
+        receipt = receipt_of()
         if receipt is None:  # not deferred: the apply ran here, or the click was not taken (what ERE-3 showed)
-            g.wait(lambda: dock._foamcad_receipt() is not None or getattr(dock, "_foamcad_retired", False)
+            g.wait(lambda: receipt_of() is not None or getattr(dock, "_foamcad_retired", False)
                    or status() != status_before, 10.0)
-            receipt = dock._foamcad_receipt()
+            receipt = receipt_of()
         outcome = None
         if receipt is not None:
             final = _settled(receipt)
@@ -269,22 +271,11 @@ def main():
              "SETUP (App::Link to r15_lib.FCStd) + facade sketch + GUI New Sheet; READ",
              "depends on R15Lib (drawing commands then run in this process)",
              dependents == ["R15Lib"] and edges == [(0.0, 25.0, 0.0, 0.0)] and sheet_ok, "%s %s" % (dependents, edges))
-    from Gui import statusbar
-    statusbar._LAST_NOTICE[0] = ""
     view, detail, said = base_view(doc, "SkLine", "top")
-    reported = g.wait(lambda: "has no visible edges" in notice(), 60.0)
-    late = notice()
-    rec.step("A3 Base View from Top commits, and when TechDraw has drawn it the status line reports the empty view "
-             "with the end-on reason", "GUI panel as A1; READ the status-line notice for up to 60 s",
-             "one view; notice 'Drawing view <label> has no visible edges; from this direction every edge ... "
-             "(Undo removes the view)'",
-             view is not None and reported and "from this direction every edge" in late
-             and "(Undo removes the view)" in late and "solids or faces" not in late,
-             "%s | late notice=%r | waiting=%s edges=%s" % (
-                 detail, late[:260], None if view is None else view.waitingForResult(),
-                 None if view is None else len(view.getVisibleEdges())))
-    rec.step("A3b the reason comes from the view's own sources and direction", "READ handlers.seen_end_on",
-             "True for the Top view of the vertical line", view is not None and HD.seen_end_on(view), "")
+    rec.step("A3 Base View from Top is refused at once here too, with the end-on reason and nothing left behind",
+             "GUI panel as A1; READ status/notice", "as A1: no view; the reason names the direction",
+             view is None and "has no visible edges" in said and "from this direction every edge" in said
+             and "solids or faces" not in said, detail)
 
     # ================================================================== B: BUG-4262 (b), Export PDF straight after Make Drawing
     doc = new_doc("R15Heavy")
@@ -368,7 +359,10 @@ def main():
     receipt = receipts[-1] if receipts else None
     sub = receipt.submitted if receipt else None
     fin = receipt.finished if receipt else None
-    busy_at_submit = sub is not None and any(s[1] for s in samples if abs(s[0] - sub) <= 0.05)
+    # the samples on both sides of the submit; on a busy PC neither need be close to it (BUG-5096)
+    before = [s for s in samples if sub is not None and s[0] <= sub]
+    after = [s for s in samples if sub is not None and s[0] > sub]
+    busy_at_submit = bool(before and after and before[-1][1] and after[0][1])
     # while the export was queued (samples are taken, so the GUI thread was free) a view was still drawing; a pinned
     # export then runs inline in one GUI turn (the sampler is blocked until it ends)
     waiting = [s for s in samples if sub is not None and fin is not None and sub <= s[0] < fin and "PDF:" in s[4]]

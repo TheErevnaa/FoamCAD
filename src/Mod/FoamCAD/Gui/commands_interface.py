@@ -53,9 +53,9 @@ def open_interface_report(selection):  # pragma: no cover - GUI
 
     dock = show_options(
         "Interface Report", "Interface Report", fields, run, header=panel.header,
-        instructions=("Report lists how each pair of bodies meets. It never imprints, merges "
+        instructions=(tr("Report lists how each pair of bodies meets. It never imprints, merges "
                       "or names anything; Share Topology and CHT Contact act on what it shows. "
-                      "Done or Esc closes it; the model is not changed."),  # M7 D-B030-8
+                      "Done or Esc closes it; the model is not changed.")),  # M7 D-B030-8
         prompt=tr("Review how the bodies meet; Done closes the report and changes nothing."),
     )
     if dock is not None:

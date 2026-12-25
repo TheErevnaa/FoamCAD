@@ -37,6 +37,8 @@ import sys
 from pathlib import Path
 
 import FoamApp as App
+from foamcad.scene.model import is_scene_object  # noqa: E402
+from job_wait import wait_idle  # noqa: E402
 import FoamGui as Gui
 from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 
@@ -297,6 +299,7 @@ def escape_tools():
 
 def make_box(doc, name="Box"):
     """A box through the real Box tool (ribbon click, Enter in the Length field)."""
+    undo0 = doc.UndoCount
     button = ribbon_button("FoamCAD_CreateBox")
     click(button)
     settle(400)
@@ -304,7 +307,11 @@ def make_box(doc, name="Box"):
     length = dock._foamcad_fields["length"][0]
     length.setFocus()
     settle(100)
-    QtTest.QTest.keyClick(length, QtCore.Qt.Key_Return)
+    QtTest.QTest.keyClick(length, QtCore.Qt.Key_Return)  # PLAN-027 D5: nothing was typed, so the first Enter asks
+    settle(400)
+    if doc.UndoCount == undo0:
+        QtTest.QTest.keyClick(length, QtCore.Qt.Key_Return)
+    wait_idle(60.0)
     settle(900)
     # W7-X27 (BUG-3501): the Box tool stays open for the next box after Enter, with its value pill on the canvas,
     # which by design takes the letter keys (toolmode.canvas_box_has_keys); H in the 3D view went to the pill and
@@ -632,7 +639,9 @@ def section_a_unavailable():
     check(expected in notice, "A: choosing Hide with nothing selected shows that reason (%r)" % notice[:140])
     check(expected in html.unescape(hide.toolTip() if hide is not None else ""),
           "A: the greyed Hide button shows it too")
-    check(len(doc.Objects) == 0 and doc.UndoCount == 0, "A: the refused commands changed nothing")
+    made = [o.Name for o in doc.Objects if not is_scene_object(o)]  # PLAN-028: a new document gets its scene
+    steps = doc.UndoCount - any(is_scene_object(o) for o in doc.Objects)  # the scene is an undo step of its own (BUG-4892)
+    check(not made and steps == 0, "A: the refused commands changed nothing (%s, undo steps %d)" % (made, steps))
     return doc
 
 

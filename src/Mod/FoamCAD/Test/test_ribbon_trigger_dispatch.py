@@ -104,7 +104,9 @@ class RibbonTriggerDispatchTests(unittest.TestCase):
         with patch.object(ribbon, "_registered_enabled", side_effect=enabled), \
                 patch.object(builtins, "__import__", side_effect=import_draft), \
                 patch.object(ribbon.FoamGui, "Snapper", None, create=True), \
-                patch.object(ribbon.FoamApp, "ActiveDocument", object(), create=True):
+                patch.object(ribbon.FoamApp, "ActiveDocument", object(), create=True), \
+                patch("Gui.commands_drafting.install_draft_helpers"):  # test_draft_helpers_install has its own tests;
+            # with the real Draft folder on sys.path it would load Draft against the stand-in FoamGui
             self.assertTrue(ribbon._ensure_grid_command())
         self.assertTrue(state["registered"])
 

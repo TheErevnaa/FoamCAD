@@ -6799,6 +6799,14 @@ oder mit den Formen innerhalb einer Verbindung durch.
     </message>
   </context>
   <context>
+    <name>Notifications</name>
+    <message>
+      <location filename="../../../App/PartFeatures.cpp" line="603"/>
+      <source>Whether the wall came out right could not be checked. Please look at it.</source>
+      <translation>Ob die Wand richtig entstanden ist, konnte nicht geprüft werden. Bitte ansehen.</translation>
+    </message>
+  </context>
+  <context>
     <name>Exceptions</name>
     <message>
       <location filename="../../../App/Geometry.cpp" line="6656"/>

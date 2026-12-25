@@ -217,9 +217,12 @@ def scenario(live, lane):
     live.shot("layout-1366x768")
     canvas = (shape.get("canvas") or [0, 0])[1]
     # ---- compacted split buttons in the 1366-wide window (BUG-3126)
-    live.tab("Assembly")
-    time.sleep(0.3)
-    faces = live.gui(split_faces)
+    # PLAN-034 changed what each tab holds, so the tabs with split buttons are all read, not Assembly alone
+    faces = []
+    for label in ("Assembly", "Design", "Sketch", "Surface", "Display", "Drawing", "Drafting"):
+        live.tab(label)
+        time.sleep(0.3)
+        faces += [dict(f, tab=label) for f in live.gui(split_faces)]
     lane.note("compact split buttons: %s" % faces)
     lane.check(faces and all(f["centre_on_face"] for f in faces),
                "BUG-3126: a compacted split button's middle runs its command (the drop-down is only its strip)",

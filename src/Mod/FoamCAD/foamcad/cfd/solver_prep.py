@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import partial
 
 from ..cad.handlers import GeometryError, _doc, _foamcad, _object, _record, _recompute, _require
+from ..cad.partdesign import world_shape
 from ..cad.units import to_mm
 from ..facade.dispatch import HandlerContext, document_signatures
 from ..facade.envelope import EntityRef, OperationArtifact, SemanticImpact
@@ -157,7 +159,8 @@ def _thin_surface(ctx: HandlerContext, role: SemanticRole, interpretation: str, 
     for reference in references:
         if not 1 <= int(reference[4:]) <= len(shape.Faces):
             raise GeometryError(f"{label}: {obj.Name} has no {reference}")
-    H._check_baffle_in_fluid(ctx, obj, [shape.Faces[int(r[4:]) - 1] for r in references])
+    placed = world_shape(obj).Faces
+    H._check_baffle_in_fluid(ctx, obj, [placed[int(r[4:]) - 1] for r in references])
     region = SemanticRegion(
         sem_id=new_surface_region_id(),
         names=NameTriple.from_display(str(ctx.command.params.get("name", default_name))),
@@ -266,8 +269,9 @@ def enclosure_with_tags(ctx: HandlerContext) -> None:
     name = provenance.payload["result"] if provenance is not None else ctx.created[-1].identifier
     obj = _object(ctx, name)
     FoamApp = _foamcad()
-    box = FoamApp.BoundBox(*bounds["min"], *bounds["max"]) if bounds else obj.Shape.BoundBox
-    faces_by_side = _side_faces(obj.Shape, box)
+    shape = world_shape(obj)
+    box = FoamApp.BoundBox(*bounds["min"], *bounds["max"]) if bounds else shape.BoundBox
+    faces_by_side = _side_faces(shape, box)
     from ..naming.handlers import surface_create  # noqa: PLC0415
 
     by_role: dict[str, list[str]] = {}
@@ -301,7 +305,7 @@ def _axis_from_face(ctx: HandlerContext, reference: str, margin_mm: float) -> di
     name, _, sub = reference.rpartition(".")
     obj = _object(ctx, name)
     try:
-        face = obj.Shape.getElement(sub)
+        face = world_shape(obj).getElement(sub)
     except Exception:  # noqa: BLE001 - the kernel's message is not actionable
         raise _refuse(ctx, f"{reference} is not a face of {name}") from None
     surface = getattr(face, "Surface", None)
@@ -382,7 +386,7 @@ def cht_with_gap_close(ctx: HandlerContext) -> None:
     fluid = _object(ctx, str(_require(ctx, "fluid")))
     solid = _object(ctx, str(_require(ctx, "solid")))
     tolerance = to_mm(params.get("tolerance", _mm(0.001)))
-    gap = float(fluid.Shape.distToShape(solid.Shape)[0])
+    gap = float(world_shape(fluid).distToShape(world_shape(solid))[0])
     before = _volumes((fluid, solid))
     closed = None
     changes: dict = {"close_gap": None}
@@ -415,16 +419,21 @@ def cht_with_gap_close(ctx: HandlerContext) -> None:
 def _auto_bodies(ctx: HandlerContext, tolerance: float) -> list[str]:
     """Visible solid leaf bodies of the document that touch another one within `tolerance`."""
     doc = _doc(ctx)
+
+    def free(o):  # nothing uses it, and the Parts and folders that hold it are shown too
+        return getattr(o, "Visibility", True) and all(
+            (p.isDerivedFrom("App::Part") or p.isDerivedFrom("App::DocumentObjectGroup"))
+            and o in p.Group and free(p) for p in o.InList)
+
     solids = [o for o in doc.Objects
-              if getattr(o, "Shape", None) is not None and not o.Shape.isNull() and o.Shape.Solids
-              and not o.InList and o.Name != "SharedTopology" and getattr(o, "Visibility", True)
-              and not o.isDerivedFrom("App::DocumentObjectGroup")]
+              if o.isDerivedFrom("Part::Feature") and not o.Shape.isNull() and o.Shape.Solids
+              and o.Name != "SharedTopology" and free(o)]
+    shapes = [world_shape(o) for o in solids]
     touching: set[str] = set()
     for i in range(len(solids)):
         for j in range(i + 1, len(solids)):
-            a, b = solids[i], solids[j]
-            if a.Shape.distToShape(b.Shape)[0] <= tolerance + 1e-9:
-                touching.update((a.Name, b.Name))
+            if shapes[i].distToShape(shapes[j])[0] <= tolerance + 1e-9:
+                touching.update((solids[i].Name, solids[j].Name))
     return [o.Name for o in solids if o.Name in touching]
 
 
@@ -450,7 +459,7 @@ def share_topology_auto(ctx: HandlerContext) -> None:
     if auto_bodies:
         reach = tolerance
         if auto_tol:  # joint gaps up to 1e-3 of the document's extent count as touching
-            boxes = [o.Shape.BoundBox for o in _doc(ctx).Objects
+            boxes = [world_shape(o).BoundBox for o in _doc(ctx).Objects
                      if getattr(o, "Shape", None) is not None and not o.Shape.isNull() and o.Shape.Solids]
             if boxes:
                 union = boxes[0]
@@ -464,14 +473,15 @@ def share_topology_auto(ctx: HandlerContext) -> None:
         changes["bodies"] = names
     objs = [_object(ctx, str(n)) for n in names]
     for obj in objs:  # fix2: a body without a shape (a Scene) is refused by name before any shape is read
-        if getattr(obj, "Shape", None) is None or not obj.Shape.Solids:
+        if getattr(obj, "Shape", None) is None or not obj.Shape.Solids or obj.isDerivedFrom("App::Part"):
             raise _refuse(ctx, f"{obj.Label} is not a solid body; share topology joins solid bodies only, so "
                                f"take it out of the list")
+    shapes = [world_shape(o) for o in objs]
     if auto_tol:
-        box = objs[0].Shape.BoundBox
-        for o in objs[1:]:
-            box = box.united(o.Shape.BoundBox)
-        gaps = [objs[i].Shape.distToShape(objs[j].Shape)[0]
+        box = shapes[0].BoundBox
+        for shape in shapes[1:]:
+            box = box.united(shape.BoundBox)
+        gaps = [shapes[i].distToShape(shapes[j])[0]
                 for i in range(len(objs)) for j in range(i + 1, len(objs))]
         try:
             tolerance, basis = hints.estimate_tolerance(gaps, box.DiagonalLength)
@@ -482,21 +492,27 @@ def share_topology_auto(ctx: HandlerContext) -> None:
     before = _volumes(objs)
     moved = []
     if owner != "refuse":
+        from ..cad.overlap import measure  # noqa: PLC0415
+        from ..prep.policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
+
         for i in range(len(objs)):
             for j in range(i + 1, len(objs)):
-                common = objs[i].Shape.common(objs[j].Shape)
-                volume = sum(s.Volume for s in common.Solids)
-                if volume > 1e-9 * min(sum(s.Volume for s in objs[i].Shape.Solids),  # BUG-1860
-                                       sum(s.Volume for s in objs[j].Shape.Solids)):
+                found = measure(shapes[i], shapes[j], DEFAULT_TOLERANCE_MM, contact=False)
+                if found.failed:  # BUG-4909: not known to be clear of each other
+                    raise _refuse(ctx, f"{objs[i].Name} and {objs[j].Name} could not be compared for an overlap "
+                                       f"({found.failed}); repair them first")
+                if found.exceeds(1e-9 * min(sum(s.Volume for s in shapes[i].Solids),  # BUG-1860
+                                            sum(s.Volume for s in shapes[j].Solids))):
                     keeper, cutter = hints.overlap_owner_index(owner, i, j)
-                    trimmed = objs[cutter].Shape.cut(objs[keeper].Shape)
+                    trimmed = shapes[cutter].cut(shapes[keeper])
                     if not trimmed.Solids:
                         raise _refuse(ctx, f"{objs[keeper].Name} swallows {objs[cutter].Name}; nothing would be left")
                     H._hold(objs[cutter], trimmed)
                     _recompute(ctx, objs[cutter])
+                    shapes[cutter] = world_shape(objs[cutter])
                     ctx.modified.append(EntityRef("object", objs[cutter].Name))
                     moved.append({"keeper": objs[keeper].Name, "cut": objs[cutter].Name,
-                                  "overlap_mm3": round(volume, 6)})
+                                  "overlap_mm3": None if found.volume is None else round(found.volume, 6)})
     _with_params(ctx, H.share_topology, **changes)
     for artifact in reversed(ctx.artifacts):
         if artifact.kind == "shared_topology":
@@ -507,7 +523,8 @@ def share_topology_auto(ctx: HandlerContext) -> None:
             break
     for item in moved:
         ctx.warnings.append(
-            f"overlap of {item['overlap_mm3']:.6g} mm^3 kept in {item['keeper']} and cut from {item['cut']} "
+            f"overlap{'' if item['overlap_mm3'] is None else ' of %.6g mm^3' % item['overlap_mm3']} "
+            f"kept in {item['keeper']} and cut from {item['cut']} "
             f"(overlap_owner={owner}); that is an ownership decision, check it is the one you meant."
         )
     ctx.warnings.extend(volume_changes(objs, before))
@@ -560,11 +577,12 @@ def subtract_with_naming(ctx: HandlerContext) -> None:
     if mode == "combined" or len(record.payload["obstacles"]) == 1:
         groups.append((prefix, list(walls)))
     else:
-        faces = [result.Shape.Faces[int(w[4:]) - 1] for w in walls]
+        placed = world_shape(result).Faces
+        faces = [placed[int(w[4:]) - 1] for w in walls]
         remaining = list(range(len(walls)))
         for name in record.payload["obstacles"]:
             obstacle = _object(ctx, name)
-            on = H._on_skin([faces[k] for k in remaining], obstacle.Shape.Faces)
+            on = H._on_skin([faces[k] for k in remaining], world_shape(obstacle).Faces)
             mine = [remaining[k] for k, flag in enumerate(on) if flag]
             if mine:
                 groups.append((f"{prefix} {obstacle.Label}", [walls[k] for k in mine]))
@@ -610,9 +628,13 @@ def cap_all_openings(ctx: HandlerContext) -> None:
     wants for a developed profile); the new end faces are named, role unclassified: which opening is the
     inlet and which the outlet is the analyst's call. Proposals are accepted wholesale here only because
     this command is the explicit cap-all; DETECT_OPENINGS plus `caps_accepted` remains the picky route.
+
+    Run again on the same walls it replaces the fluid it made (F-11-9): the regions on its faces follow, and an
+    opening that has a region already gets no second one.
     """
     from . import handlers as H  # noqa: PLC0415
-    from ..naming.handlers import surface_create  # noqa: PLC0415
+    from ..naming.handlers import PUBLISHED_INTENTS, surface_create  # noqa: PLC0415
+    from .cuts import _unique_name  # noqa: PLC0415
 
     params = ctx.command.params
     extension = to_mm(params["extension"]) if params.get("extension") is not None else 0.0
@@ -639,17 +661,14 @@ def cap_all_openings(ctx: HandlerContext) -> None:
     for key in ("name", "region_name", "policy", "tolerance", "max_deviation", "leak_max_gap"):
         if params.get(key) is not None:
             extract_params[key] = params[key]
-    _stage(ctx, "CFD.EXTRACT_INTERNAL", extract_params, H.extract_internal)
-    cavities = next(a for a in reversed(ctx.artifacts) if a.kind == "extracted_cavities").payload["cavities"]
-    if len(cavities) != 1:
-        ctx.warnings.append(f"{len(cavities)} fluid volumes were extracted; extension and naming use the first")
-    fluid = _object(ctx, cavities[0]["object"])
     accepted = [p for p in proposals if p["id"] in accept]
     ends: list[dict] = []
     FoamApp = _foamcad()
-    scale = max(fluid.Shape.BoundBox.DiagonalLength, 1.0)
-    shape = fluid.Shape
-    if extension > 0.0:
+
+    def extend(name):
+        fluid = _object(ctx, name)
+        shape = fluid.Shape
+        scale = max(shape.BoundBox.DiagonalLength, 1.0)
         prisms = []
         for p in accepted:
             centre, normal = FoamApp.Vector(*p["centre"]), FoamApp.Vector(*p["normal"])
@@ -670,7 +689,16 @@ def cap_all_openings(ctx: HandlerContext) -> None:
             H._hold(fluid, fused)
             _recompute(ctx, fluid)
             ctx.modified.append(EntityRef("object", fluid.Name))
-            shape = fluid.Shape
+
+    _stage(ctx, "CFD.EXTRACT_INTERNAL", extract_params,
+           partial(H.extract_internal, again=True, shaped=extend if extension > 0.0 else None))
+    cavities = next(a for a in reversed(ctx.artifacts) if a.kind == "extracted_cavities").payload["cavities"]
+    if len(cavities) != 1:
+        ctx.warnings.append(f"{len(cavities)} fluid volumes were extracted; extension and naming use the first")
+    fluid = _object(ctx, cavities[0]["object"])
+    shape = fluid.Shape
+    scale = max(shape.BoundBox.DiagonalLength, 1.0)
+    fresh = 0
     for ordinal, p in enumerate(accepted, start=1):
         centre, normal = FoamApp.Vector(*p["centre"]), FoamApp.Vector(*p["normal"])
         normal.normalize()
@@ -679,10 +707,14 @@ def cap_all_openings(ctx: HandlerContext) -> None:
         if not indexes:
             continue
         name = f"Opening {ordinal}" + (" end" if extension > 0.0 else "")
-        if params.get("name_caps", True):
+        faces = [TopologicalEntityRef(fluid.Name, f"Face{i}", _doc(ctx).Name) for i in indexes]
+        faces = [ref for ref in faces if not any(region.intent in PUBLISHED_INTENTS for region in
+                                                 ctx.regions.regions_containing(ref, ctx.revision.rev_id))]
+        if params.get("name_caps", True) and faces:
+            fresh += 1
             _stage(ctx, "SEM.SURFACE.CREATE", {
-                "name": f"{fluid.Label} {name}", "role": "unclassified",
-                "members": [f"{fluid.Name}.Face{i}" for i in indexes],
+                "name": _unique_name(ctx, f"{fluid.Label} {name}"), "role": "unclassified",
+                "members": [f"{fluid.Name}.{ref.subelement}" for ref in faces],
                 "description": f"opening {p['id']} capped by CFD.CAP_ALL_OPENINGS"
                                + (f", extended {extension:.6g} mm" if extension > 0.0 else ""),
             }, surface_create)
@@ -698,6 +730,9 @@ def cap_all_openings(ctx: HandlerContext) -> None:
             f"{len(skipped)} proposed opening(s) need review and were not capped: "
             + ", ".join(p["id"] for p in skipped))
     ctx.warnings.append(
+        "all proposed openings were capped by this command; their regions kept their names and roles. An extension "
+        "is not re-applied if the walls change and the fluid is refreshed."
+        if params.get("name_caps", True) and not fresh else
         "all proposed openings were capped by this command; the end faces are named but not classified as "
         "inlet or outlet. An extension is not re-applied if the walls change and the fluid is refreshed."
     )
@@ -784,6 +819,7 @@ def select_adjacent(ctx: HandlerContext) -> None:
         _stage(ctx, "SEM.SELECTION.SAVE", {"name": str(save), "members": faces,
                                            "description": f"faces within {rings} ring(s) of {origin}"},
                selection_save)
+        ctx.modified.append(EntityRef("selection", str(save)))  # BUG-4764: a change, so the command is no read
 
 
 # ------------------------------------------------------------ size hints (R4-m56, R4-m57, R4-m55)
@@ -853,14 +889,15 @@ def proximity_hints(ctx: HandlerContext) -> None:
     cells = int(params.get("cells_across", 3))
     apply = bool(params.get("apply", True))
     objs = [_object(ctx, str(n)) for n in names]
+    shapes = [world_shape(o) for o in objs]
     rows = []
     for i in range(len(objs)):
         for j in range(i + 1, len(objs)):
             a, b = objs[i], objs[j]
-            if a.Shape.distToShape(b.Shape)[0] > max_gap:
+            if shapes[i].distToShape(shapes[j])[0] > max_gap:
                 continue
-            for fa, face_a in enumerate(a.Shape.Faces, start=1):
-                for fb, face_b in enumerate(b.Shape.Faces, start=1):
+            for fa, face_a in enumerate(shapes[i].Faces, start=1):
+                for fb, face_b in enumerate(shapes[j].Faces, start=1):
                     gap = face_a.distToShape(face_b)[0]
                     if not 1e-9 < gap <= max_gap:
                         continue
@@ -916,14 +953,14 @@ def export_for_solver(ctx: HandlerContext) -> None:
     The chain a solver hand-off needs, with one set of choices: PUB.VALIDATE_PACKAGE (recorded, never
     skipped), PUB.CFD_GEOMETRY with the chosen `preset` into `output_dir`, then (unless `package=False`)
     PUB.PUBLISH_PACKAGE (exact STEP + STL + manifest) into `output_dir/foamcad_package`, and an
-    `export_for_solver.json` summary of every file. The underlying operations refuse before writing; the
+    `export_for_solver.json` summary of every file. The files reach `output_dir` together, or none does; the
     summary is written last, so a refused export leaves no summary claiming success.
     """
     import json  # noqa: PLC0415
     import os  # noqa: PLC0415
 
     from ..publish import handlers as PH  # noqa: PLC0415
-    from ..publish.cfd_geometry import cfd_geometry  # noqa: PLC0415
+    from ..publish.cfd_geometry import cfd_geometry, replacing_set  # noqa: PLC0415
 
     params = ctx.command.params
     out = str(_require(ctx, "output_dir"))
@@ -935,18 +972,18 @@ def export_for_solver(ctx: HandlerContext) -> None:
     geometry_params = {k: params[k] for k in ("preset", "units", "format", "regions", "combined",
                                               "combined_name", "deviation_mm", "require_fluid_volume")
                        if k in params}
-    geometry_params["output_dir"] = out
-    _stage(ctx, "PUB.CFD_GEOMETRY", geometry_params, cfd_geometry)
-    geometry = next(a for a in reversed(ctx.artifacts) if a.kind == "cfd_geometry")
     package_dir = os.path.join(out, "foamcad_package")
-    package = None
-    if do_package:
-        package_params = {"output_dir": package_dir}
-        for k in ("require_fluid_volume", "deviation_mm", "project_id"):
-            if k in params:
-                package_params[k] = params[k]
-        _stage(ctx, "PUB.PUBLISH_PACKAGE", package_params, PH.publish_package)
-        package = next(a for a in reversed(ctx.artifacts) if a.kind == "package")
+    with replacing_set(out), PH.all_or_nothing(ctx, out) as staging:
+        geometry_params["output_dir"] = staging
+        _stage(ctx, "PUB.CFD_GEOMETRY", geometry_params, cfd_geometry)
+        if do_package:
+            package_params = {"output_dir": os.path.join(staging, "foamcad_package")}
+            for k in ("require_fluid_volume", "deviation_mm", "project_id"):
+                if k in params:
+                    package_params[k] = params[k]
+            _stage(ctx, "PUB.PUBLISH_PACKAGE", package_params, PH.publish_package)
+    geometry = next(a for a in reversed(ctx.artifacts) if a.kind == "cfd_geometry")
+    package = next(a for a in reversed(ctx.artifacts) if a.kind == "package") if do_package else None
     summary = {
         "schema": "foamcad.export_for_solver/1",
         "revision": str(ctx.revision.rev_id),

@@ -25,9 +25,9 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from commands_display import _DisplayCommand, _invoke_then, selected_objects  # type: ignore[no-redef]
     from statusbar import notify, user_error, user_message  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
 
 #: Rows a list shows at once; the search narrows the rest.
 LIST_ROWS = 300
@@ -36,10 +36,10 @@ NEW_MATERIAL = "New material"
 
 
 def _report_mapping(summary, text):  # pragma: no cover - application integration
-    """An opened file's earlier material names were mapped: the Report view has every line, the status bar the
-    first."""
-    FoamApp.Console.PrintWarning(text)
-    notify("[FoamCAD] %s" % summary, "warning")
+    """An opened file's earlier material names were mapped, or its element names computed again (BUG-5054): the Report
+    view has every line, the status bar the first."""
+    FoamApp.Console.PrintWarning("".join(kernel_words(line) for line in text.splitlines(keepends=True)))
+    notify("[FoamCAD] %s" % kernel_words(summary), "warning")
 
 
 material_names.REPORTER[0] = _report_mapping
@@ -247,9 +247,9 @@ def open_library():  # pragma: no cover - GUI
     dock = show_options(
         "MaterialLibrary", "Material Library", fields, apply,
         header=_browser(state, "id", lambda: _kind_of(state, None)),
-        instructions=("Search the library and click a material to read its values, each with its source. Fluid "
+        instructions=(tr("Search the library and click a material to read its values, each with its source. Fluid "
                       "values are at 20 °C and 1 atm; a solid's density is its source's design value. Done writes "
-                      "the shown material's values to the Report view; nothing in the model changes. Esc closes."),
+                      "the shown material's values to the Report view; nothing in the model changes. Esc closes.")),
         prompt=tr("Search, click a material to read its values; Esc closes."))
     _bind(dock, state, "id", "kind")
     return dock
@@ -257,10 +257,12 @@ def open_library():  # pragma: no cover - GUI
 
 def open_assign(objects):  # pragma: no cover - GUI
     from .options_host import OptionField, show_options  # noqa: PLC0415
+    from foamcad.cad.assembly_scale import definition  # noqa: PLC0415
     from foamcad.cad.part_properties import part_properties  # noqa: PLC0415
 
     names = [obj.Name for obj in objects]
-    current = part_properties(getattr(objects[0], "getLinkedObject", lambda *_: objects[0])(True))["material_id"]
+    part = definition(objects[0]) or objects[0]
+    current = part_properties(getattr(part, "getLinkedObject", lambda *_: part)(True))["material_id"]
     state = SimpleNamespace()
     fields = (
         OptionField("kind", "Show", "choice", "Solids", choices=tuple(KIND_CHOICES),
@@ -297,9 +299,9 @@ def open_assign(objects):  # pragma: no cover - GUI
     dock = show_options(
         "MaterialAssign", "Assign Material", fields, apply,
         header=_browser(state, "material", lambda: _kind_of(state, "solid"), current),
-        instructions=("Click a material: the selected bodies get its name, library id and density (one undo "
+        instructions=(tr("Click a material: the selected bodies get its name, library id and density (one undo "
                       "step), which the BOM, the mass figures and the FoamMesh hand-off then read. The density "
-                      "and its source show under the list. Enter or Done assigns; Esc closes."),
+                      "and its source show under the list. Enter or Done assigns; Esc closes.")),
         prompt=tr("Click a material for the selected bodies, then Enter."))
     _bind(dock, state, "material", "kind")
     return dock
@@ -334,10 +336,10 @@ def open_fluid(document):  # pragma: no cover - GUI
     dock = show_options(
         "MaterialFluid", "Domain Fluid", fields, apply,
         header=_browser(state, "fluid", lambda: "fluid", current),
-        instructions=("Click the fluid of the flow domain. Its library id is kept in the document (one undo "
+        instructions=(tr("Click the fluid of the flow domain. Its library id is kept in the document (one undo "
                       "step) and written into the FoamMesh hand-off, where a fluid region with no material of "
                       "its own reads it; FoamMesh and FoamFlow look the fluid up by that id. Values shown are at "
-                      "20 °C and 1 atm. Enter or Done records it; an empty id clears it; Esc closes."),
+                      "20 °C and 1 atm. Enter or Done records it; an empty id clears it; Esc closes.")),
         prompt=tr("Click the fluid of the flow domain, then Enter."))
     _bind(dock, state, "fluid")
     return dock
@@ -367,7 +369,7 @@ def open_user():  # pragma: no cover - GUI
         OptionField("edit", "Material", "choice", NEW_MATERIAL, choices=(NEW_MATERIAL, *known), remember=False,
                     help="A new material, or one of yours to change"),
         OptionField("name", "Name", "text", "", remember=False,
-                    help="The material's name; its id is user.<name>, so it never replaces a library material"),
+                    help="The material's name; its id is made from it and starts with user., so it never replaces a library material"),
         OptionField("kind", "Kind", "choice", "Solid", choices=("Solid", "Fluid"), remember=False),
         OptionField("density", "Density (kg/m³)", "number", 0.0, minimum=0.0, maximum=1.0e5, remember=False,
                     help="Density in kg/m³; a fluid's at 20 °C and 1 atm"),
@@ -391,13 +393,18 @@ def open_user():  # pragma: no cover - GUI
         user_message("[FoamCAD] %s %s\n" % (text, entry.density_text() if entry is not None else ""))
         for note in library.notes:
             user_message("[FoamCAD] %s\n" % note)
+        note = material_library.name_note(entry)
+        if note and FoamApp.ActiveDocument is None:  # with a document the operation's warning says it
+            user_message("[FoamCAD] %s\n" % kernel_words(note))
         return text
 
     def apply(values):
         try:
             record = user_record(values)  # the form's own refusals, before anything runs
+            edited = known.get(str(values.get("edit") or ""))  # F-10-10: a new name renames the one picked
             if FoamApp.ActiveDocument is None:  # no document, so no facade session: the operation's two calls
-                return _done(saved(record["id"], material_library.save_user_material(folder, record)))
+                path = material_library.save_user_material(folder, record, edited.id if edited else None)
+                return _done(saved(record["id"], path))
         except (material_library.MaterialError, OSError, ValueError) as exc:
             return _refused(str(exc))
         fluid = record.get("fluid") or {}
@@ -413,7 +420,7 @@ def open_user():  # pragma: no cover - GUI
 
         return _invoke_then("CAD.MATERIAL.USER.SET", then, name=record["name"], density=record["density"]["value"],
                             kind="fluid" if "fluid" in record else "solid",
-                            source=str(values.get("source") or ""), **params)
+                            source=str(values.get("source") or ""), **({"id": edited.id} if edited else {}), **params)
 
     def header(body):
         from PySide import QtCore, QtWidgets  # noqa: PLC0415
@@ -427,10 +434,10 @@ def open_user():  # pragma: no cover - GUI
 
     dock = show_options(
         "MaterialUser", "User Material", fields, apply, header=header,
-        instructions=("Add a material of your own, or pick one of yours to change it. It is saved as a file in "
+        instructions=(tr("Add a material of your own, or pick one of yours to change it. It is saved as a file in "
                       "your user data folder (never in the shipped library), listed with the library's "
-                      "materials under the id user.<name>, and its values are yours: give their source. "
-                      "Enter or Done saves; Esc closes."),
+                      "materials under an id that starts with user., and its values are yours: give their source. "
+                      "Enter or Done saves; Esc closes.")),
         prompt=tr("Type the material's name, density and source, then Enter."), auto_apply=False)
     if dock is None:
         return None

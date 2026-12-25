@@ -97,7 +97,8 @@ def done(dock, wait=True):
     before = doc.UndoCount if doc is not None else None
     dock._foamcad_apply_button.click()
     if wait:
-        wait_for(lambda: options_dock() is None, 20000)
+        if not wait_for(lambda: options_dock() is None, 20000):
+            print('[INFO] Done left the panel open: %s' % options_dock()._foamcad_status.text(), flush=True)
         # the commit is deferred: the panel can go a moment before its undo step lands (BUG-3182 r2)
         if doc is not None:
             wait_for(lambda: doc.UndoCount > before, 10000)
@@ -184,7 +185,9 @@ def make_cut(doc, offset2=3.0):
 
 
 def viewport3d():
-    for w in Gui.getMainWindow().findChildren(QtWidgets.QGraphicsView):
+    """The viewport of the active view: a document an earlier check left open has a visible viewer too."""
+    window = Gui.getMainWindow()
+    for w in window.findChild(QtWidgets.QMdiArea).currentSubWindow().findChildren(QtWidgets.QGraphicsView):
         if w.metaObject().className() == 'Gui::View3DInventorViewer' and w.isVisible():
             return w.viewport()
     return None
@@ -327,8 +330,9 @@ def scenario(doc):
     if result is None:
         close_panel()
         return
-    check(result.currentText() == 'Add to body' and target.isVisible() and target.currentText().endswith('Box')
-          or target.currentText() == 'Box', 'the re-edit panel shows the stored Result (%s) and Target (%s)'
+    # PLAN-027 D4 (result_names): the result took the label Box, the hidden box is "Box original"; the choice adds its Name
+    check(result.currentText() == 'Add to body' and target.isVisible()
+          and target.currentText() == 'Box original (Box)', 'the re-edit panel shows the stored Result (%s) and Target (%s)'
           % (result.currentText(), target.currentText()))
     # add -> cut
     result.setCurrentText('Cut from body')

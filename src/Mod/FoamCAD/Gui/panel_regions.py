@@ -45,9 +45,9 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from family_async import call  # type: ignore[no-redef]
     from statusbar import user_error  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 try:  # BUG-2459: a role code as drawn
     from .result_text import role_text
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -79,15 +79,20 @@ def _main_window():
 
 
 def _exec(dialog):  # pragma: no cover - requires a GUI session
-    """Run a modal. `exec_` is the Qt5-era spelling, `exec` the Qt6 one.
+    """Run a modal; 0, as cancelled, when the document went meanwhile (BUG-5047). `exec_` is the Qt5-era spelling,
+    `exec` the Qt6 one.
 
     FoamCAD's `PySide` shim has been both over the versions FoamCAD supports,
     and a dialog that fails to open on one of them takes a destructive-
     operation confirmation with it -- so this tries the current spelling first
     rather than assuming either.
     """
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument
     runner = getattr(dialog, "exec", None) or getattr(dialog, "exec_")
-    return runner()
+    answer = runner()
+    return 0 if answer and document_left(before) else answer
 
 
 def _ask_choice(title, prompt, labels, current=0):  # pragma: no cover - GUI
@@ -845,7 +850,9 @@ def show_suggestions_panel(payload):  # pragma: no cover - requires a GUI sessio
     dock._foamcad_status = status
     dock._foamcad_target = payload.get("target") or ""
     if window is not None:
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock)
     _bind_to_document(dock, "FoamCADNameSuggestions")
     _SUGGESTIONS[0] = dock
     return dock
@@ -915,7 +922,7 @@ def _accept_suggestions(dock):  # pragma: no cover - requires a GUI session
 
     def done(result):
         if result is None or not (result.succeeded or result.needs_review):
-            reason = getattr(result, "message", "") or getattr(result, "status", "") or tr("no result")
+            reason = kernel_words(getattr(result, "message", "")) or getattr(result, "status", "") or tr("no result")
             dock._foamcad_status.setText(tr("Nothing created: %s") % reason)
             return
         for box in boxes:
@@ -1027,7 +1034,9 @@ def show_group_suggestions_panel(payload):  # pragma: no cover - requires a GUI 
     dock._foamcad_status = status
     dock._foamcad_target = target
     if window is not None:
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock)
     _bind_to_document(dock, "FoamCADGroupSuggestions")
     _GROUP_SUGGESTIONS[0] = dock
     return dock
@@ -1054,7 +1063,7 @@ def _accept_groups(dock):  # pragma: no cover - requires a GUI session
 
     def done(result):
         if result is None or not (result.succeeded or result.needs_review):
-            reason = getattr(result, "message", "") or getattr(result, "status", "") or tr("no result")
+            reason = kernel_words(getattr(result, "message", "")) or getattr(result, "status", "") or tr("no result")
             dock._foamcad_status.setText(tr("Nothing created: %s") % reason)
             return
         for box in boxes:

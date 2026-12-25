@@ -8,6 +8,7 @@ SoShadowGroup exists in this Coin, the map size respects GL_MAX_TEXTURE_SIZE, th
 light adds a Sun in one undo step, and shadows off removes the group.
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,7 +29,11 @@ def run():
 
     # the Shadows button with no light that casts adds a Sun, in the same undo step
     undo = doc.UndoCount
+    start = time.monotonic()
     Gui.runCommand("FoamCAD_SceneShadows", 0)
+    while not fx.light_objects(doc) and time.monotonic() < start + 15:  # BUG-5092: it ends in a worker, later on a busy PC
+        settle(50)
+    note("the Sun was there after %.0f ms" % ((time.monotonic() - start) * 1000))
     settle(400)
     lights = [fx.read_light(o) for o in fx.light_objects(doc)]
     check(len(lights) == 1 and lights[0].casting, "Shadows with no caster added a casting Sun")

@@ -22,11 +22,13 @@ from __future__ import annotations
 
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box, plain
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box, plain  # type: ignore[no-redef]
 
 #: The stock Draft tools (``DraftTool.featureName``) whose panel gets the group, and which fields it shows.
-DRAW_TOOLS = ("Line", "Polyline", "Arc", "Circle", "Ellipse", "Rectangle", "Polygon", "Bspline", "BezCurve",
+DRAW_TOOLS = ("Line", "Polyline", "Arc", "Arc_3Points", "Circle", "Ellipse", "Rectangle", "Polygon", "Bspline", "BezCurve",
               "CubicBezCurve", "Point", "Text", "Dimension", "Label")
 MODIFY_TOOLS = ("Move", "Rotate", "Scale", "Offset", "Mirror", "Clone")
 STRIP = "FoamCADDraftPlacement"
@@ -59,7 +61,8 @@ def placement_plan(created, name, layer):
 
 
 #: The panel's values while a tool runs (one Draft tool at a time).
-_STATE = {"name": "", "layer": None, "before": None, "strip": None, "font": None, "size": None}
+_STATE = {"name": "", "layer": None, "before": None, "strip": None, "font": None, "size": None, "plane": 0,
+          "offset": "0 mm"}  # i18n-ok: a quantity to parse, not display text
 
 
 def wants_commit_hook(state):
@@ -67,6 +70,15 @@ def wants_commit_hook(state):
     or size."""
     return state.get("strip") is not None and bool(
         str(state.get("name") or "").strip() or state.get("layer") or state.get("font") or state.get("size"))
+
+
+def chosen(state):
+    """The ``name`` and ``layer`` parameters the group asks a Draft operation for (pure, BUG-4744): only while it is
+    showing, only the fields filled in."""
+    if state.get("strip") is None:
+        return {}
+    name = str(state.get("name") or "").strip()
+    return {**({"name": name} if name else {}), **({"layer": state["layer"]} if state.get("layer") else {})}
 
 
 def text_style(font, size, default_font, default_size):
@@ -134,8 +146,11 @@ def attach(toolbar):  # pragma: no cover - GUI
     import FoamApp  # noqa: PLC0415
     from PySide import QtWidgets  # noqa: PLC0415
 
-    _STATE.update(name="", layer=None, strip=None, font=None, size=None)
-    feature = getattr(getattr(FoamApp, "activeDraftCommand", None), "featureName", None)
+    tool = getattr(FoamApp, "activeDraftCommand", None)
+    feature = getattr(tool, "featureName", None)
+    _STATE.update(strip=None, font=None, size=None)
+    if not (feature == "Arc_3Points" and tool.points):  # BUG-4820: it builds its panel again for each point
+        _STATE.update(name="", layer=None, plane=0, offset="0 mm")
     kind = strip_kind(feature)
     layout = getattr(toolbar, "layout", None)
     if kind is None or layout is None:
@@ -147,6 +162,7 @@ def attach(toolbar):  # pragma: no cover - GUI
     name.setObjectName(STRIP + "_name")
     name.setPlaceholderText(tr("Draft default"))
     name.setToolTip(tr("Label of the new object (a single object; copies of several keep their own)"))
+    name.setText(_STATE["name"])
     name.textChanged.connect(lambda text: _STATE.update(name=str(text)))
     form.addRow(tr("Name"), name)
     layers = _layers(FoamApp.ActiveDocument)
@@ -158,6 +174,7 @@ def attach(toolbar):  # pragma: no cover - GUI
                     for name, label in layers])
     layer.setToolTip(tr("Draft layer the new objects go on"))
     names = [None] + [name for name, _label in layers]
+    layer.setCurrentIndex(names.index(_STATE["layer"]) if _STATE["layer"] in names else 0)
     layer.currentIndexChanged.connect(lambda index: _STATE.update(layer=names[max(index, 0)]))
     form.addRow(tr("Layer"), layer)
     if kind == "draw":
@@ -165,11 +182,13 @@ def attach(toolbar):  # pragma: no cover - GUI
         plane.setObjectName(STRIP + "_plane")
         plane.addItems([tr(label) for label, _method in PLANES])
         plane.setToolTip(tr("Working plane for this tool; the previous plane comes back when it ends"))
-        offset = QtWidgets.QLineEdit("0 mm", box)
+        plane.setCurrentIndex(_STATE["plane"])
+        offset = QtWidgets.QLineEdit(_STATE["offset"], box)
         offset.setObjectName(STRIP + "_plane_offset")
         offset.setToolTip(tr("Moves the plane along its normal"))
 
         def set_plane(*_args):
+            _STATE.update(plane=plane.currentIndex(), offset=offset.text())
             _set_plane(PLANES[plane.currentIndex()][1], offset)
 
         plane.currentIndexChanged.connect(set_plane)
@@ -180,7 +199,8 @@ def attach(toolbar):  # pragma: no cover - GUI
         _text_rows(box, form)
     layout.addWidget(box)
     _STATE["strip"] = box
-    box.destroyed.connect(lambda *_a: _STATE.update(strip=None))
+    mine = id(box)  # a panel built again for the next point is gone only after the new one is up
+    box.destroyed.connect(lambda *_a: _STATE.update(strip=None) if id(_STATE["strip"]) == mine else None)
 
 
 def _text_rows(box, form):  # pragma: no cover - GUI
@@ -194,7 +214,7 @@ def _text_rows(box, form):  # pragma: no cover - GUI
     font.setCurrentFont(QtGui.QFont(default_font))
     default_font = font.currentFont().family()  # what the box shows, where the default font is not installed
     font.setToolTip(tr("Font of the new text"))
-    size = QtWidgets.QDoubleSpinBox(box)
+    size = number_spin_box(box)
     size.setObjectName(STRIP + "_size")
     size.setRange(0.1, 10000.0)
     size.setDecimals(2)
@@ -223,6 +243,12 @@ def _set_plane(method, offset_field):  # pragma: no cover - GUI
         return
     text = offset_field.text().strip() or "0 mm"  # i18n-ok: a quantity to parse, not display text
     try:
+        text = plain(offset_field, text)
+    except ValueError as exc:  # unclear (F-14-1)
+        user_error(tr("[FoamCAD] Draft: %s\n") % exc)
+        offset_field.selectAll()
+        return
+    try:
         distance = float(FoamApp.Units.Quantity(text).getValueAs("mm"))
     except Exception:  # noqa: BLE001 - any parse failure is a refusal
         user_error(tr("[FoamCAD] Draft plane: '{text}' is not a length; type a value such as 5 or 5 mm\n")
@@ -234,16 +260,41 @@ def _set_plane(method, offset_field):  # pragma: no cover - GUI
     getattr(WorkingPlane.get_working_plane(), method)(distance)
 
 
+def _keep_plane(cls):  # pragma: no cover - GUI
+    """BUG-4820: Arc by 3 Points is not a ``DraftTool``: put back the working plane it started with, as those do."""
+    start, end = cls.Activated, cls.finish
+
+    def activated(self):
+        import WorkingPlane  # noqa: PLC0415
+
+        WorkingPlane.get_working_plane()._save()
+        return start(self)
+
+    def finish(self, cont=False):
+        import WorkingPlane  # noqa: PLC0415
+
+        WorkingPlane.get_working_plane(update=False)._restore()
+        return end(self, cont)
+
+    cls.Activated, cls.finish = activated, finish
+
+
 def install():  # pragma: no cover - GUI
-    """Wrap ``DraftTool.commit`` so a commit made while the group names a label or layer also applies them, in
+    """Wrap the Draft tools' ``commit`` so a commit made while the group names a label or layer also applies them, in
     the same transaction. Idempotent."""
     try:
-        from draftguitools import gui_base_original  # noqa: PLC0415
+        from draftguitools import gui_arcs, gui_base_original  # noqa: PLC0415
     except ImportError:
         return False
-    cls = gui_base_original.DraftTool
-    if getattr(cls, "_foamcad_placement", False):
+    if getattr(gui_base_original.DraftTool, "_foamcad_placement", False):
         return True
+    _wrap_tool_commit(gui_base_original.DraftTool)
+    _wrap_tool_commit(gui_arcs.Arc_3Points)
+    _keep_plane(gui_arcs.Arc_3Points)
+    return True
+
+
+def _wrap_tool_commit(cls):  # pragma: no cover - GUI
     stock = cls.commit
 
     def commit(self, name, func):
@@ -253,8 +304,7 @@ def install():  # pragma: no cover - GUI
 
     cls.commit = commit
     cls._foamcad_placement = True
-    return True
 
 
-__all__ = ["DRAW_TOOLS", "MODIFY_TOOLS", "PLANES", "STRIP", "placement_plan", "plane_method", "strip_kind",
+__all__ = ["DRAW_TOOLS", "MODIFY_TOOLS", "PLANES", "STRIP", "chosen", "placement_plan", "plane_method", "strip_kind",
            "text_style", "wants_commit_hook", "wrap_commit"]

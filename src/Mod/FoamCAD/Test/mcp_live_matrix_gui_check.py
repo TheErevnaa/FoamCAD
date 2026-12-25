@@ -45,6 +45,7 @@ from PySide6 import QtTest, QtWidgets
 MODULE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _interpreter import python_interpreter  # noqa: E402
+from foamcad.scene.model import is_scene_object  # noqa: E402
 
 DEADLINE_S = 800  # BUG-2524: under gui_evidence's 900 s limit, with room to report
 failed = []
@@ -204,8 +205,10 @@ def transactions(client, pid):
     check(not stale.get('ok') and 'STALE_REVISION' in codes, 'a stale expected_revision is refused (%s)' % codes)
     preview, error = execute([{'id': 'p', 'operation': 'CAD.PRIMITIVE.CREATE', 'params': box('Peek', 5, 5, 5)}],
                              'tx-preview', revision, mode='preview_only')
-    check(not error and objects(client) == before and client.tool('session_status')[0]['revision'] == revision,
-          'preview_only adds nothing and keeps the revision (%s)' % preview.get('ok'))
+    now, head = objects(client), client.tool('session_status')[0]['revision']
+    check(not error and now == before and head == revision,
+          'preview_only adds nothing and keeps the revision (%s, status %s, %s; changed %s; revision %s -> %s)'
+          % (preview.get('ok'), preview.get('status'), str(error)[:200], sorted(set(now.items()) ^ set(before.items())), revision, head))
     # Plan 4.1 / Gate P0: notifications/cancelled stops a running batch between children.
     slow = [{'id': 's%d' % i, 'operation': 'CAD.PRIMITIVE.CREATE', 'params': box('Slow%d' % i, 5, 5, 5 + i % 7)}
             for i in range(400)]
@@ -249,7 +252,8 @@ def transactions(client, pid):
     check(sequential.get('SeqL') == after['BatchL'],
           'the batch equals the same children run one by one (BatchL %s, SeqL %s)'
           % (after['BatchL'], sequential.get('SeqL')))
-    count = on_gui(lambda: len(App.getDocument(other['document']).Objects))
+    # PLAN-028 SC19: a new document has a scene (lights, grid) of its own
+    count = on_gui(lambda: len([o for o in App.getDocument(other['document']).Objects if not is_scene_object(o)]))
     check(count == 0, 'the other open document was never changed (%d objects)' % count)
     closed, error = client.tool('document_close', discard_unsaved=True)
     check(not error and closed.get('closed'), 'the transaction document closes')
@@ -297,7 +301,9 @@ def surfaces(client, pid, folder):
                          weights=[1.0, 2.0, 2.0, 1.0])
         kinds = on_gui(lambda: [g.TypeId for g in App.getDocument(name).getObject('Frame').Geometry])
         check(ellipse.get('ok') and spline.get('ok')
-              and kinds[-2:] == ['Part::GeomEllipse', 'Part::GeomBSplineCurve'],
+              # W7-X6: the axes, foci and poles come with them as construction geometry
+              and {k: kinds.count(k) for k in ('Part::GeomEllipse', 'Part::GeomBSplineCurve')}
+              == {'Part::GeomEllipse': 1, 'Part::GeomBSplineCurve': 1},
               'SM-10/11: a weighted control-point B-spline and an ellipse go into the live sketch (%s)' % kinds)
 
         def fixture():

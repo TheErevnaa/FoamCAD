@@ -24,8 +24,8 @@ file another process still has open (a replica reading the file just opened, a v
 up to ``LOCK_WAIT_S``, before ``beginExternalSave``, whose write test reads any open handle as a read-only file.
 
 The explicit-Save hook (``Document.setSaveHook``) is consulted by ``Gui::Document::save()`` / ``saveAs()`` only for Std_Save / Std_SaveAs
-(``Gui::Document::asyncSaveAllowed``): closing a document and save-all always save synchronously, so nothing can
-close a document that has a write in flight. A document that is closed mid-save drops the result.
+(``Gui::Document::asyncSaveAllowed``): closing a document and save-all always save synchronously. A document that is
+closed mid-save waits for the file (`finish_now`), unless the close itself has just saved it: then the result is dropped.
 """
 
 from __future__ import annotations
@@ -33,8 +33,11 @@ from __future__ import annotations
 import os
 import time
 import uuid
+from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
+
+from foamcad.support import file_stamps, open_files
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -56,6 +59,12 @@ START_POLL_S = 0.1
 #: reading the file it just opened, or a virus scan of a fresh copy, reads as a read-only file for seconds.
 LOCK_WAIT_S = 60.0
 LOCK_POLL_S = 0.25
+#: BUG-5022: a temporary file that something still has open is tried again this often, this many times.
+DISCARD_POLL_S = 0.5
+DISCARD_TRIES = 240
+#: BUG-5022: how long closing a document waits for the worker that writes its Save; then the window writes the file.
+CLOSE_WAIT_S = 60.0   # half of `agent_session.QUIT_DEADLINE_S`, so that the window can still write it
+QUIT_WAIT_S = 5.0   # how long quitting waits for a killed save worker, and then for its files
 SLOT = "p0"   # the only slot of a one-worker WorkerPool
 _MODULE = Path(__file__).resolve().parents[1]
 # a legacy .FCStd document is never saved back over silently: its Save goes through Save As (stock path)
@@ -127,6 +136,30 @@ def archive_problem(tmp: str, reply, sidecar: str = "") -> str:
     return ""
 
 
+def _end_worker_copy(doc_name) -> None:
+    """G-M4PD: the warmer's worker copy may hold the document's one save-copy session; a save goes first (as a
+    recovery checkpoint does, BUG-2597), or it fell back to a blocking inline save."""
+    try:
+        from . import job_host  # noqa: PLC0415
+
+        job_host.yield_priming(doc_name, "a save is starting")
+    except Exception:  # noqa: BLE001 - no job host: nothing holds the session
+        pass
+
+
+def _discard(paths) -> list:
+    """Remove these files; the ones that something still has open."""
+    left = []
+    for path in paths:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            left.append(path)
+    return left
+
+
 class WorkerSave:
     """One save or checkpoint in flight. All methods run on the GUI thread.
 
@@ -139,7 +172,8 @@ class WorkerSave:
                  schedule: Optional[Callable] = None, on_finished: Optional[Callable] = None,
                  on_fallback: Optional[Callable[[str], None]] = None, docs=None,
                  after: Optional[Callable] = None, timeout_s: float = TIMEOUT_S, wait_for_worker: float = 0.0,
-                 on_dropped: Optional[Callable] = None, warm: Optional[Callable] = None):
+                 on_dropped: Optional[Callable] = None, warm: Optional[Callable] = None,
+                 watch_view: Optional[Callable] = None, may_write: Optional[Callable] = None):
         self.doc = doc
         self.name = doc.Name
         self.backend = backend
@@ -154,6 +188,11 @@ class WorkerSave:
         self.on_dropped = on_dropped        # the result was not wanted (closed, superseded): the owner forgets the job
         self.wait_for_worker = wait_for_worker  # BUG-4468: > 0: wait this long for a starting worker, not inline
         self.warm = warm                    # BUG-4494: warm(doc) -> True when the open's workflow warm-up is done
+        self.watch_view = watch_view        # BUG-4967: watch_view(job) sets `view_changed` until its result is called
+        self.may_write = may_write          # F-1-4: may_write(doc) -> whether the file may still be replaced
+        self.view_changed = False           # the display changed after the sidecar began: the file may lack it
+        self.stepping = False               # our own slice is running: what it changes is part of the save
+        self._unwatch: Optional[Callable] = None
         self._wait_until = 0.0
         self._lock_until = None             # BUG-4480: until when a held file is waited for (set on the first hold)
         self.docs = docs                    # name -> live document (None: FoamApp), for the closed-mid-save check
@@ -168,6 +207,7 @@ class WorkerSave:
         self.finishing = False              # our own finishExternalSave is running
         self.superseded = False             # a stock save of the same file finished meanwhile
         self.closed = False
+        self.again = False                  # BUG-4967: the user saved again meanwhile: what this file lacks follows
         self.clean = False                  # the document was clean at the end (no edit during the save)
         self.model_only = False             # BUG-2586: a checkpoint written without the GUI sidecar
         self.timings: dict = {"slices": 0, "max_slice_ms": 0.0}
@@ -206,7 +246,11 @@ class WorkerSave:
             return self._drop("the document was closed")
         if self.superseded:
             return self._drop("a synchronous save of the same file finished first")
-        if self.backend.usable():
+        try:
+            usable = self.backend.usable()
+        except Exception as exc:  # noqa: BLE001 - BUG-4967: the wait ended here, and every later Save waited for it
+            return self._fallback(f"no save worker: {type(exc).__name__}: {exc}")
+        if usable:
             self.state = "new"
             if not self._begin():
                 self._fallback(self.reason or "the worker could not take the save")
@@ -290,14 +334,12 @@ class WorkerSave:
         return None
 
     def _begin_sidecar(self) -> None:
-        try:
-            # G-M4PD: the warmer's worker copy may hold the document's one save-copy session; the save goes
-            # first (as a recovery checkpoint does, BUG-2597), or it fell back to a blocking inline save
-            from . import job_host  # noqa: PLC0415
-
-            job_host.yield_priming(self.doc.Name, "a save is starting")
-        except Exception:  # noqa: BLE001 - no job host: nothing holds the session
-            pass
+        if self._gone():                    # BUG-4967: closed before an interrupted sidecar began again: it raised
+            return self._drop("the document was closed")
+        _end_worker_copy(self.name)
+        if self.watch_view is not None and self._unwatch is None:
+            self._unwatch = self.watch_view(self)
+        self.view_changed = False
         try:
             self.doc.beginSaveCopy(self.sidecar, self.skip_thumbnail, True)
         except Exception as exc:  # noqa: BLE001
@@ -311,10 +353,13 @@ class WorkerSave:
         if self._gone():
             return self._drop("the document was closed")
         t0 = time.perf_counter()
+        self.stepping = True
         try:
             state = self.doc.stepSaveCopy(SLICE_MS)
         except Exception as exc:  # noqa: BLE001
             return self._fallback(f"sidecar failed: {type(exc).__name__}: {exc}")
+        finally:
+            self.stepping = False
         ms = (time.perf_counter() - t0) * 1000.0
         self.timings["slices"] += 1
         self.timings["max_slice_ms"] = max(self.timings["max_slice_ms"], ms)
@@ -355,6 +400,8 @@ class WorkerSave:
     def _timeout(self) -> None:
         if self.state != "waiting":
             return
+        if self._gone():                    # BUG-5022: the worker may be writing another document's save by now
+            return self._drop("the document was closed")
         try:
             self.backend.abort()
         except Exception:  # noqa: BLE001
@@ -363,7 +410,7 @@ class WorkerSave:
 
     def _reply(self, reply) -> None:
         if self.state != "waiting":
-            return self._cleanup()
+            return self._cleanup(remove_tmp=True)
         if self._gone():
             return self._drop("the document was closed")
         if isinstance(reply, Exception):
@@ -392,12 +439,16 @@ class WorkerSave:
             return self._drop(self.reason)
         try:
             if self.kind == "save":
+                if self.may_write is not None and not self.may_write(self.doc):    # F-1-4: written meanwhile
+                    return self._drop("another program or window wrote the file during the save")
+                if self.may_write is not None:
+                    self.target = str(self.doc.FileName)    # a new model whose name was taken has another one
                 self.finishing = True
                 try:
                     self.doc.finishExternalSave(self.tmp, self.target)
                 finally:
                     self.finishing = False
-                self.clean = self.doc.ChangeSeq == self.seq
+                self.clean = self.doc.ChangeSeq == self.seq and not self.view_changed
             else:
                 os.replace(self.tmp, self.target)
                 self.clean = self.doc.ChangeSeq == self.seq
@@ -409,6 +460,9 @@ class WorkerSave:
         self._cleanup()
         if self.on_finished is not None:
             self.on_finished(self)
+
+    def ended(self) -> bool:
+        return self.state in ("finished", "fallback", "dropped")
 
     def _gone(self) -> bool:
         if self.closed:
@@ -433,8 +487,10 @@ class WorkerSave:
             self.on_dropped(self)
 
     def _fallback(self, reason: str) -> None:
-        if self.state in ("finished", "fallback", "dropped"):
+        if self.ended():
             return
+        if self._gone():                    # BUG-5022: an inline save would look for the closed document
+            return self._drop("the document was closed")
         began = self.state not in ("new", "starting", "warming", "locked")   # BUG-4468: no save-copy session before
         self.state, self.reason = "fallback", reason
         if self.kind != "save" and self.checkpoint is not None:
@@ -449,13 +505,27 @@ class WorkerSave:
             self.on_fallback(reason)
 
     def _cleanup(self, remove_tmp: bool = False) -> None:
-        paths = [self.sidecar] + ([self.tmp] if remove_tmp else [])
-        for path in paths:
-            if path:
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
+        if self._unwatch is not None:
+            self._unwatch()
+            self._unwatch = None
+        self._discard_later(self.files() if remove_tmp else [self.sidecar] if self.sidecar else [])
+
+    def files(self) -> list:
+        """The temporary files of this save that are there: the archive, the sidecar, and what a killed worker had begun
+        (each named after the archive)."""
+        if not self.tmp:
+            return []
+        folder, name = os.path.split(self.tmp)
+        try:
+            return [os.path.join(folder, n) for n in os.listdir(folder) if n.startswith(name)]
+        except OSError:
+            return []
+
+    def _discard_later(self, paths, tries: int = DISCARD_TRIES) -> None:
+        """BUG-5022: remove the files now, or as soon as they are let go (a killed worker, a virus scan)."""
+        left = _discard(paths)
+        if left and tries:
+            self.after(DISCARD_POLL_S, lambda: self._discard_later(left, tries - 1))
 
 
 def _single_shot(fn) -> None:  # pragma: no cover - GUI/runtime integration
@@ -468,6 +538,26 @@ def _warm_workflow(doc) -> bool:  # pragma: no cover - GUI/runtime integration
     from .autosave import warm_slice  # noqa: PLC0415
 
     return warm_slice(doc)
+
+
+def _watch_view(job) -> Callable:  # pragma: no cover - GUI/runtime integration
+    """BUG-4967: note a change of the display (a colour, a line width) made while *job* runs. Such a change does not
+    count in ``ChangeSeq``, so the document was marked saved while its file lacked it. Returns the call that ends it."""
+    import FoamGui  # noqa: PLC0415
+
+    class _Observer:
+        def slotChangedObject(self, view, prop):  # noqa: N802 - FoamGui observer slot name
+            if job.stepping or job.finishing or job.view_changed:
+                return
+            try:        # what the document itself takes for a change (ViewProviderDocumentObject::onChanged)
+                job.view_changed = (view.Object.Document.Name == job.name
+                                    and "NoModify" not in view.getPropertyStatus(prop))
+            except Exception:  # noqa: BLE001 - a view provider being deleted: the model change counts already
+                pass
+
+    observer = _Observer()
+    FoamGui.addDocumentObserver(observer)
+    return lambda: FoamGui.removeDocumentObserver(observer)
 
 
 def _after(seconds: float, fn) -> None:  # pragma: no cover - GUI/runtime integration
@@ -601,9 +691,9 @@ class PoolBackend:  # pragma: no cover - GUI/runtime integration (exercised by t
         self.master.replicas[SLOT].acked_seq = None
         self.pool.kill(SLOT)
 
-    def close(self) -> None:
+    def close(self, wait: bool = False) -> None:
         try:
-            self.pool.close(wait=False)
+            self.pool.close(wait=wait, timeout=QUIT_WAIT_S)
         finally:
             self.master.close()
 
@@ -629,6 +719,7 @@ class ClaimBackend:  # pragma: no cover - GUI/runtime integration (exercised by 
         self.private = None             # PoolBackend used while no slot could be claimed
         self._active = None             # the backend serving the save in flight
         self._last: dict = {}
+        self._leaving = None            # BUG-5022: who hears the answer of a save whose document was closed
         self.syncs: list = []
 
     def valid(self) -> bool:
@@ -656,10 +747,16 @@ class ClaimBackend:  # pragma: no cover - GUI/runtime integration (exercised by 
         return self.private
 
     def submit(self, doc, tmp, sidecar, save_id, on_reply, kind="save"):
+        from foamcad.replica.linked_files import linked_documents  # noqa: PLC0415
         from foamcad.replica.messages import SaveRequest  # noqa: PLC0415
 
         ex = self.executor
         name = ex.claim_slot("save") if self.valid() else None
+        linked = [d.Name for d in linked_documents(doc)] if kind == "save" else []
+        if linked and (name is None or ex.link_state()[0] != "ready"):   # BUG-4773: another worker has no linked files
+            if name is not None:
+                ex.release_slot(name)
+            return "no worker holds the files it links to"
         if name is None:
             self._active = self._private()
             return self._active.submit(doc, tmp, sidecar, save_id, on_reply, kind=kind)
@@ -682,7 +779,7 @@ class ClaimBackend:  # pragma: no cover - GUI/runtime integration (exercised by 
         self.syncs.append((plan.kind, plan.bytes))
         collected = self.header_mod.collect(doc)
         request = SaveRequest(save_id, ex.master.api.doc_uuid(doc), plan.to_seq, tmp, self.sent.message(collected),
-                              sidecar)
+                              sidecar, linked=linked)
         self._last = {"request": request, "collected": collected, "on_reply": on_reply}
         ex.pool.send(name, request, lambda reply: self.post(lambda: self._reply(reply)))
         return plan.to_seq
@@ -701,6 +798,9 @@ class ClaimBackend:  # pragma: no cover - GUI/runtime integration (exercised by 
     def _reply(self, reply) -> None:
         last = self._last
         if not last:     # open-190 G: the save was given up (abort) before its reply came; nothing waits for it
+            leaving, self._leaving = self._leaving, None
+            if leaving is not None:
+                leaving(reply)
             return
         status = getattr(reply, "status", "")
         if status == "need_header" and not last.get("resent"):
@@ -716,8 +816,9 @@ class ClaimBackend:  # pragma: no cover - GUI/runtime integration (exercised by 
             last["on_reply"](reply)
 
     def _release(self) -> None:
-        if self.slot is not None:
-            self.executor.release_slot(self.slot)
+        slot, self.slot = self.slot, None    # BUG-5022: kept, it gave up the claim of another document's save later
+        if slot is not None:
+            self.executor.release_slot(slot)
 
     def abort(self) -> None:
         if self._active is not self:
@@ -726,13 +827,14 @@ class ClaimBackend:  # pragma: no cover - GUI/runtime integration (exercised by 
         self.executor.abort_claimed(self.slot)
         self._release()
 
-    def close(self) -> None:
-        if self.slot is not None and self.slot in self.executor.claimed:
-            self._last = {}
-            self._release()
+    def close(self, wait: bool = False) -> None:
+        """BUG-5022: a worker that writes is left to its end, and its answer still reaches the save, which then removes
+        its files. Unheard, they stayed until the save's time limit."""
+        if self._last:
+            self._leaving, self._last = self._last["on_reply"], {}
+        self._release()
         if self.private is not None:
-            self.private.close()
-            self.private = None
+            self.private.close(wait)
 
 
 # ------------------------------------------------------------------------------------------------------ the driver
@@ -755,13 +857,25 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
         self.jobs: dict = {}
         self.observer = None
         self.history: list = []          # finished/fallen-back job summaries, newest last (evidence)
+        self.inbox: deque = deque()      # answers of the workers on their way to the GUI thread
+        self.leaving: list = []          # BUG-5022: jobs of closed documents whose files are still there
+        self._inline: set = set()        # BUG-4773: documents whose stock save after a fallback is running
 
     # -- plumbing -----------------------------------------------------------------------------------------
-    @staticmethod
-    def _post(fn) -> None:
+    def _post(self, fn) -> None:
         from . import job_host  # noqa: PLC0415
 
-        job_host.host().owner.call.emit(fn)
+        self.inbox.append(fn)
+        job_host.host().owner.call.emit(self._take)
+
+    def _take(self) -> bool:
+        """Run the oldest answer; False when there is none (`finish_now` was faster than the event loop)."""
+        try:
+            fn = self.inbox.popleft()
+        except IndexError:
+            return False
+        fn()
+        return True
 
     def backend_for(self, doc, create: bool = True):
         backend = self.backends.get(doc.Name)
@@ -810,8 +924,23 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
                 if job is not None and job.kind == "save" and not job.finishing and _same_file(filename, job.target):
                     job.superseded = True
 
-        self.observer = _Observer()
+        class _ViewObserver:
+            def slotDeletedDocument(self, view):  # noqa: N802 - before the model and its display are deleted
+                if view.Document.Name not in driver.jobs:
+                    return
+                from PySide6 import QtCore, QtWidgets  # noqa: PLC0415
+
+                QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+                try:
+                    driver.finish_now(view.Document.Name)
+                finally:
+                    QtWidgets.QApplication.restoreOverrideCursor()
+
+        import FoamGui  # noqa: PLC0415
+
+        self.observer, self.view_observer = _Observer(), _ViewObserver()
         FoamApp.addDocumentObserver(self.observer)
+        FoamGui.addDocumentObserver(self.view_observer)
         for doc in FoamApp.listDocuments().values():
             self.hook(doc)
 
@@ -821,29 +950,61 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
         except Exception:  # noqa: BLE001 - a document without the hook just saves inline
             pass
 
+    def finish_now(self, name: str) -> None:
+        """BUG-5022: *name* is about to go, and a Save of it is not in the file yet: "Discard" in the question that comes
+        with the close means the changes made after that Save, and the Save itself was lost with them. The worker's
+        answer is waited for; a save no worker has begun, or one that does not end, is written here."""
+        until = time.perf_counter() + CLOSE_WAIT_S
+        while True:
+            job = self.jobs.get(name)
+            if job is None or job.kind != "save" or job.superseded or job.ended():
+                return None
+            if job.state != "waiting" or time.perf_counter() > until:
+                return job._fallback("the document is being closed")
+            if not self._take():
+                time.sleep(0.01)
+
+    def finish_saves(self) -> None:
+        """FoamCAD quits, its workers still run (`quit_workers.stop_workers`)."""
+        for name in list(self.jobs):
+            self.finish_now(name)
+
     def closed(self, name: str) -> None:
         job = self.jobs.pop(name, None)
         if job is not None:
             job.closed = True
+            self.leaving = [j for j in self.leaving if not j.ended() or j.files()] + [job]
         backend = self.backends.pop(name, None)
         if backend is not None:
             backend.close()
 
     def shutdown(self) -> None:
+        """FoamCAD quits: no answer and no timer comes any more, and the workers of the scheduler have ended."""
         for name in list(self.backends):
             self.closed(name)
+        for job in self.leaving:
+            job.backend.close(wait=True)
+            if not job.ended():
+                job._drop("FoamCAD was closed")
+            until = time.perf_counter() + QUIT_WAIT_S
+            while _discard(job.files()) and time.perf_counter() < until:
+                time.sleep(0.05)
 
     # -- explicit Save -------------------------------------------------------------------------------------
-    def eligible(self, doc, legacy: bool = False) -> bool:
-        """A worker can write *doc*; *legacy*: also from a legacy .FCStd file (a Save As to a new .foamcad)."""
+    def eligible(self, doc, legacy: bool = False, linked: bool = False) -> bool:
+        """A worker can write *doc*; *legacy*: also from a legacy .FCStd file (a Save As to a new .foamcad);
+        *linked*: also a document that links to other files, while workers hold copies of them (BUG-4773: a Save under
+        the same name only; under another one the links' paths change)."""
         if not enabled() or doc.Restoring or doc.isSavingCopy():
             return False
         path = str(doc.FileName or "")
         if not path or not (legacy or path.lower().endswith(_SUFFIXES)) or not os.path.isfile(path):
             return False
         try:
-            if doc.getDependentDocuments() and len(doc.getDependentDocuments()) > 1:
-                return False
+            if len(doc.getDependentDocuments()) > 1:
+                from .job_host import links_ready  # noqa: PLC0415
+
+                return linked and links_ready(doc)
         except Exception:  # noqa: BLE001
             return False
         return True
@@ -860,6 +1021,8 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
             return False
 
     def _on_save(self, doc, save_as: bool) -> bool:
+        if doc.Name in self._inline:
+            return False                  # BUG-4773: the stock save of a worker save that fell back
         job = self.jobs.get(doc.Name)
         saving = job is not None and job.kind == "save"
         reason = save_redirect_reason(str(getattr(doc, "FileName", "") or ""))
@@ -869,10 +1032,15 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
             return redirect_to_save_as(doc, reason, ask=not save_as)
         if save_as:
             return self._on_save_as(doc)
-        if not self.eligible(doc):
+        if not saving and not may_write(doc):
+            return True                   # F-1-4: somebody else's file, and the user said no
+        if job is None:
+            _end_worker_copy(doc.Name)    # BUG-4773: else `eligible` finds the session open and the save runs inline
+        if not self.eligible(doc, linked=True):
             return False
-        if saving:                        # a save of this document is already in flight: this one is that one
-            say_not_saved(doc, tr("its save is still being written"))
+        if saving:                        # a save of this document is already in flight
+            job.again = True              # BUG-4967: this Save wrote nothing when the worker had an older revision
+            say_save_follows(doc)
             return True
         if job is not None:
             return False                  # BUG-4344: a recovery checkpoint in flight swallowed the user's Save: inline
@@ -881,13 +1049,37 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
             return False
         job = WorkerSave(doc, backend, kind="save", on_finished=self._finished, on_dropped=self._dropped,
                          on_fallback=lambda reason, name=doc.Name: self._fell_back(name, reason),
-                         wait_for_worker=START_WAIT_S, warm=_warm_workflow)
-        if not job.start():
+                         wait_for_worker=START_WAIT_S, warm=_warm_workflow, watch_view=_watch_view,
+                         may_write=may_write)
+        if not self._start(doc, job):
             return False
-        self.jobs[doc.Name] = job
         if job.state == "starting":
             say_waiting_for_worker(doc)
         return True
+
+    def _start(self, doc, job) -> bool:
+        """Start *job*, known in `jobs` before it starts: one that falls back while it starts takes itself out.
+        BUG-4773: it was entered afterwards, so an ended job stayed there and later Saves wrote nothing."""
+        self.jobs[doc.Name] = job
+        started = False
+        try:
+            started = job.start()
+        finally:
+            if not started:
+                self.jobs.pop(doc.Name, None)
+        return started
+
+    def _save_again(self, job) -> None:
+        """BUG-4967: the Save made while *job* ran, now that it ended and its file may lack the newest edits."""
+        if job.closed:
+            return
+        import FoamApp  # noqa: PLC0415
+        import FoamGui  # noqa: PLC0415
+
+        doc = FoamApp.listDocuments().get(job.name)
+        gui = FoamGui.getDocument(job.name) if doc is not None else None
+        if gui is not None and gui.Modified and not self.on_save(doc, False):
+            gui.save()
 
     def _on_save_as(self, doc) -> bool:
         """Save As (BUG-1483): the file dialog, the stock rename, then the same worker write as Save.
@@ -896,12 +1088,17 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
         and the stock dialog should run. Once a path is chosen the answer is always True: a worker that cannot
         start writes inline to the new name, so the user is never asked twice.
         """
+        # BUG-4937: the stock dialog does not know the files of the other tabs of Erevnaa.AI; there it never runs
+        stock = (lambda: save_under_chosen_name(doc)) if open_files.active() else (lambda: False)
         if os.environ.get("FOAMCAD_WORKER_SAVE_AS", "") == "0" or not self.eligible(doc) or doc.Name in self.jobs:
-            return False
+            return stock()
         backend = self.backend_for(doc)
         if backend is None or backend.disabled():   # BUG-4468: a worker still starting is waited for
-            return False
+            return stock()
+        name = doc.Name
         path = choose_save_as_path(doc)
+        if closed_meanwhile(doc, name):
+            return True
         if path is None:
             say_not_saved(doc, tr("no file name was chosen"))   # BUG-4344: as the stock Save As, never silent
             return True
@@ -924,10 +1121,10 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
         old = rename_for_save_as(doc, path)
         job = WorkerSave(doc, backend, kind="save", on_finished=lambda j, p=path: self._finished_as(j, p),
                          on_fallback=lambda reason, name=doc.Name: self._fell_back(name, reason),
-                         on_dropped=self._dropped, wait_for_worker=START_WAIT_S, warm=_warm_workflow)
-        if not job.start():
+                         on_dropped=self._dropped, wait_for_worker=START_WAIT_S, warm=_warm_workflow,
+                         watch_view=_watch_view, may_write=may_write)
+        if not self._start(doc, job):
             return old, False
-        self.jobs[doc.Name] = job
         if job.state == "starting":
             say_waiting_for_worker(doc)
         return old, True
@@ -969,13 +1166,17 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
                     tracker.mark_changed(job.doc)         # edits made during the save are not on disk
         except Exception:  # noqa: BLE001
             pass
+        if job.again and not job.clean:
+            self._save_again(job)
 
     def _dropped(self, job) -> None:
         """The job's result was not wanted (document closed, a stock save of the file won): forget it, or every later
-        Save of the document would read as "its save is still being written"."""
+        Save of the document would wait for it."""
         if self.jobs.get(job.name) is job:
             self.jobs.pop(job.name)
         self.history.append(self._summary(job))
+        if job.again:
+            self._save_again(job)
 
     def _fell_back(self, name: str, reason: str) -> None:
         job = self.jobs.pop(name, None)
@@ -989,9 +1190,12 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
 
             gui = FoamGui.getDocument(name)
             if gui is not None:
-                gui.save()                  # asyncSaveAllowed is off here: the stock save
+                self._inline.add(name)      # the hook stands aside, also inside Std_Save, where it would run again
+                gui.save()
         except Exception as exc:  # noqa: BLE001
             FoamApp.Console.PrintError("[FoamCAD] inline save after a worker fallback failed: %s\n" % exc)
+        finally:
+            self._inline.discard(name)
 
     @staticmethod
     def _summary(job) -> dict:
@@ -1017,10 +1221,9 @@ class SaveDriver:  # pragma: no cover - GUI/runtime integration
                          on_finished=self._finished_checkpoint, warm=_warm_workflow,
                          on_fallback=lambda reason, name=doc.Name, store=store, doc=doc, on_done=on_done:
                          self._checkpoint_fell_back(name, reason, store, doc, on_done))
-        if not job.start():
+        if not self._start(doc, job):
             external.abandon()
             return False
-        self.jobs[doc.Name] = job
         return True
 
     def _finished_checkpoint(self, job) -> None:
@@ -1140,21 +1343,35 @@ def save_redirect_reason(path: str) -> str:
 def redirect_to_save_as(doc, reason: str, ask: bool = True) -> bool:  # pragma: no cover - GUI
     """Say *reason* and save *doc* under a name chosen in FoamCAD's Save As dialog (written inline, as the stock
     Save As). Always True: the stock save never runs after this (it would open the native dialog or fail)."""
-    import FoamApp  # noqa: PLC0415
     import FoamGui  # noqa: PLC0415
     from PySide6 import QtWidgets  # noqa: PLC0415
 
-    from .statusbar import user_message  # noqa: PLC0415
+    from .statusbar import say, user_message  # noqa: PLC0415
 
     user_message("[FoamCAD] " + reason + "\n")
     if ask:
+        name = doc.Name
         answer = QtWidgets.QMessageBox.question(
             FoamGui.getMainWindow(), tr("Save under a new name"), reason + "\n\n" + tr("Choose a new file name now?"),
             QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.Yes)
         if answer != QtWidgets.QMessageBox.Yes:
-            FoamGui.getMainWindow().statusBar().showMessage(tr("Saving aborted"), 2000)
+            say(tr("Saving aborted"), 2000)
             return True
+        if closed_meanwhile(doc, name):  # BUG-5047
+            return True
+    return save_under_chosen_name(doc)
+
+
+def save_under_chosen_name(doc) -> bool:  # pragma: no cover - GUI
+    """FoamCAD's Save As dialog and the write, by a worker where one can; always True (handled)."""
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+    from PySide6 import QtWidgets  # noqa: PLC0415
+
+    name = doc.Name
     path = choose_save_as_path(doc)
+    if closed_meanwhile(doc, name):
+        return True
     if path is None:
         say_not_saved(doc, tr("no file name was chosen"))   # BUG-4344: the legacy pavilion's Save As said nothing
         return True
@@ -1181,6 +1398,73 @@ def redirect_to_save_as(doc, reason: str, ask: bool = True) -> bool:  # pragma: 
     return True
 
 
+def may_write(doc) -> bool:  # pragma: no cover - GUI
+    """F-1-4: whether a save of *doc* may replace its file, also asked by src/Gui/Document.cpp (closing, Save All).
+
+    A file somebody else wrote since it was opened or saved here is asked about: Save As names the model after another
+    file, which the caller then writes. A new model that was never saved and
+    whose name was taken meanwhile (two windows, both with Design_00) gets the next free name, and the status bar says
+    so."""
+    if not file_stamps.changed(doc):
+        return True
+    name = os.path.basename(str(doc.FileName))
+    if file_stamps.never_had_file(doc):
+        from .scene_fx import pb_scene  # noqa: PLC0415
+        from .statusbar import say, user_message  # noqa: PLC0415
+
+        free = file_stamps.take_free_name(doc)
+        pb_scene.file_name_given(doc.Name, doc.FileName)
+        text = tr("{name} is taken by another program or window; this model is saved as {free}").format(
+            name=name, free=os.path.basename(free))
+        user_message("[FoamCAD] " + text + "\n")
+        say(text, 10000)
+        return True
+    import FoamGui  # noqa: PLC0415
+    from PySide6 import QtWidgets  # noqa: PLC0415
+
+    called = doc.Name
+    box = QtWidgets.QMessageBox(FoamGui.getMainWindow())
+    box.setIcon(QtWidgets.QMessageBox.Warning)
+    box.setWindowTitle(tr("Save FoamCAD Document"))
+    box.setText(tr("{name} was changed by another window or program since it was opened here.").format(name=name))
+    box.setInformativeText(tr("Overwrite replaces those changes with this model. Save As keeps both."))
+    other_name = box.addButton(tr("Save As..."), QtWidgets.QMessageBox.AcceptRole)
+    overwrite = box.addButton(tr("Overwrite"), QtWidgets.QMessageBox.DestructiveRole)
+    cancel = box.addButton(QtWidgets.QMessageBox.Cancel)
+    box.setDefaultButton(cancel)
+    box.setEscapeButton(cancel)
+    box.exec()
+    if closed_meanwhile(doc, called):
+        return False
+    chosen = box.clickedButton()
+    if chosen == other_name:
+        path = choose_save_as_path(doc)
+        if closed_meanwhile(doc, called):
+            return False
+        if path is None:
+            say_not_saved(doc, tr("no file name was chosen"))
+            return False
+        rename_for_save_as(doc, path)
+        add_recent_file(path)
+    elif chosen != overwrite:
+        say_not_saved(doc, tr("another program or window changed its file"))
+        return False
+    file_stamps.accept(doc)
+    return True
+
+
+def closed_meanwhile(doc, name: str) -> bool:
+    """BUG-5046: whether *doc*, called *name*, was closed while a file dialog was open; the status bar says so."""
+    import FoamApp  # noqa: PLC0415
+
+    if FoamApp.listDocuments().get(name) is doc:
+        return False
+    from .statusbar import say  # noqa: PLC0415
+
+    say(tr("Not saved: the document was closed"), 5000)
+    return True
+
+
 def say_not_saved(doc, why: str) -> None:
     """BUG-4344: a Save or Save As that writes nothing says so -- "Saving aborted" in the status bar, as the stock
     dialog's cancel does, and why in the Report view. The pavilion's Save As wrote no file and said nothing."""
@@ -1189,9 +1473,9 @@ def say_not_saved(doc, why: str) -> None:
     label = getattr(doc, "Label", "") or getattr(doc, "Name", "")
     FoamApp.Console.PrintMessage("[FoamCAD] %s\n" % tr("{label} was not saved: {why}").format(label=label, why=why))
     try:
-        import FoamGui  # noqa: PLC0415
+        from .statusbar import say  # noqa: PLC0415
 
-        FoamGui.getMainWindow().statusBar().showMessage(tr("Saving aborted"), 2000)
+        say(tr("Saving aborted"), 2000)
     except Exception:  # noqa: BLE001 - no main window (headless): the Report view line stands
         pass
 
@@ -1204,9 +1488,24 @@ def say_waiting_for_worker(doc) -> None:
     text = tr("Saving {label}: the save worker is starting").format(label=label)
     FoamApp.Console.PrintLog("[FoamCAD] %s\n" % text)
     try:
-        import FoamGui  # noqa: PLC0415
+        from .statusbar import say  # noqa: PLC0415
 
-        FoamGui.getMainWindow().statusBar().showMessage(text, 5000)
+        say(text, 5000)
+    except Exception:  # noqa: BLE001 - no main window (headless): the Report view line stands
+        pass
+
+
+def say_save_follows(doc) -> None:
+    """BUG-4967: a Save made while the worker still writes the one before says that it comes next."""
+    import FoamApp  # noqa: PLC0415
+
+    label = getattr(doc, "Label", "") or getattr(doc, "Name", "")
+    text = tr("Saving {label}: the newest changes are written as soon as the save under way ends").format(label=label)
+    FoamApp.Console.PrintLog("[FoamCAD] %s\n" % text)
+    try:
+        from .statusbar import say  # noqa: PLC0415
+
+        say(text, 5000)
     except Exception:  # noqa: BLE001 - no main window (headless): the Report view line stands
         pass
 
@@ -1219,28 +1518,50 @@ def say_waiting_for_file(doc) -> None:
     text = tr("Saving {label}: waiting for another program to release the file").format(label=label)
     FoamApp.Console.PrintLog("[FoamCAD] %s\n" % text)
     try:
-        import FoamGui  # noqa: PLC0415
+        from .statusbar import say  # noqa: PLC0415
 
-        FoamGui.getMainWindow().statusBar().showMessage(text, 5000)
+        say(text, 5000)
     except Exception:  # noqa: BLE001 - no main window (headless): the Report view line stands
         pass
 
 
 def choose_save_as_path(doc):  # pragma: no cover - GUI
-    """The Save As file dialog; None when cancelled. The stock dialog's title, start name and filter."""
+    """The Save As file dialog; None when cancelled or *doc* went. The stock dialog's title, start name and filter."""
     import FoamApp  # noqa: PLC0415
 
     from .options_host import file_dialog  # noqa: PLC0415
 
     # 2C.5: beside the document once saved; a new one opens in the folder the last document went to.
     start = os.path.splitext(doc.FileName)[0] if doc.FileName else doc.Label
+    called = doc.Name
     path = file_dialog("save", None, tr("Save FoamCAD Document"), "FoamCAD Document (*.foamcad)", key="document",
-                       name=start)
-    if not path:
+                       name=start, any_document=True)
+    if not path or FoamApp.listDocuments().get(called) is not doc:  # BUG-5047: the caller says closed_meanwhile
         return None
     path = normalise_save_as_path(path)
+    if refuse_open_elsewhere(path):
+        return choose_save_as_path(doc)
     other = open_in_another_tab(doc, path, FoamApp.listDocuments().values())
     return None if other is not None and not confirm_replace_open(other, path) else path
+
+
+def refuse_open_elsewhere(path: str) -> bool:  # pragma: no cover - GUI
+    """BUG-4937: whether another FoamCAD tab has *path* open; the user is told, and the caller asks for another name.
+    Also asked by the stock dialogs of Save a Copy, Save All and closing (src/Gui/Document.cpp)."""
+    path = normalise_save_as_path(path)
+    if not open_files.elsewhere(path):
+        return False
+    import FoamGui  # noqa: PLC0415
+    from PySide6 import QtWidgets  # noqa: PLC0415
+
+    QtWidgets.QMessageBox.warning(FoamGui.getMainWindow(), tr("Save FoamCAD Document"), elsewhere_text(path))
+    return True
+
+
+def elsewhere_text(path: str) -> str:
+    """BUG-4937: why nothing is saved to *path*: another FoamCAD window has it open and would save over it."""
+    return tr("{name} is open in another FoamCAD tab, so it cannot be saved over. Choose another file name.").format(
+        name=os.path.basename(path))
 
 
 def open_in_another_tab(doc, path: str, documents):
@@ -1288,4 +1609,13 @@ def install() -> SaveDriver:  # pragma: no cover - GUI/runtime integration
     """Hook every document's Save to the worker path; safe to call repeatedly."""
     instance = driver()
     instance.install()
+    file_stamps.edited_in_window = edited
     return instance
+
+
+def edited(doc) -> bool:  # pragma: no cover - GUI
+    """F-1-5: whether an open document differs from its file; one without a window is as it was opened until it changes."""
+    import FoamGui  # noqa: PLC0415
+
+    gui = FoamGui.getDocument(doc.Name)
+    return int(doc.ChangeSeq) > 0 and (gui is None or bool(gui.Modified))

@@ -21,11 +21,14 @@
  ***************************************************************************/
 
 #include <limits>
+#include <memory>
+#include <utility>
 #include <QContextMenuEvent>
 #include <QMenu>
 #include <QPixmapCache>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
+#include <QToolTip>
 
 #include <App/Application.h>
 #include <App/DocumentObject.h>
@@ -33,10 +36,12 @@
 #include <App/PropertyUnits.h>
 #include <Base/Exception.h>
 #include <Base/Quantity.h>
+#include <Base/UnitsApi.h>
 
 #include "InputField.h"
 #include "BitmapFactory.h"
 #include "Command.h"
+#include "NumberText.h"
 #include "QuantitySpinBox_p.h"
 
 
@@ -131,18 +136,19 @@ void InputField::bind(const App::ObjectIdentifier& _path)
         std::shared_ptr<const Expression> expr(docObj->getExpression(getPath()).expression);
 
         if (expr) {
-            newInput(QString::fromStdString(expr->toString()));
+            newInput(NumberText::formulaText(QString::fromStdString(expr->toString()), locale()));
         }
     }
 
     // Create document object, to initialize completer
     setDocumentObject(docObj);
+    settle();
 }
 
 bool InputField::apply(const std::string& propName)
 {
     if (!ExpressionBinding::apply(propName)) {
-        Gui::Command::doCommand(Gui::Command::Doc, "%s = %f", propName.c_str(), getQuantity().getValue());
+        Gui::Command::doCommand(Gui::Command::Doc, "%s = %.17g", propName.c_str(), getQuantity().getValue());
         return true;
     }
     else {
@@ -179,7 +185,7 @@ void InputField::updateText(const Base::Quantity& quant)
         );
 
         if (e) {
-            setText(QString::fromStdString(e->toString()));
+            setText(NumberText::formulaText(QString::fromStdString(e->toString()), locale()));
             return;
         }
     }
@@ -188,7 +194,47 @@ void InputField::updateText(const Base::Quantity& quant)
     std::string unitStr;
     std::string txt = quant.getUserString(dFactor, unitStr);
     actUnitValue = quant.getValue() / dFactor;
-    setText(QString::fromStdString(txt));
+    showQuantity(NumberText::ownText(QString::fromStdString(txt), locale()), quant);
+}
+
+void InputField::showQuantity(const QString& text, const Base::Quantity& quant)
+{
+    const Quantity exact = quant;
+    rememberUnit(exact);
+    written = &exact;
+    setText(text);
+    written = nullptr;
+}
+
+void InputField::rememberUnit(const Base::Quantity& quant)
+{
+    quant.getUserString(shownFactor, shownUnit);
+
+    const Unit unit = quant.getUnit();
+    if ((unit == Unit::Length || unit == Unit::Area || unit == Unit::Volume)
+        && Base::UnitsApi::getBasicLengthUnit() == "mm") {
+        shownFactor = 1.0;  // 20000 is 20000 mm, also in a box that shows 20 m
+    }
+}
+
+void InputField::stepTo(double unitValue)
+{
+    double factor;
+    std::string unitStr;
+    actQuantity.getUserString(factor, unitStr);
+
+    const Quantity quant(unitValue * factor, actQuantity.getUnit());
+    showQuantity(
+        NumberText::ownText(
+            QStringLiteral("%L1 %2").arg(unitValue).arg(QString::fromStdString(unitStr)),
+            locale()
+        ),
+        quant
+    );
+    if (actQuantity.getValue() != quant.getValue()) {
+        takeQuantity(quant);  // a step too small to be seen in the text
+    }
+    settle();
 }
 
 void InputField::resizeEvent(QResizeEvent* /*event*/)
@@ -252,11 +298,59 @@ void InputField::contextMenuEvent(QContextMenuEvent* event)
     delete menu;
 }
 
+void InputField::settle()
+{
+    settled = actQuantity;
+    if (isBound()) {
+        settledExpression = getExpression();
+    }
+}
+
+void InputField::showRefusal(const QString& why)
+{
+    if (isVisible()) {
+        QToolTip::showText(mapToGlobal(QPoint(0, height())), why);
+    }
+}
+
 void InputField::newInput(const QString& text)
 {
+    if (!refusal.isEmpty()) {
+        refusal.clear();
+        QToolTip::hideText();
+    }
+
+    if (const Quantity* const exact = std::exchange(written, nullptr)) {
+        if (isBound()) {
+            setExpression(std::make_shared<NumberExpression>(getPath().getDocumentObject(), *exact));
+        }
+        takeQuantity(*exact);
+        return;
+    }
+
     Quantity res;
+    QString input;
+    QString why;
+    if (!NumberText::toPlain(text, locale(), input, &why)) {
+        // What was typed so far ("1,23" of "1,234") was taken while typing: it must not stay
+        const bool taken = actQuantity.getValue() != settled.getValue();
+        actQuantity = settled;
+        if (isBound()) {
+            setExpression(settledExpression);
+        }
+        iconLabel->setVisible(true);
+        validInput = false;
+        refusal = why;
+        showRefusal(refusal);
+        Q_EMIT parseError(refusal);
+        if (taken) {
+            Q_EMIT valueChanged(settled);
+            Q_EMIT valueChanged(settled.getValue());
+        }
+        return;
+    }
+
     try {
-        QString input = text;
         fixup(input);
 
         if (isBound()) {
@@ -277,6 +371,17 @@ void InputField::newInput(const QString& text)
         else {
             res = Quantity::parse(input.toStdString());
         }
+
+        // a number typed without a unit is meant in the unit that the box shows
+        if (isModified() && res.isDimensionless() && actUnit != Unit::One && shownFactor != 1.0) {
+            res.setValue(res.getValue() * shownFactor);
+            if (isBound()) {
+                setExpression(std::shared_ptr<Expression>(ExpressionParser::parse(
+                    getPath().getDocumentObject(),
+                    QStringLiteral("(%1) * 1 %2").arg(input, QString::fromStdString(shownUnit)).toUtf8()
+                )));
+            }
+        }
     }
     catch (Base::Exception& e) {
         QString errorText = QString::fromLatin1(e.what());
@@ -288,6 +393,11 @@ void InputField::newInput(const QString& text)
         return;
     }
 
+    takeQuantity(res);
+}
+
+void InputField::takeQuantity(Quantity res)
+{
     if (res.isDimensionless()) {
         res.setUnit(this->actUnit);
     }
@@ -321,10 +431,15 @@ void InputField::newInput(const QString& text)
     // Preserve previous format
     res.setFormat(this->actQuantity.getFormat());
     actQuantity = res;
+    if (!isModified()) {
+        rememberUnit(res);  // the text comes from the program
+    }
 
     // signaling
-    Q_EMIT valueChanged(res);
-    Q_EMIT valueChanged(res.getValue());
+    if (!leaving) {
+        Q_EMIT valueChanged(res);
+        Q_EMIT valueChanged(res.getValue());
+    }
 }
 
 void InputField::pushToHistory(const QString& valueq)
@@ -468,7 +583,8 @@ void InputField::setValue(const Base::Quantity& quant)
 
     actUnit = quant.getUnit();
 
-    updateText(quant);
+    updateText(actQuantity);
+    settle();
 }
 
 void InputField::setValue(const double& value)
@@ -486,6 +602,7 @@ void InputField::setUnit(const Base::Unit& unit)
     actUnit = unit;
     actQuantity.setUnit(unit);
     updateText(actQuantity);
+    settle();
 }
 
 const Base::Unit& InputField::getUnit() const
@@ -521,8 +638,8 @@ QString InputField::rawText() const
 void InputField::setRawText(const QString& text)
 {
     Base::Quantity quant = Base::Quantity::parse(text.toStdString());
-    // Input and then format the quantity
-    newInput(QString::fromStdString(quant.getUserString()));
+    // Take and then format the quantity
+    takeQuantity(quant);
     updateText(actQuantity);
 }
 
@@ -661,6 +778,10 @@ void InputField::showEvent(QShowEvent* event)
 
 void InputField::focusInEvent(QFocusEvent* event)
 {
+    if (refusal.isEmpty()) {
+        settle();
+    }
+
     if (event->reason() == Qt::TabFocusReason || event->reason() == Qt::BacktabFocusReason
         || event->reason() == Qt::ShortcutFocusReason) {
         if (!this->hasSelectedText()) {
@@ -673,21 +794,15 @@ void InputField::focusInEvent(QFocusEvent* event)
 
 void InputField::focusOutEvent(QFocusEvent* event)
 {
-    try {
-        if (Quantity::parse(this->text().toStdString()).isDimensionless()) {
-            // if user didn't enter a unit, we virtually compensate
-            // the multiplication factor induced by user unit system
-            double factor;
-            std::string unitStr;
-            actQuantity.getUserString(factor, unitStr);
-            actQuantity = actQuantity * factor;
-        }
-    }
-    catch (const Base::ParserError&) {
-        // do nothing, let apply the last known good value
-    }
-    this->setText(QString::fromStdString(actQuantity.getUserString()));
+    const QString why = refusal;
+    leaving = true;
+    updateText(actQuantity);
+    leaving = false;
+    settle();
     QLineEdit::focusOutEvent(event);
+    if (!why.isEmpty()) {
+        showRefusal(why);
+    }
 }
 
 void InputField::keyPressEvent(QKeyEvent* event)
@@ -712,15 +827,22 @@ void InputField::keyPressEvent(QKeyEvent* event)
                 val = Minimum;
             }
             break;
+        case Qt::Key_Return:
+        case Qt::Key_Enter:
+            if (!refusal.isEmpty()) {
+                showRefusal(refusal);
+                event->accept();
+                return;
+            }
+            settle();
+            QLineEdit::keyPressEvent(event);
+            return;
         default:
             QLineEdit::keyPressEvent(event);
             return;
     }
 
-    double dFactor;
-    std::string unitStr;
-    actQuantity.getUserString(dFactor, unitStr);
-    this->setText(QStringLiteral("%L1 %2").arg(val).arg(QString::fromStdString(unitStr)));
+    stepTo(val);
     event->accept();
 }
 
@@ -745,19 +867,14 @@ void InputField::wheelEvent(QWheelEvent* event)
         val = Minimum;
     }
 
-    double dFactor;
-    std::string unitStr;
-    actQuantity.getUserString(dFactor, unitStr);
-
-    this->setText(QStringLiteral("%L1 %2").arg(val).arg(QString::fromStdString(unitStr)));
+    stepTo(val);
     selectNumber();
     event->accept();
 }
 
 void InputField::fixup(QString& input) const
 {
-    input.remove(locale().groupSeparator());
-
+    // The group signs are read by NumberText before this; deleting them here made 125 out of 12,5
     QString asciiMinus(QStringLiteral("-"));
     QString localeMinus(locale().negativeSign());
     if (localeMinus != asciiMinus) {
@@ -782,7 +899,10 @@ QValidator::State InputField::validate(QString& input, int& pos) const
     Q_UNUSED(pos);
     try {
         Quantity res;
-        QString text = input;
+        QString text;
+        if (!NumberText::toPlain(input, locale(), text)) {
+            return QValidator::Intermediate;
+        }
         fixup(text);
         res = Quantity::parse(text.toStdString());
 

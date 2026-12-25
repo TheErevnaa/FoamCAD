@@ -42,6 +42,7 @@
 
 #include <App/Datums.h>
 #include <App/Document.h>
+#include <App/ElementNamingUtils.h>
 #include <Base/Console.h>
 #include <Base/Exception.h>
 #include <Base/Tools.h>
@@ -108,6 +109,16 @@ App::DocumentObjectExecReturn* Draft::execute()
     }
     catch (Base::Exception& e) {
         return new App::DocumentObjectExecReturn(e.what());
+    }
+
+    // A face that is gone reads "?Face6"; without it the faces were left as they are, up to date (PLAN-038 F-5-1)
+    for (const auto& name : Base.getSubValues()) {
+        if (Data::hasMissingElement(name.c_str())) {
+            return new App::DocumentObjectExecReturn(
+                std::string(Base.getValue()->Label.getValue()) + " no longer has the face chosen for "
+                + Label.getValue() + ". Pick the face again."
+            );
+        }
     }
 
     // Faces where draft should be applied

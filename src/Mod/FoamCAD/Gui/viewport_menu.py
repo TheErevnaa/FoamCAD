@@ -39,13 +39,13 @@ from __future__ import annotations
 from typing import NamedTuple
 
 try:
-    from .minibar import (MULTI_EDGE_ACTIONS, MULTI_FACE_ACTIONS, SHARED_DEFINITION, actions_for, link_path,
+    from .minibar import (_TABLES, MULTI_EDGE_ACTIONS, MULTI_FACE_ACTIONS, SHARED_DEFINITION, actions_for, link_path,
                           linked_on_path, refine_kind)
     from .selection_tools import parse_filter
     from .toolmode import kind_of
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from minibar import (MULTI_EDGE_ACTIONS, MULTI_FACE_ACTIONS, SHARED_DEFINITION, actions_for,  # type: ignore[no-redef]
-                         link_path, linked_on_path, refine_kind)
+    from minibar import (_TABLES, MULTI_EDGE_ACTIONS, MULTI_FACE_ACTIONS, SHARED_DEFINITION,  # type: ignore[no-redef]
+                         actions_for, link_path, linked_on_path, refine_kind)
     from selection_tools import parse_filter  # type: ignore[no-redef]
     from toolmode import kind_of  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
@@ -768,11 +768,9 @@ def _hidden_face_owners() -> set:  # pragma: no cover - GUI
     return {o.Name for o in (doc.Objects if doc else ()) if hidden_faces(o)}
 
 
-def runtime_state(selection, candidates=0) -> dict:  # pragma: no cover - GUI
-    """The `state` dict read from the live session."""
-    import FoamApp  # noqa: PLC0415
-    import FoamGui  # noqa: PLC0415
-
+def wanted_commands(candidates=0) -> set:
+    """Every command a menu row can run, on any ribbon tab: `runtime_state` asks these whether they are usable.
+    BUG-4749: only the model tab's rows were collected, so the Surface and CFD rows never counted as usable."""
     wanted = set()
 
     def collect(rows):
@@ -783,14 +781,22 @@ def runtime_state(selection, candidates=0) -> dict:  # pragma: no cover - GUI
 
     probe = {"candidates": candidates, "focus_active": True,
              "features": {"hide_faces"}, "multisel": set(MULTISEL_KEYS)}
-    for scope in ("Face", "Edge", "Vertex", "Body", "Component", "Mixed", "Empty") + _REFINED_SCOPES:
-        for sel in ((), (Pick("", "x", "Face1", "App::Plane"),),
-                    (Pick("", "x", "Face1"), Pick("", "y", "Face1"))):
-            collect(menu_model(sel, scope, probe, max_rows=999))
+    for workflow in _TABLES:
+        for scope in ("Face", "Edge", "Vertex", "Body", "Component", "Mixed", "Empty") + _REFINED_SCOPES:
+            for sel in ((), (Pick("", "x", "Face1", "App::Plane"),),
+                        (Pick("", "x", "Face1"), Pick("", "y", "Face1"))):
+                collect(menu_model(sel, scope, dict(probe, workflow=workflow), max_rows=999))
     # "@" rows run a command too: Plane from face needs FoamCAD_CreateDatum probed, or it is never offered.
-    wanted |= {"FoamCAD_CreateSketch", "FoamCAD_ShowHidden", "FoamCAD_InvertVisibility", "FoamCAD_CreateDatum"}
+    return wanted | {"FoamCAD_CreateSketch", "FoamCAD_ShowHidden", "FoamCAD_InvertVisibility", "FoamCAD_CreateDatum"}
+
+
+def runtime_state(selection, candidates=0) -> dict:  # pragma: no cover - GUI
+    """The `state` dict read from the live session."""
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+
     active = set()
-    for name in wanted:
+    for name in wanted_commands(candidates):
         try:
             command = FoamGui.Command.get(name)
             if command is not None and (not hasattr(command, "isActive") or command.isActive()):
@@ -919,12 +925,13 @@ def seed_plane_from_face(window):  # pragma: no cover - GUI
 
 
 def activate(key):  # pragma: no cover - GUI
-    """Run a row key: a command name or an ``@action``."""
+    """Run a row key: a command name or an ``@action``. BUG-4782: a tool is started for one use (`run_once`)."""
     import FoamApp  # noqa: PLC0415
     import FoamGui  # noqa: PLC0415
+    from .options_host import run_once  # noqa: PLC0415
 
     if not key.startswith("@"):
-        return FoamGui.runCommand(key)
+        return run_once(key)
     name, _, arg = key[1:].partition(":")
     if name == "clear_selection":
         return FoamGui.Selection.clearSelection()
@@ -957,7 +964,7 @@ def activate(key):  # pragma: no cover - GUI
     elif name == "plane_from_face":
         # BUG-1252: the Datum tool seeded as a Plane attached to the picked face
         # (never an Axis/Point left over from the last use, never World).
-        result = FoamGui.runCommand("FoamCAD_CreateDatum")
+        result = run_once("FoamCAD_CreateDatum")
         seed_plane_from_face(FoamGui.getMainWindow())
         return result
     elif name in ("show_used_sketches", "edit_used_sketch"):
@@ -970,7 +977,7 @@ def activate(key):  # pragma: no cover - GUI
             # the stock edit shows a hidden sketch while it is open and hides it again on leaving
             FoamGui.Selection.clearSelection()
             FoamGui.Selection.addSelection(doc_name, sketches[0][0])
-            return FoamGui.runCommand("FoamCAD_CreateSketch")
+            return run_once("FoamCAD_CreateSketch")
         from .commands import invoke  # noqa: PLC0415
         hidden = [sketch for sketch, _label, visible in sketches if not visible]
         if hidden:

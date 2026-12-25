@@ -90,6 +90,9 @@ void IndexedName::set(const char* name,
     // When we support C++20 we can use std::span<> to eliminate the clang-tidy warning
     // NOLINTNEXTLINE cppcoreguidelines-pro-bounds-pointer-arithmetic
     if (std::any_of(name, name + suffixPosition, isInvalidChar)) {
+        // FoamCAD BUG-5054: no name, no index. StringHasher::getID() gave these digits out as the index of a string
+        // when it was new and not when it was known, so the next recompute named the elements differently.
+        this->index = 0;
         this->type = "";
         return;
     }

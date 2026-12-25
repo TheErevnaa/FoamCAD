@@ -195,7 +195,7 @@ class FocusState:
         self._release(obj, topology_changed=True)
         self._notify("[FoamCAD] Focus: %s changed shape and left focus" % obj)
         if not self.counts()[0]:
-            self.reset_keep_listeners()
+            self.exit_focus(quiet=True)  # F-10-18: the other bodies come back too
         self._changed()
         return True
 
@@ -215,12 +215,12 @@ class FocusState:
         return True
 
     def forget(self, doc, obj):
-        """A focused part was deleted: drop it (nothing to restore)."""
+        """A focused part was deleted: drop it; with the last one the other bodies come back (F-10-18)."""
         if self.active() and doc == self.doc and obj in self._snaps:
             self._snaps.pop(obj)
             self.faces.pop(obj, None)
             if not self.counts()[0]:
-                self.reset_keep_listeners()
+                self.exit_focus(quiet=True)
             self._changed()
 
     def prepare_save(self):

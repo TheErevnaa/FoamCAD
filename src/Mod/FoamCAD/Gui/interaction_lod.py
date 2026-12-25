@@ -308,10 +308,9 @@ class ViewLod:
 
     def _announce(self, on) -> None:
         try:
-            import FoamGui
+            from .statusbar import say  # noqa: PLC0415
 
-            bar = FoamGui.getMainWindow().statusBar()
-            bar.showMessage(tr(MESSAGE)) if on else bar.clearMessage()
+            say(tr(MESSAGE) if on else "", 0)
         except Exception:  # noqa: BLE001
             pass
 

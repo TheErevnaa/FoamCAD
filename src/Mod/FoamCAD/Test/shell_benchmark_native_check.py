@@ -255,7 +255,7 @@ def main():
     folder = tempfile.mkdtemp(prefix="foamcad-sm60-")
     for source, runner in ((AIRLINER, airliner), (PORSCHE, porsche)):
         if not source.exists():
-            print("[SKIP] %s is not on this machine" % source, flush=True)
+            check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % source, False)
             continue
         runner(folder)
     if out is not None:

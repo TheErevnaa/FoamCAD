@@ -232,6 +232,7 @@ struct DocumentP
 
     // FoamCAD: cooperative save-copy session (Document::beginSaveCopy)
     std::shared_ptr<SaveCopySession> saveSession;
+    std::string copyFile;  // FoamCAD (F-22-15): see Document::getCopyFile
     // FoamCAD: bumped wherever the StringHasher table is rebuilt by another save/copy/restore,
     // so a save-copy session can tell its marked-entry state was wiped between slices
     unsigned long hasherGeneration {0};

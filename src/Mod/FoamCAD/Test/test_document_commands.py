@@ -708,7 +708,7 @@ class TestImportOptions(unittest.TestCase):
         """D-B026-4: Import glTF named the bodies ImportedMesh, ImportedMesh001 (labels Base, Boss)."""
         from pathlib import Path  # noqa: PLC0415
         source = (Path(__file__).resolve().parents[1] / "foamcad" / "prep" / "handlers.py").read_text(encoding="utf-8")
-        self.assertIn('doc.addObject("Part::Feature", leaf.Label or path.stem', source)
+        self.assertIn("key, name = leaf.Name, leaf.Label or path.stem", source)
 
     def test_gltf_units_correction_says_it_scales_on_top_of_the_conversion(self):
         """D-B026-2: glTF is read in metres and converted; Metres to mm gave a body 1000 times too large."""

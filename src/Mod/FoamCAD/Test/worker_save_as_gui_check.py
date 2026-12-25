@@ -17,7 +17,7 @@ import time
 import traceback
 from pathlib import Path
 
-SRC = Path(r"N:\FoamCAD\Pavilion_Shell.FCStd")
+SRC = Path(__file__).resolve().parents[5] / "Pavilion_Shell.FCStd"  # beside the tree the check runs from
 
 
 def main():
@@ -72,8 +72,8 @@ def main():
         return False
 
     if not SRC.exists():
-        print("[PASS] pavilion absent, skipped")
-        return 0
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % SRC, False)
+        return 1
     work = Path(tempfile.mkdtemp(prefix="wsas"))
     first, second = work / "Pav_First.foamcad", work / "Pav_Second.foamcad"
     shutil.copy2(SRC, first)

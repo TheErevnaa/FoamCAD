@@ -392,6 +392,14 @@ def main():
                     state, text = publish()
                 finally:
                     model.publish_decision = real_decision
+            # BUG-4887: not found, so a box asks for FoamMesh.exe first; its Cancel gives the message
+            ask = window.findChild(QtWidgets.QMessageBox, foammesh_handover.ASK_NAME)
+            check("Publish: a box asks for FoamMesh.exe (%s: %s)" % (state, text),
+                  state == "ask" and ask is not None and ask.isVisible() and not ask.isModal())
+            if ask is not None:
+                ask.button(QtWidgets.QMessageBox.Cancel).click()
+                settle(0.3)
+            state, text = foammesh_handover.LAST[0] or ("", "")
             check("Publish: the real hand-over ran and reports 'saved' (%s: %s)" % (state, text), state == "saved")
             settle(0.5)
             box = outcome_box()

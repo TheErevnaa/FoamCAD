@@ -41,6 +41,7 @@ from ..cad.handlers import (
     _require,
     objects_tagged,
 )
+from ..cad.partdesign import bind_operand, container_frame, from_world, join_container, world_shape
 from ..cad.units import Quantity, to_mm
 from ..cad.volume import centre_of_mass, material_volume, report_volume
 from ..facade.dispatch import Facade, HandlerContext, document_signatures
@@ -78,8 +79,8 @@ from .broadphase import box_of, candidate_pairs
 # directly and never went through the handler, which is how a registered,
 # certified-on-paper operation stayed uninvocable. Found by
 # fc6_domain_check.py section [8], the first caller on the governed path.
-from . import interface_report, volume_review
-from .internal import ExtractionError, extract, opening_plug
+from . import derived, interface_report, volume_review
+from .internal import ExtractionError, extract, opening_plug, outward_caps
 from ..cad.inside import contains
 
 #: How close a face has to sit to a source shape to be called part of it.
@@ -153,6 +154,7 @@ def _bounds_of(ctx: HandlerContext, objects) -> Bounds:
             raise GeometryError(
                 f"{ctx.command.command_id}: {obj.Name} has no shape to enclose"
             )
+        shape = world_shape(obj)
         box = shape.BoundBox if box is None else box.united(shape.BoundBox)
     return Bounds.of(box)
 
@@ -438,6 +440,7 @@ def _given_bounds(ctx: HandlerContext, targets) -> tuple[Bounds, object, str]:
             f"enclosure has an inside, and a surface or a wire has none -- "
             f"there would be no fluid for CFD.SUBTRACT_OBSTACLE to leave."
         )
+    shape = world_shape(source)
     if source.Name in {obj.Name for obj in targets}:
         raise GeometryError(
             f"{ctx.command.command_id}: {source.Name} is both the enclosure and "
@@ -461,7 +464,7 @@ def _protruding_volume(ctx: HandlerContext, targets, enclosure_shape) -> float:
     """
     outside = 0.0
     for obj in targets:
-        remainder = obj.Shape.cut(enclosure_shape)
+        remainder = world_shape(obj).cut(enclosure_shape)
         outside += abs(material_volume(remainder))  # BUG-1860: solids only
     return outside
 
@@ -495,7 +498,7 @@ def enclosure_custom(ctx: HandlerContext) -> None:
     if source is not None:
         # A copy, not the object itself: the analyst's solid stays theirs, and
         # CFD.SUBTRACT_OBSTACLE consuming the enclosure must not consume it.
-        obj.Shape = source.Shape.copy()
+        obj.Shape = world_shape(source).copy()
     else:
         obj.Length, obj.Width, obj.Height = enclosure.bounds.lengths
         _place(obj, enclosure.bounds.minimum)
@@ -676,6 +679,12 @@ def _classify(result, enclosure_shape, obstacle_shape) -> dict[str, list[str]]:
     return provenance
 
 
+def _result_home(obj):
+    """The App::Part a result built from `obj` goes to (`join_container`), or None: the top level."""
+    home = obj.getParentGeoFeatureGroup()
+    return home if home is not None and home.isDerivedFrom("App::Part") else None
+
+
 def _whole_object_volume_region(ctx: HandlerContext, obj):
     """The published volume region `obj` is, as (region, this revision's membership), or None."""
     for (sem_id, revision), membership in list(ctx.regions.memberships.items()):
@@ -721,32 +730,45 @@ def subtract_obstacle(ctx: HandlerContext) -> None:
             f"{ctx.command.command_id}: the enclosure and the obstacle are the "
             f"same object ({enclosure.Name}); the result would be empty"
         )
-    shapes = [o.Shape for o in obstacles]
+    from ..cad.overlap import measure  # noqa: PLC0415
+    from ..prep.policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
+
+    shapes = [world_shape(o) for o in obstacles]
     for i, j in candidate_pairs([box_of(s) for s in shapes], 0.0):
-        overlap = material_volume(shapes[i].common(shapes[j]))
-        if overlap > 1e-9 * min(material_volume(shapes[i]), material_volume(shapes[j])):
+        found = measure(shapes[i], shapes[j], DEFAULT_TOLERANCE_MM, contact=False)
+        pair = f"{obstacles[i].Name} and {obstacles[j].Name}"
+        if found.failed:  # BUG-4909: not known to be clear of each other
+            ctx.warnings.append(f"obstacles {pair} could not be compared for an overlap ({found.failed}); "
+                                f"check them before you use the fluid domain.")
+        elif found.exceeds(1e-9 * min(material_volume(shapes[i]), material_volume(shapes[j]))):
+            by = "" if found.volume is None else f" by {found.volume:.6g} mm^3"
             raise GeometryError(
-                f"{ctx.command.command_id}: obstacles {obstacles[i].Name} and "
-                f"{obstacles[j].Name} overlap by {overlap:.6g} mm^3. Fix the "
+                f"{ctx.command.command_id}: obstacles {pair} overlap{by}. Fix the "
                 f"interference (or combine them deliberately) before subtracting."
             )
 
     # Read the operand shapes before the boolean consumes them into itself.
-    enclosure_shape = enclosure.Shape.copy()
+    enclosure_shape = world_shape(enclosure).copy()
     obstacle_shape = (
-        obstacles[0].Shape.copy() if len(obstacles) == 1
+        shapes[0].copy() if len(obstacles) == 1
         else _part().Compound([s.copy() for s in shapes])
     )
+    home = _result_home(enclosure)
+    inputs = [bind_operand(ctx, o, home) for o in (enclosure, *obstacles)]
     if len(obstacles) == 1:
-        obstacle = obstacles[0]
+        obstacle, tool = obstacles[0], inputs[1]
     else:
-        obstacle = doc.addObject("Part::MultiFuse", "Obstacles")
-        obstacle.Shapes = obstacles
+        obstacle = tool = doc.addObject("Part::MultiFuse", "Obstacles")
+        tool.Shapes = inputs[1:]
+        join_container(ctx, tool)
 
     obj = doc.addObject("Part::Cut", ctx.command.params.get("name", "FluidDomain"))
-    obj.Base = enclosure
-    obj.Tool = obstacle
+    obj.Base = inputs[0]
+    obj.Tool = tool
     _recompute(ctx, obj)
+    for source, used in zip((enclosure, *obstacles), inputs):
+        if used is not source:  # the cut hides what it links, here the copy in place
+            source.Visibility = False
 
     solids = obj.Shape.Solids
     if not solids:
@@ -771,7 +793,7 @@ def subtract_obstacle(ctx: HandlerContext) -> None:
             f"has no inside. This is a leak, not a domain."
         )
 
-    provenance = _classify(obj.Shape, enclosure_shape, obstacle_shape)
+    provenance = _classify(world_shape(obj), enclosure_shape, obstacle_shape)
 
     if len(obstacles) > 1:
         _record(ctx, obstacle)
@@ -792,7 +814,7 @@ def subtract_obstacle(ctx: HandlerContext) -> None:
     else:
         region = SemanticRegion(
             sem_id=new_volume_region_id(),
-            names=NameTriple.from_display(ctx.command.params.get("region_name", "Fluid")),
+            names=NameTriple.from_display(_region_name(ctx, "region_name", "Fluid")),
             role=SemanticRole.FLUID_VOLUME,
             intent=PublishIntent.FLUID_VOLUME,
         )
@@ -854,7 +876,8 @@ def refinement_volume(ctx: HandlerContext) -> None:
     # dock's range); a spin box's 3.0 is recorded as 3.
     level = ctx.command.params.get("level")
     level = None if level is None else int(level)
-    bounds = _bounds_of(ctx, _targets(ctx))
+    around = _targets(ctx)
+    bounds = _bounds_of(ctx, around)
     margins, flow, upstream, downstream = _refinement_margins(ctx, bounds)
     enclosure = padded_box(bounds, extended_padding(margins, flow, upstream, downstream))
 
@@ -869,6 +892,7 @@ def refinement_volume(ctx: HandlerContext) -> None:
                         "Refinement level the mesher is asked for inside this box")
         obj.RefinementLevel = level
 
+    derived.remember(obj, "refinement", around)
     _recompute(ctx, obj)
     _record(ctx, obj)
     ctx.artifacts.append(
@@ -991,9 +1015,7 @@ def _refinement_parameters(obj, bounds: Bounds, margins: dict, flow, upstream: f
         obj.addProperty("App::PropertyLength", prop, "Refinement",
                         f"Clearance beyond the selection on the {face.upper()} side")
         setattr(obj, prop, margins[face])
-    up_face = down_face = None
     if flow:
-        up_face, down_face = flow_faces(flow)
         obj.addProperty("App::PropertyString", "FlowDirection", "Refinement",
                         "Flow direction the upstream/downstream extensions follow")
         obj.FlowDirection = flow
@@ -1004,6 +1026,12 @@ def _refinement_parameters(obj, bounds: Bounds, margins: dict, flow, upstream: f
                         "Extra wake length on the face the flow leaves by")
         obj.UpstreamExtension = upstream
         obj.DownstreamExtension = downstream
+    refinement_expressions(obj, bounds, flow)
+
+
+def refinement_expressions(obj, bounds: Bounds, flow) -> None:
+    """The size and place of a refinement box around `bounds`, by the clearances it has."""
+    up_face, down_face = flow_faces(flow) if flow else (None, None)
     for axis, size in zip("xyz", ("Length", "Width", "Height")):
         low, high = getattr(bounds, axis + "min"), getattr(bounds, axis + "max")
         low_terms = [_REFINEMENT_FACES["-" + axis]]
@@ -1128,6 +1156,7 @@ def overset_region(ctx: HandlerContext) -> None:
             f"background domain. An overset region overlaps a volume; there is "
             f"nothing here to overlap."
         )
+    background_shape = world_shape(background)
     # Read before the region exists, so "unchanged" is measured against the
     # shape as it was and not against a value this operation could have moved.
     background_before = abs(material_volume(background_shape))  # BUG-1860: solids only
@@ -1190,7 +1219,7 @@ def overset_region(ctx: HandlerContext) -> None:
     region = _volume_region(
         ctx,
         obj,
-        str(ctx.command.params.get("region_name", "Overset")),
+        _region_name(ctx, "region_name", "Overset"),
         SemanticRole.OVERSET_VOLUME,
     )
 
@@ -1272,7 +1301,7 @@ def _zone_solid(ctx: HandlerContext):
     raw = str(ctx.command.params.get("zone", "cylinder"))
     body = _doc(ctx).getObject(raw) if raw not in ZONE_SHAPES else None
     if body is not None and getattr(body, "Shape", None) is not None and body.Shape.Solids:
-        return body.Shape
+        return world_shape(body)
 
     if shape == "cylinder":
         radius = to_mm(_require(ctx, "radius"))
@@ -1466,6 +1495,11 @@ def _one(solids):
     return solids[0] if len(solids) == 1 else _part().Compound(solids)
 
 
+def _placed_for(obj, shape):
+    """The world `shape` as `obj`'s own Shape: itself, unless a container above `obj` moves it."""
+    return shape if container_frame(obj).isIdentity(1e-9) else from_world(obj, shape)
+
+
 def _hold(obj, shape) -> None:
     """Give an existing `obj` the world-placed `shape`, leaving it where it is.
 
@@ -1480,7 +1514,7 @@ def _hold(obj, shape) -> None:
     and the imprint with it, as any parametric edit would.
     """
     placement = obj.Placement
-    held = shape.copy()
+    held = _placed_for(obj, shape).copy()
     held.transformShape(placement.inverse().toMatrix(), True)
     held.Placement = placement
     obj.Shape = held
@@ -1516,6 +1550,7 @@ def _face_lineage(ctx: HandlerContext, obj, tag: int, group: list, shape, interf
                 (face, solid, name[0] if isinstance(name, tuple) else name)
             )
     doc = _doc(ctx).Name
+    old = world_shape(obj)
     lineage = {}
     for j, face in enumerate(shape.Faces, start=1):
         solid, name = next(
@@ -1541,7 +1576,7 @@ def _face_lineage(ctx: HandlerContext, obj, tag: int, group: list, shape, interf
                 # BUG-016: a face shared with another input is named after that
                 # input only (`Face1;:M#5e;GFS;:H1`). It is still a piece of one
                 # of this body's own faces: the one it lies wholly on.
-                sources = _host_faces(obj.Shape, face)
+                sources = _host_faces(old, face)
         for i in sorted(sources):
             key = str(TopologicalEntityRef(obj.Name, f"Face{i}", doc))
             lineage.setdefault(key, []).append(f"Face{j}")
@@ -1588,6 +1623,13 @@ def _overlap(first: list, second: list) -> float:
     return sum(p.Volume for p in first if any(p.isSame(q) for q in second))
 
 
+def _region_name(ctx: HandlerContext, key: str, default: str) -> str:
+    """The region name the user gave as *key*, else *default* or, when a region has it, `default 2`... (F-11-15)."""
+    from .cuts import _unique_name  # noqa: PLC0415
+
+    return str(ctx.command.params.get(key) or _unique_name(ctx, default))
+
+
 def _volume_region(ctx: HandlerContext, obj, name: str, role: SemanticRole):
     region = SemanticRegion(
         sem_id=new_volume_region_id(),
@@ -1615,7 +1657,7 @@ def _split_shapes(ctx: HandlerContext, fluid, label: str):
     # as several solids is fused into the volumes they make first (ISSUE-26).
     islands: list = []
     try:
-        fluid_pieces, zone_pieces = _fuse_groups([fluid.Shape, zone], merge={0: islands})
+        fluid_pieces, zone_pieces = _fuse_groups([world_shape(fluid), zone], merge={0: islands})
     except Exception as exc:  # noqa: BLE001 - the kernel's refusal, reported
         raise GeometryError(
             f"{ctx.command.command_id}: {fluid.Name} could not be split by the zone: {exc}"
@@ -1660,10 +1702,51 @@ def _split_shapes(ctx: HandlerContext, fluid, label: str):
 ZONE_SPLIT_PROPERTY = "FoamCADZoneSplit"
 
 
+#: Directions of the three waves in `_shape_signature`; no two parallel, none along a direction models are built in.
+_WAVES = ((11.3, 4.7, 2.9), (-3.1, 12.1, 5.3), (4.3, -2.3, 13.7))
+
+
 def _shape_signature(shape) -> list:
-    box = shape.BoundBox
-    return [round(shape.Volume, 6), round(shape.Area, 6),
-            [round(v, 6) for v in (box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax)]]
+    """Volume, area and where the faces lie: the same whether the shape was drawn or not.
+
+    A BoundBox is read from the display mesh once there is one, so drawing, publishing or opening a model made a fresh
+    fluid out of date (F-16-16). The third entry is a sum over the faces, whatever their order; it changes when a hole
+    or a ring of holes moves, which volume, area and box do not show.
+    """
+    import math  # noqa: PLC0415
+
+    area = shape.Area
+    scale, place = 1.0 / (math.sqrt(area) or 1.0), [0.0, 0.0, 0.0]
+    for face in shape.Faces:
+        centre, weight = face.CenterOfMass, face.Area
+        for i, (x, y, z) in enumerate(_WAVES):
+            place[i] += weight * math.sin(scale * (x * centre.x + y * centre.y + z * centre.z) + 0.7)
+    return [shape.Volume, area, place]
+
+
+def _same_shape(shape, recorded) -> bool:
+    """Whether *recorded*, an earlier `_shape_signature`, is the one of *shape*."""
+    volume, area, place = _shape_signature(shape)
+
+    def near(now, then, size):
+        return abs(now - then) <= 1e-6 + 1e-9 * abs(size)
+
+    if not near(volume, recorded[0], volume) or not near(area, recorded[1], area):
+        return False
+    if len(recorded[2]) == 3:
+        return all(near(now, then, area) for now, then in zip(place, recorded[2]))
+    # A file of FoamCAD 1.1.6 or older holds a BoundBox: the loose one of a shape that was not drawn, or the one of the
+    # display mesh. That one lies on one side of the exact box all round, while the box of a moved body lies outside on
+    # one side and inside on the other.
+    box = shape.copy(True, False).BoundBox
+    if all(near(now, then, box.DiagonalLength) for now, then in zip(
+            (box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax), recorded[2])):
+        return True
+    box = shape.optimalBoundingBox(False, False)
+    out = [low - then for low, then in zip((box.XMin, box.YMin, box.ZMin), recorded[2])]
+    out += [then - high for high, then in zip((box.XMax, box.YMax, box.ZMax), recorded[2][3:])]
+    slack = 1e-5 + 1e-7 * box.DiagonalLength
+    return max(map(abs, out)) <= 0.01 * box.DiagonalLength and (min(out) >= -slack or max(out) <= slack)
 
 
 def _remember_split(ctx: HandlerContext, inside, outside, fluid, label: str) -> None:
@@ -1673,7 +1756,7 @@ def _remember_split(ctx: HandlerContext, inside, outside, fluid, label: str) -> 
     try:
         record = json.dumps({"params": encode(dict(ctx.command.params)), "label": label,
                              "outside": outside.Name,
-                             "fluid_signature": _shape_signature(fluid.Shape)}, sort_keys=True)
+                             "fluid_signature": _shape_signature(world_shape(fluid))}, sort_keys=True)
     except (TypeError, ValueError):
         return  # a value the codec cannot store: the split simply is not replayable
     inside.addProperty("App::PropertyString", ZONE_SPLIT_PROPERTY, "FoamCAD",
@@ -1705,8 +1788,8 @@ def refresh_zone_splits(ctx: HandlerContext, changed: set) -> tuple[list, list]:
         params = decode(record["params"])
         if not {fluid.Name, str(params.get("zone", ""))} & changed:
             continue
-        signature = _shape_signature(fluid.Shape)
-        if signature == record.get("fluid_signature") and str(params.get("zone", "")) not in changed:
+        if (record.get("fluid_signature") is not None and _same_shape(world_shape(fluid), record["fluid_signature"])
+                and str(params.get("zone", "")) not in changed):
             continue
         outside = _doc(ctx).getObject(record["outside"])
         replay = dataclasses.replace(
@@ -1718,9 +1801,9 @@ def refresh_zone_splits(ctx: HandlerContext, changed: set) -> tuple[list, list]:
         except GeometryError as exc:
             stale.append(f"{inside.Name}: {exc}")
             continue
-        inside.Shape, outside.Shape = inside_shape, outside_shape
+        inside.Shape, outside.Shape = _placed_for(inside, inside_shape), _placed_for(outside, outside_shape)
         setattr(inside, ZONE_SPLIT_PROPERTY,
-                json.dumps({**record, "fluid_signature": signature}, sort_keys=True))
+                json.dumps({**record, "fluid_signature": _shape_signature(world_shape(fluid))}, sort_keys=True))
         for half in (inside, outside):
             refreshed.append(half.Name)
             changed.add(half.Name)  # a zone split from this half follows it too
@@ -1764,7 +1847,7 @@ def _zone_axis(ctx: HandlerContext, inside_shape):
     body = _doc(ctx).getObject(raw) if raw not in ZONE_SHAPES else None
     point = direction = None
     if body is not None and getattr(body, "Shape", None) is not None and body.Shape.Solids:
-        turned = [f for f in body.Shape.Faces if type(f.Surface).__name__ in ("Cylinder", "Cone")]
+        turned = [f for f in world_shape(body).Faces if type(f.Surface).__name__ in ("Cylinder", "Cone")]
         if turned:
             face = max(turned, key=lambda f: f.Area)
             point, direction = tuple(face.Surface.Center), tuple(face.Surface.Axis)
@@ -1786,6 +1869,7 @@ def _sliding_pair(ctx: HandlerContext, zone_region, inside, outside, pairs) -> s
     so the split stays one undo step). Returns the pair's sem_id."""
     from ..naming.handlers import interface_create, surface_create  # noqa: PLC0415
     from ..semantic import bulk  # noqa: PLC0415
+    from .cuts import _unique_name  # noqa: PLC0415
     from .extraction_workflow import _stage  # noqa: PLC0415
 
     plan = bulk.generate_interface_names(
@@ -1801,7 +1885,7 @@ def _sliding_pair(ctx: HandlerContext, zone_region, inside, outside, pairs) -> s
         }, surface_create)
         sides[key] = [a for a in ctx.artifacts if a.kind == "semantic_region"][-1].payload["sem_id"]
     _stage(ctx, "SEM.INTERFACE.CREATE", {
-        "name": f"{zone_region.display_name} sliding interface", "side_a": sides["a"], "side_b": sides["b"],
+        "name": _unique_name(ctx, f"{zone_region.display_name} sliding interface"), "side_a": sides["a"], "side_b": sides["b"],
         "kind": "slidingInterface", "transform": {"type": "coincident"}, "zone": str(zone_region.sem_id),
     }, interface_create)
     return [a for a in ctx.artifacts if a.kind == "interface_pair"][-1].payload["interface"]
@@ -1820,18 +1904,18 @@ def _split_fluid(ctx: HandlerContext, *, inside_role: SemanticRole, label: str) 
     inside_shape, outside_shape = _split_shapes(ctx, fluid, label)
 
     inside = doc.addObject("Part::Feature", ctx.command.params.get("name", label.capitalize()))
-    inside.Shape = inside_shape
     outside = doc.addObject(
         "Part::Feature", ctx.command.params.get("outside_name", "Stationary")
     )
-    outside.Shape = outside_shape
     # The halves replace the fluid (BUG-029). A link is what marks a body as
     # consumed (`top_level_objects`); without it the split fluid stayed in
     # the model, overlapping both halves and asking for names of its own.
-    for half in (inside, outside):
+    for half, shape in ((inside, inside_shape), (outside, outside_shape)):
         half.addProperty("App::PropertyLink", "SplitFrom", "FoamCAD",
                          "The fluid this zone split replaced")
         half.SplitFrom = fluid
+        join_container(ctx, half)  # before the shape: it goes in the frame of the fluid's container
+        half.Shape = _placed_for(half, shape)
     fluid.Visibility = False
     _remember_split(ctx, inside, outside, fluid, label)
 
@@ -1841,9 +1925,7 @@ def _split_fluid(ctx: HandlerContext, *, inside_role: SemanticRole, label: str) 
     _record(ctx, outside)
     ctx.modified.append(EntityRef("object", fluid.Name))
 
-    inside_region = _volume_region(
-        ctx, inside, str(ctx.command.params.get("region_name", label.capitalize())), inside_role
-    )
+    inside_region = _volume_region(ctx, inside, _region_name(ctx, "region_name", label.capitalize()), inside_role)
     # The surrounding fluid is the fluid, less the zone: an existing region
     # moves onto it rather than staying on the fluid beside a new one.
     kept = _whole_object_volume_region(ctx, fluid)
@@ -1861,7 +1943,7 @@ def _split_fluid(ctx: HandlerContext, *, inside_role: SemanticRole, label: str) 
         outside_region = _volume_region(
             ctx,
             outside,
-            str(ctx.command.params.get("outside_region_name", "Stationary fluid")),
+            _region_name(ctx, "outside_region_name", "Stationary fluid"),
             SemanticRole.STATIONARY_VOLUME,
         )
 
@@ -1984,18 +2066,23 @@ def cht_split(ctx: HandlerContext) -> None:
             f"object ({fluid.Name})"
         )
 
+    for obj in (fluid, solid):
+        if obj.isDerivedFrom("App::Part"):  # it holds bodies and cannot take the imprint itself
+            raise GeometryError(f"{ctx.command.command_id}: {obj.Name} is not a solid body")
+
     # IB-02: contact is the faces generalFuse makes shared, with `tolerance`
     # as its fuzzy value. The old test -- a face's centroid within tolerance of
     # the other skin -- missed every partial contact (a chip on a corner of a
     # plate: the plate face's centroid is nowhere near the chip), and paired
     # faces that were never split to the contact patch, so the mesh saw two
     # non-conformal faces. Here the contact patch is its own face, on both.
-    solid_skin = _surface_of(solid.Shape)
-    fluid_skin = _surface_of(fluid.Shape)
+    fluid_whole, solid_whole = world_shape(fluid), world_shape(solid)
+    solid_skin = _surface_of(solid_whole)
+    fluid_skin = _surface_of(fluid_whole)
     islands: list = []
     try:
         fluid_pieces, solid_pieces = _fuse_groups(
-            [fluid.Shape, solid.Shape], tolerance, merge={0: islands}
+            [fluid_whole, solid_whole], tolerance, merge={0: islands}
         )
     except Exception as exc:  # noqa: BLE001 - the kernel's refusal, reported
         raise GeometryError(
@@ -2080,6 +2167,9 @@ def cht_split(ctx: HandlerContext) -> None:
             "a named face that now partly touches the other body keeps only the "
             "part that does not; the contact patch is the CHT interface."
         )
+    # F-11-19: without the pair FoamMesh got the contact faces as outer walls
+    next(x for x in ctx.artifacts if x.kind == "cht_contact").payload.update(
+        _name_contact(ctx, fluid, solid, [c["fluid_face"] for c in contacts], [c["solid_face"] for c in solid_contacts]))
 
     if len(contacts) != len(solid_contacts):
         # Not an error -- a solid can touch the fluid across several faces that
@@ -2098,6 +2188,57 @@ def cht_split(ctx: HandlerContext) -> None:
 
 
 # ------------------------------------------------------- share topology
+
+
+def _name_contact(ctx: HandlerContext, a, b, faces_a, faces_b) -> dict:
+    """Name the contact faces of `a` and `b` as the two sides of an interface and pair them (staged: one undo step).
+    A wall of just the contact faces becomes the side, with its name; a wall with more faces is left, and the clash is a
+    finding that names it. A pair of one of these faces whose other side is gone (the fluid was extracted again) is
+    replaced. Returns the ids; those of the pair that is there when an earlier run named the same faces."""
+    from ..naming.interface_ops import interface_delete  # noqa: PLC0415
+    from ..naming.handlers import interface_create, surface_classify, surface_create  # noqa: PLC0415
+    from .cuts import _unique_name  # noqa: PLC0415
+    from .extraction_workflow import _stage  # noqa: PLC0415
+
+    wanted = {(a.Name, face) for face in faces_a}, {(b.Name, face) for face in faces_b}
+
+    def faces_of(sem_id):  # in the numbers of the imprinted bodies
+        if sem_id not in ctx.regions.regions:
+            return set()
+        refs = ctx.regions.membership(sem_id, ctx.revision.rev_id).members
+        return {(ref.object_name, face) for ref in refs for face in ctx.lineage.get(str(ref), [ref.subelement])}
+
+    for region in list(ctx.regions.regions.values()):
+        if region.pair is None:
+            continue
+        sides = [(str(s), faces_of(s)) for s in (region.pair.side_a, region.pair.side_b)]
+        for first, second in (sides, sides[::-1]):
+            if (first[1], second[1]) == wanted:
+                return {"side_a": first[0], "side_b": second[0], "interface": str(region.sem_id)}
+        if any(s not in ctx.regions.regions for s in (region.pair.side_a, region.pair.side_b)) and any(
+                faces in wanted for _side, faces in sides):
+            _stage(ctx, "SEM.INTERFACE.DELETE", {"pair": str(region.sem_id)}, interface_delete)
+
+    def side(owner, other, faces):
+        for region in list(ctx.regions.regions.values()):  # a wall of just these faces (a named port): it is the side
+            if (region.role in (SemanticRole.WALL, SemanticRole.UNCLASSIFIED, SemanticRole.INTERFACE_SIDE)
+                    and region.pair is None and not region.locked
+                    and faces_of(region.sem_id) == {(owner.Name, face) for face in faces}):
+                if region.role is not SemanticRole.INTERFACE_SIDE:
+                    _stage(ctx, "SEM.SURFACE.CLASSIFY", {"region": str(region.sem_id), "role": "interface_side"}, surface_classify)
+                return str(region.sem_id)
+        _stage(ctx, "SEM.SURFACE.CREATE", {
+            "name": _unique_name(ctx, f"{owner.Label} to {other.Label}"),
+            "role": "interface_side",
+            "members": [f"{owner.Name}.{face}" for face in faces],
+        }, surface_create)
+        return [x for x in ctx.artifacts if x.kind == "semantic_region"][-1].payload["sem_id"]
+
+    made = {"side_a": side(a, b, faces_a), "side_b": side(b, a, faces_b)}
+    _stage(ctx, "SEM.INTERFACE.CREATE",
+           {"name": _unique_name(ctx, f"Interface {a.Label} {b.Label}"), **made}, interface_create)
+    made["interface"] = [x for x in ctx.artifacts if x.kind == "interface_pair"][-1].payload["interface"]
+    return made
 
 
 class SharedTopologyFeature:
@@ -2127,7 +2268,7 @@ class SharedTopologyFeature:
         SharedTopologyFeature(obj)
 
     def execute(self, obj):
-        shapes = [b.Shape for b in obj.Bodies]
+        shapes = [world_shape(b) for b in obj.Bodies]
         if len(shapes) < 2 or not all(s.Solids for s in shapes):
             return
         solids, counts = [], []
@@ -2136,7 +2277,7 @@ class SharedTopologyFeature:
             solids.extend(fresh)
             counts.append(len(fresh))
         obj.BodySolids = counts
-        obj.Shape = _part().Compound(solids)
+        obj.Shape = _placed_for(obj, _part().Compound(solids))
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
@@ -2183,7 +2324,7 @@ def share_topology(ctx: HandlerContext) -> None:
         )
     objs = [_object(ctx, str(name)) for name in names]
     for obj in objs:
-        if getattr(obj, "Shape", None) is None or not obj.Shape.Solids:
+        if getattr(obj, "Shape", None) is None or not obj.Shape.Solids or obj.isDerivedFrom("App::Part"):
             raise GeometryError(f"{ctx.command.command_id}: {obj.Name} is not a solid body")
     tolerance = to_mm(ctx.command.params.get("tolerance", _mm(0.0)))
     if tolerance < 0.0:
@@ -2192,7 +2333,7 @@ def share_topology(ctx: HandlerContext) -> None:
         )
 
     try:
-        groups = _fuse_groups([obj.Shape for obj in objs], tolerance)
+        groups = _fuse_groups([world_shape(obj) for obj in objs], tolerance)
     except Exception as exc:  # noqa: BLE001 - the kernel's refusal, reported
         raise GeometryError(f"{ctx.command.command_id}: the bodies could not be fused: {exc}") from None
     shapes = [_one(group) for group in groups]
@@ -2241,28 +2382,9 @@ def share_topology(ctx: HandlerContext) -> None:
     ctx.created.append(EntityRef("object", compound.Name))
 
     if ctx.command.params.get("name_interfaces", True):
-        from ..naming.handlers import interface_create, surface_create  # noqa: PLC0415
-        from .extraction_workflow import _stage  # noqa: PLC0415
-
-        def side(owner, other, faces):
-            _stage(ctx, "SEM.SURFACE.CREATE", {
-                "name": f"{owner.Label} to {other.Label}",
-                "role": "interface_side",
-                "members": [f"{owner.Name}.{face}" for face in faces],
-            }, surface_create)
-            return [a for a in ctx.artifacts if a.kind == "semantic_region"][-1].payload["sem_id"]
-
         by_name = {obj.Name: obj for obj in objs}
         for item in interfaces:
-            a, b = by_name[item["a"]], by_name[item["b"]]
-            item["side_a"] = side(a, b, item["faces_a"])
-            item["side_b"] = side(b, a, item["faces_b"])
-            _stage(ctx, "SEM.INTERFACE.CREATE", {
-                "name": f"Interface {a.Label} {b.Label}",
-                "side_a": item["side_a"],
-                "side_b": item["side_b"],
-            }, interface_create)
-            item["interface"] = [x for x in ctx.artifacts if x.kind == "interface_pair"][-1].payload["interface"]
+            item.update(_name_contact(ctx, by_name[item["a"]], by_name[item["b"]], item["faces_a"], item["faces_b"]))
 
     ctx.artifacts.append(
         OperationArtifact(
@@ -2314,7 +2436,7 @@ def _fluid_solids(ctx: HandlerContext) -> list:
         for ref in membership.members:
             fluid = doc.getObject(ref.object_name) if not ref.subelement else None
             if fluid is not None and getattr(fluid, "Shape", None) is not None:
-                solids.extend(fluid.Shape.Solids)
+                solids.extend(world_shape(fluid).Solids)
     return solids
 
 
@@ -2396,7 +2518,8 @@ def baffle_define(ctx: HandlerContext) -> None:
         if faces
         else [f"Face{i}" for i in range(1, len(shape.Faces) + 1)]
     )
-    _check_baffle_in_fluid(ctx, obj, [shape.Faces[int(r[4:]) - 1] for r in references])
+    placed = world_shape(obj).Faces
+    _check_baffle_in_fluid(ctx, obj, [placed[int(r[4:]) - 1] for r in references])
 
     region = SemanticRegion(
         sem_id=new_surface_region_id(),
@@ -2539,7 +2662,7 @@ def _extraction_inputs(obj):
     return record, params, [str(w) for w in walls]
 
 
-def _retire_stale_fluids(ctx: HandlerContext):
+def _retire_stale_fluids(ctx: HandlerContext, again: bool = False):
     """Remove the out-of-date fluids this extraction replaces; set their regions aside (BUG-1864).
 
     A fluid is replaced when `stale_derived_objects` calls it out of date and it was extracted from a wall
@@ -2548,6 +2671,9 @@ def _retire_stale_fluids(ctx: HandlerContext):
     command with that reason and nothing changes. Returns None when nothing is stale, else the bookkeeping the
     caller needs: the volume regions by cavity index, the roles of the face regions by display name, and the
     face regions to carry across once the new fluid exists (`_carry_regions`).
+
+    `again` (F-11-9, Cap All) also replaces a current fluid of the same walls with the same openings closed: a second
+    one would fill the same space.
     """
     doc = _doc(ctx)
     walls = ctx.command.params.get("walls") or ()
@@ -2556,8 +2682,17 @@ def _retire_stale_fluids(ctx: HandlerContext):
     for item in stale_derived_objects(doc):
         obj = doc.getObject(item["object"]) if item["kind"] == "fluid" else None
         inputs = _extraction_inputs(obj) if obj is not None else None
-        if inputs is not None and walls & set(inputs[2]):
+        if inputs is not None and walls & {name for pair in _live_walls(doc, inputs[0], inputs[2]).items()
+                                           for name in pair}:
             old.append((obj, inputs))
+    stale = {obj.Name for obj, _ in old}
+    if again:
+        accepted = set(ctx.command.params["caps_accepted"])
+        for obj in doc.Objects:
+            inputs = _extraction_inputs(obj) if obj.Name not in stale else None
+            if (inputs is not None and walls == set(inputs[2])
+                    and accepted == set(inputs[1].get("caps_accepted") or ())):
+                old.append((obj, inputs))
     if not old:
         return None
     doomed = [obj for obj, _ in old]
@@ -2584,6 +2719,9 @@ def _retire_stale_fluids(ctx: HandlerContext):
         delete_resolved(ctx, doomed + caps)
     except GeometryError as exc:
         reason = str(exc).replace("CAD.DELETE: ", "", 1)
+        if not stale:
+            raise GeometryError(f"{ctx.command.command_id}: this call would replace {', '.join(replaced)}, but "
+                                f"{reason}. Nothing was changed.") from None
         raise GeometryError(
             f"{ctx.command.command_id}: {', '.join(replaced)} is out of date and this call would "
             f"replace it, but {reason}. Nothing was changed.") from None
@@ -2596,7 +2734,7 @@ def _retire_stale_fluids(ctx: HandlerContext):
             volume_regions[index_of.get(whole[0].object_name, 1)] = region
         elif any(m.subelement for m in snap["refs"]):
             roles[region.display_name.strip().lower()] = region.role.value
-    return {"replaced": replaced, "caps": cap_names, "snapshots": snapshots,
+    return {"replaced": replaced, "stale": bool(stale), "caps": cap_names, "snapshots": snapshots,
             "volume_regions": volume_regions, "roles": roles, "kept": [], "dropped": dropped, "not_carried": []}
 
 
@@ -2665,7 +2803,7 @@ def _carry_regions(ctx: HandlerContext, retired: dict, new_objects: list, port_n
                                 "members_carried": len(carried), "members_total": len(recs)})
 
 
-def extract_internal(ctx: HandlerContext) -> None:
+def extract_internal(ctx: HandlerContext, again: bool = False, shaped=None) -> None:
     """CFD.EXTRACT_INTERNAL (§11.2): the fluid inside the walls.
 
     RG4-gated, and RG4 has now been run (`Test/rg4_extraction_check.py`,
@@ -2686,6 +2824,9 @@ def extract_internal(ctx: HandlerContext) -> None:
     Artifact 1 marks the row `review_required`, which is not a formality here:
     even where extraction is exact, whether the *right* volume was extracted is
     a judgement about the model.
+
+    For CFD.CAP_ALL_OPENINGS: `again` as in `_retire_stale_fluids`; `shaped(fluid name)` finishes the shape of the
+    first fluid before the regions of the replaced one are put on its faces.
     """
     doc = _doc(ctx)
     result = _extract(ctx)
@@ -2706,7 +2847,7 @@ def extract_internal(ctx: HandlerContext) -> None:
 
     # BUG-1864: running the extraction again on edited walls replaces the out-of-date fluid it made
     # before (one undo step); it is read, and its faces' regions are set aside, before anything changes.
-    retired = _retire_stale_fluids(ctx)
+    retired = _retire_stale_fluids(ctx, again)
 
     created = []
     for index, cavity in enumerate(result.cavities, start=1):
@@ -2733,15 +2874,19 @@ def extract_internal(ctx: HandlerContext) -> None:
             retired["kept"].append({"display_name": region.display_name, "role": region.role.value,
                                     "sem_id": str(region.sem_id), "kind": "volume"})
         else:
+            number = f" {index}" if len(result.cavities) > 1 else ""
             region = _volume_region(
                 ctx,
                 obj,
-                f"{ctx.command.params.get('region_name', 'Fluid')}"
-                + (f" {index}" if len(result.cavities) > 1 else ""),
+                f"{ctx.command.params['region_name']}{number}" if ctx.command.params.get("region_name")
+                else _region_name(ctx, "region_name", f"Fluid{number}"),
                 SemanticRole.FLUID_VOLUME,
             )
         created.append({"object": obj.Name, "region": str(region.sem_id),
                         "volume_mm3": round(cavity.volume_mm3, 6)})
+
+    if shaped is not None:
+        shaped(created[0]["object"])
 
     # BUG-461: a cap built on a surface wall is part of the model the fluid was cut from, so it
     # is kept as an object (one undo step with the fluid) rather than left only in memory.
@@ -2786,12 +2931,13 @@ def extract_internal(ctx: HandlerContext) -> None:
             "replaced": retired["replaced"], "cap_objects_replaced": retired["caps"],
             "regions_kept": retired["kept"], "regions_dropped": retired["dropped"],
             "members_not_carried": retired["not_carried"]}))
+        lost = ": " + ", ".join(row["display_name"] for row in retired["dropped"]) if retired["dropped"] else ""
         ctx.warnings.append(
-            f"{ctx.command.command_id}: replaced the out-of-date fluid {', '.join(retired['replaced'])} "
-            f"with {', '.join(c['object'] for c in created)} (one undo step restores it). "
+            f"{ctx.command.command_id}: replaced the {'out-of-date ' if retired['stale'] else ''}fluid "
+            f"{', '.join(retired['replaced'])} with {', '.join(c['object'] for c in created)} (one undo step restores it). "
             f"{len(retired['kept'])} region(s) kept their name and role"
             + (f"; {len(retired['not_carried'])} face member(s) were not carried because their faces changed "
-               f"(listed in the stale_replacement artifact), and {len(retired['dropped'])} region(s) were dropped"
+               f"(listed in the stale_replacement artifact), and {len(retired['dropped'])} region(s) were dropped{lost}"
                if retired["not_carried"] or retired["dropped"] else "") + ".")
 
     ctx.artifacts.append(
@@ -2824,8 +2970,11 @@ def _wall_shape(obj):
         derived = getattr(item, "isDerivedFrom", lambda *_: False)
         return derived("App::Part") or derived("App::DocumentObjectGroup")
 
+    def placed(item):
+        return world_shape(item) if getattr(item, "Shape", None) is not None else None
+
     if not filing(obj):
-        return getattr(obj, "Shape", None)
+        return placed(obj)
     solids, stack = [], list(getattr(obj, "Group", ()) or ())
     while stack:
         member = stack.pop(0)
@@ -2834,7 +2983,7 @@ def _wall_shape(obj):
             continue
         if any(_consumes(parent, member) for parent in getattr(member, "InList", ()) or ()):
             continue  # a Cut's operand filed beside the Cut
-        shape = getattr(member, "Shape", None)
+        shape = placed(member)
         if shape is not None and not shape.isNull():
             solids.extend(shape.Solids)
     return _part().makeCompound(solids) if solids else None
@@ -2880,10 +3029,18 @@ def _extract(ctx: HandlerContext):
         plugs.extend(accepted_plugs)
     for kind, group in members.values():
         (enclosures if kind == "enclosure" else shapes).extend(group)
+    if caps and all(s.Solids for s in shapes):
+        try:
+            caps, turned = outward_caps(shapes, caps)
+        except ExtractionError as exc:
+            raise GeometryError(f"{ctx.command.command_id}: {exc}") from None
+        if ctx.command.command_id == "CFD.EXTRACT_INTERNAL":  # said once, not at every refresh
+            ctx.warnings.extend(f"the direction of cap {number} pointed into the body; it was turned to point outward"
+                                for number in turned)
     for ref in ctx.command.params.get("openings") or ():
         name, _, sub = str(ref).partition(".")
         try:
-            face = _object(ctx, name).Shape.getElement(sub)
+            face = world_shape(_object(ctx, name)).getElement(sub)
             plugs.append(opening_plug(face)[0])
         except ExtractionError as exc:
             raise GeometryError(f"{ctx.command.command_id}: {ref}: {exc}") from None
@@ -3183,6 +3340,7 @@ def _remember_extraction(ctx: HandlerContext, obj, index: int) -> None:
     try:
         record = json.dumps({"params": encode(dict(ctx.command.params)), "index": index,
                              "walls_signature": _walls_signature(ctx),
+                             "as_named": _as_named(ctx), "caps_on_rim": _caps_on_rim(ctx),
                              "opening_planes": _opening_planes(ctx)}, sort_keys=True)
     except (TypeError, ValueError):
         return  # a value the codec cannot store: the fluid simply is not replayable
@@ -3212,6 +3370,25 @@ def _opening_planes(ctx: HandlerContext):
         return planes
     except Exception:  # noqa: BLE001 - not replayable by position; names still are
         return None
+
+
+def _caps_on_rim(ctx: HandlerContext) -> list:
+    """For each of `caps=`, whether it lies at an end of the walls: they have an edge in its plane, within its radius."""
+    if not ctx.command.params.get("caps"):
+        return []
+    FoamApp = _foamcad()
+    edges = [edge for obj in _targets_named(ctx, "walls") for edge in _wall_shape(obj).Edges if not edge.Degenerated]
+    found = []
+    for cap in _cap_specs(ctx):
+        centre, normal = FoamApp.Vector(*cap["centre"]), FoamApp.Vector(*cap["normal"]).normalize()
+        reach, slack = cap["radius"] * 1.001 + 1e-6, 1e-6 * cap["radius"] + 1e-6
+
+        def inside(edge):
+            low, high = edge.ParameterRange
+            offsets = [edge.valueAt(low + (high - low) * t) - centre for t in (0.0, 0.3, 0.7, 1.0)]
+            return all(abs(p.dot(normal)) <= slack and p.Length <= reach for p in offsets)
+        found.append(any(map(inside, edges)))
+    return found
 
 
 def _find_openings(ctx: HandlerContext, params: dict, planes) -> dict:
@@ -3251,17 +3428,32 @@ def _walls_signature(ctx: HandlerContext):
     try:
         signature = []
         for obj in _targets_named(ctx, "walls"):
-            shape = _wall_shape(obj)
-            box = shape.BoundBox
-            signature.append([obj.Name, round(shape.Volume, 6), round(shape.Area, 6),
-                              [round(v, 6) for v in (box.XMin, box.YMin, box.ZMin,
-                                                     box.XMax, box.YMax, box.ZMax)]])
+            signature.append([obj.Name, *_shape_signature(_wall_shape(obj))])
         return signature
     except Exception:  # noqa: BLE001 - unmeasurable means "assume it changed"
         return None
 
 
-def _successor(ctx: HandlerContext, name: str) -> str:
+def _same_walls(document, names, recorded) -> bool:
+    """Whether the bodies *names* are what the `_walls_signature` *recorded* was made from."""
+    return len(names) == len(recorded) and all(
+        _same_shape(_wall_shape(document.getObject(name)), then[1:]) for name, then in zip(names, recorded))
+
+
+def _as_named(ctx: HandlerContext) -> list:
+    """The walls that were used up by another body already when the user named them: they are meant as they are."""
+    walls = ctx.command.params.get("walls") or ()
+    return [name for name in ([walls] if isinstance(walls, str) else map(str, walls))
+            if _successor(_doc(ctx), name) != name]
+
+
+def _live_walls(document, record: dict, walls) -> dict:
+    """{wall: the body that stands for it now} for the extraction *record* of a fluid (F-11-12)."""
+    return {str(name): str(name) if name in record.get("as_named", ()) else _successor(document, str(name))
+            for name in walls}
+
+
+def _successor(document, name: str) -> str:
     """The body that now stands for wall *name*: itself, or the boolean that
     consumed it (BUG-031). A wall cut away as another body's tool, or taken
     by more than one body, keeps its name: which body is the wall is not ours
@@ -3269,7 +3461,7 @@ def _successor(ctx: HandlerContext, name: str) -> str:
     """
     from ..facade.dispatch import _consumes  # noqa: PLC0415
 
-    obj = _doc(ctx).getObject(name)
+    obj = document.getObject(name)
     seen = set()
     while obj is not None and obj.Name not in seen:
         seen.add(obj.Name)
@@ -3280,9 +3472,8 @@ def _successor(ctx: HandlerContext, name: str) -> str:
     return obj.Name if obj is not None else name
 
 
-def _follow_replaced_walls(ctx: HandlerContext, params: dict, walls: list) -> dict:
-    """*params* with each wall, and each opening's body, moved to its successor."""
-    moved = {name: _successor(ctx, name) for name in walls}
+def _follow_replaced_walls(params: dict, moved: dict) -> dict:
+    """*params* with each wall, and the body of each opening, moved to its successor (`_live_walls`)."""
     if all(k == v for k, v in moved.items()):
         return params
     openings = []
@@ -3290,6 +3481,8 @@ def _follow_replaced_walls(ctx: HandlerContext, params: dict, walls: list) -> di
         name, dot, sub = str(ref).partition(".")
         openings.append(f"{moved.get(name, name)}{dot}{sub}")
     params = {**params, "walls": list(dict.fromkeys(moved.values()))}
+    if params.get("enclosures"):
+        params["enclosures"] = [moved.get(name, name) for name in params["enclosures"]]
     if openings:
         params["openings"] = openings
     return params
@@ -3315,18 +3508,22 @@ def refresh_extractions(ctx: HandlerContext, changed: set) -> tuple[list, list]:
         params = decode(record["params"])
         walls = params.get("walls") or ()
         walls = [walls] if isinstance(walls, str) else list(walls)
-        if not set(walls) & changed:
+        moved = _live_walls(ctx.document, record, walls)
+        if not (set(moved) | set(moved.values())) & changed:
             continue
-        params = _follow_replaced_walls(ctx, params, walls)
+        params = _follow_replaced_walls(params, moved)
         replay = dataclasses.replace(
             ctx, command=dataclasses.replace(ctx.command, params=params))
         signature = _walls_signature(replay)
-        if signature is not None and signature == record.get("walls_signature"):
+        if (signature is not None and record.get("walls_signature") is not None
+                and _same_walls(ctx.document, params["walls"], record["walls_signature"])):
             continue
         try:
             params = _find_openings(replay, params, record.get("opening_planes"))
             replay = dataclasses.replace(
                 ctx, command=dataclasses.replace(ctx.command, params=params))
+            if any(was and not now for was, now in zip(record.get("caps_on_rim") or (), _caps_on_rim(replay))):
+                raise GeometryError("a cap no longer lies at an opening of the walls")  # it would close them midway
             result = _extract(replay)
             _require_cavities(replay, result)
             if record["index"] > len(result.cavities):
@@ -3338,15 +3535,16 @@ def refresh_extractions(ctx: HandlerContext, changed: set) -> tuple[list, list]:
         except GeometryError as exc:
             stale.append(f"{obj.Name}: {exc}")
             continue
-        obj.Shape = cavity.shape
+        obj.Shape = _placed_for(obj, cavity.shape)
         for cap_id, face in getattr(result, "accepted_caps", ()):  # BUG-461: kept cap objects follow the walls
             kept = ctx.document.getObject("Cap_" + cap_id.replace(":", "_"))
             if kept is not None:
-                kept.Shape = face
+                kept.Shape = _placed_for(kept, face)
                 ctx.modified.append(EntityRef("object", kept.Name))
         setattr(obj, EXTRACTION_PROPERTY,
                 json.dumps({**record, "params": encode(params), "walls_signature": signature,
-                            "opening_planes": _opening_planes(replay)}, sort_keys=True))
+                            "caps_on_rim": _caps_on_rim(replay), "opening_planes": _opening_planes(replay)},
+                           sort_keys=True))
         refreshed.append(obj.Name)
         ctx.modified.append(EntityRef("object", obj.Name))
     return refreshed, stale
@@ -3366,8 +3564,9 @@ def stale_derived_objects(document) -> list[dict]:
     cannot; a wall edited outside the facade is not followed at all. Both leave a copy that
     overlaps the new walls. The record each copy keeps (the walls' signature at extraction, the
     fluid's at the split) is compared with the document as it is now, so the answer does not
-    depend on how the change happened. One dict per stale object:
-    ``{"object", "kind" ("fluid"|"zone"), "because", "action"}``.
+    depend on how the change happened: in place, or by a tool that puts its result in a new body (F-11-12).
+    One dict per stale object:
+    ``{"object", "kind" ("fluid"|"zone", or one of cfd/derived.py), "because", "action"}``.
     """
     import json  # noqa: PLC0415
 
@@ -3384,44 +3583,37 @@ def stale_derived_objects(document) -> list[dict]:
                 recorded = record.get("walls_signature")
                 if recorded is None or not walls:
                     continue
-                current, missing = [], []
-                for name in walls:
-                    wall = document.getObject(str(name))
-                    if wall is None:
-                        missing.append(str(name))
-                        continue
-                    shape = _wall_shape(wall)
-                    box = shape.BoundBox
-                    current.append([wall.Name, round(shape.Volume, 6), round(shape.Area, 6),
-                                    [round(v, 6) for v in (box.XMin, box.YMin, box.ZMin,
-                                                           box.XMax, box.YMax, box.ZMax)]])
+                missing = [str(name) for name in walls if document.getObject(str(name)) is None]
+                live = list(dict.fromkeys(_live_walls(document, record, walls).values()))
+                changed = not missing and not _same_walls(document, live, recorded)
+                reason = "its wall %s is gone" % ", ".join(missing) if missing else \
+                    "its walls (%s) changed after it was extracted" % ", ".join(live)
             except Exception:  # noqa: BLE001 - an unmeasurable wall cannot confirm the fluid is current
-                stale.append({"object": obj.Name, "kind": "fluid",
-                              "because": "its walls could not be measured",
-                              "action": _REPLACE_ADVICE.format(fluid=obj.Name, walls="its walls")})
-                continue
-            if missing:
-                because = "its wall %s is gone" % ", ".join(missing)
-            elif json.loads(json.dumps(current)) != recorded:
-                because = "its walls (%s) changed after it was extracted" % ", ".join(str(w) for w in walls)
-            else:
-                continue
-            stale.append({"object": obj.Name, "kind": "fluid", "because": because,
-                          "action": _REPLACE_ADVICE.format(fluid=obj.Name, walls=", ".join(walls))})
+                live, changed, missing = ["its walls"], True, []
+                reason = "its walls could not be measured"
+            if changed or missing:
+                advice = _REPLACE_ADVICE.format(walls=", ".join(live), fluid=obj.Name)
+                stale.append({"object": obj.Name, "kind": "fluid", "because": reason, "action": advice})
             continue
         stored = getattr(obj, ZONE_SPLIT_PROPERTY, "")
         fluid = getattr(obj, "SplitFrom", None)
         if stored and fluid is not None:
             try:
                 recorded = json.loads(stored).get("fluid_signature")
-                changed = recorded is not None and json.loads(json.dumps(_shape_signature(fluid.Shape))) != recorded
+                changed = recorded is not None and not _same_shape(world_shape(fluid), recorded)
             except Exception:  # noqa: BLE001
                 changed = True
             if changed:
-                stale.append({"object": obj.Name, "kind": "zone",
-                              "because": f"the fluid {fluid.Name} it was split from changed",
-                              "action": f"define the zone again on {fluid.Name}, or delete {obj.Name}"})
-    return stale
+                reason = f"the fluid {fluid.Name} it was split from changed"
+                advice = f"define the zone again on {fluid.Name}, or delete {obj.Name}"
+                stale.append({"object": obj.Name, "kind": "zone", "because": reason, "action": advice})
+    return stale + derived.stale(document)
+
+
+def stale_text(item: dict) -> str:
+    """What the package and the FoamMesh section say about one row of `stale_derived_objects`."""
+    return (f"{'fluid volume' if item['kind'] == 'fluid' else 'zone volume' if item['kind'] == 'zone' else 'body'} "
+            f"{item['object']} is out of date: {item['because']}. Next: {item['action']}")
 
 
 def _targets_named(ctx: HandlerContext, key: str) -> list:

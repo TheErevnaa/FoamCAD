@@ -13,6 +13,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -44,6 +45,9 @@ class RotatingVolumeAxis(unittest.TestCase):
                   "Stator.Face7": sig(12570.0, (0, 0, 25.001), None, CYL, radius=40.0, body="Stator")}
 
     def setUp(self):
+        placed = mock.patch("foamcad.cad.partdesign.world_shape", lambda obj: obj.Shape)  # stand-ins, no container
+        placed.start()
+        self.addCleanup(placed.stop)
         rotor = _body([SimpleNamespace(Surface=Cylinder((0.0, 0.0, 50.0), (0.0, 0.0, -1.0)), Area=12566.37),
                        SimpleNamespace(Surface=Plane(), Area=5026.5), SimpleNamespace(Surface=Plane(), Area=5026.5)],
                       251327.4, (0.0, 0.0, 25.0))

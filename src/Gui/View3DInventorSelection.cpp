@@ -161,28 +161,8 @@ void View3DInventorSelection::checkGroupOnTop(const SelectionChanges& Reason)
         if (it == objs.end()) {
             return;
         }
-        int index = pcGroup->findChild(it->second);
-        if (index >= 0) {
-            auto node = static_cast<SoFCPathAnnotation*>(it->second);
-            SoSelectionElementAction action(
-                node->getDetail() ? SoSelectionElementAction::Remove : SoSelectionElementAction::None,
-                true
-            );
-            auto path = node->getPath();
-            SoTempPath tmpPath(2 + (path ? path->getLength() : 0));
-            tmpPath.ref();
-            tmpPath.append(pcGroup);
-            tmpPath.append(node);
-            tmpPath.append(node->getPath());
-            action.setElement(node->getDetail());
-            action.apply(&tmpPath);
-            tmpPath.unrefNoDelete();
-            pcGroup->removeChild(index);
-            FC_LOG("remove annotation " << Reason.Type << " " << key);
-        }
-        else {
-            FC_LOG("remove annotation object " << Reason.Type << " " << key);
-        }
+        FC_LOG("remove annotation " << Reason.Type << " " << key);
+        removeAnnotation(pcGroup, it->second);
         objs.erase(it);
         return;
     }
@@ -330,6 +310,48 @@ void View3DInventorSelection::checkGroupOnTop(const SelectionChanges& Reason)
     }
     delete det;
     path.unrefNoDelete();
+}
+
+void View3DInventorSelection::removeAnnotation(SoGroup* pcGroup, SoNode* annotation)
+{
+    int index = pcGroup->findChild(annotation);
+    if (index >= 0) {
+        auto node = static_cast<SoFCPathAnnotation*>(annotation);
+        SoSelectionElementAction action(
+            node->getDetail() ? SoSelectionElementAction::Remove : SoSelectionElementAction::None,
+            true
+        );
+        auto path = node->getPath();
+        SoTempPath tmpPath(2 + (path ? path->getLength() : 0));
+        tmpPath.ref();
+        tmpPath.append(pcGroup);
+        tmpPath.append(node);
+        tmpPath.append(node->getPath());
+        action.setElement(node->getDetail());
+        action.apply(&tmpPath);
+        tmpPath.unrefNoDelete();
+        pcGroup->removeChild(index);
+    }
+}
+
+// FoamCAD (BUG-5070): the message that takes a deleted object out of the selection can come after the object is
+// gone (an object deleted while the selection tells its observers), and checkGroupOnTop() then finds no object
+void View3DInventorSelection::removeRoot(SoNode* root)
+{
+    auto remove = [this, root](std::map<std::string, SoNode*>& objs, SoGroup* pcGroup) {
+        for (auto it = objs.begin(); it != objs.end();) {
+            auto path = static_cast<SoFCPathAnnotation*>(it->second)->getPath();
+            if (path && path->containsNode(root)) {
+                removeAnnotation(pcGroup, it->second);
+                it = objs.erase(it);
+            }
+            else {
+                ++it;
+            }
+        }
+    };
+    remove(objectsOnTop, pcGroupOnTopSel);
+    remove(objectsOnTopPreSel, pcGroupOnTopPreSel);
 }
 
 void View3DInventorSelection::clearGroupOnTop()

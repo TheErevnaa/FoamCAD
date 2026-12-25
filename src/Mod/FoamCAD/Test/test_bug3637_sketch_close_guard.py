@@ -41,10 +41,36 @@ class TestSketchCloseGuard(unittest.TestCase):
         self.assertTrue(guard.still_rebuilding(False, ["DOC.RECOMPUTE receipt"]))
         self.assertFalse(guard.still_rebuilding(False, []), "a failed feature stays Touched: that is not waiting")
 
+    def _steps(self, events, pending=False):
+        """SessionSteps after *events*: c commit, u undo, r redo, a abort, x a commit in another document."""
+        steps, doc = guard.SessionSteps("D", pending), SimpleNamespace(Name="D")
+        for event in events:
+            if event == "x":
+                steps.slotCommitTransaction(SimpleNamespace(Name="Other"))
+            else:
+                {"c": steps.slotCommitTransaction, "u": steps.slotUndoDocument, "r": steps.slotRedoDocument,
+                 "a": steps.slotAbortTransaction}[event](doc)
+        return steps
+
     def test_the_undo_steps_are_the_session_s_own(self):
-        self.assertEqual(guard.undo_steps(4, 5), 1)
-        self.assertEqual(guard.undo_steps(4, 4), 0)
-        self.assertEqual(guard.undo_steps(4, 2), 0, "the user undid below the start: nothing of the edit is left")
+        """BUG-4837: counted as they happen; the depth of a full undo list stands still."""
+        for events, own in (("", 0), ("c", 1), ("ccc", 3), ("cu", 0), ("ccur", 2), ("uu", 0), ("uuc", 1),
+                            ("uurr", 0), ("uurrc", 1), ("cuurr", 1), ("cxx", 1), ("ac", 1)):
+            self.assertEqual(self._steps(events).own, own, events)
+        self.assertEqual(self._steps("cc", pending=True).own, 1, "New Sketch's own step is not the edit's")
+        self.assertEqual(self._steps("ac", pending=True).own, 1)
+
+    def test_a_later_step_shows(self):
+        self.assertNotEqual(self._steps("c").changes, self._steps("cc").changes)
+        self.assertNotEqual(self._steps("c").changes, self._steps("cur").changes)
+
+    def test_an_edit_longer_than_the_undo_list_is_left(self):
+        self.assertEqual(guard.undo_steps(3, 5), 3)
+        self.assertEqual(guard.undo_steps(5, 5), 5)
+        self.assertEqual(guard.undo_steps(6, 5), 0, "undoing 5 of 6 steps would leave half an edit")
+        text = guard.refusal_text("Sketch", ["Pad: x"], False, 6)
+        self.assertIn("could not be undone", text)
+        self.assertIn("6 steps", text)
 
     def test_the_notice_has_the_facade_s_refusal_words(self):
         text = guard.refusal_text("Sketch", ["Revolution: Wire is not closed"], True)

@@ -100,6 +100,7 @@ class AssemblyOperationTests(unittest.TestCase):
         # FoamCAD stub in sys.modules, so provide the one call it makes.
         foamcad = types.ModuleType("FoamApp")
         foamcad.listDocuments = lambda: {self.doc.Name: self.doc}
+        foamcad.getActiveTransaction = lambda: None  # read by the merge observer, when an earlier test started it
         modules = patch_modules({"FoamApp": foamcad})
         modules.start()
         self.addCleanup(modules.stop)
@@ -345,6 +346,7 @@ class AssemblyOperationTests(unittest.TestCase):
         create_assembly(ctx)
         assembly = self.doc.getObject("Assembly")
         calls = []
+        assembly.Document = self.doc
         assembly.solve = lambda enable_redo=False: calls.append(enable_redo) or 0
         solve = context(self.doc, "CAD.ASSEMBLY.SOLVE", assembly="Assembly")
         solve_assembly(solve)
@@ -357,6 +359,7 @@ class AssemblyOperationTests(unittest.TestCase):
         create_assembly(context(self.doc, "CAD.ASSEMBLY.CREATE", name="Assembly"))
         assembly = self.doc.getObject("Assembly")
         calls = []
+        assembly.Document = self.doc
         assembly.solve = lambda enable_redo=False: calls.append(1) or codes[min(len(calls), len(codes)) - 1]
         report = {"conflicting_joints": ["J1"]} if explained else {}
         solve = context(self.doc, "CAD.ASSEMBLY.SOLVE", assembly="Assembly")
@@ -543,6 +546,24 @@ class VisibilityAndComponentTests(unittest.TestCase):
         self.assertEqual((self.wall.Visibility, self.fluid.Visibility, self.folder.Visibility),
                          (True, False, True))
         self.assertIn("Fluid", ctx.artifacts[0].payload["hidden"])
+
+    def test_isolate_hides_and_records_an_operand_the_user_showed(self):
+        # BUG-5040: a shown operand filled the hole of the isolated Cut. Recorded, so Exit Isolation brings it back;
+        # an operand that was hidden is not named, so it stays hidden.
+        self.inner.Visibility = False
+        other = self.doc.addObject("Part::Cut", "Wall2")
+        plug = self.doc.addObject("Part::Cylinder", "Plug")
+        for obj in (other, plug):
+            obj.Shape, obj.OutList, obj.Visibility = object(), [], True
+        other.OutList = [plug]
+        plug.InList.append(other)
+        ctx = self.run_op(set_visibility, "CAD.VISIBILITY.SET", objects=["Wall"], isolate=True)
+        self.assertEqual([o.Visibility for o in (self.wall, self.outer, self.inner, other, plug)],
+                         [True, False, False, False, False])
+        hidden = ctx.artifacts[0].payload["hidden"]
+        self.assertTrue({"Outer", "Wall2", "Plug"} <= set(hidden), hidden)
+        self.assertNotIn("Inner", hidden)
+        self.assertIn("object:Outer", [str(ref) for ref in ctx.modified])
 
     def test_isolate_hides_joint_markers_of_hidden_occurrences(self):
         # BUG-034: grounded-joint locks drew over an isolated fluid.
@@ -818,6 +839,7 @@ class IndependentCopyNameTests(unittest.TestCase):
         self.doc = Doc()
         foamcad = types.ModuleType("FoamApp")
         foamcad.listDocuments = lambda: {self.doc.Name: self.doc}
+        foamcad.getActiveTransaction = lambda: None  # read by the merge observer, when an earlier test started it
         modules = patch_modules({"FoamApp": foamcad})
         modules.start()
         self.addCleanup(modules.stop)

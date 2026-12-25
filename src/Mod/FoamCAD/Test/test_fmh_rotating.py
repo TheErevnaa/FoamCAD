@@ -11,6 +11,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -91,8 +92,9 @@ class Axis(unittest.TestCase):
         body = SimpleNamespace(Shape=SimpleNamespace(Solids=[1], Faces=[
             SimpleNamespace(Surface=Plane(), Area=500.0), SimpleNamespace(Surface=Cylinder(), Area=50.0)]))
         shape = SimpleNamespace(CenterOfMass=SimpleNamespace(x=4.0, y=2.0, z=0.0))
-        self.assertEqual(cfd._zone_axis(self._ctx({"zone": "Rotor"}, {"Rotor": body}), shape),
-                         ((4.0, 2.0, 0.0), (1.0, 0.0, 0.0)))
+        with mock.patch.object(cfd, "world_shape", lambda obj: obj.Shape):  # the stand-in has no container
+            self.assertEqual(cfd._zone_axis(self._ctx({"zone": "Rotor"}, {"Rotor": body}), shape),
+                             ((4.0, 2.0, 0.0), (1.0, 0.0, 0.0)))
 
     def test_box_zone_has_no_axis(self):
         self.assertIsNone(cfd._zone_axis(self._ctx({"zone": "box"}), None))

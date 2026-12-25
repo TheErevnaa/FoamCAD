@@ -106,9 +106,10 @@ class Document(PropertyContainer):
         """
         ...
 
-    def saveCopy(self) -> None:
+    def saveCopy(self, path: str, ownFolder: bool = False) -> None:
         """
-        Save a copy of the document under a new name to disk
+        Save a copy of the document under a new name to disk.
+        With ownFolder the links to other files are written relative to the folder of the copy.
         """
         ...
 

@@ -174,9 +174,13 @@ class ToolRun:
         if box is None:
             self.info("R5", "picked geometry not projected")
             return
+        fields = (st.get("panel") or {}).get("fields") or []
         for h in rows:
-            if R.inside(h["centre"], box, slack=14):
-                self.ok("R5", "handle %s starts on the pick (%s in %s)" % (h["id"], h["centre"], box))
+            value = R.number((R.field_by_key(fields, h.get("option")) or {}).get("value"))
+            start = R.zero_point(h, value) if h.get("role") == "linear" else h["centre"]
+            if R.inside(h["centre"], box, slack=14) or R.inside(start, box, slack=14):
+                self.ok("R5", "handle %s starts on the pick (%s, at value 0 %s, in %s)" % (h["id"], h["centre"],
+                                                                                          start, box))
             else:
                 self.fail("R5", "handle %s centre %s is off the picked geometry %s" % (h["id"], h["centre"], box))
 

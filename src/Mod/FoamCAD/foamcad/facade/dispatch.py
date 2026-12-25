@@ -42,10 +42,10 @@ from ..revision.model import (
 )
 from ..semantic.ids import IdKind, SemanticId, new_revision_id
 from ..semantic.ids import SemanticId as _SemanticId
-from ..semantic.region import RegionTable, TopologicalEntityRef, signature_hash
+from ..semantic.region import RegionStatus, RegionTable, TopologicalEntityRef, signature_hash
 from ..semantic.validate import Severity, ValidationReport, validate_publication
 from . import params as params_contract
-from .result_names import name_results, replaced
+from .result_names import BODY_LABEL, name_results, replaced
 from .envelope import (
     Actor,
     Command,
@@ -160,13 +160,73 @@ def iter_top_level_objects(document, objects=None):
             continue  # region-name / camera / domain-fluid bookkeeping, not a body
         if is_scene_object(obj):
             continue  # PLAN-028: scene settings, lights, grid are display data, not bodies
-        if getattr(obj, "isDerivedFrom", lambda *_: False)("App::Part"):
-            continue  # a component's Shape is its members' compound, not a body
+        if getattr(obj, "isDerivedFrom", lambda *_: False)("App::Part") or _is_level(obj):
+            continue  # a component's or a BIM level's Shape is its members' compound, not a body
+        if hasattr(obj, "BoundInput"):
+            continue  # F-21-1: the stand-in for an input held in another part
+        if hasattr(obj, "HoleBase"):
+            continue  # F-11-28: the drill of a hole that is suppressed
         if replaced(obj):
             continue  # BUG-3838: hidden, and the pieces it was split into are in the model
         if _is_shared_topology(obj):
             continue  # PREP.SHARE_TOPOLOGY's hidden copy of its bodies (BUG-017)
         yield obj
+
+
+def _is_level(obj) -> bool:
+    """Whether `obj` is a BIM level or building: a group with a Shape of its own, the compound of its members."""
+    extended = getattr(obj, "hasExtension", None)
+    return (bool(extended) and extended("App::GroupExtension") and hasattr(obj, "Shape")
+            and not obj.isDerivedFrom("Part::Feature") and not obj.isDerivedFrom("App::DocumentObjectGroup"))
+
+
+def is_hidden_original(obj, inside: bool = False) -> bool:
+    """Whether `obj` is the hidden original of a linked copy: the source of an assembly's occurrences, put away.
+
+    The copies are the model, the original is where they come from. It counts as hidden when it, or a container that
+    does not hold the copy as well, is hidden; a container of `obj` may be the original (*inside*: look at `obj` alone).
+    `top_level_objects` does not ask this: it does not depend on what is shown.
+    """
+    def holders(item) -> list:
+        found = [item]
+        while (above := getattr(found[-1], "getParentGeoFeatureGroup", lambda: None)()) is not None:
+            found.append(above)
+        return found
+
+    chain = holders(obj)
+    for index, item in enumerate(chain[:1] if inside else chain):
+        put_away = [o for o in (chain[:1] if inside else chain[index:]) if not getattr(o, "Visibility", True)]
+        if not put_away:
+            continue
+        for link in getattr(item, "InList", None) or ():
+            if (getattr(link, "isDerivedFrom", lambda *_: False)("App::Link") and link.LinkedObject is item
+                    and not any(_consumes(user, link) for user in link.InList)):
+                around = holders(link)
+                if any(o not in around for o in put_away):
+                    return True
+    return False
+
+
+def boundary_objects(document, regions, revision) -> list:
+    """The bodies whose faces need a name in a hand-over: `top_level_objects` without what is no body of the model.
+
+    That is the hidden original of a linked copy (or of a lightweight part), a BIM space and a section plane, unless a
+    published region names it."""
+    import json  # noqa: PLC0415
+
+    from ..cad.assembly_scale import PROXY_PROPERTY  # noqa: PLC0415 - cycle
+
+    rows = [regions.memberships.get((region.sem_id, revision)) for region in regions.published_regions(revision)]
+    named = {ref.object_name for row in rows if row is not None for ref in row.members}
+    boxes = [json.loads(text) for obj in getattr(document, "Objects", ()) if (text := getattr(obj, PROXY_PROPERTY, ""))]
+    sources = {box.get("source") for box in boxes}
+    return [obj for obj in top_level_objects(document)
+            if obj.Name in named or not (
+                obj.Name in sources or is_hidden_original(obj) or _bim_type(obj) in ("Space", "SectionPlane"))]
+
+
+def _bim_type(obj) -> str:
+    return str(getattr(getattr(obj, "Proxy", None), "Type", "") or "")
 
 
 def _is_shared_topology(obj) -> bool:
@@ -190,6 +250,23 @@ def _record_consumes(parent, obj):
     from ..cad.replay_feature import ReplayFeature  # noqa: PLC0415
 
     return False if ReplayFeature.params_of(parent).get("copy") is True else None
+
+
+def _only_reads(parent, obj) -> bool:
+    """Whether `parent` refers to `obj` only in an expression, a cell, its attachment or a property the user added.
+
+    PLAN-038: a box as long as another body's height left that body out of every exported file."""
+    from ..publish.step_properties import is_user_property  # noqa: PLC0415
+
+    def refers(value) -> bool:
+        return value is obj or (isinstance(value, (list, tuple)) and any(refers(item) for item in value))
+
+    if not hasattr(parent, "getTypeIdOfProperty"):  # a stand-in
+        return False
+    native = not hasattr(parent, "Proxy")    # a Python feature adds its own links the way a user adds a property
+    return not any(refers(getattr(parent, name, None)) and not (native and is_user_property(parent, name))
+                   for name in parent.PropertiesList
+                   if name != "AttachmentSupport" and "Link" in parent.getTypeIdOfProperty(name))
 
 
 def _consumes(parent, obj) -> bool:
@@ -219,8 +296,23 @@ def _consumes(parent, obj) -> bool:
             return False
         if _is_shared_topology(parent):
             return False
-        if derived("App::Link"):
+        if derived("App::Link") or derived("App::LinkElement"):    # an element of a link array is an instance as well
             return any(_consumes(user, parent) for user in getattr(parent, "InList", None) or ())
+        if hasattr(parent, "BoundInput"):  # F-21-1: a stand-in uses its input up when the feature on it does
+            return obj is parent.BoundInput and any(_consumes(user, parent) for user in parent.InList)
+        # PLAN-038 (F-9-1..3, F-9-16): BIM objects that only refer to a wall. A level, a building and a site hold their
+        # members; a space is bounded by its walls, a section plane looks at them, a window or door sits in them.
+        extended = getattr(parent, "hasExtension", None)
+        if (extended and extended("App::GroupExtension") and not derived("Part::BodyBase")
+                and not derived("App::LocalCoordinateSystem")):
+            return any(obj is o for o in (getattr(parent, "Terrain", None), *getattr(parent, "Additions", ()),
+                                          *getattr(parent, "Subtractions", ())))
+        if _bim_type(parent) in ("Space", "SectionPlane"):
+            return obj is getattr(parent, "Base", None)
+        if obj in (getattr(parent, "Hosts", None) or ()):
+            return False
+        if hasattr(parent, "HoleBase"):  # F-11-28: the drill of a hole stands on the body; the hole uses the body up
+            return False
         # BUG-3825/3810: a sketch only rests on its support or projects its edges; the body stays in the model
         if derived("Part::Part2DObject"):
             return False
@@ -247,7 +339,7 @@ def _consumes(parent, obj) -> bool:
                 and not getattr(getattr(parent, "Shape", None), "Faces", None)):
             return False
         if not hasattr(parent, "ResultPolicy"):
-            return True
+            return not _only_reads(parent, obj)
         target = getattr(parent, "TargetBody", None)
         if obj is target:  # BUG-3581: a New body / component Pull saved with a target only sits beside it
             return str(getattr(parent, "ResultPolicy", "")) in ("join", "cut")
@@ -255,23 +347,6 @@ def _consumes(parent, obj) -> bool:
                 and not getattr(getattr(obj, "Shape", None), "Solids", None))
     except Exception:  # noqa: BLE001 - a half-deleted object: keep the old answer
         return True
-
-
-def object_dependents(document) -> dict:
-    """`{object: [objects that link to it]}` (its `InList`), consuming or not.
-
-    Tells the reconciler that a Pull's new body is derived from its source
-    (ISSUE-26) while a body with no link to it is unrelated.
-    """
-    result = {}
-    for obj in getattr(document, "Objects", []) or []:
-        try:
-            users = [p.Name for p in getattr(obj, "InList", None) or []]
-        except Exception:  # noqa: BLE001 - a half-deleted object
-            continue
-        if users:
-            result[obj.Name] = users
-    return result
 
 
 def object_consumers(document) -> dict:
@@ -282,10 +357,14 @@ def object_consumers(document) -> dict:
     so "is it still there?" is the wrong question; "what is it part of now?"
     is the right one, and `InList` answers it.
     """
+    def pieces(obj) -> list:
+        """What `obj` was split into: no link says so, the body's own record does (`result_names.replaced`)."""
+        return [p for n in getattr(obj, BODY_LABEL)[1:] if (p := document.getObject(n)) is not None] if replaced(obj) else []
+
     result = {}
     for obj in getattr(document, "Objects", []) or []:
         try:
-            parents = [p for p in getattr(obj, "InList", None) or [] if _consumes(p, obj)]
+            parents = [p for p in getattr(obj, "InList", None) or [] if _consumes(p, obj)] or pieces(obj)
         except Exception:  # noqa: BLE001 - a half-deleted object
             continue
         if not parents:
@@ -297,7 +376,7 @@ def object_consumers(document) -> dict:
             if name is None or name in seen:
                 continue
             seen.add(name)
-            above = list(getattr(current, "InList", None) or [])
+            above = list(getattr(current, "InList", None) or []) or pieces(current)
             if above:
                 stack.extend(above)
             elif getattr(getattr(current, "Shape", None), "Solids", None):
@@ -337,7 +416,9 @@ def _shape_token(shape, faces):
     geometry must not start depending on the object being a particular class.
     """
     try:
-        return (shape.hashCode(), len(faces))
+        from ..direct.handlers import part_hashes  # noqa: PLC0415
+
+        return (part_hashes(shape), len(faces))
     except Exception:  # noqa: BLE001 - not a shape we can identify; don't cache
         return None
 
@@ -560,6 +641,13 @@ def _freeze(state: dict) -> dict:
     return frozen
 
 
+def member_frames(document):
+    """`cad.partdesign.member_frames`, for the packages that import no geometry module (test_layering)."""
+    from ..cad.partdesign import member_frames as frames  # noqa: PLC0415 - cad imports this module
+
+    return frames(document)
+
+
 def document_signatures(document):
     """Every face's geometric signature, keyed as `doc#Object.FaceN`.
 
@@ -579,6 +667,7 @@ def document_signatures(document):
         return None
     try:
         from ..direct.handlers import all_face_info  # noqa: PLC0415
+        from ..cad.face_origins import face_origins  # noqa: PLC0415
         from ..semantic.identity import face_extras  # noqa: PLC0415
         from ..semantic.region import GeometricSignature, SurfaceType  # noqa: PLC0415
     except Exception as exc:  # noqa: BLE001 - classified below
@@ -627,6 +716,7 @@ def document_signatures(document):
         try:
             # BUG-2390: the list read above; a signature reads no smooth edges (RG6: BUG-3630's walk cost 25 %)
             infos = all_face_info(shape, faces=faces, smooth_edges=False)
+            references = [info.reference for info in infos]
             built = [
                 GeometricSignature(
                     surface_type=SurfaceType(info.surface_type.lower())
@@ -639,9 +729,10 @@ def document_signatures(document):
                     parent_body=obj.Name,
                     # BUG-652: identity evidence rides along, or a reconcile re-sign
                     # overwrites the bbox/mapped name attached when the region was named.
-                    bbox=extras[0], mapped_name=extras[1],
+                    bbox=extras[0], mapped_name=extras[1], origins=origins, alone=alone,
                 )
-                for info, extras in zip(infos, (face_extras(shape, i.reference) for i in infos))
+                for info, extras, (origins, alone) in zip(
+                    infos, (face_extras(shape, r) for r in references), face_origins(obj, shape, references))
             ]
             pairs = tuple(
                 (info.reference, signature)
@@ -690,6 +781,14 @@ def _stale_names(document) -> set:
     except AttributeError:  # a test double
         pass
     return {o.Name for o in objects if _is_stale(o)}
+
+
+def bodies_in_error(document) -> frozenset:
+    """The objects that are in error or made from one that is: their shape is an old one or a stand-in."""
+    broken = [o for o in getattr(document, "Objects", ()) or ()
+              if hasattr(o, "isValid") and not o.isValid() and not getattr(o, "Suppressed", False)]  # it hands its base on
+    return frozenset(name for o in broken
+                     for name in (o.Name, *(user.Name for user in getattr(o, "InListRecursive", ()) or ())))
 
 
 class HandlerError(RuntimeError):
@@ -848,6 +947,8 @@ class HandlerContext:
     #: batch's next dependency barrier: `_recompute` appends the object here
     #: instead of recomputing. None outside a batch.
     deferred: list | None = None
+    #: CAD.BATCH: {object: the command of the step that made it}, for `result_names.command_of`.
+    made_by: dict | None = None
     #: The tolerance (mm) the operation ran with when that is not the request's own (round 15: SHARE_TOPOLOGY's
     #: auto_tolerance estimate); the tolerance commit rule allows it like a requested one (`given_tolerance`).
     given_tolerance_mm: float = 0.0
@@ -858,6 +959,11 @@ class HandlerContext:
     #: BUG-4232: a handler that found the request already met (a Move or Place to where the part is) sets its D20
     #: note here; the command is then undone and reported as "no change", with no undo step.
     no_change: str = ""
+    #: BUG-5054: features that built before this command and may fail in its rebuild through no fault of the edit
+    #: (`cad.feature_repair.excuse_lost`): they do not refuse it, and each that fails is named in a warning.
+    at_risk: set = None  # type: ignore[assignment]
+    #: BUG-5115: the links that were gone before this command, when a body of the document has wrong element names.
+    gone_before: set = None  # type: ignore[assignment]
 
     def __post_init__(self) -> None:
         self.created = []
@@ -867,6 +973,7 @@ class HandlerContext:
         self.artifacts = []
         self.warnings = []
         self.timings = {}
+        self.at_risk = set()
         if self.lineage is None:
             self.lineage = {}
 
@@ -920,35 +1027,80 @@ DISPLAY_ONLY_OPERATIONS = frozenset({"CAD.VISIBILITY.SET", "CAD.VISIBILITY.FACES
                                      "CAD.SCENE.GRID.SET"})
 
 
+def _undone_or_redone(entry) -> tuple[str, set[str] | None]:
+    """("Undo" or "Redo", the objects whose Visibility alone it changed) for Edit > Undo / Redo, (.., None) for
+    DOC.HISTORY.UNDO / REDO, and ("", None) for every other journal entry."""
+    if entry.command_id in ("DOC.HISTORY.UNDO", "DOC.HISTORY.REDO"):
+        return ("Undo" if entry.command_id.endswith("UNDO") else "Redo") if entry.status == "COMMITTED" else "", None
+    if entry.command_id == "OBSERVER.DETECTED_CHANGE":
+        kind = str(entry.source).rpartition(": ")[2]
+        changes = (entry.params or {}).get("changes") or ()
+        if kind in ("Undo", "Redo") and all(
+                str(c).startswith("property_changed(") and str(c).endswith("): Visibility") for c in changes):
+            return kind, set(entry.modified)
+    return "", None
+
+
+def _newest_isolate(entries) -> tuple[Any, list[str]]:
+    """The newest isolate in the journal `entries` that was not undone, and what it hid and nobody showed since
+    (BUG-5066): the journal only grows, so an undone step stays in it with an entry for the undo behind it."""
+    steps, undone = [], []
+    for entry in entries:
+        if entry.command_id == "CAD.VISIBILITY.SET":
+            names = [ref.split(":", 1)[1] for ref in entry.modified if ref.startswith("object:")]
+            if entry.status == "COMMITTED" and names:
+                steps.append((entry, names))
+                undone.clear()
+            continue
+        kind, changed = _undone_or_redone(entry)
+        source, target = (steps, undone) if kind == "Undo" else (undone, steps)
+        if kind and source:
+            step, names = source[-1]
+            if changed.intersection(names) if changed is not None else step.revision == (
+                    entry.expected_revision if kind == "Undo" else entry.revision):
+                target.append(source.pop())
+    shown = set()
+    for entry, names in reversed(steps):
+        params = entry.params or {}
+        if params.get("isolate"):
+            shown.update(str(name) for name in params.get("objects") or ())
+            return entry, [name for name in dict.fromkeys(names) if name not in shown]
+        if params.get("visible", True):
+            shown.update(names)
+    return None, []
+
+
 def isolate_hidden(entries) -> list[str]:
-    """The objects the newest committed isolate in the journal `entries` hid (BUG-2782).
+    """The objects the newest isolate in the journal `entries` hid and nobody showed since (BUG-2782, BUG-5066).
 
     The isolation state is the document's facade journal, the one record every route writes to: the Isolate
     button, MCP ``CAD.VISIBILITY.SET isolate=true`` and a script all leave the same entry, and it is saved with
     the document. The isolate's ``modified`` objects minus the ones it showed (its ``objects``) are what it hid.
     """
-    for entry in reversed(list(entries)):
-        params = entry.params or {}
-        if entry.command_id != "CAD.VISIBILITY.SET" or entry.status != "COMMITTED" or not params.get("isolate"):
-            continue
-        shown = {str(name) for name in params.get("objects") or ()}
-        names = [ref.split(":", 1)[1] for ref in entry.modified if ref.startswith("object:")]
-        return [name for name in dict.fromkeys(names) if name not in shown]
-    return []
+    return _newest_isolate(entries)[1]
 
 
-def still_isolated(doc, names) -> list[str]:
-    """Of `names` (what an isolate hid), the ones still hidden that Exit Isolation shows again.
+def still_isolated(doc, names, entries=()) -> list[str]:
+    """Of `names` (what the newest isolate in the journal `entries` hid), the ones still hidden that Exit Isolation
+    shows again.
 
-    BUG-3073: a boolean's consumed operand the isolate hid stays hidden (Exit Isolation names it, and
-    CAD.VISIBILITY.SET shows a named operand, BUG-045).
+    BUG-5040: a boolean's operand the isolate hid was on the screen before (BUG-4586: the user showed it), so it
+    comes back like every other object; an operand that was hidden is not in `names`. What a feature made since the
+    isolate consumed stays hidden (BUG-3073).
     """
-    still = []
+    still, made_since = [], None
     for name in names:
         obj = doc.getObject(name)
         if obj is None or getattr(obj, "Visibility", True):
             continue
-        if any(_consumes(parent, obj) for parent in getattr(obj, "InList", None) or ()):
+        consumers = [p.Name for p in getattr(obj, "InList", None) or () if _consumes(p, obj)]
+        if consumers and made_since is None:
+            made_since, isolate = set(), _newest_isolate(entries)[0]
+            for entry in reversed(list(entries)):
+                if entry is isolate:
+                    break
+                made_since.update(entry.created)
+        if any("object:" + consumer in made_since for consumer in consumers):
             continue
         still.append(name)
     return still
@@ -1005,6 +1157,13 @@ READ_ONLY_OPERATIONS = frozenset({
     # D-B037-3: hands the saved file to FoamMesh; it committed a revision right after the save, so the document
     # just saved was marked changed again
     "PUB.FOAMMESH_HANDOVER",
+    # BUG-4764: reports, pick previews and files written outside the model; each moved the head and so cleared Redo.
+    # The PUB.* writers that record their revision in the file stay out, as does DIRECT.SELECT.RULE (BUG-2641).
+    "CAD.ASSEMBLY.MASS", "CAD.ASSEMBLY.BOM", "CAD.ASSEMBLY.INTERFERENCE", "CAD.ASSEMBLY.MATE.INFER",
+    "SEM.FIND_UNASSIGNED", "SEM.DETECT_OVERLAP", "SEM.RULE.EVALUATE", "SEM.REGIONS.EXPORT_CSV",
+    "SEM.SELECT_ADJACENT",  # one that saves the selection (save_as) still commits
+    "DIRECT.SELECT", "CFD.INTERFACE_REPORT", "PARAM.STUDY_CONTRACT", "PUB.FOAMMESH_MEASURE", "DOC.REFERENCES.QUERY",
+    "DOC.PACK_AND_GO", "CAD.ASSEMBLY.EXPORT", "CAD.SPREADSHEET.EXPORT", "SKETCH.EXPORT.DXF", "DRAWING.PRINT",
 })
 
 #: Read-only operations that write an external file: journaled with their idempotency key (BUG-1570, BUG-2872).
@@ -1195,7 +1354,8 @@ class Facade:
         # where unfinished work must not be mistaken for wrong work. A read
         # model that quietly relaxed the gates would report green over a
         # package the publisher will refuse.
-        return validate_publication(self._regions, revision, require_fluid_volume=False)
+        return validate_publication(self._regions, revision, require_fluid_volume=False,
+                                    frames=member_frames(self._document))
 
     def feature_tree(self):
         """The parametric feature browser read model (15.9, 7.7).
@@ -1286,6 +1446,7 @@ class Facade:
                     "export_name": name,
                     "role": f"selection/{selection.mode.value}",
                     "member_count": len(selection.members),
+                    "members": list(selection.members),  # F-11-23: what a click on the row selects
                     "review_state": "current",
                     "locked": False,
                     "color": None,
@@ -1322,7 +1483,7 @@ class Facade:
                 )
 
         faces = set()
-        for obj in top_level_objects(self._document):
+        for obj in boundary_objects(self._document, self._regions, self.head):
             if obj.Name in excluded:
                 continue
             shape = getattr(obj, "Shape", None)
@@ -1341,6 +1502,7 @@ class Facade:
             self.head,
             required_external_faces=faces,
             require_fluid_volume=False,
+            frames=member_frames(self._document),
         )
         return sorted(
             finding.entity
@@ -1386,6 +1548,13 @@ class Facade:
                 # BUG-2478: set but not regenerated (PARAM.SET without rebuild, or a refused PARAM.REGENERATE)
                 row["regenerate_pending"] = True
                 row["model_value"] = pending[row["export_name"]]
+        if hasattr(self._document, "getObject"):  # PLAN-038: a binding that drives nothing, or has two drivers
+            from ..param.targets import problem  # noqa: PLC0415
+
+            for row, parameter in zip(rows, registry.parameters.values()):
+                text = problem(registry, self._document, parameter)
+                if text:
+                    row["binding_problem"] = text
         rows.sort(key=lambda row: row.get("export_name", ""))
         return rows
 
@@ -1454,6 +1623,7 @@ class Facade:
             )
 
         try:
+            self._graph.check_expected(command.expected_revision)  # a stale request before a name that is gone
             # BUG-277: {document, object} references become names in one place, before validation.
             resolved = params_contract.resolve_qualified(
                 command.command_id, command.params, getattr(self._document, "Name", ""))
@@ -1540,7 +1710,8 @@ class Facade:
         if (command.command_id != "CAD.VISIBILITY.SET" or params.get("objects") is not None
                 or params.get("isolate") is not False or params.get("visible", True) is not True):
             return command
-        names = still_isolated(self._document, isolate_hidden(self._journal)) if self._document is not None else []
+        names = still_isolated(self._document, isolate_hidden(self._journal),
+                               self._journal) if self._document is not None else []
         if not names:
             raise ValueError("CAD.VISIBILITY.SET: nothing is isolated, so there is nothing to show again "
                              "(isolate=false without objects is Exit Isolation); pass objects to show or hide")
@@ -1818,7 +1989,7 @@ class Facade:
             # Memoised per shape, so this is the last command's read, again.
             before = (
                 self._signatures(ctx)
-                if plan["reconciliation_required"] and self._regions.regions
+                if plan["reconciliation_required"] and (self._regions.regions or self._saved_members())
                 else None
             )
 
@@ -1834,14 +2005,20 @@ class Facade:
             try:
                 started = perf_counter()
                 from ..cad import linked_edit  # noqa: PLC0415 - PLAN-027 C: edits on linked copies / components
+                from ..cad.face_values import notes_to  # noqa: PLC0415 - F-10-3: a face colour whose face is gone
+                from . import succession  # noqa: PLC0415 - PLAN-038 F-10-4: it reads this module's _consumes
 
-                linked_edit.run(ctx, self._handlers[command.command_id])
+                was_shown = succession.shown(self._document, command.command_id)
+                with notes_to(ctx.warnings):
+                    linked_edit.run(ctx, self._handlers[command.command_id])
                 ctx.add_time("handler_s", perf_counter() - started)
+                self._follow_remade(getattr(shapes_before, "gone", None))
                 self._hide_consumed(known)
                 name_results(ctx, before_names)  # D4: the body keeps its name, not the tool's
+                succession.follow(ctx, before_names, was_shown)  # F-8-1: what points at the body goes along
                 # IF-04: a must-change op that returned its input is refused.
                 refusal = params_contract.unchanged(
-                    command.command_id, command.params, ctx.created, self._document
+                    command.command_id, ctx.command.params, ctx.created, self._document
                 )
                 if refusal:
                     raise HandlerError(refusal)
@@ -1874,6 +2051,8 @@ class Facade:
                 started = perf_counter()
                 self._reconcile(ctx, child, before)
                 ctx.add_time("reconcile_s", perf_counter() - started)
+            if self._regions.regions:
+                self._mark_stale(child.rev_id)
 
             trace.to(LifecycleState.VALIDATING)
             started = perf_counter()
@@ -1885,6 +2064,7 @@ class Facade:
                 child.rev_id,
                 require_fluid_volume=False,
                 stage="authoring",
+                frames=member_frames(self._document),
             )
             ctx.add_time("publication_check_s", perf_counter() - started)
 
@@ -2248,6 +2428,16 @@ class Facade:
                     obj.Visibility = False
                     break
 
+    def _follow_remade(self, gone) -> None:
+        """F-12-4: a parameter keeps the object that a command deleted and made again under the same name."""
+        from ..param.registry import registry_of  # noqa: PLC0415
+
+        registry = registry_of(self._regions) if gone else None
+        if registry is not None:
+            from ..param.targets import follow_remade  # noqa: PLC0415
+
+            follow_remade(registry, self._document, gone)
+
     def _shapes_before(self):
         """Each object's shape before a handler runs, for `_tolerance_rule` (a shape handle, not a copy).
 
@@ -2458,7 +2648,8 @@ class Facade:
         """
         from ..semantic.reconcile import Outcome, Reconciler  # noqa: PLC0415
 
-        if not self._regions.regions:
+        saved = self._saved_members()
+        if not self._regions.regions and not saved:
             return
 
         parent = child.parent
@@ -2473,9 +2664,24 @@ class Facade:
             # changed.
             return
 
+        if saved and before:
+            self._follow_saved_members(ctx, saved, before, after)
+        if not self._regions.regions:
+            return
+
+        held = bodies_in_error(ctx.document)
+        after = self._without(after, held)
+        # F-11-27: a command that makes a body whole again tells what became of the faces it had in error, not of
+        # the named ones
+        lineage = dict(ctx.lineage)
+        for membership in self._memberships_at(child.rev_id):
+            if membership.status is RegionStatus.STALE:
+                for key, signature in membership.signatures.items():
+                    if before is None or before.get(key) != signature:
+                        lineage.pop(key, None)
         report = Reconciler(
-            lineage=ctx.lineage, consumers=object_consumers(ctx.document),
-            dependents=object_dependents(ctx.document), before=before,
+            lineage=lineage, consumers=object_consumers(ctx.document),
+            before=before, held=held,
         ).reconcile(
             self._regions,
             from_revision=parent,
@@ -2514,6 +2720,141 @@ class Facade:
                 "be mapped (12.15). Publication is blocked until resolved."
                 % (len(report.review), len(report.invalidated))
             )
+
+    def _saved_members(self) -> dict:
+        """`{name: saved selection}` of those that hold faces (SEM.SELECTION.SAVE)."""
+        library = getattr(self._regions, "selections", None)
+        return {name: selection for name, selection in sorted(getattr(library, "selections", {}).items())
+                if selection.members}
+
+    def _follow_saved_members(self, ctx: HandlerContext, saved: dict, before: dict, after: dict) -> None:
+        """F-11-23: a saved selection holds the same faces after an edit that numbers them anew.
+
+        The ladder maps each selection as it maps a named region, in a table of its own. Members it cannot
+        read (an edge, a body, a name) stay as they are.
+        """
+        from dataclasses import replace  # noqa: PLC0415
+
+        from ..semantic.ids import new_revision_id, new_surface_region_id  # noqa: PLC0415
+        from ..semantic.reconcile import Outcome, Reconciler  # noqa: PLC0415
+        from ..semantic.region import (  # noqa: PLC0415
+            NameTriple, PublishIntent, SemanticRegion, SemanticRole, TopologicalEntityRef)
+        from ..semantic.rules import SelectionMode  # noqa: PLC0415
+
+        document = ctx.document.Name
+        consumers = None
+        for name, selection in saved.items():
+            members = ["%s#%s" % (document, member.split("#", 1)[-1]) for member in selection.members]
+            if all(before.get(member) == after.get(member) for member in members):
+                continue
+            consumers = object_consumers(ctx.document) if consumers is None else consumers
+            table, old, new = RegionTable(), new_revision_id(), new_revision_id()
+            region = SemanticRegion(sem_id=new_surface_region_id(), names=NameTriple.from_display("Saved"),
+                                    role=SemanticRole.WALL, intent=PublishIntent.PUBLISH_AS_SURFACE)
+            table.add_region(region)
+            kept = []
+            for member in members:
+                body, _dot, face = member.split("#", 1)[1].rpartition(".")
+                if member in before:
+                    table.membership(region.sem_id, old).add(TopologicalEntityRef(body, face, document), before[member])
+                else:
+                    kept.append(member.split("#", 1)[1])
+            report = Reconciler(lineage=ctx.lineage, consumers=consumers, before=before).reconcile(
+                table, from_revision=old, to_revision=new, after=after)
+            found = [f"{ref.object_name}.{ref.subelement}" for ref in table.membership(region.sem_id, new).members]
+            held = tuple(dict.fromkeys(kept + found))
+            mode = selection.mode if held or selection.rule is None else SelectionMode.RULE
+            self._regions.selections.replace_selection(replace(selection, members=held, mode=mode))
+            if any(outcome.outcome is not Outcome.ACCEPTED for outcome in report.outcomes):
+                ctx.warnings.append(
+                    f"saved selection {name!r}: some of its faces were lost or changed too much to be sure of "
+                    f"them; {len(held)} are selected now. Look at them (Named Regions > Selection Sets) and save "
+                    "the selection again if they are wrong")
+
+    def _memberships_at(self, revision) -> list:
+        return [m for (_sem_id, at), m in self._regions.memberships.items() if at == revision and (m.members or m.lost)]
+
+    @staticmethod
+    def _without(after, objects) -> dict:
+        if not objects:
+            return after
+        return {r: s for r, s in after.items() if r.rsplit("#", 1)[-1].split(".", 1)[0] not in objects}
+
+    def _mark_stale(self, revision, held=None) -> None:
+        """F-11-27: names on a body in error are out of date, whatever set them."""
+        held = bodies_in_error(self._document) if held is None else held
+        for membership in self._memberships_at(revision) if held else ():
+            if any(member.object_name in held for member in membership.members):
+                membership.status = RegionStatus.STALE
+
+    def follow_names(self) -> None:
+        """F-11-27: after an edit no command made (a size typed in the property editor, Undo, Redo) the names of the
+        head go to the faces that are the named ones now. On a body in error they stay, out of date."""
+        from ..semantic.follow import in_place, moved_as_one  # noqa: PLC0415
+        from ..semantic.reconcile import Outcome, Reconciler  # noqa: PLC0415
+
+        head, rows = self.head, self._memberships_at(self.head)
+        after = document_signatures(self._document) if rows else None
+        if after is None:
+            return
+        held = bodies_in_error(self._document)
+        after = self._without(after, held)
+        if not held and not any(m.lost or m.status is RegionStatus.STALE for m in rows) and in_place(rows, after):
+            return
+        origin = new_revision_id()  # the names as they were; the head gets them mapped
+        for row in rows:
+            self._regions.memberships[(row.sem_id, origin)] = replace(
+                row, revision=origin, members=list(row.members), signatures=dict(row.signatures), lost=list(row.lost))
+        try:
+            report = Reconciler(
+                lineage=moved_as_one(rows, after), consumers=object_consumers(self._document),
+                held=held,
+                before={key: signature for row in rows for key, signature in row.signatures.items()},
+            ).reconcile(self._regions, from_revision=origin, to_revision=head, after=after)
+        finally:
+            for row in rows:
+                self._regions.memberships.pop((row.sem_id, origin), None)
+        for outcome in report.outcomes:
+            membership = self._regions.memberships.get((outcome.sem_id, head))
+            if membership is not None and membership.members:
+                if outcome.outcome is not Outcome.ACCEPTED:
+                    membership.status = RegionStatus.STALE
+        self._mark_stale(head, held)
+
+    def give_back_names(self, kept, renamed) -> list:
+        """F-11-22: a Paste gives the regions a Cut took along, `kept` [(region, its row)], to the pasted bodies;
+        `renamed` is {cut object: pasted one}. The region is the same one, with its ID, so an interface pair has its
+        side again. It joins the Paste's undo step while that is open. Returns the regions left out: their name is
+        another region's now."""
+        table, head, left = self._regions, self.head, []
+        before, before_key = _freeze(vars(table)), self._state_key(head)
+        now = document_signatures(self._document) or {}
+        self._open_transaction(SimpleNamespace(command_id="Paste"))
+        try:
+            for region, row in kept:
+                here = table.regions.get(region.sem_id)
+                if here is None and any(r.export_name == region.export_name for r in table.regions.values()):
+                    left.append(region)
+                    continue
+                if here is None:
+                    here = replace(region)
+                    table.add_region(here)
+                    table.membership(here.sem_id, head).take(replace(row, members=[]))
+                membership = table.membership(here.sem_id, head)
+                if any(member in membership.members for member in row.members):
+                    continue  # the Cut was undone
+                here.remainder_of = tuple(dict.fromkeys(
+                    renamed.get(name, name) for name in (*here.remainder_of, *region.remainder_of)))
+                for member in list(membership.members):  # on what the Cut showed again below the body
+                    if member.object_name in renamed:
+                        membership.remove(member)
+                for member in row.members:
+                    pasted = replace(member, object_name=renamed[member.object_name])
+                    membership.add(pasted, now.get(str(pasted)))
+            self._record_semantics(head, head, before, before_key)
+        finally:
+            self._commit_transaction()
+        return left
 
     def _membership_unchanged(self, sem_id, parent, child) -> bool:
         """Whether *sem_id* holds the same faces, with the same signatures, in *child* as in *parent*."""
@@ -2750,7 +3091,13 @@ class Facade:
                 return False
             text = self._semantic_origin
         restore_head_state(self._regions, text, self.head)
+        from ..param.configs import adopt  # noqa: PLC0415
+        from ..param.registry import registry_of  # noqa: PLC0415
+
+        adopt(registry_of(self._regions), document)  # a record an older version wrote
         self._regions.bind_document(getattr(document, "Name", "") or "")
+        if not getattr(document, "isTouched", bool)():  # else what comes after the undo rebuilds it first
+            self.follow_names()
         return True
 
     def carry_membership_to_head(self, parent) -> None:
@@ -2758,6 +3105,7 @@ class Facade:
         its parent's names instead of starting empty."""
         if parent is not None and parent != self.head:
             self._carry_membership(parent, self.head)
+            self.follow_names()
 
     def _commit_transaction(self) -> None:
         if getattr(self, "_group_open", False) or getattr(self, "_joined", False):  # BUG-4397: see execute
@@ -2817,12 +3165,12 @@ class Facade:
         """
         if parent is None:
             return
+        from ..semantic.region import RegionStatus  # noqa: PLC0415
+
+        kept = (RegionStatus.UNMAPPED, RegionStatus.STALE)   # F-11-24: true until the geometry is assigned again
         for (sem_id, revision), membership in list(self._regions.memberships.items()):
-            if revision != parent or not membership.members:
-                continue
-            target = self._regions.membership(sem_id, child)
-            for ref in membership.members:
-                target.add(ref, membership.signatures.get(str(ref)))
+            if revision == parent and (membership.members or membership.lost or membership.status in kept):
+                self._regions.membership(sem_id, child).take(membership)
 
     @staticmethod
     def _with_neighbors(infos, built):

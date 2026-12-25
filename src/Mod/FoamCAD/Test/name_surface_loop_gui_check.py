@@ -98,6 +98,8 @@ def main():
                 for r in session(doc).named_regions()}
 
     FoamGui.Selection.clearSelection()
+    from Gui import options_host as _od1
+    _od1.launched(True)  # OD-1: as started by a double click, to go on
     FoamGui.runCommand("FoamCAD_NameSurface", 0)
     settle(0.6)
     dock = form()

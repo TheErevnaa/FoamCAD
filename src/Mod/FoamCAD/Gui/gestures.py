@@ -793,20 +793,20 @@ def cycle_depth(view, at=None):  # pragma: no cover - GUI
     picked = list(view.getObjectsInfo(view.getCursorPos() if at is None else at) or ())
     if not picked:
         return None
-    keys = ["%s.%s" % (info["Object"], info.get("SubName", "")) for info in picked]
+    hits = {}  # PLAN-038 F-14-5: by full path, and each once: a ray meets a round face twice
+    for info in picked:
+        hits.setdefault("%s.%s" % _info_ref(info)[1:], info)
+    keys, picked = list(hits), list(hits.values())
     current = ""
-    for entry in FoamGui.Selection.getSelectionEx():
+    for entry in FoamGui.Selection.getSelectionEx("", 0):
         subs = list(getattr(entry, "SubElementNames", ()) or ())
         current = "%s.%s" % (entry.Object.Name, subs[0] if subs else "")
         break
     key = next_depth(keys, current)
     if key is None:
         return None
-    info = picked[keys.index(key)]
     FoamGui.Selection.clearSelection()
-    FoamGui.Selection.addSelection(
-        info["Document"], info["Object"], info.get("SubName", "")
-    )
+    FoamGui.Selection.addSelection(*_info_ref(hits[key]))
     try:
         show_depth_list(picked, keys, key)
     except Exception as exc:  # noqa: BLE001 - the cycle itself already happened
@@ -832,11 +832,11 @@ def show_depth_list(picked, keys, current):  # pragma: no cover - GUI
     close_depth_list()
     labels = {}
     for info in picked:
+        document, name, _sub = _info_ref(info)
         try:
-            obj = FoamApp.getDocument(info["Document"]).getObject(info["Object"])
-            labels[info["Object"]] = getattr(obj, "Label", info["Object"])
+            labels[name] = getattr(FoamApp.getDocument(document).getObject(name), "Label", name)
         except Exception:  # noqa: BLE001 - stale viewer candidate
-            labels[info["Object"]] = info["Object"]
+            labels[name] = name
     rows = depth_rows(keys, current, labels)
     if not rows:
         return None
@@ -861,10 +861,9 @@ def show_depth_list(picked, keys, current):  # pragma: no cover - GUI
         return picked[keys.index(key)]
 
     def hover(item):
-        info = info_of(item)
+        document, name, sub = _info_ref(info_of(item))
         try:
-            FoamGui.Selection.setPreselection(
-                FoamApp.getDocument(info["Document"]).getObject(info["Object"]), info.get("SubName", ""))
+            FoamGui.Selection.setPreselection(FoamApp.getDocument(document).getObject(name), sub)
         except Exception:  # noqa: BLE001 - preselection is a highlight only
             pass
 
@@ -874,7 +873,7 @@ def show_depth_list(picked, keys, current):  # pragma: no cover - GUI
         history.begin_selection_gesture()
         try:
             FoamGui.Selection.clearSelection()
-            FoamGui.Selection.addSelection(info["Document"], info["Object"], info.get("SubName", ""))
+            FoamGui.Selection.addSelection(*_info_ref(info))
         finally:
             history.end_selection_gesture()
         close_depth_list()

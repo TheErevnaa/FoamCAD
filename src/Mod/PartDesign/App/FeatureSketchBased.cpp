@@ -275,7 +275,9 @@ TopoShape ProfileBased::getTopoShapeVerifiedFace(
                     shape = shape.makeElementWires();
                 }
                 if (shape.hasSubShape(TopAbs_WIRE)) {
-                    shape.Hasher = getDocument()->getStringHasher();
+                    if (!shape.Hasher) {  // FoamCAD BUG-5054: its names hold numbers of its own table
+                        shape.Hasher = getDocument()->getStringHasher();
+                    }
                     if (allowOpen) {
                         std::vector<TopoShape> openwires;
                         std::vector<TopoShape> wires;

@@ -162,7 +162,7 @@ def imprint_case():
     document = _document("DirectImprint")
     base, tool = _overlapping_pair(document)
     document.recompute()
-    edges_before = len(base.Shape.Edges)
+    edges_before, volume_before = len(base.Shape.Edges), _volume(base)
     _select(document, base, tool)
     try:
         _run("FoamCAD_DirectImprint")
@@ -172,15 +172,14 @@ def imprint_case():
         result = _created(document, "Imprint")
         check(result is not None, "Imprint created a feature")
         if result is not None:
-            # An imprint adds edges and moves no material: the fragments of two
-            # overlapping cubes hold the union, 12000 mm3.
+            # An imprint adds edges and moves no material: the base's own volume.
             check(
                 len(result.Shape.Edges) > edges_before,
                 f"Imprint added edges: {edges_before} -> {len(result.Shape.Edges)}",
             )
             check(
-                _close(_volume(result), 12000.0, 1e-6),
-                f"Imprint moved no material: V {_volume(result)} == 12000",
+                _close(_volume(result), volume_before, 1e-6),
+                f"Imprint moved no material: V {_volume(result)} == {volume_before}",
             )
     except Exception as exc:
         check(False, f"Imprint raised {exc}")
@@ -211,11 +210,12 @@ def split_body_case():
         result = _created(document, "Split")
         check(result is not None, "Split Body created a feature")
         if result is not None:
-            # Three regions: below the blade, the blade's own slab, above it.
+            # Three regions: below the blade, the blade's own slab, above it, each its own body (BUG-3946).
             # Their volumes must still sum to the original cube.
-            solids = result.Shape.Solids
+            solids = [s for o in document.Objects if o.Name.startswith("Split") for s in o.Shape.Solids]
             total = sum(abs(s.Volume) for s in solids)
-            check(len(solids) >= 2, f"Split Body divided the body into {len(solids)} regions")
+            check(len(solids) == 3 and all(len(o.Shape.Solids) == 1 for o in document.Objects if o.Name.startswith("Split")),
+                  f"Split Body divided the body into {len(solids)} regions, a body each")
             check(
                 _close(total, 8000.0, 1e-6),
                 f"Split Body conserved material: sum(V) {total} == 8000",

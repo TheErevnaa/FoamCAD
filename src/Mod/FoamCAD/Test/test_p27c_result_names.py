@@ -99,6 +99,18 @@ class Modify(unittest.TestCase):
         _Obj(doc, "Cut", "Bracket", Base=_Obj(doc, "Box", "Arm"))
         self.assertEqual(_run(doc, ["Box"]), ["Arm", "Bracket"])
 
+    def test_a_batch_step_that_names_its_result_keeps_the_name(self):
+        """BUG-4877: a re-edit re-runs CAD.POCKET in a CAD.BATCH; "Recess" became "Base"."""
+        def steps(name):
+            return [{"id": "s1", "operation": "CAD.DELETE", "params": {"objects": ["Old"]}},
+                    {"id": "s2", "operation": "CAD.POCKET", "params": {"base": "Box", "name": name}}]
+        doc = _Doc()
+        _Obj(doc, "Recess", Base=_Obj(doc, "Box", "Arm"))
+        self.assertEqual(_run(doc, ["Box"], "CAD.BATCH", steps=steps("Recess")), ["Arm", "Recess"])
+        doc = _Doc()
+        _Obj(doc, "Arm001", Base=_Obj(doc, "Box", "Arm"))
+        self.assertEqual(_run(doc, ["Box"], "CAD.BATCH", steps=steps("Arm")), ["Arm original", "Arm"])
+
     def test_a_sketch_gives_no_name(self):
         doc = _Doc()
         _Obj(doc, "Extrude", Base=_Obj(doc, "Sketch", solids=0))
@@ -142,7 +154,7 @@ class NewBody(unittest.TestCase):
         self.assertEqual(len(list(iter_top_level_objects(doc))), 3)
 
     def test_copies_use_the_helper(self):
-        for name in ("direct/handlers.py", "cad/assembly_operations.py"):
+        for name in ("direct/handlers.py", "cad/assembly_tools.py"):
             self.assertIn("next_label(", (_MODULE / "foamcad" / name).read_text(encoding="utf-8"))
 
 

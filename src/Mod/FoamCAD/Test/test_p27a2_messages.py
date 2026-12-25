@@ -76,6 +76,18 @@ class Blend3794(unittest.TestCase):
             self.assertNotIn("too large", text)
             self.assertEqual(messages.leaks(text), [])
 
+    def test_a_radius_too_small_for_the_ball_is_not_called_too_large(self):
+        """BUG-5051: at r 0.02 on a propeller's root the panel said "too large, reduce the size"; the rolling ball
+        had named the radius that works."""
+        ball = ("a ball of radius 0.02 mm is too small for these loops (118.4 mm round in all): it would trace 11840 "
+                "stations (limit 600, about 4 min of work); use a radius of at least 0.395 mm")
+        text = messages.blend_text(
+            "CAD.FILLET", f"CAD.FILLET: Fillet failed to recompute The rolling-ball fallback was not used: it failed "
+            f"too ({ball}). These edges fail even on their own at radius 0.02 mm: Edge12 (line, 20 mm, mid (1.000, "
+            f"2.000, 3.000)). Next, reduce the size or change the selection and retry.")
+        self.assertEqual(text, f"The round could not be built: {ball}.")
+        self.assertEqual(messages.leaks(text), [])
+
     def test_failing_edges_stay_named(self):
         """BUG-1462 (BUG-4163): the "too large" wording replaced the diagnosis that names the failing edges."""
         alone = ("These edges fail even on their own at radius 90 mm: Edge5 (line, 20 mm, mid (1.000, 2.000, "
@@ -394,7 +406,9 @@ class DxfOpenChain3874(unittest.TestCase):
         self.assertIn("at least 0.0505 mm", note)
         self.assertEqual(dxf_import.open_chain_note({"open_chains": 0}), "")
         self.assertEqual(dxf_import.open_chain_note(dict(report, open_chains_as="geometry")), "")
-        self.assertIn("ctx.warnings.append(\"%s: %s\" % (OP, note))", _src("foamcad/cad/dxf_import.py"))
+        source = _src("foamcad/cad/dxf_import.py")  # BUG-4864: the note is one of the import's notes, all shown
+        self.assertIn("notes = [open_chain_note(plan.report)]", source)
+        self.assertIn("ctx.warnings.extend(\"%s: %s\" % (OP, note) for note in notes if note)", source)
 
     def test_dialog_summary(self):
         with _STUBS:

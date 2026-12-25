@@ -5,7 +5,8 @@ Keys (a panel control for every key, Advanced groups included):
 - Volume Extract (BUG-2805): caps_accepted, max_deviation, name, openings, outside, policy, port_names, port_roles,
   region_name, seeds.
 - Remove Selected Holes with a hole face picked: similar, similar_by and the result name / repair budget.
-- Defeature Rule (its own dock): tolerance.  BIM Level / Grid / Section Plane / Project: ifc_type; Space: base.
+- Defeature Rule (its own dock): tolerance.  BIM Level / Project: ifc_type; Space: base;
+  Grid: level; Grid and Section Plane: no ifc_type, which they do not have (BUG-4799, BUG-4996).
 route_diff (each committed from the GUI alone with non-default values of the new fields, Done in a fresh document;
 then the command the GUI sent replayed through MCP ``session_execute`` in a second fresh document):
 - Enclosure panel as a sphere by radius with a name; Spherical and Cylindrical Enclosure with name and the cut;
@@ -113,7 +114,7 @@ class Run:
             doc.recompute()
             return [o.Name for o in doc.Objects]
         names = on_gui(build)
-        self.c.tool("view_set", camera="isometric", fit="all")
+        self.c.tool("view_set", camera="iso", fit="all")
         return names
 
     def close_doc(self):
@@ -264,7 +265,7 @@ def keys(run, lane):
     live.feature("Skin", lambda P, V: P.makeCylinder(5, 40, V(0, 0, 0), V(0, 0, 1)).Faces[0])
     live.feature("Body", lambda P, V: _featured())
     live.feature("Slab", lambda P, V: P.makeBox(1000, 1000, 200, V(0, 0, 500)))
-    live.c.tool("view_set", camera="isometric", fit="all")
+    live.c.tool("view_set", camera="iso", fit="all")
     L.keys_case(live, lane, "Volume Extract", "FoamCAD_VolumeExtract",
                 ["caps_accepted", "max_deviation", "name", "openings", "outside", "policy", "port_names",
                  "port_roles", "region_name", "seeds"], select=["Skin"])
@@ -288,11 +289,13 @@ def keys(run, lane):
             dock.close()
     on_gui(close_rule)
     for label, action, wanted in (("BIM Level", "FoamCAD_BimLevel", ["ifc_type"]),
-                                  ("BIM Grid", "FoamCAD_BimGrid", ["ifc_type"]),
-                                  ("BIM Section Plane", "FoamCAD_BimSectionPlane", ["ifc_type"]),
+                                  ("BIM Grid", "FoamCAD_BimGrid", ["level"]),
+                                  ("BIM Section Plane", "FoamCAD_BimSectionPlane", []),
                                   ("BIM Project", "FoamCAD_BimProject", ["ifc_type"]),
                                   ("BIM Space", "FoamCAD_BimSpace", ["base", "ifc_type"])):
-        L.keys_case(live, lane, label, action, wanted, select=["Slab"])
+        panel = L.keys_case(live, lane, label, action, wanted, select=["Slab"])
+        if label in ("BIM Grid", "BIM Section Plane"):
+            lane.check(not live.has_key("ifc_type", panel), "%s: no IFC class (BUG-4799, BUG-4996)" % label)
 
 
 def has(*wanted):

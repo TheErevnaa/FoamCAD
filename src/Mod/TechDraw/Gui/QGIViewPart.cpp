@@ -1003,7 +1003,9 @@ void QGIViewPart::drawHighlight(TechDraw::DrawViewDetail* viewDetail, bool b)
         addToGroupWithoutUpdate(highlight);
         highlight->setPos(0.0, 0.0);//sb setPos(center.x, center.y)?
 
-        Base::Vector3d center = viewDetail->AnchorPoint.getValue() * viewPart->getScale();
+        // FoamCAD BUG-4949: the anchor counts from the middle of the turned shape, this view from the shape's own
+        Base::Vector3d center =
+            (viewDetail->AnchorPoint.getValue() - viewDetail->turnedBaseShift()) * viewPart->getScale();
         double rotationRad = Base::toRadians(viewPart->Rotation.getValue());
         center.RotateZ(rotationRad);
 

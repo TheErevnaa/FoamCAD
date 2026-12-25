@@ -220,15 +220,10 @@ def _query_mode(dock, on):  # pragma: no cover - GUI
 
 def _place(window, dock):  # pragma: no cover - GUI
     """D-B048-7: Inspect opens as a tab beside an open Check panel; stacked under it, its findings list was about
-    two rows high."""
-    QtCore, QtGui = _qt()
-    window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
-    for name in ("FoamCADRepairCheck", "FoamCADChecks"):
-        checks = window.findChild(QtGui.QDockWidget, name)
-        if (checks is not None and checks.isVisible() and not checks.isFloating()
-                and window.dockWidgetArea(checks) == QtCore.Qt.RightDockWidgetArea):
-            window.tabifyDockWidget(checks, dock)
-            return
+    two rows high. F-13-1: so do all panels of that area."""
+    from .dock_style import add_right_dock  # noqa: PLC0415
+
+    add_right_dock(window, dock)
 
 
 def show_inspect_payload(title, payload, summary=""):  # pragma: no cover - GUI

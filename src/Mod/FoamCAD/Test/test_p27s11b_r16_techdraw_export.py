@@ -102,7 +102,8 @@ class R15CheckWaitsOnReadyStateBug4435(unittest.TestCase):
         body = text[text.index("    def base_view("):text.index("    # ====", text.index("    def base_view("))]
         self.assertNotIn("g.pump(600)", body)
         self.assertIn("_foamcad_can_commit()", body)
-        self.assertIn("_foamcad_receipt()", body)
+        self.assertIn('getattr(dock, "_foamcad_receipt"', body)  # the closed form has given it up (OD-1)
+        self.assertIn("receipt = receipt_of()", body)
         self.assertIn("_settled(receipt)", body)
         self.assertIn("g.wait(answered", body)
 

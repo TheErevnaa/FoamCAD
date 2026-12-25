@@ -181,7 +181,7 @@
     </widget>
    </item>
    <item row="5" column="1">
-    <widget class="QDoubleSpinBox" name="doubleSpinBox_Addendum">
+    <widget class="Gui::DecimalSpinBox" name="doubleSpinBox_Addendum">
      <property name="maximum">
       <double>5.000000000000000</double>
      </property>
@@ -201,7 +201,7 @@
     </widget>
    </item>
    <item row="6" column="1">
-    <widget class="QDoubleSpinBox" name="doubleSpinBox_Dedendum">
+    <widget class="Gui::DecimalSpinBox" name="doubleSpinBox_Dedendum">
      <property name="maximum">
       <double>5.000000000000000</double>
      </property>
@@ -221,7 +221,7 @@
     </widget>
    </item>
    <item row="7" column="1">
-    <widget class="QDoubleSpinBox" name="doubleSpinBox_RootFillet">
+    <widget class="Gui::DecimalSpinBox" name="doubleSpinBox_RootFillet">
      <property name="maximum">
       <double>2.000000000000000</double>
      </property>
@@ -241,7 +241,7 @@
     </widget>
    </item>
    <item row="8" column="1">
-    <widget class="QDoubleSpinBox" name="doubleSpinBox_ProfileShift">
+    <widget class="Gui::DecimalSpinBox" name="doubleSpinBox_ProfileShift">
      <property name="minimum">
       <double>-3.000000000000000</double>
      </property>
@@ -259,6 +259,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::InputField</class>
    <extends>QLineEdit</extends>

@@ -9,9 +9,9 @@ then the ``[PASS]``/``[FAIL]`` lines of the behaviour the plan asks for after 2B
 
 | Event | Expected |
 |---|---|
-| Enter in the field / in the in-canvas box | one commit, tool stays open on the result |
+| Enter in the field / in the in-canvas box | one commit, then the tool ends |
 | Click on empty space | the pending value commits |
-| Pick another face | commit on the old target, then the tool is open on the new pick |
+| Pick another face | commit on the old target, then the tool ends |
 | Release a dragged handle | the value fills the box, no commit (D9); a click on empty space then commits it |
 | Start another tool | commit, then the other tool is open |
 | Esc | one Esc closes the tool, nothing committed (D9, owner 2026-11-19) |
@@ -19,6 +19,8 @@ then the ``[PASS]``/``[FAIL]`` lines of the behaviour the plan asks for after 2B
 
 Before 2B the failures of this check are the "today" record. W7-X24: the drag-release and Esc rows follow the owner's
 D9 contract (PLAN-024 INTERACTION-CONTRACT.md), which replaced 2B's "release commits" and "two-press Esc".
+Pull is started by one click here, so it works once (OD-1, BUG-4737); 2B had it stay open after a commit.
+Another document stays open beside each case's own, as after other checks in the session.
 """
 import json
 import sys
@@ -62,16 +64,6 @@ def main():
     def dock():
         found = options_host._find()
         return found if found is not None and found.isVisible() else None
-
-    def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
 
     def pill_of(form):
         handle = getattr(form, "_foamcad_handle", None) if form is not None else None
@@ -141,12 +133,27 @@ def main():
 
     FOCUS = []
 
+    def in_front():
+        """Whose window has the foreground of the desktop: "FoamCAD, this one", or the other program and its id."""
+        import ctypes
+        import os
+        user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+        user32.GetForegroundWindow.restype = kernel32.OpenProcess.restype = ctypes.c_void_p
+        pid, size = ctypes.c_ulong(), ctypes.c_ulong(512)
+        user32.GetWindowThreadProcessId(ctypes.c_void_p(user32.GetForegroundWindow()), ctypes.byref(pid))
+        if pid.value == os.getpid():
+            return "FoamCAD, this one"
+        path = ctypes.create_unicode_buffer(512)
+        process = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
+        kernel32.QueryFullProcessImageNameW(ctypes.c_void_p(process), 0, path, ctypes.byref(size))
+        kernel32.CloseHandle(ctypes.c_void_p(process))
+        return "%s, process %d" % ("\\".join(path.value.split("\\")[-5:]), pid.value)
+
     def type_in_field(form, value):
         field = form._foamcad_fields["distance"][0]
         editor = field.lineEdit()
         if QtWidgets.QApplication.activeWindow() is None:
-            # W7-X24: typing counts as the user's edit only in the focused field (`_track_user_edits`); on a shared
-            # desktop another program may hold the foreground, so ask for it back first
+            # on a shared desktop another program may hold the foreground, so ask for it back first; Windows may refuse
             window.raise_()
             window.activateWindow()
             settle(400)
@@ -154,7 +161,8 @@ def main():
         settle(150)
         QtTest.QTest.keyClick(editor, Q.Key_A, Q.ControlModifier)
         QtTest.QTest.keyClicks(editor, ("%g" % value))
-        FOCUS.append({"field": field.hasFocus(), "active": QtWidgets.QApplication.activeWindow() is not None})
+        FOCUS.append({"field": field.hasFocus(), "active": QtWidgets.QApplication.activeWindow() is not None,
+                      "in_front": in_front()})
         settle(900)  # the preview lands
         return editor
 
@@ -226,8 +234,8 @@ def main():
         import live_pointer_drag_check as drag  # helpers only: the import does not run that check
         form = ctx["form"]
         handle = getattr(form, "_foamcad_handle", None)
-        _gv, vp = drag.viewport()
-        if handle is None or vp is None:
+        vp = ctx["canvas"]
+        if handle is None:
             ctx["extra"]["drag"] = "no handle"
             return
         widget = form._foamcad_fields["distance"][0]
@@ -270,28 +278,21 @@ def main():
     only = set(filter(None, __import__("os").environ.get("FOAMCAD_COMMIT_MODEL_CASES", "").split(",")))
     records = []
 
-    not_run = []
-
     def expect(flow, name, r, extra):
         tag = "%s/%s" % (flow, name)
-        if not all(f["field"] for f in extra.get("focus", ())):
-            # the typed text never had keyboard focus (another program held the foreground): not the user's input
-            not_run.append(tag)
-            print("[NOT-RUN] %s: FoamCAD was not the foreground window while the value was typed (%r)"
-                  % (tag, extra.get("focus")), flush=True)
-            return
+        for typed in extra.get("focus", ()):
+            if not typed["field"]:  # no reason to skip: such text counts as typed too (BUG-4927)
+                print("[INFO] %s: typed with another window in front: %s" % (tag, typed["in_front"]), flush=True)
         if name in ("enter_field", "enter_box", "empty_click"):
             check("%s: one commit (undo +%d)" % (tag, r["undo"]), r["undo"] == 1)
             check("%s: the top moved %g mm (dz %s)" % (tag, PULL, r["dz"]), abs(r["dz"] - PULL) < 1e-6)
-            check("%s: Pull stays open on the result (open %s, tool %r)" % (tag, r["open"], r["tool"]),
-                  r["open"] and r["tool"] == "Pull")
-            check("%s: the reopened form starts a new edit (distance %r)" % (tag, r["distance"]),
-                  r["distance"] is not None and abs(r["distance"]) < 1e-9)
+            check("%s: Pull ends after its one use (open %s, tool %r)" % (tag, r["open"], r["tool"]),
+                  not r["open"] and not r["tool"] and not r["armed"])
         elif name == "next_pick":
             check("%s: the old target is committed (undo +%d, dz %s)" % (tag, r["undo"], r["dz"]),
                   r["undo"] == 1 and abs(r["dz"] - PULL) < 1e-6)
-            check("%s: Pull is open on the new pick (open %s, target %r)" % (tag, r["open"], r["target"]),
-                  r["open"] and r["tool"] == "Pull" and bool(extra.get("selection")))
+            check("%s: Pull ends after its one use (open %s, target %r)" % (tag, r["open"], r["target"]),
+                  not r["open"] and not r["armed"])
         elif name == "drag_release":
             drag = extra.get("drag") or {}
             check("%s: the drag moved the value (%r)" % (tag, drag),
@@ -304,7 +305,7 @@ def main():
                   and abs(released["distance"]) > 1e-6)
             check("%s: D9 a click on empty space then commits one step (undo +%d, dz %s)" % (tag, r["undo"], r["dz"]),
                   r["undo"] == 1 and abs(r["dz"]) > 1e-6)
-            check("%s: Pull stays open" % tag, r["open"] and r["tool"] == "Pull")
+            check("%s: Pull ends after its one use" % tag, not r["open"] and not r["armed"])
         elif name == "tool_switch":
             check("%s: the pending pull commits (undo +%d, dz %s)" % (tag, r["undo"], r["dz"]),
                   r["undo"] == 1 and abs(r["dz"] - PULL) < 1e-6)
@@ -332,6 +333,8 @@ def main():
             settle(50)
         return receipt_result(value) if hasattr(value, "add_done_callback") else value
     mm = lambda v: Quantity(float(v), "mm")  # noqa: E731
+    beside = FoamApp.newDocument("commit_model_beside")
+    settle(500)
     for flow in ("selection_first", "tool_first"):
         for name, run_case in cases:
             if only and name not in only:
@@ -352,7 +355,7 @@ def main():
                                             height=mm(20))).created[0].identifier)
                 view.fitAll()
                 settle(700)
-                canvas = canvas_widget()
+                canvas = view.graphicsView().viewport()
                 form = open_pull(flow, doc, body, view, canvas)
                 record["opened"] = form is not None and "distance" in getattr(form, "_foamcad_fields", {})
                 if not record["opened"]:
@@ -386,8 +389,9 @@ def main():
                 except Exception:  # noqa: BLE001
                     pass
                 settle(200)
-    print("COMMIT MODEL LIVE: %d pass, %d fail, %d not run %s" % (passed, failed, len(not_run), not_run), flush=True)
-    return 1 if failed or not_run else 0
+    FoamApp.closeDocument(beside.Name)
+    print("COMMIT MODEL LIVE: %d pass, %d fail" % (passed, failed), flush=True)
+    return 1 if failed else 0
 
 
 if __name__ in ("__main__", "commit_model_live_check"):

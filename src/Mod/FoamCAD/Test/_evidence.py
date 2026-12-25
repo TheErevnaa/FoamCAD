@@ -56,15 +56,16 @@ def corpus_root(start: "Path | str | None" = None) -> "Path | None":
 def find_corpus(*parts: str, start: "Path | str | None" = None) -> "Path | None":
     """Resolve `corpus/<parts...>` if it exists; otherwise None.
 
-    Returns None both when the source root cannot be found and when the specific
-    corpus subtree has not been authored yet, so callers report a clean skip
-    instead of dying on a fixed path that does not exist.
+    None means the source root or that part of the corpus is missing. Every part a check asks for is in the
+    repository, so that is a [FAIL] in the check's output (BUG-4452): the callers skip the part and went on to
+    end green without having measured it.
     """
     base = corpus_root(start)
-    if base is None:
-        return None
-    target = base.joinpath(*parts)
-    return target if target.exists() else None
+    target = base.joinpath(*parts) if base is not None else None
+    if target is not None and target.exists():
+        return target
+    print("  [FAIL] the corpus folder is there: corpus/%s is missing, nothing was measured (BUG-4452)" % "/".join(parts), flush=True)
+    return None
 
 
 def evidence_dir(*parts: str, start: "Path | str | None" = None) -> "Path | None":

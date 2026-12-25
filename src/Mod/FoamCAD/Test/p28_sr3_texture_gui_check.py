@@ -179,7 +179,7 @@ def main():
 
         # ---- the pavilion: GUI-thread time with the stall monitor ---------------------
         if not os.path.exists(PAVILION):
-            print("[SKIP] pavilion not found: %s" % PAVILION, flush=True)
+            check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % PAVILION, False)
         else:
             pav = FoamApp.newDocument("P28TexPavilion")
             docs.append(pav)

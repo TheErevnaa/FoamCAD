@@ -245,7 +245,8 @@ class TablesKeepClearOfTheTitleBlock(unittest.TestCase):
         source = (MODULE / "foamcad" / "drawing" / "assembly_handlers.py").read_text(encoding="utf-8")
         node = next(n for n in ast.parse(source).body
                     if isinstance(n, ast.FunctionDef) and n.name == "title_block_rect")
-        module = types.SimpleNamespace(re=re, HD=types.SimpleNamespace(_sheet_size=lambda page: (420.0, 297.0)))
+        module = types.SimpleNamespace(re=re, HD=types.SimpleNamespace(_sheet_size=lambda page: (420.0, 297.0)),
+                                       __package__="foamcad.drawing")  # for its own relative import
         exec(compile(ast.Module([node], []), "assembly_handlers.py", "exec"), vars(module))  # noqa: S102
         templates = MODULE.parent / "TechDraw" / "Templates" / "ISO"
         page = types.SimpleNamespace(Template=types.SimpleNamespace(

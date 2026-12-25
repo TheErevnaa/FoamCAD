@@ -31,6 +31,7 @@
 #endif
 
 #include <App/Document.h>
+#include <App/DocumentObserver.h>
 #include <Gui/Application.h>
 #include <Gui/Command.h>
 #include <Gui/Document.h>
@@ -198,6 +199,8 @@ void CmdSpreadsheetImport::activated(int iMsg)
     Q_UNUSED(iMsg);
     QString selectedFilter;
     QString formatList = QObject::tr("CSV (*.csv *.CSV);;All (*)");
+    // FoamCAD BUG-5047: the document can be closed in the dialog's loop
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());
     QString fileName = Gui::FileDialog::getOpenFileName(
         Gui::getMainWindow(),
         QObject::tr("Import file"),
@@ -205,7 +208,7 @@ void CmdSpreadsheetImport::activated(int iMsg)
         formatList,
         &selectedFilter
     );
-    if (!fileName.isEmpty()) {
+    if (!fileName.isEmpty() && !Gui::FileDialog::documentLeft(before)) {
         std::string FeatName = getUniqueObjectName("Spreadsheet");
         auto* doc = App::GetApplication().getActiveDocument();
         Sheet* sheet = doc->addObject<Spreadsheet::Sheet>(FeatName.c_str());
@@ -921,11 +924,19 @@ void CmdSpreadsheetSetAlias::activated(int iMsg)
                     selection[0].column()
                 );
 
-                std::unique_ptr<PropertiesDialog> dialog(new PropertiesDialog(sheet, range, sheetView));
+                // FoamCAD BUG-5047: not the view's child, and the sheet is checked: both can go under the dialog
+                const App::DocumentObjectWeakPtrT alive(sheet);
+                std::unique_ptr<PropertiesDialog> dialog(
+                    new PropertiesDialog(sheet, range, Gui::getMainWindow())
+                );
 
                 dialog->selectAlias();
 
                 if (dialog->exec() == QDialog::Accepted) {
+                    if (alive.expired()) {
+                        Gui::FileDialog::say(QObject::tr("Not changed: the sheet was closed or deleted"));
+                        return;
+                    }
                     dialog->apply();
                 }
             }

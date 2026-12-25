@@ -2,7 +2,7 @@
 """BUG-2599: Select Touching Faces runs inline only on a small shape; a large one goes to a worker.
 
 `SEM.SELECT_ADJACENT` is measured instant on a box, but its edge map costs 0.10-0.15 ms a face, so on the
-2172-face pavilion it held the GUI thread 250-390 ms. The scheduler sizes the seed objects (`INSTANT_MAX_FACES`)
+2172-face pavilion it held the GUI thread 250-390 ms. The scheduler sizes the seed objects (`INSTANT_RULES`)
 and routes anything larger or unsizable; the GUI applies a reply only while the picked faces are still the seeds,
 and the last shape's neighbour map is reused. Plain CPython with fakes; the GUI helper is read from source.
 """
@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from foamcad.cfd import solver_prep  # noqa: E402
-from foamcad.sched.scheduler import INSTANT_MAX_FACES, Scheduler, seed_objects  # noqa: E402
+from foamcad.sched.scheduler import INSTANT_RULES, Scheduler, seed_objects  # noqa: E402
 from test_sched_preview import _Executor, _Journal, _command  # noqa: E402
 
 _GUI = Path(__file__).resolve().parents[1] / "Gui" / "commands_cfd_solver.py"
@@ -56,7 +56,7 @@ def _classify(document, **params):
 
 
 class ClassificationTests(unittest.TestCase):
-    limit = INSTANT_MAX_FACES[OP]
+    limit = INSTANT_RULES[OP][1]
 
     def test_limit_keeps_an_inline_run_near_50_ms(self):
         self.assertTrue(200 <= self.limit <= 350, self.limit)  # measured 0.10-0.15 ms a face

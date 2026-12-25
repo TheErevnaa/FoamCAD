@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """W3 N9-21 (PLAN-015 M4, practical scale): the Q20 scale rows measured in the live GUI.
 
-Run in Distribution/gui_evidence.py. For every (size, mode) fixture written by q20_scale_check.py
-(``FOAMCAD_Q20_DIR``; sizes from ``W3S_SIZES``, default "100,1000"; modes exact and lightweight are separate
+Run in Distribution/gui_evidence.py. For every (size, mode) fixture (``FOAMCAD_Q20_DIR``; a missing one is
+written first, in a child FoamCADCmd; sizes from ``W3S_SIZES``, default "100,1000"; modes exact and lightweight are separate
 rows) the script records, one row per case:
 
   open       FoamApp.openDocument, and the event-loop time until the Coin triangle count stops changing
@@ -159,7 +159,7 @@ def main():
         # One open/close of the smallest lightweight fixture first: the first document of a session pays for
         # one-off initialisation (GL, Python imports), which would otherwise show as the first row's "residual".
         warm = fixture.fixture_path(min(sizes), "lightweight", directory)
-        if warm.is_file():
+        if warm.is_file() or not fixture.write_in_child(min(sizes), warm):
             wdoc = FoamApp.openDocument(str(warm))
             FoamApp.setActiveDocument(wdoc.Name)
             settle(1.5)
@@ -172,9 +172,10 @@ def main():
                        "ribbon-registered commands + Gui.commands.invoke"}
                 cases.append(row)
                 path = fixture.fixture_path(total, mode, directory)
-                if not path.is_file():
-                    row["error"] = "fixture %s not found; run Test/q20_scale_check.py first" % path
-                    check("%d %s: fixture exists" % (total, mode), False)
+                why = "" if path.is_file() else fixture.write_in_child(total, path)
+                if why:
+                    row["error"] = "fixture %s missing and could not be written: %s" % (path, why)
+                    check("%d %s: fixture exists (%s)" % (total, mode, why), False)
                     save()
                     continue
                 gc.collect()

@@ -34,7 +34,7 @@
        </widget>
       </item>
      <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="clipX"/>
+       <widget class="Gui::DecimalSpinBox" name="clipX"/>
       </item>
       <item row="0" column="2">
        <spacer name="horizontalSpacer_2">
@@ -79,7 +79,7 @@
        </widget>
       </item>
      <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="clipY"/>
+       <widget class="Gui::DecimalSpinBox" name="clipY"/>
       </item>
       <item row="0" column="2">
        <spacer name="horizontalSpacer_3">
@@ -124,7 +124,7 @@
        </widget>
       </item>
      <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="clipZ"/>
+       <widget class="Gui::DecimalSpinBox" name="clipZ"/>
       </item>
       <item row="0" column="2">
        <spacer name="horizontalSpacer_4">
@@ -169,7 +169,7 @@
        </widget>
       </item>
       <item row="0" column="2">
-       <widget class="QDoubleSpinBox" name="clipView"/>
+       <widget class="Gui::DecimalSpinBox" name="clipView"/>
       </item>
      <item row="0" column="3">
        <spacer name="horizontalSpacer">
@@ -205,13 +205,13 @@
         </property>
         <layout class="QGridLayout" name="gridLayout_4">
          <item row="0" column="0">
-          <widget class="QDoubleSpinBox" name="dirX"/>
+          <widget class="Gui::DecimalSpinBox" name="dirX"/>
          </item>
          <item row="0" column="1">
-          <widget class="QDoubleSpinBox" name="dirY"/>
+          <widget class="Gui::DecimalSpinBox" name="dirY"/>
          </item>
          <item row="0" column="2">
-          <widget class="QDoubleSpinBox" name="dirZ"/>
+          <widget class="Gui::DecimalSpinBox" name="dirZ"/>
          </item>
         </layout>
        </widget>
@@ -231,6 +231,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <tabstops>
   <tabstop>groupBoxX</tabstop>
   <tabstop>clipX</tabstop>

@@ -30,22 +30,23 @@ import FoamGui
 try:  # pragma: no cover - depends on which import path FoamCAD used
     from .commands import invoke
     from .panel import _dock, _find_dock
-    from . import assembly_ui, open_part
+    from . import assembly_ui, open_part, temp_display
     from .assembly_context import display_name, is_assembly, is_occurrence, owning_assembly
 except ImportError:  # pragma: no cover
     from commands import invoke
     from panel import _dock, _find_dock
     import assembly_ui
     import open_part
+    import temp_display
     from assembly_context import display_name, is_assembly, is_occurrence, owning_assembly
 
 from foamcad.cad import context_edit as CE  # noqa: E402
 from foamcad.cad import context_model as M  # noqa: E402
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 DOCK_NAME = "FoamCADContextDock"
@@ -182,29 +183,24 @@ def source_pick():
     return ""
 
 
-def _set_ghost(link, on, saved=None):
-    """Make an occurrence translucent (or restore it). Returns what to restore, or None if it cannot be done."""
+def _set_ghost(link, on):
+    """Make an occurrence translucent (or restore it). Returns whether it could be done."""
     vo = getattr(link, "ViewObject", None)
     if vo is None:
-        return None
+        return False
     try:
-        if on:
-            before = {"override": getattr(vo, "OverrideMaterial", None)}
+        if not on:
+            temp_display.put_back("context_edit", vo)
+            return True
+        with temp_display.writing("context_edit", vo, "OverrideMaterial", "ShapeMaterial"):
             material = getattr(vo, "ShapeMaterial", None)
-            before["transparency"] = float(material.Transparency) if material is not None else None
             vo.OverrideMaterial = True
             if material is not None:
                 material.Transparency = _GHOST
                 vo.ShapeMaterial = material
-            return before
-        vo.OverrideMaterial = bool(saved.get("override"))
-        material = getattr(vo, "ShapeMaterial", None)
-        if material is not None and saved.get("transparency") is not None:
-            material.Transparency = saved["transparency"]
-            vo.ShapeMaterial = material
-        return saved
+        return True
     except Exception:  # noqa: BLE001 - ghosting is a display aid; never block editing on it
-        return None
+        return False
 
 
 def _active_view():
@@ -228,9 +224,9 @@ def enter(host=None):
         definition = CE._host_definition(host)
     except M.ContextRefusal as exc:
         if open_part.external(host):  # D17: refused by name, with the way to edit that part
-            open_part.offer(host, str(exc))
+            open_part.offer(host, kernel_words(exc))
         else:
-            assembly_ui.warn(str(exc))
+            assembly_ui.warn(kernel_words(exc))
         return None
     if active():
         exit_context(quiet=True)
@@ -282,8 +278,8 @@ def exit_context(quiet=False):
     if assembly is not None:
         links = CE._occurrences(assembly)
         for name, saved in session["saved"].items():
-            if saved is not None and name in links:
-                _set_ghost(links[name], False, saved)
+            if saved and name in links:
+                _set_ghost(links[name], False)
     view = _active_view()
     if view is not None:
         try:
@@ -302,6 +298,8 @@ def exit_context(quiet=False):
 
 
 def _show_bar():  # pragma: no cover - GUI
+    from .options_host import run_once  # noqa: PLC0415 - OD-1: one use
+
     QtCore, QtWidgets = assembly_ui.qt()
     window = FoamGui.getMainWindow()
     _remove_bar()
@@ -322,7 +320,7 @@ def _show_bar():  # pragma: no cover - GUI
         action = bar.addAction(tr(text))
         action.setObjectName("FoamCADContext_" + command.split("_", 1)[1])
         action.setToolTip(tr(tip))
-        action.triggered.connect(lambda _checked=False, c=command: FoamGui.runCommand(c))
+        action.triggered.connect(lambda _checked=False, c=command: run_once(c))
     window.addToolBar(QtCore.Qt.TopToolBarArea, bar)
     bar.show()
 
@@ -481,7 +479,7 @@ def update_form():  # pragma: no cover - GUI form
                         # BUG-3494: the reference card's sketch is usually still open; without this the form closed
                         # at once (a non-sketch form closes while a sketch is in edit) and Done did nothing
                         allow_edit=_sketch_in_edit(),
-                        instructions="Enter re-reads the siblings (one undo step). Esc closes.",
+                        instructions=tr("Enter re-reads the siblings (one undo step). Esc closes."),
                         prompt=tr("Enter re-reads the siblings (one undo step). Esc closes."))
 
 
@@ -621,7 +619,7 @@ def refresh():  # pragma: no cover - GUI
     try:
         report = CE.where_used_report(_ctx(), doc, session["assembly"] if session else None)
     except Exception as exc:  # noqa: BLE001 - a broken reference must not break the panel
-        dock._foamcad_status.setText(tr("Could not read the references: %s") % exc)
+        dock._foamcad_status.setText(tr("Could not read the references: %s") % kernel_words(exc))
         return None
     for ref in report["references"]:
         if session is not None and ref["host"] != session["host"]:
@@ -741,9 +739,10 @@ def reference_card():  # pragma: no cover - GUI
         if name.text().strip():
             params["name"] = name.text().strip()
         operation = "CAD.CONTEXT.SKETCH" if sketch.isChecked() else "CAD.CONTEXT.REFERENCE"
-        invoke(operation, then=created, **params)   # 2D.2: `created` runs once its worker ends
+        doc = FoamApp.ActiveDocument
+        invoke(operation, then=lambda result: created(result, doc), **params)   # 2D.2: `created` runs once its worker ends
 
-    def created(result):
+    def created(result, doc):
         if result is None or not getattr(result, "succeeded", False):
             status.setText(tr("Refused: {outcome_text}").format(outcome_text=outcome_text(result)))
             return
@@ -751,15 +750,15 @@ def reference_card():  # pragma: no cover - GUI
         refresh()
         _status(tr("Reference %s created: %s") % (payload.get("local", ""), outcome_text(result)))
         dialog.accept()
-        if payload.get("sketch"):
+        if payload.get("sketch") and doc is FoamApp.ActiveDocument:   # F-17-1
             try:
                 from .draw_session import begin
             except ImportError:  # pragma: no cover
                 from draw_session import begin
             try:
-                begin(FoamApp.ActiveDocument, payload["sketch"], created=True)
+                begin(doc, payload["sketch"], created=True)
             except Exception as exc:  # noqa: BLE001 - the reference stands; drawing is a follow-up
-                _status(tr("Reference created; could not start drawing: %s") % exc)
+                _status(tr("Reference created; could not start drawing: %s") % kernel_words(exc))
 
     # BUG-2988: the C2 host (Enter/Done references one undo step, one Esc closes); kind/mode/name are its keys,
     # sibling/object/subelement come from the pick shown in "Picked"

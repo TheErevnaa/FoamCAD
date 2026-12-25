@@ -136,6 +136,8 @@ def main():
         clicks += 1
         FoamGui.Selection.addSelection(doc.Name, lb, "Face1")
         clicks += 1
+        from Gui import options_host as _od1
+        _od1.launched(True)  # OD-1: as started by a double click, to go on
         dialog = open_card("FoamCAD_AssemblyMate", "FoamCADAssemblyMateCard")
         clicks += 1
         check("Mate command opens the mate card", dialog is not None)
@@ -159,6 +161,7 @@ def main():
         link_a, link_b = doc.getObject(la), doc.getObject(lb)
         fa = Part.getShape(link_a, "Face2", needSubElement=True)
         fb = Part.getShape(link_b, "Face1", needSubElement=True)
+        _od1.launched(False)
         gap = abs((fb.CenterOfMass - fa.CenterOfMass).x)
         check("the faces touch after the mate (gap %.2g mm)" % gap, gap < 1e-6)
 
@@ -201,6 +204,7 @@ def main():
         child(dialog, QtWidgets.QComboBox, "FoamCADPatternDirection").setCurrentText("Y")
         dialog.grab().save(str(output / "pattern-card.png"))
         ok(dialog)
+        wait(lambda: len([o for o in doc.getObject(asm).Group if o.TypeId == "App::Link"]) == before + 2)  # a worker
         links = [o for o in doc.getObject(asm).Group if o.TypeId == "App::Link"]
         check("linear pattern adds 2 instances in one card", len(links) == before + 2, str(len(links) - before))
         new = [o for o in links if o.Name.startswith(lb + "_lin")]
@@ -213,6 +217,7 @@ def main():
         child(dialog, QtWidgets.QComboBox, "FoamCADPatternPlane").setCurrentText("YZ")
         child(dialog, QtWidgets.QDoubleSpinBox, "FoamCADPatternOffset").setValue(0.0)
         ok(dialog)
+        wait(lambda: any(o.Name.startswith(lb + "_mir") for o in doc.getObject(asm).Group))
         mirrored = [o for o in doc.getObject(asm).Group if o.Name.startswith(lb + "_mir")]
         check("mirror pattern adds a mirrored link", len(mirrored) == 1
               and abs(com(mirrored[0]).x + com(link_b).x) < 1e-6)
@@ -226,6 +231,7 @@ def main():
         src.setCurrentIndex(next(i for i in range(src.count()) if src.itemData(i)[1] == wide))
         ok(dialog)
         report = child(dialog, QtWidgets.QLabel, "FoamCADReplaceReport")
+        wait(lambda: "re-attached" in report.text())
         check("replace swaps the definition and reports the joints",
               link_b.LinkedObject.Name == wide and "re-attached" in report.text(), report.text())
         dialog.reject()
@@ -392,6 +398,7 @@ def main():
             return True
 
         # PLAN-021 A5-03: the insert picker is a non-modal card; the view stays usable while it is open.
+        _od1.launched(True)
         picker = open_card("FoamCAD_AssemblyInsert", "FoamCADAssemblyInsertPicker")
         check("insert picker opens non-modal", picker is not None and app.activeModalWidget() is None,
               str(app.activeModalWidget()))

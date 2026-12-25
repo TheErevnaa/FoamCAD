@@ -224,6 +224,16 @@ def _build():
     return root
 
 
+def _still_on(obj, root) -> bool:
+    """Whether ``obj`` still shows the copy ``root``; False once it, its texture's owner or its document was deleted
+    while a worker ran (BUG-5119)."""
+    try:
+        _owner_of(obj).Name
+        return _same(_part(obj.ViewObject.RootNode, ""), root)
+    except (AttributeError, ReferenceError, RuntimeError):
+        return False
+
+
 def _signature(nodes) -> str:
     coords, normals, faces = nodes
     return "%d|%d|%d" % (coords.getNodeId(), faces.getNodeId(), normals.getNodeId() if normals is not None else 0)
@@ -250,6 +260,7 @@ def _geometry_job(obj, root, nodes, signature) -> None:
     for node in targets:
         node.ref()  # held until the GUI thread puts them in the graph (or drops the job)
     key = ("geometry", obj.Document.Name, obj.Name)
+    label = obj.Label
 
     def work():
         pts = [p.getValue() for p in points.getValues(0)]
@@ -270,7 +281,7 @@ def _geometry_job(obj, root, nodes, signature) -> None:
 
     def done(starts):
         try:
-            if not _same(_part(obj.ViewObject.RootNode, ""), root):
+            if not _still_on(obj, root):
                 return
             for node in targets:
                 old = _part(root, node.getName().getString()[len(NODE_NAME):])
@@ -288,7 +299,7 @@ def _geometry_job(obj, root, nodes, signature) -> None:
     def failed(error):
         for node in targets:
             node.unref()
-        FoamApp.Console.PrintWarning("[FoamCAD] texture on %s could not be laid: %s\n" % (obj.Label, error))
+        FoamApp.Console.PrintWarning("[FoamCAD] texture on %s could not be laid: %s\n" % (label, error))
 
     offthread.submit(key, work, done, failed)
 
@@ -371,7 +382,7 @@ def _image_job(obj, root, path, gallery=None) -> None:
     # PLAN-028 PI: no SoBumpMap -- it drew the normal map as the colour on the reference machine; the gallery
     # pictures carry their relief baked in (texture_gen._relief), the roughness sets the sheen.
     def done(decoded):
-        if not _same(_part(obj.ViewObject.RootNode, ""), root):
+        if not _still_on(obj, root):
             return
         _sheen(root, gallery)
         image = _part(root, "Image")

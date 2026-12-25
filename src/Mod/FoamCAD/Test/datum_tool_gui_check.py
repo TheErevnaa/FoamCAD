@@ -211,9 +211,18 @@ def created(doc, before):
     return [doc.getObject(n) for n in sorted({o.Name for o in doc.Objects} - before)]
 
 
-def commit(doc, dock, name, label):
-    """Enter on `name`; returns the one datum created (checked) or None."""
+def commit(doc, dock, name, label, asks=False):
+    """Enter on `name`; returns the one datum created (checked) or None. *asks*: no value was changed, so the first
+    Enter asks and commits nothing (D5, owner 2026-11-24)."""
     before, undo0 = {o.Name for o in doc.Objects}, doc.UndoCount
+    if asks:
+        widget = field(dock, name)
+        widget.setFocus()
+        QtTest.QTest.keyClick(widget, QtCore.Qt.Key_Return)
+        settle(600)
+        said = dock.findChild(QtWidgets.QLabel, 'FoamCADOptionsTarget').text()
+        check(doc.UndoCount == undo0 and 'press Enter again' in said,
+              '%s: the first Enter on untouched values asks (%s)' % (label, said[-120:]))
     commit_with_enter(dock, name)
     new = [o for o in created(doc, before) if 'Plane' in o.TypeId or 'Datum' in o.TypeId]
     check(len(new) == 1 and doc.UndoCount == undo0 + 1,
@@ -417,7 +426,7 @@ def scenario_more_modes(doc, box):
     dock = open_datum(doc, picks)
     if check(dock is not None and field(dock, 'mode').currentText() == 'Three points',
              '4a: three vertices -> Mode Three points'):
-        datum = commit(doc, dock, 'offset', '4a')
+        datum = commit(doc, dock, 'offset', '4a', asks=True)
         if datum is not None:
             origin, normal = frame(datum)
             check(all(abs((V(p) - origin).dot(normal)) < 1e-6 for p in ((0, 0, 10), (40, 0, 10), (0, 20, 0))),
@@ -426,7 +435,7 @@ def scenario_more_modes(doc, box):
     dock = open_datum(doc, [(box.Name, face_at_z(box, 0)), (box.Name, face_at_z(box, 10))])
     if check(dock is not None and field(dock, 'mode').currentText() == 'Midplane',
              '4b: bottom + top faces -> Mode Midplane'):
-        datum = commit(doc, dock, 'offset', '4b')
+        datum = commit(doc, dock, 'offset', '4b', asks=True)
         if datum is not None:
             origin, normal = frame(datum)
             check(near(origin.z, 5) and parallel(normal, V(0, 0, 1)), '4b: midplane at z = 5 (%s)' % origin)

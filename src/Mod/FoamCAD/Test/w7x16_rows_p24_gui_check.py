@@ -71,6 +71,7 @@ def says(live, words, seconds=4.0):
 
 def tree_entry(live, obj, entry, expand=None):
     """Right-click *obj* in the Structure tree (after expanding *expand*); (entry as shown, click reply)."""
+    live.ptr(action="click", widget="FoamCADStructureTabs", item="Structure", wait_ms=500)  # not Views, left by another
     for attempt in range(6):
         if attempt:
             time.sleep(1.0)

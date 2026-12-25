@@ -391,15 +391,15 @@ def main():
     context_cases = (
         ("FoamCAD_Select", "Select", ("intent", "selection_rules", "save_selection"), "face"),
         ("FoamCAD_Pull", "Pull", ('distance', 'mode', 'result_policy', 'symmetric', 'no_merge', 'target_body', 'up_to', 'up_to_offset', 'component_name', 'through_all', 'thickness', 'direction', 'direction_ref', 'direction_flip', 'draft', 'intent', 'seed', 'name', 'maintain_relations', 'relations', 'promote'), "face"),
-        ("FoamCAD_MoveFace", "Move", ('target', 'face_motion', 'distance', 'face_rotation', 'face_axis', 'position_x', 'position_y', 'position_z', 'feature_x', 'feature_y', 'feature_z', 'rotation', 'axis', 'copy', 'frame', 'reference', 'anchor_x', 'anchor_y', 'anchor_z', 'intent', 'seed', 'name', 'maintain_relations', 'relations'), "face"),
+        ("FoamCAD_MoveFace", "Move", ('target', 'copy', 'face_motion', 'distance', 'direction', 'face_rotation', 'face_axis', 'position_x', 'position_y', 'position_z', 'feature_x', 'feature_y', 'feature_z', 'rotation', 'axis', 'frame', 'reference', 'anchor_x', 'anchor_y', 'anchor_z', 'intent', 'seed', 'name', 'maintain_relations', 'relations'), "face"),
         ("FoamCAD_Fill", "Fill", ('variant', 'remap', 'intent', 'seed', 'name'), "face"),
-        ("FoamCAD_DirectCombineMerge", "Combine", ('operation', 'refine', 'merge_gap', 'swap', 'body_merge', 'suggest_walls', 'keep_overlap', 'keep_first', 'keep_second', 'name'), "two"),
+        ("FoamCAD_DirectCombineMerge", "Combine", ('operation', 'base', 'tool', 'refine', 'merge_gap', 'swap', 'body_merge', 'suggest_walls', 'keep_overlap', 'keep_first', 'keep_second', 'name'), "two"),
         ("FoamCAD_EnclosureBox", "Enclosure", ('shape', 'template', 'upstream', 'downstream', 'side', 'top', 'bottom', 'flow_axis', 'up_axis', 'clearance_mode', 'pad_xmin', 'pad_xmax', 'pad_ymin', 'pad_ymax', 'pad_zmin', 'pad_zmax', 'sphere_size', 'radius', 'subtract_obstacles', 'suggest_farfield', 'name', 'tag_ground', 'tag_symmetry', 'tag_flow_ends', 'tag_rest'), "object"),
         ("FoamCAD_ExtractInternal", "Volume Extract", ("cap_openings", "name_caps", "use_seed", "seed_x", "seed_y", "seed_z", "leak_max_gap", "contact_tolerance", "classify_fluid"), "object"),
         ("FoamCAD_NameSurface", "Name Surface", ('members', 'name', 'export_name', 'role', 'lock_after_review', 'description', 'intent', 'remainder_of'), "face"),
         ("FoamCAD_NameVolume", "Name Volume", ('name', 'export_name', 'role', 'publish', 'description', 'lock_after_review'), "object"),
         ("FoamCAD_PrepSew", "Stitch", ('close_gaps', 'solid', 'remap', 'name', 'policy', 'tolerance', 'max_deviation'), "object"),
-        ("FoamCAD_Measure", "Measure", ('project_on', 'mass', 'material', 'density', 'section_plane', 'section_offset', 'show_com'), "object"),
+        ("FoamCAD_Measure", "Measure", ('whole_body', 'project_on', 'mass', 'material', 'density', 'section_plane', 'section_offset', 'show_com'), "object"),
     )
     for command, tool, expected_fields, selection_kind in context_cases:
         FoamGui.Selection.clearSelection()
@@ -506,13 +506,17 @@ def main():
     status = window.findChild(QtWidgets.QWidget, "FoamCADStatusZones")
     prompt_text = status._foamcad_prompt.text() if status is not None else "(status missing)"
     prompt_tip = status._foamcad_prompt.toolTip() if status is not None else ""
-    # The zone elides to its width; the tooltip keeps the full instructions.
+    # The zone elides to its width; its tooltip keeps the whole prompt. PLAN-034 E0: the prompt is one line and the
+    # full instructions are the tip of the tool's name in the Options panel.
     prompt_width = status._foamcad_prompt.width() if status is not None else -1
-    check(status is not None and prompt_tip.startswith("Distance is measured from the starting face")
-          and "Cancel discards" in prompt_tip and prompt_text
-          and prompt_tip.startswith(prompt_text.rstrip("…")),
-          f"active-tool instructions reach the status prompt and full tooltip "
-          f"(visible={prompt_text!r}, width={prompt_width}, tooltip={prompt_tip!r})")
+    options = _dock(window, "FoamCADOptions")
+    heading = options.findChild(QtWidgets.QLabel, "FoamCADOptionsHeading") if options is not None else None
+    name_tip = heading.toolTip() if heading is not None else ""
+    check(prompt_tip == "Drag or type a distance from the face." and prompt_text
+          and prompt_tip.startswith(prompt_text.rstrip("…"))
+          and "Distance is measured from the starting face" in name_tip and "Cancel discards" in name_tip,
+          f"active-tool prompt reaches the status bar and the full instructions the tool's name "
+          f"(visible={prompt_text!r}, width={prompt_width}, tooltip={prompt_tip!r}, name tip={name_tip!r})")
     FoamGui.Selection.clearSelection()
     FoamGui.Selection.addSelection(document.Name, created.Name)
     _process()

@@ -12,27 +12,34 @@ from __future__ import annotations
 
 import FoamApp
 import FoamGui
+from foamcad.cad import assembly_couplings as couplings
 from foamcad.facade import ExecutionMode
 from foamcad.facade.envelope import Quantity
 
 try:
     from .commands import invoke
-    from .commands_assembly import _AssemblyCommand, _execute, _selection, resolve_assembly, when_done
+    from .commands_assembly import (_AssemblyCommand, _execute, _selection, flexible_member_reason, refusal,
+                                   resolve_assembly, when_done)
     from .commands_assembly_mates import _card, _combo, _show, _spin, _status
     from .assembly_context import display_name, is_occurrence
     from . import assembly_card_host as card_host
+    from .options_host import stays_open
     from . import assembly_ui
 except ImportError:  # pragma: no cover - standalone adapter audits
     from commands import invoke
-    from commands_assembly import _AssemblyCommand, _execute, _selection, resolve_assembly, when_done
+    from commands_assembly import (_AssemblyCommand, _execute, _selection, flexible_member_reason, refusal,
+                                  resolve_assembly, when_done)
     from commands_assembly_mates import _card, _combo, _show, _spin, _status
     from assembly_context import display_name, is_occurrence
     import assembly_card_host as card_host
+    from options_host import stays_open
     import assembly_ui
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import cell_text
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import cell_text  # type: ignore[no-redef]
 
 AXES = {"X": [1, 0, 0], "Y": [0, 1, 0], "Z": [0, 0, 1]}
 
@@ -62,17 +69,33 @@ def drag_summary(payload):
     text += tr("; moves %d part(s)") % len(payload.get("would_move") or [])
     if hits:
         text += tr("; COLLIDES with {parts}").format(parts=", ".join(
-            "%s (%.4g mm3)" % (h.get("other"), h.get("common_volume_mm3", 0.0)) for h in hits[:4]))
+            "%s (%.4g mm3)" % (h.get("other"), h["common_volume_mm3"]) if h.get("common_volume_mm3") is not None else
+            tr("{part}, not compared: {why}").format(part=h.get("other"), why=kernel_words(h.get("comparison_failed") or ""))
+            for h in hits[:4]))
     else:
         text += tr("; no collision")
     for note in payload.get("notes") or []:
-        text += ". " + note
+        text += ". " + kernel_words(note)
     return text
 
 
 def drag_delta(press, now):
     """World-space move between the focal-plane points under the press and the cursor (pure)."""
     return tuple(round(float(b) - float(a), 6) for a, b in zip(press, now))
+
+
+def within_room(delta, room):
+    """(the part of a dragged ``delta`` the joints' limits leave, [(joint, limit in mm)] where one stops it) (pure).
+    ``room``: rows (label, unit direction, least, most, limit there, limit there) in mm; None for no limit."""
+    out, stops = list(delta), []
+    for label, axis, least, most, low, high in room:
+        along = sum(a * b for a, b in zip(out, axis))
+        kept, limit = (least, low) if least is not None and along < least else \
+            (most, high) if most is not None and along > most else (along, None)
+        if limit is not None:
+            out = [a + (kept - along) * b for a, b in zip(out, axis)]
+            stops.append((label, limit))
+    return tuple(out), stops
 
 
 def drag_started(press_px, now_px, slop=4):
@@ -189,6 +212,7 @@ class ViewDrag:  # pragma: no cover - requires a GUI session
         if shape is None or shape.isNull():
             raise ValueError(tr("%s has no shape to drag") % self.target)
         base = obj.getGlobalPlacement() if hasattr(obj, "getGlobalPlacement") else obj.Placement
+        self.room = [(row[0], tuple(row[1]), *row[2:]) for row in couplings.room(self.assembly, obj)]
         return self.overlay.show_ghost(self.assembly.Document, shape, base), base
 
     def _event(self, watched, event):
@@ -221,12 +245,14 @@ class ViewDrag:  # pragma: no cover - requires a GUI session
                     self.press[2], self.press[3] = self._ghost()
                 except Exception as exc:  # noqa: BLE001 - say why, keep the card
                     self.press = None
-                    self.status("Cannot drag: %s" % exc)
+                    self.status("Cannot drag: %s" % kernel_words(exc))
                     return True
-            delta = drag_delta(self.press[1], focal)
+            delta, stops = within_room(drag_delta(self.press[1], focal), self.room)
             base = self.press[3].Base
             self.press[2].translation.setValue(base.x + delta[0], base.y + delta[1], base.z + delta[2])
-            self.status("Dragging by (%.3f, %.3f, %.3f) mm; release to move, Esc to drop." % delta)
+            self.status("Dragging by (%.3f, %.3f, %.3f) mm; release to move, Esc to drop." % delta + "".join(
+                " " + tr("At the limit of {joint}: {limit} mm.").format(joint=label, limit="%.4g" % limit)
+                for label, limit in stops))
             return True
         if kind == QtCore.QEvent.MouseButtonRelease and event.button() == QtCore.Qt.LeftButton \
                 and self.press is not None:
@@ -246,8 +272,8 @@ class ViewDrag:  # pragma: no cover - requires a GUI session
 
 
 def drag_card(assembly, target, run):
-    """``run(params, False)`` -> drag payload; ``run(params, True, then)`` commits and calls ``then(payload)``
-    once it ended. Live preview on every change."""
+    """``run(params, False)`` -> drag payload; ``run(params, True, then)`` commits and calls ``then(payload, why)``
+    once it ended (None and the reason after a refusal). Live preview on every change."""
     QtCore, QtWidgets, dialog = _card("FoamCADAssemblyDragCard",
                                       tr("Drag %s") % target)  # M7 D-B052-9: no document and object ids
     dialog.resize(460, 330)
@@ -304,7 +330,7 @@ def drag_card(assembly, target, run):
         try:
             payload = run(drag_params(target, values()), False)
         except Exception as exc:  # a refusal stays in the card
-            dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=kernel_words(exc)))
             return None
         dialog._foamcad_clear_invalid()
         status.setText(drag_summary(payload))
@@ -317,11 +343,15 @@ def drag_card(assembly, target, run):
         try:
             run(drag_params(target, values()), True, committed)   # 2D.2: `committed` runs once its worker ends
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=kernel_words(exc)))
 
-    def committed(payload):
+    def refused(why):
+        dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=kernel_words(why)) if why
+                                    else tr("Cannot move: the move was refused"))
+
+    def committed(payload, why=""):
         if payload is None:
-            dialog._foamcad_set_invalid(tr("Cannot move: the move was refused"))
+            refused(why)
             return
         status.setText(drag_summary(payload))
         dialog.accept()
@@ -338,9 +368,9 @@ def drag_card(assembly, target, run):
             run(drag_params(target, merged), True, view_committed)
         except Exception as exc:
             drag.busy = False
-            dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Cannot move: {exc}").format(exc=kernel_words(exc)))
 
-    def view_committed(payload):
+    def view_committed(payload, why=""):
         drag.busy = False
         for box in list(spins.values()) + [angle]:
             box.blockSignals(True)
@@ -348,9 +378,12 @@ def drag_card(assembly, target, run):
             box.blockSignals(False)
         ok.setEnabled(False)
         if payload is None:
-            dialog._foamcad_set_invalid(tr("Cannot move: the move was refused"))
+            refused(why)
             return
         dialog._foamcad_clear_invalid()
+        if not stays_open():  # OD-1: a single click moves once
+            dialog.accept()
+            return
         status.setText(tr("{drag_summary}. Drag again, or Close.").format(drag_summary=drag_summary(payload)))
         buttons.button(QtWidgets.QDialogButtonBox.Cancel).setText(tr("Close"))
 
@@ -397,6 +430,9 @@ class AssemblyDrag(_AssemblyCommand):
                 "collision, then commit one undo step")
     icon_key = "asmdrag"  # PLAN-035 A3: its own icon
 
+    def unavailable_reason(self):
+        return super().unavailable_reason() or flexible_member_reason()
+
     def Activated(self):
         selection = _selection()
         assembly = resolve_assembly(selection)
@@ -411,9 +447,9 @@ class AssemblyDrag(_AssemblyCommand):
                          if a.payload.get("operation") == "drag"), None)
 
         def run(params, commit, then=None):
-            if commit:   # 2D.2: `then(payload)` once its worker ends; None if it did not succeed
-                when_done(_execute(self.operation_id, assembly=assembly.Name, commit=True, **params),
-                          lambda result: then(payload(result)))
+            if commit:   # 2D.2: `then` once its worker ends; None if it did not succeed
+                sent = _execute(self.operation_id, assembly=assembly.Name, commit=True, **params)
+                when_done(sent, lambda result: then(payload(result), "" if result is not None else refusal(sent)))
                 return None
             result = invoke(self.operation_id, mode=ExecutionMode.DRY_RUN, assembly=assembly.Name,
                             commit=False, **params)
@@ -449,20 +485,22 @@ def mass_overrides(rows, texts, kept):
         if not text:
             out.pop(name, None)
             continue
+        why = ""
         try:
-            value = float(text.replace(",", "."))
-        except ValueError:
-            value = 0.0
-        if value <= 0:
-            raise ValueError(tr(
-                    "density of %s must be a positive number of kg/m³, not %r") % (row.get("label", name), text))
+            value = float(cell_text(text))
+        except ValueError as exc:
+            value, why = 0.0, f" ({exc})"  # why it is unclear (F-14-1)
+        if not value > 0:
+            raise ValueError(tr("density of %s must be a positive number of kg/m³, not %r")
+                             % (row.get("label", name), text) + why)
         out[name] = value
     return out
 
 
 def mass_card(assembly, run):
-    """``run(params)`` -> assembly_mass payload. The kg/m³ column is editable: a typed density overrides that
-    occurrence (``densities``) on the next Recalculate (PLAN-021 A5-17)."""
+    """``run(params, then)`` calls ``then(assembly_mass payload)``, for a large assembly when its worker ends
+    (BUG-4812; None after a refusal). The kg/m³ column is editable: a typed density overrides that occurrence
+    (``densities``) on the next Recalculate (PLAN-021 A5-17)."""
     QtCore, QtWidgets, dialog = _card("FoamCADAssemblyMassCard", tr("Mass of {display_name}").format(
                                                                      display_name=display_name(assembly)))
     dialog.resize(640, 460)
@@ -506,16 +544,26 @@ def mass_card(assembly, run):
             texts = [table.item(i, 2).text() if table.item(i, 2) else "" for i in range(table.rowCount())]
             now = mass_overrides(shown, texts, overrides)
         except ValueError as exc:
-            summary.setText(tr("Mass not recalculated: {exc}").format(exc=str(exc)))
+            summary.setText(tr("Mass not recalculated: {exc}").format(exc=kernel_words(exc)))
             return
         overrides.clear()
         overrides.update(now)
         if overrides:
             params["densities"] = {name: Quantity(value, "kg/m3") for name, value in overrides.items()}
+        calc.setEnabled(False)
+        summary.setText(tr("Working in the background..."))
         try:
-            payload = run(params)
+            run(params, weighed)
         except Exception as exc:
-            summary.setText(tr("Mass failed: {exc}").format(exc=str(exc)))
+            calc.setEnabled(True)
+            summary.setText(tr("Mass failed: {exc}").format(exc=kernel_words(exc)))
+
+    def weighed(payload):
+        if closed:
+            return
+        calc.setEnabled(True)
+        if payload is None:
+            summary.setText(tr("Mass failed: {exc}").format(exc=tr("see the status bar")))
             return
         shown[:] = payload["rows"]
         table.setRowCount(0)
@@ -536,6 +584,8 @@ def mass_card(assembly, run):
         summary.setText(text)
 
     calc.clicked.connect(recalc)
+    closed = []
+    dialog.finished.connect(closed.append)
     recalc()
     return _show(dialog)
 
@@ -548,13 +598,13 @@ class AssemblyMass(_AssemblyCommand):
     icon_key = "asmmass"  # PLAN-035 A3: its own icon
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Weigh")
+        assembly = resolve_assembly(prompt=tr("Weigh"))
         if assembly is None:
             return
 
-        def run(params):
-            result = _execute(self.operation_id, assembly=assembly.Name, **params)
-            return next(a.payload for a in result.artifacts if a.kind == "assembly_mass")
+        def run(params, then):
+            when_done(_execute(self.operation_id, assembly=assembly.Name, **params), lambda result: then(
+                None if result is None else next(a.payload for a in result.artifacts if a.kind == "assembly_mass")))
 
         mass_card(assembly, run)
 
@@ -588,7 +638,7 @@ class AssemblyFlexible(_AssemblyCommand):
             result = _execute(self.operation_id, assembly=assembly.Name, targets=[o.Name for o in links],
                               flexible=flexible)
         except Exception as exc:
-            assembly_ui.warn(str(exc))
+            assembly_ui.warn(kernel_words(exc))
             return
         if hasattr(result, "add_done_callback"):  # BUG-2422: a quick second press sees this one's intent
             token = object()

@@ -56,7 +56,7 @@ backend and tests can import it anywhere.
 
 The host decides trust. An add-on cannot declare itself trusted.
 
-- The host calls `set_approvals({extension_id: version})`, or the user approves an add-on version once with `foamcad.ribbon.approve(extension_id, version)`, which writes the signed store `%APPDATA%\FoamCAD\ext-approvals.json` (`FOAMCAD_APPROVALS_FILE` overrides the path; an HMAC with a per-user key file beside it, so a hand-edited file is ignored). The ribbon reloads the file when it changes. A contribution
+- The host calls `set_approvals({extension_id: version})`, or the user approves an add-on version once with `foamcad.ribbon.approve(extension_id, version)`, which writes the signed store `%APPDATA%\FoamCAD\ext-approvals.json` (`FOAMCAD_APPROVALS_FILE` overrides the path; an HMAC with a per-user key file beside it, so a hand-edited file is ignored). The ribbon reloads the file when it changes. An add-on in the user Mod folder is approved in Preferences > FoamCAD > Add-ons, with the files it has: the store keeps their digest, and other files of the same version are not approved (approvals of 1.1.6 name no files and count as not given). A contribution
   whose version matches is **approved**; any other contribution is
   **declared**. A declared tab is labelled `<label> (unverified)`, and its
   tooltip says it is not approved by this installation.
@@ -134,6 +134,10 @@ An add-on is a folder, or a `.zip` of it, with a manifest `foamcad-addon.json` b
   missing; when a permission is forbidden or unknown (the lists of `Resources/extension-policy.template.json`);
   when the id is already installed; or when a tab label is in use. The same page enables, disables, approves
   and removes add-ons; a new or disabled add-on takes effect when FoamCAD starts again.
+- Installing over an add-on of the same id replaces its folder, whatever its name. Files the package does not list (a
+  licence key, settings) go along. A folder whose package files were changed, or that has another name than the id, is kept in `<user data>/AddonsReplaced`.
+  When a file is in use, the update waits in `<user data>/AddonUpdates` for the next start. The chosen package is only
+  read; the installed folder itself, also through a link, is refused as the source. `__pycache__` is left out.
 - The MCP `capabilities` tool lists the installed add-ons and their state. Nothing installs an add-on over MCP.
 - A working sample is `Test/fixtures/sample_addon`.
 

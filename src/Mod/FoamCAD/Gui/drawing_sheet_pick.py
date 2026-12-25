@@ -296,6 +296,15 @@ def page_views(page_label=None):  # pragma: no cover - GUI
     return found
 
 
+def picked_face():  # pragma: no cover - GUI
+    """(view, "FaceN") of the face of a view picked on the page, or None."""
+    import FoamGui
+
+    return next(((row.ObjectName, sub) for row in FoamGui.Selection.getSelectionEx("", 0)
+                 if str(getattr(row.Object, "TypeId", "")).startswith("TechDraw::")
+                 for sub in row.SubElementNames if sub.startswith("Face")), None)
+
+
 class SheetClicks:  # pragma: no cover - requires a GUI session
     """Watch the open drawing pages; a non-pick left click calls ``on_place((x_mm, y_mm))``."""
 
@@ -307,6 +316,7 @@ class SheetClicks:  # pragma: no cover - requires a GUI session
         self.watched = []
         self.filter = None
         self.target = []
+        self.face = None  # the face the last click picked, read before the target is selected again
 
     def start(self):
         from PySide6 import QtCore
@@ -357,6 +367,7 @@ class SheetClicks:  # pragma: no cover - requires a GUI session
         def decide():  # after the page has handled the click: a new edge / vertex means it was a pick
             if not self.picks and _picked_elements(self.whole) - before:
                 return
+            self.face = picked_face()
             _reselect_target(self.target)
             self.on_place(point)
 

@@ -392,7 +392,8 @@ class TestZeroAxis(_Case):
 
 
 class TestObjectLabelFallback(unittest.TestCase):
-    """BUG-2332 (D3): an object reference that is a unique Label resolves to the Name; a shared one is refused."""
+    """BUG-2332 (D3): an object reference that is a unique Label resolves to the Name; a shared one is refused, and so
+    is a name no object has (PLAN-038 F-16-5)."""
 
     def _app(self, objects):
         doc = types.SimpleNamespace(
@@ -409,7 +410,11 @@ class TestObjectLabelFallback(unittest.TestCase):
         with patch_modules({"FreeCAD": self._app(objects)}):
             self.assertEqual(_by_label("X", "object", "Sketch", "doc"), "Sketch")
             self.assertEqual(_by_label("X", "object", "Rib", "doc"), "Sketch")
-            self.assertEqual(_by_label("X", "object", "Nothing", "doc"), "Nothing")
+            self.assertEqual(_by_label("X", "object", "", "doc"), "")
+            self.assertEqual(_by_label("X", "object", "Sketch.Face1", "doc"), "Sketch.Face1")  # the handler's to read
+            with self.assertRaisesRegex(InvalidParameter, "object: no object named 'Nothing' in document 'doc'") as caught:
+                _by_label("X", "object", "Nothing", "doc")
+            self.assertEqual(caught.exception.error_code, "MISSING_REFERENCE")
             with self.assertRaises(InvalidParameter) as caught:
                 _by_label("X", "object", "Twin", "doc")
             self.assertIn("Sketch001, Sketch002", str(caught.exception))
@@ -432,7 +437,9 @@ class TestObjectLabelFallback(unittest.TestCase):
             self.assertEqual(run("Wing.Root.Face1", either), "Pad.Face1")
             self.assertEqual(run("Wing.Root", either), "Pad")
             self.assertEqual(run("normal", direction), "normal")  # the enum word, not the object labelled so
-            self.assertEqual(run("Ghost.Face1", vt.DOTTED), "Ghost.Face1")  # unknown: the handler refuses it
+            for value, kind in (("Ghost.Face1", vt.DOTTED), ("Ghost", vt.WHOLE_OBJECT), ("Ghost", direction)):
+                with self.assertRaisesRegex(InvalidParameter, "no object named 'Ghost'"):
+                    run(value, kind)
 
 
 class TestLabelsInsideMappings(unittest.TestCase):

@@ -17,7 +17,7 @@ class SketchDerivedFeature:  # the proxy class name foamcad.cad.sketch_surface g
 
 
 def _obj(name, solids, region=False):
-    shape = types.SimpleNamespace(isNull=lambda: False, Faces=[1], Solids=[1] * solids)
+    shape = types.SimpleNamespace(isNull=lambda: False, Faces=[1], countElement=lambda _kind: 1, Solids=[1] * solids)
     obj = types.SimpleNamespace(Name=name, Shape=shape, InList=[], TypeId="Part::FeaturePython",
                                 isDerivedFrom=lambda _kind: False)
     if region:

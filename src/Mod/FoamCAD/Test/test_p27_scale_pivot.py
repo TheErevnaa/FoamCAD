@@ -40,8 +40,9 @@ BASE = {"factor": 2.0, "factors": "", "copy": False, "name": "", "frame": "", "a
 
 
 class ScaleAbout(unittest.TestCase):
-    def test_four_choices_centroid_first(self):
-        self.assertEqual(sp.SCALE_ABOUT, ("Centroid", "Origin", "Coordinate system", "Anchor point"))
+    def test_every_choice_centroid_first(self):
+        self.assertEqual(sp.SCALE_ABOUT,
+                         ("Centroid", "Bounding box centre", "Origin", "Coordinate system", "Anchor point"))
 
     def test_panel_field_is_in_view_with_its_picks(self):
         text = (MODULE / "Gui" / "commands_solid_features.py").read_text(encoding="utf-8")
@@ -50,7 +51,7 @@ class ScaleAbout(unittest.TestCase):
         self.assertIn('"Scale about"', field)
         self.assertIn("sp.SCALE_ABOUT", field)
         self.assertNotIn('group="More"', field)
-        self.assertNotIn("bounding box centre", block)
+
         self.assertIn('OptionField("frame", "Coordinate system", "pick"', block)
         self.assertIn('OptionField("anchor", "Anchor point", "pick", (0.0, 0.0, 0.0), kinds=("Point",)', block)
 
@@ -60,6 +61,7 @@ class ScaleAbout(unittest.TestCase):
 
         self.assertEqual(about(about="Centroid"), "centre_of_mass")
         self.assertEqual(about(), "centre_of_mass")
+        self.assertEqual(about(about="Bounding box centre"), "bounding_box_centre")  # BUG-4789
         self.assertEqual(about(about="Origin"), "origin")
         self.assertEqual(about(about="Coordinate system", frame="LCS001"), "LCS001")
         self.assertEqual(about(about="Coordinate system", frame="LCS001.X_Axis"), "LCS001")

@@ -3,7 +3,7 @@
 
 Each worker is a supervised child (`WorkerSupervisor`: job object, memory/CPU/wall limits, kill on cancel) running
 `Host/worker_pool_entry.py`. Messages travel through a directory spool in the child's ``tmp/``
-(`foamcad.replica.spool`); one reader thread polls every pending reply (1 ms right after a send or reply, then backing off to 20 ms) and calls
+(`foamcad.replica.spool`); one reader thread sleeps until a file in the pool's folder changes, takes every reply that has come and calls
 the callback given to `send`, on the reader thread: the caller posts to its own thread. Nothing here touches a
 document. A worker that exits (crash, memory kill, `kill`) fails every callback still waiting with `WorkerGone`
 and is replaced by a fresh one under the same slot name; the caller marks that slot's replica as needing a
@@ -17,11 +17,11 @@ import uuid
 from collections import deque
 from pathlib import Path
 
+from foamcad.cad.occt_threads import KERNEL_STOP_EXIT, kernel_stop_detail
 from foamcad.compute import budget
 from foamcad.replica import messages, spool
 from foamcad.replica.spool import SpoolTransport
 
-from .offload_launcher import memory_limit_detail
 from .preview_pool import remove_private_directory
 from .protocol import ResourceLimits, WorkerRequest
 from .resource_scheduler import ResourceBudget, ResourceScheduler
@@ -38,6 +38,8 @@ HOT_POLL = 0.001
 #: BUG-4503: the reader polls every HOT_POLL only this long after the last send or reply; then it waits a tenth of the
 #: quiet time, at most IDLE_POLL. A 2 s task was polled ~650 times a second, each poll a few file probes holding the
 #: GIL the GUI thread needs; a reply now waits at most a tenth of its task's time (20 ms at most) to be seen.
+#: BUG-4732: only where the OS cannot say that a file has come. On Windows `Event.wait(0.001)` returns after 15.6 ms
+#: (the system clock's tick), so each reply was seen up to that much late: half of a small command's round trip.
 HOT_WINDOW = 0.02
 BACKOFF = 0.1
 #: BUG-2483: the reader's longest sleep when nothing is pending and every worker is ready (`wake` ends it at once).
@@ -58,6 +60,46 @@ ROOT_PREFIX = "foamcad-sched-"
 DEAD_PREFIX = ROOT_PREFIX + "dead-"
 #: A directory from before the owner pid was in its name is swept only when this old (seconds since last change).
 LEGACY_MIN_AGE = 3600.0
+
+
+def memory_limit_detail(limit: int, peak: int, **machine) -> str:
+    """BUG-4776: the refusal when a pool worker hits its memory cap. The offload worker's text says to raise the core
+    budget; here that starts more workers on the same memory, so the setting that really gives more is named, if any."""
+    better = budget.setting_for_more_memory(limit, **machine)
+    advice = ("Set Cores used for computing to %d in Preferences > FoamCAD > Performance and restart (each worker then "
+              "gets %.1f GiB), or split" % (better[0], better[1] / budget.GIB)) if better else "Split"
+    return (f"Memory limit: the background worker reached its {limit / budget.GIB:.1f} GiB share of the memory "
+            f"(peak {peak / budget.GIB:.1f} GiB), so the operation was not run and the model is unchanged. "
+            f"{advice} the operation into smaller parts.")
+
+
+def process_use(pid) -> tuple[float, int]:
+    """(CPU seconds, committed bytes) of a running process; (0.0, 0) when it cannot be read."""
+    if os.name != "nt" or not pid:
+        return 0.0, 0
+    import ctypes  # noqa: PLC0415
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class Counters(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD), ("faults", wintypes.DWORD)] + [
+            (name, ctypes.c_size_t) for name in ("peak_ws", "ws", "a", "b", "c", "d", "committed", "peak")]
+
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(Counters), wintypes.DWORD]
+    kernel.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    handle = kernel.OpenProcess(0x1000, False, int(pid))      # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return 0.0, 0
+    try:
+        counters, times = Counters(cb=ctypes.sizeof(Counters)), [wintypes.FILETIME() for _ in range(4)]
+        kernel.K32GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb)
+        kernel.GetProcessTimes(handle, *[ctypes.byref(t) for t in times])
+        cpu = sum((t.dwHighDateTime << 32) + t.dwLowDateTime for t in times[2:]) / 1e7
+        return cpu, int(counters.committed)
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def _poll_delay(quiet: float) -> float:
@@ -124,6 +166,10 @@ class LaneTransport(SpoolTransport):
     """`SpoolTransport` whose requests may name a document lane (2D.2a): one worker holds a replica per document and
     the worker side (`foamcad.sched.worker_facade.LaneWorker`) picks the replica by the header's ``lane``."""
 
+    def __init__(self, directory, key: str = ""):
+        super().__init__(directory)
+        self.key = key
+
     def send(self, msg, lane=None) -> int:
         if lane is None:
             return super().send(msg)
@@ -140,16 +186,25 @@ class LaneTransport(SpoolTransport):
             header["lane"] = lane
         n = self._n
         self._n += 1
-        return n, lambda: spool.write(self.directory, "req", n, header, payload)
+
+        def write():
+            block = spool.write(self.directory, "req", n, header, payload, shared=self.key)
+            if block is not None:       # BUG-4732: kept until the reply, which may have been taken by now
+                self._blocks[n] = block
+                if self._taken >= n:
+                    self._blocks.pop(n, block).close()
+        return n, write
 
 
 class WorkerGone(Exception):
-    """The worker process ended before answering. `memory` is True when the host killed it for its memory cap."""
+    """The worker process ended before answering. `memory` is True when the host killed it for its memory cap,
+    `stopped` when it ended itself because the kernel did not come back (BUG-5121): neither is worth another try."""
 
-    def __init__(self, detail, *, memory=False):
+    def __init__(self, detail, *, memory=False, stopped=False):
         super().__init__(detail)
         self.detail = detail
         self.memory = memory
+        self.stopped = stopped
 
 
 class Slot:
@@ -174,6 +229,13 @@ class Slot:
 
 
 class WorkerPool:
+    #: BUG-4809: a worker that used half of its 24 h of wall or processor time, or holds half of its memory cap, is
+    #: replaced between tasks, so no edit is stopped by a limit the worker's earlier work used up. A large model fills
+    #: a new worker again: memory is looked at only once the worker is this old.
+    WORN_SECONDS = 43200.0
+    WORN_MEMORY = 0.5
+    WORN_MEMORY_AGE = 1800.0
+
     def __init__(self, root, executable, module_path, environment, size, *, memory_bytes=None, occt_threads=None,
                  enforce_os_limits=True, on_exit=None, extra_env=None):
         self.size = int(size)
@@ -209,6 +271,7 @@ class WorkerPool:
         #: document it is for, so the busy and claimed records are the pool's, shared by every lane's executor.
         self.busy = {}
         self.claimed = {}
+        self.shares = {}    # slot name -> threads of its task (BUG-4808)
 
     def lane(self, name):
         """The view of this pool that one document's executor uses (`PoolLane`)."""
@@ -273,7 +336,7 @@ class WorkerPool:
         self.wake.set()     # BUG-2483: the reader watches for this worker's `ready` again
 
     def _ended(self, slot, generation, token, outcome, error, capture, limit):
-        detail, memory = "", False
+        detail, memory, stopped = "", False, False
         if error is not None:
             detail = f"{type(error).__name__}: {error}"
         elif outcome is not None:
@@ -281,6 +344,8 @@ class WorkerPool:
             peak = int(capture.get("usage", {}).get("peak_memory_bytes", 0) or 0)
             if "memory" in (outcome.detail or ""):
                 memory, detail = True, memory_limit_detail(limit, max(peak, limit))
+            elif outcome.returncode == KERNEL_STOP_EXIT:
+                stopped, detail = True, kernel_stop_detail()
             elif outcome.returncode not in (0, None):
                 detail += f" (exit code {outcome.returncode}) {capture.get('stderr_text', '')[-400:]}"
         with self.lock:
@@ -308,7 +373,7 @@ class WorkerPool:
             pass
         for callback in gone:
             if callback is not None:
-                callback(WorkerGone(detail or "the worker process ended", memory=memory))
+                callback(WorkerGone(detail or "the worker process ended", memory=memory, stopped=stopped))
         if stale:
             return
         if self.on_exit is not None:
@@ -380,6 +445,27 @@ class WorkerPool:
         if cancellation is not None:
             cancellation.cancel()
 
+    def replace_worn(self, held=()):
+        """BUG-4809: replace one worn worker that has nothing to do and is not in `held`, while another one is ready to
+        take work. Returns its name, or None. The next copy of a document goes to the new process as after a crash."""
+        with self.lock:
+            ready = [s for s in self.slots.values() if s.alive and s.ready and not s.killed]
+            if len(ready) < 2 or self.closed:
+                return None
+            for slot in ready:
+                age = time.monotonic() - slot.started
+                if (age < min(self.WORN_MEMORY_AGE, self.WORN_SECONDS) or slot.name in self.busy
+                        or slot.name in self.claimed or slot.name in held or slot.pending or slot.outbox):
+                    continue
+                cpu, committed = process_use(slot.pid)
+                if (age >= self.WORN_SECONDS or cpu >= self.WORN_SECONDS
+                        or committed >= self.WORN_MEMORY * self.memory_bytes):
+                    self.events.append({"event": "worn", "slot": slot.name, "age_s": round(age), "cpu_s": round(cpu),
+                                        "committed": committed})
+                    self.kill(slot.name)
+                    return slot.name
+        return None
+
     def ready(self, name):
         return self.slots[name].ready
 
@@ -410,6 +496,7 @@ class WorkerPool:
 
     # -- reader --------------------------------------------------------------------------------------------
     def _read_loop(self):
+        files = spool.DirectoryWaiter(self.root, subtree=True)   # BUG-4732
         while not self.closed:
             busy = starting = False
             for slot in list(self.slots.values()):
@@ -417,10 +504,14 @@ class WorkerPool:
                     continue
                 if slot.transport is None:
                     tmp = self.root / slot.token / "tmp"
-                    if (tmp / "ready").is_file():
+                    try:
+                        key = (tmp / "ready").read_text(encoding="utf-8")     # BUG-4732: `spool.new_key`
+                    except OSError:     # not there yet, or held for a moment by the scan
+                        key = None
+                    if key is not None:
                         with self.lock:
                             if slot.alive and slot.transport is None:
-                                slot.transport = LaneTransport(tmp)
+                                slot.transport = LaneTransport(tmp, key)
                                 slot.ready = True
                                 for msg, callback, lane in slot.outbox:
                                     self._write(slot, msg, callback, lane)
@@ -448,12 +539,16 @@ class WorkerPool:
                     if max(t1 - t0, t2 - t1) * 1000.0 > READER_HOLD_MS:
                         self.reader_holds.append((slot.name, n, getattr(slot.transport, "last_reply_bytes", 0),
                                                   round((t1 - t0) * 1000.0, 1), round((t2 - t1) * 1000.0, 1)))
-            if busy:  # BUG-4503: hot right after a send or reply, then backing off; a send ends the wait
+            if busy and files.os_wait:   # BUG-4732: a reply's rename ends the wait; so do the pool's other files
+                files.wait(IDLE_POLL)
+                time.sleep(HOT_POLL)     # one look for all the files of a message, and never a look per file
+            elif busy:  # BUG-4503: hot right after a send or reply, then backing off; a send ends the wait
                 if self.wake.wait(_poll_delay(time.monotonic() - self.activity)):
                     self.wake.clear()
             else:   # BUG-2483: nothing in flight and nobody starting: sleep until `send`, `_spawn` or `close`
                 self.wake.wait(IDLE_POLL if starting else IDLE_WAIT)
                 self.wake.clear()
+        files.close()
 
     def close(self, wait=True, timeout=30.0):
         with self.lock:
@@ -503,7 +598,7 @@ class PoolLane:
     def __init__(self, pool, name):
         self.pool, self.name = pool, name
         self.size, self.slots = pool.size, pool.slots
-        self.busy, self.claimed = pool.busy, pool.claimed
+        self.busy, self.claimed, self.shares = pool.busy, pool.claimed, pool.shares
 
     def send(self, name, msg, callback):
         self.pool.send(name, msg, callback, self.name)

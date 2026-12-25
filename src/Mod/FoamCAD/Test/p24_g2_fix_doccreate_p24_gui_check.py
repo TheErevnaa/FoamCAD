@@ -14,6 +14,7 @@ Run: python <gui_slot.py> <token> --runtime c --script Test/p24_g2_fix_doccreate
 """
 import json
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -58,8 +59,8 @@ def listen():
         if m is None or getattr(m, "_g2_wrapped", False):
             continue
         real = m.notify
-        m.notify = lambda text, level="message", real=real: (SAID.append((level, str(text).strip())),
-                                                              real(text, level))[1]
+        m.notify = lambda text, level="message", *rest, real=real: (SAID.append((level, str(text).strip())),
+                                                                     real(text, level, *rest))[1]
         m._g2_wrapped = True
     return True
 
@@ -311,59 +312,35 @@ def doc_create(live, lane):
     ok, reply = live.ex("DOC.CREATE", name="G2Bound")
     lane.check(ok, "DOC.CREATE with the document's own label records it", str(reply)[:200])
 
-    # GUI: New Project, answered with typed keys
+    # GUI: New Project. It asks for no name since PLAN-032 D6 (the name comes from the first save): one new document
+    # Design_NN and no dialog.
     names0 = live.gui(lambda doc: sorted(App.listDocuments()))
-    # BUG-3093: the ribbon click is repeated only while no New Project dialog shows (a click another window's
-    # activation swallowed opened nothing); nothing is typed until the dialog's line edit has the keyboard (audit
-    # run r7 typed "G2Proj" into the 3D view when the click had opened nothing).
-    title = "New FoamCAD project"
+    # BUG-3093: the ribbon click is repeated only while there is no new document (a click another window's activation
+    # swallowed did nothing).
 
-    def asking():
-        return any(d.get("title") == title for d in live.ui().get("dialogs") or [])
+    def new_ones():
+        return live.gui(lambda doc: [(n, d.Label, len(d.Objects)) for n, d in App.listDocuments().items()
+                                     if n not in names0])
     tries, any_quiet = [], False
     for _attempt in range(4):
         click = live.open_tool("FoamCAD_DocCreate", wait_ms=1000)
         tries.append(brief(click))
         any_quiet = any_quiet or quiet(click)
-        if wait_for(asking, 6):
+        if wait_for(new_ones, 6):
             break
-    text, ds = dialog_text(live)
-    lane.note("New Project dialog: %s; open tries %s" % (text, tries))
-    if not asking():
-        if not any_quiet:
-            print("[SKIP] New Project: the dialog never opened and no ribbon click was delivered undisturbed (%s); "
-                  "INCONCLUSIVE, rerun" % tries, flush=True)
-            return
-        lane.check(False, "a delivered New Project click opens its dialog", tries)
+    made = new_ones()
+    if not made and not any_quiet:
+        print("[SKIP] New Project: no new document and no ribbon click was delivered undisturbed (%s); INCONCLUSIVE, "
+              "rerun" % tries, flush=True)
         return
-    typed = None
-    for _attempt in range(6):  # the dialog's line edit takes the focus a moment after the dialog shows
-        live.keys("Ctrl+A", wait_ms=150)
-        typed = live.typ("G2Proj", wait_ms=500)
-        out = typed[0] if isinstance(typed[0], dict) else {}
-        if delivered(typed) and out.get("modal") == title and (out.get("focus") or {}).get("text") == "G2Proj":
-            break
-        time.sleep(0.5)
-    else:
-        print("[SKIP] New Project: the name never reached the dialog's line edit (%s); INCONCLUSIVE, rerun; "
-              "cancelled: %s" % (brief(typed), dismiss(live)), flush=True)
-        return
-    lane.note("New Project typed: %s; dialog now %s" % (str(typed)[:300], str(live.ui().get("dialogs"))[:400]))
-    for _attempt in range(3):
-        pressed = live.keys("Return", wait_ms=1500)
-        if wait_for(lambda: not asking(), 10):
-            break
-    lane.note("New Project Return: %s" % str(pressed)[:300])
-    if asking():
-        print("[SKIP] New Project: Return never closed the dialog (%s); INCONCLUSIVE, rerun; cancelled: %s"
-              % (brief(pressed), dismiss(live)), flush=True)
-        return
-    made = live.gui(lambda doc: [(n, d.Label, len(d.Objects)) for n, d in App.listDocuments().items()
-                                 if n not in names0])
-    bound = live.gui(lambda doc: doc.Label)
-    lane.note("New Project made %s" % made)
-    lane.check(len(made) == 1 and made[0][1] == "G2Proj", "GUI New Project makes one new document labelled G2Proj",
-               made)
+    time.sleep(1.5)  # DOC.CREATE records the project after the document is there
+    dialogs, made = live.ui().get("dialogs"), new_ones()
+    bound = live.gui(lambda doc: App.getDocument("G2Bound").Label)
+    lane.note("New Project made %s; tries %s" % (made, tries))
+    lane.check(len(made) == 1 and re.fullmatch(r"Design_\d\d+", made[0][0]) and not dialogs,
+               "GUI New Project makes one new document Design_NN and asks nothing (PLAN-032 D6)", [made, dialogs])
+    lane.check(len(made) == 1 and made[0][1] == made[0][0],
+               "GUI New Project: the label is the name, Design_NN (BUG-4995)", made)
     lane.check(bound == "G2Bound", "GUI New Project leaves the other documents' labels alone", bound)
     gui_cap = live.gui(lambda doc: route_diff.capture_document(App.getDocument(made[0][0])) if made else {})
 

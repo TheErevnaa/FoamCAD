@@ -47,6 +47,19 @@ class PillSpotTests(unittest.TestCase):
         self.assertFalse(any(spot[0] - 6 <= gx <= spot[0] + SIZE[0] + 6 and spot[1] - 6 <= gy <= spot[1] + SIZE[1] + 6
                              for gx, gy in grip))
 
+    def test_the_other_arrows_of_the_tool_stay_free(self):
+        """BUG-5130: the first corner lay over the Height arrow of the Box tool."""
+        area, own, height = (656, 460), [(546, 328)], [(575, 255)]
+        covered = pill_spot((546, 328), SIZE, area, keep_clear=own)
+        self.assertTrue(covered[0] <= 575 <= covered[0] + SIZE[0] and covered[1] <= 255 <= covered[1] + SIZE[1])
+        x, y = pill_spot((546, 328), SIZE, area, keep_clear=own, others=height)
+        for px, py in own + height:
+            self.assertFalse(x - 6 <= px <= x + SIZE[0] + 6 and y - 6 <= py <= y + SIZE[1] + 6)
+
+    def test_other_arrows_everywhere_leave_the_old_spot(self):
+        everywhere = [(x, y) for x in range(0, 1000, 20) for y in range(0, 700, 20)]
+        self.assertEqual(pill_spot((400, 400), SIZE, AREA, others=everywhere), (440, 310))
+
     def test_dragged_spot_is_only_kept_inside(self):
         self.assertEqual(pill_spot((2000, -50), SIZE, AREA, near=False), (1000 - 148 - 10, 10))
 

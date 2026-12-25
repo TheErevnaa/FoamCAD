@@ -364,7 +364,10 @@ def _move_body(document, params):
     frame = frame_placement(obj, str(params.get('frame', 'Local')), reference, FoamApp.Placement, FoamApp.Vector,
                             FoamApp.Rotation)
     anchor = params.get('anchor') or ()
-    anchor = FoamApp.Vector(*(_mm(c) for c in anchor)) if anchor else FoamApp.Vector()
+    from .stack import carried  # noqa: PLC0415 - F-2-1: a direct edit moves with the body it was made on
+    shown = obj
+    obj, anchor, _chain = carried(obj, tuple(_mm(c) for c in anchor))
+    anchor = FoamApp.Vector(*anchor) if anchor else FoamApp.Vector()
     position = params.get('position')
     coordinates = (FoamApp.Vector(*(_mm(c) for c in position)) if position is not None
                    else anchor_in_frame(world_placement(obj), frame, anchor))
@@ -374,7 +377,7 @@ def _move_body(document, params):
                                  relative=bool(params.get('relative_rotation', False)),
                                  placement_type=FoamApp.Placement, rotation_type=FoamApp.Rotation)
     from ..cad.pick_anchor import shape_box  # noqa: PLC0415 - BUG-2349: remembered per shape
-    box = shape_box(obj.Shape)          # the shape's box carries the current Placement
+    box = shape_box(shown.Shape)        # the shape's box carries the current Placement
     ghost = Part.makeBox(max(box.XLength, 1e-6), max(box.YLength, 1e-6), max(box.ZLength, 1e-6),
                          FoamApp.Vector(box.XMin, box.YMin, box.ZMin))
     ghost.transformShape(placement.multiply(obj.Placement.inverse()).toMatrix())

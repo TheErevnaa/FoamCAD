@@ -42,7 +42,7 @@ class _Doc:
 class _Obj:
     def __init__(self, doc, name, typeid="Part::Feature", **values):
         self.Document, self.Name, self.Label, self.TypeId = doc, name, name, typeid
-        self.PropertiesList, self.State, self.InList = [], [], []
+        self.PropertiesList, self.State, self.InList, self.Shape = [], [], [], None
         doc.Objects.append(self)
         for key, value in values.items():
             setattr(self, key, value)
@@ -52,6 +52,9 @@ class _Obj:
         setattr(self, name, [])
 
     def setEditorMode(self, *_args):
+        pass
+
+    def recompute(self):
         pass
 
     def getLinkedObject(self, _recursive):
@@ -75,9 +78,10 @@ class _Case(unittest.TestCase):
 
 class Follow(_Case):
     def _follow(self):
-        ctx = types.SimpleNamespace(modified=[])
+        ctx = types.SimpleNamespace(modified=[], warnings=[])
         with mock.patch("foamcad.cad.handlers._recompute", lambda _ctx, _obj: None):
-            return LE.follow_files(ctx, [self.link])
+            with mock.patch("foamcad.cad.joint_data.follow_source", lambda *_args: None):
+                return LE.follow_files(ctx, [self.link])
 
     def _edit(self):
         pull = _Obj(self.part_doc, "Pull")
@@ -207,7 +211,7 @@ class OpenPart(_Case):
         self.op.ASK[0] = lambda _message: False
         self.assertFalse(self.op.offer(self.link, "x"))
         text = (_MODULE / "Gui" / "context_edit.py").read_text(encoding="utf-8")
-        self.assertIn("open_part.offer(host, str(exc))", text[text.index("def enter("):text.index("def _refresh_stale")])
+        self.assertIn("open_part.offer(host, kernel_words(exc))", text[text.index("def enter("):text.index("def _refresh_stale")])
 
 
 class Entries(unittest.TestCase):

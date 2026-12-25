@@ -260,9 +260,10 @@ def main():
           "folder with %s lights" % (len(folder.Group) if folder else None))
     count = len(so.lights_of(doc))
     FoamGui.runCommand("FoamCAD_RigSun")
-    pump(2.0, lambda: len(so.lights_of(doc)) > count)
-    check("LT31", len(so.lights_of(doc)) == count + 1 and str(so.lights_of(doc)[-1].Kind) == m.KIND_DIRECTIONAL,
-          "Sun rig adds one sun")
+    pump(2.0, lambda: len(so.lights_of(doc)) == 1)
+    # BUG-4638 (owner 2026-12-08): a preset replaces the lights of the scene
+    check("LT31", count > 1 and [str(o.Kind) for o in so.lights_of(doc)] == [m.KIND_DIRECTIONAL],
+          "Sun rig leaves one light, a sun")
     FoamGui.runCommand("Std_Undo")
     pump(1.0)
     check("LT31", len(so.lights_of(doc)) == count, "one undo step")

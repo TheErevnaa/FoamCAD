@@ -61,6 +61,12 @@ def solids(doc):
             and o.TypeId != 'App::Part']
 
 
+def wait_for(condition, seconds=30.0):
+    end = QtCore.QDeadlineTimer(int(seconds * 1000))
+    while not end.hasExpired() and not condition():
+        settle(100)
+
+
 def add_line(name, a, b):
     r = invoke('CAD.SKETCH.GEOMETRY.CREATE', sketch=name, geometry='line',
                start=[MM(a[0]), MM(a[1])], end=[MM(b[0]), MM(b[1])])
@@ -139,6 +145,7 @@ def run():
     check(button is not None and button.isEnabled(), 'Sketch tab shows an enabled Extrude Region button')
     objects_before = {o.Name for o in doc.Objects}
     button.click()
+    wait_for(lambda: Gui.ActiveDocument.getInEdit() is None and options_host._find() is not None)
     settle(500)
     check(Gui.ActiveDocument.getInEdit() is None, 'one click leaves the sketch')
     check(not chip_state()[0], 'the chip hides outside the sketch')
@@ -185,26 +192,30 @@ def run():
               'one undo removes the solid and leaves the sketch')
         Gui.getMainWindow().grab().save(App.getTempPath() + 'sketch-extrude.png')
 
-    # 5. An open profile is refused.
+    # 5. An open profile makes a surface (M7 O1: Pull sweeps an open curve), never a solid.
     _settled(invoke('CAD.SKETCH.CREATE', name='Open', plane='XY'))
     add_line('Open', (0, 0), (10, 0))
     add_line('Open', (10, 0), (10, 10))
-    Gui.Selection.clearSelection()
-    Gui.Selection.addSelection(doc.Name, 'Open')
-    Gui.runCommand('FoamCAD_SketchExtrudeRegion')
-    settle(500)
-    dock = options_host._find()
-    if dock is not None:
+    for made, command in enumerate(('FoamCAD_SketchExtrudeRegion', 'FoamCAD_DirectPullSketchRegion'), 1):  # BUG-5086
+        Gui.Selection.clearSelection()
+        Gui.Selection.addSelection(doc.Name, 'Open')
+        Gui.runCommand(command)
+        settle(500)
+        dock = options_host._find()
+        if dock is None:
+            check(False, '%s: Pull opened for the open sketch' % command)
+            continue
         widget, units = dock._foamcad_fields['distance']
         widget.setValue(5.0)
         result = resolve(dock._foamcad_apply())
         settle(300)
-        check((result is None or not result.succeeded) and not solids(doc),
-              'open profile: refused, no solid (%s)' % (result.message[:120] if result else 'no result'))
+        swept = [o for o in doc.Objects if hasattr(o, 'Shape') and o.Shape.Faces and not o.Shape.Solids]
+        check(result is not None and result.succeeded and not solids(doc) and len(swept) == made
+              and abs(swept[-1].Shape.Area - 100.0) < 1e-6,
+              '%s, open profile: one surface of two 10 x 5 faces, no solid (%s, %s)'
+              % (command, result.message[:120] if result else 'no result', [o.Shape.Area for o in swept]))
         if options_host._find() is not None:
             options_host._find()._foamcad_close()
-    else:
-        check(False, 'Pull opened for the open sketch')
     App.closeDocument(doc.Name)
     print('SKETCH EXTRUDE GUI: %d failures' % len(failed), flush=True)
     if failed:

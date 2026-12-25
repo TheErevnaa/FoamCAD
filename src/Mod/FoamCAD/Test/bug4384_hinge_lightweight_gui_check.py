@@ -2,23 +2,21 @@
 """BUG-4384 / BUG-4399 / BUG-4400 (R16-C1): Lightweight on A1_alt's Hinge, the refusal's Notices entry, Mate undo.
 
 Run with ``Distribution/gui_evidence.py --script Test/bug4384_hinge_lightweight_gui_check.py``; the session record
-is the result. Fixtures are copied afresh (``BUG4384_FIXTURE``: plan-026 sessions/w4-draft-b, A1_alt.foamcad with
-its part files; ``BUG4400_FIXTURE``: plan-026 fixtures/bug4253-a1).
+is the result. ``build`` makes the assemblies the bugs were found on, small (plan-026 sessions/w4-draft-b A1_alt and
+fixtures/bug4253-a1 W4a-A1): four parts, each in its own file, on three joints.
 
-1. BUG-4384: A1_alt was saved with three joints whose Shaft/BodyLink references are already lost ("?Face9"); the
+1. BUG-4384: A1_alt is saved with three joints whose Shaft/BodyLink references are already lost ("?Face9"); the
    GUI opens them Touched. Hinge picked in the Structure tree (the assembly with sub-path "Hinge."), Lightweight:
    it must commit (one undo step, Hinge a box, no part moved) and name those joints in one warning, not roll back
    with "A1_Assembly broke 3 dependent object(s)". Undo gives Hinge back.
 2. BUG-4399: Shaft picked, Lightweight: refused up front (drawing dimensions), and the refusal is ONE Notices entry.
-3. BUG-4400: on three fresh opens of W4a-A1, two Mates each through the Mate card (references typed, Enter):
-   each adds one undo step to the assembly and none to the part documents.
+3. BUG-4400, BUG-5016: on three fresh opens of an assembly whose bracket file still waits for a rebuild, two Mates
+   each through the Mate card (references typed, Enter): each adds one undo step to the assembly and none to the part documents.
 """
 import os as _os_bug4533  # BUG-4533: GUI checks walk top-level widgets / item-view models via _qt_live
 import sys as _sys_bug4533
 _sys_bug4533.path.insert(0, _os_bug4533.path.dirname(_os_bug4533.path.abspath(__file__)))
 import _qt_live  # noqa: E402
-import os
-import shutil
 import sys
 import tempfile
 import time
@@ -28,19 +26,81 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from p28_sr2_gui_common import Gui, check, finish, note, settle  # noqa: E402
 
 import FoamApp  # noqa: E402
+import q20_scale_fixture  # noqa: E402
 from PySide6 import QtCore, QtTest, QtWidgets  # noqa: E402
 
-A1_ALT = Path(os.environ.get("BUG4384_FIXTURE")
-              or r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\sessions\w4-draft-b")
-MATES = Path(os.environ.get("BUG4400_FIXTURE")
-             or r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\fixtures\bug4253-a1")
+#: Part file: the solids fused in it (kind, size, position). Bracket and Shaft lose all but the first when the joints
+#: on them are to be lost.
+PARTS = {"Bracket": (("Box", (100, 60, 10), (0, 0, 0)), ("Box", (30, 60, 20), (0, 0, 10)), ("Box", (20, 20, 6), (60, 20, 10))),
+         "Housing": (("Box", (30, 30, 20), (0, 0, 0)), ("Cylinder", (6, 30), (15, 15, 20))),
+         "Shaft": (("Cylinder", (5, 60), (0, 0, 0)), ("Cylinder", (9, 8), (0, 0, 20))),
+         "Hinge": (("Box", (20, 20, 4), (0, 0, 0)), ("Box", (4, 20, 15), (0, 0, 4)))}
 
 
-def fresh_copy(folder, main):
-    target = Path(tempfile.mkdtemp(prefix="bug4384_"))
-    for item in folder.glob("*.foamcad"):
-        shutil.copy2(item, target / item.name)
-    return target / main
+def face(shape, z=None, radius=None):
+    """The number of the flat upward face at height ``z``, or of the cylinder of ``radius``."""
+    return "Face%d" % next(n for n, f in enumerate(shape.Faces, 1)
+                           if (radius is None and f.Surface.TypeId == "Part::GeomPlane" and f.normalAt(0, 0).z > 0.9
+                               and abs(f.CenterOfMass.z - z) < 1e-6)
+                           or (radius is not None and abs(getattr(f.Surface, "Radius", 0) - radius) < 1e-6))
+
+
+def build(lost):
+    """(path, refs) of a fresh A1.foamcad with its part files. ``lost``: the three joints name faces their part no longer
+    has, and a drawing dimensions Shaft; otherwise the bracket's file is saved with an edit it still waits to rebuild."""
+    folder = Path(tempfile.mkdtemp(prefix="bug4384_"))
+    parts = {}
+    for name, solids in PARTS.items():
+        doc = parts[name] = FoamApp.newDocument(name)
+        made = []
+        for n, (kind, size, at) in enumerate(solids):
+            solid = doc.addObject("Part::" + kind, "Solid%d" % n)
+            for prop, value in zip(("Length", "Width", "Height") if kind == "Box" else ("Radius", "Height"), size):
+                setattr(solid, prop, value)
+            solid.Placement.Base = FoamApp.Vector(*at)
+            made.append(solid)
+        doc.addObject("Part::MultiFuse", "Body").Shapes = made
+        doc.recompute()
+        doc.saveAs(str(folder / (name + ".foamcad")))
+    doc = FoamApp.newDocument("A1")
+    doc.saveAs(str(folder / "A1.foamcad"))  # links to other files need it saved
+    run = q20_scale_fixture.session(doc)
+    run("CAD.ASSEMBLY.CREATE", name="A1_Assembly")
+    for name, part in parts.items():
+        run("CAD.ASSEMBLY.INSERT", assembly="A1_Assembly", fix_first=False, source="Body", source_document=part.Name,
+            name="BodyLink" if name == "Bracket" else name)
+    run("CAD.ASSEMBLY.GROUND", assembly="A1_Assembly", target="BodyLink")
+    shapes = {name: part.Body.Shape for name, part in parts.items()}
+    bracket = shapes["Bracket"]
+    for name, kind, first, second in (
+            ("J1_flange_flip", "Fixed", "Housing." + face(shapes["Housing"], z=20), "BodyLink." + face(bracket, z=16)),
+            ("R3_shaft_concentric_bore", "Cylindrical", "Shaft." + face(shapes["Shaft"], radius=9), "Housing." + face(shapes["Housing"], radius=6)),
+            ("J2_hinge_on_plate", "Fixed", "Hinge." + face(shapes["Hinge"], z=4), "BodyLink." + face(bracket, z=16))):
+        if lost or name != "J1_flange_flip":  # Housing is free for the mates
+            run("CAD.ASSEMBLY.JOINT.CREATE", assembly="A1_Assembly", joint_type=kind, reference1=first, reference2=second, name=name)
+    if lost:
+        page, view = doc.addObject("TechDraw::DrawPage", "Drawing"), doc.addObject("TechDraw::DrawViewPart", "Front")
+        page.Template = doc.addObject("TechDraw::DrawSVGTemplate", "Template")
+        page.Template.Template = str(next((Path(FoamApp.getResourceDir()) / "Mod/TechDraw/Templates").rglob("*.svg")))
+        page.addView(view)
+        view.Source = [doc.Shaft]
+        size = doc.addObject("TechDraw::DrawViewDimension", "ShaftLength")
+        size.Type = "Distance"
+        size.References3D = [(doc.Shaft, "Edge1")]
+        page.addView(size)
+        for name in ("Bracket", "Shaft"):
+            parts[name].Body.Shapes = [parts[name].Solid0, parts[name].addObject("Part::Box", "Far")]
+            parts[name].Far.Placement.Base.z = 1 if name == "Shaft" else 5
+            parts[name].recompute()
+        doc.recompute()
+    else:
+        parts["Bracket"].Solid0.Length = 105  # not rebuilt
+    for part in (*parts.values(), doc):
+        part.save()
+    path = doc.FileName
+    refs = "Housing." + face(shapes["Housing"], z=20), "BodyLink." + face(bracket, z=10)
+    close_all()
+    return path, refs
 
 
 def close_all():
@@ -87,7 +147,7 @@ def placements(doc):
 
 def lightweight_rows():
     from foamcad.cad import assembly_scale
-    path = fresh_copy(A1_ALT, "A1_alt.foamcad")
+    path, _refs = build(lost=True)
     doc = FoamApp.openDocument(str(path))
     FoamApp.setActiveDocument(doc.Name)
     settle(1500)
@@ -159,15 +219,16 @@ def mate_rows():
     """Three fresh opens, two Mates each (the second in the other order): the first Mate after an open is the one
     that showed two undo entries (its live preview rebuilt the stale part document M6_bracket)."""
     for opened in range(1, 4):
-        path = fresh_copy(MATES, "W4a-A1.foamcad")
+        path, (housing, bracket) = build(lost=False)
         doc = FoamApp.openDocument(str(path))
         FoamApp.setActiveDocument(doc.Name)
         settle(1500)
         others = {d.Name: d for d in FoamApp.listDocuments().values() if d is not doc}
+        waiting = [n for n, d in others.items() if any("Touched" in o.State for o in d.Objects)]
+        note("open %d: part documents that wait for a rebuild: %s" % (opened, waiting))
         joints = lambda: sorted(o.Name for o in doc.Objects if hasattr(o, "JointType"))  # noqa: E731
         opened_with = len(joints())
-        for n, (first, second) in enumerate((("Housing.Face7", "BodyLink.Face26"),
-                                             ("BodyLink.Face26", "Housing.Face7")), 1):
+        for n, (first, second) in enumerate(((housing, bracket), (bracket, housing)), 1):
             tag = "BUG-4400 open %d mate %d" % (opened, n)
             Gui.Selection.clearSelection()
             Gui.runCommand("FoamCAD_AssemblyMate")
@@ -182,7 +243,8 @@ def mate_rows():
             wait_for(lambda: len(joints()) > len(before), 20.0)
             settle(1500)
             made = [j for j in joints() if j not in before]
-            status = dialog.findChild(QtWidgets.QLabel, "FoamCADMateStatus")
+            dialog = card()  # OD-1: gone once the mate is made
+            status = dialog.findChild(QtWidgets.QLabel, "FoamCADMateStatus") if dialog else None
             grown = {name: d.UndoCount for name, d in others.items() if d.UndoCount != parts[name]}
             note("%s: %s + %s: card %r; new joints %s; undo %d -> %d %s; part documents' undo changed: %s" % (
                 tag, first, second, status.text() if status else None, made, undo, doc.UndoCount,
@@ -190,8 +252,9 @@ def mate_rows():
             check(len(made) == 1, tag + ": one joint made")
             check(doc.UndoCount == undo + 1, tag + ": one undo step (%d -> %d)" % (undo, doc.UndoCount))
             check(not grown, tag + ": no undo step in the part documents (%s)" % grown)
-            dialog.reject()
-            settle(500)
+            if dialog:
+                dialog.reject()
+                settle(500)
         doc.undo()
         settle(800)
         doc.undo()

@@ -266,7 +266,7 @@ public:
     {
         QByteArray res(_data);
         if (index != 0) {
-            res += QByteArray::number(index);
+            res += indexToBytes(index);
         }
         if (_postfix.size() != 0) {
             res += _postfix;
@@ -309,6 +309,14 @@ public:
     friend class StringHasher;
 
 private:
+    /// The digits of an index after the data: hexadecimal behind the short form of another string ("#2b:"),
+    /// as toString() writes them and fromString() reads them, else decimal ("Edge10")
+    QByteArray indexToBytes(int index) const
+    {
+        const bool shortForm = _data.startsWith('#') && _data.endsWith(':');
+        return QByteArray::number(index, shortForm ? 16 : 10);
+    }
+
     long _id;
     QByteArray _data;
     QByteArray _postfix;
@@ -735,6 +743,9 @@ public:
     {
         return getID(id.id, id.index);
     }
+
+    /// FoamCAD BUG-5054: the string with this data and postfix, null if it is not in the table.
+    StringIDRef find(const QByteArray& data, const QByteArray& postfix) const;
 
     std::map<long, StringIDRef> getIDMap() const;
 

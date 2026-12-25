@@ -16,7 +16,7 @@ is opened with ``FoamApp.openDocument``. ``FOAMCAD_EXECUTION=inline`` (or ``FOAM
 keeps the synchronous open.
 
 After a successful open each callable in ``AFTER_OPEN`` is called with ``(document, path)``, one per tick
-(BUG-4495); the replica pool attaches workers there (P3). Hooks must not raise; one that does is reported and skipped.
+(BUG-4495), or in the last slice when its ``at_once`` is true (BUG-5034); the replica pool attaches workers there (P3). Hooks must not raise; one that does is reported and skipped.
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ from __future__ import annotations
 import os
 import time
 from typing import Callable, Optional
+
+from foamcad.support import open_files
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -89,9 +91,14 @@ def missing_reference_text(rows, document=None) -> str:
         return ""
     reasons = {"file_missing": tr("file not found"), "object_missing": tr("object not in the file"),
                "unreadable": tr("file cannot be read")}
-    items = ["%s -> %s (%s)" % (_component(row, document), row.get("expected_path") or row.get("file"),
-                                reasons.get(row.get("reason"), str(row.get("reason")))) for row in rows[:6]]
-    more = tr(" and {n} more").format(n=len(rows) - 6) if len(rows) > 6 else ""
+    files: dict = {}  # each file once, after all that link to it
+    for row in rows:
+        files.setdefault("%s (%s)" % (row.get("expected_path") or row.get("file"), reasons.get(
+            row.get("reason"), str(row.get("reason")))), []).append(row)
+    items = ["%s -> %s" % (", ".join(_component(row, document) for row in found), file)
+             for file, found in list(files.items())[:6]]
+    left = sum(len(found) for found in list(files.values())[6:])
+    more = tr(" and {n} more").format(n=left) if left else ""
     return (tr("[FoamCAD] {n} linked part(s) did not load: {items}{more}. Their objects are missing from the model "
                "and joints that use them do not solve. File > Missing References... re-points them.\n")
             .format(n=len(rows), items="; ".join(items), more=more))
@@ -370,7 +377,11 @@ class OpenSession:
             with _stage("open.restore", "open:" + self.name, before[0]):   # BUG-4271: stalls name the open
                 result = self.document.stepRestore(self.slice_ms)
         except Exception as exc:  # noqa: BLE001 - the C++ session has ended; leave nothing half open
-            self._end("failed", "%s: %s" % (type(exc).__name__, exc))
+            if not self._still_open():  # BUG-5049: closed by the user between two slices, no error box
+                self.name = ""  # nothing left to close; another document may have the name by now
+                self._end("cancelled", "cancelled: the document was closed while it was opened")
+            else:
+                self._end("failed", "%s: %s" % (type(exc).__name__, exc))
             self._close_document()
             self._finish_callbacks(opened=False)
             return
@@ -473,7 +484,13 @@ class OpenSession:
     def _finish_callbacks(self, *, opened: bool) -> None:
         if opened and self.document is not None:
             # BUG-4495: every hook in one tick took 250-440 ms (W3a-2, BP4) and 2.8-4.1 s (the airliner)
-            hooks = list(AFTER_OPEN)
+            hooks = [hook for hook in AFTER_OPEN if not getattr(hook, "at_once", False)]
+            for hook in AFTER_OPEN:
+                if hook not in hooks:  # BUG-5034: a held click is delivered before the next tick
+                    try:
+                        hook(self.document, self.path)
+                    except Exception as exc:  # noqa: BLE001
+                        self._report("after-open hook failed: %s: %s" % (type(exc).__name__, exc))
             self._schedule(lambda: self._run_hooks(hooks))
             return
         self._call_back()
@@ -481,6 +498,10 @@ class OpenSession:
     def _run_hooks(self, hooks: list, steps=None) -> None:
         """BUG-4495: one AFTER_OPEN hook per tick. A hook with a ``steps`` attribute is run as
         ``steps(document, path)``, a generator stepped in slices of ``slice_ms``. The callback follows the last."""
+        if not self._still_open():  # closed by the user between the hooks' ticks (BUG-4938: no hook runs then)
+            self.state, self.reason = "cancelled", "cancelled: the document was closed while it was opened"
+            self._call_back()
+            return
         try:
             if steps is None and hooks:
                 hook = hooks.pop(0)
@@ -500,13 +521,15 @@ class OpenSession:
         if hooks:
             self._schedule(lambda: self._run_hooks(hooks))
             return
-        try:
-            still_open = self.name in self.app.listDocuments()
-        except Exception:  # noqa: BLE001
-            still_open = False
-        if not still_open:  # closed by the user between the hooks' ticks
+        if not self._still_open():
             self.state, self.reason = "cancelled", "cancelled: the document was closed while it was opened"
         self._call_back()
+
+    def _still_open(self) -> bool:
+        try:  # a closed document raises here, also when a new one has its name
+            return self.document.Name in self.app.listDocuments()
+        except Exception:  # noqa: BLE001
+            return False
 
     def _call_back(self) -> None:
         if self.state in ("done", "fallback") and self.document is not None:
@@ -577,11 +600,14 @@ def open_from_gui(path: str) -> bool:
     False (use the stock open) when stepping is off, the file is not a FoamCAD document, it is
     missing (the stock open reports that), or it is already open (the stock open reloads it).
     """
-    if not enabled():
-        return False
     if os.path.splitext(path)[1].lower() not in _NATIVE_SUFFIXES or not os.path.isfile(path):
         return False
     key = _key(path)
+    if not open_files.take(path):  # BUG-4907: open in another tab of Erevnaa.AI; the caller reports the reason
+        _REQUESTS[key] = {"state": "failed", "name": "", "reason": elsewhere_text(path), "path": path}
+        return True
+    if not enabled():
+        return False
     if key in _REQUESTS and _REQUESTS[key]["state"] == "pending":
         return True  # already opening or queued
     # A finished request nobody took (open_router.open_dialog does not poll) is replaced (P24-W6OD-A-002).
@@ -596,6 +622,17 @@ def open_from_gui(path: str) -> bool:
     _QUEUE.append(key)
     _pump_soon()
     return True
+
+
+def elsewhere_text(path: str) -> str:
+    return tr("{name} is already open in another FoamCAD tab. Go to that tab to work on it.").format(
+        name=os.path.basename(path))
+
+
+def pending_paths() -> list:
+    """The files that are being opened or wait for it."""
+    return [r["path"] for r in _REQUESTS.values() if r["state"] == "pending"] + (
+        [_ACTIVE[0].path] if _ACTIVE[0] is not None else [])
 
 
 def _pump_soon() -> None:
@@ -664,5 +701,5 @@ def take_request(path: str) -> tuple:
     """``(state, document name, reason)`` of a finished request; forgets it."""
     request = _REQUESTS.pop(_key(path), None)
     if request is None:
-        return ("unknown", "", "")
+        return ("unknown", "", "")  # i18n-ok: a state, never shown
     return (request["state"], request["name"], request["reason"])

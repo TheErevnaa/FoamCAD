@@ -15,6 +15,7 @@ Classes of command
 Admission: a queued task starts when a worker slot is free, its footprint does not conflict with a running task,
 and no task ahead of it in the queue conflicts with it. So a conflicting chain commits in submission order and
 disjoint tasks commit in completion order (lead decision on P3 Q1). Each adopt is one transaction, one undo step.
+A repeated edit of one parameter does not replace the waiting one: every edit runs, in order (BUG-4814).
 """
 
 from __future__ import annotations
@@ -32,6 +33,8 @@ from typing import Any, Callable
 from ..facade.envelope import ExecutionMode
 from ..facade.result_codec import decode_result
 from ..replica.errors import ChangeSetConflict
+from ..replica.linked_files import linked_documents
+from ..support import file_stamps, open_files
 from . import tasks as T
 from .adopt import Cancelled, StaleState, rename_document
 from .tasks import Priority, Receipt, Task
@@ -67,12 +70,119 @@ CHANGESET_GAPS = frozenset({"CAD.CAMERA.SET", "CAD.CAMERA.DELETE", "CAD.SCENE.EN
 #: annotations' view providers; routed, apply was refused with "the GUI module is not loaded".
 #: D-B087-1/-2: CAD.BIM.SECTION_PLANE's size and symbol live on its view provider (Arch reads DisplayLength /
 #: DisplayHeight there); routed, the replica had none, so the plane was 1 mm by 1 mm and the GUI copy drew nothing.
+#: DOC.REFERENCES.LOCATE opens the file it links to. Routed (since BUG-4773), only the worker opened it: the link of
+#: the user's document led to a file that was not open and stayed on the list of missing references.
 GUI_PROCESS = frozenset({"DRAWING.EXPORT.SVG", "DRAWING.EXPORT.PDF", "DRAWING.PRINT", "CAD.DISPLAY.SET",
-                         "PUB.FOAMMESH_HANDOVER", "DRAFT.ANNOTATION_STYLE", "CAD.BIM.SECTION_PLANE"})
-#: Instant ops whose cost grows with the shape: inline only while every seed object has at most this many faces,
-#: routed otherwise. BUG-2599: SEM.SELECT_ADJACENT's edge map costs 0.10-0.15 ms a face (FoamCADCmd, build b8:
-#: 300 faces ~30-45 ms, the 2172-face pavilion ~300-360 ms), so 300 keeps an inline run under ~50 ms.
-INSTANT_MAX_FACES = {"SEM.SELECT_ADJACENT": 300}
+                         "PUB.FOAMMESH_HANDOVER", "DRAFT.ANNOTATION_STYLE", "CAD.BIM.SECTION_PLANE",
+                         "DOC.REFERENCES.LOCATE"})
+#: BUG-4779, BUG-4812: `instant-ops.json` was measured on small fixtures, so every instant op states here how large
+#: the shapes it works on may be: (which shapes, most faces of them together), or in words why size does not matter.
+#: Above the limit it is routed. `Test/test_instant_rules.py` fails for an instant op without an entry.
+#:   named       the objects its parameters name; none found: routed
+#:   dependents  those and everything built from them, which the edit rebuilds
+#:   members     the assembly it names and everything in it
+#:   model       every object of the document
+#: The limits keep an inline run near 100 ms or less (FoamCADCmd on ERE-3, a shared machine, 2026-12-23: Clearance of
+#: two 300-face bodies 1.2 s, Edge Tolerances of 300 faces 8.7 s, a dimension driving 300 faces 0.3 s and one driving
+#: 30 pockets 1.0 s, mass of an assembly of two 2000-face parts 2.1 s). BUG-2599: SEM.SELECT_ADJACENT's edge map
+#: costs 0.10-0.15 ms a face.
+_RECORDS = "writes names, values or settings; no geometry is computed or rebuilt"
+_TREE = "reads or writes the tree and the joints, not the shapes (two 2000-face parts: under 60 ms)"
+_DISPLAY = "display properties of whole objects (2000 faces: about 10 ms)"
+_PAGE = "works on one drawing page; views are drawn by TechDraw's own threads"
+INSTANT_RULES = {
+    "CAD.APPEARANCE.SET": _DISPLAY,
+    "CAD.ASSEMBLY.BOM": _TREE,
+    "CAD.ASSEMBLY.CONFIG.DELETE": _RECORDS,
+    "CAD.ASSEMBLY.CONFIG.LIST": _RECORDS,
+    "CAD.ASSEMBLY.CONFIG.SAVE": ("members", 1000),
+    "CAD.ASSEMBLY.DOF": _TREE,
+    "CAD.ASSEMBLY.EXPLODE": ("members", 1000),
+    "CAD.ASSEMBLY.EXPLODE.LINES": ("members", 400),
+    "CAD.ASSEMBLY.EXPLODE.STEP": ("members", 400),
+    "CAD.ASSEMBLY.JOINT.QUERY": _TREE,
+    "CAD.ASSEMBLY.JOINT.REMOVE": ("members", 400),
+    "CAD.ASSEMBLY.MASS": ("members", 300),
+    "CAD.ASSEMBLY.MATE.INFER": ("members", 2500),
+    "CAD.ASSEMBLY.MOTION.CREATE": _RECORDS,          # run=True is never small (BUG-3464, `_small`)
+    "CAD.ASSEMBLY.RENAME": ("members", 400),
+    "CAD.CLEARANCE": ("named", 100),
+    "CAD.CONTEXT.REFERENCE": ("dependents", 150),
+    "CAD.CONTEXT.REPAIR": ("dependents", 150),
+    "CAD.CONTEXT.SKETCH": ("dependents", 150),
+    "CAD.CONTEXT.UPDATE_MODE": ("dependents", 150),
+    "CAD.CURVE.BLEND": ("dependents", 150),
+    "CAD.CURVE.COMPOSITE": ("dependents", 150),
+    "CAD.CURVE.CREATE": ("dependents", 150),
+    "CAD.CURVE.EDIT": ("dependents", 150),
+    "CAD.CURVE.FROM_FILE": ("dependents", 150),
+    "CAD.CURVE.STYLE": ("dependents", 150),
+    "CAD.CURVE.TRIM": ("dependents", 150),
+    "CAD.DATUM.CREATE": ("dependents", 150),
+    "CAD.GROUP.ASSIGN": ("named", 100),
+    "CAD.LAYOUT.CONSUME": ("dependents", 150),
+    "CAD.LAYOUT.PUBLISH": ("dependents", 150),
+    "CAD.LAYOUT.UNPUBLISH": ("dependents", 150),
+    "CAD.LAYOUT.UPDATE_MODE": ("dependents", 150),
+    "CAD.OBJECT.RENAME": _RECORDS,
+    "CAD.PART.METADATA.SET": _RECORDS,
+    "CAD.PART.PROPERTIES.SET": _RECORDS,
+    "CAD.REFERENCE.IMAGE": "places one picture; no shape is read",
+    "CAD.SKETCH.CHAMFER": ("dependents", 150),
+    "CAD.SKETCH.CONSTRAINT.ADD": ("dependents", 150),
+    "CAD.SKETCH.CONSTRAINT.REMOVE": ("dependents", 150),
+    "CAD.SKETCH.CONSTRAINT.SET": ("dependents", 150),
+    "CAD.SKETCH.CORNER_TRIM": ("dependents", 150),
+    "CAD.SKETCH.EXTEND": ("dependents", 150),
+    "CAD.SKETCH.GEOMETRY.CREATE": ("dependents", 150),
+    "CAD.SKETCH.GEOMETRY.DELETE": ("dependents", 150),
+    "CAD.SKETCH.MOVE": ("dependents", 150),
+    "CAD.SKETCH.OFFSET": ("dependents", 150),
+    "CAD.SKETCH.PATTERN.CIRCULAR": ("dependents", 150),
+    "CAD.SKETCH.PATTERN.LINEAR": ("dependents", 150),
+    "CAD.SKETCH.RECTANGLE": ("dependents", 150),
+    "CAD.SKETCH.REGION.SYNC": ("dependents", 150),
+    "CAD.SKETCH.ROTATE": ("dependents", 150),
+    "CAD.SKETCH.SCALE": ("dependents", 150),
+    "CAD.SKETCH.STATUS": "reads one sketch",
+    "CAD.SKETCH.TRIM": ("dependents", 150),
+    "CAD.SKETCH3D.CREATE": ("dependents", 150),
+    "CAD.SURFACE.PLANAR": ("dependents", 60),
+    "CAD.SURFACE.RULED": ("dependents", 60),
+    "CAD.SURFACE.TOLERANCE": ("named", 30),
+    "CAD.VISIBILITY.FACES": ("named", 200),
+    "CAD.VISIBILITY.SET": _DISPLAY,
+    "CFD.ENCLOSURE.CYLINDER": ("named", 1000),       # subtract_obstacles is never small (a Boolean, `_small`)
+    "CFD.ENCLOSURE.SPHERE": ("named", 1000),
+    "CFD.FAN_SURFACE": _RECORDS,
+    "CFD.POROUS_JUMP": _RECORDS,
+    "CFD.SIZE_HINT": _RECORDS,
+    "DOC.CREATE": "makes an empty document",
+    "DOC.REVISION.COMPARE": _RECORDS,
+    "DOC.REVISION.CREATE": _RECORDS,
+    "DRAFT.LAYER": _RECORDS,
+    "DRAWING.DELETE": _PAGE,
+    "DRAWING.NEW_SHEET": _PAGE,
+    "DRAWING.SHEET.RENAME": _PAGE,
+    "DRAWING.VIEW.CROP": _PAGE,
+    "PARAM.BIND.PROPERTY": _RECORDS,
+    "PARAM.BIND.SKETCH": _RECORDS,
+    "PARAM.CONFIG.ADD": _RECORDS,
+    "PARAM.CONFIG.UPDATE": _RECORDS,
+    "PARAM.REGISTER": _RECORDS,
+    "PARAM.STUDY_CONTRACT": _RECORDS,
+    "PREP.PROTECT": ("named", 300),
+    "SEM.BULK_RENAME": _RECORDS,
+    "SEM.DETECT_OVERLAP": _RECORDS,
+    "SEM.FIND_UNASSIGNED": ("model", 1500),
+    "SEM.RENAME.DISPLAY": _RECORDS,
+    "SEM.RENAME.EXPORT": _RECORDS,
+    "SEM.REVIEW.LIST": _RECORDS,
+    "SEM.REVIEW.RESOLVE": _RECORDS,
+    "SEM.SELECT_ADJACENT": ("named", 300),
+    "SEM.VALIDATE": ("model", 1500),
+    "SEMANTIC.REFERENCES.REPAIR": _RECORDS,
+}
 #: BUG-4133: OCCT's blend can run without end on some edges (ShellSmall Edge8: r0.1 takes 0.07 s, r0.08 and r0.05 never
 #: return). A routed or preview blend still running after `run_limit_s` is stopped (its worker killed, nothing changed)
 #: and answered with a plain refusal. The limit grows with the body: the 2353-face pavilion's fillet took 107 s.
@@ -99,6 +209,13 @@ def blend_limit_text(command, limit: float) -> str:
             "stopped and nothing was changed. Try a larger size, or blend fewer edges at once." % (what, on, at, limit))
 
 
+def _measured(command) -> bool:
+    """Whether the facade runs a PREVIEW_ONLY command on a copy to measure it (`Facade.execute`)."""
+    from ..facade.preview import METRIC_COMMANDS  # noqa: PLC0415
+
+    return command.command_id in METRIC_COMMANDS or command.command_id == "CAD.BATCH"
+
+
 def _open_documents():
     """The documents open in this process (none headless); the kernel call stays in the cad adapter (3.2)."""
     try:
@@ -106,6 +223,15 @@ def _open_documents():
         return open_documents()
     except Exception:  # noqa: BLE001 - no application, or a document being closed
         return ()
+
+
+def _words(value) -> list:
+    """Every text and face reference inside a command's parameters, where its objects are named."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple, set)):
+        return [word for item in value for word in _words(item)]
+    return [value] if isinstance(value, str) or hasattr(value, "object_name") else []
 
 
 def seed_objects(refs) -> set:
@@ -216,6 +342,11 @@ class Scheduler:
         #: GUI holds a drawing operation while TechDraw is still drawing a view on its own thread. None: never held.
         self.pinned_hold: Callable | None = None
         self._hold_recheck = False
+        #: PLAN-038 F-17-4: `edit_hold(again)` True while a dialog of the user holds an open transaction, which is one
+        #: for the whole application: a result or a pinned command would commit it. It then calls `again` when the
+        #: dialog has ended. None: never held.
+        self.edit_hold: Callable | None = None
+        self._edit_recheck = False
         #: PLAN-019 P5 evidence: one row per preview that ran (GUI-thread cost of starting it, worker timings,
         #: submit-to-answer latency); newest last, bounded.
         self.preview_log: list = []
@@ -228,16 +359,20 @@ class Scheduler:
     def classify(self, command) -> str:
         from ..facade import history  # noqa: PLC0415
 
-        if command.mode is ExecutionMode.PREVIEW_ONLY:
-            return "instant"           # never mutates: the facade answers it without a handler
+        if command.mode is ExecutionMode.PREVIEW_ONLY and not _measured(command):
+            return "instant"           # the facade answers it without a handler (a measured one runs: BUG-4778)
         if command.command_id in (history.FACADE_LEVEL | CHANGESET_GAPS | GUI_PROCESS):
             return "pinned"
         if command.command_id.startswith("PARAM.EDIT.") or getattr(getattr(self, "facade", None), "_group_open", False) is True:
             # PLAN-028 B2: an open undo group (a live parameter edit) is a transaction on the master document; a
             # command routed to a replica would commit beside it, not in it
             return "pinned"
-        if self._other_document(command):
+        if self._other_document(command) or self._needs_window(command):
             return "pinned"
+        if command.command_id == "DOC.PACK_AND_GO" and (
+                open_files.open_below(command.params.get("target"))
+                or file_stamps.unsaved(getattr(getattr(self, "facade", None), "document", None))):
+            return "pinned"  # only this process knows which files are open (F-15-2) and what is not saved (F-1-5)
         if command.mode is ExecutionMode.EXECUTE and self._is_instant(command.command_id) and self._small(command):
             return "instant"
         return "routed"
@@ -275,35 +410,85 @@ class Scheduler:
                     return True
             except Exception:  # noqa: BLE001 - a document being closed: route as before
                 pass
-        # G-H7 H1.5: an assembly op on occurrences that link into another document names no document, but the
-        # worker cannot resolve the link either ("B2 has no resolved source"). BUG-3917: so for every command of such
-        # a document: the replica in the temporary folder breaks the links' relative paths, its recompute leaves the
-        # components without a shape and the commit is rolled back.
-        dependents = getattr(getattr(getattr(self, "facade", None), "document", None), "getDependentDocuments", None)
+        return False
+
+    def _needs_window(self, command) -> bool:
+        """BUG-3917, BUG-4773: whether a command of a document that links to other files must run in this process. A
+        replica resolves the links only beside copies of those files (`replica.linked_files`): not while one of them
+        has changes that are not saved, say. A command that names one of those documents always runs here (G-H7)."""
+        document = getattr(getattr(self, "facade", None), "document", None)
         try:
-            return dependents is not None and any(d.Name != bound for d in dependents())
-        except Exception:  # noqa: BLE001 - a document being closed: route as before
+            names = {d.Name for d in linked_documents(document)}
+        except ReferenceError:            # a document being closed: route as before
             return False
+        except Exception:  # noqa: BLE001 - links that cannot be followed
+            return True
+        if not names:
+            return False
+        if self._link_state() == "refused":
+            return True
+        return any(isinstance(word, str) and (word in names or word.split("#", 1)[0] in names)
+                   for word in _words(getattr(command, "params", None) or {}))
+
+    def _link_state(self) -> str:
+        """`PoolExecutor.link_state` ("refused" when the executor has none); the window is told why, once."""
+        ask = getattr(getattr(self, "executor", None), "link_state", None)
+        state, why = ask() if ask is not None else ("refused", "")
+        if why and why != self._linked_why and self.notice is not None:
+            self.notice(why)
+        self._linked_why = why
+        return state
+
+    #: BUG-4773: `notice(why)` tells the user why commands of this document run on the window's thread
+    notice: Callable | None = None
+    _linked_why = ""
+
+    def _linked_key(self) -> tuple:
+        return self.executor.master.linked.key
+
+    def _pin(self, task: Task, why: str) -> None:
+        """BUG-4773: a routed task that no replica can run after all (its links) is run in this process instead."""
+        from ..facade.footprint import Footprint  # noqa: PLC0415
+
+        self.events.append({"event": "pinned", "task": task.task_id, "why": why[:200]})
+        task.kind = "pinned"
+        task.footprint = Footprint(whole_document=True, whole_write=True, source="whole")
+        task.extra.pop("linked_key", None)
+        self._requeue(task)
 
     def _small(self, command) -> bool:
-        """Whether a size-bound instant op (`INSTANT_MAX_FACES`) is small enough to run inline. A seed it cannot
-        size here (a region, an unknown object, no document) is routed: a worker never stalls the GUI."""
+        """Whether an instant op's shapes are within its limit (`INSTANT_RULES`), so it runs inline. What cannot be
+        sized here (a region, an unknown object, no document) is routed: a worker never stalls the GUI."""
         if command.command_id == "CAD.ASSEMBLY.MOTION.CREATE" and command.params.get("run"):
             return False  # BUG-3464: run=True also solves every frame (MOTION.RUN, which is routed)
-        limit = INSTANT_MAX_FACES.get(command.command_id)
-        if limit is None:
+        if command.command_id.startswith("CFD.ENCLOSURE.") and command.params.get("subtract_obstacles"):
+            return False  # BUG-4812: a Boolean of the obstacles (0.25 s around a 6-face body, 26 s around 2000 faces)
+        rule = INSTANT_RULES.get(command.command_id)
+        if rule is None or isinstance(rule, str):
             return True
-        refs = command.params.get("seed_faces")
+        scope, limit = rule
         document = getattr(self.facade, "document", None)
-        if not refs or document is None:
+        if document is None:
             return False
-        if isinstance(refs, str):
-            refs = [refs]
         try:
-            for name in seed_objects(refs):
-                obj = document.getObject(name)
-                if obj is None or obj.Shape.countSubElements("Face") > limit:
+            if scope == "model":
+                objects = list(document.Objects)
+            else:
+                objects = {name: document.getObject(name) for name in seed_objects(_words(command.params))}
+                named = [obj for obj in objects.values() if obj is not None]
+                if not named and scope != "dependents":   # a new datum or curve that names nothing builds on nothing
                     return False
+                more = {"dependents": "InListRecursive", "members": "OutListRecursive"}.get(scope)
+                if more:
+                    objects.update((other.Name, other) for obj in named for other in getattr(obj, more))
+                objects = objects.values()
+            faces = 0
+            for obj in objects:
+                shape = getattr(obj, "Shape", None)
+                if shape is not None:
+                    faces += shape.countSubElements("Face")
+                    if faces > limit:
+                        return False
         except Exception:  # noqa: BLE001 - an unreadable shape is sized as large
             return False
         return True
@@ -318,14 +503,21 @@ class Scheduler:
     # -- submit --------------------------------------------------------------------------------------------
     def submit(self, command, *, then=None, priority: int = Priority.USER, supersede: bool = False,
                rebase: bool = True) -> Receipt:
+        """Queue `command` (or run it inline). `supersede`: drop a waiting task of the same command, objects and
+        parameter names; no command of the application asks for it (BUG-4814)."""
         with self._stage("submit", command.command_id):
             kind = self.classify(command)
             replay = self.facade.journal.find_by_idempotency(command.idempotency_key, command.expected_revision)
             if kind == "instant" or replay is not None:
                 return self._run_inline(command, then, "instant_inline")
             footprint = self._footprint(command)
-            if kind == "pinned":
-                from ..facade.footprint import Footprint  # noqa: PLC0415
+            from ..facade.footprint import Footprint  # noqa: PLC0415
+            if command.mode is ExecutionMode.PREVIEW_ONLY:
+                # BUG-4778: it runs on a copy: it waits for edits submitted before it and holds up only later edits
+                # of what it reads
+                footprint = Footprint(reads=footprint.reads | footprint.writes, source="preview",
+                                      whole_document=footprint.whole_document or footprint.whole_write)
+            elif kind == "pinned":
                 footprint = Footprint(whole_document=True, whole_write=True, source="whole")
             receipt = Receipt(command)
             task = Task(command=command, footprint=footprint, priority=priority, seq=next(self._seq), kind=kind,
@@ -357,6 +549,30 @@ class Scheduler:
         self._queue.append(task)
         self._admit()
         return receipt
+
+    def submit_step(self, command, start) -> Receipt:
+        """PLAN-038 F-35-1: an undo or redo of the user while commands are in flight: `start(finish)` is called once
+        every command submitted before it has landed or ended, and no later one starts until it called `finish()`.
+        `command` names it in the job list."""
+        from ..facade.footprint import Footprint  # noqa: PLC0415
+
+        receipt = Receipt(command)
+        task = Task(command=command, footprint=Footprint(whole_document=True, whole_write=True, source="whole"),
+                    priority=Priority.USER, seq=next(self._seq), kind="pinned", receipt=receipt)
+        task.extra["step"] = start
+        receipt.cancel_hook = lambda _r, _t=task: self.cancel(_t.receipt)
+        self._queue.append(task)
+        self._notify()
+        self._admit()
+        return receipt
+
+    def _run_step(self, task: Task) -> None:
+        def finish():
+            if task in self._running:
+                self._running.remove(task)
+                self._finish(task, T.COMMITTED, None)
+                self._admit()
+        task.extra["step"](finish)
 
     def _run_inline(self, command, then, stage_name) -> Receipt:
         with self._stage(stage_name, command.command_id), self._suspend(self.facade.document):
@@ -407,7 +623,8 @@ class Scheduler:
         while started:
             started = False
             ahead: list[Task] = []
-            routed_running = sum(1 for t in self._running if t.kind in ("routed", "preview"))  # one worker each
+            routed_running = sum(1 for t in self._running if t.kind in ("routed", "preview")
+                                 and not t.extra.get("edit_hold"))  # one worker each
             for task in sorted(self._queue, key=lambda t: (-t.priority, t.seq)):
                 free = ((task.kind == "pinned" and not self._held(task))
                         or (task.kind != "pinned" and routed_running < self.capacity and self._can_start(task)))
@@ -424,6 +641,10 @@ class Scheduler:
 
     def _held(self, task: Task) -> bool:
         """BUG-4262: whether `pinned_hold` keeps this pinned task in the queue for now; a re-admit is deferred."""
+        from ..facade.history import FACADE_LEVEL  # noqa: PLC0415
+
+        if task.command.command_id not in FACADE_LEVEL and self._dialog_open(task):
+            return True
         hold = self.pinned_hold
         if hold is None:
             return False
@@ -441,11 +662,36 @@ class Scheduler:
             self._defer(self.hold_poll_s, recheck)
         return held
 
+    def _dialog_open(self, task: Task, report: ExecutorReport | None = None) -> bool:
+        """F-17-4: whether `task` (its result `report`, or a pinned task before it runs) waits for a dialog of the
+        user. There is no time limit: the job list says why it waits, and Cancel drops it."""
+        def again():
+            if report is None:
+                self._edit_recheck = False
+                if not self._closing:
+                    self._admit()
+            elif task in self._running and not task.receipt.done:
+                self.on_report(task.task_id, report)
+
+        if report is None and self._edit_recheck:
+            return True
+        held = self.edit_hold is not None and bool(self.edit_hold(again))
+        if held and report is None:
+            self._edit_recheck = True
+        if held:
+            task.extra["edit_hold"] = True
+        else:
+            task.extra.pop("edit_hold", None)
+        return held
+
     def _can_start(self, task: Task) -> bool:
         if task.extra.get("writing_hold"):
             return False                     # BUG-4512: its start found the document writing; it looks again later
         if self._saving_copy():
-            return False
+            hurry = getattr(self.executor, "hurry_priming", None)
+            return False if hurry is None else hurry(task)      # it may be the warmer's copy, which gives way
+        if self._links_out() and self._link_state() == "copying":
+            return False                     # BUG-4773: admitted again when the linked files are copied
         can = getattr(self.executor, "can_start", None)
         return True if can is None else bool(can(task))
 
@@ -472,15 +718,38 @@ class Scheduler:
             self._defer(self.saving_copy_poll_s, recheck)
         return saving
 
+    def _links_out(self) -> bool:
+        try:
+            return bool(linked_documents(self.facade.document))
+        except Exception:  # noqa: BLE001 - links that cannot be followed, or a document being closed
+            return False
+
     def _start(self, task: Task) -> None:
+        if task.kind != "pinned" and self._links_out():      # BUG-4773: a linked file may have changed since `submit`
+            if self._link_state() != "ready":
+                if task.kind == "preview":
+                    self._finish_preview(task, T.FAILED, None, None, self._linked_why)
+                else:
+                    self._pin(task, self._linked_why)
+                return
+            task.extra["linked_key"] = self._linked_key()
         task.state, task.started = "running", time.monotonic()
         task.receipt.state = "running"
         self._running.append(task)
         if task.kind != "preview":
             self._notify()
+        if "step" in task.extra:
+            self._run_step(task)
+            return
         if task.kind == "pinned":
             try:
                 with self._stage("pinned_inline", task.command.command_id), self._suspend(self.facade.document):
+                    if task.extra.pop("settle_linked", False):
+                        # BUG-5016: a part file waiting for a rebuild was rebuilt inside the command's transaction and
+                        # got an undo step of its own; the live preview, now in a worker, no longer rebuilds it first
+                        from ..facade.preview import settle_linked_documents  # noqa: PLC0415
+
+                        settle_linked_documents(self.facade.document)
                     result = self.facade.execute(self._stamped(task))
             except Exception as exc:  # noqa: BLE001
                 if task in self._running:   # BUG-2538: a lane closed under a pinned task must not raise
@@ -544,16 +813,38 @@ class Scheduler:
             pass
         return BLEND_LIMIT_BASE_S + BLEND_LIMIT_PER_FACE_S * faces
 
+    def _rolling_ball_s(self, command) -> float:
+        """BUG-5050: the time to add for a fillet OCCT refuses and the rolling ball then makes (a propeller's root:
+        about 40 s); 0 for every other blend. Asked only once a blend is at its limit, so it costs the others nothing."""
+        if command.command_id != "CAD.FILLET":
+            return 0.0
+        try:
+            from ..cad.rolling_fillet import time_limit_s  # noqa: PLC0415
+            from ..cad.units import to_mm  # noqa: PLC0415
+
+            base = self.facade.document.getObject(str(command.params["base"]).split(".", 1)[0])
+            return time_limit_s(base.Shape, command.params["edges"], to_mm(command.params["radius"]))
+        except Exception:  # noqa: BLE001 - unreadable parameters or base: the plain limit stands
+            return 0.0
+
     def _arm_run_limit(self, task: Task) -> None:
         limit = self.run_limit_s(task.command) if self._defer is not None else None
         if limit is not None:
             task.extra["run_limit_s"] = limit
-            self._defer(limit, lambda: self._stop_at_limit(task, limit))
+            run = task.extra["limited_run"] = object()   # BUG-4813: this run's own mark; `on_report` takes it away
+            self._defer(limit, lambda: self._stop_at_limit(task, limit, run))
 
-    def _stop_at_limit(self, task: Task, limit: float) -> None:
+    def _stop_at_limit(self, task: Task, limit: float, run, longer: bool = False) -> None:
         """A blend still running at its limit: kill its worker and refuse it in plain words (BUG-4133)."""
         if self._closing or task not in self._running or task.receipt.done:
             return                          # it reported, was cancelled, or the document closed
+        if task.extra.get("limited_run") is not run:
+            return                          # BUG-4813: that run reported (its result waits, or a later run started)
+        more = 0.0 if longer else self._rolling_ball_s(task.command)
+        if more:
+            task.extra["run_limit_s"] = limit + more
+            self._defer(more, lambda: self._stop_at_limit(task, limit + more, run, longer=True))
+            return
         self._running.remove(task)
         from ..facade.envelope import CommandResult, LifecycleState  # noqa: PLC0415
 
@@ -574,9 +865,12 @@ class Scheduler:
         return task.command
 
     def _threads(self) -> int:
-        from ..compute.budget import threads_for  # noqa: PLC0415
+        """The threads of the task that starts now: beside every task the pool runs, previews and other documents'
+        included (BUG-4808)."""
+        from ..compute.budget import share_beside  # noqa: PLC0415
 
-        return threads_for(max(1, sum(1 for t in self._running if t.kind == "routed")))
+        given = getattr(self.executor, "threads_given", None)
+        return share_beside(given() if given is not None else 0)
 
     # -- completion ----------------------------------------------------------------------------------------
     def on_report(self, task_id: str, report: ExecutorReport) -> None:
@@ -585,6 +879,7 @@ class Scheduler:
         if task is None:
             return
         self._running.remove(task)
+        task.extra.pop("limited_run", None)
         if self._closing:
             return      # BUG-2457: the document is closed (or closing); nothing may read or adopt into it
         report = self._named_for_master(report)           # BUG-2216: detail text names the master document
@@ -594,9 +889,12 @@ class Scheduler:
             return
         try:
             if report.kind == "done":
-                if self._hold_for_busy(task, report):
+                if self._hold_for_dialog(task, report) or self._hold_for_busy(task, report):
                     return
                 self._adopt(task, report)
+            elif report.kind == "linked":
+                task.extra["settle_linked"] = True
+                self._pin(task, report.detail)
             elif report.kind == "resync":
                 task.extra["resyncs"] = task.extra.get("resyncs", 0) + 1
                 if report.detail.startswith("replica lacks"):  # BUG-4691: kept for the record, then re-snapshotted
@@ -604,7 +902,10 @@ class Scheduler:
                     _log_line("[FoamCAD] %s: worker %s %s; it is copied again\n"
                               % (task.command.command_id, report.worker, report.detail[:200]))
                 if task.extra["resyncs"] > 3:
-                    self._finish(task, T.FAILED, None, "the worker replica could not be brought in step")
+                    if "linked_key" in task.extra:
+                        self._pin(task, "its replica could not be brought in step")
+                    else:
+                        self._finish(task, T.FAILED, None, "the worker replica could not be brought in step")
                 else:
                     self._requeue(task)
             elif report.kind == "crashed" and report.detail.startswith(START_FAILED) \
@@ -630,14 +931,30 @@ class Scheduler:
         return report
 
     def _adopt(self, task: Task, report: ExecutorReport) -> None:
+        key = task.extra.get("linked_key")
+        if key is not None and (self._link_state() != "ready" or self._linked_key() != key):
+            self.executor.discard(task, report)
+            self._pin(task, "a linked file changed while it ran")     # BUG-4773: worked out with the old one
+            return
         result = decode_result(report.result)
+        for here, name in (report.outcome.get("linked_names") or {}).items():
+            result = rename_document(result, here + "#", name + "#")
         replica_name = report.outcome.get("doc_name", "")
         master_name = getattr(self.facade.document, "Name", "")
         if replica_name and master_name and replica_name != master_name:
             result = rename_document(result, replica_name, master_name)   # BUG-2216
+        if task.command.mode is ExecutionMode.PREVIEW_ONLY:   # BUG-4778: nothing to adopt, as when it runs inline
+            self.executor.settled(task, report)
+            task.receipt.timings = dict(report.timings)
+            self._finish(task, result.status.value, result)
+            return
         merge = self.executor.merge_function(task, report) if report.committed else None
+        # F-29-1: without a child revision (a read) nothing lands, and it does not wait for a dialog of the user either
+        # (`_hold_for_dialog`): suspending would make a revision of what that dialog has changed so far.
+        lands = (report.outcome or {}).get("child") is not None
         try:
-            with self._stage("adopt", task.command.command_id), self._suspend(self.facade.document):
+            with self._stage("adopt", task.command.command_id), \
+                    self._suspend(self.facade.document) if lands else contextlib.nullcontext():
                 final = self.facade.adopt_remote(task.command, result, report.outcome, merge=merge)
         except Cancelled as exc:   # BUG-2540: cancelled while its worker result was adopted; nothing kept
             self.executor.discard(task, report)
@@ -672,6 +989,20 @@ class Scheduler:
                        ("ApplyingChangeSet", "Recomputing", "Transacting", "Restoring"))
         except Exception:  # noqa: BLE001 - a closed document: nothing to wait for
             return False
+
+    def _hold_for_dialog(self, task: Task, report: ExecutorReport) -> bool:
+        """F-17-4: a result that would open a transaction waits until the dialog of the user has ended. The task stays
+        in `_running` (its footprint still holds) but gives its worker to the next command."""
+        parked = task.extra.get("edit_hold")
+        if (report.outcome or {}).get("child") is None or not self._dialog_open(task, report):
+            return False
+        self._running.append(task)
+        if not parked:
+            park = getattr(self.executor, "parked", None)
+            if park is not None:
+                park(task)
+            self._notify()
+        return True
 
     def _hold_for_busy(self, task: Task, report: ExecutorReport, refused: bool = False) -> bool:
         """BUG-2597: a worker result that arrives while the document is busy waits for it, keeping the result.
@@ -883,3 +1214,6 @@ class Scheduler:
         self.executor.shutdown()
         if self.facade.scheduler is self:
             self.facade.scheduler = None
+        # BUG-5052: a worker's late answer, queued for the owner thread, holds this scheduler. With the Facade it held
+        # the closed document's whole history past the one collection its close makes (Gui/commands.py `_refreeze`).
+        self.facade = SimpleNamespace(document=self.facade.document, scheduler=None)

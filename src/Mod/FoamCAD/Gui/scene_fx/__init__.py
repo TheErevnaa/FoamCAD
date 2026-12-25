@@ -215,17 +215,19 @@ def _dirty(doc) -> None:  # pragma: no cover - GUI
 
 
 class _SelectionObserver:  # pragma: no cover - GUI
-    def addSelection(self, doc, obj, sub, pos):  # noqa: N802 - FoamCAD API
-        _refresh_selection(doc)
+    """BUG-5032: one refresh per burst of selection events; at every add it read the whole selection again."""
 
-    def removeSelection(self, doc, obj, sub):  # noqa: N802
-        _refresh_selection(doc)
+    def __init__(self):
+        from PySide import QtCore
 
-    def setSelection(self, doc):  # noqa: N802
-        _refresh_selection(doc)
+        from ..coalesce import Coalescer
 
-    def clearSelection(self, doc):  # noqa: N802
-        _refresh_selection(doc or None)
+        self._refresh = Coalescer(_refresh_selection, lambda fn: QtCore.QTimer.singleShot(0, fn))
+
+    def _changed(self, *_args):
+        self._refresh.request()
+
+    addSelection = removeSelection = setSelection = clearSelection = _changed  # noqa: N815 - FoamCAD API
 
 
 def _box_measured(name) -> None:  # pragma: no cover - GUI

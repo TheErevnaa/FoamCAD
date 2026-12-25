@@ -31,6 +31,7 @@ from pathlib import Path
 
 from ..facade.envelope import EntityRef, OperationArtifact
 from . import layout_model as M
+from .containers import take_out
 from .layout_model import LayoutRefusal
 
 _ALIAS = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
@@ -732,7 +733,7 @@ def repair(ctx) -> None:
         holder = _write_store(ctx, doc, M.LINKS_OBJECT, M.LINKS_PROPERTY, "Layout references", links)
         obj = doc.getObject(link["object"])
         if obj is not None and link["kind"] != "parameter":
-            holder.removeObject(obj)
+            take_out(holder, obj)
             _record(ctx, obj, False)
         ctx.warnings.append(f"{local}: link broken; {link['object']} is now independent geometry and no longer follows "
                             f"{Path(link['source']).name}")

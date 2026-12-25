@@ -15,11 +15,13 @@ from __future__ import annotations
 from .param_spec import P
 from .value_types import (
     BOOLEAN,
+    DOTTED,
     MAPPING,
     NUMBER,
     SEMANTIC_ID,
     STRING,
     WHOLE_OBJECT,
+    AnyOf,
     Enum,
     Integer,
     ListOf,
@@ -86,7 +88,7 @@ SPEC_FMH_A: dict = {
         'region': P(SEMANTIC_ID, 'Stable ID of the volume region.', required=True),
         'rotor_bodies': P(ListOf(WHOLE_OBJECT, single_ok=True), 'The bodies that turn with the zone.',
                           default='None'),
-        'axis_source': P(STRING, 'The face or joint the rotation axis was taken from.', default='None'),
+        'axis_source': P(AnyOf(DOTTED, WHOLE_OBJECT), 'The face or joint the rotation axis was taken from.', default='None'),
     },
 }
 

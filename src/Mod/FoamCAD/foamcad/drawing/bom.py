@@ -248,6 +248,29 @@ def view_local(box, direction, xdirection, point):
     return sum(a * b for a, b in zip(rel, x)), sum(a * b for a, b in zip(rel, up))
 
 
+def closed_up(at, spans, gap):
+    """Where coordinate ``at`` is drawn once the removed ``spans`` [(low, high), ...] are closed to ``gap`` each, as
+    TechDraw's broken view does it: what lies below a break moves up to it (BUG-4880)."""
+    return at + sum((high - max(at, low)) * (1.0 - gap / (high - low)) for low, high in spans if at < high)
+
+
+def opened_up(at, spans, gap):
+    """``closed_up`` read back."""
+    for low, high in sorted(spans, reverse=True):  # the uppermost break does not move the ones above it
+        if at >= high:
+            break
+        at -= (high - low - gap) if at <= high - gap else (high - at) * ((high - low) / gap - 1.0)
+    return at
+
+
+def turned(point, degrees):
+    """(x, y) turned by ``degrees`` counterclockwise, as TechDraw draws a view by its Rotation (BUG-4848)."""
+    if not degrees:
+        return float(point[0]), float(point[1])
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return point[0] * c - point[1] * s, point[0] * s + point[1] * c
+
+
 def detail_spec(base_scale, radius, magnification):
     """Scale and radius of a detail view; ``magnification`` is relative to the base view (default 4)."""
     if not radius > 0:

@@ -236,6 +236,7 @@ public:
     void waitingForFaces(bool s) { m_waitingForFaces = s; }
     bool waitingForHlr() const { return m_waitingForHlr; }
     void waitingForHlr(bool s) { m_waitingForHlr = s; }
+    void updateMissed() { m_updateMissed = true; }
     virtual bool waitingForResult() const;
     void progressValueChanged(int v);
 
@@ -264,6 +265,7 @@ protected:
                                                             const gp_Ax2& viewAxis);
     virtual TechDraw::GeometryObjectPtr makeGeometryForShape(const TopoDS_Shape& shape);//const??
     void partExec(TopoDS_Shape& shape);
+    bool redoMissedUpdate();
     virtual void addPoints(void);
 
     void extractFaces();
@@ -283,6 +285,7 @@ private:
     bool nowUnsetting;
     bool m_waitingForFaces;
     bool m_waitingForHlr;
+    bool m_updateMissed{false};
 
     QMetaObject::Connection connectHlrWatcher;
     QFutureWatcher<void> m_hlrWatcher;

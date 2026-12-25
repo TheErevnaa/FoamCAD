@@ -172,6 +172,8 @@ def three_d_mode(live, lane):
         return gdoc.getInEdit() is not None
 
     ok = live.ex("CAD.SKETCH.CONSTRAIN", name="SR", width=mm(30), height=mm(15), plane="XY")[0]
+    # a sketch left for the first time gets its region, a step of its own (BUG-4916); 3D Mode itself must add none
+    ok = ok and live.ex("CAD.SKETCH.REGION.SYNC", source="SR")[0]
     if not lane.check(ok and live.gui(edit), "3000 fixture: sketch SR in edit"):
         return
     names0 = live.gui(lambda d: list(d.UndoNames))

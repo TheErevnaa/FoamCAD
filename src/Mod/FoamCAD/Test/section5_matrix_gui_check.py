@@ -67,7 +67,7 @@ def main():
     from Gui.ribbon_spec import iter_buttons
     from Gui.commands import invoke, session
     from Gui.history_observer import install as install_history
-    from Gui import preview as preview_module
+    from Gui import number_box, preview as preview_module
     from foamcad.facade import Quantity
 
     chunk, _, total = (os.environ.get("FOAMCAD_S5_CHUNK") or "0/1").partition("/")
@@ -149,6 +149,7 @@ def main():
         patch(QtWidgets.QFileDialog, "getExistingDirectory", ""),
         patch(QtWidgets.QInputDialog, "getText", ("", False)),
         patch(QtWidgets.QInputDialog, "getDouble", (0.0, False)),
+        patch(number_box, "ask_number", (0.0, False)),
         patch(QtWidgets.QInputDialog, "getInt", (0, False)),
         patch(QtWidgets.QInputDialog, "getItem", ("", False)),
         patch(QtWidgets.QMessageBox, "question", QtWidgets.QMessageBox.No),

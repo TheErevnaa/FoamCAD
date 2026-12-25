@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from foamcad.agent.discovery import register_families  # noqa: E402
+from foamcad.cad import linked_edit  # noqa: E402
 from foamcad.facade.envelope import Actor, Source  # noqa: E402
 from foamcad.facade.params import DECLARED, unchanged  # noqa: E402
 from foamcad.capability import CapabilityRegistry  # noqa: E402
@@ -57,6 +58,10 @@ class TestEveryOpDeclared(unittest.TestCase):
                     # The batch runs the IF-04 check on each step's own params,
                     # and defers a step's CAD.LOFT when it has a target.
                     read -= _keys_read(unchanged, set()) | {"target"}
+                if op in ("CAD.BATCH", "CAD.HISTORY.INSERT"):
+                    # BUG-4747: they run each inner operation by the linked-copy rules, which read its own params.
+                    read -= set().union(*(_keys_read(fn, set()) for fn in (
+                        linked_edit.run, linked_edit.resolve, linked_edit.join_members)))
                 if op == "SEM.SURFACE.CREATE.BATCH":
                     # A6-02: each `regions` entry is run as one SEM.SURFACE.CREATE (its keys are typed by the
                     # entry's Mapping, a subset of that op's), so the create keys are not keys of the batch.

@@ -100,6 +100,21 @@ class SpinBoxTrackingTests(unittest.TestCase):
         QTest.keyClicks(spin, '7')  # typed, not yet interpreted
         self.assertEqual(edited, {'distance'})
 
+    def test_typed_text_is_an_edit_while_no_window_is_active(self):
+        """BUG-4927: Qt names no focus widget then; the window's own one has the keyboard."""
+        window = self.QtWidgets.QWidget()  # never shown, so never active
+        spin, other = self.QtWidgets.QDoubleSpinBox(window), self.QtWidgets.QDoubleSpinBox(window)
+        self.addCleanup(window.close)
+        edited = set()
+        options_host._track_user_edits(spin, 'distance', edited)
+        options_host._track_user_edits(other, 'angle', edited)
+        with patch.object(self.QtWidgets.QApplication, 'focusWidget', staticmethod(lambda: None)):
+            spin.setFocus()
+            other.setValue(3.0)  # a command's own sync
+            self.assertEqual(edited, set())
+            spin.lineEdit().setText('7')
+        self.assertEqual(edited, {'distance'})
+
 
 class ChangeEpochTests(unittest.TestCase):
 
@@ -287,6 +302,36 @@ class FileDialogNativePreferenceTests(unittest.TestCase):
             self.assertTrue(options_host._input_enabled())
         with patch.dict(os.environ, {"FOAMCAD_MCP_INPUT": ""}):
             self.assertFalse(options_host._input_enabled())
+
+
+class DocumentLeftTests(unittest.TestCase):
+    """BUG-5047: what a dialog was asked for is not done in another document, or in none."""
+
+    def ask(self, mode, after, **more):
+        """The answer of file_dialog when *after* is the active document once the dialog closed, and the messages."""
+        said, app = [], types.SimpleNamespace(ActiveDocument="before")
+
+        def dialog(mode_, *_args, with_filter=False, **_more):
+            app.ActiveDocument = after
+            chosen = ["a.step"] if mode_ == "open_many" else "a.step"
+            return (chosen, "STEP") if with_filter else chosen
+
+        with patch.object(options_host, "FoamApp", app), patch.object(options_host, "_file_dialog", dialog), \
+                patch("Gui.statusbar.say", lambda text, ms=0: said.append(text)):
+            return options_host.file_dialog(mode, None, "Caption", **more), said
+
+    def test_the_same_document_keeps_the_answer(self):
+        self.assertEqual(self.ask("open", "before"), ("a.step", []))
+
+    def test_a_document_gone_or_another_one_is_a_cancel_that_is_said(self):
+        for after in (None, "other"):
+            for mode, nothing in (("open", ""), ("save", ""), ("folder", ""), ("open_many", [])):
+                chosen, said = self.ask(mode, after)
+                self.assertEqual((chosen, len(said)), (nothing, 1), (mode, after))
+            self.assertEqual(self.ask("open", after, with_filter=True)[0], ("", ""))
+
+    def test_a_file_that_is_not_for_the_document_is_kept(self):
+        self.assertEqual(self.ask("save", None, any_document=True), ("a.step", []))
 
 
 class QtFileDialogTests(unittest.TestCase):

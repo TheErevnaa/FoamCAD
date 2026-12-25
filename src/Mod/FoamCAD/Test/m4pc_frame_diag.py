@@ -8,6 +8,7 @@ import json
 import os
 import statistics
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -21,7 +22,8 @@ def main():
     app = QtWidgets.QApplication.instance()
     window = FoamGui.getMainWindow()
     out = {"exp": {}}
-    path = os.environ.get("M4PC_FILE", r"C:\Users\kiran\AppData\Local\Temp\foamcad-q20\q20_10000_lightweight.FCStd")
+    path = os.environ.get("M4PC_FILE") or os.path.join(tempfile.gettempdir(), "foamcad-q20",
+                                                       "q20_10000_lightweight.FCStd")
     outp = Path(os.environ["M4PC_OUT"])
     exps = [e for e in os.environ.get("M4PC_EXP", "").split(",") if e]
 

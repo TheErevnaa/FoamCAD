@@ -61,7 +61,7 @@
         <number>6</number>
        </property>
        <item row="0" column="0">
-        <widget class="QDoubleSpinBox" name="floatSpinBox"/>
+        <widget class="Gui::DecimalSpinBox" name="floatSpinBox"/>
        </item>
       </layout>
      </widget>
@@ -104,6 +104,11 @@
  </widget>
  <layoutdefault spacing="6" margin="11"/>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::UIntSpinBox</class>
    <extends>QSpinBox</extends>

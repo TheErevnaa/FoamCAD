@@ -365,23 +365,22 @@ bool Mirroring::accept()
         label = QString::fromUtf8(escapedLabel.c_str());
 
         QString code = QStringLiteral(
-                           "__doc__=FoamApp.getDocument(\"%1\")\n"
+                           "__doc__=FoamApp.getDocument(\"%7\")\n"
                            "__doc__.addObject(\"Part::Mirroring\")\n"
-                           "__doc__.ActiveObject.Source=__doc__.getObject(\"%2\")\n"
-                           "__doc__.ActiveObject.Label=u\"%3\"\n"
-                           "__doc__.ActiveObject.Normal=(%4,%5,%6)\n"
-                           "__doc__.ActiveObject.Base=(%7,%8,%9)\n"
+                           "__doc__.ActiveObject.Source=__doc__.getObject(\"%8\")\n"
+                           "__doc__.ActiveObject.Label=u\"%9\"\n"
+                           "__doc__.ActiveObject.Normal=(%1,%2,%3)\n"
+                           "__doc__.ActiveObject.Base=(%4,%5,%6)\n"
                            "__doc__.ActiveObject.MirrorPlane=(%10)\n"
                            "del __doc__"
         )
-                           .arg(this->document, shape, label)
                            .arg(normx)
                            .arg(normy)
                            .arg(normz)
-                           .arg(basex)
-                           .arg(basey)
-                           .arg(basez)
-                           .arg(selectionString);
+                           .arg(basex, 0, 'g', 17)
+                           .arg(basey, 0, 'g', 17)
+                           .arg(basez, 0, 'g', 17)
+                           .arg(this->document, shape, label, selectionString);  // last: a label may hold "%4"
         Gui::Command::runCommand(Gui::Command::App, code.toUtf8());
         QByteArray from = shape.toLatin1();
         Gui::Command::copyVisual("ActiveObject", "ShapeAppearance", from);

@@ -46,6 +46,14 @@ class _Sketch:
         self.ConstraintCount = len(self.constraints)
         return self.ConstraintCount - 1
 
+    def getGeometryId(self, index):
+        return index + 1
+
+    @property
+    def Constraints(self):  # noqa: N802 - FoamCAD API; enough for a constraint on one curve
+        return [SimpleNamespace(Type=c[0], Name="", First=c[1], FirstPos=0, Second=-2000, SecondPos=0, Third=-2000,
+                                ThirdPos=0) for c in self.constraints]
+
     def renameConstraint(self, index, name):
         self.renamed[index] = name
 
@@ -85,6 +93,7 @@ class TestSketchOperations(unittest.TestCase):
         self.doc = _Doc(self.sketch)
         self.foamcad = ModuleType("FoamApp")
         self.foamcad.Vector = lambda x, y, z: (x, y, z)
+        self.foamcad.getActiveTransaction = lambda: None
         self.part = ModuleType("Part")
         self.part.LineSegment = lambda start, end: ("line", start, end)
         self.part.Circle = lambda center, axis, radius: ("circle", center, axis, radius)
@@ -208,7 +217,8 @@ class TestSketchOperations(unittest.TestCase):
                 sketch_fillet(_ctx(self.doc, sketch="Sketch", radius=3.0, corners=[[0, 2]]))
         self.assertEqual(calls, [(0, 1, "a", "b", 3.0)])
         self.assertEqual(self.sketch.constraints, [("Radius", 2, 3.0)])
-        self.assertEqual(ctx.artifacts[0].payload["arcs"], [2])
+        payload = ctx.artifacts[0].payload
+        self.assertEqual((payload["arcs"], payload["removed_constraints"], payload["geometry_map"]), ([2], [], {}))
 
 
 if __name__ == "__main__":

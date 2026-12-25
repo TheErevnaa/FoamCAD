@@ -32,9 +32,10 @@ class SaveAsOverOpen(unittest.TestCase):
         self.assertIn("confirm_replace_open", body)
         core = (ROOT.parents[1] / "Gui" / "Document.cpp").read_text(encoding="utf-8")
         body = core[core.index("bool Document::saveAs()"):]
-        body = body[:body.index("saveAs(u")]
+        self.assertIn("!mayReplaceOpenFile(getDocument(), fn)", body[:body.index("saveAs(u")])
+        body = core[core.index("static bool mayReplaceOpenFile("):core.index("bool Document::saveAs()")]
         self.assertIn("File open in another tab", body)
-        self.assertIn("QMessageBox::No\n            );", body.replace("\r\n", "\n"))
+        self.assertIn("QMessageBox::No\n        );", body.replace("\r\n", "\n"))
 
 
 if __name__ == "__main__":

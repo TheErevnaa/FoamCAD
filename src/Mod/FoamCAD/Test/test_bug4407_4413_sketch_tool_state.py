@@ -17,6 +17,7 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _MODULE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_MODULE))
@@ -99,6 +100,42 @@ class SketchToolStateTests(unittest.TestCase):
         self.assertIsNone(self.state(""))
         self.assertIsNone(self.state("DSH_Dimension", editing=None))
         self.assertIsNone(self.state(None))     # SketcherGui without activeTool
+
+
+class EditingStateTests(unittest.TestCase):
+    """BUG-5103: ui_state said "editing": None while an assembly was active (its view provider has no .Object)."""
+
+    def editing(self, in_edit, *assemblies):
+        import Gui
+
+        document = types.SimpleNamespace(Name="Doc", findObjects=lambda kind: list(assemblies))
+        gui = types.ModuleType("FoamGui")
+        gui.getDocument = lambda name: types.SimpleNamespace(getInEdit=lambda: in_edit)
+        gui.Control = types.SimpleNamespace(activeDialog=lambda: False)
+        toolmode = types.ModuleType("Gui.toolmode")
+        toolmode.armed = lambda: None
+        options_host = types.ModuleType("Gui.options_host")
+        options_host._find = lambda: None
+        panel = types.ModuleType("Gui.panel")
+        panel.open_tool_dock = lambda: None
+        with patch_modules({"FoamApp": types.ModuleType("FoamApp"), "FoamGui": gui, "Gui.toolmode": toolmode,
+                            "Gui.options_host": options_host, "Gui.panel": panel}), \
+                mock.patch.object(Gui, "toolmode", toolmode, create=True):
+            from Gui.input_tools import _tool_state
+
+            return _tool_state(document)["editing"]
+
+    @staticmethod
+    def assembly(name, in_edit):
+        return types.SimpleNamespace(Name=name, ViewObject=types.SimpleNamespace(isInEditMode=lambda: in_edit))
+
+    def test_bug5103_the_active_assembly_is_named(self):
+        self.assertEqual(self.editing(object(), self.assembly("Idle", False), self.assembly("Active", True)), "Active")
+
+    def test_a_sketch_in_edit_and_nothing_in_edit(self):
+        sketch = types.SimpleNamespace(Object=types.SimpleNamespace(Name="Sketch"))
+        self.assertEqual(self.editing(sketch, self.assembly("Idle", False)), "Sketch")
+        self.assertIsNone(self.editing(None, self.assembly("Idle", False)))
 
 
 if __name__ == "__main__":

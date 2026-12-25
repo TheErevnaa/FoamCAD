@@ -106,7 +106,10 @@ def main():
         check(len(doc.UndoNames) - undo0 == 1, "the drag is one undo step (%s)" % doc.UndoNames[:4])
         check(doc.UndoNames[:1] == ["Trim edges"], "the step is named 'Trim edges' (%s)" % doc.UndoNames[:1])
 
-        # a click on one more piece is one step; a click on empty space is none
+        # a click on one more piece is one step; a click on empty space is none. BUG-4862: a tool started by its
+        # command works once, so Trim starts again for each
+        FoamGui.runCommand("Sketcher_Trimming", 0)
+        wait(400)
         undo1 = len(doc.UndoNames)
         piece = live.to_qt(view, vp, (15.0, -12.0, 0.0))
         live.send(vp, QtCore.QEvent.MouseMove, piece, QtCore.Qt.NoButton)
@@ -115,6 +118,8 @@ def main():
         live.release(vp, piece)
         wait(500)
         check(len(doc.UndoNames) - undo1 == 1, "a click trims one piece in one step (%s)" % doc.UndoNames[:3])
+        FoamGui.runCommand("Sketcher_Trimming", 0)
+        wait(400)
         undo2 = len(doc.UndoNames)
         empty = live.to_qt(view, vp, (52.0, 15.0, 0.0))
         live.send(vp, QtCore.QEvent.MouseMove, empty, QtCore.Qt.NoButton)
@@ -205,6 +210,8 @@ def main():
         wait(800)
         dock = options()
         shown = dock.widget() if dock is not None and dock.isVisible() else None
+        if isinstance(shown, QtWidgets.QScrollArea):  # M7 D-B081-1: a hosted widget scrolls
+            shown = shown.widget()
         box, _group = host._find_box()
         record["tool_settings"] = {
             "dock": getattr(dock, "_foamcad_tool_id", None) if dock is not None else None,

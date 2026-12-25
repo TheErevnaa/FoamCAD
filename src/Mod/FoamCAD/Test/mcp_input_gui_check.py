@@ -521,16 +521,23 @@ def stolen(client):
               % (front, short(value)))
         client.tool('input_keys', keys=['Escape'])
 
-        # a window that never gives the activation back: a retryable error, nothing delivered
+        # a window that never gives the activation back: keys arrive in the same call that takes it (BUG-3267); a
+        # click waits for a settled activation: a retryable error before its first mouse event
         front = in_front(-1)
         before = on_gui(lambda: FIX['returns'])
         value, error = client.tool('input_keys', widget='P24Field', keys=['Return'])
         returns = on_gui(lambda: FIX['returns']) - before
+        check(front == 'P24Thief' and not error and returns == 1,
+              'BUG-3267: with a window that always takes the activation back, Return to a panel field still commits '
+              'once (commits %d; %s)' % (returns, short(value)))
+        front = in_front(-1)
+        value, error = client.tool('input_pointer', action='click', widget='P24Combo')
+        opened = on_gui(lambda: FIX['dock'].findChild(QtWidgets.QComboBox, 'P24Combo').view().isVisible())
         details = (value or {}).get('details') or {}
         check(front == 'P24Thief' and error and value.get('retryable') is True
-              and details.get('reason') == 'window_not_active' and returns == 0,
-              'P24-W1D-003: when the window cannot be made active the call fails retryable and delivers nothing '
-              '(commits %d; %s)' % (returns, short(value)))
+              and details.get('reason') == 'window_not_active' and details.get('step') == 'move' and not opened,
+              'P24-W1D-003: when the window cannot be made active a click fails retryable and delivers nothing '
+              '(list open %s; %s)' % (opened, short(value)))
     finally:
         on_gui(away)
         on_gui(lambda: QtCore.QTimer.singleShot(0, lambda: QtWidgets.QApplication.setActiveWindow(FIX['dock'].window())))

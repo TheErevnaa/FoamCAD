@@ -21,6 +21,7 @@
  *                                                                          *
  ***************************************************************************/
 
+#include <algorithm>
 #include <boost/core/ignore_unused.hpp>
 #include <cmath>
 #include <vector>
@@ -47,6 +48,7 @@
 #include <OndselSolver/ASMTSimulationParameters.h>
 #include <OndselSolver/ASMTAssembly.h>
 #include <OndselSolver/ASMTMarker.h>
+#include <OndselSolver/ASMTRefPoint.h>
 #include <OndselSolver/ASMTPart.h>
 #include <OndselSolver/ASMTJoint.h>
 #include <OndselSolver/ASMTAngleJoint.h>
@@ -73,6 +75,10 @@
 #include <OndselSolver/ASMTScrewJoint.h>
 #include <OndselSolver/ASMTSphSphJoint.h>
 #include <OndselSolver/ASMTTime.h>
+#include <OndselSolver/ConstraintSet.h>
+#include <OndselSolver/Part.h>
+#include <OndselSolver/RedundantConstraint.h>
+#include <OndselSolver/System.h>
 #include <OndselSolver/ASMTConstantGravity.h>
 #include <OndselSolver/ExternalSystem.h>
 #include <OndselSolver/enum.h>
@@ -91,6 +97,22 @@ using namespace MbD;
 
 
 namespace PartApp = Part;
+
+
+namespace
+{
+void putAt(ASMTPart& part, const Base::Placement& place)
+{
+    const Base::Vector3d pos = place.getPosition();
+    Base::Matrix4D mat;
+    place.getRotation().getValue(mat);
+    const Base::Vector3d r0 = mat.getRow(0);
+    const Base::Vector3d r1 = mat.getRow(1);
+    const Base::Vector3d r2 = mat.getRow(2);
+    part.setPosition3D(pos.x, pos.y, pos.z);
+    part.setRotationMatrix(r0.x, r0.y, r0.z, r1.x, r1.y, r1.z, r2.x, r2.y, r2.z);
+}
+}  // namespace
 
 
 // ================================ Assembly Object ============================
@@ -133,6 +155,11 @@ App::DocumentObjectExecReturn* AssemblyObject::execute()
     );
     if (hGrp->GetBool("SolveOnRecompute", true)) {
         solve(false, false);  // No need to update jcs since recompute updated them.
+        // FoamCAD (BUG-5031): nobody reads the result here, so the window says it, once.
+        if (!solveProblem.empty() && solveProblem != shownProblem) {
+            Base::Console().error(getFullLabel(), "%s\n", solveProblem.c_str());
+        }
+        shownProblem = solveProblem;
     }
     return ret;
 }
@@ -140,6 +167,7 @@ App::DocumentObjectExecReturn* AssemblyObject::execute()
 int AssemblyObject::solve(bool enableRedo, bool updateJCS)
 {
     lastDoF = numberOfComponents() * 6;
+    solveProblem.clear();
 
     ensureIdentityPlacements();
 
@@ -147,13 +175,14 @@ int AssemblyObject::solve(bool enableRedo, bool updateJCS)
     objectPartMap.clear();
     motions.clear();
 
+    std::vector<App::DocumentObject*> joints = getJoints(updateJCS);
+    heldParts = bundleFixed ? std::vector<App::DocumentObject*>() : looseSubAssemblyParts(joints);
+
     auto groundedObjs = fixGroundedParts();
     if (groundedObjs.empty()) {
         // If no part fixed we can't solve.
         return -6;
     }
-
-    std::vector<App::DocumentObject*> joints = getJoints(updateJCS);
 
     removeUnconnectedJoints(joints, groundedObjs);
 
@@ -163,15 +192,74 @@ int AssemblyObject::solve(bool enableRedo, bool updateJCS)
         savePlacementsForUndo();
     }
 
-    try {
-        mbdAssembly->runPreDrag();
+    std::string failure;
+    auto run = [&]() {
+        try {
+            mbdAssembly->runPreDrag();
+            // It may sooner turn a fixed part than give up another joint.
+            const std::string moved = groundedPartMoved();
+            if (moved.empty()) {
+                return true;
+            }
+            failure = "the fixed part " + moved + " was moved";
+        }
+        catch (const std::exception& e) {
+            failure = e.what();
+        }
+        catch (...) {
+            failure = "unhandled exception";
+        }
+        return false;
+    };
+
+    bool solved = run();
+    std::vector<App::DocumentObject*> notHeld;
+    if (solved) {
+        notHeld = jointsNotHeld(joints);
     }
-    catch (const std::exception& e) {
-        FC_ERR("Solve failed: " << e.what());
-        return -1;
+    // FoamCAD (BUG-5023): the solver takes a turn for cheaper than a move, and turning a part about itself seldom
+    // brings its face to a point or an edge. Once more, from a start in which the parts have moved there.
+    // (BUG-5031): with the axes of an Angle joint nearly parallel it sees no way to change the angle, drops the joint and
+    // calls that solved. Then from starts at that angle, turned about each of three axes: another joint may allow only one.
+    // Before those, once more from where the first run has put the parts: the next solve of the document would do that.
+    // A start is taken only if every joint holds; otherwise the first result stays.
+    auto resultAssembly = mbdAssembly;
+    auto resultParts = objectPartMap;
+    for (int start = solved ? 0 : 1; start <= 4 && (!solved || !notHeld.empty()); ++start) {
+        mbdAssembly = makeMbdAssembly();
+        objectPartMap.clear();
+        fixGroundedParts();
+        startMoved = false;
+        startTurned = false;
+        startTry = start;
+        jointParts(joints);
+        startTry = 0;
+        if (start == 0) {
+            for (auto& [obj, data] : objectPartMap) {
+                putAt(*data.part, getMbdPlacement(resultParts[obj].part));
+            }
+            startMoved = true;
+        }
+        if (start > 1 && !startTurned) {
+            break;
+        }
+        if (!startMoved || !run()) {
+            continue;
+        }
+        auto stillNotHeld = jointsNotHeld(joints);
+        if (!solved || stillNotHeld.empty()) {
+            solved = true;
+            notHeld = stillNotHeld;
+            resultAssembly = mbdAssembly;
+            resultParts = objectPartMap;
+        }
     }
-    catch (...) {
-        FC_ERR("Solve failed: unhandled exception");
+    mbdAssembly = resultAssembly;
+    objectPartMap = resultParts;
+    if (!solved) {
+        FC_ERR("Solve failed: " << failure);
+        solveProblem = "The joints cannot all be held, so no part was moved. Change a value, or suppress a joint "
+                       "that works against another";
         return -1;
     }
 
@@ -180,6 +268,18 @@ int AssemblyObject::solve(bool enableRedo, bool updateJCS)
     redrawJointPlacements(joints);
 
     signalSolverUpdate();
+
+    if (!notHeld.empty()) {
+        std::string names;
+        for (auto* joint : notHeld) {
+            names += (names.empty() ? "" : ", ") + std::string(joint->Label.getValue());
+        }
+        FC_WARN("Not held after the solve: " << names);
+        solveProblem = "Not held after the solve: " + names
+            + ". The parts are fixed, or held by other joints. Change the value, or suppress a joint that works "
+              "against it";
+        return -7;
+    }
 
     return 0;
 }
@@ -191,13 +291,14 @@ int AssemblyObject::generateSimulation(App::DocumentObject* sim)
 
     motions = getMotionsFromSimulation(sim);
 
+    std::vector<App::DocumentObject*> joints = getJoints();
+    heldParts = looseSubAssemblyParts(joints);
+
     auto groundedObjs = fixGroundedParts();
     if (groundedObjs.empty()) {
         // If no part fixed we can't solve.
         return -6;
     }
-
-    std::vector<App::DocumentObject*> joints = getJoints();
 
     removeUnconnectedJoints(joints, groundedObjs);
 
@@ -363,6 +464,25 @@ Base::Placement AssemblyObject::getMbdPlacement(std::shared_ptr<ASMTPart> mbdPar
     return Base::Placement(pos, rot);
 }
 
+std::string AssemblyObject::groundedPartMoved()
+{
+    for (auto* obj : getFixedParts()) {
+        auto it = objectPartMap.find(obj);
+        if (it == objectPartMap.end() || !obj->getPropertyByName<App::PropertyPlacement>("Placement")) {
+            continue;
+        }
+        const Base::Placement now = getMbdPlacement(it->second.part) * it->second.offsetPlc;
+        const Base::Placement moved = getPlacementFromProp(obj, "Placement").inverse() * now;
+        Base::Vector3d axis;
+        double angle {};
+        moved.getRotation().getValue(axis, angle);
+        if (moved.getPosition().Length() > 1.0e-3 || std::fabs(std::remainder(angle, 2.0 * std::numbers::pi)) > 1.0e-4) {
+            return obj->Label.getStrValue();
+        }
+    }
+    return {};
+}
+
 bool AssemblyObject::validateNewPlacements()
 {
     // First we check if a grounded object has moved. It can happen that they flip.
@@ -465,6 +585,7 @@ void AssemblyObject::exportAsASMT(std::string fileName)
 {
     mbdAssembly = makeMbdAssembly();
     objectPartMap.clear();
+    heldParts.clear();
     fixGroundedParts();
 
     std::vector<App::DocumentObject*> joints = getJoints();
@@ -640,13 +761,11 @@ std::vector<App::DocumentObject*> AssemblyObject::getJoints(bool updateJCS, bool
 {
     std::vector<App::DocumentObject*> joints = {};
 
+    // FoamCAD (F-6-15): an assembly without joints of its own still has those of its flexible sub-assemblies.
     JointGroup* jointGroup = getJointGroup();
-    if (!jointGroup) {
-        return {};
-    }
 
     Base::PyGILStateLocker lock;
-    for (auto joint : jointGroup->getObjects()) {
+    for (auto joint : jointGroup ? jointGroup->getObjects() : std::vector<App::DocumentObject*>()) {
         if (!joint) {
             continue;
         }
@@ -799,9 +918,74 @@ std::unordered_set<App::DocumentObject*> AssemblyObject::getGroundedParts()
     return groundedSet;
 }
 
+std::vector<App::DocumentObject*> AssemblyObject::looseSubAssemblyParts(const std::vector<App::DocumentObject*>& joints)
+{
+    std::vector<App::DocumentObject*> held;
+    std::vector<ObjRef> connected;
+    auto connect = [&](App::DocumentObject* part) {
+        if (!isObjInSetOfObjRefs(part, connected)) {
+            connected.push_back({part, nullptr});
+        }
+        traverseAndMarkConnectedParts(part, connected, joints);
+    };
+
+    bool first = true;
+    for (auto* sub : getSubAssemblies()) {
+        if (sub->isRigid()) {
+            continue;
+        }
+        std::vector<App::DocumentObject*> parts;
+        for (auto* joint : sub->getJoints()) {
+            for (const char* ref : {"Reference1", "Reference2"}) {
+                auto* part = getMovingPartFromRef(joint, ref);
+                if (part && std::ranges::find(parts, part) == parts.end()) {
+                    parts.push_back(part);
+                }
+            }
+        }
+        if (parts.empty()) {
+            continue;
+        }
+        if (first) {
+            first = false;
+            for (auto* part : getGroundedParts()) {
+                connect(part);
+            }
+        }
+        if (std::ranges::any_of(parts, [&](auto* part) { return isObjInSetOfObjRefs(part, connected); })) {
+            continue;
+        }
+
+        const std::size_t before = held.size();
+        if (auto* source = sub->getLinkedAssembly()) {
+            const auto fixedInSource = source->getGroundedParts();
+            for (auto* part : parts) {
+                auto* link = dynamic_cast<App::Link*>(part);
+                if (link && fixedInSource.contains(link->getLinkedObject(false))) {
+                    held.push_back(part);
+                }
+            }
+        }
+        if (held.size() == before) {
+            held.push_back(parts.front());
+        }
+        for (std::size_t i = before; i < held.size(); ++i) {
+            connect(held[i]);
+        }
+    }
+    return held;
+}
+
+std::unordered_set<App::DocumentObject*> AssemblyObject::getFixedParts()
+{
+    auto parts = getGroundedParts();
+    parts.insert(heldParts.begin(), heldParts.end());
+    return parts;
+}
+
 std::unordered_set<App::DocumentObject*> AssemblyObject::fixGroundedParts()
 {
-    auto groundedParts = getGroundedParts();
+    auto groundedParts = getFixedParts();
 
     for (auto obj : groundedParts) {
         if (!obj) {
@@ -1175,6 +1359,222 @@ std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointOfType(App::DocumentObjec
     }
 }
 
+namespace
+{
+// BUG-4977: the solver divides by the distance between the two axes or points, so one that is zero needs the joint
+// which holds them on each other.
+template<class ApartJoint, class TogetherJoint>
+std::shared_ptr<ASMTJoint> makeMbdApart(double distance)
+{
+    if (std::fabs(distance) < Precision::Confusion()) {
+        return CREATE<TogetherJoint>::With();
+    }
+    auto mbdJoint = CREATE<ApartJoint>::With();
+    mbdJoint->distanceIJ = distance;
+    return mbdJoint;
+}
+
+Base::Placement placementOf(ASMTSpatialItem& item)
+{
+    double x, y, z, q0, q1, q2, q3;
+    item.getPosition3D(x, y, z);
+    item.getQuarternions(q3, q0, q1, q2);
+    return Base::Placement(Base::Vector3d(x, y, z), Base::Rotation(q0, q1, q2, q3));
+}
+
+Base::Placement lastMarkerOf(ASMTPart& part)
+{
+    return placementOf(part) * placementOf(*part.refPoints->back()->markers->back());
+}
+
+void turnAndMove(ASMTPart& part, const Base::Vector3d& centre, const Base::Rotation& turn, const Base::Vector3d& step)
+{
+    const Base::Placement now = placementOf(part);
+    putAt(part, Base::Placement(centre + turn.multVec(now.getPosition() - centre) + step, turn * now.getRotation()));
+}
+}  // namespace
+
+bool AssemblyObject::isGrounded(const std::shared_ptr<ASMTPart>& part)
+{
+    return std::ranges::any_of(getFixedParts(), [&](auto* obj) {
+        return getMbDPart(obj) == part;
+    });
+}
+
+void AssemblyObject::startApart(App::DocumentObject* joint, const std::shared_ptr<ASMTJoint>& mbdJoint)
+{
+    auto apart = std::dynamic_pointer_cast<ASMTCompoundJoint>(mbdJoint);
+    auto part1 = getMbDPart(getMovingPartFromRef(joint, "Reference1"));
+    auto part2 = getMbDPart(getMovingPartFromRef(joint, "Reference2"));
+    if (!apart || part1 == part2) {
+        return;
+    }
+
+    // handleOneSideOfJoint has just added the two markers.
+    Base::Placement jcs1 = placementOf(*part1)
+        * placementOf(*part1->refPoints->back()->markers->back());
+    Base::Placement jcs2 = placementOf(*part2)
+        * placementOf(*part2->refPoints->back()->markers->back());
+    bool points = std::dynamic_pointer_cast<ASMTSphSphJoint>(mbdJoint) != nullptr;
+    Base::Vector3d gap = (jcs1.inverse() * jcs2).getPosition();
+    if (!points) {
+        gap.z = 0.0;
+    }
+    if (gap.Length() > 1.0e-3) {
+        return;
+    }
+
+    // Oblique, so that a face the part also stands on seldom takes the whole step back.
+    Base::Vector3d step = points ? Base::Vector3d(0.6, 0.48, 0.64) : Base::Vector3d(0.8, 0.6, 0.0);
+    step = jcs1.getRotation().multVec(step) * std::fabs(apart->distanceIJ);
+    for (auto* obj : getFixedParts()) {
+        if (getMbDPart(obj) == part2) {
+            part2 = part1;
+            step = -step;
+            break;
+        }
+    }
+    Base::Vector3d pos = placementOf(*part2).getPosition() + step;
+    part2->setPosition3D(pos.x, pos.y, pos.z);
+}
+
+void AssemblyObject::startOnFace(App::DocumentObject* joint, const std::shared_ptr<ASMTJoint>& mbdJoint)
+{
+    auto inPlane = std::dynamic_pointer_cast<ASMTInPlaneJoint>(mbdJoint);
+    auto facePart = getMbDPart(getMovingPartFromRef(joint, "Reference1"));
+    auto otherPart = getMbDPart(getMovingPartFromRef(joint, "Reference2"));
+    if (!inPlane || facePart == otherPart) {
+        return;
+    }
+    const bool moveOther = !isGrounded(otherPart);
+    if (!moveOther && isGrounded(facePart)) {
+        return;
+    }
+
+    // handleOneSideOfJoint has just added the two markers.
+    const Base::Placement face = lastMarkerOf(*facePart);
+    const Base::Placement other = lastMarkerOf(*otherPart);
+    const Base::Vector3d zAxis(0.0, 0.0, 1.0);
+    const Base::Vector3d normal = face.getRotation().multVec(zAxis);
+
+    // A line is laid parallel to the face first: turns the line, or the face the other way round.
+    Base::Rotation turn;
+    if (std::dynamic_pointer_cast<ASMTLineInPlaneJoint>(mbdJoint)) {
+        const Base::Vector3d line = other.getRotation().multVec(zAxis);
+        Base::Vector3d flat = line - normal * (line * normal);
+        if (flat.Length() < Precision::Confusion()) {
+            flat = face.getRotation().multVec(Base::Vector3d(1.0, 0.0, 0.0));
+        }
+        flat.Normalize();
+        turn = moveOther ? Base::Rotation(line, flat) : Base::Rotation(flat, line);
+    }
+    // Along the normal of the face as it is after the turn, each part turning about its own marker.
+    const Base::Vector3d along = moveOther ? normal : turn.multVec(normal);
+    const double off = (other.getPosition() - face.getPosition()) * along - inPlane->offset;
+    if (std::fabs(off) < Precision::Confusion() && turn.isIdentity(Precision::Angular())) {
+        return;
+    }
+
+    turnAndMove(
+        moveOther ? *otherPart : *facePart,
+        (moveOther ? other : face).getPosition(),
+        turn,
+        along * (moveOther ? -off : off)
+    );
+    startMoved = true;
+}
+
+void AssemblyObject::startAtAngle(App::DocumentObject* joint, const std::shared_ptr<ASMTJoint>& mbdJoint)
+{
+    auto angleJoint = std::dynamic_pointer_cast<ASMTAngleJoint>(mbdJoint);
+    auto part1 = getMbDPart(getMovingPartFromRef(joint, "Reference1"));
+    auto part2 = getMbDPart(getMovingPartFromRef(joint, "Reference2"));
+    if (!angleJoint || part1 == part2) {
+        return;
+    }
+    const bool moveSecond = !isGrounded(part2);
+    if (!moveSecond && isGrounded(part1)) {
+        return;
+    }
+
+    // handleOneSideOfJoint has just added the two markers.
+    const Base::Placement jcs1 = lastMarkerOf(*part1);
+    const Base::Placement jcs2 = lastMarkerOf(*part2);
+    const Base::Vector3d zAxis(0.0, 0.0, 1.0);
+    const Base::Vector3d z1 = jcs1.getRotation().multVec(zAxis);
+    const Base::Vector3d z2 = jcs2.getRotation().multVec(zAxis);
+
+    // The way the axes already lean, then about the X and the Y of the first connector.
+    Base::Vector3d axis = z1 % z2;
+    if (startTry != 2 || axis.Length() < Precision::Angular()) {
+        axis = jcs1.getRotation().multVec(
+            startTry == 4 ? Base::Vector3d(0.0, 1.0, 0.0) : Base::Vector3d(1.0, 0.0, 0.0)
+        );
+    }
+    const double more = std::acos(std::cos(angleJoint->theIzJz)) - z1.GetAngle(z2);
+    turnAndMove(
+        moveSecond ? *part2 : *part1,
+        (moveSecond ? jcs2 : jcs1).getPosition(),
+        Base::Rotation(axis, moveSecond ? more : -more),
+        Base::Vector3d()
+    );
+    startMoved = true;
+    startTurned = true;
+}
+
+std::vector<App::DocumentObject*> AssemblyObject::jointsNotHeld(const std::vector<App::DocumentObject*>& joints)
+{
+    // The solver only looks at the constraints it has kept. This measures the ones it dropped as well.
+    for (auto& part : *mbdAssembly->mbdSystem->parts) {
+        part->postPosICIteration();
+    }
+    auto held = [](ASMTJoint& mbdJoint) {
+        auto set = std::dynamic_pointer_cast<ConstraintSet>(mbdJoint.mbdObject);
+        if (!set) {
+            return true;
+        }
+        const bool angle = dynamic_cast<ASMTAngleJoint*>(&mbdJoint) != nullptr;
+        for (auto constraint : *set->constraints) {
+            if (auto dropped = std::dynamic_pointer_cast<RedundantConstraint>(constraint)) {
+                constraint = dropped->constraint;
+            }
+            constraint->postPosICIteration();
+            if (angle) {
+                // The cosine hardly changes near 0 and 180 degrees, so the angles themselves: 0.0001 degree.
+                auto angleOf = [](double cosine) { return std::acos(std::clamp(cosine, -1.0, 1.0)); };
+                if (std::fabs(angleOf(constraint->aG + constraint->aConstant) - angleOf(constraint->aConstant))
+                    > Base::toRadians(1.0e-4)) {
+                    return false;
+                }
+            }
+            else if (std::fabs(constraint->aG) > (constraint->type() == perpendicular ? 1.0e-5 : 1.0e-3)) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    std::vector<App::DocumentObject*> notHeld;
+    for (auto* joint : joints) {
+        switch (getJointType(joint)) {
+            case JointType::RackPinion:
+            case JointType::Screw:
+            case JointType::Gears:
+            case JointType::Belt:
+                continue;  // these hold a movement, not a place
+            default:
+                break;
+        }
+        for (auto& mbdJoint : *mbdAssembly->joints) {
+            if (mbdJoint->name == joint->getFullName() && !held(*mbdJoint)) {
+                notHeld.push_back(joint);
+                break;
+            }
+        }
+    }
+    return notHeld;
+}
+
 std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointDistance(App::DocumentObject* joint)
 {
     DistanceType type = getDistanceType(joint);
@@ -1198,22 +1598,21 @@ std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointDistance(App::DocumentObj
 
         // Edge - edge cases
         case DistanceType::LineLine: {
-            auto mbdJoint = CREATE<ASMTRevCylJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint);
-            return mbdJoint;
+            return makeMbdApart<ASMTRevCylJoint, ASMTCylindricalJoint>(
+                getJointDistance(joint)
+            );
         }
 
         case DistanceType::LineCircle: {
-            auto mbdJoint = CREATE<ASMTRevCylJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getEdgeRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTRevCylJoint, ASMTCylindricalJoint>(
+                getJointDistance(joint) + getEdgeRadius(obj2, elt2)
+            );
         }
 
         case DistanceType::CircleCircle: {
-            auto mbdJoint = CREATE<ASMTRevCylJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getEdgeRadius(obj1, elt1)
-                + getEdgeRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTRevCylJoint, ASMTCylindricalJoint>(
+                getJointDistance(joint) + getEdgeRadius(obj1, elt1) + getEdgeRadius(obj2, elt2)
+            );
         }
 
         // Face - Face cases
@@ -1252,24 +1651,21 @@ std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointDistance(App::DocumentObj
         }
 
         case DistanceType::CylinderCylinder: {
-            auto mbdJoint = CREATE<ASMTRevCylJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1)
-                + getFaceRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTRevCylJoint, ASMTCylindricalJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1) + getFaceRadius(obj2, elt2)
+            );
         }
 
         case DistanceType::CylinderSphere: {
-            auto mbdJoint = CREATE<ASMTCylSphJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1)
-                + getFaceRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTCylSphJoint, ASMTPointInLineJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1) + getFaceRadius(obj2, elt2)
+            );
         }
 
         case DistanceType::CylinderTorus: {
-            auto mbdJoint = CREATE<ASMTRevCylJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1)
-                + getFaceRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTRevCylJoint, ASMTCylindricalJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1) + getFaceRadius(obj2, elt2)
+            );
         }
 
         case DistanceType::TorusTorus: {
@@ -1279,17 +1675,15 @@ std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointDistance(App::DocumentObj
         }
 
         case DistanceType::TorusSphere: {
-            auto mbdJoint = CREATE<ASMTCylSphJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1)
-                + getFaceRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTCylSphJoint, ASMTPointInLineJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1) + getFaceRadius(obj2, elt2)
+            );
         }
 
         case DistanceType::SphereSphere: {
-            auto mbdJoint = CREATE<ASMTSphSphJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1)
-                + getFaceRadius(obj2, elt2);
-            return mbdJoint;
+            return makeMbdApart<ASMTSphSphJoint, ASMTSphericalJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1) + getFaceRadius(obj2, elt2)
+            );
         }
 
         // Point - Face cases
@@ -1300,15 +1694,15 @@ std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointDistance(App::DocumentObj
         }
 
         case DistanceType::PointCylinder: {
-            auto mbdJoint = CREATE<ASMTCylSphJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1);
-            return mbdJoint;
+            return makeMbdApart<ASMTCylSphJoint, ASMTPointInLineJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1)
+            );
         }
 
         case DistanceType::PointSphere: {
-            auto mbdJoint = CREATE<ASMTSphSphJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint) + getFaceRadius(obj1, elt1);
-            return mbdJoint;
+            return makeMbdApart<ASMTSphSphJoint, ASMTSphericalJoint>(
+                getJointDistance(joint) + getFaceRadius(obj1, elt1)
+            );
         }
 
         // Edge - Face cases
@@ -1320,9 +1714,9 @@ std::shared_ptr<ASMTJoint> AssemblyObject::makeMbdJointDistance(App::DocumentObj
 
         // Point - Edge cases
         case DistanceType::PointLine: {
-            auto mbdJoint = CREATE<ASMTCylSphJoint>::With();
-            mbdJoint->distanceIJ = getJointDistance(joint);
-            return mbdJoint;
+            return makeMbdApart<ASMTCylSphJoint, ASMTPointInLineJoint>(
+                getJointDistance(joint)
+            );
         }
 
         case DistanceType::PointCurve: {
@@ -1372,6 +1766,16 @@ std::vector<std::shared_ptr<MbD::ASMTJoint>> AssemblyObject::makeMbdJoint(App::D
     mbdJoint->setName(joint->getFullName());
     mbdJoint->setMarkerI(fullMarkerNameI);
     mbdJoint->setMarkerJ(fullMarkerNameJ);
+
+    if (jointType == JointType::Distance) {
+        startApart(joint, mbdJoint);
+        if (startTry > 0) {
+            startOnFace(joint, mbdJoint);
+        }
+    }
+    else if (jointType == JointType::Angle && startTry > 1) {
+        startAtAngle(joint, mbdJoint);
+    }
 
     // Add limits if needed. We do not add if this is a simulation or their might clash.
     if (motions.empty()) {

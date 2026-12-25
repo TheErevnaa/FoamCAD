@@ -4,8 +4,10 @@ try:  # BUG-2590: patch.dict(sys.modules) would drop compiled modules imported m
     from _module_stubs import patch_modules
 except ImportError:  # imported as Test.<module>
     from Test._module_stubs import patch_modules
+import ast
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,59 @@ _SPEC = importlib.util.spec_from_file_location("run_checks_gate", MODULE / "Dist
 run_checks = importlib.util.module_from_spec(_SPEC)
 with patch.dict(os.environ):  # BUG-2452: run_checks sets FOAMCAD_VERIFY_INCREMENTAL as it imports
     _SPEC.loader.exec_module(run_checks)
+
+
+SKIP_CALLS = {"skip", "skipIf", "skipUnless", "skipTest", "SkipTest"}
+#: A skip that speaks of the program core; one that only looks for a built program to start says so with BUILT.
+CORE_WORDS = re.compile(r"\bnative\b|\bkernel\b|\bcore module|FoamCADCmd|\bFoamApp\b|\bOCCT\b|\b(?:needs|requires|inside|without) "
+                        r"(?:the )?FoamCAD\b|\b(?:Part|Mesh|Sketcher|Import) module\b")
+BUILT = re.compile(r"FOAMCAD_BUILD_DIR|\bbuilt\b|\bbuild_bin\b")
+
+
+def core_skips(source):
+    """BUG-5080: the skips in a test file outside the native runner that would then run nowhere.
+
+    Two forms: the condition or the reason names the program core (names and helper functions of the module are
+    looked up), or the test is skipped when FoamCAD's own Python does not import: that hides a broken import, and
+    a module that starts to need the core takes its tests out of both runners without a word."""
+    tree = ast.parse(source)
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    meaning = {}  # name -> source of everything the module binds to it
+    own = set()  # names set to None when an import of our own code fails
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            for name in (n.id for t in node.targets for n in ast.walk(t) if isinstance(n, ast.Name)):
+                meaning.setdefault(name, []).append(ast.unparse(node.value))
+        elif isinstance(node, ast.FunctionDef) and node in tree.body:
+            meaning.setdefault(node.name, []).append(ast.unparse(node))
+        elif isinstance(node, ast.Try) and _imports_own_code(node):
+            own.update(n.id for h in node.handlers for a in ast.walk(h) if isinstance(a, ast.Assign)
+                       for t in a.targets for n in ast.walk(t) if isinstance(n, ast.Name))
+    found = []
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or ast.unparse(call.func).split(".")[-1] not in SKIP_CALLS:
+            continue
+        parts, hidden, child, node = list(call.args), False, call, parents.get(call)
+        while node is not None and not isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            if isinstance(node, ast.If) and child is not node.test:
+                parts.append(node.test)
+            hidden = hidden or (isinstance(node, ast.Try) and child in node.handlers and _imports_own_code(node))
+            child, node = node, parents.get(node)
+        names = {n.id for part in parts for n in ast.walk(part) if isinstance(n, ast.Name)}
+        text = " ".join([ast.unparse(p) for p in parts] + [m for name in names for m in meaning.get(name, ())])
+        if hidden or names & own or (CORE_WORDS.search(text) and not BUILT.search(text)):
+            found.append("line %d: %s" % (call.lineno, ast.unparse(call)[:120]))
+    return found
+
+
+def _imports_own_code(node):
+    """Whether the body of a try statement imports foamcad or Gui code."""
+    for n in (n for statement in node.body for n in ast.walk(statement)):
+        names = [a.name for a in n.names] if isinstance(n, ast.Import) else (
+            [n.module or ""] if isinstance(n, ast.ImportFrom) else [])
+        if any(name.split(".")[0] in ("foamcad", "Gui") or (MODULE / "Gui" / (name + ".py")).is_file() for name in names):
+            return True
+    return False
 
 
 def result(loaded, run=None, failures=0, errors=0, skipped=0):
@@ -52,6 +107,54 @@ class NativeGateTests(unittest.TestCase):
         self.assertIn("test_workflow_native", names)
         self.assertIn("test_geometry_preview", names)
         self.assertNotIn("test_native_gate", names)
+        self.assertIn("test_display_mesh_blob", names)  # BUG-5080: not on the old list by hand
+        self.assertIn("test_bug4610_3mf_unit", names)
+
+    def test_a_file_that_uses_the_core_is_found_by_its_code(self):
+        cases = {
+            "try:\n    import Part\nexcept ImportError:\n    Part = None\n": True,
+            "class T:\n    def test(self):\n        from Sketcher import Constraint\n": True,
+            "from _native import native_foamcad\n": True,
+            "import importlib.util\nHAVE = importlib.util.find_spec('Mesh')\n": True,
+            "from _native import use_module_tree\n": False,
+            "import types, FoamGui\nSTUBS = {'FoamApp': types.ModuleType('FoamApp'), 'Part': None}\n": False,
+            "from foamcad.cad import Part\n": False,
+            "SCRIPT = 'import Part'\n": False,
+            "import Part (\n": False,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            probe = Path(temporary) / "test_probe.py"
+            for source, expected in cases.items():
+                probe.write_text(source, encoding="utf-8")
+                self.assertEqual(run_checks.uses_core(probe), expected, source)
+
+    def test_no_test_is_skipped_in_both_runners(self):
+        """BUG-5080: 15 test files skipped their core parts under plain Python and were not in the native runner."""
+        test = MODULE / "Test"
+        native = set(run_checks.native_modules(test))
+        found = ["%s %s" % (path.name, line) for path in sorted(test.glob("test_*.py")) if path.stem not in native
+                 for line in core_skips(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [], "skipped under plain Python and not run by FoamCADCmd either; name the file "
+                                    "*_native.py, or ask for the core with _native.native_foamcad:\n" + "\n".join(found))
+
+    def test_the_guard_sees_each_form(self):
+        cases = {
+            "@unittest.skipIf(X, 'needs the FoamCAD kernel')\nclass T: pass\n": 1,
+            "HAVE = False\nWHY = 'not running inside FoamCADCmd'\n@unittest.skipUnless(HAVE, WHY)\nclass T: pass\n": 1,
+            "def _runtime():\n    return probe('FoamApp')\n@unittest.skipUnless(_runtime(), 'x')\nclass T: pass\n": 1,
+            "def setUpModule():\n    if FoamApp is None:\n        raise unittest.SkipTest('not here')\n": 1,
+            "try:\n    from foamcad.cad import sew\nexcept ImportError:\n    sew = None\n"
+            "@unittest.skipIf(sew is None, 'x')\nclass T: pass\n": 1,
+            "class T:\n    def test(self):\n        try:\n            from Gui import ribbon\n"
+            "        except ImportError as exc:\n            self.skipTest(str(exc))\n": 1,
+            "try:\n    from pivy import coin\nexcept ImportError:\n    coin = None\n"
+            "@unittest.skipIf(coin is None, 'pivy is not here')\nclass T: pass\n": 0,
+            "class T:\n    def test(self):\n        if not exe.is_file():\n"
+            "            self.skipTest('no FoamCADCmd.exe; set FOAMCAD_BUILD_DIR to the build tree')\n": 0,
+            "class T:\n    def test(self):\n        self.skipTest('Part sources are not in this tree')\n": 0,
+        }
+        for source, count in cases.items():
+            self.assertEqual(len(core_skips(source)), count, source)
 
 
 class FilterAndZeroResultTests(unittest.TestCase):

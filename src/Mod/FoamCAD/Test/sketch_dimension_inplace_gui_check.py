@@ -123,6 +123,9 @@ def main():
         wait(500)
         _gv, vp = live.viewport()
         check(vp is not None, "3D viewport is available in sketch edit")
+        from Gui.input_tools import _activate  # noqa: PLC0415
+        _activate(vp)  # BUG-4944: only the active window has a focus widget; a started one may stay behind another
+        check(QtWidgets.QApplication.activeWindow() is not None, "the FoamCAD window is the active one")
 
         # A3-01 (1): placing a distance shows the in-place box, not a modal dialog; Enter applies the typed value.
         undo0 = len(doc.UndoNames)
@@ -167,9 +170,10 @@ def main():
         # (toolmode._commit_open_options must not take it).
         probe = None
         try:
-            from Gui.options_host import show_options
+            from Gui.options_host import OptionField, show_options
             # allow_edit: a card without it closes because a sketch is in edit (seen live on build 2)
-            probe = show_options("A3InPlaceProbe", "Probe", [], lambda _values: None, allow_edit=True)
+            probe = show_options("A3InPlaceProbe", "Probe", [OptionField("size", "Size", "length", 7.0)],
+                                 lambda _values: None, allow_edit=True)
         except Exception as exc:  # noqa: BLE001 - recorded, the check below then fails
             record["probe_error"] = str(exc)
         wait(300)
@@ -182,6 +186,15 @@ def main():
             check(box() is None, "Enter closed the box with the Options dock open")
             check(abs(length(sk, count) - 33.0) < 1e-6,
                   "Enter landed 33 in the dimension with the Options dock open (%s)" % length(sk, count))
+        if probe is not None and vp is not None:
+            # BUG-4944: the box keeps its digits; those typed in the view itself still go to the form (BUG-3788)
+            size = probe._foamcad_values()["size"]
+            check(abs(float(size) - 7.0) < 1e-6, "the form's field did not take the box's digits (%s)" % size)
+            vp.setFocus()
+            QtTest.QTest.keyClicks(vp, "9")
+            wait(200)
+            size = probe._foamcad_values()["size"]
+            check(abs(float(size) - 9.0) < 1e-6, "a digit typed in the view goes to the form's field (%s)" % size)
         close = getattr(probe if probe is not None else dock, "_foamcad_close", None)
         if close is not None:
             close()

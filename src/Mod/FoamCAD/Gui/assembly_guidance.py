@@ -14,8 +14,10 @@ import FoamGui
 from .assembly_context import parent_assembly
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import cell_text
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import cell_text  # type: ignore[no-redef]
 
 
 def world_placement(obj):
@@ -69,7 +71,7 @@ def connector_origin(document, reference, *, joint_type="Fixed", assembly=None):
             raise ValueError(tr("{Name} has no shape for {sub}").format(Name=obj.Name, sub=sub))
         try:
             element = shape.getElement(sub)
-            center = element.CenterOfMass
+            center = element.Point if element.ShapeType == "Vertex" else element.CenterOfMass  # BUG-4963
         except Exception as exc:
             raise ValueError(tr("{Name}.{sub} is not a valid connector subelement").format(
                                  Name=obj.Name, sub=sub)) from exc
@@ -95,7 +97,7 @@ def _quantity_value(raw, unit):
         return 0.0
     if not any(char.isalpha() or char == "°" for char in value):
         raise ValueError(tr("Offset {value!r} needs an explicit unit, such as 2 mm or 30 deg").format(value=value))
-    converted = FoamApp.Units.Quantity(value).getValueAs(unit)
+    converted = FoamApp.Units.Quantity(cell_text(value)).getValueAs(unit)
     return float(getattr(converted, "Value", converted))
 
 
@@ -196,13 +198,36 @@ class GuideOverlay:
         self._publish(root, node)
         return transform
 
+    @staticmethod
+    def ghost_text(shape):
+        """The Inventor text of *shape*'s ghost (faces and edges, as ``writeInventor`` draws them), for a
+        worker thread. BUG-4816: ``writeInventor`` keeps the interpreter while it meshes, 1.6 s for one face with
+        400 holes; ``tessellate`` and ``discretize`` let the window have its turn."""
+        deviation = max(0.3, shape.BoundBox.DiagonalLength / 300.0)
+        parts = ["#Inventor V2.1 ascii\nSeparator {"]
+        for face in shape.Faces:
+            points, facets = face.tessellate(deviation * 10)  # the mesher's 0.1 rad step sets the finish of a curve
+            parts.append("Separator { ShapeHints { creaseAngle 0.4 } Coordinate3 { point [ %s ] } "
+                         "IndexedFaceSet { coordIndex [ %s ] } }" % (
+                             ", ".join("%.6g %.6g %.6g" % tuple(p) for p in points),
+                             ", ".join("%d, %d, %d, -1" % f for f in facets)))
+        parts.append("BaseColor { rgb 0 0 0 } DrawStyle { lineWidth 2 }")
+        for edge in shape.Edges:
+            if not edge.Degenerated:
+                points = edge.discretize(Angular=0.1, Curvature=deviation)
+                parts.append("Separator { Coordinate3 { point [ %s ] } LineSet { } }"
+                             % ", ".join("%.6g %.6g %.6g" % tuple(p) for p in points))
+        return "\n".join(parts + ["}"])
+
     def show_ghosts(self, document, items, colour=(0.15, 0.8, 1.0)):
         """Transparent ghosts: ``items`` is (shape in its own frame, [placements]) per shape; each shape is meshed
-        once and drawn at every placement (PLAN-021 A5-07: a component pattern's instances before Create)."""
+        once and drawn at every placement (PLAN-021 A5-07: a component pattern's instances before Create). A shape
+        may be given as its `ghost_text`."""
         coin, root, node = self._begin(document)
         for shape, placements in items:
             reader = coin.SoInput()
-            text = shape.writeInventor(Deviation=max(0.3, shape.BoundBox.DiagonalLength / 300.0))
+            text = shape if isinstance(shape, str) else shape.writeInventor(
+                Deviation=max(0.3, shape.BoundBox.DiagonalLength / 300.0))
             reader.setBuffer(text)  # BUG-3850: pivy keeps a pointer into the str; it must outlive readAll
             scene = coin.SoDB.readAll(reader)
             if scene is None:

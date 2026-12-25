@@ -916,7 +916,7 @@ def certify_datum(facade, graph):
             check(len(result.created) == expected_objects,
                   f"datum {case.name}: {len(result.created)} object(s) == {expected_objects}")
         # Semantically inert: a datum touches no semantic region.
-        check(not result.modified or True, f"datum {case.name}: created as reference geometry")
+        check(not result.modified, f"datum {case.name}: created as reference geometry")
 
 
 def certify_sketch(facade, graph, doc):

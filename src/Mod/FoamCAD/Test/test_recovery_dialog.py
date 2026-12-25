@@ -46,7 +46,7 @@ class _Params:
 def _record(document="Wing", created_ns=1_700_000_000_000_000_000, source_path="", reason="timer"):
     return types.SimpleNamespace(
         document=document, created_ns=created_ns, source_path=source_path,
-        reason=reason, size=2048,
+        reason=reason, size=2048, owner="", file="%d.foamcad" % created_ns,
     )
 
 

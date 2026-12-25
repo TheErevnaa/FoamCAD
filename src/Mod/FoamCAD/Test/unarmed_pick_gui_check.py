@@ -54,14 +54,8 @@ def main():
         return found if found is not None and found.isVisible() else None
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def screen_point(view, canvas, point):
         x, y = view.getPointOnScreen(point)

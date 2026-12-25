@@ -473,7 +473,7 @@ def b4132():
 
     shown = click_tab(docs["ATClosedTab"])
     QtCore.QTimer.singleShot(100, answer_discard)
-    FoamGui.runCommand("Std_CloseActiveWindow")
+    area().currentSubWindow().close()  # Std_CloseActiveWindow does nothing while another program is in front
     settle(800)
     check("B4132: ATClosedTab closed from its tab, the save prompt answered Discard",
           shown and bool(answered) and "ATClosedTab" not in FoamApp.listDocuments(), (shown, answered[:1]))
@@ -496,8 +496,13 @@ def b4132():
     recovery_dialog.discover_pending_recovery(automatic=True)  # what the start runs
     wait_until(lambda: recovery_dialog._SCAN[0] is None, 300)
     settle(1500)
+    # BUG-4653 (owner 2026-12-09): the start opens no dialog; the checkpoints stay on offer behind the status button
+    check("B4132: the start itself opens no recovery dialog (BUG-4653)", offer() is None)
+    recovery_dialog.discover_pending_recovery(automatic=False)  # what the status button and the File menu run
+    wait_until(lambda: recovery_dialog._SCAN[0] is None, 300)
+    settle(1500)
     offered = [r.document for r in offer().catalog.records] if offer() is not None else []
-    check("B4132: the start's recovery offer lists the crashed checkpoint and neither closed document (%d offered)"
+    check("B4132: the recovery offer lists the crashed checkpoint and neither closed document (%d offered)"
           % len(offered), labels["ATCrashed"] in offered and not any(l.startswith("ATClosed") for l in offered),
           ([l for l in offered if l.startswith("AT")],))
     if offer() is not None:

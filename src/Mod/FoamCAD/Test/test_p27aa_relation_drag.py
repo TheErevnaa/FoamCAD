@@ -116,6 +116,47 @@ class Guard(unittest.TestCase):
         self.deferred[0]()
         self.assertEqual(self.invoked, [("CAD.GROUP.ASSIGN", {"group": "Folder001", "objects": ["Body_mirror"]})])
 
+    def _drag_between_parts(self, before_in, now_in, folder=None):
+        """`Body_mirror` is dragged; the native move took `Body` along."""
+        parts = {name: self.doc.add(name, "App::Part") for name in ("P", "Q")}
+        for obj in self.doc.objects.values():
+            obj.isDerivedFrom = lambda kind, o=obj: o.TypeId == kind
+            obj.getParentGeoFeatureGroup = lambda: None
+        guard = RelationDragGuard(lambda _d: self.busy, lambda _ms, fn: self.deferred.append(fn),
+                                  invoke=lambda op, **kw: self.invoked.append((op, kw)) or "receipt",
+                                  selected=lambda _name: ["Body_mirror"])
+        self.body.parent = self.mirror.parent = None
+        for name in filter(None, (before_in, now_in)):
+            parts[name].Group = [self.body, self.mirror] if name == before_in else []
+            guard.slotBeforeChangeObject(parts[name], "Group")
+        for obj in (self.body, self.mirror):
+            obj.getParentGeoFeatureGroup = lambda: parts.get(now_in)
+        self.mirror.parent = folder or parts.get(now_in)
+        self.doc.UndoNames = ["Drop object"]
+        guard.slotCommitTransaction(self.doc)
+        self.deferred[0]()
+
+    def test_a_drag_out_of_a_part_moves_only_what_was_dragged(self):
+        self._drag_between_parts("P", None)
+        self.assertEqual(self.doc.undone, 1)
+        self.assertEqual(self.invoked, [
+            ("CAD.GROUP.ASSIGN", {"group": "/", "objects": ["Body_mirror"], "across_parts": True})])
+
+    def test_a_drag_into_another_part(self):
+        self._drag_between_parts("P", "Q")
+        self.assertEqual(self.invoked, [
+            ("CAD.GROUP.ASSIGN", {"group": "Q", "objects": ["Body_mirror"], "across_parts": True})])
+
+    def test_a_drag_from_the_top_level_into_a_part(self):
+        self._drag_between_parts(None, "Q")
+        self.assertEqual(self.invoked, [
+            ("CAD.GROUP.ASSIGN", {"group": "Q", "objects": ["Body_mirror"], "across_parts": True})])
+
+    def test_a_drag_out_of_a_part_onto_a_folder(self):
+        self._drag_between_parts("P", None, self.folder)
+        self.assertEqual(self.invoked, [
+            ("CAD.GROUP.ASSIGN", {"group": "Folder001", "objects": ["Body_mirror"], "across_parts": True})])
+
     def test_a_governed_command_is_left_alone(self):
         self.busy = True
         self._drag_out()

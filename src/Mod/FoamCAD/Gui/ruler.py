@@ -7,8 +7,10 @@ import FoamApp
 import FoamGui
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 DOCK_NAME = "FoamCADRuler"
@@ -71,6 +73,11 @@ def _set_distance(dock, value):  # pragma: no cover - GUI
     target = getattr(dock, "_foamcad_target", None)
     if target is None:
         return
+    try:
+        if target.Document is not FoamApp.ActiveDocument:  # F-12-16: the command would take a namesake there
+            return
+    except ReferenceError:  # deleted
+        return
     # PLAN-019 P7-NAT (NF-026): one facade command, so the write, the dependents' recompute and the journal entry
     # happen together, in the pool. The facade checks the value; the dragger's write is no longer repeated here.
     try:
@@ -91,7 +98,7 @@ def install_ruler():  # pragma: no cover - GUI
         dock.setObjectName(DOCK_NAME)
         body = QtWidgets.QWidget(dock)
         layout = QtWidgets.QHBoxLayout(body)
-        distance = QtWidgets.QDoubleSpinBox(body)
+        distance = number_spin_box(body)
         distance.setDecimals(4)
         distance.setRange(-1.0e6, 1.0e6)
         distance.setSuffix(" mm")

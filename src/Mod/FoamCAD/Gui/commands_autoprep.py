@@ -66,6 +66,11 @@ def autoprep_params(values, faces):
                       ("remove_small_faces", "remove_small_faces")):
         if values.get(flag) is False:
             params[key] = False
+    if values.get("remove_rounds") and not presets.PRESETS[params["preset"]].fillet_fraction:
+        # BUG-4784: this preset keeps rounds, so the ticked box is sent, and it needs a size
+        if "max_fillet_radius" not in params:
+            raise FieldError("max_fillet_radius", tr("this preset has no round size: type the largest round to remove"))
+        params["remove_rounds"] = True
     regions = [name.strip() for name in str(values.get("protect_regions") or "").split(",") if name.strip()]
     if regions:
         params["protect_regions"] = regions
@@ -161,7 +166,9 @@ class PrepAuto(_FoamCADCommand):
             OptionField("min_face_area", "Sliver face area, mm^2 (0 = automatic)", "number", 0.0,
                         minimum=0.0, group="Advanced"),
             OptionField("fill_holes", "Remove holes", "bool", True, group="Advanced"),
-            OptionField("remove_rounds", "Remove rounds", "bool", True, group="Advanced"),
+            OptionField("remove_rounds", "Remove rounds", "bool", True, group="Advanced", remember=False,
+                        help="Follows the preset until switched here; a preset that keeps rounds needs the "
+                             "largest round to remove."),
             OptionField("remove_small_faces", "Remove sliver faces", "bool", True, group="Advanced"),
             OptionField("protect_regions", "Protect regions (stable IDs, set by the checklist)", "text", "",
                         group="Advanced",
@@ -169,14 +176,23 @@ class PrepAuto(_FoamCADCommand):
         )
         dock = show_options(
             "AutoPrep", self.menu_text, fields, apply, preview=check, header=header,
-            instructions="Enter applies as one undo step; Esc cancels. Share-topology, closing "
-            "openings and inlet/outlet inference are separate tools and are not run.",
+            instructions=tr("Enter applies as one undo step; Esc cancels. Share-topology, closing "
+            "openings and inlet/outlet inference are separate tools and are not run."),
             prompt=tr("Choose the preset, preview, then Enter."),
         )
         state["dock"] = dock
         if dock is not None:
             dock._foamcad_preview_done = lambda outcome: (
                 report_from(outcome) is not None and state["panel"].show_report(outcome))
+            preset, radius = dock._foamcad_fields["preset"][0], dock._foamcad_fields["max_fillet_radius"][0]
+
+            def rounds_follow(*_):  # BUG-4784: the box says what the run does; a size typed here asks for rounds
+                switch_widget("remove_rounds").setChecked(
+                    presets.PRESETS[preset.currentText()].fillet_fraction > 0 or radius.value() > 0)
+
+            preset.currentIndexChanged.connect(rounds_follow)
+            radius.valueChanged.connect(rounds_follow)
+            rounds_follow()
         return dock
 
 
@@ -243,8 +259,8 @@ class PrepProtect(_FoamCADCommand):
             lambda values: invoke(self.operation_id, then=refresh,
                                   **protect_params(values, target, protected())),
             header=header,
-            instructions="Pick faces, Enter protects or unprotects them as one undo step; the "
-            "faces protected now are tinted. The form stays open for the next pick. Esc closes.",
+            instructions=tr("Pick faces, Enter protects or unprotects them as one undo step; the "
+            "faces protected now are tinted. Double-click the tool to protect face after face. Esc closes."),
             prompt=tr("Pick faces, then Enter protects or unprotects them."),
         )
         refresh()

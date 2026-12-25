@@ -23,13 +23,13 @@
  ***************************************************************************/
 
 #include <Mod/Part/App/FCBRepAlgoAPI_Fuse.h>
-#include <BRepBuilderAPI_Copy.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <Standard_Failure.hxx>
 #include <TopoDS_Iterator.hxx>
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 
+#include <App/ElementNameChange.h>
 
 #include "FeaturePartFuse.h"
 #include "TopoShape.h"
@@ -179,21 +179,25 @@ App::DocumentObjectExecReturn* MultiFuse::execute()
             bool skipped = false;
             if (this->Refine.getValue()) {
                 try {
-                    TopoDS_Shape oldShape = res.getShape();
                     // FoamCAD BUG-2535: core patch; refine a topology copy (geometry shared), as makeElementRefine
                     // does (BUG-2474). The fuse result shares its operands' untouched edges and vertices, and the
                     // face uniter's ShapeFix rewrote their tolerances in place, so recomputing a MultiFuse damaged
                     // the input bodies (a healed PavilionShell went 0.0102 -> 4.07e7 mm under ShellPlugged).
-                    BRepBuilderAPI_Copy copier(oldShape, Standard_False, Standard_False);
-                    const TopoDS_Shape source = copier.Shape();
-                    BRepBuilderAPI_RefineModel mkRefine(source);
-                    if (refineIsSound(oldShape, mkRefine.Shape(), shape.getShape().Location())) {
-                        // We just built an element map above for the fuse, don't erase it for a refine.
-                        res.setShape(mkRefine.Shape(), false);
-                        ShapeHistory hist = joinHistory(
-                            buildHistory(copier, TopAbs_FACE, source, oldShape),
-                            buildHistory(mkRefine, TopAbs_FACE, res.getShape(), source)
-                        );
+                    // FoamCAD BUG-5115: the refined shape gets names of its own, as with Part::Fuse. The names of the
+                    // unrefined fuse were left on it: after a merge they named other faces and edges.
+                    // Without a string table each name holds the names of both pieces a merged face was made of in full:
+                    // in a chain of fuses of plain boxes they doubled at every step.
+                    if (!res.Hasher) {
+                        res.Hasher = getDocument()->getStringHasher();
+                    }
+                    TopoShape source = res.makeElementCopy(nullptr, false);
+                    BRepBuilderAPI_RefineModel mkRefine(source.getShape());
+                    if (refineIsSound(res.getShape(), mkRefine.Shape(), shape.getShape().Location())) {
+                        TopoShape refined(res.Tag, res.Hasher);
+                        nameRefined(refined, source, mkRefine);
+                        res = refined;
+                        // the copy keeps the order of the faces
+                        ShapeHistory hist = buildHistory(mkRefine, TopAbs_FACE, res.getShape(), source.getShape());
                         for (auto& jt : history) {
                             jt = joinHistory(jt, hist);
                         }
@@ -240,6 +244,10 @@ App::DocumentObjectExecReturn* MultiFuse::execute()
                 history.push_back(overallHist);
             }
             RefineSkipped.setValue(skipped);
+            // FoamCAD BUG-5115: this fuse was saved by a version that left it the names of the unrefined one
+            if (Data::ElementNameChange::isMisnamed(this->Shape.getShape())) {
+                Data::ElementNameChange::distrust(this);
+            }
             this->Shape.setValue(res);
             this->History.setValues(history);
 

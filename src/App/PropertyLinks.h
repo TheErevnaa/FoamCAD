@@ -1323,6 +1323,10 @@ public:
     static std::map<App::Document*, std::set<App::Document*>>
     getDocumentInList(App::Document* doc = nullptr);
     static void restoreDocument(const App::Document& doc);
+    /** FoamCAD (F-22-15): the file name of \a doc has changed. Its links keep their files: the paths they are saved
+     * with, relative to the folder of the document, are made anew. Returns the properties whose path changed.
+     */
+    static std::vector<const App::Property*> followDocument(const App::Document& doc);
 
     void updateElementReference(DocumentObject* feature,
                                 bool reverse = false,
@@ -1612,6 +1616,7 @@ public:
 
 protected:
     void aboutToSetChildValue(App::Property& prop) override;
+    void hasSetChildValue(App::Property& prop) override;
     virtual PropertyXLink* createXLink();
     virtual void onBreakLink(App::DocumentObject* obj);
     virtual void onAddDep(App::DocumentObject*)
@@ -1620,6 +1625,18 @@ protected:
     {}
     void updateDeps(std::map<DocumentObject*, bool>&& newDeps);
     void clearDeps();
+    /// Whether the property still names the document (FoamCAD F-1-6): if not, a link into its missing file is not saved
+    virtual bool namesDocument(const std::string& /*name*/, const std::string& /*label*/) const
+    {
+        return true;
+    }
+    /// Whether Save() has a link to write
+    bool hasLinksToSave() const;
+    /// What formulas call the document of a file that is not open (FoamCAD F-26-5), one name for each path in the whole
+    /// session; without a base the name given before, or an empty one
+    static std::string missingName(const std::string& path, const std::string& base = std::string());
+    /// The links into missing files follow a document that is called otherwise now
+    void renameMissing(const std::string& name, const std::string& newName, const std::string& newLabel);
 
     void _onBreakLink(App::DocumentObject* obj);
 
@@ -1638,6 +1655,10 @@ private:
         bool hidden = false;
     };
     std::unique_ptr<std::vector<RestoreInfo>> _XLinkRestores;
+    /// FoamCAD F-1-6: restored links into a file that was not found. They are written again, so the model finds the file
+    /// when it is back. An entry stays until the property goes: DocInfo may be walking its links when one is found.
+    std::vector<RestoreInfo> _Missing;
+    std::vector<const RestoreInfo*> missingToSave() const;
 };
 
 }  // namespace App

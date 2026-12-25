@@ -34,7 +34,10 @@ class ReaderBackoffTests(unittest.TestCase):
         text = ast.unparse(loop)
         self.assertIn('_poll_delay(time.monotonic() - self.activity)', text)
         self.assertIn('self.activity = time.monotonic()', text)
-        self.assertNotIn('time.sleep(HOT_POLL)', text)
+        # BUG-4732: no blind 1 ms poll. The one sleep there is follows an OS wait of up to IDLE_POLL for a changed file;
+        # test_bug4732_pool_messages counts the reader's looks during a long task.
+        self.assertEqual(text.count('time.sleep('), 1)
+        self.assertRegex(text, r'if busy and files\.os_wait:\n\s+files\.wait\(IDLE_POLL\)\n\s+time\.sleep\(HOT_POLL\)')
         send = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == 'send'
                     and 'callback' in [a.arg for a in n.args.args])
         self.assertIn('self.activity = time.monotonic()', ast.unparse(send))

@@ -74,12 +74,10 @@
 #include <BRep_Builder.hxx>
 #include <Bnd_Box.hxx>
 #include <Bnd_OBB.hxx>
-#include <GC_MakeArcOfCircle.hxx>
 #include <GProp_GProps.hxx>
 #include <Geom_Plane.hxx>
 #include <HLRAlgo_Projector.hxx>
 #include <QFuture>
-#include <QFutureWatcher>
 #include <QtConcurrentRun>
 #include <ShapeExtend_WireData.hxx>
 #include <TopExp.hxx>
@@ -101,6 +99,7 @@
 #include <BRepBuilderAPI_MakeVertex.hxx>
 #include <GeomLib_IsPlanarSurface.hxx>
 
+#include <algorithm>
 #include <cmath>
 
 #include <sstream>
@@ -139,8 +138,7 @@ const char* DrawComplexSection::ProjectionStrategyEnums[] = {"Offset", "Aligned"
                                                              nullptr};
 //NOLINTEND
 
-DrawComplexSection::DrawComplexSection() :
-    m_waitingForAlign(false)
+DrawComplexSection::DrawComplexSection()
 {
     static const char* fgroup = "Cutting Tool";
 
@@ -154,11 +152,29 @@ DrawComplexSection::DrawComplexSection() :
 //NOLINTEND
 }
 
+DrawComplexSection::~DrawComplexSection()
+{
+    // BUG-4836: the cut's threads use the members of this class, which are gone when the destructor
+    // of DrawViewSection waits
+    m_cutFuture.waitForFinished();
+}
+
 TopoDS_Shape DrawComplexSection::makeCuttingTool(double dMax)
 {
     TopoDS_Wire profileWire = makeProfileWire();
     if (profileWire.IsNull()) {
         throw Base::RuntimeError("Can not make wire from cutting tool (1)");
+    }
+
+    // BUG-4836: the threads must not read the profile object or the base view, closing the document
+    // can destroy them first
+    m_referenceAxis = getBaseDVP()->Direction.getValue();
+    m_referenceAxis.Normalize();
+    m_referenceAxis = DU::closestBasisOriented(m_referenceAxis);
+    m_alignProfile = {};
+    if (ProjectionStrategy.getValue() != 0
+        && canBuild(getSectionCS(), CuttingToolWireObject.getValue())) {
+        m_alignProfile = profileWire;
     }
 
     if (debugSection()) {
@@ -187,6 +203,16 @@ TopoDS_Shape DrawComplexSection::makeCuttingTool(double dMax)
         return makeCuttingToolFromClosedProfile(profileWire, dMax);
     }
 
+    // F-31-2: the tool reaches over the part and over the profile, wherever the two stand along the
+    // reference axis. Measured from the profile, and here because the threads must not read the shape.
+    Bnd_Box partBox;
+    BRepBndLib::Add(m_saveShape, partBox);
+    gp_XYZ partCenter = (partBox.CornerMin().XYZ() + partBox.CornerMax().XYZ()) / 2;
+    double partHeight = (Base::convertTo<Base::Vector3d>(gp_Pnt(partCenter))
+                         - getWireEnds(profileWire).first).Dot(getReferenceAxis());
+    m_toolLow = std::min(partHeight, 0.0) - dMax;
+    m_toolHigh = std::max(partHeight, 0.0) + dMax;
+
     TopoDS_Shape cuttingTool = cuttingToolFromProfile(profileWire, dMax);
     if (debugSection()) {
         BRepTools::Write(cuttingTool, "DCSmakeCuttingTool_cuttingToo.brep");//debug
@@ -197,9 +223,9 @@ TopoDS_Shape DrawComplexSection::makeCuttingTool(double dMax)
 
     // save the tool face for shading/hatching of cut surface
     auto extrudeDir = Base::convertTo<gp_Dir>(getReferenceAxis());
-    gp_Vec extrudeVec = 2 * dMax * extrudeDir;
+    gp_Vec extrudeVec = (m_toolHigh - m_toolLow) * extrudeDir;
     m_toolFaceShape = BRepPrimAPI_MakePrism(profileWire, extrudeVec).Shape();
-    m_toolFaceShape = ShapeUtils::moveShape(m_toolFaceShape, Base::convertTo<Base::Vector3d>(extrudeDir) * -dMax);
+    m_toolFaceShape = ShapeUtils::moveShape(m_toolFaceShape, Base::convertTo<Base::Vector3d>(extrudeDir) * m_toolLow);
     if (debugSection()) {
         BRepTools::Write(m_toolFaceShape, "DCSmakeCuttingTool_m_toolFaceShape.brep");   //debug
     }
@@ -261,53 +287,44 @@ void DrawComplexSection::makeSectionCut(const TopoDS_Shape& baseShape)
         return DrawViewSection::makeSectionCut(baseShape);
     }
 
+    // The aligned pieces are made beside the cut. BUG-4832, BUG-4836: both are done when this returns,
+    // so the end of the cut is the end of all the work, with and without a window.
+    auto lambda = [this, baseShape] {
+        try {
+            this->makeAlignedPieces(baseShape);
+        }
+        catch (const Standard_Failure& e) {
+            Base::Console().warning("%s failed to make alignedPieces - %s\n", Label.getValue(),
+                                    e.GetMessageString());
+        }
+        catch (const std::exception& e) {
+            Base::Console().warning("%s failed to make alignedPieces - %s\n", Label.getValue(), e.what());
+        }
+        catch (...) {
+            Base::Console().warning("%s failed to make alignedPieces\n", Label.getValue());
+        }
+    };
+    QFuture<void> alignFuture = QtConcurrent::run(std::move(lambda));
     try {
-        connectAlignWatcher =
-            QObject::connect(&m_alignWatcher, &QFutureWatcherBase::finished, &m_alignWatcher,
-                             [this] { this->onSectionCutFinished(); });
-
-        // We create a lambda closure to hold a copy of baseShape.
-        // This is important because this variable might be local to the calling
-        // function and might get destructed before the parallel processing finishes.
-        auto lambda = [this, baseShape]{this->makeAlignedPieces(baseShape);};
-        m_alignFuture = QtConcurrent::run(std::move(lambda));
-        m_alignWatcher.setFuture(m_alignFuture);
-        waitingForAlign(true);
+        DrawViewSection::makeSectionCut(baseShape);
     }
     catch (...) {
-        Base::Console().warning("%s failed to make alignedPieces\n", Label.getValue());
-        return;
+        alignFuture.waitForFinished();
+        throw;
     }
-
-    return DrawViewSection::makeSectionCut(baseShape);
+    alignFuture.waitForFinished();
 }
 
-
-void DrawComplexSection::onSectionCutFinished()
-{
-    if (m_cutFuture.isRunning() ||  //waitingForCut()
-        m_alignFuture.isRunning()) {//waitingForAlign()
-        //can not continue yet.  return until the other thread ends
-        return;
-    }
-
-    DrawViewSection::onSectionCutFinished();
-
-    QObject::disconnect(connectAlignWatcher);
-}
 
 //! for Aligned strategy, cut the rawShape by each segment of the tool profile and arrange the
 //! cut results in order.
 void DrawComplexSection::makeAlignedPieces(const TopoDS_Shape& rawShape)
 {
-    if (!canBuild(getSectionCS(), CuttingToolWireObject.getValue())) {
+    if (m_alignProfile.IsNull()) {
         throw Base::RuntimeError("Profile is parallel to Section Normal");
     }
 
-    TopoDS_Wire profileWire = makeProfileWire();
-    if (profileWire.IsNull()) {
-        throw Base::RuntimeError("ComplexSection failed to make profileWire");
-    }
+    const TopoDS_Wire profileWire = m_alignProfile;
     auto edgesAll = getUniqueEdges(profileWire);
     if (edgesAll.empty()) {
         // this is bad!
@@ -695,10 +712,7 @@ std::pair<Base::Vector3d, Base::Vector3d>
 //! find an axis for measuring rotation vs the line of sight
 Base::Vector3d DrawComplexSection::getReferenceAxis() const
 {
-    Base::Vector3d rawDirection = getBaseDVP()->Direction.getValue();
-    rawDirection.Normalize();
-
-    return DU::closestBasisOriented(rawDirection);
+    return m_referenceAxis;
 }
 
 
@@ -1465,8 +1479,7 @@ bool DrawComplexSection::faceContainsEndpoints(const TopoDS_Edge& edgeToMatch, c
 
 
 //! extrudes a face made from a wire along the reference axis
-TopoDS_Shape DrawComplexSection::profileToSolid(const TopoDS_Wire& closedProfileWire,
-                                                double dMax) const
+TopoDS_Shape DrawComplexSection::profileToSolid(const TopoDS_Wire& closedProfileWire) const
 {
     BRepBuilderAPI_MakeFace mkFace(closedProfileWire);
     if (!mkFace.IsDone()) {
@@ -1477,7 +1490,7 @@ TopoDS_Shape DrawComplexSection::profileToSolid(const TopoDS_Wire& closedProfile
         return {};
     }
 
-    auto extrudeVector = getReferenceAxis() * dMax * 2;
+    auto extrudeVector = getReferenceAxis() * (m_toolHigh - m_toolLow);
 
     BRepPrimAPI_MakePrism mkPrism(face, Base::convertTo<gp_Vec>(extrudeVector));
     auto profileSolid = mkPrism.Shape();
@@ -1656,14 +1669,17 @@ TopoDS_Shape DrawComplexSection::cuttingToolFromProfile(const TopoDS_Wire& inPro
         BRepTools::Write(profileWireClosed, "DCSprofileWireClosed.brep");     //debug
     }
 
-    TopoDS_Shape solid = profileToSolid(profileWireClosed, dMax);
+    TopoDS_Shape solid = profileToSolid(profileWireClosed);
     if (solid.IsNull()) {
         return {};
     }
-    solid = ShapeUtils::moveShape(solid, getReferenceAxis() * -dMax);
+    solid = ShapeUtils::moveShape(solid, getReferenceAxis() * m_toolLow);
     return solid;
 }
 
+//! close an open profile on the side of the viewer, outside the part. All points are model points in the
+//! plane of the profile: F-31-1, F-31-2, the picture must not depend on where the part stands or on how
+//! far the profile reaches.
 TopoDS_Wire DrawComplexSection::closeProfileForCut(const TopoDS_Wire& profileWire,
                                                    double dMax) const
 {
@@ -1671,79 +1687,85 @@ TopoDS_Wire DrawComplexSection::closeProfileForCut(const TopoDS_Wire& profileWir
     //       digits?
 
     auto* baseDvp = foam_cast<DrawViewPart*>(BaseView.getValue());
-    TopoDS_Shape flatShape = GeometryObject::simpleProjection(profileWire, baseDvp->getProjectionCS());
+    // flatten the profile in a plane beside its first point, then bring it back to the height of the profile
+    gp_Ax2 flatCS = baseDvp->getProjectionCS();
+    gp_Dir planeNormal = flatCS.Direction();
+    gp_Vec beside = gp_Vec(planeNormal) * dMax;
+    flatCS.SetLocation(Base::convertTo<gp_Pnt>(getWireEnds(profileWire).first).Translated(beside));
+    TopoDS_Shape flatShape = GeometryObject::simpleProjection(profileWire, flatCS);
+    flatShape = ShapeUtils::moveShape(flatShape, Base::convertTo<Base::Vector3d>(beside) * -1.0);
     TopoDS_Wire flatWire = makeNoseToTailWire(flatShape);
     if (debugSection()) {
         BRepTools::Write(flatWire, "DCSflatCloseWire.brep");     //debug
     }
 
-    std::pair<Base::Vector3d, Base::Vector3d> pvEnds = getWireEnds(flatWire);
-    Base::Vector3d firstPWPoint = pvEnds.first;
-    Base::Vector3d lastPWPoint = pvEnds.second;
-
-    Base::Vector3d midPWPoint = (firstPWPoint + lastPWPoint) / 2;
-    Base::Vector3d SNPoint = SectionNormal.getValue() * dMax;
-    Base::Vector3d awayDirection = SNPoint - midPWPoint;   // from midpoint to snpoint
-    awayDirection.Normalize();
+    // the way to the viewer, in the plane of the profile
+    auto normal = Base::convertTo<gp_Vec>(SectionNormal.getValue());
+    gp_Vec away = normal - gp_Vec(planeNormal) * normal.Dot(gp_Vec(planeNormal));
+    if (away.Magnitude() < Precision::Confusion()) {
+        throw Base::RuntimeError("Complex section: section normal is parallel to the base view direction");
+    }
+    away.Normalize();
 
     std::vector<TopoDS_Edge> profileEdges = DU::shapeToVector(flatWire);
+    if (profileEdges.empty()) {
+        throw Base::RuntimeError("Complex section: profile has no length in the base view");
+    }
     if (profileEdges.size() == 1) {
         // single edge tool profile needs special handling
-        TopoDS_Edge firstEdge = profileEdges.front();
-        return closeSingleEdgeProfile(firstEdge, dMax);
+        return closeSingleEdgeProfile(profileEdges.front(), Base::convertTo<Base::Vector3d>(away), dMax);
     }
 
-    // traditional multi edge profile
-    TopoDS_Edge firstEdge = profileEdges.front();
-    std::pair<Base::Vector3d, Base::Vector3d> edgeEnds = getSegmentEnds(firstEdge);
-    Base::Vector3d firstExtendDir = edgeEnds.first - edgeEnds.second;
-    firstExtendDir.Normalize();
-    Base::Vector3d firstExtendStartPoint = edgeEnds.second;
-    double firstInternalDistance = (midPWPoint - firstExtendStartPoint).Length();
-    Base::Vector3d firstExtendEndPoint = firstExtendStartPoint + firstExtendDir * (dMax - firstInternalDistance);
-    TopoDS_Edge firstReplacementEdge = BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(firstExtendStartPoint),
-                                                               Base::convertTo<gp_Pnt>(firstExtendEndPoint));
-
-    TopoDS_Edge lastEdge = profileEdges.back();
-    edgeEnds = getSegmentEnds(lastEdge);
-    Base::Vector3d lastExtendDir = edgeEnds.second - edgeEnds.first;
-    lastExtendDir.Normalize();
-    Base::Vector3d lastExtendStartPoint = edgeEnds.first;
-    double lastInternalDistance = (midPWPoint - lastExtendStartPoint).Length();
-    Base::Vector3d lastExtendEndPoint = lastExtendStartPoint + lastExtendDir * (dMax - lastInternalDistance);
-    TopoDS_Edge lastReplacementEdge = BRepBuilderAPI_MakeEdge(Base::convertTo<gp_Pnt>(lastExtendStartPoint),
-                                                               Base::convertTo<gp_Pnt>(lastExtendEndPoint));
-
-    Base::Vector3d pointOnArc = midPWPoint + awayDirection * dMax;
-
-    Handle(Geom_TrimmedCurve) circleArc;
-    try {
-        GC_MakeArcOfCircle mkArc(Base::convertTo<gp_Pnt>(lastExtendEndPoint),
-                                 Base::convertTo<gp_Pnt>(pointOnArc),
-                                 Base::convertTo<gp_Pnt>(firstExtendEndPoint));
-        circleArc = mkArc.Value();
-        if (!mkArc.IsDone()) {
-            throw Base::RuntimeError("Complex section failed to create arc");
+    // traditional multi edge profile. The first and the last edge are made longer, so that both leave the part.
+    const double reach = 2 * dMax;
+    auto extendEnd = [reach](const TopoDS_Edge& edge, const TopoDS_Edge& neighbour) {
+        auto ends = getSegmentEnds(edge);
+        auto others = getSegmentEnds(neighbour);
+        auto gap = [&others](const Base::Vector3d& point) {
+            return std::min((point - others.first).Length(), (point - others.second).Length());
+        };
+        if (gap(ends.first) > gap(ends.second)) {
+            std::swap(ends.first, ends.second);
         }
-    }
-    catch (...) {
-        throw Base::RuntimeError("Complex section failed to create circular arc to close profile");
-    }
+        // first is now the end at the neighbour, second the free one
+        Base::Vector3d direction = ends.second - ends.first;
+        direction.Normalize();
+        return std::make_pair(Base::convertTo<gp_Pnt>(ends.first),
+                              Base::convertTo<gp_Pnt>(ends.second + direction * reach));
+    };
+    auto first = extendEnd(profileEdges.front(), profileEdges.at(1));
+    auto last = extendEnd(profileEdges.back(), profileEdges.at(profileEdges.size() - 2));
 
-    TopoDS_Edge circleEdge = BRepBuilderAPI_MakeEdge(circleArc);
-
-    // replace first and last edges and add circular arc
-    std::vector<TopoDS_Edge> oldProfileEdges = DU::shapeToVector(flatWire);
-    std::vector<TopoDS_Edge> newProfileEdges;
-    newProfileEdges.emplace_back(firstReplacementEdge);
-    if (oldProfileEdges.size() > 2) {
-        newProfileEdges.insert(newProfileEdges.end(), oldProfileEdges.begin()+1, oldProfileEdges.end()-1);
+    // sideways past both ends, then up to a line that lies beyond every point of the profile
+    gp_Vec sideways = away.Crossed(gp_Vec(planeNormal));
+    if (gp_Vec(first.second, last.second).Dot(sideways) < 0.0) {
+        sideways.Reverse();
     }
-    newProfileEdges.emplace_back(lastReplacementEdge);
-    newProfileEdges.emplace_back(circleEdge);
+    double top = std::max(gp_Vec(first.second, last.second).Dot(away), 0.0);
+    TopExp_Explorer expVertex(flatWire, TopAbs_VERTEX);
+    for (; expVertex.More(); expVertex.Next()) {
+        gp_Pnt point = BRep_Tool::Pnt(TopoDS::Vertex(expVertex.Current()));
+        top = std::max(top, gp_Vec(first.second, point).Dot(away));
+    }
+    top += reach;
+    gp_Pnt lastSide = last.second.Translated(sideways * reach);
+    gp_Pnt firstSide = first.second.Translated(sideways * -reach);
+    gp_Pnt lastTop = lastSide.Translated(away * (top - gp_Vec(first.second, lastSide).Dot(away)));
+    gp_Pnt firstTop = firstSide.Translated(away * top);
+
     BRepBuilderAPI_MakeWire mkWire;
-    for (auto& edge : newProfileEdges) {
-        mkWire.Add(edge);
+    mkWire.Add(BRepBuilderAPI_MakeEdge(first.second, first.first).Edge());
+    for (size_t iEdge = 1; iEdge + 1 < profileEdges.size(); iEdge++) {
+        mkWire.Add(profileEdges.at(iEdge));
+    }
+    mkWire.Add(BRepBuilderAPI_MakeEdge(last.first, last.second).Edge());
+    mkWire.Add(BRepBuilderAPI_MakeEdge(last.second, lastSide).Edge());
+    mkWire.Add(BRepBuilderAPI_MakeEdge(lastSide, lastTop).Edge());
+    mkWire.Add(BRepBuilderAPI_MakeEdge(lastTop, firstTop).Edge());
+    mkWire.Add(BRepBuilderAPI_MakeEdge(firstTop, firstSide).Edge());
+    mkWire.Add(BRepBuilderAPI_MakeEdge(firstSide, first.second).Edge());
+    if (!mkWire.IsDone()) {
+        throw Base::RuntimeError("Complex section failed to close the profile");
     }
 
     return mkWire.Wire();
@@ -1751,14 +1773,10 @@ TopoDS_Wire DrawComplexSection::closeProfileForCut(const TopoDS_Wire& profileWir
 
 //! make a rectangular wire based on the single edge
 TopoDS_Wire DrawComplexSection::closeSingleEdgeProfile(const TopoDS_Edge& singleEdge,
-                                                       double dMax) const
+                                                       const Base::Vector3d& awayDirection,
+                                                       double dMax)
 {
     std::pair<Base::Vector3d, Base::Vector3d> edgeEnds = getSegmentEnds(singleEdge);
-
-    Base::Vector3d midEdgePoint = (edgeEnds.first + edgeEnds.second / 2);
-    Base::Vector3d SNPoint = SectionNormal.getValue() * dMax;
-    Base::Vector3d awayDirection = SNPoint - midEdgePoint;   // from midpoint to snpoint
-    awayDirection.Normalize();
 
     Base::Vector3d far0 = edgeEnds.first + awayDirection * dMax;
     Base::Vector3d far1 = edgeEnds.second + awayDirection * dMax;

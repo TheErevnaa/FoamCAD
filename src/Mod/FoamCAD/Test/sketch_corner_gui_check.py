@@ -5,6 +5,9 @@ flat line at once (run with Distribution/gui_evidence.py --script; the session r
 BUG-4676..4679 a corner with sizes keeps them, lines that cross or stop short are cut or carried on to the corner;
 BUG-4684 pairs picked one after the other never join with a line of the pair before. The geometry of every kind of
 corner is proved headless in Test/sketch_corner_native_check.py.
+
+The click rule of 2026-12-21 (BUG-4922): a single click on the tool is one use, then it ends; a double click keeps it
+until another tool is chosen. Both ways are tested for both tools.
 """
 
 import time
@@ -87,6 +90,43 @@ def _draw(name, lines, joined=False, sizes=()):
     return f
 
 
+def _second_click(_doc):
+    """The second click of a double click on a menu entry: at the cursor, where the menu was."""
+    import FoamGui
+    from PySide6 import QtCore, QtGui, QtWidgets
+    view = FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
+    at = QtCore.QPointF(QtGui.QCursor.pos())
+    local = QtCore.QPointF(view.mapFromGlobal(at.toPoint()))
+    E, B = QtCore.QEvent, QtCore.Qt
+    for kind, held in ((E.MouseButtonPress, B.LeftButton), (E.MouseButtonRelease, B.NoButton)):
+        QtWidgets.QApplication.sendEvent(view, QtGui.QMouseEvent(kind, local, at, B.LeftButton, held, B.NoModifier))
+
+
+def open_to_stay(live, action):
+    """A double click on the tool: on its ribbon button, or on its entry when it is only in a drop-down (Chamfer)."""
+    place = next((p for p in live.ribbon_all.get(action, [live.ribbon[action]]) if p[1] is None), None)
+    if place is not None:
+        widget = "FoamCADRibbon_" + action.replace(":", "_")
+        live._tab_shows(place[0], widget)
+        live.ptr(action="double_click", widget=widget, wait_ms=1500)
+        return
+
+    def click(doc):
+        __import__("Gui.ribbon", fromlist=["x"])._trigger_menu_action(action)
+        _second_click(doc)
+
+    live.gui(lambda doc: __import__("PySide6.QtCore").QtCore.QTimer.singleShot(0, lambda: click(doc)))
+    time.sleep(1.5)
+
+
+def _dock_open(name):
+    def f(_doc):
+        import FoamGui
+        from PySide6 import QtWidgets
+        return any(d.isVisible() for d in FoamGui.getMainWindow().findChildren(QtWidgets.QDockWidget, name))
+    return f
+
+
 def _prefs(doc=None):
     p = App.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD")
     p.SetFloat("SketchFilletRadius", 3.0)
@@ -117,6 +157,20 @@ def scenario(live, lane):
             lane.check(False, "%s ran to its end" % label, "%s: %s" % (type(exc).__name__, exc))
         live.esc_to_idle()
 
+    def ended(tool, name, x, y):
+        """After one use of a tool started by a single click: it is closed and a further pick draws nothing."""
+        time.sleep(0.6)
+        lane.check(not live.gui(_dock_open("FoamCADSketch" + tool)), "%s: a single click is one use, then it ends" % tool)
+        was, undo = live.gui(_read(name)), live.undo()
+        pick(x, y)
+        time.sleep(1.0)
+        got = live.gui(_read(name))
+        lane.check(live.undo() == undo and (got["lines"], got["arcs"]) == (was["lines"], was["arcs"]),
+                   "%s: the next pick after a single click draws nothing" % tool, got)
+        live.esc_to_idle()
+        live.gui(_arm(name))
+        time.sleep(0.5)
+
     def corners():
         """A 24 x 14 rectangle with both sizes, its corner on the origin: one corner filleted, two chamfered."""
         box = [((0, 0), (24, 0)), ((24, 0), (24, 14)), ((24, 14), (0, 14)), ((0, 14), (0, 0))]
@@ -135,8 +189,8 @@ def scenario(live, lane):
                    "Fillet trims both lines to the arc", got["lines"])
         lane.check(("DistanceX", 24.0) in got["sizes"] and ("DistanceY", 14.0) in got["sizes"] and got["dof"] == 0,
                    "Fillet keeps the sizes 24 and 14", got["sizes"])
-        live.esc_to_idle()
-        live.open_tool("FoamCAD_SketchChamfer", wait_ms=1500)
+        ended("Fillet", "XBOX", 24, 0)
+        open_to_stay(live, "FoamCAD_SketchChamfer")
         undo = live.undo()
         pick(24, 0)
         settle(live, undo)
@@ -157,6 +211,16 @@ def scenario(live, lane):
         live.keys("ctrl+z", wait_ms=1200)
         lane.check(len(live.gui(_read("XBOX"))["lines"]) == 5, "Undo takes back one chamfer",
                    live.gui(_read("XBOX"))["lines"])
+        live.esc_to_idle()
+        live.gui(_arm("XBOX"))
+        time.sleep(0.5)
+        live.open_tool("FoamCAD_SketchChamfer", wait_ms=1500)
+        undo = live.undo()
+        pick(0, 14)
+        settle(live, undo)
+        got = live.gui(_read("XBOX"))
+        lane.check(live.undo() - undo == 1 and len(got["lines"]) == 6, "Chamfer by a single click builds one flat line", got)
+        ended("Chamfer", "XBOX", 0, 0)
 
     def pairs(tool, action, key):
         """A crossing pair, a pair that stops short and a third pair, each picked line by line."""
@@ -164,7 +228,7 @@ def scenario(live, lane):
         start(name, _draw(name, [((-26, 12), (-10, 12)), ((-14, 16), (-14, 2)),       # cross at (-14, 12)
                                  ((4, 12), (14, 12)), ((18, 8), (18, 0)),             # would meet at (18, 12)
                                  ((-26, -6), (-10, -6)), ((-14, -2), (-14, -16))]))   # cross at (-14, -6)
-        live.open_tool(action, wait_ms=1500)
+        open_to_stay(live, action)
         cut = 3.0 if tool == "Fillet" else 2.0
         undo = live.undo()
         for first, second in (((-22, 12), (-14, 5)), ((7, 12), (18, 3)), ((-22, -6), (-14, -12))):
@@ -175,6 +239,7 @@ def scenario(live, lane):
             time.sleep(0.4)
             got = live.gui(_read(name))
             lane.check(not got["selected"], "%s: nothing stays selected after a pair (BUG-4684)" % tool, got["selected"])
+        lane.check(live.gui(_dock_open("FoamCADSketch" + tool)), "%s: a double click keeps the tool after each pair" % tool)
         got = live.gui(_read(name))
         live.shot(name.lower())
         lines = got["lines"]

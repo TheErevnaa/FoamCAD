@@ -297,7 +297,9 @@ def build_sketch_dxf(sketch, units="mm", construction="layer", version="R12", cu
     def tag(code, value):
         head.append("%3d\n%s" % (code, value))
 
-    box = sketch.Shape.BoundBox if not sketch.Shape.isNull() else None
+    from .sketch_surface import local_shape  # noqa: PLC0415 - loads FoamApp
+
+    box = local_shape(sketch).BoundBox if not sketch.Shape.isNull() else None  # BUG-4865: as the geometry is written
     tag(0, "SECTION"), tag(2, "HEADER")
     tag(9, "$ACADVER"), tag(1, "AC1009" if version == "R12" else "AC1015")
     tag(9, "$INSUNITS"), tag(70, insunits)

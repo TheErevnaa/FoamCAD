@@ -114,7 +114,7 @@ class SelectionResponseTests(unittest.TestCase):
         source = Path(options_host.__file__).read_text(encoding='utf-8')
         run = source[source.index('    def run(callback, prefix=""):'):]
         self.assertIn('still_targeting(selection_stamp, current, follows_selection) and not own_target()',
-                      run[:run.index('running[0] = True')])
+                      run[:run.index('running[0] = "preview" if callback is preview')])
         for name in ('drawing_panels.py', 'drawing_panels_ext.py'):
             text = (Path(options_host.__file__).parent / name).read_text(encoding='utf-8')
             self.assertIn('dock._foamcad_own_target = True', text)
@@ -368,18 +368,14 @@ class HandleEditTests(unittest.TestCase):
         self.assertEqual(self.edited, {'result_policy', 'copy'})
 
     def test_value_typed_into_the_handle_pill_is_an_edit(self):
-        window = self.QtWidgets.QWidget()
-        layout = self.QtWidgets.QVBoxLayout(window)
-        spin = self.QtWidgets.QDoubleSpinBox(window)
-        pill_edit = self.QtWidgets.QLineEdit(window)
-        layout.addWidget(spin)
-        layout.addWidget(pill_edit)
-        window.show()
-        self.addCleanup(window.close)
+        # stand-in for the box: which window has the keyboard offscreen depends on the modules run before
+        spin, typed = self.QtWidgets.QDoubleSpinBox(), [False]
         self.track(spin, 'distance')
-        self.handle.pill = types.SimpleNamespace(line_edit=pill_edit)
-        pill_edit.setFocus()
-        self.app.processEvents()
+        self.handle.pill = types.SimpleNamespace(line_edit=types.SimpleNamespace(
+            hasFocus=lambda: True, isModified=lambda: typed[0]))
+        spin.setValue(11.0)  # the program's own value; nothing was typed (BUG-5081)
+        self.assertEqual(self.edited, set())
+        typed[0] = True
         spin.setValue(12.0)  # FloatingDimensionPill.apply_input_preview
         self.assertEqual(self.edited, {'distance'})
 
@@ -545,6 +541,7 @@ class PreviewDebounceTests(unittest.TestCase):
         self.clock = [100.0]
         for item in (
                 patch.object(foam_app, 'ActiveDocument', document),
+                patch.object(foam_app, 'listDocuments', dict, create=True),
                 patch.object(foam_app, 'ParamGet', lambda _: params, create=True),
                 patch.object(foam_app, 'Console', types.SimpleNamespace(
                     PrintError=lambda _: None, PrintWarning=lambda _: None), create=True),

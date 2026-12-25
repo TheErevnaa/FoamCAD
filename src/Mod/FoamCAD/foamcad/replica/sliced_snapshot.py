@@ -74,6 +74,17 @@ class SlicedSnapshot:
         self.max_slice_ms = 0.0
         self.state = "new"          # new | running | done | failed | cancelled
         self.reason = ""
+        self._next = None           # what the turn asked for last will do
+
+    def _later(self, step) -> None:
+        self._next = turn = [step]
+        self.schedule(lambda: step() if self._next is turn else None)
+
+    def hurry(self, schedule) -> None:
+        """A user's command waits for this copy: its next slices run on `schedule`, whatever turn was asked for."""
+        if self.state == "running" and self.schedule != schedule:
+            self.schedule = schedule
+            self._later(self._next[0])
 
     def start(self) -> bool:
         """False (and nothing started) when another save-copy session is already open on the document."""
@@ -93,7 +104,7 @@ class SlicedSnapshot:
             self._fail(f"begin: {type(exc).__name__}: {exc}")
             return False
         self.state = "running"
-        self.schedule(self._step)
+        self._later(self._step)
         return True
 
     def cancel(self, reason: str = "cancelled") -> None:
@@ -116,7 +127,7 @@ class SlicedSnapshot:
         self.slices += 1
         self.max_slice_ms = max(self.max_slice_ms, (time.perf_counter() - started) * 1000.0)
         if state == "running":
-            return self.schedule(self._step)
+            return self._later(self._step)
         if state == "done":
             if self.api.seq(self.doc) != self.seq:      # defensive: an edit that did not abort the session
                 return self._aborted()
@@ -132,7 +143,7 @@ class SlicedSnapshot:
             self.api.abort_snapshot(self.doc, "restart")
         except Exception:  # noqa: BLE001
             pass
-        self.schedule(self._begin)
+        self._later(self._begin)
 
     def _fail(self, reason: str) -> None:
         self.state, self.reason = "failed", reason

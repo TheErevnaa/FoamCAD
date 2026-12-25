@@ -305,11 +305,8 @@ class AssemblyConfigTests(unittest.TestCase):
 class ExplodeParamsTests(unittest.TestCase):
     def test_gui_values_map_to_facade_params(self):
         stubs = {"FoamApp": foamcad_stub(Doc()), "FoamGui": types.ModuleType("FoamGui")}
-        try:
-            with patch_modules(stubs):
-                from Gui import commands_assembly_config as gui  # noqa: PLC0415
-        except Exception as exc:  # noqa: BLE001 - GUI module needs FoamCAD's Qt stack
-            self.skipTest(f"GUI module not importable here: {exc}")
+        with patch_modules(stubs):
+            from Gui import commands_assembly_config as gui  # noqa: PLC0415
         values = {"name": "E", "mode": gui.OFFSET, "factor": 0.5, "position_x": 0.0, "position_y": 0.0,
                   "position_z": 20.0, "show": True}
         params = gui.explode_params(values, ["Rotor"])

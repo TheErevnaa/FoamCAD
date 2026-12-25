@@ -25,14 +25,32 @@ def _install_post_apply():
     except ImportError:  # pragma: no cover - a build without the scheduler
         return
     try:
-        from .drawing_ready import after_apply
+        from .drawing_ready import after_apply, recompute_later
     except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
-        from drawing_ready import after_apply  # type: ignore[no-redef]
+        from drawing_ready import after_apply, recompute_later  # type: ignore[no-redef]
     if not any(getattr(h, "__name__", "") == "after_apply" for h in POST_APPLY):
         POST_APPLY.append(after_apply)
+    from foamcad.drawing import handlers  # noqa: PLC0415
+
+    handlers.RECOMPUTE_LATER = recompute_later
 
 
 _install_post_apply()
+
+
+def _install_older_drawings():  # a file of an older version shows what it prints
+    try:
+        from FoamApp import addDocumentObserver  # noqa: PLC0415
+    except ImportError:  # plain CPython
+        return
+    try:
+        from .drawing_ready import OlderDrawings
+    except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
+        from drawing_ready import OlderDrawings  # type: ignore[no-redef]
+    addDocumentObserver(OlderDrawings())
+
+
+_install_older_drawings()
 
 
 def _register_edits():  # PLAN-021 A5-27 / A5-35: Edit Feature on a committed item opens its edit form

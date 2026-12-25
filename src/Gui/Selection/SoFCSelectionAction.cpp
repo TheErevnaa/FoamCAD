@@ -22,6 +22,19 @@
  ***************************************************************************/
 
 
+#include <FCConfig.h>
+
+#ifdef FC_OS_WIN32
+# include <windows.h>
+#endif
+#ifdef FC_OS_MACOSX
+# include <OpenGL/gl.h>
+#else
+# include <GL/gl.h>
+#endif
+
+#include <Inventor/SoFullPath.h>
+#include <Inventor/actions/SoCallbackAction.h>
 #include <Inventor/actions/SoSearchAction.h>
 #include <Inventor/actions/SoGetBoundingBoxAction.h>
 #include <Inventor/elements/SoComplexityElement.h>
@@ -39,6 +52,7 @@
 #include <Inventor/elements/SoViewingMatrixElement.h>
 #include <Inventor/elements/SoViewportRegionElement.h>
 #include <Inventor/elements/SoViewVolumeElement.h>
+#include <Inventor/annex/FXViz/nodes/SoShadowGroup.h>
 #include <Inventor/nodes/SoBaseColor.h>
 #include <Inventor/nodes/SoCallback.h>
 #include <Inventor/nodes/SoCamera.h>
@@ -57,6 +71,7 @@
 #include <Inventor/nodes/SoProfileCoordinate2.h>
 #include <Inventor/nodes/SoProfileCoordinate3.h>
 #include <Inventor/nodes/SoSeparator.h>
+#include <Inventor/nodes/SoShapeHints.h>
 #include <Inventor/nodes/SoSwitch.h>
 #include <Inventor/nodes/SoTransformation.h>
 
@@ -932,6 +947,7 @@ public:
     SoCube* cube {nullptr};
     SoDrawStyle* drawstyle {nullptr};
     SoColorPacker colorpacker;
+    SoPathList waiting;  // BUG-5043: see-through shapes to draw together from inside their shadow group
 
     void initBoxGraph();
     void updateBbox(const SoPath* path);
@@ -1098,6 +1114,7 @@ SoBoxSelectionRenderAction::~SoBoxSelectionRenderAction()
 
 void SoBoxSelectionRenderAction::apply(SoNode* node)
 {
+    PRIVATE(this)->waiting.truncate(0);  // of a frame that was given up
     SoGLRenderAction::apply(node);
     if (this->hlVisible) {
         if (!PRIVATE(this)->searchaction) {
@@ -1163,6 +1180,9 @@ void SoBoxSelectionRenderAction::apply(SoNode* node)
 
 void SoBoxSelectionRenderAction::apply(SoPath* path)
 {
+    if (waitForGroup(path)) {
+        return;
+    }
     SoGLRenderAction::apply(path);
     SoNode* node = path->getTail();
     if (node && node->getTypeId() == SoFCSelection::getClassTypeId()) {
@@ -1214,6 +1234,12 @@ int BoxRenderUnrepeatable = 0;
 
 void SoBoxSelectionRenderAction::apply(const SoPathList& pathlist, SbBool obeysrules)
 {
+    if (isRenderingTranspPaths()) {
+        drawWaiting();
+    }
+    else {
+        PRIVATE(this)->waiting.truncate(0);  // of a frame that was given up
+    }
     // BUG-4155: Coin replays its delayed paths (SoAnnotation, sorted transparency) through this call with
     // obeysrules set, and then walks every path from the head of the first one. A node drawn inside a nested
     // pass of this action (SoSceneTexture2, a shadow map of SoShadowGroup) queues a path that starts at that
@@ -1249,6 +1275,184 @@ void SoBoxSelectionRenderAction::apply(const SoPathList& pathlist, SbBool obeysr
         }
     }
     SoGLRenderAction::apply(pathlist, obeysrules);
+}
+
+namespace
+{
+// The node of a shadow group on the way of a path that draws see-through shapes from there, and the group's place
+SoSeeThroughInGroup* drawerOnTheWay(const SoPath* path, int& level)
+{
+    const auto* full = static_cast<const SoFullPath*>(path);
+    for (level = 0; level + 1 < full->getLength(); level++) {
+        SoNode* node = full->getNode(level);
+        if (!node->isOfType(SoShadowGroup::getClassTypeId())) {
+            continue;
+        }
+        auto* group = static_cast<SoShadowGroup*>(node);
+        for (int i = 0; i < full->getIndex(level + 1); i++) {
+            if (group->getChild(i)->isOfType(SoSeeThroughInGroup::getClassTypeId())) {
+                return static_cast<SoSeeThroughInGroup*>(group->getChild(i));
+            }
+        }
+        return nullptr;
+    }
+    return nullptr;
+}
+
+// What SoGLRenderAction::handleTransparency asks of the shape at the end of a path: is it said to be a solid
+bool isSolid(const SoPath* path, const SbViewportRegion& region)
+{
+    bool solid = false;
+    SoCallbackAction walk(region);
+    walk.addPreCallback(
+        SoShape::getClassTypeId(),
+        [](void* found, SoCallbackAction* action, const SoNode*) {
+            *static_cast<bool*>(found) = action->getShapeType() == SoShapeHints::SOLID;
+            return SoCallbackAction::PRUNE;
+        },
+        &solid
+    );
+    walk.apply(const_cast<SoPath*>(path));  // NOLINT
+    return solid;
+}
+
+bool drawsBackfacesApart(const SoGLRenderAction* action)
+{
+    return action->getTransparentDelayedObjectRenderType() == SoGLRenderAction::NONSOLID_SEPARATE_BACKFACE_PASS;
+}
+}  // namespace
+
+// BUG-5043: Coin hands its sorted see-through shapes over one by one, and applies its other see-through paths as a
+// list right after them. A shape below a shadow group waits here until that list, or a shape that is not below the same
+// group, comes: then those that waited are drawn from inside the group, in the order they came. False: not a path to
+// wait for. With "Backface pass" (BUG-5072) Coin hands each shape over twice, first for its back faces; it waits once and
+// SoSeeThroughInGroup draws both passes of it.
+bool SoBoxSelectionRenderAction::waitForGroup(SoPath* path)
+{
+    if (!isRenderingTranspPaths()) {
+        return false;
+    }
+    int level = 0;
+    SoSeeThroughInGroup* drawer = drawerOnTheWay(path, level);
+    SoPathList& waiting = PRIVATE(this)->waiting;
+    if (waiting.getLength() > 0 && (!drawer || waiting[0]->findFork(path) < level)) {
+        drawWaiting();
+    }
+    if (drawer && !(drawsBackfacesApart(this) && isRenderingTranspBackfaces())) {
+        waiting.append(path);
+    }
+    return drawer != nullptr;
+}
+
+void SoBoxSelectionRenderAction::drawWaiting()
+{
+    SoPathList& waiting = PRIVATE(this)->waiting;
+    if (waiting.getLength() == 0) {
+        return;
+    }
+    const SoPathList paths(waiting);
+    waiting.truncate(0);
+    int level = 0;
+    SoSeeThroughInGroup* drawer = drawerOnTheWay(paths[0], level);
+    if (!drawer) {
+        return;
+    }
+    // reset also when the frame is given up by an exception: the node must not keep a list of this call
+    struct Order
+    {
+        SoSeeThroughInGroup* drawer;
+        SoPath* way;
+        ~Order()
+        {
+            drawer->action = nullptr;
+            drawer->paths = nullptr;
+            way->unref();
+        }
+    } order {drawer, paths[0]->copy(0, level + 1)};
+    order.way->ref();
+    order.way->append(drawer);
+    drawer->action = this;
+    drawer->paths = &paths;
+    if (!drawsBackfacesApart(this)) {
+        SoGLRenderAction::apply(order.way);
+        return;
+    }
+    // Coin may be in either pass of its next shape: the maps are drawn as in the pass of the front faces
+    GLint side = GL_BACK;
+    glGetIntegerv(GL_CULL_FACE_MODE, &side);
+    glCullFace(GL_BACK);
+    SoGLRenderAction::apply(order.way);
+    glCullFace(static_cast<GLenum>(side));
+}
+
+SO_NODE_SOURCE(SoSeeThroughInGroup)
+
+void SoSeeThroughInGroup::initClass()
+{
+    SO_NODE_INIT_CLASS(SoSeeThroughInGroup, SoNode, "Node");
+}
+
+SoSeeThroughInGroup::SoSeeThroughInGroup()
+{
+    SO_NODE_CONSTRUCTOR(SoSeeThroughInGroup);
+}
+
+SbBool SoSeeThroughInGroup::affectsState() const
+{
+    return false;
+}
+
+void SoSeeThroughInGroup::GLRender(SoGLRenderAction* visitor)
+{
+    // an ordinary pass, or the pass of a shadow map: not for this node
+    if (visitor != action || !paths) {
+        return;
+    }
+    const SoPathList& list = *paths;
+    paths = nullptr;
+    // Coin compares the action's path, place by place, with the path it is applied to. That one ends at this node; it
+    // is led to each shape in turn, so the action's own path is the shape's full one from the top of the scene, which
+    // the highlights and the delayed drawings copy.
+    SoPath* way = visitor->getPathAppliedTo();
+    const int level = static_cast<const SoFullPath*>(way)->getLength() - 1;
+    const int own = way->getIndex(level);
+    visitor->popCurPath(SoAction::IN_PATH);
+    // "Backface pass": the back faces of a shape first, then its front faces; a solid is drawn once. Coin tells the two
+    // passes apart by a flag nobody else can set. It matters to a solid only, which is therefore drawn as in one pass.
+    const bool apart = drawsBackfacesApart(visitor);
+    const auto draw = [&](const SoFullPath* path) {
+        SoNode* child = path->getNode(level);
+        visitor->getState()->push();
+        visitor->pushCurPath(path->getIndex(level), child);
+        if (!visitor->abortNow()) {
+            child->GLRenderInPath(visitor);
+        }
+        visitor->popCurPath(SoAction::IN_PATH);
+        visitor->getState()->pop();
+    };
+    for (int i = 0; i < list.getLength(); i++) {
+        const auto* path = static_cast<const SoFullPath*>(list[i]);
+        way->truncate(level);
+        for (int place = level; place < path->getLength(); place++) {
+            way->append(path->getIndex(place));
+        }
+        if (apart && !isSolid(path, visitor->getViewportRegion())) {
+            glCullFace(GL_FRONT);
+            draw(path);
+            glCullFace(GL_BACK);
+            draw(path);
+        }
+        else {
+            visitor->setTransparentDelayedObjectRenderType(SoGLRenderAction::ONE_PASS);
+            draw(path);
+            visitor->setTransparentDelayedObjectRenderType(
+                apart ? SoGLRenderAction::NONSOLID_SEPARATE_BACKFACE_PASS : SoGLRenderAction::ONE_PASS
+            );
+        }
+    }
+    way->truncate(level);
+    way->append(own);
+    visitor->pushCurPath(own, this);
 }
 
 void SoBoxSelectionRenderAction::setColor(const SbColor& color)

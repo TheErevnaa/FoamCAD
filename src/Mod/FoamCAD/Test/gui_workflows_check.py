@@ -6,7 +6,9 @@ from job_wait import wait_idle as _idle  # noqa: E402 - 2D.2: let routed command
 from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
 
 from job_wait import wait_idle  # noqa: E402
+import os
 import tempfile
+import time
 from pathlib import Path
 
 import FoamApp
@@ -625,10 +627,18 @@ def main():
 
             QtGui_ = documents._qt()[1]
             original = QtGui_.QFileDialog.getOpenFileName
+            # BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+            # calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+            os.environ.pop("FOAMCAD_MCP_INPUT", None)
             QtGui_.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (stl_path, ""))
             stl_doc = FoamApp.newDocument("GuiStlSolid")
             try:
                 FoamApp.setActiveDocument(stl_doc.Name)
+                # BUG-4915: the new document's scene is set up first; a form open before it applies a moment later
+                until = time.monotonic() + 1.5
+                while time.monotonic() < until:
+                    QtWidgets.QApplication.processEvents()
+                    time.sleep(0.02)
                 documents.ImportStl().Activated()
                 QtWidgets.QApplication.processEvents()
                 options = _dock("FoamCADOptions")

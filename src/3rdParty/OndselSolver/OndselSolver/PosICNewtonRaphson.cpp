@@ -34,7 +34,16 @@ void PosICNewtonRaphson::run()
 		}
 		catch (const SingularMatrixError& ex) {
 			auto redundantEqnNos = ex.getRedundantEqnNos();
+			// FoamCAD BUG-5025: with none taken out, the next pass is this one again, for ever.
+			auto active = [&]() {
+				return system->essentialConstraints()->size() + system->displacementConstraints()->size()
+					+ system->perpendicularConstraints()->size();
+			};
+			const auto before = active();
 			system->partsJointsMotionsLimitsDo([&](std::shared_ptr<Item> item) { item->removeRedundantConstraints(redundantEqnNos); });
+			if (active() == before) {
+				throw SimulationStoppingError("PosIC matrix is singular, and no constraint is redundant");
+			}
 			system->partsJointsMotionsLimitsDo([&](std::shared_ptr<Item> item) { item->constraintsReport(); });
 			system->partsJointsMotionsLimitsDo([&](std::shared_ptr<Item> item) { item->setqsu(qsuOld); });
 		}

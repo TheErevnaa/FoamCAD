@@ -1094,15 +1094,15 @@ QString Placement::getPlacementFromEulerAngles() const
     return QStringLiteral(
                "App.Placement(App.Vector(%1,%2,%3), App.Rotation(%4,%5,%6), App.Vector(%7,%8,%9))"
     )
-        .arg(pos.x)
-        .arg(pos.y)
-        .arg(pos.z)
-        .arg(ypr.x)
-        .arg(ypr.y)
-        .arg(ypr.z)
-        .arg(cnt.x)
-        .arg(cnt.y)
-        .arg(cnt.z);
+        .arg(pos.x, 0, 'g', 17)
+        .arg(pos.y, 0, 'g', 17)
+        .arg(pos.z, 0, 'g', 17)
+        .arg(ypr.x, 0, 'g', 17)
+        .arg(ypr.y, 0, 'g', 17)
+        .arg(ypr.z, 0, 'g', 17)
+        .arg(cnt.x, 0, 'g', 17)
+        .arg(cnt.y, 0, 'g', 17)
+        .arg(cnt.z, 0, 'g', 17);
 }
 
 QString Placement::getPlacementFromAxisWithAngle() const
@@ -1112,16 +1112,16 @@ QString Placement::getPlacementFromAxisWithAngle() const
     Base::Vector3d dir = getDirection();
     double angle = ui->angle->value().getValue();
     return QStringLiteral("App.Placement(App.Vector(%1,%2,%3), App.Rotation(App.Vector(%4,%5,%6),%7), App.Vector(%8,%9,%10))")
-        .arg(pos.x)
-        .arg(pos.y)
-        .arg(pos.z)
-        .arg(dir.x)
-        .arg(dir.y)
-        .arg(dir.z)
-        .arg(angle)
-        .arg(cnt.x)
-        .arg(cnt.y)
-        .arg(cnt.z);
+        .arg(pos.x, 0, 'g', 17)
+        .arg(pos.y, 0, 'g', 17)
+        .arg(pos.z, 0, 'g', 17)
+        .arg(dir.x, 0, 'g', 17)
+        .arg(dir.y, 0, 'g', 17)
+        .arg(dir.z, 0, 'g', 17)
+        .arg(angle, 0, 'g', 17)
+        .arg(cnt.x, 0, 'g', 17)
+        .arg(cnt.y, 0, 'g', 17)
+        .arg(cnt.z, 0, 'g', 17);
 }
 
 QString Placement::getPlacementString() const

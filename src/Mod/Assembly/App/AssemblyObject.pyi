@@ -33,7 +33,8 @@ class AssemblyObject(Part):
         -3 if conflicting constraints,
         -5 if malformed constraints
         -1 if solver error,
-        -2 if redundant constraints."""
+        -2 if redundant constraints,
+        -7 if the parts moved, but a joint does not hold where they are now."""
         ...
 
     @constmethod

@@ -73,6 +73,7 @@ class PanelRouting(unittest.TestCase):
         base.own_solid = lambda _profile: None  # BUG-3886: these cases pick no solid the sketch lies on
         base.merges_note = lambda body: '' if body is None else 'Merges with %s. ' % body.Label
         base.imprint_source = lambda obj: obj  # BUG-4112: these profiles are no imprints
+        base.refuse_without_geometry = lambda _title, _objects: False  # PLAN-038 F-13-4: all picks have geometry
         gui = types.ModuleType('FoamGui')
         gui.Selection = types.SimpleNamespace(getSelection=lambda: selection, getSelectionEx=lambda:
             entries if entries is not None else [types.SimpleNamespace(ObjectName=o.Name, SubElementNames=()) for o in selection])

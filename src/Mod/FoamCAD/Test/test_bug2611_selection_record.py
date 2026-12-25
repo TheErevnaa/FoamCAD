@@ -51,7 +51,7 @@ def _load_statusbar(selection):
     gui = types.ModuleType("FoamGui")
     gui.Selection = selection
     stubs = {"FoamApp": types.ModuleType("FoamApp"), "FoamGui": gui,
-             "i18n": types.SimpleNamespace(tr=lambda text, context="FoamCAD": text)}
+             "i18n": types.SimpleNamespace(tr=lambda text, context="FoamCAD": text, kernel_words=str)}
     with patch_modules(stubs):
         spec = importlib.util.spec_from_file_location("_under_test_statusbar_2611", _GUI / "statusbar.py")
         module = importlib.util.module_from_spec(spec)

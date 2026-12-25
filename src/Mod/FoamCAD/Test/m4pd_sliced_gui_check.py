@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
+# gui_evidence long session: 2400 s -- the editing load alone may take 450 s, the reload-and-compare stress and BUG-2586 follow
 """Run in Distribution/gui_evidence.py: sliced autosave in the live GUI (M4P-D, PLAN-015 W4).
 
 Measures the metric as the owner re-stated it: the longest single GUI-thread stall of a checkpoint
@@ -23,15 +24,17 @@ Environment: M4PD_OUT (evidence folder), M4PD_REPS (default 6), M4PD_STRESS (def
 M4PD_SLICE_MS (default: the product default), FOAMCAD_Q20_DIR (fixtures).
 A slice-budget MISS does not fail the check; only a harness that could not measure does.
 
-Run: python Distribution/gui_evidence.py --script Test/m4pd_sliced_gui_check.py --timeout 900
+Run: python Distribution/gui_evidence.py --script Test/m4pd_sliced_gui_check.py --timeout 2400
 (BUG-3041: measured 745 s on 2026-11-22, W7-X34, beside other sessions: the 10k fixture opens in ~46 s and the
-editing-load section gives each of three edit periods up to 150 s by design; it is not a hang.)
+editing-load section gives each of three edit periods up to 150 s by design; it is not a hang. On 2026-12-23 it was
+still in that section's stress when 870 s ran out, hence the long session.)
 """
 import json
 import os
 import tempfile
 import statistics
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
@@ -115,11 +118,19 @@ def main():
     timer.setInterval(4)
     timer.timeout.connect(tick)
 
+    def write_fixture(total, mode):  # as BUG-3042: written when no earlier run left it, in a child so this window lives on
+        path = q20.fixture_path(total, mode, Path(env("FOAMCAD_Q20_DIR", str(q20.default_dir()))))
+        if not path.is_file():
+            writer = threading.Thread(target=lambda: log("[INFO] %s written %s" % (path.name, q20.write_in_child(total, path))))
+            writer.start()
+            pump_until(lambda: not writer.is_alive(), 1000)
+
     def open_fixture(total, mode):
+        write_fixture(total, mode)
         directory = Path(env("FOAMCAD_Q20_DIR", str(q20.default_dir())))
         path = q20.fixture_path(total, mode, directory)
         if not path.is_file():
-            log("[INFO] fixture %s is missing" % path)
+            check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % path, False)
             return None
         t0 = time.perf_counter()
         document = FoamApp.openDocument(str(path))
@@ -212,13 +223,16 @@ def main():
         def finished_since(n0):
             return [h for h in driver.history[n0:] if h.get("document") == doc.Name and h.get("state") == "finished"]
 
-        # warm-up, no edits: the first worker call only starts the worker
+        # warm-up, no edits: the first worker call only starts the worker. A never-saved document's worker needs a copy
+        # first, which the job host makes in the same one save-copy session, and a checkpoint goes before it: forced
+        # every 200 ms (the product: minutes apart), checkpoints ended that copy again and again, up to the 180 s
+        # (2026-12-23, r3m5; loop r4n1). So a copy being made is left to end, and its timer (250 ms) gets a turn.
         n0, deadline = len(driver.history), time.perf_counter() + 180
         while time.perf_counter() < deadline and not finished_since(n0):
-            if not autosave.sliced_job_active() and doc.Name not in driver.jobs:
+            if not autosave.sliced_job_active() and doc.Name not in driver.jobs and not doc.isSavingCopy():
                 due()
                 autosave.checkpoint_modified_documents()
-            settle(200)
+            settle(600)
         warm = bool(finished_since(n0))
         check("BUG-2586 [%s]: the worker writes a checkpoint (warm-up, no edits)" % tag, warm,
               str(driver.history[-3:]))

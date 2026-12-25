@@ -321,6 +321,10 @@ def open_scene_settings(doc):  # pragma: no cover - GUI
                 base.update(params)
         for name, changes in light_params.items():  # one CAD.SCENE.LIGHT.SET per changed light
             result = invoke(m.OP_LIGHT_SET, light=name, **changes)
+            if getattr(result, "succeeded", False):  # BUG-4821: kept open, the next Done compares with this one
+                light = doc.getObject(name)
+                next(row for row in lights if row[0] == name)[3].update(
+                    so.read_properties(light, m.LIGHT_FIELDS), on=so.light_on(light))
         return result
 
     def header(body):
@@ -335,8 +339,11 @@ def open_scene_settings(doc):  # pragma: no cover - GUI
         column.addWidget(_light_list(holder, doc, lights))
         return holder
 
+    from ..sketch_fillet import anything_in_edit  # noqa: PLC0415
+
     dock = show_options("FoamCAD_SceneSettings", "Scene Settings",
                         _options(scene_fields(current) + scene_light_rows(lights)), apply, header=header,
+                        allow_edit=anything_in_edit(),
                         instructions="Shadows, ambient occlusion and the turntable of this document, and its lights; "
                                      "saved with the file. Done applies what you changed. " + SCENE_HINT)
     if dock is not None:
@@ -438,6 +445,9 @@ def _scene_action(name):  # pragma: no cover - GUI
 
 def _live_scene_panel(doc, dock, to_mm, to_deg):  # pragma: no cover - GUI
     """PN04, PN06, PN08: 'Auto' radius, detail fields shown while their effect is on, edits shown at once."""
+    from PySide import QtCore
+
+    from ..options_host import _event_filter
     from . import rig, schedule, scene_box as bounds
 
     widgets = getattr(dock, "_foamcad_fields", {})
@@ -469,6 +479,11 @@ def _live_scene_panel(doc, dock, to_mm, to_deg):  # pragma: no cover - GUI
         rig.PREVIEW[name] = preview_properties(values, to_mm, to_deg)
         schedule(doc)
 
+    def closed(_watched, event):  # F-10-15: Cancel hides the dock, it is destroyed later or never
+        if event.type() in (QtCore.QEvent.Close, QtCore.QEvent.Hide):
+            finished()
+        return False
+
     def finished(*_args):
         if rig.PREVIEW.pop(name, None) is not None:
             schedule(doc)  # Cancel or close: the view shows the document again
@@ -481,6 +496,8 @@ def _live_scene_panel(doc, dock, to_mm, to_deg):  # pragma: no cover - GUI
                 except Exception:  # noqa: BLE001 - a signal with another signature
                     pass
     dock.destroyed.connect(finished)
+    dock._foamcad_preview_end = _event_filter(closed, dock)
+    dock.installEventFilter(dock._foamcad_preview_end)
     update()
 
 
@@ -501,8 +518,10 @@ def open_light_panel(doc, light):  # pragma: no cover - GUI
     shown: dict = {}  # what the panel opened with (filled once it is up)
 
     def apply(values):
+        nonlocal label, on
         params = changed_params(fields, values, current, to_mm, to_deg, shown=shown or None)
-        params.update(aim_changes(kind, values, current, to_deg))
+        if any(values.get(key) != shown.get(key) for key in ("aim_azimuth", "aim_elevation")):
+            params.update(aim_changes(kind, values, current, to_deg))
         if values.get("aim_at_model"):
             params.update(action_params(doc, light, la.AIM_AT_MODEL))
         if values.get("from_view"):
@@ -517,11 +536,19 @@ def open_light_panel(doc, light):  # pragma: no cover - GUI
             params["on"] = bool(values["on"])
         if not params:
             return _done(tr("Nothing changed."))
-        return invoke(m.OP_LIGHT_SET, light=name, **params)
+        result = invoke(m.OP_LIGHT_SET, light=name, **params)
+        if getattr(result, "succeeded", False):  # BUG-4821: kept open, the next Done compares with this one
+            current.update(so.read_fields(light, fields))
+            label, on = str(light.Label), so.light_on(light)
+            shown.update(values)
+        return result
 
     scene = so.scene_of(doc)
     shadows = bool(getattr(scene, "Shadows", False)) if scene is not None else False
+    from ..sketch_fillet import anything_in_edit  # noqa: PLC0415
+
     dock = show_options("FoamCAD_SceneLights", "Light", _options(light_fields(kind, current, label, on)), apply,
+                        allow_edit=anything_in_edit(),
                         instructions=light_instructions(kind, on, bool(current.get("cast_shadows")), shadows))
     try:
         shown.update(dock._foamcad_values())

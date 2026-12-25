@@ -43,6 +43,11 @@ def _hollow(volume=400.0):
 
 
 class TestThicknessGetsTheCopysFaces(unittest.TestCase):
+    def setUp(self):  # the fakes have no geometry to measure a wall on (past_axis_check does)
+        fits = mock.patch.object(stack, "wall_fits", return_value=True)
+        fits.start()
+        self.addCleanup(fits.stop)
+
     def test_make_thickness_runs_on_the_copy_with_its_own_faces(self):
         result = _hollow()
         shape, _solid = _body(result)

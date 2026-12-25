@@ -14,12 +14,17 @@ QFileDialog.getSaveFileName; everything after the path is the real command.
 from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
 from job_wait import resolve  # noqa: E402
 import json
+import os
 import struct
 import sys
 import tempfile
 import time
 import traceback
 from pathlib import Path
+
+# BUG-4901: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never calls the
+# static QFileDialog functions replaced below; the check then waited in that dialog. It is read at each dialog.
+os.environ.pop("FOAMCAD_MCP_INPUT", None)
 
 
 def main():

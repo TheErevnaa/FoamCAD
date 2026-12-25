@@ -68,11 +68,14 @@ def _live():
 
 
 def panel(tool_id, timeout=4000):
+    """The tool's own form. An armed tool also shows a card that only names what to pick (owner D14, BUG-3934 /
+    BUG-4163: ``options_host.show_context_summary``); that is not its form."""
     window = FoamGui.getMainWindow()
     end = QtCore.QDateTime.currentMSecsSinceEpoch() + timeout
     while True:
         found = next((d for d in window.findChildren(QtWidgets.QDockWidget)
-                      if getattr(d, "_foamcad_tool_id", "") == tool_id and d.isVisible()), None)
+                      if getattr(d, "_foamcad_tool_id", "") == tool_id and d.isVisible()
+                      and not getattr(d, "_foamcad_context_summary", False)), None)
         if found is not None or QtCore.QDateTime.currentMSecsSinceEpoch() > end:
             return found
         wait(50)
@@ -727,7 +730,7 @@ def pocket_scope_pick(record):
         set_choice(dock, "end_condition", "Through All")
         undo0 = len(doc.UndoNames)
         result = commit(dock)
-        check(ok(result), "Done cuts the picked body (%s)" % message(result))
+        check(ok(result), "Done cuts the picked body (%s) %s" % (message(result), "" if ok(result) else status(dock)))
         one_undo(doc, undo0, "the pocket")
         close(panel("Pocket", 200))
     finally:

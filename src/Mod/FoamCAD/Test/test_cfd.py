@@ -575,7 +575,8 @@ class TestWallShape(unittest.TestCase):
                                    Group=[joints, spool, flange, operand, cut],
                                    Shape=SimpleNamespace(isNull=lambda: True, Solids=[]))
         part = SimpleNamespace(makeCompound=lambda solids: ("compound", solids))
-        with mock.patch.object(handlers, "_part", lambda: part):
+        with mock.patch.object(handlers, "_part", lambda: part), \
+                mock.patch.object(handlers, "world_shape", lambda obj: obj.Shape):  # the stand-ins have no container
             self.assertEqual(handlers._wall_shape(assembly),
                              ("compound", ["spool", "flange", "cut"]))
             self.assertIs(handlers._wall_shape(flange), flange.Shape)

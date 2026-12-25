@@ -6,8 +6,8 @@ Steps (input tools only; fixtures and MCP comparisons over MCP):
 1. Top view (MCP view_set camera=top, where the old fixed up (0, 0, 1) is parallel to the view). Open Display >
    Camera; the Up fields show the view's up; typing Eye X and Target X +50 pans the view by 50 along X with the
    same orientation (an orthographic view ignores a move along its own axis, so the pan is sideways) (the preview is the camera, not a refusal); Done adds one undo step
-   and follows "Keep tool open" (D9 C14, owner 2026-11-19: ticked by default, the panel stays open and armed; Esc
-   then closes it with no step), and CAD.CAMERA.GET lists the camera with the typed eye and the view's up. The undo steps Done adds equal the
+   and follows "Keep tool open" (OD-1, owner 2026-12-19: unticked after one click on the ribbon, so the panel closes;
+   ticked it stays open and Esc closes it with no step), and CAD.CAMERA.GET lists the camera with the typed eye and the view's up. The undo steps Done adds equal the
    steps MCP CAD.CAMERA.SET adds for a camera (route diff of the history).
 2. Type a whole perspective camera (eye, target, up, focal length 50 on a 36 mm sensor, fit visible objects,
    a reference photo) and Done; MCP CAD.CAMERA.SET with the same keys stores the same camera (route diff).
@@ -15,7 +15,7 @@ Steps (input tools only; fixtures and MCP comparisons over MCP):
    same.
 4. Start from: choose the step-2 camera in "Start from": the fields show it; Done under a new name stores the same.
 5. Esc: one Esc closes the panel, adds no undo step and puts the view back (after a sideways preview pan).
-6. BUG-3225 (D9 C14): after Done the panel stays open and armed. With no new edit, MCP CAD.CAMERA.GET reads and
+6. BUG-3225: with "Keep tool open" ticked by hand the panel stays open and armed after Done. With no new edit, MCP CAD.CAMERA.GET reads and
    MCP CAD.CAMERA.SET stores beside it (the idle panel holds nothing); once a value is typed, GET still reads and
    SET is refused BUSY_DOCUMENT (reason tool_panel_open), so the typed edit is not lost; Esc then closes it.
 Run: python <gui_slot.py> <token> --runtime a --script Test/p24_w1i_camera_gui_check.py --json <path>
@@ -246,6 +246,8 @@ def scenario(live, lane):
 
     # 6. BUG-3225: an open keep-open panel and MCP. A read is never refused; a change waits only for a typed edit.
     live.open_tool(ACTION)
+    live.ptr(action="click", widget="FoamCADOptions", item="Keep tool open", wait_ms=500)
+    lane.check(live.keep_open() is True, "BUG-3225: a click ticks Keep tool open", str(live.keep_open()))
     put(live, "name", "CamKeep")
     put(live, "eye_x", "%.4f mm" % (number(live.field("eye_x")) + 20.0))
     undo0 = live.undo() or 0
@@ -255,7 +257,7 @@ def scenario(live, lane):
         time.sleep(0.3)
     tool = live.active().get("options_tool")
     lane.check(tool == "CameraPanel" and (live.undo() or 0) == undo0 + 1,
-               "BUG-3225: Done stores CamKeep (one step) and the panel stays open and armed (D9 C14)",
+               "BUG-3225: Done stores CamKeep (one step) and the panel stays open and armed (Keep tool open)",
                "open %s, undo %s -> %s" % (tool, undo0, live.undo()))
     ok, v = live.ex("CAD.CAMERA.GET", name="CamKeep")
     lane.check(ok and (artifacts(v, "cameras") or [{}])[0].get("cameras", {}).get("CamKeep") is not None,

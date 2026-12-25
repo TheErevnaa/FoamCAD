@@ -304,6 +304,11 @@ std::string Quantity::getSafeUserString() const
     return Tools::escapeQuotesFromString(userStr);
 }
 
+std::string Quantity::getExactString() const
+{
+    return fmt::format("{} {}", myValue, getUnit().getString());
+}
+
 /// true if unit equals to 1, therefore quantity has no dimension
 bool Quantity::isDimensionless() const
 {

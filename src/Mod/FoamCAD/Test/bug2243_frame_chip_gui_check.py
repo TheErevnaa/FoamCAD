@@ -39,21 +39,14 @@ def pump(seconds):
 
 
 def canvas_widget():
-    """The visible QOpenGLWidget of the active 3D view, as a QOpenGLWidget (it has frameSwapped)."""
-    for widget in FoamGui.getMainWindow().findChildren(QtWidgets.QWidget):
-        if not (widget.isVisible() and widget.inherits("QOpenGLWidget")):
-            continue
-        parent = widget.parentWidget()
-        while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-            parent = parent.parentWidget()
-        if parent is None:
-            continue
-        if hasattr(widget, "frameSwapped"):
-            return widget
-        import shiboken6
-        from PySide6.QtOpenGLWidgets import QOpenGLWidget
-        return shiboken6.wrapInstance(shiboken6.getCppPointer(widget)[0], QOpenGLWidget)
-    return None
+    """The QOpenGLWidget of the active document's 3D view, as a QOpenGLWidget (it has frameSwapped)."""
+    # BUG-5002: not the first canvas of the window, which can belong to a document left open
+    widget = FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
+    if hasattr(widget, "frameSwapped"):
+        return widget
+    import shiboken6
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget
+    return shiboken6.wrapInstance(shiboken6.getCppPointer(widget)[0], QOpenGLWidget)
 
 
 def swap_fps(stamps):

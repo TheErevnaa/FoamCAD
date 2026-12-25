@@ -332,7 +332,7 @@ def gui_main() -> int:
                                 "min_interval_under_2pct_budget_s": round(hold / autosave._GUI_TIME_BUDGET, 1)}
             print("  [INFO] heavy fixture: %s" % results["heavy"])
         else:
-            print("  [INFO] heavy fixture not present: %s" % HEAVY)
+            check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % HEAVY, False)
     finally:
         if timer is not None:
             timer.start(minutes_was if minutes_was else 5 * 60 * 1000)

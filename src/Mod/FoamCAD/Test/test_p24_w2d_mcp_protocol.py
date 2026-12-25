@@ -95,6 +95,9 @@ class IsError(unittest.TestCase):
     def test_successes_and_reads(self):
         self.assertFalse(mcp.failed_result("session_execute", {"status": "COMMITTED"}))
         self.assertFalse(mcp.failed_result("session_execute", {"status": "PLANNED"}))
+        # BUG-5055: a preview commits nothing (CANCELLED) and worked
+        self.assertFalse(mcp.failed_result("session_execute", {"status": "CANCELLED", "ok": True}))
+        self.assertTrue(mcp.failed_result("session_execute", {"status": "CANCELLED", "ok": False}))
         self.assertFalse(mcp.failed_result("session_job_status", {"status": "FAILED"}))
         self.assertFalse(mcp.failed_result("model_rebuild", {"variants": [{"error": {}}]}))
 
@@ -226,10 +229,7 @@ class SelectionMembers(unittest.TestCase):
     """BUG-2957 (patch request 02): 'Object.FaceN' members must exist."""
 
     def test_missing_members_refused(self):
-        try:
-            from foamcad.naming.handlers import _refuse_missing_members
-        except ImportError:
-            self.skipTest("patch request 02 not applied")
+        from foamcad.naming.handlers import _refuse_missing_members
         shape = types.SimpleNamespace(Faces=[1] * 6, Edges=[1] * 12, Vertexes=[1] * 8)
         doc = types.SimpleNamespace(getObject=lambda name: types.SimpleNamespace(Shape=shape) if name == "BoxA" else None)
         ctx = types.SimpleNamespace(document=doc, command=types.SimpleNamespace(command_id="SEM.SELECTION.SAVE"))

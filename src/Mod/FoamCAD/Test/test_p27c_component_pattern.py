@@ -47,10 +47,27 @@ class OccurrencePattern(unittest.TestCase):
     def test_a_component_mirrors_in_its_assembly(self):
         self._replace()
         link = types.SimpleNamespace(Name="HousingLink", TypeId="App::Link")
-        self.assertTrue(features._occurrence_pattern(self.ctx, link, "mirror", plane="YZ"))
+        self.assertTrue(features._occurrence_pattern(self.ctx, link, "mirror", plane="Cover.Face2"))
         self.assertEqual(self.calls, [{"assembly": "A1_Assembly", "target": "HousingLink", "kind": "mirror",
-                                       "plane": "YZ"}])
+                                       "plane": "Cover.Face2"}])
         self.assertEqual(self.ctx.command.params, {"base": "HousingLink"})  # the command is given back
+
+    def test_a_named_mirror_plane_goes_through_the_point_in_the_assemblys_frame(self):  # BUG-4883
+        self._replace()
+        local = types.SimpleNamespace(multVec=lambda v: ("point", v),
+                                      Rotation=types.SimpleNamespace(multVec=lambda v: ("normal", v)))
+        for module, name, value in (
+                (assembly_operations, "_world_placement",
+                 lambda ctx, obj: types.SimpleNamespace(inverse=lambda: local)),
+                (features, "_foamcad", lambda: types.SimpleNamespace(Vector=lambda *v: v))):
+            original = getattr(module, name)
+            setattr(module, name, value)
+            self.addCleanup(setattr, module, name, original)
+        link = types.SimpleNamespace(Name="HousingLink", TypeId="App::Link")
+        for pivot, point in ((None, (0.0, 0.0, 0.0)),
+                             ([features.Quantity(v, "mm") for v in (5, 6, 7)], (5.0, 6.0, 7.0))):
+            self.assertTrue(features._occurrence_pattern(self.ctx, link, "mirror", plane="YZ", pivot=pivot))
+            self.assertEqual(self.calls[-1]["plane"], (("point", point), ("normal", (1, 0, 0))))
 
     def test_a_body_or_a_loose_link_is_not_an_occurrence(self):
         body = types.SimpleNamespace(Name="Housing", TypeId="PartDesign::Body")

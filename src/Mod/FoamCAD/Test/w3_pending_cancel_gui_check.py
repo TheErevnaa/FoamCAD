@@ -108,14 +108,8 @@ def main():
             time.sleep(0.003)
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def dock():
         return window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
@@ -578,9 +572,7 @@ def main():
         tried = [dict(found, screen=window.screen().name())]
         if found.get("hwnd") == expected_hwnd:
             return dict(found, tried=tried)
-        for screen in app.screens():
-            if screen is window.screen():
-                continue
+        for screen in app.screens():  # its own screen too: a smaller window leaves the covered corner
             area = screen.availableGeometry()
             window.showNormal()
             window.setGeometry(area.x() + 8, area.y() + 31, min(1280, area.width() - 16), min(839, area.height() - 39))
@@ -658,9 +650,9 @@ def main():
 
     def one_open(label, fixture, mode, delay=1.5, attempt=1):
         path = Path(os.environ.get("FOAMCAD_Q20_DIR", os.path.join(os.environ.get("TEMP", ""), "foamcad-q20"))) / fixture
-        if not path.is_file():
-            check("%s: fixture %s exists" % (label, path), False)
-            return None
+        if not path.is_file():  # as BUG-3042: the fixture is written here when no earlier run left it
+            import q20_scale_fixture as q20
+            q20.write_fixtures(int(fixture.split("_")[1]), path.parent)
         # A retry repeats these preconditions; they are recorded again only when they fail (one check each per open).
         pre = check if attempt == 1 else (lambda name, ok, detail=None: ok or check(name, ok, detail))
         fit_ok, fit_state = fit_open_test_window()

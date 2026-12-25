@@ -364,6 +364,10 @@ ViewProviderPartExt::~ViewProviderPartExt()
 {
     *meshAlive = false;
     cancelDisplayJob(true);  // FoamCAD (PLAN-019 P4)
+    // FoamCAD (BUG-5070): a path or another group can keep the nodes and draw them after this
+    faceset->setViewProvider(nullptr);
+    lineset->setViewProvider(nullptr);
+    nodeset->setViewProvider(nullptr);
     pcFaceBind->unref();
     pcLineBind->unref();
     pcPointBind->unref();

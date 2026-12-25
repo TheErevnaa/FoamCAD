@@ -490,6 +490,22 @@ def checkbox_click_point(width, height):
     return (min(10, max(0, width // 2)), height // 2)
 
 
+def foreground():
+    """The program and window title in front (Windows), for the note that ours could not come forward."""
+    import ctypes
+    from ctypes import wintypes
+    user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+    user32.GetForegroundWindow.restype = kernel32.OpenProcess.restype = ctypes.c_void_p
+    window, pid = ctypes.c_void_p(user32.GetForegroundWindow()), wintypes.DWORD()
+    user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+    title, path, size = ctypes.create_unicode_buffer(200), ctypes.create_unicode_buffer(400), wintypes.DWORD(400)
+    user32.GetWindowTextW(window, title, 200)
+    process = ctypes.c_void_p(kernel32.OpenProcess(0x1000, False, pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+    kernel32.QueryFullProcessImageNameW(process, 0, path, ctypes.byref(size))
+    kernel32.CloseHandle(process)
+    return "pid %d %s %r" % (pid.value, path.value.rsplit("\\", 1)[-1] or "?", title.value)
+
+
 class Session:
     """Real-input helpers and the scene. One per GUI session."""
 
@@ -880,6 +896,31 @@ class Session:
             self.ribbon_unusable.append(action)
             return False
 
+    def front(self):
+        """Make the main window Qt's active window, as a user clicks into it (W7-X32b/X38); an application that is not
+        active hears no shortcut. Windows refuses the activation while another process holds the foreground, so it is
+        asked again each second for up to 30 s."""
+        app = self.QtWidgets.QApplication
+        if app.activeWindow() is self.window:
+            return True
+        end, asked = time.time() + 30.0, 0.0
+        while time.time() < end and app.activeWindow() is not self.window:
+            if time.time() - asked > 1.0:  # isActiveWindow() stays True while the application is inactive
+                self.window.raise_()
+                self.window.activateWindow()
+                asked = time.time()
+            self.wait(50)
+        self.wait(300)
+        if app.activeWindow() is not self.window:
+            print("NOTE the main window could not be made active in 30 s (foreground: %s)" % foreground(), flush=True)
+        return app.activeWindow() is self.window
+
+    def key_ready(self):
+        """Give the canvas the keyboard before a key that is a shortcut."""
+        if self.QtWidgets.QApplication.activeModalWidget() is None:
+            self.front()
+        self.canvas.setFocus(self.Q.OtherFocusReason)
+
     def undo(self, route):
         if not self.wait_for(lambda: self.action_enabled("Std_Undo") is not False, 3.0):
             raise Invalid("Std_Undo never became enabled")
@@ -889,7 +930,7 @@ class Session:
         if route == "ribbon":
             self.QtTest.QTest.mouseClick(self.ribbon_button("Std_Undo"), self.Q.LeftButton)
         else:
-            self.canvas.setFocus(self.Q.OtherFocusReason)
+            self.key_ready()
             self.QtTest.QTest.keyClick(self.canvas, self.Q.Key_Z, self.Q.ControlModifier)
         t0 = time.time()
         if not self.wait_for(lambda: self.doc.UndoCount != before, 5.0):
@@ -931,7 +972,7 @@ class Session:
         if route == "ribbon":
             self.QtTest.QTest.mouseClick(self.ribbon_button("Std_Redo"), self.Q.LeftButton)
         else:
-            self.canvas.setFocus(self.Q.OtherFocusReason)
+            self.key_ready()
             self.QtTest.QTest.keyClick(self.canvas, self.Q.Key_Y, self.Q.ControlModifier)
         t0 = time.time()
         self.wait_for(lambda: self.doc.RedoCount != before, 5.0)

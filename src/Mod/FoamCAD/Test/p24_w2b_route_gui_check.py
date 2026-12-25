@@ -7,7 +7,8 @@ fresh document with the same fixture, and the two are compared object by object 
 
 - Thicken: the Second Offset typed into its label (BUG-2808..2811, 2883).
 - Pull "Both sides": the distance typed into the other side's label (BUG-2882).
-- Pad Two Sides: the second length typed into its own handle's label (BUG-2812).
+- Pad Two Sides: the second length typed into its own handle's value box (BUG-2812). Choosing Two Sides shows
+  Second length, which takes the handle (BUG-4353), so its box is the pill; Length is the one with the label.
 Run: python <gui_slot.py> p24-w2-b --runtime b --script Test/p24_w2b_route_gui_check.py --json <out.json>
 """
 import json
@@ -82,7 +83,7 @@ class Run:
             doc.recompute()
             return [o.Name for o in doc.Objects]
         names = on_gui(build)
-        self.c.tool("view_set", camera="isometric", fit="all")
+        self.c.tool("view_set", camera="iso", fit="all")
         return names
 
     def close_doc(self):
@@ -106,10 +107,15 @@ class Run:
         return on_gui(lambda: [o.Name for o in App.getDocument(self.doc).Objects])
 
     def type_in_label(self, key, text):
-        """Click the label's value box, replace its text and press Enter there: one commit (D9)."""
-        name = "FoamCADCanvasLabelValue_" + key
+        """Click the value box of handle *key*, replace its text and press Enter there: one commit (D9). The main
+        handle's box is the pill (D8, BUG-3542), every other handle's is in its label."""
+        row = next((h for h in self.live.ui().get("handles") or [] if h.get("id") == key), {})
+        label = row.get("canvas_label")
+        name = label.replace("Label_", "LabelValue_") if label else row.get("value_box")
+        if not self.lane.check(name, "%s has a value box in the view" % key, row):
+            return
         out, err = self.live.ptr(action="click", widget=name, wait_ms=500)
-        self.lane.check(not err, "the %s label's value box takes the click" % key, out)
+        self.lane.check(not err, "the %s value box takes the click" % key, out)
         self.live.keys("Ctrl+A", wait_ms=100)
         self.live.typ(text, wait_ms=300)
         focus = on_gui(lambda: (lambda w: w.objectName() if w is not None else None)(
@@ -148,6 +154,8 @@ class Run:
             return
         sent = commits[0]["params"]
         self.lane.note("%s: GUI sent %s %s" % (label, commits[0]["command_id"], json.dumps(sent, default=str)))
+        value = sent.get(key.replace("_other", ""))
+        self.lane.check(value == [float(text), "mm"], "%s: the typed %s is the %s sent" % (label, text, key), value)
         gui_doc = self.doc
         gui_cap = on_gui(lambda: route_diff.capture_document(App.getDocument(gui_doc), undo_steps=1))
         self.live.esc_to_idle()

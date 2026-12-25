@@ -25,6 +25,7 @@
 #include <QMessageBox>
 
 #include <App/Document.h>
+#include <Base/Tools.h>
 
 #include "Dialogs/DlgProjectUtility.h"
 #include "ui_DlgProjectUtility.h"
@@ -93,8 +94,8 @@ void DlgProjectUtility::tryExtractArchive(const QString& source, const QString& 
     try {
         std::stringstream str;
         str << "from foamext import project_utility\n";
-        str << "project_utility.extractDocument(\"" << (const char*)source.toUtf8() << "\", \""
-            << (const char*)target.toUtf8() << "\")";
+        str << "project_utility.extractDocument(\"" << Base::Tools::escapeEncodeString(source.toStdString()) << "\", \""
+            << Base::Tools::escapeEncodeString(target.toStdString()) << "\")";
         Gui::Command::runCommand(Gui::Command::App, str.str().c_str());
     }
     catch (const Base::Exception& e) {
@@ -107,8 +108,8 @@ void DlgProjectUtility::tryCreateArchive(const QString& source, const QString& t
     try {
         std::stringstream str;
         str << "from foamext import project_utility\n";
-        str << "project_utility.createDocument(\"" << (const char*)source.toUtf8() << "\", \""
-            << (const char*)target.toUtf8() << "\")";
+        str << "project_utility.createDocument(\"" << Base::Tools::escapeEncodeString(source.toStdString()) << "\", \""
+            << Base::Tools::escapeEncodeString(target.toStdString()) << "\")";
         Gui::Command::runCommand(Gui::Command::App, str.str().c_str());
         if (openFile) {
             Application::Instance->open((const char*)target.toUtf8(), "FoamApp");

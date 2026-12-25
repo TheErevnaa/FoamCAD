@@ -7,20 +7,15 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    from foamcad.cad import sew
-    from foamcad.cad.handlers import GeometryError
-    from foamcad.facade.envelope import Quantity
-except ImportError as exc:  # pragma: no cover - the kernel side imports FoamCAD lazily
-    sew = None
-    REASON = str(exc)
+from foamcad.cad import sew
+from foamcad.cad.handlers import GeometryError
+from foamcad.facade.envelope import Quantity
 
 
 def mm(v):
     return Quantity(float(v), "mm")
 
 
-@unittest.skipIf(sew is None, "sew not importable")
 class SewOptions(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(sew.sew_options({}), {"tolerance": 1e-4, "solid": False, "heal": False})  # OD-10

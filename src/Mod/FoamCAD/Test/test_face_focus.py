@@ -137,6 +137,16 @@ class TestFocus(unittest.TestCase):
         self.state.revalidate("D", "Box")
         self.assertFalse(self.state.active())
 
+    def test_the_other_bodies_come_back_with_the_last_part(self):
+        """PLAN-038 F-10-18: they stayed see-through when the focused part was deleted or changed shape."""
+        for call in ("forget", "revalidate"):
+            self.state.start("D", [("Box", 1)])
+            self.assertNotEqual(self.parts["Cyl"]["look"], self.original["Cyl"])
+            self.parts["Box"]["sig"] = call
+            getattr(self.state, call)("D", "Box")
+            self.assertFalse(self.state.active())
+            self.assertEqual(self.parts["Cyl"]["look"], self.original["Cyl"], call)
+
     def test_save_writes_the_real_look_then_reapplies(self):
         self.state.start("D", [("Box", 1)])
         self.state.prepare_save()

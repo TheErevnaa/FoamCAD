@@ -51,6 +51,14 @@ class DeletedBodies(unittest.TestCase):
         self.assertEqual(cache.measure(live, "Area"), {1: 1.0, 2: 2.0})
         self.assertIsNone(cache.measure(gone, "Area"))
 
+    def test_a_deleted_body_an_undo_step_still_holds_is_skipped(self):
+        """BUG-5119: its wrapper reads on, with no name."""
+        gone = _Body(None, [3.0])
+        self.assertTrue(cst._deleted(gone))
+        cache = cst.MeasureCache()
+        self.assertTrue(cache.gather([gone], "Area"))
+        self.assertEqual(cache.done, {})
+
     def _open(self, body):
         captured = {}
 

@@ -434,6 +434,21 @@ TEST_F(StringIDTest, dataToTextWithIndex)  // NOLINT
     EXPECT_EQ(resultB, "data1024");  // Not hex!
 }
 
+TEST_F(StringIDTest, dataToTextWithIndexAfterShortForm)  // NOLINT
+{
+    // Arrange: the start of a name cut from "#2b:a", see StringHasher::getID
+    auto id = App::StringID(1, QByteArray("#2b:"));
+
+    // Act
+    auto resultA = id.dataToText(9);
+    auto resultB = id.dataToText(10);  // NOLINT
+
+    // Assert
+    EXPECT_EQ(resultA, "#2b:9");
+    EXPECT_EQ(resultB, "#2b:a");  // Hex, as toString() writes it
+    EXPECT_EQ(App::StringID::fromString(resultB.c_str()).index, 10);
+}
+
 TEST_F(StringIDTest, dataToTextWithPostfix)  // NOLINT
 {
     // Arrange
@@ -474,6 +489,19 @@ TEST_F(StringIDTest, dataToBytesWithIndex)  // NOLINT
 
     // Assert
     EXPECT_EQ(data + QByteArray::number(index), result);
+}
+
+TEST_F(StringIDTest, dataToBytesWithIndexAfterShortForm)  // NOLINT
+{
+    // Arrange
+    auto id = App::StringID(1, QByteArray("#2b:"));
+    id.setPostfix(QByteArray(";:H"));
+
+    // Act
+    auto result = id.dataToBytes(26);  // NOLINT
+
+    // Assert
+    EXPECT_EQ(result, QByteArray("#2b:1a;:H"));
 }
 
 TEST_F(StringIDTest, dataToBytesWithPostfix)  // NOLINT
@@ -1447,6 +1475,23 @@ TEST_F(StringHasherTest, getIDFromMappedNameDuplicateWithEncodedPostfix)  // NOL
     // Assert
     EXPECT_EQ(firstIDInserted.dataToText(), mappedNameA.toString());
     EXPECT_EQ(secondIDInserted.dataToText(), mappedNameB.toString());
+}
+
+TEST_F(StringHasherTest, getIDFromMappedNameWithShortFormAndIndex)  // NOLINT
+{
+    // Arrange: two pieces of one source, their numbers are hexadecimal (10 and 16)
+    QVector<App::StringIDRef> sids;
+    sids.push_back(Hasher()->getID("Source"));
+    auto mappedNameA = givenMappedName("#1:a", ";:M;FUS;:Hb:7,F");
+    auto mappedNameB = givenMappedName("#1:10", ";:M;FUS;:Hb:7,F");
+
+    // Act
+    auto idA = Hasher()->getID(mappedNameA, sids);
+    auto idB = Hasher()->getID(mappedNameB, sids);
+
+    // Assert
+    EXPECT_EQ(idA.dataToText(), mappedNameA.toString());
+    EXPECT_EQ(idB.dataToText(), mappedNameB.toString());
 }
 
 TEST_F(StringHasherTest, getIDFromIntegerIDNoSuchID)  // NOLINT

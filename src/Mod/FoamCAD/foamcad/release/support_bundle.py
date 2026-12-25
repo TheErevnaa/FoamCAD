@@ -21,11 +21,28 @@ class SupportBundleError(ReleaseDataError):
     """Diagnostic bundle policy or input is unsafe."""
 
 
+_SECRET_WORD = rb"(?:password|passwd|passphrase|pwd|token|(?:api|access|private)[_ -]?key|secret|credential)"
+#: PLAN-038 F-19-7: a secret in every form a log holds it: ini and environment (``MY_TOKEN_FILE=x``), JSON and repr
+#: (quotes, also escaped, round the name and round a value with spaces), XML, a command line and its repr'd argv.
 SENSITIVE = (
-    re.compile(rb"(?i)(?:password|passwd|token|api[_-]?key|secret)\s*[:=]\s*[^\s,;]+"),
-    re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
-    re.compile(rb"(?i)authorization:\s*(?:bearer|basic)\s+[^\s]+"),
+    re.compile(rb"(?i)" + _SECRET_WORD + rb"[a-z0-9_-]{0,40}"
+               rb"(?:\\*[\"']?\s*[:=]\s*(?:b?\\*\"[^\"\r\n]*\"|b?\\*'[^'\r\n]*'|[^\s,;]+)"
+               rb"|\\*[\"']?>[^<\r\n]+"
+               rb"|[\"']\s+value\s*=\s*(?:\"[^\"\r\n]*\"|'[^'\r\n]*'))"),
+    re.compile(rb"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----(?:(?:[A-Za-z0-9+/=\s\\]|[A-Za-z-]+: [^\r\n]*)*"
+               rb"-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|(?:(?:[\r\n]|\\[rn])+[A-Za-z0-9+/=]+(?=[\r\n\\]|$))*)"),
+    re.compile(rb"(?i)authorization\\*[\"']?\s*[:=]\s*\\*[\"']?(?:(?:bearer|basic|digest|token)\s+)?[^\s\"'\\,;]+"),
+    re.compile(rb"(?i)(?<![a-z0-9-])--?[a-z0-9-]{0,40}?" + _SECRET_WORD + rb"[a-z0-9-]{0,40}"
+               rb"(?:[\"']\s*,\s*(?:\"[^\"\r\n]*\"|'[^'\r\n]*')|[ \t]+(?:\"[^\"\r\n]*\"|'[^'\r\n]*'|(?!-)[^\s,;]+))"),
+    re.compile(rb"(?<=://)[^\s/@\"'<>]+@"),  # https://user:password@host
+    re.compile(rb"(?i)\b(?:bearer)\s+[a-z0-9._~+/=-]{16,}"),
+    re.compile(rb"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[a-z]_[A-Za-z0-9]{16,}|github_pat_\w{16,}|AKIA[0-9A-Z]{16}"
+               rb"|xox[a-z]-[A-Za-z0-9-]{8,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)"),
 )
+#: Who and which machine, as the environment and settings name them; the name of the setting stays.
+_IDENTITY = re.compile(
+    rb"((?<![A-Za-z0-9])(?:USER|LOGNAME|USERDOMAIN(?:_ROAMINGPROFILE)?|COMPUTERNAME|HOSTNAME|LOGONSERVER"
+    rb"|(?i:user[_-]?name|login[_-]?name))\\*[\"']?\s*[:=][ \t]*\\*[\"']?)(?!\[REDACTED)([^\s\"',;][^\"',;\r\n]*)")
 WINDOWS_USER = re.compile(rb"(?i)[A-Z]:[\\/]+Users[\\/]+[^\\/\r\n]+")
 #: The lookbehind lets a match start only where a run of local-part characters starts. The matches are the same
 #: (a leftmost match always starts there), but a long run without "@" is scanned once, not once per byte (BUG-2492).
@@ -42,8 +59,17 @@ GEOMETRY_SIGNATURES = (
 
 #: Absolute paths other than the user-profile ones: the directories go, the file name stays.
 #: M7 D-B028-6: a separator may be doubled, as in a repr()'d path ('C:\\N\\bin\\FoamCAD.exe' in a logged argv).
-_DRIVE_PATH = re.compile(rb"(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?:[^\\/:*?\"<>|\r\n]+[\\/]+)*([^\\/:*?\"<>|\s]*)")
-_UNIX_PATH = re.compile(rb"(?<![A-Za-z0-9.])/(?:home|Users|mnt|media|opt|var|tmp|srv)/(?:[^/\s\"'<>|]+/)*([^/\s\"'<>|]*)")
+#: PLAN-038 F-19-7: a network path in its forms (\\server\share\..., //server/share/..., repr'd, \\?\UNC\server\...,
+#: file://server/share/...), but no other URL. Group 1 is what goes, group 2 the file name.
+_UNC_PATH = re.compile(rb"(?<![A-Za-z0-9:/\\\]])((?:(?i:file):)?[\\/]{2,}(?:\?[\\/]+(?i:UNC)[\\/]+)?[A-Za-z0-9][A-Za-z0-9._$-]*[\\/]+"
+                       rb"(?:[^\\/:*?\"<>|\r\n]+[\\/]+)*)([^\\/:*?\"<>|\s']*)")
+_DRIVE_PATH = re.compile(rb"((?:(?<![A-Za-z0-9])[A-Za-z]:|(?<![A-Za-z0-9.:/\\\]])(?=[\\/]+(?i:Users)[\\/]))[\\/]+"
+                         rb"(?:[^\\/:*?\"<>|\r\n]+[\\/]+)*)([^\\/:*?\"<>|\s]*)")
+_UNIX_PATH = re.compile(rb"(?<![A-Za-z0-9.\]])(/(?:home|Users|mnt|media|opt|var|tmp|srv|root|Volumes|private|cygdrive|[A-Za-z])/"
+                        rb"(?:[^/\s\"'<>|]+/)*)([^/\s\"'<>|]*)")
+#: a path that ends at a user's own folder names the user, not a file
+_LONG_UNC = re.compile(rb"(?i)\?[\\/]+UNC[\\/]")
+_USER_FOLDER = re.compile(rb"(?i)[\\/](?:Users|home|Documents and Settings)[\\/]+$")
 
 
 @dataclass(frozen=True)
@@ -83,8 +109,16 @@ def redact_paths(content: bytes, extra_names: Sequence[str] = ()) -> tuple[bytes
     """
     total = 0
     result = content
-    for pattern, marker in ((_DRIVE_PATH, b"[PATH]\\"), (_UNIX_PATH, b"[PATH]/")):
-        result, count = pattern.subn(lambda match, marker=marker: marker + match.group(1), result)
+    for pattern, marker in ((_UNC_PATH, b"[PATH]\\"), (_DRIVE_PATH, b"[PATH]\\"), (_UNIX_PATH, b"[PATH]/")):
+        def cut(match, marker=marker, unc=pattern is _UNC_PATH):
+            folders, name = match.groups()
+            if name and _USER_FOLDER.search(folders):
+                name = b"[REDACTED-USER]"
+            elif unc and len(re.findall(rb"[\\/]+[^\\/?]", folders + name)) - bool(_LONG_UNC.search(folders)) < 3:
+                return b"[PATH]"  # the server and its share only: no file
+            return marker + name
+
+        result, count = pattern.subn(cut, result)
         total += count
     for name in extra_names:
         if len(name) >= 3:
@@ -107,6 +141,9 @@ def redact(content: bytes) -> tuple[bytes, tuple[Redaction, ...]]:
         result, count = pattern.subn(b"[REDACTED-SECRET]", result)
         if count:
             records.append(Redaction(f"SECRET-{index}", count))
+    result, count = _IDENTITY.subn(rb"\1[REDACTED-USER]", result)
+    if count:
+        records.append(Redaction("USER-NAME", count))
     result, count = WINDOWS_USER.subn(lambda _match: b"C:\\Users\\[REDACTED-USER]", result)
     if count:
         records.append(Redaction("WINDOWS-USER", count))

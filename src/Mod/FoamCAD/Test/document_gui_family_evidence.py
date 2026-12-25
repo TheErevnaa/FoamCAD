@@ -170,7 +170,7 @@ def section_import(documents, panels):
     ):
         case = corpus / sub / "box_60x50x40" / "input" / filename
         if not case.is_file():
-            print(f"{INFO} {case} absent; {operation} skipped")
+            check(False, "%s: the model file is there: %s is missing, nothing was measured (BUG-4452)" % (operation, case))
             continue
 
         result = _settled(documents.invoke(operation, path=str(case)))
@@ -259,10 +259,10 @@ def section_revision_compare(documents, panels):
         f"the revision picker lists this document's revisions ({combos[0].count()})",
     )
     check(
-        "DOC.REVISION.CREATE" in " ".join(
+        "Mark Revision: baseline" in " ".join(  # M7 D-B027-2: the step's words, not its operation id
             combos[0].itemText(i) for i in range(combos[0].count())
         ),
-        "revisions are labelled with the command that produced them",
+        "revisions are labelled with the step that produced them",
     )
 
     payload = panels._compare_revisions(dock)
@@ -494,7 +494,7 @@ def section_defeature_rule(documents, panels):
     # Parity wave D (eca42012fc) added per-feature exclusion: the panel lists
     # the features found and an unticked one is kept.
     check(
-        "Untick a feature" in labels
+        "untick to keep one" in labels  # PLAN-034 E0: the note on screen is the short one
         and dock.findChild(QtWidgets.QListWidget, "FoamCADDefeatureCandidates") is not None,
         "the panel offers per-feature exclusion: a feature list where an unticked "
         "feature is kept",
@@ -508,6 +508,12 @@ def section_defeature_rule(documents, panels):
 
     objects_before = len(document.Objects)
     plan_result = panels._preview_defeature(dock)
+    if plan_result is not None and plan_result.status.value == "RUNNING":  # BUG-4777: the preview lane answers later
+        from job_wait import _pump_until
+        arrived = []
+        dock._foamcad_preview_done = arrived.append
+        _pump_until(lambda: bool(arrived), 90.0)
+        plan_result = arrived[-1] if arrived else plan_result
     if check(plan_result is not None, "the preview reached the Facade"):
         check(
             len(document.Objects) == objects_before,

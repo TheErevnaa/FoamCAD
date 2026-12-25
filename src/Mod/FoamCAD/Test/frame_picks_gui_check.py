@@ -17,7 +17,14 @@ command, its options are set on the form and Done commits; the result is judged 
   reports 3 mm;
 - BUG-2494 Offset Curve on a surface: a line in ``Asm`` offset 5 mm on a top-level face lies 5 mm from it in the
   world, on the face; Trim Curve keeping the piece nearest the click: a line in ``Asm`` cut by a top-level line keeps
-  the clicked half (world x 0..20).
+  the clicked half (world x 0..20);
+- F-21-1 with one input in ``Asm`` and one at the top level, the numbers typed in the form are the model's: Rotate
+  about a typed centre, Twist about a typed centre, Trim keeping a typed point, Project along -Z, Offset on a face.
+  Each sends ``frame="world"`` and gives the shape calculated here. Surface Fill has no numbers to type (its points
+  are picked vertices): three edges in ``Asm`` and one outside give the flat square;
+- F-21-1 with every input in ``Asm`` the numbers are the model's as well: the same tools, Extend to a typed point and
+  the lattice's Shift. The preview stands where the result does. Opened again, the form shows the typed numbers, also
+  after ``Asm`` was moved; Done without a change changes nothing, not even a digit of the record.
 """
 import FoamApp as App
 import FoamGui as Gui
@@ -29,7 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from job_wait import resolve  # noqa: E402
+from job_wait import preview_result, resolve  # noqa: E402
 
 V = App.Vector
 FRAME = App.Placement(V(100, 50, 20), App.Rotation(V(1, 1, 0), 35))
@@ -57,7 +64,10 @@ def set_field(dock, name, value, unit=None):
     if units is not None and unit is not None:
         units.setCurrentText(unit)
         settle(20)
-    if isinstance(widget, QtWidgets.QComboBox):
+    if isinstance(value, tuple):
+        for part, number in zip(widget._foamcad_parts, value):
+            part.setValue(number)
+    elif isinstance(widget, QtWidgets.QComboBox):
         index = widget.findData(value)
         widget.setCurrentIndex(index if index >= 0 else widget.findText(value))
     elif isinstance(widget, QtWidgets.QCheckBox):
@@ -171,12 +181,15 @@ class Scene:
         dock = self.window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions')
         return dock if dock is not None and dock.isVisible() else None
 
-    def done(self, dock):
-        """Done; (final result, new objects with a shape, undo steps added)."""
-        names, undo = {o.Name for o in self.doc.Objects}, self.doc.UndoCount
+    def done(self, dock, replaced=None):
+        """Done; (final result, new objects with a shape, undo steps added). The hidden stand-in of an input held in
+        another part (`BoundInput`, F-21-1) is not a result; one that shows is counted, so the caller fails.
+        `replaced`: the object an edit makes again, perhaps under the same name."""
+        names, undo = {o.Name for o in self.doc.Objects} - {replaced}, self.doc.UndoCount
         result = resolve(dock._foamcad_apply())
         settle(200)
-        made = [o for o in self.doc.Objects if o.Name not in names and hasattr(o, 'Shape') and not o.Shape.isNull()]
+        made = [o for o in self.doc.Objects if o.Name not in names and hasattr(o, 'Shape') and not o.Shape.isNull()
+                and (o.Visibility or not hasattr(o, 'BoundInput'))]
         try:
             if dock.isVisible():
                 dock._foamcad_close()
@@ -300,7 +313,7 @@ def curves():
             result, made, steps = se.done(dock)
             box = six(world_shape(made[0]).BoundBox) if len(made) == 1 else None
             check(box is not None and abs(abs(box[1]) - 5.0) < 1e-4 and abs(box[4] - box[1]) < 1e-4
-                  and abs(box[2]) < 1e-6 and abs(box[5]) < 1e-6 and steps == 1,
+                  and abs(box[2]) < 1e-6 and abs(box[5]) < 1e-6 and steps == 1 and frame_of(made[0]) == 'world',
                   'BUG-2494 Offset Curve 5 mm of a line in Asm on a top-level face (%s): the curve lies on the face '
                   '5 mm from the line in the world (box %s), one undo step (%d)' % (message(result), text(box), steps))
         dock = se.open('FoamCAD_CurveTrim', [('Asm', 'Cut.Edge1', (10.0, -30.0, 0.0)), ('Bnd', 'Edge1')])
@@ -316,7 +329,255 @@ def curves():
         se.close()
 
 
-for section in (pad, transform_mixed, extend_and_deviation, curves):
+def frame_of(obj):
+    """The frame the feature recorded, as the window sent it ('target' leaves no record)."""
+    if 'Frame' in obj.PropertiesList:
+        return obj.Frame
+    import json
+    return json.loads(obj.Data).get('frame', 'target') if 'Data' in obj.PropertiesList else 'target'
+
+
+def corners(shape):
+    return sorted(tuple(round(c, 4) + 0.0 for c in v.Point) for v in shape.Vertexes)
+
+
+def turned(points, degrees, centre):
+    place = App.Rotation(V(0, 0, 1), degrees)
+    return [centre + place.multVec(p - centre) for p in points]
+
+
+def typed_numbers():
+    square = [V(-20, -20, 0), V(20, -20, 0), V(20, 20, 0), V(-20, 20, 0)]
+
+    def run(name, command, picks, values, want, framed=True):
+        """One form on inputs in two containers: `values` typed, `want` the corners of the result in the world."""
+        se = Scene(name)
+        try:
+            plate(se.doc, 'A', V(-20, -20, 0), se.asm)
+            plate(se.doc, 'B', V(-20, -20, -30))
+            cutter = placed(se.doc, 'Part::Box', 'Cutter', App.Placement(V(-5, -30, -10), App.Rotation()))
+            cutter.Length, cutter.Width, cutter.Height = 10, 60, 20
+            line(se.doc, 'Src', V(-10, 0, 0), V(10, 0, 0), se.asm)
+            for i, p in enumerate(square):
+                line(se.doc, 'L%d' % i, p, square[(i + 1) % 4], se.asm if i < 3 else None)
+            se.ready()
+            dock = se.open(command, picks)
+            if not check(dock is not None, 'F-21-1 %s opens on inputs in Asm and at the top level' % name):
+                return
+            for field, value, unit in values:
+                set_field(dock, field, value, unit)
+            result, made, steps = se.done(dock)
+            got = corners(world_shape(made[0])) if len(made) == 1 else None
+            wanted = sorted(tuple(p) for p in want)
+            near = got is not None and all(min(V(*g).distanceToPoint(V(*w)) for w in wanted) < 1e-3 for g in got) \
+                and all(min(V(*g).distanceToPoint(V(*w)) for g in got) < 1e-3 for w in wanted)
+            frame = frame_of(made[0]) if len(made) == 1 else None
+            check(near and steps == 1 and (frame == 'world' or not framed),
+                  'F-21-1 %s (%s): corners %s, calculated %s; the form sent frame %s; one undo step (%d)'
+                  % (name, message(result), got, [tuple(round(c, 4) for c in w) for w in wanted], frame, steps))
+        finally:
+            se.close()
+
+    both = [('Asm', 'A.'), ('B', '')]
+    down = V(0, 0, -30)
+    centre = V(10, 5, 2)
+    run('Rotate', 'FoamCAD_SurfaceTransform', both,
+        [('mode', 'Rotate', None), ('copy', True, None), ('angle', 90.0, None), ('center_at', True, None),
+         ('center', (10.0, 5.0, 2.0), None)], turned(square + [p + down for p in square], 90, centre))
+    middle = V(0, 0, -15)
+    run('Twist', 'FoamCAD_SurfaceDeform', both,
+        [('mode', 'Twist', None), ('angle', 40.0, None), ('length', 40.0, 'mm'), ('center_at', True, None),
+         ('center', (0.0, 0.0, -15.0), None)],
+        turned(square, 15, middle) + turned([p + down for p in square], -15, middle))
+    run('Trim', 'FoamCAD_SurfaceTrim', [('Asm', 'A.'), ('Cutter', '')],
+        [('mode', 'Keep picked piece', None), ('points', '12, 3, 0', None)],
+        [V(5, -20, 0), V(20, -20, 0), V(20, 20, 0), V(5, 20, 0)])
+    run('Project', 'FoamCAD_CurveProject', [('Asm', 'Src.'), ('B', '')], [('mode', 'Direction', None)],
+        [V(-10, 0, -30), V(10, 0, -30)])
+    run('Fill', 'FoamCAD_SurfaceFill', [('Asm', 'L%d.Edge1' % i) for i in range(3)] + [('L3', 'Edge1')], [], square,
+        framed=False)
+
+
+def close_to(got, wanted, tol=1e-3):
+    return got is not None and all(min(V(*g).distanceToPoint(V(*w)) for w in wanted) < tol for g in got) \
+        and all(min(V(*g).distanceToPoint(V(*w)) for g in got) < tol for w in wanted)
+
+
+def record_of(obj):
+    from Gui.feature_edit import creating_record
+    operation, params = creating_record(obj)
+    return operation, {k: v for k, v in params.items() if k != 'name'}  # the edit gives the new one its name
+
+
+def preview_box():
+    from Gui import preview
+    from pivy import coin
+    if preview._OVERLAY[0] is None:
+        return None
+    action = coin.SoGetBoundingBoxAction(coin.SbViewportRegion(800, 600))
+    action.apply(preview._OVERLAY[0][1])
+    box = action.getBoundingBox()
+    return tuple(box.getMin().getValue()) + tuple(box.getMax().getValue())
+
+
+def one_part():
+    from Gui.feature_edit import open_feature_edit
+
+    square = [V(-20.123, -20, 0), V(19.877, -20, 0), V(19.877, 20, 0), V(-20.123, 20, 0)]
+
+    def run(name, command, picks, values, want, shows=None, again=None):
+        """One form on inputs in Asm: `values` typed, `want` the corners in the world. `shows`: what the form shows when
+        opened again; `again`: (values, corners) of a change made there."""
+        se = Scene('OnePart' + name)
+        try:
+            plate(se.doc, 'A', V(-20.123, -20, 0), se.asm)
+            plate(se.doc, 'B', V(-20.123, -20, -30), se.asm)
+            cutter = placed(se.doc, 'Part::Box', 'Cutter', App.Placement(V(-5, -30, -10), App.Rotation()), se.asm)
+            cutter.Length, cutter.Width, cutter.Height = 10, 60, 20
+            line(se.doc, 'Src', V(-10, 0, 0), V(10, 0, 0), se.asm)
+            se.ready()
+            label = 'F-21-1 %s in Asm' % name
+            if name == 'Extend':
+                picks = [('Asm', 'A.' + edge_at(se.doc.A, 19.877))]
+            dock = se.open(command, picks)
+            if not check(dock is not None, label + ' opens'):
+                return
+            for field, value, unit in values:
+                set_field(dock, field, value, unit)
+            preview_result(dock)
+            settle(200)
+            drawn = preview_box()
+            result, made, steps = se.done(dock)
+            out = made[0] if len(made) == 1 else None
+            got = corners(world_shape(out)) if out is not None else None
+            check(close_to(got, want), label + ' (%s): corners %s, calculated %s'
+                  % (message(result), got, [tuple(round(c, 4) for c in w) for w in want]))
+            if out is None:
+                return
+            # the view's box of a turned part is the box around its own box
+            boxes = [six(world_shape(out).BoundBox), six(out.Shape.BoundBox.transformed(FRAME.toMatrix()))]
+            check(any(same(drawn, b, 0.1) for b in boxes), label + ': the preview stood in the same place (%s, %s)'
+                  % (text(drawn), [text(b) for b in boxes]))
+            if shows is None:
+                return
+            made_name, record = out.Name, record_of(out)
+
+            def reopen(expected, words):
+                open_feature_edit(se.doc.getObject(made_name))
+                settle(300)
+                dock = se.window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions')
+                if not check(dock is not None and dock.isVisible(), label + words + ' opens again'):
+                    return None
+                seen = {}
+                for field, number in expected.items():
+                    widget = dock._foamcad_fields[field][0]
+                    seen[field] = tuple(p.value() for p in widget._foamcad_parts) if is_point(widget) \
+                        else tuple(widget._foamcad_vector or ())
+                check(all(same(seen[f], number, 6e-5) for f, number in expected.items()),
+                      label + words + ': the form shows the model\'s numbers (%s, wanted %s)' % (seen, expected))
+                return dock
+
+            def finish(dock):
+                nonlocal made_name
+                result, made, steps = se.done(dock, made_name)
+                made_name = made[0].Name if len(made) == 1 else made_name
+                check(len(made) == 1 and steps == 1,
+                      label + ': edited in one undo step (%s, %d)' % (message(result), steps))
+                return corners(world_shape(se.doc.getObject(made_name)))
+
+            dock = reopen(shows, '')
+            if dock is None:
+                return
+            untouched = finish(dock)
+            check(untouched == got and record_of(se.doc.getObject(made_name)) == record,
+                  label + ': Done without a change keeps the shape and every digit of the record (%s, %s)'
+                  % (record, record_of(se.doc.getObject(made_name))))
+            shift = V(0, 0, 40)
+            se.asm.Placement = App.Placement(shift, App.Rotation()).multiply(se.asm.Placement)
+            se.doc.recompute()
+            moved = {f: (tuple(V(*n) + shift) if f in ('center', 'to_point') else n) for f, n in shows.items()}
+            dock = reopen(moved, ' after Asm was moved')
+            if dock is None or again is None:
+                return
+            for field, value, unit in again[0]:
+                set_field(dock, field, value, unit)
+            got = finish(dock)
+            check(close_to(got, again[1]), label + ' changed after Asm was moved: corners %s, calculated %s'
+                  % (got, [tuple(round(c, 4) for c in w) for w in again[1]]))
+        finally:
+            se.close()
+
+    def is_point(widget):
+        return hasattr(widget._foamcad_parts[0], 'value')
+
+    a = [('Asm', 'A.')]
+    up, centre = V(0, 0, 40), V(10, 5, 2)
+    raised = [p + up for p in square]
+    run('Rotate', 'FoamCAD_SurfaceTransform', a,
+        [('mode', 'Rotate', None), ('copy', True, None), ('angle', 90.0, None), ('center_at', True, None),
+         ('center', (10.0, 5.0, 2.0), None)], turned(square, 90, centre),
+        {'center': (10.0, 5.0, 2.0), 'axis': (0.0, 0.0, 1.0)},
+        ([('center', (0.0, 5.0, 2.0), None)], turned(raised, 90, V(0, 5, 2))))
+    run('Move', 'FoamCAD_SurfaceTransform', a, [('mode', 'Move', None), ('copy', True, None), ('dx', 7.0, 'mm')],
+        [p + V(7, 0, 0) for p in square], {'offset': (7.0, 0.0, 0.0)},
+        ([('offset', (0.0, 9.0, 0.0), None)], [p + V(0, 9, 0) for p in raised]))
+    both, down = [('Asm', 'A.'), ('Asm', 'B.')], V(0, 0, -30)
+    middle = V(0, 0, -15)
+    run('Twist', 'FoamCAD_SurfaceDeform', both,
+        [('mode', 'Twist', None), ('angle', 40.0, None), ('length', 40.0, 'mm'), ('center_at', True, None),
+         ('center', (0.0, 0.0, -15.0), None)],
+        turned(square, 15, middle) + turned([p + down for p in square], -15, middle),
+        {'center': (0.0, 0.0, -15.0), 'axis': (0.0, 0.0, 1.0)},
+        ([('center', (0.0, 0.0, 25.0), None), ('angle', 80.0, None)],
+         [p + up for p in turned(square, 30, middle) + turned([q + down for q in square], -30, middle)]))
+    half = [V(5, -20, 0), V(19.877, -20, 0), V(19.877, 20, 0), V(5, 20, 0)]
+    run('Trim', 'FoamCAD_SurfaceTrim', [('Asm', 'A.'), ('Asm', 'Cutter.')],
+        [('mode', 'Keep picked piece', None), ('points', '12, 3, 0', None)], half, {}, ([], [p + up for p in half]))
+    run('Project', 'FoamCAD_CurveProject', [('Asm', 'Src.'), ('Asm', 'B.')], [('mode', 'Direction', None)],
+        [V(-10, 0, -30), V(10, 0, -30)], {'direction': (0.0, 0.0, -1.0)}, ([], [V(-10, 0, 10), V(10, 0, 10)]))
+    longer = [V(-20.123, -20, 0), V(30, -20, 0), V(30, 20, 0), V(-20.123, 20, 0)]
+    run('Extend', 'FoamCAD_SurfaceExtend', None, [('until', 'Point', None), ('to_point', (30.0, 3.0, 0.0), None)],
+        longer, {'to_point': (30.0, 3.0, 0.0)},
+        ([('to_point', (35.0, 3.0, 40.0), None)],
+         [p + up + V(5 if p.x > 20 else 0, 0, 0) for p in longer]))
+    lattice()
+
+
+def lattice():
+    """The corner point of the lattice moved 6 mm along the model's Z: that corner of the plate goes up 6 mm."""
+    se = Scene('OnePartLattice')
+    try:
+        plate(se.doc, 'A', V(-20, -20, 0), se.asm)
+        se.ready()
+        local = se.doc.A.Shape.BoundBox
+        corner = FRAME.multVec(V(local.XMin, local.YMin, local.ZMin))
+        dock = se.open('FoamCAD_SurfaceDeform', [('Asm', 'A.')])
+        if not check(dock is not None, 'F-21-1 Lattice in Asm opens'):
+            return
+        set_field(dock, 'mode', 'Lattice')
+        for field in ('point_i', 'point_j', 'point_k'):
+            set_field(dock, field, 0)
+        set_field(dock, 'shift_z', 6.0, 'mm')
+        start = dock._foamcad_frame(None, 'shift_z')
+        check(start is not None and corner.distanceToPoint(V(*start[0])) < 1e-6,
+              'F-21-1 Lattice in Asm: the handle stands on the point of the lattice in the model (%s, %s)'
+              % (start, tuple(corner)))
+        result, made, _steps = se.done(dock)
+        handles = record_of(made[0])[1].get('handles') if len(made) == 1 else None
+        moved = V(*(float(getattr(c, 'value', c)) for c in _plain(handles[0]['offset']))) if handles else None
+        check(moved is not None and (FRAME.Rotation.multVec(moved) - V(0, 0, 6)).Length < 1e-9,
+              'F-21-1 Lattice in Asm (%s): Shift Z 6 mm is along the Z of the model (recorded in Asm %s)'
+              % (message(result), moved))
+    finally:
+        se.close()
+
+
+def _plain(offset):
+    from Gui.feature_edit import decode_stored
+    return decode_stored(offset)
+
+
+for section in (pad, transform_mixed, extend_and_deviation, curves, typed_numbers, one_part):
     try:
         section()
     except Exception as exc:  # noqa: BLE001 - a crash is a FAIL line

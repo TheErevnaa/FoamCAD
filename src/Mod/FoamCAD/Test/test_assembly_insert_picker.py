@@ -61,7 +61,7 @@ class InsertPickerTests(unittest.TestCase):
         fake_fc.Console = types.SimpleNamespace(PrintWarning=lambda *_: None, PrintLog=lambda *_: None)
         fake_gui = types.ModuleType("FoamGui")
         fake_statusbar = types.ModuleType("Gui.statusbar")
-        fake_statusbar.user_warning = lambda *_: None
+        fake_statusbar.user_warning = fake_statusbar.user_error = lambda *_: None
         modules = patch_modules({"FoamApp": fake_fc, "FoamGui": fake_gui,
                                            "Gui.statusbar": fake_statusbar})
         modules.start()

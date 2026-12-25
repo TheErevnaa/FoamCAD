@@ -86,7 +86,7 @@ class SketchExtrudeRegion(_FoamCADCommand):
     operation_id = "DIRECT.PULL.SKETCH_REGION"
     menu_text = "Extrude Region"
     tool_tip = ("Leave the sketch and pull its closed profile into a solid: type the distance, press Enter. "
-                "An open profile is refused.")
+                "An open profile makes a surface.")
 
     def IsActive(self):  # pragma: no cover - FoamCAD GUI state
         return extrude_target() is not None and super().IsActive()
@@ -206,12 +206,14 @@ class SketchCornerTrim(_SketchEditCommand):
         sketch = sketch_in_edit()
         if sketch is None:
             return
-        result, text = corner_trim(sketch)
         from .statusbar import user_error, user_message
 
-        # BUG-2843: a join that succeeded is a message, not an error
-        report = user_message if result is not None and getattr(result, "succeeded", False) else user_error
-        report(f"[FoamCAD] {text}\n")
+        def ended(result, text):
+            # BUG-2843: a join that succeeded is a message, not an error
+            report = user_message if result is not None and getattr(result, "succeeded", False) else user_error
+            report(f"[FoamCAD] {text}\n")
+
+        corner_trim(sketch, ended)
 
 
 class SketchConvertEntities(_SketchEditCommand):
@@ -325,21 +327,29 @@ class SketchRectangle3Center(_SketchRectangleMethod):
 
 def preset_copies(copies, tries=40):  # pragma: no cover - GUI
     """PLAN-021 A3-14: raise "Copies" in the native Move/Rotate tool settings once the widget exists. The stock
-    tool widget holds it in its first parameter box (`parameterOne`, beside the QLabel `label` reading "Copies").
+    tool widget holds it in its first parameter box (`parameterOne`); BUG-4842: its label is translated, so the box
+    is told by the running tool instead.
     BUG-2771: the value is typed into the box's line edit and confirmed, as a user would, because a programmatic
     setValue does not emit valueChanged and so never reaches the tool."""
+    import SketcherGui
     from PySide import QtCore, QtWidgets
 
     def attempt(left):
+        if SketcherGui.activeTool() not in ("DSH_Translate", "DSH_Rotate"):
+            return  # not started, or already ended
         for box in FoamGui.getMainWindow().findChildren(QtWidgets.QAbstractSpinBox, "parameterOne"):
-            label = box.parent().findChild(QtWidgets.QLabel, "label") if box.parent() else None
             edit = box.findChild(QtWidgets.QLineEdit)
-            if box.isVisible() and label is not None and "Copies" in label.text() and edit is not None:
+            if box.isVisible() and edit is not None:
                 edit.setText(str(int(copies)))
                 box.editingFinished.emit()
                 return
         if left > 0:
             QtCore.QTimer.singleShot(50, lambda: attempt(left - 1))
+        else:
+            from .statusbar import user_warning  # noqa: PLC0415
+
+            user_warning("[FoamCAD] " + tr("The number of copies could not be set; type it in the tool settings.")
+                         + "\n")
 
     QtCore.QTimer.singleShot(0, lambda: attempt(tries))
 
@@ -425,3 +435,88 @@ COMMANDS = {"FoamCAD_SketchExtrudeRegion": SketchExtrudeRegion, "FoamCAD_SketchC
             "FoamCAD_SketchEditDimension": SketchEditDimension,
             "FoamCAD_SketchLinearPattern": SketchLinearPattern, "FoamCAD_SketchCircularPattern": SketchCircularPattern,
             "FoamCAD_SketchAutoConstraints": SketchAutoConstraints}
+
+
+def _mirror_axis():  # pragma: no cover - GUI
+    """The stock Mirror Sketch dialog's question: x_axis, y_axis or origin, None on Cancel."""
+    from PySide6 import QtWidgets  # noqa: PLC0415
+
+    word = lambda text: tr(text, "SketcherGui::SketchMirrorDialog")  # noqa: E731 - the stock dialog's translations
+    dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
+    dialog.setObjectName("SketcherGui::SketchMirrorDialog")
+    dialog.setWindowTitle(word("Select Mirror Axis or Point"))
+    group = QtWidgets.QGroupBox(word("Select Mirror Axis or Point"))
+    inside = QtWidgets.QVBoxLayout(group)
+    radios = {}
+    for about, name, text in (("x_axis", "XAxisRadioButton", "X-axis"), ("y_axis", "YAxisRadioButton", "Y-axis"),
+                              ("origin", "OriginRadioButton", "Origin")):
+        radios[about] = QtWidgets.QRadioButton(word(text))
+        radios[about].setObjectName(name)
+        inside.addWidget(radios[about])
+    radios["x_axis"].setChecked(True)
+    buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Cancel | QtWidgets.QDialogButtonBox.Ok)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout = QtWidgets.QVBoxLayout(dialog)
+    layout.addWidget(group)
+    layout.addStretch(1)
+    layout.addWidget(buttons)
+    dialog.resize(220, 171)
+    accepted = dialog.exec() == QtWidgets.QDialog.Accepted
+    about = next(name for name, radio in radios.items() if radio.isChecked())
+    dialog.deleteLater()
+    return about if accepted else None
+
+
+def mirror_selected_sketches() -> bool:  # pragma: no cover - GUI
+    """F-4-4: the ribbon's Mirror Sketch through CAD.SKETCH.MIRROR_SKETCH, one undo step for all selected sketches.
+    False with no sketch selected: the stock command says what to select."""
+    try:
+        from Gui.commands import invoke_each  # noqa: PLC0415
+    except ImportError:  # FoamCAD's flat module path
+        from commands import invoke_each  # type: ignore[no-redef]  # noqa: PLC0415
+
+    names = [o.Name for o in FoamGui.Selection.getSelection()
+             if str(getattr(o, "TypeId", "")).startswith("Sketcher::")]
+    if not names:
+        return False
+    about = _mirror_axis()
+    if about is not None:
+        invoke_each([("CAD.SKETCH.MIRROR_SKETCH", {"sketch": name, "about": about}) for name in names])
+    return True
+
+
+def join_picked_curves() -> bool:  # pragma: no cover - GUI
+    """F-4-7: say it when the two picked curves or ends do not meet (True); else the stock Join Curves runs (False)."""
+    from foamcad.cad.sketch_native import _join_ends, ends_apart  # noqa: PLC0415
+    try:
+        from .i18n import kernel_words  # noqa: PLC0415
+        from .statusbar import user_warning  # noqa: PLC0415
+    except ImportError:  # FoamCAD's flat module path
+        from i18n import kernel_words  # type: ignore[no-redef]  # noqa: PLC0415
+        from statusbar import user_warning  # type: ignore[no-redef]  # noqa: PLC0415
+
+    picked = [p for p in FoamGui.Selection.getSelectionEx() if p.Object.TypeId.startswith("Sketcher::")]
+    if len(picked) != 1 or len(picked[0].SubElementNames) != 2:
+        return False
+    sketch, ends = picked[0].Object, []
+    for name in picked[0].SubElementNames:
+        if name.startswith("Edge") and name[4:].isdigit():
+            ends.append((int(name[4:]) - 1, 0))
+        elif name.startswith("Vertex") and name[6:].isdigit():
+            ends.append(tuple(sketch.getGeoVertexIndex(int(name[6:]) - 1)))
+        else:
+            return False
+    (first, pos1), (second, pos2) = ends
+    if first == second or min(first, second) < 0:
+        return False
+    if pos1 == pos2 == 0:
+        if any(type(sketch.Geometry[i]).__name__ in ("Circle", "Ellipse", "Point") for i in (first, second)):
+            return False  # no ends
+        pos1, pos2 = _join_ends(sketch, first, second)
+    if pos1 not in (1, 2) or pos2 not in (1, 2):
+        return False
+    apart = ends_apart(sketch, first, pos1, second, pos2)
+    if apart:
+        user_warning(kernel_words(apart))
+    return bool(apart)

@@ -58,6 +58,9 @@ class WhenReadTest(unittest.TestCase):
             text = (root / name).read_text(encoding="utf-8")
             self.assertNotIn("def slotFinishRestoreDocument", text, name)
             self.assertIn("nodes.when_read(", text, name)
+        text = (root.parent / "theme_lines.py").read_text(encoding="utf-8")  # BUG-4770
+        self.assertNotIn("def slotFinishRestoreDocument", text)
+        self.assertIn("nodes.when_read(", text)
 
 
 if __name__ == "__main__":

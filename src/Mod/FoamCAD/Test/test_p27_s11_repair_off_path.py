@@ -199,7 +199,8 @@ class VolumeBesideValidityOnACopy(unittest.TestCase):
     def test_the_reclose_guard_measures_the_copy_on_a_copy_while_it_checks_the_copy(self):
         log = []
         shape, copy = _Body("shape", log), _Body("baked", log)
-        with mock.patch("foamcad.cad.shape_memo.recall_volume", return_value=100.0), \
+        with mock.patch("foamcad.cad.shape_memo.recall_volume",
+                        side_effect=lambda body: 100.0 if body is shape else None), \
                 mock.patch("foamcad.cad.shape_memo.remember_volume"), \
                 mock.patch.object(closure_health, "_valid_in_own_frame",
                                   side_effect=lambda body: log.append(("valid", body.name)) or True), \
@@ -210,6 +211,41 @@ class VolumeBesideValidityOnACopy(unittest.TestCase):
         self.assertIn(("valid", "baked"), log)
         self.assertIn(("Volume", "baked'"), log)
         self.assertNotIn(("Volume", "baked"), log)
+
+    def _checked(self, same, retolerance):
+        log = []
+        shape, baked = _Body("shape", log), _Body("baked", log)
+
+        def heal(body, alongside, made):
+            alongside(made[0] if made else "own")
+            return "healed", made
+
+        with mock.patch("foamcad.cad.shape_memo.recall_volume", return_value=None), \
+                mock.patch("foamcad.cad.shape_memo.remember_volume",
+                           side_effect=lambda body, volume: log.append(("remember", body.name, volume))), \
+                mock.patch.object(th, "retolerance", side_effect=retolerance), \
+                mock.patch.object(th, "healed", side_effect=heal), \
+                mock.patch.object(th, "valid_in_own_frame", return_value=True), \
+                mock.patch.object(closure_health, "_same_body", side_effect=lambda *_a, **_k: log.append("guard") or same):
+            return th._checked_and_healed(shape, baked, 3), log
+
+    def test_the_guard_finds_its_volumes_measured_and_the_heal_its_tolerances_made(self):
+        # BUG-5098: the guard (4 s) and the heal (7 s) of the VentSmall repair ran one after the other
+        (again, got, verdict), log = self._checked({"faces_reclosed": 3}, lambda body: (body.name, {}))
+        self.assertEqual((again, got, verdict), ({"faces_reclosed": 3}, ("healed", ("baked'", {})), [True]))
+        self.assertLess(log.index(("remember", "shape", 100.0)), log.index("guard"))
+        self.assertLess(log.index(("remember", "baked", 100.0)), log.index("guard"))
+
+    def test_a_refused_body_drops_the_heal_made_ahead(self):
+        (again, got, _verdict), _log = self._checked(None, lambda body: (body.name, {}))
+        self.assertEqual((again, got), (None, None))
+
+    def test_a_failed_head_start_is_met_again_by_the_heal_and_only_for_an_accepted_body(self):
+        def fails(_body):
+            raise RuntimeError("no tolerances")
+        (_again, got, verdict), _log = self._checked({"faces_reclosed": 3}, fails)
+        self.assertEqual((got, verdict), (("healed", None), [True]))      # `healed` makes its own, and raises its own
+        self.assertEqual(self._checked(None, fails)[0], (None, None, []))
 
     def test_apart_is_a_topology_copy_sharing_the_geometry(self):
         log = []

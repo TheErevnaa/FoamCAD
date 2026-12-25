@@ -327,13 +327,14 @@ class TestStudyPartialTable(unittest.TestCase):
 
 
 class TestSolverMeanings(unittest.TestCase):
-    """BUG-641: only the codes the native solver can return are described."""
+    """BUG-641: only the codes the native solver can return are described; BUG-5031 added -7 (a joint does not hold)."""
 
-    def test_the_native_solver_returns_only_ok_error_and_ungrounded(self):
+    def test_only_the_codes_the_native_solver_returns(self):
         from foamcad.cad.assembly_operations import SOLVER_MEANINGS, solver_meaning  # noqa: PLC0415
-        self.assertEqual(sorted(SOLVER_MEANINGS), [-6, -1])
+        self.assertEqual(sorted(SOLVER_MEANINGS), [-7, -6, -1])
         self.assertEqual(solver_meaning(0), "success")
         self.assertIn("ground", solver_meaning(-6))
+        self.assertIn("does not hold", solver_meaning(-7))
         self.assertIn("-3", solver_meaning(-3))  # an unknown code is quoted, not invented
 
     def test_error_code_points_at_the_listed_joints(self):

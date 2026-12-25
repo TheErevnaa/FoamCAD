@@ -43,11 +43,13 @@ from __future__ import annotations
 import math
 
 from ..cad.handlers import GeometryError, _doc, _foamcad, _object, _record, _recompute, _require
+from ..cad.partdesign import bind_operand, member_frames, world_shape
 from ..cad.units import to_deg, to_mm
 from ..cad.volume import material_volume  # BUG-1860: a loose face must not enter a volume
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
 from ..semantic.region import TopologicalEntityRef
+from . import derived
 
 #: Plane name -> axis index of its normal (the plane XZ has normal Y). `Custom` takes the
 #: plane's `normal` [x, y, z]; its offset is the signed distance from the origin along it.
@@ -80,12 +82,29 @@ def _unique_name(ctx: HandlerContext, base: str) -> str:
 
 
 def _solid_target(ctx: HandlerContext):
+    """The body `object` names and its shape where the model shows it."""
     obj = _object(ctx, str(_require(ctx, "object")))
     shape = getattr(obj, "Shape", None)
     if shape is None or shape.isNull() or not shape.Solids:
         raise GeometryError(f"{ctx.command.command_id}: {obj.Name} is not a solid body; "
                             f"a cut needs a closed volume")
-    return obj, shape
+    return obj, world_shape(obj)
+
+
+def _operand(ctx: HandlerContext, obj):
+    """(what the cut links for `obj`, the App::Part its result and its tool stand in, or None: the top level)."""
+    from .handlers import _result_home  # noqa: PLC0415
+
+    home = _result_home(obj)
+    return bind_operand(ctx, obj, home), home
+
+
+def _stand(tool, home, placement) -> None:
+    """Put the cutting body `tool` at the world `placement`, held by `home`, so that the cut goes there as well."""
+    if home is not None:
+        home.Group = home.Group + [tool]
+        placement = home.getGlobalPlacement().inverse().multiply(placement)
+    tool.Placement = placement
 
 
 def _choice(ctx: HandlerContext, key: str, table, default: str) -> str:
@@ -113,7 +132,7 @@ def _follow_faces(ctx, old, old_shape, new, skip) -> None:
     from .handlers import _host_faces  # noqa: PLC0415
 
     doc = _doc(ctx).Name
-    for j, face in enumerate(new.Shape.Faces, start=1):
+    for j, face in enumerate(world_shape(new).Faces, start=1):
         if j in skip:
             continue
         for i in sorted(_host_faces(old_shape, face)):
@@ -197,16 +216,17 @@ def symmetry_cut(ctx: HandlerContext) -> None:
     else:
         maxs[k] = offset
     doc = _doc(ctx)
+    operand, home = _operand(ctx, obj)
     tool = doc.addObject("Part::Box", f"{obj.Name}_{plane}Plane")
     tool.Length, tool.Width, tool.Height = (maxs[i] - mins[i] for i in range(3))
-    tool.Placement.Base = FoamApp.Vector(*mins)
+    _stand(tool, home, FoamApp.Placement(FoamApp.Vector(*mins), FoamApp.Rotation()))
     _hide(tool)
     result = doc.addObject("Part::MultiCommon", str(params.get("name", "SymmetryHalf")))
-    result.Shapes = [obj, tool]
+    result.Shapes = [operand, tool]
     _recompute(ctx, result)
     _closed_solids(ctx, result)
 
-    new = result.Shape
+    new = world_shape(result)
     removed = material_volume(shape) - material_volume(new)
     if removed <= 0.0:
         raise GeometryError(
@@ -302,17 +322,18 @@ def _symmetry_cut_custom(ctx, obj, shape, keep, offset, verify) -> None:
     foot = centre + normal * (offset - centre.dot(normal))  # the box's base is centred here, on the plane
     rotation = FoamApp.Rotation(FoamApp.Vector(0, 0, 1), side)
     doc = _doc(ctx)
+    operand, home = _operand(ctx, obj)
     tool = doc.addObject("Part::Box", f"{obj.Name}_CustomPlane")
     tool.Length = tool.Width = tool.Height = size
-    tool.Placement = FoamApp.Placement(foot + rotation.multVec(FoamApp.Vector(-size / 2, -size / 2, 0)),
-                                       rotation)
+    _stand(tool, home, FoamApp.Placement(foot + rotation.multVec(FoamApp.Vector(-size / 2, -size / 2, 0)),
+                                         rotation))
     _hide(tool)
     result = doc.addObject("Part::MultiCommon", str(ctx.command.params.get("name", "SymmetryHalf")))
-    result.Shapes = [obj, tool]
+    result.Shapes = [operand, tool]
     _recompute(ctx, result)
     _closed_solids(ctx, result)
 
-    new = result.Shape
+    new = world_shape(result)
     removed = material_volume(shape) - material_volume(new)
     if removed <= 0.0:
         raise GeometryError(
@@ -380,6 +401,7 @@ def periodic_sector(ctx: HandlerContext) -> None:
     """CFD.PERIODIC_SECTOR (CF-7): keep one 360/n degree wedge, pair its cut faces."""
     FoamApp, Part = _foamcad(), __import__("Part")
     from ..naming.handlers import interface_create  # noqa: PLC0415
+    from ..semantic.pair_checks import side_signatures  # noqa: PLC0415
     from ..semantic.validate import (  # noqa: PLC0415
         PERIODIC_LENGTH_TOLERANCE, _match_under, _rotate, periodic_transform)
     from .extraction_workflow import _stage  # noqa: PLC0415
@@ -422,9 +444,10 @@ def periodic_sector(ctx: HandlerContext) -> None:
     spin = FoamApp.Rotation(axis, start)
     full = spin.multiply(rotation)
     doc = _doc(ctx)
+    operand, home = _operand(ctx, obj)
     tool = doc.addObject("Part::Cylinder", f"{obj.Name}_Sector")
     tool.Radius, tool.Height, tool.Angle = radius, 2.0 * radius, angle
-    tool.Placement = FoamApp.Placement(foot - axis * radius, full)
+    _stand(tool, home, FoamApp.Placement(foot - axis * radius, full))
     _hide(tool)
 
     def side_faces(solid_shape):
@@ -451,10 +474,10 @@ def periodic_sector(ctx: HandlerContext) -> None:
             f"(start {start:.6g} or {start + angle:.6g} degrees); that is a boundary, not a plane to cut.")
 
     result = doc.addObject("Part::MultiCommon", str(params.get("name", "PeriodicSector")))
-    result.Shapes = [obj, tool]
+    result.Shapes = [operand, tool]
     _recompute(ctx, result)
     _closed_solids(ctx, result)
-    new = result.Shape
+    new = world_shape(result)
     sides = side_faces(new)
     if n == 2 and (not sides["A"] or not sides["B"]):
         # D-B031-2: a domain through the axis gets one cut face across the diameter; a ring keeps two (M7 integration)
@@ -482,8 +505,8 @@ def periodic_sector(ctx: HandlerContext) -> None:
     rev = ctx.revision.rev_id
     from ..semantic.ids import SemanticId  # noqa: PLC0415
 
-    sigs = [list(ctx.regions.membership(SemanticId.parse(i), rev).signatures.values())
-            for i in (id_a, id_b)]
+    frames = member_frames(doc)
+    sigs = [side_signatures(ctx.regions, SemanticId.parse(i), rev, frames) for i in (id_a, id_b)]
     # FoamMesh F3/F21: the pair is a conformal cyclic with the sector's own turn as its transform, the
     # periodic gate's tolerance and the sector count.
     side_area = sum(sig.area for sig in sigs[0])
@@ -544,6 +567,76 @@ def midsurface(ctx: HandlerContext) -> None:
     if cap is not None and cap <= 0.0:
         raise GeometryError(f"{ctx.command.command_id}: max_thickness must be positive, got {cap} mm")
 
+    pairs, strips = midsurface_pairs(shape, cap)
+    if not pairs:
+        curved = sum(1 for f in shape.Faces if not isinstance(f.Surface, Part.Plane))
+        planar = len(shape.Faces) - curved
+        raise GeometryError(
+            f"{ctx.command.command_id}: no thin wall of two parallel planar faces was found in "
+            f"{obj.Name} ({planar} planar and {curved} non-planar face(s)). Midsurface "
+            f"extraction here covers planar walls (flat plates, ribs, boxed sheets); curved walls "
+            f"such as tubes and shells are a declared limit"
+            + (f", and the largest thin wall ({cap:.6g} mm) may be too small." if cap is not None else "."))  # M7 D-B031-6
+
+    patches = [f for p in pairs for f in p["faces"]]
+    doc = _doc(ctx)
+    result = doc.addObject("Part::Feature", str(params.get("name", "Midsurface")))
+    result.Shape = Part.Compound(patches)
+    derived.remember(result, "midsurface", [obj], cap)
+    _recompute(ctx, result)
+    _record(ctx, result)
+
+    paired = {p["a"] for p in pairs} | {p["b"] for p in pairs}
+    unpaired = []
+    uncovered = 0.0
+    for i, face in enumerate(shape.Faces, start=1):
+        if i in paired:
+            continue
+        if _is_edge_face(face, pairs):
+            continue
+        unpaired.append(f"Face{i}")
+        uncovered += face.Area
+    for idx in paired:  # F-11-13: a face can be in several pairs, each covers a part of it
+        covered = sum(p["area"] for p in pairs if idx in (p["a"], p["b"]))
+        uncovered += max(shape.Faces[idx - 1].Area - covered, 0.0)
+
+    first_patch = 1
+    members = []
+    pair_records = []
+    for p in pairs:
+        count = len(p["faces"])
+        nums = list(range(first_patch, first_patch + count))
+        members += nums
+        pair_records.append({
+            "source_a": f"{obj.Name}.Face{p['a']}", "source_b": f"{obj.Name}.Face{p['b']}",
+            "thickness_mm": round(p["thickness"], 9), "area_mm2": round(p["area"], 6),
+            "patches": [f"{result.Name}.Face{k}" for k in nums],
+        })
+        first_patch += count
+    region_name = _unique_name(ctx, str(params.get("region_name", "Midsurface")))
+    sem_id = _stage_region(ctx, region_name, "thin_wall", members, result.Name)
+
+    directions = {tuple(round(c, 6) + 0.0 for c in (abs(p["normal"].x), abs(p["normal"].y), abs(p["normal"].z)))
+                  for p in pairs}
+    note = None
+    if len(directions) > 1 and not strips:
+        note = ("patches meeting at an angle were not extended: no patch edge stopping at another "
+                "wall was found inside the solid, so expect a gap of about half a wall thickness at "
+                "each junction.")
+        ctx.warnings.append(note)
+    ctx.artifacts.append(OperationArtifact(kind="midsurface", payload={
+        "source": obj.Name, "result": result.Name, "region": sem_id, "pairs": pair_records,
+        "patch_area_mm2": round(result.Shape.Area, 6), "uncovered_area_mm2": round(uncovered, 6),
+        "unpaired_faces": unpaired, "junction_note": note, "junctions_closed": strips,
+        "thin_ratio": THIN_RATIO, "max_thickness_mm": cap,
+    }))
+    ctx.warnings.append(_midsurface_summary(obj.Name, len(pairs), len(unpaired), uncovered))
+
+
+def midsurface_pairs(shape, cap) -> tuple:
+    """(the pairs of faces of the thin planar walls of `shape` with their patches, the number of strips added)."""
+    import Part  # noqa: PLC0415
+
     planar = []
     for i, face in enumerate(shape.Faces, start=1):
         if isinstance(face.Surface, Part.Plane):
@@ -577,69 +670,7 @@ def midsurface(ctx: HandlerContext) -> None:
             pairs.append({"a": i, "b": j, "thickness": thickness, "normal": ni, "area": area,
                           "faces": list(overlap.Faces)})
 
-    if not pairs:
-        curved = sum(1 for f in shape.Faces if not isinstance(f.Surface, Part.Plane))
-        raise GeometryError(
-            f"{ctx.command.command_id}: no thin wall of two parallel planar faces was found in "
-            f"{obj.Name} ({len(planar)} planar and {curved} non-planar face(s)). Midsurface "
-            f"extraction here covers planar walls (flat plates, ribs, boxed sheets); curved walls "
-            f"such as tubes and shells are a declared limit"
-            + (f", and the largest thin wall ({cap:.6g} mm) may be too small." if cap is not None else "."))  # M7 D-B031-6
-
-    strips = _close_junctions(shape, pairs)
-    patches = [f for p in pairs for f in p["faces"]]
-    doc = _doc(ctx)
-    result = doc.addObject("Part::Feature", str(params.get("name", "Midsurface")))
-    result.Shape = Part.Compound(patches)
-    _recompute(ctx, result)
-    _record(ctx, result)
-
-    paired = {p["a"] for p in pairs} | {p["b"] for p in pairs}
-    unpaired = []
-    uncovered = 0.0
-    for i, face in enumerate(shape.Faces, start=1):
-        if i in paired:
-            continue
-        if _is_edge_face(face, pairs):
-            continue
-        unpaired.append(f"Face{i}")
-        uncovered += face.Area
-    for p in pairs:
-        for idx in (p["a"], p["b"]):
-            uncovered += max(shape.Faces[idx - 1].Area - p["area"], 0.0)
-    # Faces shared by several pairs are counted per pair above; the figure is an upper bound.
-
-    first_patch = 1
-    members = []
-    pair_records = []
-    for p in pairs:
-        count = len(p["faces"])
-        nums = list(range(first_patch, first_patch + count))
-        members += nums
-        pair_records.append({
-            "source_a": f"{obj.Name}.Face{p['a']}", "source_b": f"{obj.Name}.Face{p['b']}",
-            "thickness_mm": round(p["thickness"], 9), "area_mm2": round(p["area"], 6),
-            "patches": [f"{result.Name}.Face{k}" for k in nums],
-        })
-        first_patch += count
-    region_name = _unique_name(ctx, str(params.get("region_name", "Midsurface")))
-    sem_id = _stage_region(ctx, region_name, "thin_wall", members, result.Name)
-
-    directions = {tuple(round(c, 6) + 0.0 for c in (abs(p["normal"].x), abs(p["normal"].y), abs(p["normal"].z)))
-                  for p in pairs}
-    note = None
-    if len(directions) > 1 and not strips:
-        note = ("patches meeting at an angle were not extended: no patch edge stopping at another "
-                "wall was found inside the solid, so expect a gap of about half a wall thickness at "
-                "each junction.")
-        ctx.warnings.append(note)
-    ctx.artifacts.append(OperationArtifact(kind="midsurface", payload={
-        "source": obj.Name, "result": result.Name, "region": sem_id, "pairs": pair_records,
-        "patch_area_mm2": round(result.Shape.Area, 6), "uncovered_area_mm2": round(uncovered, 6),
-        "unpaired_faces": unpaired, "junction_note": note, "junctions_closed": strips,
-        "thin_ratio": THIN_RATIO, "max_thickness_mm": cap,
-    }))
-    ctx.warnings.append(_midsurface_summary(obj.Name, len(pairs), len(unpaired), uncovered))
+    return pairs, _close_junctions(shape, pairs) if pairs else 0
 
 
 def _midsurface_summary(source: str, patches: int, unpaired: int, uncovered: float) -> str:

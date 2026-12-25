@@ -60,11 +60,15 @@ def open_paths(paths) -> int:
     for path, kind, op in route(paths):
         if kind == "native":
             try:
-                from .open_session import open_from_gui  # noqa: PLC0415
+                from .open_session import open_from_gui, request_state, take_request  # noqa: PLC0415
             except ImportError:  # pragma: no cover - FoamCAD's flat module path
-                from open_session import open_from_gui  # type: ignore[no-redef]  # noqa: PLC0415
+                from open_session import open_from_gui, request_state, take_request  # type: ignore[no-redef]  # noqa: PLC0415
             if not open_from_gui(path):
                 FoamApp.openDocument(path)
+            elif request_state(path) == "failed":  # BUG-4907: refused at once, open in another tab
+                _say_refused(take_request(path)[2])
+            else:
+                _report_failure(path)
             handled += 1
         elif kind == "import":
             import_file(path, op)
@@ -75,6 +79,36 @@ def open_paths(paths) -> int:
     return handled
 
 
+def _report_failure(path):  # pragma: no cover - GUI
+    """F-1-9: the open is only queued; when it fails later, say so as src/Gui/SteppedOpen.cpp does for its own."""
+    import FoamApp  # noqa: PLC0415
+    import FoamGui  # noqa: PLC0415
+    from PySide6 import QtCore, QtWidgets  # noqa: PLC0415
+
+    try:
+        from .open_session import request_state, take_request  # noqa: PLC0415
+    except ImportError:  # FoamCAD's flat module path
+        from open_session import request_state, take_request  # type: ignore[no-redef]  # noqa: PLC0415
+    state = request_state(path)
+    if state == "pending":
+        QtCore.QTimer.singleShot(50, lambda: _report_failure(path))
+    elif state == "failed":
+        reason = take_request(path)[2]
+        FoamApp.Console.PrintError("Cannot open '%s': %s\n" % (path, reason))
+        words = QtCore.QCoreApplication.translate
+        QtWidgets.QMessageBox.critical(
+            FoamGui.getMainWindow(), words("QObject", "Cannot open file"),
+            words("QObject", "Opening %1 failed: %2").replace("%1", path).replace("%2", reason))
+
+
+def _say_refused(reason):  # pragma: no cover - GUI
+    try:
+        from .statusbar import user_error  # noqa: PLC0415
+    except ImportError:  # FoamCAD's flat module path
+        from statusbar import user_error  # type: ignore[no-redef]  # noqa: PLC0415
+    user_error("[FoamCAD] %s\n" % reason)
+
+
 def dialog_filter() -> str:
     exts = " ".join("*" + e for e in sorted(IMPORT_OPS))
     return ("All supported (*.foamcad *.FCStd %s);;FoamCAD documents (*.foamcad *.FCStd);;"
@@ -83,14 +117,19 @@ def dialog_filter() -> str:
 
 def open_dialog():  # pragma: no cover - GUI
     """Std_Open / Std_Import from FoamCAD's own call sites: one file dialog, then ``open_paths``."""
+    import FoamApp  # noqa: PLC0415
     import FoamGui  # noqa: PLC0415
 
     try:
-        from .options_host import file_dialog
+        from .options_host import document_left, file_dialog
     except ImportError:  # pragma: no cover - FoamCAD's flat module path
-        from options_host import file_dialog  # type: ignore[no-redef]
-    paths = file_dialog("open_many", FoamGui.getMainWindow(), tr("Open"), dialog_filter(), key="cad")
-    return open_paths([str(p) for p in paths]) if paths else 0
+        from options_host import document_left, file_dialog  # type: ignore[no-redef]
+    before = FoamApp.ActiveDocument
+    paths = [str(p) for p in file_dialog("open_many", FoamGui.getMainWindow(), tr("Open"), dialog_filter(), key="cad",
+                                         any_document=True)]
+    if consumes(paths) and document_left(before):  # BUG-5047: a model file goes into the active document
+        return 0
+    return open_paths(paths)
 
 
 def import_file(path: str, op: str):

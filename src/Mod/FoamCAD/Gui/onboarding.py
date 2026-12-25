@@ -8,6 +8,7 @@ fitted, instead of an empty viewport that looks like a failed load.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from dataclasses import dataclass
 
@@ -55,6 +56,19 @@ TOUR = (
 )
 
 WHATS_NEW = (
+    # 1.1.7: the PLAN-037 and PLAN-038 repairs
+    "Click an edge and pull it: the edge makes a surface of its own, separate from the body.",
+    "Names of faces (inlets, outlets, walls) follow their own faces through edits, cuts, splits and Cut and Paste.",
+    "Fluid domains, refinement boxes and midsurfaces that are out of date are refused at the hand-over to FoamMesh, "
+    "with the reason.",
+    "Offsets, axes and base points of bodies in moved parts are always model numbers; moving things between parts "
+    "keeps them where they stand.",
+    "Typed numbers: 12,5 is 12.5 and 1,250 is 1250; a number that can be read two ways is refused.",
+    "Drawings: sections and details follow the model; dimensions of turned views and between two edges measure as "
+    "drawn. Use Refresh Drawing once on older drawings.",
+    "Imprint and Split Face make edges only: the body stays one solid. Imprint replaces the original body.",
+    "Undo while a command runs cancels that command first. Saving over a file that another program changed asks first.",
+    "Files of 1.1.6 with wrong face names are repaired when they open. Add-ons must be approved once more.",
     # 1.1.6: the M7 fix round
     "Single click on a tool: Done applies and closes it. Double click: the tool stays open for the next use "
     "until Esc or another tool.",
@@ -169,6 +183,8 @@ def reveal_if_blank(doc) -> list[str]:  # pragma: no cover - GUI
     import FoamGui
     if doc is None or doc.Name not in FoamApp.listDocuments():
         return []
+    if doc.Name not in _READ:
+        return []  # BUG-5089: a new document; what a client or a script hid in it stays hidden
     # Restore callbacks may pump timers before saved view state is ready.
     # Never read/rewrite visibility or fit a half-restored document.
     if getattr(doc, "Restoring", False):
@@ -184,8 +200,13 @@ def reveal_if_blank(doc) -> list[str]:  # pragma: no cover - GUI
         return names
     gui_doc = FoamGui.getDocument(doc.Name)
     clean = gui_doc is not None and not gui_doc.Modified
-    for name in names:
-        doc.getObject(name).ViewObject.Visibility = True
+    from .history_observer import suspend
+
+    # BUG-5074: nor a step of its own in the history: this runs 300 ms after the document came, and an MCP client that
+    # had asked for the revision before it was refused as stale. An edit made before it is still recorded.
+    with suspend(doc):
+        for name in names:
+            doc.getObject(name).ViewObject.Visibility = True
     if clean:
         gui_doc.Modified = False  # BUG-2816: showing what the file holds is not an edit of it
     FoamApp.Console.PrintMessage(
@@ -199,6 +220,10 @@ def reveal_if_blank(doc) -> list[str]:  # pragma: no cover - GUI
 
 #: BUG-2895: new documents whose first solid is still to come; it is framed when it appears.
 _AWAITING_FIRST = set()
+
+
+#: BUG-5089: documents read from a file, by any route.
+_READ = set()
 
 
 def _is_solid_feature(obj) -> bool:
@@ -269,6 +294,13 @@ class _OpenObserver:  # pragma: no cover - GUI
 
     def slotDeletedDocument(self, doc):  # noqa: N802 - FoamCAD API
         _AWAITING_FIRST.discard(doc.Name)
+        _READ.discard(doc.Name)
+
+    def slotChangedDocument(self, doc, _prop):  # noqa: N802 - FoamCAD API
+        # A file brings the document's own properties (its Uid at least), and only reading one sets them while the
+        # document is restoring. FileName does not tell: the recovery of a document never saved leaves it empty.
+        if getattr(doc, "Restoring", False):
+            _READ.add(doc.Name)
 
     def slotChangedObject(self, obj, prop):  # noqa: N802 - FoamCAD API
         if _AWAITING_FIRST and prop in ("Shape", "Mesh"):
@@ -276,6 +308,18 @@ class _OpenObserver:  # pragma: no cover - GUI
                 first_feature(obj)
             except Exception:  # noqa: BLE001 - framing is a courtesy; it must never break a model change
                 pass
+
+
+class _SampleObserver:  # pragma: no cover - GUI
+    """F-1-13: tells `_sample_opened` of each document."""
+
+    def slotCreatedDocument(self, doc):  # noqa: N802 - FoamCAD API
+        from PySide import QtCore
+        name = doc.Name
+        QtCore.QTimer.singleShot(0, lambda: _sample_opened(name, doc))
+
+    def slotDeletedDocument(self, doc):  # noqa: N802 - FoamCAD API
+        SAMPLE_OF.pop(doc.Name, None)
 
 
 #: BUG-1657: how often a check is put off while its document is still being read.
@@ -324,8 +368,9 @@ def install(window=None):  # pragma: no cover - GUI
     """Install the open observer once and maximise the window on first run."""
     import FoamApp
     if not _OBSERVER:
-        _OBSERVER.append(_OpenObserver())
-        FoamApp.addDocumentObserver(_OBSERVER[0])
+        _OBSERVER.extend((_OpenObserver(), _SampleObserver()))
+        for observer in _OBSERVER:
+            FoamApp.addDocumentObserver(observer)
     group = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD")
     # M7: shown in another program's tab (EREVNAA_HOSTED), the host sizes the window: never maximise it there,
     # and leave the first run on its own to maximise
@@ -340,11 +385,75 @@ def examples_dir() -> str:  # pragma: no cover - GUI
     return os.path.join(FoamApp.getResourceDir(), "examples")
 
 
+#: F-1-13: {document name: the shipped sample it was opened from}
+SAMPLE_OF: dict = {}
+_SAMPLE_RETRY_MS = 50
+#: F-1-13: the models of data/examples/CMakeLists.txt and the SHA-256 of each
+SHIPPED_SAMPLES = {
+    "ArchDetail.FCStd": "343c8776c6b648eaf0c655c5ced5cbc505431b6b08eec8e61495c46a9530f4c2",
+    "AssemblyExample.FCStd": "24107dbcdf34f0983432e6d720aeb11b1e88e8b8a17c01a2e0039b970a261b82",
+    "BIMExample.FCStd": "04eac7e61464cffabb7890fb62b2ea05a446c831656a74d81966bc8330c295a1",
+    "draft_test_objects.FCStd": "3919b3b68bed0b75dc95969eb36a80e59f8f1265a4e7347002849f7a2008a6b0",
+    "EngineBlock.FCStd": "54b11cc1880f947bcc0542ca387c560c620942b5d9ac25ec6ebb0ed39a0e6122",
+    "PartDesignExample.FCStd": "4304a06b1230c05b976f4f11ce2d0a9cf66439929e90cc621470be59f59eb2ed",
+}
+
+
+def is_shipped_sample(path, folder) -> bool:
+    """Whether *path* is a sample as it was shipped, in *folder*, the examples of this FoamCAD. A model that the user
+    saved there, also over a sample, is the user's."""
+    path, folder = (os.path.normcase(os.path.realpath(p)) for p in (path, folder))
+    shipped = {os.path.normcase(name): digest for name, digest in SHIPPED_SAMPLES.items()}.get(os.path.basename(path))
+    if shipped is None or os.path.dirname(path) != folder:
+        return False
+    try:
+        with open(path, "rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest() == shipped
+    except OSError:
+        return False
+
+
+def _sample_opened(name, doc):  # pragma: no cover - GUI
+    """F-1-13: every way of opening a file makes a document, so this is where a shipped sample is told from a file of
+    the user's: it becomes an untitled copy once its open has ended. One without a view is a part that an assembly
+    links, and keeps its file."""
+    import FoamApp
+    import FoamGui
+    from PySide import QtCore
+    from . import open_session
+
+    if FoamApp.listDocuments().get(name) is not doc:
+        return
+    opening = open_session.active()
+    if getattr(doc, "Restoring", False) or (opening is not None and opening.name == name):
+        QtCore.QTimer.singleShot(_SAMPLE_RETRY_MS, lambda: _sample_opened(name, doc))
+        return
+    gui = FoamGui.getDocument(name) if is_shipped_sample(doc.FileName or "", examples_dir()) else None
+    if gui is not None and gui.mdiViewsOfType("Gui::View3DInventor"):
+        untitled_copy(doc)
+
+
+def untitled_copy(doc):  # pragma: no cover - GUI
+    """F-1-13: *doc*, just opened from a file, becomes a model of its own that was never saved: Save asks for a place and
+    proposes the file's name, and the file stays as it is."""
+    from .scene_fx import pb_scene
+    from .untouched import own_step
+
+    # Both look at a document once the event loop runs and tell an opened one by its file name: they look now.
+    _check(doc.Name, expected_doc=doc)
+    pb_scene._new_document(doc.Name)
+    _READ.discard(doc.Name)
+    SAMPLE_OF[doc.Name] = doc.FileName
+    with own_step(doc.Name):
+        doc.Label = os.path.splitext(os.path.basename(doc.FileName))[0]
+        doc.FileName = ""
+
+
 def open_sample(path):  # pragma: no cover - GUI
     import FoamApp
     import FoamGui
     if path.lower().endswith((".foamcad", ".fcstd")):
-        return FoamApp.openDocument(path)
+        return FoamApp.openDocument(path)  # `_sample_opened` makes it an untitled copy
     # A STEP sample goes through the facade import, like File > Import STEP.
     from .commands import invoke
     FoamApp.newDocument(os.path.splitext(os.path.basename(path))[0])
@@ -422,7 +531,15 @@ def show_tour(window=None):  # pragma: no cover - GUI
             try_it.setEnabled(bool(TOUR[row].command))
 
     def run_step():
-        command = TOUR[steps.currentRow()].command
+        step = TOUR[steps.currentRow()]
+        command = step.command
+        if command:
+            from .ribbon import action_availability
+            enabled, why = action_availability(command)
+            if not enabled:  # F-19-11: said here, in front, not in the status bar behind a closed window
+                text.setText(f"<h3>{step.title}</h3><p>{step.text}</p><p><b>%s</b></p>"
+                             % tr("Unavailable: {why}").format(why=why))
+                return
         dialog.accept()
         if command:
             from .native_tasks import run_command

@@ -28,6 +28,7 @@
 #include <Inventor/actions/SoGLRenderAction.h>
 #include <Inventor/fields/SoSFColor.h>
 #include <Inventor/fields/SoSFString.h>
+#include <Inventor/nodes/SoSubNode.h>
 #include <vector>
 #include <FCGlobal.h>
 
@@ -307,6 +308,33 @@ private:
     SbBool _handled {false};
 };
 
+/** Stands in a SoShadowGroup ahead of the model and draws the see-through shapes of that group.
+ * FoamCAD BUG-5043: Coin draws each sorted see-through shape of a frame by a walk of its own from the top of the scene,
+ * and every walk into a SoShadowGroup draws all its shadow maps again: 40 uses of a part with its planes and axes shown
+ * took 25 s a frame. SoBoxSelectionRenderAction goes to this node once instead, and the shapes are drawn in the same
+ * order from here, under the same lights and maps.
+ */
+class GuiExport SoSeeThroughInGroup: public SoNode
+{
+    using inherited = SoNode;
+
+    SO_NODE_HEADER(SoSeeThroughInGroup);
+
+public:
+    SoSeeThroughInGroup();
+    static void initClass();
+
+    //! the paths to draw at the next visit of this action, whole ones; null: nothing
+    const SoPathList* paths {nullptr};
+    const SoGLRenderAction* action {nullptr};
+
+    SbBool affectsState() const override;
+
+protected:
+    ~SoSeeThroughInGroup() override = default;
+    void GLRender(SoGLRenderAction* visitor) override;
+};
+
 class SoBoxSelectionRenderActionP;
 /**
  * The SoBoxSelectionRenderAction class renders the scene with highlighted boxes around selections.
@@ -349,6 +377,8 @@ protected:
 private:
     void constructorCommon();
     void drawBoxes(SoPath* pathtothis, const SoPathList* pathlist);
+    bool waitForGroup(SoPath* path);
+    void drawWaiting();
 
     SoBoxSelectionRenderActionP* pimpl;
 };

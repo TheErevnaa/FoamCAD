@@ -22,6 +22,8 @@ import math
 
 from ..facade.params import input_error
 from . import surface_fit as fit
+from .containers import placed
+from .face_links import followed
 from .handlers import GeometryError, HandlerContext, _doc, _object
 from .surface_create import LEVELS, build_boundary
 from .surface_utils import (SurfaceUtilityError, _Feature, _faces_of, _fail, _finish, _foamcad, _hide_used_whole,
@@ -560,6 +562,7 @@ class SurfaceUntrimFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed("Source", "Loop")
     def execute(self, obj):
         (face,) = _faces_of(_group(obj.Source))
         edge = None
@@ -583,6 +586,7 @@ class SurfaceDeleteFaceFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed()
     def execute(self, obj):
         body, subs = obj.Faces
         indices = [int(s[4:]) for s in subs]
@@ -600,6 +604,7 @@ class SurfaceNurbsFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed()
     def execute(self, obj):
         _, Part = _foamcad()
         faces, _ = to_nurbs(_faces_of(_group(obj.Source)))
@@ -609,7 +614,7 @@ class SurfaceNurbsFeature(_Feature):
 def _assign(obj, shape):
     """Set the feature's shape keeping its Location (BUG-946): a recompute replaces the Location of an
     assigned shape with the feature's Placement, so the copy of a face of a moved body would jump to the origin."""
-    placement = shape.Placement
+    placement = placed(obj, shape.Placement)
     obj.Shape = shape
     obj.Placement = placement
 
@@ -634,6 +639,7 @@ class SurfaceOrientFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed()
     def execute(self, obj):
         faces, _ = orient(_copies_of(_faces_of(_group(obj.Source))), obj.Action)
         _assign(obj, faces[0] if len(faces) == 1 else _joined(faces))
@@ -662,6 +668,7 @@ class SurfaceRebuildFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed("Source")
     def execute(self, obj):
         src, (sub,) = obj.Source
         holds = {side: HOLD_LEVELS.index(level) for side, _, level in

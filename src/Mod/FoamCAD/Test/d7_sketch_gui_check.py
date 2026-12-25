@@ -249,6 +249,8 @@ def main():
         edit(doc, "OffSk")
         select(doc, ("OffSk", "Edge1"), ("OffSk", "Edge2"))
         dock = run_command("FoamCAD_SketchOffsetEntities", "Offset Entities")
+        if dock is not None:
+            dock._foamcad_keep_box.setChecked(True)  # OD-1: as started by a double click, to go on after Enter
         check("R1-m9: Offset Entities opens the Options card", dock is not None)
         undo = doc.UndoCount
         if dock is not None:
@@ -430,6 +432,7 @@ def main():
         dock = run_command("FoamCAD_SketchEditDimension", "Edit Dimension")
         check("R1-B39: Edit Dimension opens the Options card on the picked dimension", dock is not None)
         if dock is not None:
+            dock._foamcad_keep_box.setChecked(True)  # OD-1: as started by a double click, to go on
             check("R1-B39: the card holds the dimension's current value 10 (%s)" % dock._foamcad_fields["value"][0].value(),
                   abs(dock._foamcad_fields["value"][0].value() - 10.0) < 1e-9)
             value = drag(dock, "value", 4.0, "Edit Dimension")
@@ -487,7 +490,7 @@ def main():
             settle(0.8)
             try:
                 shown = dock._foamcad_status.text()
-            except RuntimeError:
+            except (RuntimeError, AttributeError):
                 shown = "(dock closed)"
             print("  radius apply: %r status %r" % (getattr(result, "message", result), shown), flush=True)
             check("R1-B39: radius set to 8 mm (%.4f)" % sr.Geometry[0].Radius,
@@ -512,6 +515,8 @@ def main():
             if g == 0 and p == 2:
                 corner = i
         select(doc, ("FilSk", "Vertex%d" % (corner or 2)))
+        from Gui import options_host as _od1
+        _od1.launched(True)  # OD-1: as started by a double click, to go on
         FoamGui.runCommand("FoamCAD_SketchFillet", 0)
         settle(0.8)
         fdock = window.findChild(QtWidgets.QDockWidget, "FoamCADSketchFillet")

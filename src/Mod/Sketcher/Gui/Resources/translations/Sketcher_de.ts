@@ -1291,6 +1291,26 @@ ungültigen Randbedingungen und degenerierter Geometrie</translation>
       <translation>Der Bezug darf nicht geändert werden, da die Skizze widersprüchliche Randbedingungen enthält</translation>
     </message>
     <message>
+      <location filename="../../EditDatumDialog.cpp" line="0"/>
+      <source>Dimension not changed</source>
+      <translation>Maß nicht geändert</translation>
+    </message>
+    <message>
+      <location filename="../../EditDatumDialog.cpp" line="0"/>
+      <source>%1 is too small for a sketch size, which must be at least 1e-06 mm</source>
+      <translation>%1 ist zu klein für ein Skizzenmaß, das mindestens 1e-06 mm betragen muss</translation>
+    </message>
+    <message>
+      <location filename="../../EditDatumDialog.cpp" line="0"/>
+      <source>%1 conflicts with the constraints already on the sketch. The dimension keeps its value.</source>
+      <translation>%1 widerspricht den Randbedingungen der Skizze. Das Maß behält seinen Wert.</translation>
+    </message>
+    <message>
+      <location filename="../../EditDatumDialog.cpp" line="0"/>
+      <source>%1. The dimension keeps its value.</source>
+      <translation>%1. Das Maß behält seinen Wert.</translation>
+    </message>
+    <message>
       <location filename="../../EditDatumDialog.cpp" line="104"/>
       <source>Dimensional constraint</source>
       <translation>Maßliche Randbedingung</translation>

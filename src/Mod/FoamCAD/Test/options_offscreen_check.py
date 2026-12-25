@@ -55,7 +55,8 @@ def _open_documents():
 
 def _stub_foamcad():
     _stub('FoamApp', ActiveDocument=document, ParamGet=lambda _: params,
-          Console=types.SimpleNamespace(PrintError=lambda _: None, PrintLog=lambda _: None),
+          Console=types.SimpleNamespace(PrintError=lambda _: None, PrintLog=lambda _: None,
+                                        PrintWarning=lambda _: None),
           listDocuments=_open_documents)
     _stub('FoamGui', getMainWindow=lambda: window,
           activeDocument=lambda: types.SimpleNamespace(getInEdit=lambda: None),

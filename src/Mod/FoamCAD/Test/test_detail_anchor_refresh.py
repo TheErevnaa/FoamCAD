@@ -16,8 +16,8 @@ class DetailAnchor(unittest.TestCase):
     def setUp(self):
         self.base = types.SimpleNamespace(Source=[object()], Direction=(0, 0, 1), XDirection=(1, 0, 0))
         self.view = types.SimpleNamespace(Name='Detail', TypeId=AH.DETAIL, PropertiesList=['FcRole', 'FcAnchorModel', 'FcAnchor'],
-                                          FcRole='detail', FcAnchorModel=json.dumps([5, 6, 0]), FcAnchor='0,1',
-                                          recompute=Mock(), BaseView=self.base, AnchorPoint=(0, 1, 0), X=100, Y=70, Radius=3, Scale=4)
+                                          FcRole='detail', Direction=(0, 0, 1), XDirection=(1, 0, 0), FcAnchorModel=json.dumps([5, 6, 0]), FcAnchor='0,1', Caption='',
+                                          recompute=Mock(), BaseView=self.base, Source=[], AnchorPoint=(0, 1, 0), X=100, Y=70, Radius=3, Scale=4)
         self.fc = types.SimpleNamespace(Vector=lambda *xyz: xyz)
         self.box = (0, 0, 0, 10, 10, 2)
         self.patches = [patch_modules({'FoamApp': self.fc}),
@@ -63,6 +63,15 @@ class DetailAnchor(unittest.TestCase):
                 self.assertFalse(AH.refresh_detail_anchor(self.view))
                 self.assertEqual(self.view.AnchorPoint, (0, 1, 0))
                 self.view.recompute.assert_not_called()
+
+    def test_a_detail_still_being_drawn_is_recomputed_when_it_is_done(self):
+        self.box = (0, 0, 0, 20, 10, 2)
+        later = Mock()
+        with patch.object(H, 'RECOMPUTE_LATER', later), patch.object(H, '_gui_up', return_value=True), \
+                patch.object(H, 'view_state', return_value='pending'):
+            self.assertTrue(AH.refresh_detail_anchor(self.view))
+        later.assert_called_once_with(self.view)
+        self.view.recompute.assert_not_called()
 
     def test_detail_only_document_enables_recompute_observer(self):
         self.assertTrue(H.has_tracked([self.view]))

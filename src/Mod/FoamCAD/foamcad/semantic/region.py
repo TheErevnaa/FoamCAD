@@ -247,6 +247,9 @@ class GeometricSignature:
     #: BUG-1601: centroid offsets to every look-alike face when the reference was made (see
     #: identity.lookalike_offsets); () = it was unique, None = not recorded. Evidence only.
     peers: tuple | None = field(default=None, compare=False)
+    #: F-11-28: what the face comes from (cad.face_origins), and whether it was the only face of its body that does.
+    origins: tuple[str, ...] = field(default=(), compare=False)
+    alone: bool = field(default=False, compare=False)
 
     def is_analytic(self) -> bool:
         return self.surface_type in {
@@ -492,6 +495,10 @@ class RevisionMembership:
     members: list[TopologicalEntityRef] = field(default_factory=list)
     status: RegionStatus = RegionStatus.CURRENT
     signatures: dict[str, GeometricSignature] = field(default_factory=dict)
+    #: F-11-28: the faces the region named that are not in the model now. They are no members; a face that comes back
+    #: becomes one again, and with the last of them the region's review state of before.
+    lost: list[GeometricSignature] = field(default_factory=list)
+    review_before: ReviewState | None = None
 
     def __post_init__(self) -> None:
         if self.revision.kind is not IdKind.REVISION:
@@ -518,6 +525,16 @@ class RevisionMembership:
         if ref in self.members:
             self.members.remove(ref)
         self.signatures.pop(str(ref), None)
+
+    def take(self, other: RevisionMembership) -> None:
+        """What `other`, the same region in another revision, holds."""
+        self.status, self.lost, self.review_before = other.status, list(other.lost), other.review_before
+        for ref in other.members:
+            self.add(ref, other.signatures.get(str(ref)))
+
+    def forget_lost(self) -> None:
+        """A person decided what the region names now."""
+        self.lost, self.review_before = [], None
 
     def total_area(self) -> float:
         return sum(s.area for s in self.signatures.values())

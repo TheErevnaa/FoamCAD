@@ -155,6 +155,16 @@ class RevisionCombosFollowTheDocument(unittest.TestCase):
             self.assertEqual(dock._foamcad_baseline.items, ["rev_b1", "rev_b2"])
             self.assertEqual(dock._foamcad_against.currentData(), "rev_b2")
 
+    def test_the_scene_set_up_after_a_body_is_not_the_step_compared(self):  # BUG-4902
+        facade = self._journal("rev_1", "rev_2", "rev_3")
+        facade.journal[-1].command_id = "CAD.SCENE.ENSURE"
+        dock = self._dock()
+        with patch.object(panels, "session", return_value=facade), \
+                patch.object(panels.FoamApp, "ActiveDocument", _doc("First"), create=True):
+            panels._load_revisions(dock)
+        self.assertEqual((dock._foamcad_baseline.currentData(), dock._foamcad_against.currentData()),
+                         ("rev_1", "rev_3"))
+
     def test_closing_every_document_empties_the_combos(self):
         dock = self._dock()
         with patch.object(panels, "session", return_value=self._journal("rev_a1")), \
@@ -286,6 +296,65 @@ class PlacePreviewLeavesTheGuiThread(unittest.TestCase):
         new["callback"](types.SimpleNamespace(status=LifecycleState.PLANNED))
         self.assertTrue(dock._foamcad_place.enabled)
         self.assertEqual(dock._foamcad_previewed[1], "BoltLink")
+
+
+class DefeaturePreviewLeavesTheGuiThread(unittest.TestCase):
+    """BUG-4777: the Defeature count and Preview run on the preview lane; a late answer replaces nothing newer."""
+
+    def setUp(self):
+        shown = [""]
+        count = types.SimpleNamespace(setText=lambda text: shown.__setitem__(0, text), text=lambda: shown[0])
+        self.timer = types.SimpleNamespace(started=0)
+        self.timer.start = lambda: setattr(self.timer, "started", self.timer.started + 1)
+        self.dock = types.SimpleNamespace(_foamcad_count=count, _foamcad_status=_Label(), _foamcad_apply=_Enable(),
+                                          _foamcad_timer=self.timer, _foamcad_previewed=None)
+        self.dock._foamcad_table = self.dock._foamcad_candidates = None
+        self.callbacks = []
+
+    def _run(self, action, rules):
+        jobs = panels._preview_jobs()
+
+        def lane(_command, **_params):
+            self.callbacks.append(jobs._CALLBACK)
+            return types.SimpleNamespace(status=LifecycleState.RUNNING, message="Calculating exact preview")
+
+        body = types.SimpleNamespace(Name="Plate")
+        with patch.object(panels.FoamGui.Selection, "getSelection", lambda *a: [body]), \
+                patch.object(panels, "defeature_params", lambda _dock: rules), \
+                patch.object(panels, "preview", side_effect=lane):
+            return action(self.dock)
+
+    def _answer(self, index, status, plan):
+        result = types.SimpleNamespace(status=status, message="said")
+        with patch.object(panels, "artifact", lambda _r, name: plan if name == "defeature_plan" else None), \
+                patch.object(panels, "render_plan", lambda *a: None), \
+                patch.object(panels, "render_candidates", lambda *a: None):
+            self.callbacks[index](result)
+
+    def test_only_the_newest_count_is_shown(self):
+        self._run(panels.update_defeature_count, {"a": 1})
+        self._run(panels.update_defeature_count, {"a": 2})
+        self._answer(1, LifecycleState.PLANNED, {"faces_to_remove": 5, "faces_before": 9})
+        self._answer(0, LifecycleState.PLANNED, {"faces_to_remove": 3, "faces_before": 9})
+        self.assertEqual(self.dock._foamcad_count.text(), "faces removed: 5 of 9")
+
+    def test_a_preview_of_older_rules_does_not_enable_apply(self):
+        self._run(panels._preview_defeature, {"a": 1})
+        self.assertEqual(self.dock._foamcad_status.text, "Calculating exact preview")
+        self.assertIsNone(self._run(panels.update_defeature_count, {"a": 1}))  # the same rules: left running
+        self.assertEqual(len(self.callbacks), 1)
+        self._run(panels.update_defeature_count, {"a": 2})
+        self._answer(0, LifecycleState.PLANNED, {"total_faces": 3})
+        self.assertFalse(self.dock._foamcad_apply.enabled)
+        self.assertIsNone(self.dock._foamcad_previewed)
+        self.assertIn("Preview again", self.dock._foamcad_status.text)
+
+    def test_a_preview_answer_enables_apply(self):
+        self._run(panels._preview_defeature, {"a": 1})
+        self._answer(0, LifecycleState.PLANNED, {"total_faces": 3})
+        self.assertTrue(self.dock._foamcad_apply.enabled)
+        self.assertEqual(self.dock._foamcad_previewed, ("Plate", {"a": 1}))
+        self.assertEqual(self.timer.started, 1)  # the count line still said "calculating": it is asked for again
 
 
 if __name__ == "__main__":

@@ -147,7 +147,7 @@ class RibbonVariantStateTests(unittest.TestCase):
             ribbon,
             "_trigger_current_action",
             side_effect=lambda name: calls.append(("native", name)),
-        ):
+        ), patch.object(ribbon, "_MenuDoubleClick"):
             ribbon._trigger_menu_action("ui:preferences")
             ribbon._trigger_menu_action("wb:PartDesignWorkbench")
             ribbon._trigger_menu_action("Native_Command")

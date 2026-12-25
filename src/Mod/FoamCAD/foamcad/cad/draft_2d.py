@@ -110,15 +110,17 @@ def draft_preference(name, fallback):
     return fallback if value is None else value
 
 
-def path_array_outlines(doc, base, path, count, align="off", samples=24):
+def path_array_outlines(doc, base, path, count, align="off", samples=24, edges=()):
     """M7 OD-7 (D-B080-1): the Path Array card's ghost: each copy's edges as point lists, placed as Draft's
-    PathArray places them (its own placements_on_path). Read-only."""
+    PathArray places them (its own placements_on_path), along the *edges* of the path given. Read-only."""
     import Part  # noqa: PLC0415
     from draftobjects.patharray import placements_on_path  # noqa: PLC0415
 
     FoamApp = _foamcad()
     shape = doc.getObject(base).Shape
-    wire = Part.Wire(Part.__sortEdges__(list(doc.getObject(path).Shape.Edges)))
+    along = doc.getObject(path).Shape
+    along = [along.getElement(name) for name in edges] if edges else list(along.Edges)
+    wire = Part.Wire(Part.__sortEdges__(along))
     lines = []
     for placement in placements_on_path(shape.Placement.Rotation, wire, int(count), FoamApp.Vector(), align != "off",
                                         align.capitalize() if align != "off" else "Original"):
@@ -182,6 +184,10 @@ def _layer_candidates(document) -> list:
     return list(getattr(document, "Objects", ()) or ())
 
 
+def is_locked_layer(obj):
+    return getattr(obj, "Locked", False) is True and hasattr(getattr(obj, "Proxy", None), "addObject")
+
+
 def locked_layer(obj):
     """The locked Draft layer ``obj`` is on, or None (PLAN-021 layer lock: ``DRAFT.LAYER`` lock / unlock).
 
@@ -189,8 +195,7 @@ def locked_layer(obj):
     them no InList entry, so the document's layers are searched too."""
     document = getattr(obj, "Document", None)
     for parent in list(getattr(obj, "InList", ()) or ()) + _layer_candidates(document):
-        if (getattr(parent, "Locked", False) is True and hasattr(getattr(parent, "Proxy", None), "addObject")
-                and obj in (getattr(parent, "Group", ()) or ())):
+        if is_locked_layer(parent) and obj in (getattr(parent, "Group", ()) or ()):
             return parent
     return None
 
@@ -358,7 +363,8 @@ def draw(ctx: HandlerContext) -> None:
         obj = Draft.make_text(text.split("\n"), placement=placed(p, FoamApp.Rotation()))
     elif kind == "bezier":
         pts = _points(ctx, FoamApp, 2)
-        obj = Draft.make_bezcurve(pts, closed=bool(ctx.command.params.get("closed", False)), **on_plane(pts))
+        obj = Draft.make_bezcurve(pts, closed=bool(ctx.command.params.get("closed", False)),
+                                  face=make_face(ctx.command.params), **on_plane(pts))
     elif kind == "label":
         # BUG-991: a leader label pointing at points[0], its text at points[1] (default: 10 mm up and right)
         pts = _points(ctx, FoamApp, 1, 2)
@@ -433,6 +439,10 @@ def modify(ctx: HandlerContext) -> None:
         distance = to_mm(_require(ctx, "distance"))
         if abs(distance) < 1e-9:
             raise GeometryError("DRAFT.MODIFY: the offset distance must not be zero")
+        kind = Draft.get_type(objects[0])
+        if kind in ("BSpline", "BezCurve"):  # F-8-6: Draft wants every point of a spline moved, not a distance
+            raise GeometryError(f"DRAFT.MODIFY: {objects[0].Name} is a spline; Offset works on lines, wires, circles, "
+                                "arcs and ellipses")
         edge = objects[0].Shape.Edges[0] if getattr(objects[0], "Shape", None) and objects[0].Shape.Edges else None
         if edge is None:
             raise GeometryError("DRAFT.MODIFY: offset needs a curve object")
@@ -441,7 +451,20 @@ def modify(ctx: HandlerContext) -> None:
         if left.Length < 1e-9:
             raise GeometryError("DRAFT.MODIFY: offset works on curves drawn in the XY plane")
         left.normalize()
-        out = _flat(Draft.offset(objects[0], left * distance, copy=copy))
+        if kind == "Circle":  # F-8-6: Draft takes the new radius of a circle or arc; a positive distance is outwards
+            radius = objects[0].Radius.Value + distance
+            if radius < 1e-7:
+                _nothing_left(objects[0], distance)
+            out = _flat(Draft.offset(objects[0], radius, copy=copy))
+        elif kind == "Ellipse" and not copy:  # Draft leaves an ellipse as it is and says nothing
+            ellipse = objects[0]
+            radii = ellipse.MajorRadius.Value - distance, ellipse.MinorRadius.Value - distance  # left is inwards
+            if min(radii) < 1e-7:
+                _nothing_left(ellipse, distance)
+            ellipse.MajorRadius, ellipse.MinorRadius = radii
+            out = [ellipse]
+        else:
+            out = _flat(Draft.offset(objects[0], left * distance, copy=copy))
     elif action == "mirror":
         line = _require(ctx, "mirror_line")
         if not isinstance(line, (list, tuple)) or len(line) != 2:
@@ -497,7 +520,10 @@ def modify(ctx: HandlerContext) -> None:
     elif action == "join":
         if len(objects) < 2:
             raise GeometryError("DRAFT.MODIFY: join needs at least two wires or lines that touch end to end")
-        out = _flat(Draft.join_wires(objects))
+        joined = Draft.join_wires(list(objects))
+        if len(joined or objects) == len(objects):  # F-8-9
+            raise GeometryError("DRAFT.MODIFY: the lines do not touch; nothing was joined")
+        out = _flat(joined)
     elif action in ("array_path", "array_point"):
         if len(objects) != 1:
             raise GeometryError("DRAFT.MODIFY: an array takes one object")
@@ -511,7 +537,12 @@ def modify(ctx: HandlerContext) -> None:
             align = str(params.get("align") or "off").lower()
             if align not in PATH_ALIGN_MODES:
                 raise GeometryError(f"DRAFT.MODIFY: align must be one of {', '.join(PATH_ALIGN_MODES)}")
-            out = [Draft.make_path_array(objects[0], path, count, align=align != "off",
+            edges = [str(name) for name in params.get("path_edges") or ()]
+            for name in edges:
+                if not (name.startswith("Edge") and name[4:].isdigit()
+                        and 1 <= int(name[4:]) <= len(path.Shape.Edges)):
+                    raise GeometryError(f"DRAFT.MODIFY: path {path.Name} has no edge {name}")
+            out = [Draft.make_path_array(objects[0], path, count, subelements=edges, align=align != "off",
                                          align_mode=align.capitalize() if align != "off" else "Original",
                                          use_link=array_link(params, preference=False))]
         else:
@@ -533,6 +564,10 @@ def modify(ctx: HandlerContext) -> None:
     names = {o.Name for o in doc.Objects}
     _finish(ctx, [o for o in out if o.Name not in before], "draft_modify",
             modified=[o for o in out if o.Name in before], deleted=sorted(before - names), action=action)
+
+
+def _nothing_left(obj, distance):
+    raise GeometryError(f"DRAFT.MODIFY: an offset of {distance:g} mm leaves nothing of {obj.Name}")
 
 
 def _wire(obj, action):
@@ -628,7 +663,8 @@ def end_crossings(base, tip, shape):
 
 def _stretch(ctx, objects, FoamApp):
     """Move by ``delta`` the points of each wire that lie inside ``region`` (a box [[x, y], [x, y]] in the XY
-    plane); an object wholly inside moves whole. A shape without points only partly inside is refused."""
+    plane) and, where ``picked`` gives points, at one of those; an object wholly inside moves whole. A shape without
+    points only partly inside is refused."""
     params = ctx.command.params
     region = _require(ctx, "region")
     if not isinstance(region, (list, tuple)) or len(region) != 2:
@@ -641,8 +677,11 @@ def _stretch(ctx, objects, FoamApp):
     if delta.Length < 1e-9:
         raise GeometryError("DRAFT.MODIFY: the stretch distance must not be zero")
 
+    picked = [_vec(p, "picked", FoamApp) for p in params.get("picked") or ()]
+
     def inside(p):
-        return lo_x - 1e-9 <= p.x <= hi_x + 1e-9 and lo_y - 1e-9 <= p.y <= hi_y + 1e-9
+        return (lo_x - 1e-9 <= p.x <= hi_x + 1e-9 and lo_y - 1e-9 <= p.y <= hi_y + 1e-9
+                and (not picked or any((p - q).Length < 1e-6 for q in picked)))  # BUG-4746: the box ignores height
 
     changed = []
     for obj in objects:

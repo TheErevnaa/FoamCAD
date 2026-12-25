@@ -13,9 +13,9 @@ import FoamGui
 from .assembly_context import (display_name, identity, is_assembly, is_occurrence,
                                link_source, parent_assembly, selected_destination)
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 ASSEMBLY_ACTIONS = (
@@ -84,7 +84,9 @@ def run_action(command, tree=None):  # pragma: no cover - GUI
     opened (Activate Assembly; the tree's Esc goes to the open task, P24-W4CELLS-001)."""
     if command.startswith("Assembly_") and command not in FoamGui.listCommands():
         import CommandCreateAssembly  # noqa: F401 - registers Assembly_ActivateAssembly
-    FoamGui.runCommand(command)
+    from .options_host import run_once  # noqa: PLC0415 - OD-1: one use
+
+    run_once(command)
     if tree is not None:
         tree.setFocus()
 
@@ -259,6 +261,18 @@ def _change_stamp():
     return _CHANGES[0].count
 
 
+def _in_edit(assembly) -> bool:
+    """Whether *assembly* is the one in edit. Its view provider is asked: what getInEdit() gives for an assembly has no
+    .Object to compare (BUG-5041)."""
+    asked = getattr(getattr(assembly, "ViewObject", None), "isInEditMode", None)
+    return bool(asked and asked())
+
+
+def _active_prefix(assembly) -> str:
+    """The word Active while *assembly* is the one in edit (BUG-5041: a later refresh of the line dropped the word)."""
+    return tr("Active · ") if _in_edit(assembly) else ""
+
+
 def refresh_dof(assembly=None, *, force=False, prefix=""):
     """Recompute the DOF summary label and the offender highlighting.
 
@@ -275,6 +289,7 @@ def refresh_dof(assembly=None, *, force=False, prefix=""):
             label.setToolTip("")
         clear_offenders()
         return None
+    prefix = prefix or _active_prefix(assembly)
     key = (assembly.Document.Name, assembly.Name)
     if not force and _LAST_COST.get(key, 0.0) > _SLOW_MS:
         for label in labels:
@@ -292,7 +307,7 @@ def refresh_dof(assembly=None, *, force=False, prefix=""):
             _REPORTS.pop(key, None)
             for label in labels:
                 label.setText(tr("{prefix}DOF: unavailable").format(prefix=prefix))
-                label.setToolTip(str(exc))
+                label.setToolTip(kernel_words(exc))
             return None
         _LAST_COST[key] = (time.perf_counter() - started) * 1000.0
         if stamp is not None:
@@ -405,8 +420,9 @@ def escape_leaves_assembly(in_edit_type, task_open, leave_with_escape=True) -> b
 def _escape_in_tree():  # pragma: no cover - GUI
     """Leave the active assembly on Esc in the tree; True when it did."""
     gui_document = FoamGui.ActiveDocument
-    in_edit = gui_document.getInEdit() if gui_document is not None else None
-    obj = getattr(in_edit, "Object", None)
+    if gui_document is None:
+        return False
+    obj = next(filter(_in_edit, gui_document.Document.findObjects("Assembly::AssemblyObject")), None)
     leave = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/Assembly").GetBool("LeaveEditWithEscape", True)
     if not escape_leaves_assembly(getattr(obj, "TypeId", ""), FoamGui.Control.activeDialog(), leave):
         return False

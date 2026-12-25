@@ -37,9 +37,9 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 
 from foamcad.cfd import volume_review as vr
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 PROPOSED_RGB = (0.15, 0.75, 0.30)
 REVIEW_RGB = (0.95, 0.60, 0.10)
@@ -177,7 +177,9 @@ class SeedPicker:
             return
         try:
             document = FoamApp.getDocument(doc)
-            shape = document.getObject(obj).Shape
+            from foamcad.cad.partdesign import world_shape  # noqa: PLC0415 - the click and the walls are in the world
+
+            shape = world_shape(document.getObject(obj))
             face = shape.getElement(sub)
             p = FoamApp.Vector(*pnt)
             u, v = face.Surface.parameter(p)
@@ -469,8 +471,8 @@ class VolumePanel:
         try:
             call(self._invoke, "CFD.DETECT_OPENINGS", done, mode=ExecutionMode.DRY_RUN, **self._detect_params())
         except Exception as exc:  # noqa: BLE001
-            self._say(tr("refused: {exc}").format(exc=exc))
-            user_error(tr("[FoamCAD] Detect openings: {exc}\n").format(exc=exc))
+            self._say(tr("refused: {exc}").format(exc=kernel_words(exc)))
+            user_error(tr("[FoamCAD] Detect openings: {exc}\n").format(exc=kernel_words(exc)))
             return None
         # Routed: the list fills when the detection arrives; the result is returned only when it ran inline.
         return outcome[0] if outcome else None
@@ -617,7 +619,7 @@ class VolumePanel:
             call(self._invoke, "CFD.EXTRACT_PREPARED", done, mode=ExecutionMode.DRY_RUN,
                          walls=self.walls, **params)
         except Exception as exc:  # noqa: BLE001
-            self._say(tr("refused: {exc}").format(exc=exc))
+            self._say(tr("refused: {exc}").format(exc=kernel_words(exc)))
             return None
         return outcome[0] if outcome else None
 

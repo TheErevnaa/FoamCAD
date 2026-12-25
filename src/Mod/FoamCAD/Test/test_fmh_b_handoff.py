@@ -230,7 +230,7 @@ class _Region(SimpleNamespace):
 def _region(kind, tail, name, role, pair=None):
     sid = _sid(kind, tail)
     return _Region(sem_id=sid, export_name=name, display_name=name.replace("_", " "),
-                   role=SimpleNamespace(value=role), tags=frozenset(), pair=pair)
+                   role=SimpleNamespace(value=role), tags=frozenset(), pair=pair, is_published=True, remainder_of=())
 
 
 class _Table:
@@ -245,6 +245,7 @@ class _Table:
 class _Shape:
     def __init__(self, faces):
         self.Faces = list(range(faces))
+        self.Solids = [self]
 
     def isNull(self):  # noqa: N802
         return False

@@ -21,8 +21,10 @@ from . import fillet_stations as fs
 from .options_host import _qt
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 ROWS_NAME, STATIONS_NAME = "FoamCADFilletRows", "FoamCADFilletStations"
 
@@ -98,7 +100,7 @@ class FilletTables:  # pragma: no cover - GUI
 
     def _spin(self, parent, value, low, high, step, decimals):
         _, _, QtWidgets = _qt()
-        spin = QtWidgets.QDoubleSpinBox(parent)
+        spin = number_spin_box(parent)
         spin.setDecimals(decimals)
         spin.setRange(low, high)
         spin.setSingleStep(step)

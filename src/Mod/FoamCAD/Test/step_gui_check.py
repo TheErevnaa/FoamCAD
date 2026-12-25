@@ -144,7 +144,7 @@ check(fixture.exists() and fixture.stat().st_size > 0, "fixture STEP written (%d
 # --------------------------------------------- File > Import STEP, defaults
 doc, result, default_structure = import_with_dialog(fixture, "StepGuiDefault")
 check(default_structure, "Import STEP: 'Keep assembly structure' is ticked by default")
-check(result is not None and result.succeeded, "Import STEP applied")
+check(result is not None and result.succeeded, "Import STEP applied (%s)" % getattr(result, "message", None))
 report = next((a.payload for a in result.artifacts if a.kind == "import_report"), {}) if result else {}
 check(report.get("import_mode") == "structure", "report says import_mode=structure (%s)" % report.get("import_mode"))
 check(report.get("file_unit") == "mm", "report names the file unit (%s)" % report.get("file_unit"))

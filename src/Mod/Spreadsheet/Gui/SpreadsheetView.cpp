@@ -168,7 +168,7 @@ SheetView::~SheetView()
 bool SheetView::onMsg(const char* pMsg, const char**)
 {
     if (strcmp("Undo", pMsg) == 0) {
-        getGuiDocument()->undo(1);
+        getGuiDocument()->requestUndo(this);
         App::Document* doc = getAppDocument();
         if (doc) {
             doc->recompute();
@@ -176,7 +176,7 @@ bool SheetView::onMsg(const char* pMsg, const char**)
         return true;
     }
     else if (strcmp("Redo", pMsg) == 0) {
-        getGuiDocument()->redo(1);
+        getGuiDocument()->requestRedo(this);
         App::Document* doc = getAppDocument();
         if (doc) {
             doc->recompute();
@@ -189,6 +189,10 @@ bool SheetView::onMsg(const char* pMsg, const char**)
     }
     else if (strcmp("SaveAs", pMsg) == 0) {
         getGuiDocument()->saveAs();
+        return true;
+    }
+    else if (strcmp("SaveCopy", pMsg) == 0) {  // FoamCAD BUG-5048
+        getGuiDocument()->saveCopy();
         return true;
     }
     else if (strcmp("Std_Delete", pMsg) == 0) {
@@ -225,7 +229,7 @@ bool SheetView::onHasMsg(const char* pMsg) const
 {
     if (strcmp("Undo", pMsg) == 0) {
         App::Document* doc = getAppDocument();
-        return doc && doc->getAvailableUndos() > 0;
+        return doc && (doc->getAvailableUndos() > 0 || !getGuiDocument()->getUndoVectorInFlight().empty());
     }
     if (strcmp("Redo", pMsg) == 0) {
         App::Document* doc = getAppDocument();
@@ -235,6 +239,9 @@ bool SheetView::onHasMsg(const char* pMsg) const
         return true;
     }
     if (strcmp("SaveAs", pMsg) == 0) {
+        return true;
+    }
+    if (strcmp("SaveCopy", pMsg) == 0) {
         return true;
     }
     if (strcmp("Cut", pMsg) == 0) {
@@ -312,7 +319,7 @@ void SheetView::printPdf()
         QStringLiteral("%1 (*.pdf)").arg(tr("PDF file"))
     );
     if (!self) {
-        Gui::getMainWindow()->showMessage(tr("Export cancelled: the view was closed"), 5000);
+        Gui::FileDialog::say(tr("Export cancelled: the view was closed"));
         return;
     }
     if (!filename.isEmpty()) {

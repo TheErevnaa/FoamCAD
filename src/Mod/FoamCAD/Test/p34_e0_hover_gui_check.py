@@ -148,6 +148,9 @@ def first_done(label, dock, doc):
     over = [w.geometry().getRect() for w in bubbles() if w.geometry().contains(at)]
     check(not over, "%s: no notification bubble lies over the panel's Done at %s (%s)" % (label, at.toTuple(), over))
     under = QtWidgets.QApplication.widgetAt(at)
+    if under is None:  # another program's window lies there (a shared desktop): what this window has at the point
+        window = done.window()
+        under = window.childAt(window.mapFromGlobal(at))
     check(under is done or (under is not None and done.isAncestorOf(under)),
           "%s: the widget under Done's centre is Done (%s)" % (label, under.objectName() if under else None))
     undo = doc.UndoCount
@@ -365,9 +368,11 @@ def panels():
                 return None
             return next((w for w in dock_.findChildren(QtWidgets.QLabel) if "DELETES" in w.text()), None)
 
-        wait_for(lambda: warning() is not None, 15.0)
+        wait_for(lambda: warning() is not None and warning().isVisible(), 15.0)
         found = warning()
-        check(found is not None and found.isVisible(), "Defeature: the warning that Apply deletes is in the panel")
+        check(found is not None and found.isVisible(), "Defeature: the warning that Apply deletes is in the panel -- %s"
+              % [(d.objectName(), d.isVisible(), [w.text() for w in d.findChildren(QtWidgets.QLabel)][-6:])
+                 for d in window.findChildren(QtWidgets.QDockWidget, "FoamCADDefeatureRule")])
         if found is not None:
             check(tool_guidance.words(found.text()) <= MAX_WORDS and len(plain(found.toolTip())) > len(found.text()),
                   "Defeature: the warning is one line of at most %d words, the rest in its tip (%r)"
@@ -395,7 +400,7 @@ def panels():
         leave_sketch(doc)
         select(doc, box.Name)
         Gui.runCommand("FoamCAD_DefeatureRule")
-        wait_for(lambda: warning() is not None, 15.0)
+        wait_for(lambda: warning() is not None and warning().isVisible(), 15.0)
         found = warning()
         check(found is not None and found.isVisible() and not found.toolTip(),
               "Defeature, guidance on: the warning is in the panel with its full text")

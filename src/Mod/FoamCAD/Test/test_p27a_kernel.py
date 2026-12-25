@@ -2,6 +2,7 @@
 """PLAN-027 lane A, KR: kernel robustness rows reproduced on plain doubles."""
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from foamcad.direct import stack
 
@@ -427,7 +428,10 @@ class TestCylinderRadius(unittest.TestCase):
         result = stack.compute_pull_cylindrical(shape, targets, distance)
         self.assertTrue(result.isValid())
         self.assertEqual(len(result.Solids), 1)
-        return result.Volume - shape.Volume
+        return self.volume(result) - self.volume(shape)
+
+    def volume(self, shape):  # `Shape.Volume` is 0.08 mm3 off on a bar with a cross hole; the adaptive one is not
+        return shape.preciseVolume(1e-7)[0]
 
     def ring(self, r, d, height, turn=1.0):
         import math
@@ -453,7 +457,7 @@ class TestCylinderRadius(unittest.TestCase):
         import FoamApp
         bar = Part.makeCylinder(20, 60).cut(self.cyl(5, 50, -25, 0, 30, FoamApp.Vector(1, 0, 0)))
         want = Part.makeCylinder(20, 60).cut(self.cyl(6, 50, -25, 0, 30, FoamApp.Vector(1, 0, 0)))
-        self.assertAlmostEqual(self.pull(bar, 1.0, radius=5), want.Volume - bar.Volume, places=2)
+        self.assertAlmostEqual(self.pull(bar, 1.0, radius=5), self.volume(want) - self.volume(bar), places=2)
 
     def test_a_part_turn_wall_keeps_its_angle(self):
         import FoamApp
@@ -618,6 +622,11 @@ class TestPullCheckedOnAdaptiveVolume(unittest.TestCase):
     """BUG-3764 / 3665: a pull of the drone's prop blade tip or wing tip was refused as "the kernel returned a wrong
     body": `Shape.Volume` of the airframe read -6,706 mm3 where the adaptive volume reads +299 (slab 280 to 300).
     Headless after the fix: blade tip +10/+5/-5/-10 = +20.16/+10.08/-9.91/-19.63; both wing tips +20 commit."""
+
+    def setUp(self):  # the doubles must not meet the real shapes another test left in the memo
+        memo = mock.patch.object(stack, "_ADAPTIVE", [])
+        memo.start()
+        self.addCleanup(memo.stop)
 
     def check(self, before, after, tools):
         def shape(volume, adaptive, kind="BSplineSurface"):

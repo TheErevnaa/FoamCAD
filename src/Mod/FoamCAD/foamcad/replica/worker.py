@@ -12,7 +12,10 @@ from .errors import (
     ApplyFailed, PayloadCorrupt, ProtocolMismatch, RESYNC_APPLY_ERROR, RESYNC_CONFLICT, RESYNC_DIGEST,
     RESYNC_NO_DOCUMENT, RESYNC_PAYLOAD, RESYNC_PROTO, RESYNC_SEQ, RESYNC_UUID,
 )
-from .messages import Ack, ChangeSetMsg, Hello, RelaySet, ResyncRequest, SaveRequest, Snapshot, TaskResult
+from .linked_files import linked_documents
+from .messages import (
+    Ack, ChangeSetMsg, Hello, RelaySet, ResyncRequest, SaveReport, SaveRequest, Snapshot, TaskResult,
+)
 
 
 def _file_sha(path: str) -> str:
@@ -39,6 +42,9 @@ class ReplicaWorker:
         #: P6-SAVE: header property hashes the replica document already carries (see `header.apply`)
         self.header_cache: dict = {}
         self.saves = 0
+        #: BUG-4773: copies of the files the document links to, open beside it: path -> [document, the name the
+        #: document has where the user works, its seq when it was opened]
+        self.companions: dict = {}
 
     def seq(self) -> int:
         return self.api.seq(self.doc) if self.doc is not None else -1
@@ -156,6 +162,13 @@ class ReplicaWorker:
         else:
             if _file_sha(msg.path) != msg.sha256:
                 raise PayloadCorrupt(f"snapshot {msg.path}: sha256 does not match its header")
+            if msg.companions or self.companions:
+                try:
+                    why = self._open_companions(msg.companions)
+                except Exception as exc:  # noqa: BLE001 - a missing or unreadable copy
+                    why = f"{type(exc).__name__}: {exc}"
+                if why:
+                    return self._resync(RESYNC_UUID, f"linked file: {why}")
             try:
                 new = self.api.open_snapshot(msg.path, self.name)
             except Exception as exc:
@@ -169,9 +182,48 @@ class ReplicaWorker:
         self.log.append(("snapshot", f"{msg.seq} blank" if msg.blank_uid else str(msg.seq)))
         return self._ack()
 
+    # -- linked files (BUG-4773) ---------------------------------------------------------------------------
+    def _open_companions(self, wanted: list) -> str:
+        """Open the copies of the linked files, in place of what is open; why they do not serve, or ""."""
+        self.close()
+        for path, name, uid, date in wanted:
+            doc = self.api.open_snapshot(path, name)
+            self.companions[path] = [doc, name, self.api.seq(doc)]
+            if str(doc.Uid) != uid or str(doc.LastModifiedDate) != date:
+                return f"{name} is not the document that is open"
+        return ""
+
+    def companions_changed(self) -> bool:
+        return any(self.api.seq(doc) != seq for doc, _name, seq in self.companions.values())
+
+    def links_wrong(self, expected: list) -> str:
+        """Why the links of the replica do not lead where the user's lead (`expected`: names of documents), or ""."""
+        if self.companions_changed():
+            return "a linked file was changed"
+        names = {doc.Name: name for doc, name, _seq in self.companions.values()}
+        found = {names.get(d.Name, d.Name) for d in linked_documents(self.doc)}
+        return "" if found == set(expected) else f"links lead to {sorted(found)}, not to {sorted(expected)}"
+
+    def linked_names(self) -> dict:
+        """Document names here that differ from the user's: {name here: the user's}."""
+        return {doc.Name: name for doc, name, _seq in self.companions.values() if doc.Name != name}
+
+    def close(self) -> None:
+        """Close the replica document, then what it links to."""
+        if self.doc is not None:
+            self.api.close(self.doc)
+            self.doc = None
+        for doc, _name, _seq in reversed(list(self.companions.values())):
+            self.api.close(doc)
+        self.companions = {}
+
     def _save(self, msg: SaveRequest):
         from . import save_task  # noqa: PLC0415
 
+        why = self.links_wrong(msg.linked) if msg.linked and self.doc is not None else ""
+        if why:
+            self.log.append(("save", f"{msg.seq} {why}"))
+            return SaveReport(msg.save_id, "resync", seq=self.seq(), detail=why)
         report = save_task.run_save(self.api, self.doc, msg, self.header_cache)
         if report.status == "done":
             self.saves += 1

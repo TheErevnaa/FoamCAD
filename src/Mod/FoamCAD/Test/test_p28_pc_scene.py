@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import math
 import sys
+import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -81,6 +83,19 @@ class SketchPauseTests(unittest.TestCase):
         self.assertTrue(pauses.busy([], ["TaskFeaturePick"], []))
         self.assertFalse(pauses.busy([box, None], ["TaskPad"], [box]))
         self.assertEqual(pauses.RESUME_CHECK_MS, 500)
+
+    def test_bug5042_a_sketch_of_a_hidden_copy_does_not_pause(self):
+        from Gui.scene_fx import pauses
+
+        def sketch(temporary):
+            return types.SimpleNamespace(isDerivedFrom=lambda kind: kind == pauses.SKETCH_TYPE,
+                                         Document=types.SimpleNamespace(Temporary=temporary))
+
+        with mock.patch.object(pauses, "pause") as pause:
+            pauses._Created().slotCreatedObject(sketch(True))
+            pause.assert_not_called()
+            pauses._Created().slotCreatedObject(sketch(False))
+            pause.assert_called_once_with()
 
 
 class OneTurntableEntryTests(unittest.TestCase):

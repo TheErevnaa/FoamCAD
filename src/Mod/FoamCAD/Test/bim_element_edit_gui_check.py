@@ -148,8 +148,9 @@ def main():
               {"Height", "level", "ifc_type"} <= set(fields), str(sorted(fields)))
         level_box, ifc_box = fields.get("level"), fields.get("ifc_type")
         if dock is not None and isinstance(level_box, QtWidgets.QComboBox) and isinstance(ifc_box, QtWidgets.QComboBox):
-            check("Level shows the wall's level", level_box.currentText() == l1.Name, level_box.currentText())
-            level_box.setCurrentIndex(level_box.findText(l2.Name))
+            # D-B086-2: the list shows the labels a person gave the levels, not the object names
+            check("Level shows the wall's level", level_box.currentText() == l1.Label, level_box.currentText())
+            level_box.setCurrentIndex(level_box.findText(l2.Label))
             other = next((ifc_box.itemText(i) for i in range(ifc_box.count()) if ifc_box.itemText(i) != old_ifc), "")
             ifc_box.setCurrentIndex(ifc_box.findText(other))
             height = fields["Height"]

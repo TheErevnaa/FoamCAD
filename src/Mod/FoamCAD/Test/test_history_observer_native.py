@@ -90,6 +90,24 @@ class NativeObserverIntegration(unittest.TestCase):
         self.doc.recompute()
         self.assertEqual(len(list(self.facade.journal)), 3)
 
+    def test_a_native_edit_shows_in_the_body_inventory(self):
+        # F-1-10: Compare Revisions reads the inventory; a property edit of a listed body was "0 body change(s)"
+        from foamcad.revision.model import geometry_signature
+        head = self.facade._graph.get(self.facade.head)
+        head.body_inventory['Box'] = {'type': 'Part::Box', **geometry_signature(self.box)}
+        before = dict(head.body_inventory['Box'])
+        self.doc.openTransaction('Edit Box')
+        self.box.Length = 40
+        self.doc.recompute()
+        self.doc.commitTransaction()
+        self.observer.reconcile(self.doc)
+        now = self.facade._graph.get(self.facade.head).body_inventory['Box']
+        self.assertEqual(now['volume'], round(before['volume'] * 4, 6))
+        self.assertEqual(head.body_inventory['Box'], before)
+        self.doc.removeObject('Box')
+        self.observer.reconcile(self.doc)
+        self.assertNotIn('Box', self.facade._graph.get(self.facade.head).body_inventory)
+
     def test_real_governed_transaction_is_excluded(self):
         with self.observer.suspend(self.doc):
             self.doc.openTransaction('Governed edit')

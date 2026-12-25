@@ -1896,7 +1896,7 @@
              </widget>
             </item>
             <item row="1" column="1">
-             <widget class="QDoubleSpinBox" name="spiralRotation">
+             <widget class="Gui::DecimalSpinBox" name="spiralRotation">
               <property name="keyboardTracking">
                <bool>false</bool>
               </property>
@@ -2481,6 +2481,11 @@
  </widget>
  <layoutdefault spacing="6" margin="11"/>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::QuantitySpinBox</class>
    <extends>QWidget</extends>

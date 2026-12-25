@@ -42,6 +42,7 @@ class PillValueTests(base.HandleTests):
         handle = self.form()
         pill = self.pill(handle)
         pill.line_edit.setText('7')
+        pill.line_edit.setModified(True)  # typed (BUG-5062: text nobody typed gives way to the value)
         with patch.object(type(pill.line_edit), 'hasFocus', lambda _self: True):
             pill.set_value(5.0)
         self.assertEqual(pill.line_edit.text(), '7')
@@ -56,6 +57,20 @@ class PillValueTests(base.HandleTests):
         self.assertAlmostEqual(handle.baseline, 0.5)
         self.assertEqual(pill.line_edit.text(), '0.5')
         self.assertAlmostEqual(pill.initial_value, 0.5)
+
+    def test_a_click_on_the_handle_keeps_a_value_between_two_steps(self):
+        """BUG-5061: press and release without a drag ran the drag step, which rounded 2.3 to the increment."""
+        handle = self.form()
+        widget = self.dock._foamcad_fields['distance'][0]
+        widget.setValue(2.3)
+        handle.start(handle, handle.dragger)
+        handle.finish(handle, handle.dragger)
+        self.assertEqual(widget.value(), 2.3)
+        self.drag(handle, 1)
+        self.assertNotAlmostEqual(widget.value(), 2.3)
+        handle.dragger.translation = (0, 0, 0)  # back where it began: the start value, not its nearest step
+        handle.motion(handle, handle.dragger)
+        self.assertEqual(widget.value(), 2.3)
 
     def test_escape_during_a_drag_restores_and_ignores_the_rest(self):
         handle = self.form()

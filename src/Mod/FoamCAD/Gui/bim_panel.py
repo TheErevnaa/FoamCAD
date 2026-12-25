@@ -14,6 +14,8 @@ geometry preview live before Done.
 from __future__ import annotations
 
 from types import SimpleNamespace
+
+from foamcad.cad.bim_ops import edit_label
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -107,7 +109,7 @@ TOOLS = {
         _f("axis", "Normal", "choice", "Y", ("X", "Y", "Z"), help="Y: front elevation, X: side, Z: plan"),
         *_xyz("origin", "Through"), _pick("objects", "Objects", "Pick the objects it cuts; none cuts all", limit=0),
         _f("size_x", "Symbol width", minimum=0.0, help="0 keeps the default size"),
-        _f("size_y", "Symbol height", minimum=0.0, help="0 keeps the default size"), _IFC, _LABEL]),
+        _f("size_y", "Symbol height", minimum=0.0, help="0 keeps the default size"), _LABEL]),  # BUG-4996
     "Project": dict(op="CAD.BIM.HIERARCHY", title="Project", fixed={"kind": "project"}, points=(), fields=[
         _pick("members", "Members", "Pick the sites to put in the project", limit=0), _IFC, _LABEL]),
     "Site": dict(op="CAD.BIM.HIERARCHY", title="Site", fixed={"kind": "site"}, points=(), fields=[
@@ -118,7 +120,7 @@ TOOLS = {
         *_xyz("origin", "Origin"), _f("x_count", "Bays along X", "int", 3, minimum=0, maximum=200),
         _f("x_spacing", "X spacing", default=6000.0, minimum=1.0),
         _f("y_count", "Bays along Y", "int", 3, minimum=0, maximum=200),
-        _f("y_spacing", "Y spacing", default=6000.0, minimum=1.0), _LEVEL, _IFC, _LABEL]),
+        _f("y_spacing", "Y spacing", default=6000.0, minimum=1.0), _LEVEL, _LABEL]),  # BUG-4799: it has no IFC class
 }
 
 _LIST_KEYS = {"boundaries", "objects", "members"}
@@ -324,7 +326,8 @@ def show_bim_panel(tool_id: str, chain_from=None):  # pragma: no cover - require
         from_click, state["from_click"] = state["from_click"], False
         try:
             params = bim_params(tool_id, values, selection)
-            _LAST["level"] = params.get("level", _LAST["level"])
+            if "level" in values:  # BUG-4800: "(none)" is remembered as well
+                _LAST["level"] = params.get("level")
         except ValueError as exc:
             return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc),
                                    artifacts=())
@@ -372,9 +375,9 @@ def show_bim_panel(tool_id: str, chain_from=None):  # pragma: no cover - require
         state["button"] = button
         return button
 
-    instructions = ("Creates the element as one undo step. Pick references in the view"
-                    + ("; click its points in the view (walls chain from the last end)" if tool["points"] else "")
-                    + ". Enter creates; Esc cancels and creates nothing.")
+    instructions = (tr("Creates the element as one undo step. Pick references in the view")
+                    + (tr("; click its points in the view (walls chain from the last end)") if tool["points"] else "")
+                    + tr(". Enter creates; Esc cancels and creates nothing."))
     dock = show_options("Bim" + tool_id, tool["title"], fields, apply,
                         preview=show if tool.get("preview") else None,
                         header=header if tool["points"] else None, instructions=instructions,
@@ -413,22 +416,6 @@ def element_edit_steps(name, sets, was, now):
     if params:
         steps.append({"id": "element", "operation": "CAD.BIM.ELEMENT.SET", "params": {"element": name, **params}})
     return steps
-
-
-#: D-B086-5: an element's stored size properties under the names its creating tool gives them (structure_plan:
-#: a column/footing/slab is Length x Width in plan, a beam's Height is its depth, a wall's Width its thickness)
-_EDIT_LABELS = {
-    "Column": {"Length": "Width", "Width": "Depth"},
-    "Footing": {"Length": "Width", "Width": "Depth"},
-    "Slab": {"Length": "Width", "Width": "Depth", "Height": "Thickness"},
-    "Beam": {"Height": "Depth"},
-    "Wall": {"Width": "Thickness"},
-}
-
-
-def edit_label(ifc_type: str, prop: str) -> str:
-    """The edit form's label of ``prop`` for an element of ``ifc_type`` (pure): the creating tool's word."""
-    return _EDIT_LABELS.get(str(ifc_type), {}).get(prop, prop)
 
 
 def _bim_element(obj):  # pragma: no cover - GUI
@@ -486,8 +473,8 @@ def open_element_edit(obj, _stored=None):  # pragma: no cover - GUI
 
     from .feature_edit import edit_fields  # noqa: PLC0415 - BUG-3223: a re-edit recalls no other feature's value
     return show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
-                        instructions="The BIM element %s: Done commits the changed values, level, IFC class and "
-                                     "base as one undo step, Esc keeps them." % obj.Label,
+                        instructions=tr("The BIM element %s: Done commits the changed values, level, IFC class and "
+                                     "base as one undo step, Esc keeps them.") % obj.Label,
                         prompt=tr("Change the values, then Done."))
 
 

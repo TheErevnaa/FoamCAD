@@ -76,6 +76,14 @@ class EscapeInTheTree(unittest.TestCase):  # M7 D-B057-2: Esc in the tree did no
         self.assertFalse(leaves("", None))
         self.assertIn("tree.installEventFilter(adapter)", SOURCE.read_text(encoding="utf-8"))
 
+    def test_the_assembly_in_edit_is_asked_itself(self):  # BUG-5041: getInEdit() gives an assembly without .Object
+        def assembly(name, in_edit):
+            return types.SimpleNamespace(Name=name, ViewObject=types.SimpleNamespace(isInEditMode=lambda: in_edit))
+        idle, active = assembly("Idle", False), assembly("Active", True)
+        self.assertTrue(assembly_tree._active_prefix(active))
+        self.assertFalse(assembly_tree._active_prefix(idle))
+        self.assertFalse(assembly_tree._active_prefix(types.SimpleNamespace(Name="Headless", ViewObject=None)))
+
 
 if __name__ == "__main__":
     unittest.main()

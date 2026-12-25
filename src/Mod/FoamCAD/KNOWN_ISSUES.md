@@ -1740,8 +1740,8 @@ airliner benchmark, built through MCP only
     `test_closed_shell_report_volume_matches_the_precise_volume`).
   - Time: the open shell takes 30 s on the fuselage (25-38 s seen;
     `test_open_shell_of_the_airliner_fuselage_takes_under_10_s`).
-  - SM-25 `CAD.SURFACE.THICKEN` is no alternative: "Creation of geometry failed"
-    on the fuselage (`test_thicken_builds_the_airliner_open_skin`).
+  - SM-25 `CAD.SURFACE.THICKEN` is an alternative now: it thickens the fuselage's 45 faces to one valid
+    0.1 mm wall (`test_thicken_builds_the_airliner_open_skin`).
   - Not pinned by a deterministic fixture: BUG-153 (seen once in ~14 runs; the
     fixture is the volume assertion of
     `test_shell_open_fallback_native.test_airliner_fuselage_outward_skin_with_the_nose_cap_open`)
@@ -2781,7 +2781,7 @@ reader is installed, so a defect OCCT's writer and readers share is not seen
 
 - **Pack and Go (IO-5/Q15) follows XLink references only.** It copies the saved files: the GUI offers to save an edited document first and the operation warns when it is not saved (BUG-720). Document-level configurations (w2-config) travel inside the part documents and the manifest records and verifies them; display configurations and mates/BOM survive. A document Label follows its file name when reopened after a rename.
 
-- **Q20 large assemblies (AS-8 / UX-0.8-0.9, w2-scale): a declared subset.** Lightweight is a hidden bounding-box proxy swapped in for `LinkedObject` (one proxy per distinct source; the exact source name is kept in `FoamCADExactSource` and restored by Exact shape); it is not a lazy-loaded exact shape, and a lightweight occurrence cannot be picked by its faces or edges. Suppress hides the component and sets `Suppressed` on every joint that touches it; the grounded component is refused. Large mode acts on the components present when it runs (components added later need it run again) and restores only the set it applied. Measurements: the fixture generator is `Test/q20_scale_fixture.py` (about 5 percent unique parts, the rest cycling four repeated parts, 6 joints), so the native solve covers 7 parts, not all 10,000 occurrences. Peak working set is the headless FoamCADCmd process peak after load, recompute and solve; orbit frame time is a programmatic camera rotation measured in the live GUI (software redraw cost on this machine's GPU, not a user-input latency). "Not measured" in `q20_results.md` means the row was not run. No per-component reload or streaming of exact geometry on demand exists.
+- **Q20 large assemblies (AS-8 / UX-0.8-0.9, w2-scale): a declared subset.** Lightweight is a hidden bounding-box proxy swapped in for `LinkedObject` (one proxy per distinct source; the exact source name is kept in `FoamCADExactSource` and restored by Exact shape); it is not a lazy-loaded exact shape. A box has faces that can be picked, but they are not those of the part: a joint, mate reference or in-place reference on one is refused, and so are export, measuring, comparing, drawing and the FoamMesh section until the part is exact again; a drawing view made before keeps its lines and is out of date. A part in another file is found again from the box (PLAN-038 F-6-1..6-6, 6-21). Suppress hides the component and sets `Suppressed` on every joint that touches it; the grounded component is refused. Large mode acts on the components present when it runs (components added later need it run again) and restores only the set it applied. Measurements: the fixture generator is `Test/q20_scale_fixture.py` (about 5 percent unique parts, the rest cycling four repeated parts, 6 joints), so the native solve covers 7 parts, not all 10,000 occurrences. Peak working set is the headless FoamCADCmd process peak after load, recompute and solve; orbit frame time is a programmatic camera rotation measured in the live GUI (software redraw cost on this machine's GPU, not a user-input latency). "Not measured" in `q20_results.md` means the row was not run. No per-component reload or streaming of exact geometry on demand exists.
 
 - BUG-770 (w2-sweep, limit): PARAM.STUDY.RUN records volume, area, face count and (with a density from the panel or density_g_per_mm3) mass; other outputs need a new measure entry. The GUI run is one undo step ("FoamCAD: Study Run") that leaves the model identical; the headless run adds none. Cancel (Esc/Cancel) rolls the whole run back, so no partial table is kept.
 
@@ -3072,7 +3072,9 @@ behaviour change (the last item):
   file into the same object and list, before anything changes, which mates, drawing dimensions, sketch constraints and
   features are kept, moved, ambiguous or lost (C3 identity rules; nothing ambiguous is re-attached). `CAD.ASSEMBLY.REPLACE`
   now has a PREVIEW_ONLY result and the Replace card a Preview button. Limits: STEP reimport updates one plain
-  `Part::Feature` from a file holding that part (`solid=N` picks one of several); colours and the assembly structure of the
+  `Part::Feature` from a file holding that part (`solid=N` picks one of several). It is read with the scale of the
+  import and follows a part that itself moved in the new file; a body of a document saved before PLAN-038 lane 21d does
+  that from its second update on, as its place in the file was not kept. Colours and the assembly structure of the
   file are not re-read (the colours are dropped and reported as a loss, use a fresh Import STEP for them); DXF reimport
   rebuilds one sketch in place and drops Coincident constraints (regenerated from the file) and any constraint whose
   geometry has no unambiguous match; named regions are reported through the facade's reconciliation report and a region
@@ -3218,10 +3220,10 @@ Core patches (each carries a FoamCAD comment at the site): `App::Document` chang
 ## Background scheduler, async display, stepped open (PLAN-019 P3-P7 wave 2, 2026-11-07)
 
 - **Scheduled by default:** facade operations started from the GUI run in a worker process pool and are applied on the GUI thread when they finish. Set `FOAMCAD_EXECUTION=inline` to run them synchronously (debug only). The Python console and macros always run directly (D5).
-  - A busy object queues a new operation, and repeating an operation replaces the queued one (D2).
+  - Operations always queue and run in order; a repeat does not replace the waiting one (BUG-4814).
   - Only GUI call sites that pass `then=` run in the pool (tool panels and most ribbon commands); they return a pending receipt and the tool stays open showing "Working in the background..." until the result is applied. A call without `then=` still runs on the GUI thread (BUG-2227). Read-only paths stay inline.
   - JobManager workflow steps still call `facade.execute` unless they are given a `step_runner`.
-  - Pool workers exit only on a shutdown request or their idle timeout. A worker whose GUI process died (crash or force kill) stays alive and keeps `bin/FoamCADCmd.exe` locked until it is stopped (BUG-2235).
+  - An idle worker that is old or large is replaced, one at a time (BUG-4809). Otherwise pool workers exit only on a shutdown request or their idle timeout. A worker whose GUI process died (crash or force kill) stays alive and keeps `bin/FoamCADCmd.exe` locked until it is stopped (BUG-2235).
   - Handler side effects that need a view provider do not run in a worker. Objects a worker creates get the stock Part display (BUG-2236), and sources a command replaces are hidden through the document `Visibility` property (BUG-2237). Custom view providers (for example the Draft array) are applied only when the command runs on the GUI thread.
 - **Worker file base:** workers are built from the document's own file plus the change journal from sequence 0, guarded by the file size and mtime captured when the pool binds.
   - A file rewritten with the same size and mtime, or changed before the pool binds, is not detected (there is no periodic digest check or worker heartbeat).
@@ -3231,14 +3233,17 @@ Core patches (each carries a FoamCAD comment at the site): `App::Document` chang
 - **Properties editor:** a Data-tab edit no longer recomputes the whole document on the GUI thread; the recompute is delegated to the scheduler (BUG-2209). Set `FOAMCAD_PE_DELEGATE=0` or the preference `Mod/FoamCAD/Scheduler/DelegatePropertyEditorRecompute=false` to restore stock behaviour.
 - **Drawings run in the worker pool.** `await_geometry` no longer waits.
   - TechDraw runs hidden-line removal inline in a headless worker. The GUI process restarts TechDraw's own asynchronous HLR after applying a drawing result, so a freshly created view can show empty for a moment.
-  - A drawing operation that runs in the GUI process (instant and pinned ones such as New Sheet and the PDF/SVG export, every drawing operation of a document that links other files, the Python console, macros, `FOAMCAD_EXECUTION=inline`) no longer runs hidden-line removal inline (BUG-4262, replacing BUG-2232's `TechDraw.setSynchronous` wrapper; the switch stays in TechDraw for scripts). A view it creates is still drawing when it commits: the result names it in a `drawing_pending` artifact (edge counts read `None`), section and broken views are placed by their model box until drawn, and the GUI warns on the status line if the view ends up with no visible edges (it stays; Undo removes it) instead of rolling the command back.
+  - A drawing operation that runs in the GUI process (instant and pinned ones such as New Sheet and the PDF/SVG export, drawing operations of a document whose linked files cannot go to the worker (see the next entry), the Python console, macros, `FOAMCAD_EXECUTION=inline`) no longer runs hidden-line removal inline (BUG-4262, replacing BUG-2232's `TechDraw.setSynchronous` wrapper; the switch stays in TechDraw for scripts). A view it creates is still drawing when it commits: the result names it in a `drawing_pending` artifact (edge counts read `None`), section and broken views are placed by their model box until drawn, and the GUI warns on the status line if the view ends up with no visible edges (it stays; Undo removes it) instead of rolling the command back.
   - Such an operation waits in the queue (without blocking the window) while TechDraw is still drawing a view of the document, at most 120 s; a script that reads a view's edges right after a drawing call in the GUI must wait for `waitingForResult()` to turn false (`Gui/drawing_ready.when_geometry_ready`).
-  - Deleting a drawing view or closing a document while its HLR runs blocks the GUI thread until that HLR finishes (`DrawViewPart::~DrawViewPart`). That is at most about 0.5 s on typical sheets and about 2 s for a large detail view.
+  - Deleting a drawing view or closing a document no longer waits for its HLR, which finishes in the pool (BUG-4406). It still blocks the GUI thread until a running face finding, section cut or detail cut of that view ends.
+- **Documents that link other files** run in the worker pool with copies of the linked files (BUG-4773). A command still runs on the GUI thread, with the reason in the status bar, while a linked file is unsaved, on another drive, over 512 MB together, on a path over 240 characters, or named by the command. Save As stays on the GUI thread.
+- **Interference check** (BUG-4909): when the kernel returns only part of the shared volume of two bodies (seen with drilled plates at a slight angle), the reported volume can be too small, and a small clash can be missed. FoamCAD notices only if one of 32 sample points falls in the missing part.
+- **Parallel recompute (PLAN-019 P6-HIST H3-H4) is not delivered** (BUG-4815): code and tests exist, no command uses it.
 - **Non-facade paths (PLAN-019 §4.8).** `Test/nonfacade/ledger.csv` lists every way the model changes outside the facade and what happens to each one: routed to a facade op, run as a pool task, delegated to a later wave, or an approved exception with its cost.
   - The stall monitor tags console and macro blocks as exempt but never drops them. It tags them only when `FOAMCAD_STALL_STACKS=1` (BUG-1751); otherwise they show as `unknown`.
   - Known exceptions: tree drag-and-drop, Draft/Arch/BIM tools, Assembly solves, and the first open of the BIM tab (`bim_adapter.ensure_bim_commands` imports the BIM modules on the GUI thread, about 0.2 s once per session).
   - Importing a coloured STEP reads the file a second time on the GUI thread to apply colours.
-- **Async display:** shapes with at least `BackgroundMeshFaces` faces (now 100) are meshed on a 2-thread background pool and appear after the build. The pavilion takes about 1.4 s cold.
+- **Async display:** shapes with at least `BackgroundMeshFaces` faces (now 20) are meshed on a 2-thread background pool and appear after the build. The pavilion takes about 1.4 s cold.
   - Overlays wait for `MeshGeneration`/`MeshStale` or `PartGui.whenDisplayIdle`.
   - The mesh cache holds OCCT shape handles up to `DisplayMeshCacheMB` (256) and is purged after a document closes.
   - Cancelling a build cannot interrupt the topology copy, which takes about 0.55 s on a 2300-face model.
@@ -3258,7 +3263,7 @@ Core patches (each carries a FoamCAD comment at the site): `App::Document` chang
 - **Stepped open:** documents open in stages, sliced across GUI turns (`FOAMCAD_STEPPED_OPEN=0` restores stock open).
   - The file stage restores one large shape file in a single slice: about 230 ms on the pavilion and up to 820 ms on large BIM files (BUG-2221).
   - `saveCopy(x)` appends `.foamcad` to the file name it writes (BUG-2220).
-  - Std_Open and drag-drop are not yet routed through the stepped open.
+  - Open, drag-and-drop and files given on the command line use the stepped open too (BUG-2252).
 - **Sketcher drag** on large sketches (about 250 or more elements) solves on a worker thread.
   - Controlled by the preferences `Mod/Sketcher/DragSolveThread` and `DragSolveMinElements`, and by `FOAMCAD_SKETCH_DRAG_THREAD=0`.
   - Until the worker's private copy is ready (up to several seconds for very large fully constrained sketches), the drag solves inline.
@@ -3391,8 +3396,15 @@ the current geometry (BUG-3237) instead of saying "The model changed. Reopen thi
 form holding a typed edit, and for a form that cannot re-open on a target (no opening command, e.g. Camera); if
 the target cannot be found again the tool closes (and stays armed when it was armed), as after its own commit.
 
+**A dialog that holds a transaction** (Transform, PartDesign's Pad panel, Assembly's joint panel; PLAN-038 F-29-1): a
+transaction is one for the whole application, so an agent's change in any document would commit the dialog's. Until OK
+or Cancel an agent's command that runs at once, its undo, redo, save, workflow call (a dry run and a preview too, their
+commands run on a copy), `document_save`, `document_close` and `app_quit` are refused with `BUSY_DOCUMENT` /
+`dialog_open` and the title of the dialog. Reads are answered; a command that runs in the background waits for the
+dialog. `document_create` and `document_open` are not refused.
+
 Checks: `Test/test_bug3225_panel_guard.py`, `Test/p24_w1i_camera_gui_check.py` (step 6),
-`Test/p24_w4vc_panel_hold_gui_check.py`.
+`Test/p24_w4vc_panel_hold_gui_check.py`, `Test/p38_agent_beside_dialog_gui_check.py`.
 
 ## Folded lofts: what the reader does not judge (2026-11-17; BUG-2728 fixed, these limits remain)
 
@@ -3591,4 +3603,190 @@ kinds.
 - **BUG-4734, preview priming.** `prime_preview_check`: one owner-thread-turn row is flaky (33.5 ms against 38.8 ms
   for the whole snapshot).
 
-The owner chose to publish 1.1.5 with these open; the fixes follow in the next version. Still open in 1.1.6 (owner release decision 2026-12-20).
+The owner chose to publish 1.1.5 with these open; the fixes follow in the next version. Still open in 1.1.6 (owner release decision 2026-12-20); of these only BUG-2185 is open in 1.1.7.
+
+---
+
+## A see-through glTF body is shown opaque (PLAN-038 lane 21d, 2026-12-24)
+
+With an alpha below 1 the colour is right and the alpha is kept in `FileColours`, but the display of file colours leaves
+it out.
+
+---
+
+## Kept as they are in documents saved before (PLAN-038 lane 21d, 2026-12-24)
+
+- A coloured body that an earlier version read from glTF in several pieces stays in pieces; import the file again.
+- A part used twice in a STEP file that was imported with a scale has its repeat at the wrong place; import it again.
+- Two flush faces of different colour in one glTF mesh stay two faces.
+- Stairs of 2 steps, or low or steep ones, have a slab that crosses itself until a size of them is edited.
+
+---
+
+## Left-over joints of a flexible sub-assembly in files of 1.1.6 and before (PLAN-038 F-6-13)
+
+Each redo of Flexible, and each undo of Rigid, left one more copy of the sub-assembly's joints in the file. The copies are in no
+joint group and hold nothing. Opening such a file changes nothing; Solve gives their number in a warning. Setting the
+sub-assembly to Rigid or Flexible removes them, in the same undo step. A joint in no assembly that is not a copy of
+another one stays and is named.
+
+---
+
+## A plane, axis or point in an .iv file has no size (PLAN-037, 2026-12-24; BUG-5043)
+
+These keep one size on the screen. A VRML or X3D export writes the size they had in the view; an .iv file does not hold
+it, so one read by another program shows them one unit in size. FoamCAD sizes them again when it draws them.
+
+---
+
+## Two windows that save one file in the same moment (PLAN-038, 2026-12-24; F-26-3)
+
+FoamCAD looks at the file once more directly before it replaces it and asks when another window or program wrote it. A
+write that falls into the moment between that look and the replacement is not noticed, and FoamCAD's own model replaces
+it. The file then holds one whole model, never a mixture. Closing the gap would need a lock on the file.
+
+---
+
+## A file saved with a temporary display on by 1.1.6 or older has the display's look (PLAN-038, 2026-12-24; F-20-3)
+
+Colour By Region, Show Unassigned, Isolate Domain, Isolate in an assembly and the open Appearance form wrote their
+colours, transparency and hidden bodies into a file saved meanwhile. Files are written correctly now; an older one is
+opened as it is, because it does not tell the display's colours from the user's. To set it right: Show All brings hidden
+bodies back; colours given to single faces with FoamCAD's Appearance are kept in the model and come back when the
+Appearance of that body is applied again; the colour and transparency of a whole body have to be chosen again.
+
+---
+
+## Recorded workflows on inputs held in several parts (PLAN-038, 2026-12-24; F-21-1)
+
+A recorded workflow or script that runs Transform, Deform, Trim, Project, Curve Trim, Curve Offset or Fill on inputs
+held in different App::Parts without `frame="world"` gives another result than before: every input now stands where the
+model shows it, and the point and direction numbers are read in the first input's part (before: each input's own part).
+The window sends `frame="world"` for such inputs and is not affected, nor are features already in a saved file. Give
+`frame="world"` in the workflow to have the numbers mean the model's coordinates.
+
+---
+
+## Suppressed primitives of files up to 1.1.6 have lost their place (PLAN-038, 2026-12-24; F-12-27)
+
+A PartDesign primitive with a placement of its own that was suppressed when a version up to 1.1.6 saved the file stands
+at the origin of its Body when it is restored, because the file does not hold the place. FoamCAD says so; set the
+placement again. Newer files keep it in the hidden property `SuppressedPlacement`. Version 1.1.6 opens such a file,
+ignores that property and drops it when it saves, so the place is lost again.
+
+---
+
+## Drawn explode lines do not follow a later edit (PLAN-038, 2026-12-24; F-7-12)
+
+The lines of an exploded view stand where they were drawn. After a part is moved, or a step is changed, draw them again;
+the old ones are replaced.
+
+---
+
+## An object that comes back after a delete stands last in the document (PLAN-038, 2026-12-24; F-16-7)
+
+Undo of a delete, a dry run of `CAD.DELETE` and a rolled-back batch that had deleted an object all put it back with its
+name, label, shape and links, but at the end of the document's object list. The core adds a restored object there.
+
+---
+
+## Without a window a kernel call that never returns is not ended (PLAN-038, 2026-12-24; BUG-5121)
+
+In the window such a call runs in a worker and is ended after 120 s. `FoamCADCmd`, a script and an MCP session without a
+window run it in their own process, which cannot stop it: end that process and open the saved file again. Known example:
+a shell of 720.2 mm to the inside on a mirrored body with one face open.
+
+---
+
+## Links on the faces and edges of a Combine (PLAN-037, 2026-12-24; BUG-5115, BUG-5120)
+
+- **Faces that become one.** A link on a face or edge that an edit makes one with its neighbours goes to the one, and is on its
+  own again when they part. A link that was made on the one face belongs to no part: it is lost, with a message, when they part.
+- **A file of 1.1.6 or earlier.** A Combine that was refined there holds wrong names. The file is repaired when it opens. Above
+  the size that is computed while a file opens, the first edit loses the links whose face or edge it moves; each is named, and
+  Undo brings them back. Mark to Recompute before the first edit avoids it.
+- **A file of this version in 1.1.6.** It opens with the same shapes. The links follow edits there as they did in 1.1.6: they may
+  go to another face, or a feature on such a link may fail when it is computed again.
+- **Refined Part::Cut and Part::Fuse.** The same holds for them. A face that is only cut or holed by an edit, not made one with
+  another, is not looked for under a new name.
+
+---
+
+## Editing the angle of an Angle mate means the angle between its faces (PLAN-038, 2026-12-24; F-6-14)
+
+An edited value was set as the angle between the two connectors, so a mate made with 30 deg and changed to 40 could stand
+at 140. It now means what it means when the mate is made: the angle between the two faces, 0 to 180 deg. A workflow or
+macro recorded before that edits such an angle can therefore turn the part another way when it is replayed. A saved file
+opens as it was. A joint made with Joint > Angle in this version keeps the angle of its connectors.
+
+---
+
+## Hand-over to FoamMesh: bodies with two names, contacts and tools left open (PLAN-038, 2026-12-24; F-11-17 to F-11-21)
+
+- **Two volume names on one solid** go over as one body with the first name. A porous, rotating or other fluid role on a
+  plain fluid is taken over; a solid with a fluid role, or two different zone roles, blocks the hand-over with both names.
+- **CHT Contact** names the contact faces and pairs them. A wall made from the remaining faces gives them up. A wall that
+  lists them one by one together with other faces keeps them, and the hand-over is refused with its name: take the contact
+  faces out of that wall. A fluid that is extracted again loses its side of the pair: run CHT Contact again.
+- **Files saved before** are not changed. Bodies that touch without a pair, shown bodies without a name, and a baffle that
+  sticks out of the fluid are named as warnings.
+- **Publish to FoamMesh with a tool open** applies the value on screen first, as a change of tool does. With a
+  value in a tool that only Done applies, nothing is sent and the box says so.
+
+---
+
+## Formulas on sketch dimensions named like a unit or constant (PLAN-038, 2026-12-24; F-36-4)
+
+- **Files saved by 1.1.6 and older.** A formula that uses a dimension named `h`, `m`, `mm` or `pi`, or one with blanks or quotes
+  in its name, was saved in a form that cannot be read again. Such a formula is still lost when the file is opened; the Report
+  view names the error. Files saved by this version keep it.
+- **Typing such a name.** `Sketch.Constraints.h` in a formula is still refused. Use the number, `Sketch.Constraints[n]`, or
+  give the dimension another name.
+
+---
+
+## Limits of direct edits and caps (PLAN-038 lane 28, 2026-12-24)
+
+- **Cap on a body above 400 faces.** The cap itself is checked at every size, the whole body only up to 400 faces. Above
+  that, a cap that cuts through a wall of the body can stay unnoticed; Repair's check finds it.
+- **Shortened edge under another surface tool (F-2-5).** Pull on an edge follows an edge that became shorter. Boundary, Ruled
+  and Swept do not: they fail with a message, and the edge must be picked again.
+- **Moving the result of a direct edit moves its original body (F-24-7).** The result takes its place from that body, so a
+  move, a joint, a parameter or the property editor hands the move on to it. When another body is made from the same original,
+  the move is refused with that body's name. An expression belongs on the placement of the original body; one on the result is
+  taken off, with a message.
+
+---
+
+## Lightweight components and links to part files (PLAN-038, 2026-12-24; F-22-14 to F-22-17)
+
+- **A part updated from its file, shown in another open document.** The lightweight components of the document that is
+  updated follow at once. Those in other open documents keep their box until Lightweight is used on them again, and the
+  joints of such documents are not moved to the new faces.
+- **A link array with elements of its own (Show Element) and a scale on one of them.** The scale of such an element, set in the
+  property editor or by a script, is not in the shape of the array: a BREP file has it unscaled, CAD.ASSEMBLY.EXPORT
+  scaled. DOC.EXPORT.STEP of such an array is not to be relied on. No FoamCAD command makes such an element.
+- **Boxes around a lightweight component.** Enclosures and refinement volumes around a lightweight component are refused:
+  only its box is loaded. Use Exact on it first.
+- **glTF with a scaled link.** The file holds the bodies in their places, without the tree of the assembly.
+- **A file saved into another folder by 1.1.6 or before.** Its links lead to the places relative to the new folder. That
+  is written in the file; open the original and save it again with Save As.
+
+## Small rests of the PLAN-038 repairs (2026-12-24)
+
+- **Esc during a pattern (F-16-21).** Esc in the 3D view does not stop a pattern that is being computed when no form is open;
+  Cancel in the progress bar does.
+- **Draft's own boxes show rounded numbers (F-36-6).** X, Y, Z, length and angle are shown with the decimals of the
+  preferences. A point taken over from the pointer and confirmed in the box is as exact as the text shows; a number typed
+  in is taken as typed.
+- **Shell with free-form or leaning walls.** The rim beside a leaning free-form wall is thinner than the wall thickness,
+  and free-form walls are up to a fifth thinner along the edge they share.
+- **glTF with many copies of a detailed mesh (F-9-22).** The import takes longer with every copy: 960 triangles take 0.3 s
+  for one copy and 18 s for 80.
+- **First Pull on a very large shell (BUG-5098).** The first Pull after opening the pavilion benchmark takes about 12 s, the
+  next ones about 8 s; the goal is 10 s.
+- **Clicking beside two very close edges (BUG-5109).** Where two edges lie 0.3 mm apart the first click can take the other one
+  (1 point of 520 tried).
+- **Short waits of the window.** A Done button can come a little late when command tests are slow (BUG-5067); the side panels
+  take about 29 ms at a time to redraw after a style change (BUG-5099); one of 60 saves held the window for 6.9 s, not seen
+  again and not explained (BUG-5104).

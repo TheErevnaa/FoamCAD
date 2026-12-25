@@ -4,7 +4,8 @@
 A cutter is a body (today's input), one face of an object (``tool_face``), or a plane (a datum or origin plane, or
 a one-face planar object). ``extend`` grows a face or plane cutter through the base: a plane becomes a square
 larger than the base, any other surface keeps its whole natural range (a periodic direction one full turn, an
-unbounded one widened by the base's size). A body cutter is never changed, so today's results stay the same.
+unbounded one widened by the base's size). A body cutter is never changed; Split Face and Imprint use its faces only,
+so none of its material comes into the result (PLAN-038 F-2-8).
 
 The side of a piece (DIRECT.SPLIT.BODY ``keep``): for a plane, the sign of the piece's centre against the normal;
 for a curved face, the face normal at the face point nearest the piece's centre; for a body, inside or outside it.
@@ -34,7 +35,7 @@ class Cutter:
 
     @property
     def new_kind(self) -> bool:
-        """A face or plane cutter (A2-06); a body cutter keeps today's paths and texts."""
+        """A face or plane cutter (A2-06); Split Body keeps its own path and text for a body cutter."""
         return self.kind in ("plane", "face")
 
     def side(self, piece) -> int:

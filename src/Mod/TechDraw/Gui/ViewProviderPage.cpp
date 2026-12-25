@@ -471,6 +471,9 @@ void ViewProviderPage::setTemplateMarkers(bool state) const
 {
     App::DocumentObject* templateFeat = nullptr;
     templateFeat = getDrawPage()->Template.getValue();
+    if (!templateFeat) {
+        return;  // FoamCAD BUG-4969: the template was deleted
+    }
     Gui::Document* guiDoc = Gui::Application::Instance->getDocument(templateFeat->getDocument());
     Gui::ViewProvider* vp = guiDoc->getViewProvider(templateFeat);
     auto* vpt = foam_cast<ViewProviderTemplate*>(vp);

@@ -9,6 +9,7 @@ import FoamGui
 from .assembly_context import (assemblies, display_name, identity, is_assembly,
                                is_occurrence, parent_assembly)
 from . import assembly_card_host as card_host
+from .options_host import stays_open
 from .assembly_guidance import GuideOverlay, _quantity_value
 from foamcad.cad import joint_data
 from foamcad.cad.assembly_operations import (JOINT_VALUE_FIELDS, KEEP_POSITION_TYPES,
@@ -16,10 +17,12 @@ from foamcad.cad.assembly_operations import (JOINT_VALUE_FIELDS, KEEP_POSITION_T
                                              joint_value_fields, repair_joint_views)
 from foamcad.facade.envelope import Quantity
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 
@@ -169,17 +172,22 @@ def note(message):
     user_message("[FoamCAD] " + message + "\n")
 
 
-def choose_assembly(document, *, prompt="Destination assembly", exclude=None):
+def choose_assembly(document, *, prompt="", exclude=None):
     """Require an affirmative choice; never silently use document order."""
     _QtCore, QtWidgets = qt()
     choices = [obj for obj in assemblies(document) if obj is not exclude]
     if not choices:
         warn(tr("Create an assembly or select an assembly node first."))
         return None
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     labels = [display_name(obj) for obj in choices]
     label, accepted = QtWidgets.QInputDialog.getItem(
-        FoamGui.getMainWindow(), tr("FoamCAD assembly"), prompt, labels, 0, False)
-    return choices[labels.index(label)] if accepted and label in labels else None
+        FoamGui.getMainWindow(), tr("FoamCAD assembly"), prompt or tr("Destination assembly"), labels, 0, False)
+    if not accepted or label not in labels or document_left(before):
+        return None
+    return choices[labels.index(label)]
 
 
 def _generated_origin_item(obj):
@@ -485,7 +493,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
     placement_row.setContentsMargins(0, 0, 0, 0)
     coordinates = []
     for axis in "XYZ":  # i18n-ok: axis letters
-        editor = QtWidgets.QDoubleSpinBox(placement)
+        editor = number_spin_box(placement)
         editor.setObjectName("FoamCADAssemblyInsert" + axis)
         editor.setAccessibleName(f"Local {axis} position in millimetres")
         editor.setRange(-1000000.0, 1000000.0)
@@ -585,7 +593,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
             overlay.show_insert(assembly, chosen[:PREVIEW_LIMIT], position())
         except Exception as exc:
             overlay.clear()
-            dialog._foamcad_set_invalid(tr("Placement preview unavailable: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Placement preview unavailable: {exc}").format(exc=kernel_words(exc)))
             return False
         shown = (tr("{count} source(s)").format(count=len(chosen)) if len(chosen) <= PREVIEW_LIMIT
                  else tr("the first {PREVIEW_LIMIT} of {count} sources").format(
@@ -624,7 +632,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
             if imported is not None:
                 show_imported(imported)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Could not open source: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Could not open source: {exc}").format(exc=kernel_words(exc)))
 
     def place_clicked():
         chosen = selected_sources()
@@ -647,6 +655,9 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
                            if getattr(entity, "identifier", None)]
                 # PLAN-035 A2: the batch that made the assembly also lists the assembly and its joint group
                 links = [name for name in created if is_occurrence(assembly.Document.getObject(name))]
+                if not stays_open():  # OD-1: a single click inserts once
+                    dialog.close()
+                    return
                 last_link[0] = links[0] if len(links) == 1 else None
                 move_placed.setEnabled(last_link[0] is not None)
                 close.setText(tr("Close"))
@@ -669,7 +680,7 @@ def insert_picker(assembly, on_place, import_step, on_move=None):
             extra.update(insert_options(fix_first.isChecked(), mate_refs.isChecked(), configuration.text()))
             result = on_place(chosen, position(), **extra)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Insert failed: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Insert failed: {exc}").format(exc=kernel_words(exc)))
             return
         if hasattr(result, "add_done_callback"):
             result.add_done_callback(lambda done: placed(done.result))
@@ -789,6 +800,9 @@ def _joint_value_text(joint, name, unit):
                 return ""
             value = getattr(joint, prop)
         value = float(getattr(value, "Value", value))
+        if name == "angle":  # as it is typed: between the two faces (PLAN-038 F-6-14)
+            from foamcad.cad.assembly_operations import angle_of_faces  # noqa: PLC0415
+            value = round(angle_of_faces(joint, value), 9)
     except (AttributeError, TypeError, ValueError):
         return ""
     return f"{value:g} {unit}"
@@ -869,7 +883,7 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
     form.addRow(tr("Assembly"), QtWidgets.QLabel(display_name(assembly), dialog))
     kind = _choice_combo(dialog)
     kind.addItems(joint_types)
-    existing_type = getattr(joint, "JointType", "Fixed")
+    existing_type = joint_data.shown_type(joint) if joint is not None else "Fixed"  # i18n-ok: joint type value
     if existing_type in joint_types:
         kind.setCurrentIndex(joint_types.index(existing_type))
     # A new joint opens on the type the two picks suggest, not on Fixed (A8, AS-1).
@@ -1020,18 +1034,22 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
     keep.setAccessibleName("Joint keep position")
     if joint is None:
         form.addRow(tr("Position"), keep)
+    else:
+        keep.hide()  # BUG-4992: outside the form it is drawn over the first row
     joint_name = QtWidgets.QLineEdit(dialog)  # BUG-2794: the facade name key (create only)
     joint_name.setObjectName("FoamCADJointName")
     joint_name.setAccessibleName("Joint name")
     joint_name.setPlaceholderText(tr("named after its type"))
     if joint is None:
         form.addRow(tr("Name"), joint_name)
+    else:
+        joint_name.hide()
 
     def accepted_fields():
         if multi:
-            common = set(joint_value_fields(str(joints[0].JointType)))
+            common = set(joint_value_fields(joint_data.shown_type(joints[0])))
             for other in joints[1:]:
-                common &= set(joint_value_fields(str(other.JointType)))
+                common &= set(joint_value_fields(joint_data.shown_type(other)))
             return tuple(name for name in JOINT_VALUE_FIELDS if name in common)
         return joint_value_fields(kind.currentText())
 
@@ -1064,6 +1082,11 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
         tr("Connector and offset previews are guides. Apply creates or edits the native joint; "
         "Joint diagnostics reports the degrees of freedom."))
     error.setWordWrap(True)
+    try:
+        from .commands_assembly_mates import _keep_whole
+    except ImportError:  # pragma: no cover - standalone adapter audits
+        from commands_assembly_mates import _keep_whole
+    _keep_whole(error)  # BUG-4976: the end of a refusal was cut off
     form.addRow(error)
     buttons = QtWidgets.QDialogButtonBox(
         QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel, dialog)
@@ -1085,7 +1108,7 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
                 distance2=typed("distance2"), angle=typed("rotation") or typed("angle"))
         except Exception as exc:
             overlay.clear()
-            dialog._foamcad_set_invalid(tr("Connector preview unavailable: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Connector preview unavailable: {exc}").format(exc=kernel_words(exc)))
             return False
         dialog._foamcad_clear_invalid()
         error.setText(message)
@@ -1099,8 +1122,9 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
             dialog._foamcad_set_invalid(tr("Both connector references are required. "
                                         "Pick two components or type their object names."))
             return
-        if not update_preview():
+        if pick_state.get("running") or not update_preview():
             return
+        preview_timer.stop()  # BUG-4976: the one still due would write the guide text over a refusal
         params = {} if multi else {"joint_type": kind.currentText(), "reference1": first,
                                    "reference2": second}
         if joint is not None and suppress.isChecked() != initial_suppressed:
@@ -1127,14 +1151,33 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
             try:
                 params[name] = Quantity(_quantity_value(text, unit), unit)
             except Exception as exc:
-                dialog._foamcad_set_invalid(f"{tr(_JOINT_VALUE_LABELS[name])}: {exc}")
+                dialog._foamcad_set_invalid(f"{tr(_JOINT_VALUE_LABELS[name])}: {kernel_words(exc)}")
                 return
         try:
-            on_apply(params)
+            result = on_apply(params)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Joint could not be applied: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Joint could not be applied: {exc}").format(exc=kernel_words(exc)))
             return
-        dialog.accept()
+        if not hasattr(result, "add_done_callback"):
+            dialog.accept()
+            return
+        pick_state["running"] = result  # BUG-4976: in a worker; the card waits, as it closed over a refusal
+
+        def applied(receipt):
+            try:
+                from .commands_assembly import refusal
+            except ImportError:  # pragma: no cover - standalone adapter audits
+                from commands_assembly import refusal
+            pick_state["running"] = None
+            why = refusal(receipt)
+            try:
+                if why:
+                    dialog._foamcad_set_invalid(tr("Joint could not be applied: {exc}").format(exc=why))
+                else:
+                    dialog.accept()
+            except RuntimeError:  # the card was closed while the worker ran
+                pass
+        result.add_done_callback(applied)
 
     card_host.adopt(dialog, error, buttons.button(QtWidgets.QDialogButtonBox.Ok))
     buttons.accepted.connect(lambda: dialog._foamcad_commit(apply))
@@ -1164,6 +1207,16 @@ def joint_card(assembly, *, joint=None, references=(), on_apply, joints=()):
     def finished(_result=None):
         preview_timer.stop()
         overlay.clear()
+        waiting = pick_state.get("running")
+        if waiting is not None:  # Esc or Cancel while the worker computes: nothing is applied, as in the options forms
+            try:
+                from .options_host import cancelled_apply_text
+                from .statusbar import user_warning
+            except ImportError:  # pragma: no cover - standalone adapter audits
+                from options_host import cancelled_apply_text
+                from statusbar import user_warning
+            waiting.cancel()
+            user_warning(cancelled_apply_text(title))
         observer, pick_state["observer"] = pick_state["observer"], None
         if observer is not None:
             try:

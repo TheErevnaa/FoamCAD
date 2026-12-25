@@ -21,7 +21,7 @@ import threading
 import time
 from ctypes import wintypes
 
-SRC = r"N:\FoamCAD\foamcad-src\src\Mod\FoamCAD"
+SRC = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # the tree this check belongs to
 sys.path.insert(0, SRC)
 for _name in tuple(sys.modules):
     if _name in ("foamcad", "Host") or _name.startswith(("foamcad.", "Host.")):

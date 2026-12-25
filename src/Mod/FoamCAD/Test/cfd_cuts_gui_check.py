@@ -125,6 +125,13 @@ def press(widget, key):
     pump(25)
 
 
+def confirm(dock, name, window):
+    """Enter twice: on an untouched form the first one only asks for a value (D5, BUG-3589), the second applies."""
+    press(dock._foamcad_fields[name][0], QtCore.Qt.Key_Return)
+    check(not card_closed(window), "the first Enter on an untouched form only asks for a value")
+    press(dock._foamcad_fields[name][0], QtCore.Qt.Key_Return)
+
+
 def first_field(dock):
     return next(iter(dock._foamcad_fields.values()))[0]
 
@@ -199,7 +206,7 @@ def symmetry(window, images):
 
         select(doc, "Fluid")
         dock = open_tool(window, "FoamCAD_SymmetryCut")
-        press(dock._foamcad_fields["offset"][0], QtCore.Qt.Key_Return)
+        confirm(dock, "offset", window)
         check(card_closed(window), "Enter commits and closes the card")
         added = new_objects(doc, before)
         result = doc.getObject("SymmetryHalf")
@@ -299,7 +306,7 @@ def periodic(window, images):
 
         select(doc, "Fluid")
         dock = open_tool(window, "FoamCAD_PeriodicSector")
-        press(dock._foamcad_fields["angle"][0], QtCore.Qt.Key_Return)
+        confirm(dock, "angle", window)
         check(card_closed(window), "Enter commits and closes the card")
         sector = doc.getObject("PeriodicSector")
         check(sector is not None, "result object PeriodicSector")
@@ -371,7 +378,7 @@ def midsurface(window, images):
 
         select(doc, "Plate")
         dock = open_tool(window, "FoamCAD_Midsurface")
-        press(dock._foamcad_fields["region_name"][0], QtCore.Qt.Key_Return)
+        confirm(dock, "region_name", window)
         check(card_closed(window), "Enter commits and closes the card")
         out = doc.getObject("Midsurface")
         check(out is not None, "result object Midsurface")

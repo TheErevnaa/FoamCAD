@@ -222,10 +222,20 @@ protected:
 private:
     QPixmap getValidationIcon(const char* name, const QSize& size) const;
     void updateText(const Base::Quantity&);
+    /// Shows the text of a quantity. The box keeps the quantity itself, not its rounded text.
+    void showQuantity(const QString& text, const Base::Quantity& quant);
+    void takeQuantity(Base::Quantity quant);
+    void rememberUnit(const Base::Quantity& quant);
+    void stepTo(double unitValue);
+    void settle();
+    void showRefusal(const QString& why);
 
 private:
     QByteArray m_sPrefGrp;
     bool validInput;
+    QString refusal;         // why the typed number was not taken
+    Base::Quantity settled;  // the value before the present typing
+    std::shared_ptr<App::Expression> settledExpression;
 
     /// handle to the parameter group for defaults and history
     ParameterGrp::handle _handle;
@@ -234,6 +244,10 @@ private:
     Base::Quantity actQuantity;
     Base::Unit actUnit;
     double actUnitValue;
+    const Base::Quantity* written = nullptr;  // the exact value of the text being written
+    double shownFactor = 1.0;                 // the unit that the box showed before the typing
+    bool leaving = false;  // only the text changes, nothing to tell
+    std::string shownUnit;
 
     double Maximum;
     double Minimum;

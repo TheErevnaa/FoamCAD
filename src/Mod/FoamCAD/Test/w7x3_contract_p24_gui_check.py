@@ -166,7 +166,7 @@ def scenario(live, lane):
         empty_click(u)
         lane.check(live.undo() - u == 1, "BUG-3343: an empty click commits Offset Entities (1 undo step)",
                    "undo+%s" % (live.undo() - u))
-        lane.check(live.active().get("options_tool") == "SketchOffset", "BUG-3343: Offset stays armed",
+        lane.check(not live.active().get("options_tool"), "OD-1: opened by a single click, Offset closes",
                    live.active())
 
     def own_dock(label, action, dock):
@@ -187,7 +187,7 @@ def scenario(live, lane):
         lane.check(live.undo() - u == 1, "BUG-3343: an empty click commits %s (1 undo step)" % label,
                    "undo+%s" % (live.undo() - u))
         docks = [d.get("objectName") for d in live.ui().get("docks") or []]
-        lane.check(dock in docks, "BUG-3343: %s stays open after the click" % label, docks)
+        lane.check(dock not in docks, "OD-1: opened by a single click, %s closes" % label, docks)
 
     # ---- BUG-3342: Sketcher line, one Esc after the first point -----------------------------------------------
     def line_esc():

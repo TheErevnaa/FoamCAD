@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 
+from foamcad.cad.number_text import read_list
 from foamcad.facade import Quantity
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr, trn
@@ -125,9 +126,8 @@ def mm(value):
 
 def numbers(text, what):
     """'10, 20; 30' -> [10.0, 20.0, 30.0]."""
-    parts = [p for p in str(text).replace(";", ",").split(",") if p.strip()]
     try:
-        return [float(p) for p in parts]
+        return read_list(str(text))
     except ValueError:
         raise ValueError(tr("{what} must be numbers separated by commas, e.g. 10, 20, 30").format(what=what)) from None
 
@@ -1004,13 +1004,15 @@ def offset(picks, values):
 
 def face_distances(text):
     """'Obj.Face1=2; Obj.Face3=-1.5' -> {'Obj.Face1': 2.0, 'Obj.Face3': -1.5} (mm)."""
+    from foamcad.cad.number_text import list_number  # noqa: PLC0415
+
     out = {}
     for chunk in [c for c in str(text).split(";") if c.strip()]:
         ref, sep, value = chunk.partition("=")
         try:
             if not sep or not ref.strip():
                 raise ValueError
-            out[ref.strip()] = float(value)
+            out[ref.strip()] = list_number(value)
         except ValueError:
             raise ValueError(tr("Per-face distances: 'Obj.FaceN=distance' pairs separated by ';', "
                              "e.g. Body.Face1=2; Body.Face2=-1")) from None
@@ -1369,7 +1371,8 @@ def in_target_frame(payload, into, points=(), vectors=(), directions=()):
     ones and the payload says ``frame="world"``. Otherwise it maps ``(point, direction)`` x, y, z tuples (either
     None) into the targets' one frame (`partdesign.into_frame`): each `points` key is moved and turned, each
     `vectors` key (a displacement) only turned; lengths stay mm. Each `directions` key (a unit vector, plain
-    numbers) is only turned and stays plain numbers."""
+    numbers) is only turned and stays plain numbers. A `points` key may hold a list of points (Trim's pieces), a
+    `vectors` key a list of ``{"index", "offset"}`` (Deform's lattice handles)."""
     if into is None:
         payload["frame"] = "world"
         return payload
@@ -1377,12 +1380,22 @@ def in_target_frame(payload, into, points=(), vectors=(), directions=()):
     def floats(value):
         return tuple(mm(c).value for c in value)
 
+    def moved(value):
+        if value and isinstance(value[0], (list, tuple)):
+            return [moved(point) for point in value]
+        return [mm(c) for c in into(floats(value), None)[0]]
+
+    def turned(value):
+        if value and isinstance(value[0], dict):
+            return [dict(handle, offset=turned(handle["offset"])) for handle in value]
+        return [mm(c) for c in into(None, floats(value))[1]]
+
     for key in points:
         if payload.get(key) is not None:
-            payload[key] = [mm(c) for c in into(floats(payload[key]), None)[0]]
+            payload[key] = moved(payload[key])
     for key in vectors:
         if payload.get(key) is not None:
-            payload[key] = [mm(c) for c in into(None, floats(payload[key]))[1]]
+            payload[key] = turned(payload[key])
     for key in directions:
         if payload.get(key) is not None:
             payload[key] = [round(float(c), 12) for c in into(None, tuple(float(c) for c in payload[key]))[1]]
@@ -1506,6 +1519,9 @@ def surface_flatten(picks, values):
 
 #: Stored parameters whose 3-number list is a direction (else a 3-list is a point).
 EDIT_DIRECTION_KEYS = ("direction", "axis", "target_direction")
+#: Stored parameters that are points, and displacements, in the frame of the operation's targets.
+EDIT_POINT_KEYS = ("center", "point", "to_point", "keep", "discard")
+EDIT_VECTOR_KEYS = ("offset", "handles")
 
 
 def surface_edit_ops(surface_ops, recorded):
@@ -1578,6 +1594,30 @@ def edit_params(plan, record, values):
         else:
             out[name] = value
     return out
+
+
+def edit_in_model(record, out_of):
+    """F-21-1: the stored *record* with its points, displacements and directions as the model's numbers: what the
+    edit form shows. `out_of` maps ``(point, direction)`` out of the targets' one frame, as `in_target_frame`'s
+    `into` maps into it."""
+    return in_target_frame(dict(record), out_of, EDIT_POINT_KEYS, EDIT_VECTOR_KEYS, EDIT_DIRECTION_KEYS)
+
+
+def edit_out_of_model(plan, record, params, into, same):
+    """The edited *params* (the model's numbers, `edit_params`) as the operation reads them (`in_target_frame`).
+    `same`: the targets still stand in the frame the form was opened in; a value nobody changed then goes back as
+    stored, digit for digit (a form field rounds a point to 4 decimals)."""
+    shown = {name: default for name, _kind, default, _limit in plan}
+
+    def untouched(name):
+        if name not in shown:
+            return True
+        limit = 1e-9 if name in EDIT_DIRECTION_KEYS else 6e-5
+        return all(abs(float(getattr(a, "value", a)) - float(b)) < limit for a, b in zip(params[name], shown[name]))
+
+    keys = [k for k in EDIT_POINT_KEYS + EDIT_VECTOR_KEYS + EDIT_DIRECTION_KEYS if params.get(k) is not None]
+    kept = {k: record[k] for k in keys if same and untouched(k)}
+    return dict(in_target_frame(dict(params), into, EDIT_POINT_KEYS, EDIT_VECTOR_KEYS, EDIT_DIRECTION_KEYS), **kept)
 
 
 def pick_text(value):

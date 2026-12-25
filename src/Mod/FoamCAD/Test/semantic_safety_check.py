@@ -1136,26 +1136,32 @@ def run_facade_gate(truth: dict) -> None:
 # ------------------------------------------------------------ unattended job
 
 
-def run_job_halt(truth: dict) -> None:
+def run_job_halt(truth: dict, gone: bool = True) -> None:
     """§20.5 target 8, end to end through §15.7's job runner.
 
     The geometry is a Boolean rather than a primitive on purpose. A
     `Part::Box` rebuild supplies rung-1/2 lineage from the primitive
     constructor contract, so a resized box's inlet is accepted automatically
     and correctly -- which is the right behaviour and the wrong fixture for
-    this target. A `Part::Cut` gets no lineage, so the named face on the cut
-    result falls to inference, and §12.15 refuses inference for a critical
-    region. That is the semantic invalidation the target is about.
+    this target. On a `Part::Cut` the named face is followed by its element
+    name, so a longer box alone keeps the outlet (`gone=False`, the control).
+    To take the face away, the tool stands behind the box: the longer box runs
+    into it and ends at the tool's face. That is the semantic invalidation the
+    target is about.
     """
     case_id, expect = truth["case_id"], truth["expect"]
     doc = FoamApp.newDocument("safety_job")
     try:
         base = doc.addObject("Part::Box", "Block")
         base.Length, base.Width, base.Height = 100.0, 60.0, 40.0
-        tool = doc.addObject("Part::Cylinder", "Bore")
-        tool.Radius, tool.Height = 8.0, 200.0
-        tool.Placement = FoamApp.Placement(
-            FoamApp.Vector(50.0, 30.0, -50.0), FoamApp.Rotation())
+        if gone:
+            tool = doc.addObject("Part::Box", "Stop")
+            tool.Length, tool.Width, tool.Height = 200.0, 100.0, 100.0
+            tool.Placement.Base = FoamApp.Vector(140.0, -20.0, -30.0)
+        else:
+            tool = doc.addObject("Part::Cylinder", "Bore")
+            tool.Radius, tool.Height = 8.0, 200.0
+            tool.Placement.Base = FoamApp.Vector(50.0, 30.0, -50.0)
         cut = doc.addObject("Part::Cut", "Body")
         cut.Base, cut.Tool = base, tool
         doc.recompute()
@@ -1196,6 +1202,16 @@ def run_job_halt(truth: dict) -> None:
         ]
         result = JobManager(facade, actor=Actor.AGENT,
                             source=Source.FOAMAGENT).run(steps, job_id="safety")
+
+        if not gone:
+            region = next(iter(regions.regions.values()))
+            held = [cut.Shape.getElement(m.subelement).CenterOfMass.x
+                    for m in regions.membership(region.sem_id, facade.head).members]
+            check(result.ok and all(s.committed for s in result.steps)
+                  and [round(x, 6) for x in held] == [160.0],
+                  f"{case_id}: control, a longer box keeps the outlet on its "
+                  f"face and the job runs to its end (ok={result.ok}, x={held})")
+            return
 
         check(result.ok is expect["job_ok"],
               f"{case_id}: the unattended job did not report success "
@@ -1355,7 +1371,7 @@ ENGINES = {
     "validation_gate": run_validation_gate,
     "facade_gate": run_facade_gate,
     "determinism": run_determinism,
-    "job_halt": run_job_halt,
+    "job_halt": lambda truth: (run_job_halt(truth), run_job_halt(truth, gone=False)),
 }
 
 OCCT_SCENARIOS = {

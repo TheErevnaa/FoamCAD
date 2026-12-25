@@ -156,6 +156,21 @@ def release_grab(view, draggers):
         pass
 
 
+def _shaft_core(coin, bar):
+    """BUG-5063: an unseen rod inside an arrow's square bar. Coin's cube tests a ray against each face apart, so one
+    that meets an edge head-on can miss both: a press exactly on the shaft's centre line picked what lies behind."""
+    core = coin.SoSeparator()
+    unseen = coin.SoDrawStyle()
+    unseen.style = coin.SoDrawStyle.INVISIBLE  # still picked
+    turn = coin.SoRotationXYZ()
+    turn.axis, turn.angle = coin.SoRotationXYZ.Z, pi / 2  # a cylinder stands on +Y, the bar lies along X
+    rod = coin.SoCylinder()
+    rod.radius, rod.height = bar.height.getValue() / 2, bar.width.getValue()
+    for node in (unseen, turn, rod):
+        core.addChild(node)
+    return core
+
+
 def single_head(coin, dragger):
     """BUG-3543: a Translate1 dragger's arrow with one head, along its +X; returns the SoScale nodes that turn it
     (``head_scale``). The parts are copies: Coin shares the stock ones between draggers."""
@@ -165,6 +180,7 @@ def single_head(coin, dragger):
         part.setName('')  # a new dragger finds its stock part by name, and would find this copy
         arrow = part.getChild(part.getNumChildren() - 1)
         arrow.removeChild(arrow.getNumChildren() - 1)  # the bar, the +X cone, the -X cone
+        arrow.addChild(_shaft_core(coin, arrow.getChild(0)))
         turn = coin.SoScale()
         part.insertChild(turn, 0)
         dragger.setPart(name, part)
@@ -395,6 +411,14 @@ def watch_outside_presses(owner, on, handler='_outside_event'):
         event_dispatch.install(app, owner._outside_filter, (QtCore.QEvent.MouseButtonPress,))
 
 
+def left_for_another_program(QtCore, event) -> bool:
+    """BUG-5064: whether a value box loses the keyboard in focus-out *event* because another program came in front.
+    The user has not left the box then: its window keeps the box as its focus widget and gives it the keyboard back."""
+    from .options_host import _qt
+    return (event.reason() == QtCore.Qt.ActiveWindowFocusReason
+            and _qt()[2].QApplication.activeWindow() is None)
+
+
 def pressed_inside(widget, event) -> bool:
     """Whether mouse *event* (any receiver) lands inside *widget*."""
     try:
@@ -616,6 +640,12 @@ def snapped_drag_value(owner, field, value, unit, minimum, maximum):  # pragma: 
     return increment_value(value, unit, drag_increment(field.kind), minimum, maximum)
 
 
+def no_travel(travel, scale) -> bool:
+    """BUG-5061: whether a drag stands where it began: under a thousandth of the handle's size (a fraction of a pixel,
+    the rounding of Coin's own floats)."""
+    return abs(travel) <= 1e-3 * abs(scale)
+
+
 def flip_through_zero(owner, travel, unit, clamped):
     """Pad/Pocket size handle: dragging back past zero reverses the direction.
 
@@ -672,10 +702,10 @@ def dimensions(fields):
     """Only quantities with meaningful geometric dimensions get handles.
 
     Lengths and angles, and numbers given a ``handle_scale`` (SM-45: tension);
-    never a tolerance.
+    never a tolerance, nor the deviation a result may have (BUG-4901).
     """
     return tuple(f for f in fields if f.enabled and 'tolerance' not in f.name
-                 and f.name not in ('deflection', 'merge_gap')  # BUG-3573: a fuzzy gap has no place in the canvas
+                 and f.name not in ('deflection', 'merge_gap', 'max_deviation')  # BUG-3573: a fuzzy gap has no place in the canvas
                  and f.name not in ('sensor_height', 'scale_bar_length')  # M7 D-B063-8: not a model distance
                  and (f.kind in ('length', 'angle')
                       or (f.kind == 'number' and getattr(f, 'handle_scale', 0) > 0)))
@@ -942,7 +972,8 @@ def handle_sides(tool, values):
             return ((size, 1, .5), (size, -1, .5))
         return ()
     if tool == 'Pull' and values.get('symmetric') and str(values.get('mode') or 'Planar') in ('Planar', 'Surface'):
-        return (('distance', 1, 1.0), ('distance', -1, 1.0))
+        size = values.get('size', 'distance')
+        return ((size, 1, 1.0), (size, -1, 1.0))
     return ()
 
 
@@ -972,19 +1003,27 @@ def typed_value(widget, units, text):
     """The number typed *text* gives the field *widget* (arithmetic, units, parameter names; PLAN-021 2C.5).
 
     ValueError when it is not a finite value inside the field's range."""
+    from . import number_box
+    number = number_box.plain(widget, text)
     try:
-        val = float(text)
+        val = float(number)
     except ValueError:
         evaluate = getattr(widget, '_evaluate', None)
         if evaluate is not None:
             val = float(evaluate(text))
         else:
             import FoamApp
-            converted = FoamApp.Units.Quantity(text).getValueAs(units.currentText() if units else '')
+            converted = FoamApp.Units.Quantity(number).getValueAs(units.currentText() if units else '')
             val = float(getattr(converted, 'Value', converted))
     if not isfinite(val) or not widget.minimum() <= val <= widget.maximum():
         raise ValueError(tr('value outside dimension range'))
     return val
+
+
+def refusal(widget, units, text):
+    """Why *text* is not taken: the number cannot be read (F-14-6), or what the field allows."""
+    from . import number_box
+    return number_box.problem(widget, text) or range_message(widget, units)
 
 
 def range_message(widget, units):
@@ -1155,11 +1194,12 @@ _POINTER = {'filter': None, 'widget': None, 'count': 0, 'pos': None, 'modifiers'
 def _view_widget():
     """The 3D view's viewport widget, or None."""
     import FoamGui
+    from .input_context import current_tab
     from .options_host import _qt
     _, _, QtWidgets = _qt()
     try:
         area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
-        sub = area.currentSubWindow() if area is not None else None
+        sub = current_tab(area) if area is not None else None
         view = sub.findChild(QtWidgets.QGraphicsView) if sub is not None else None
         return view.viewport() if view is not None else None
     except Exception:
@@ -1374,6 +1414,15 @@ class FloatingDimensionPill:
                 except Exception:
                     pass
 
+        if parent is None and hasattr(self.view, "graphicsView"):
+            # The tool's own view. The search below finds none when the window has no active view at this moment
+            # or shows two canvases: the box then sat on the main window, never heard the view's keys, and Enter
+            # in the view was dropped.
+            try:
+                gl_widget = parent = self.view.graphicsView().viewport()
+            except (AttributeError, RuntimeError):
+                pass
+
         if parent is None:
             # The native View3DViewerPy exposes Coin managers, not getGLWidget.
             # Resolve the active MDI canvas instead of parenting over status/docks.
@@ -1555,6 +1604,8 @@ class FloatingDimensionPill:
             watch_outside_presses(self, True)
             self._select_on_focus(event)
         elif event.type() == QtCore.QEvent.FocusOut:
+            if left_for_another_program(QtCore, event):
+                return False
             watch_outside_presses(self, False)
             self._view_typing = False
             self.take_typed_text(refocus=False)  # A1-04: leaving the box takes its text
@@ -1665,8 +1716,11 @@ class FloatingDimensionPill:
         self.current_value = float(val)
         if self.line_edit is None:
             return
-        if force or getattr(self.owner, 'moving', False) or not self.line_edit.hasFocus():
-            self.line_edit.setText(f"{self.current_value:.4g}")
+        from .options_host import _has_keyboard
+        # BUG-5062: kept is what was typed; the box a drag left the keyboard in shows every value set after it
+        if (force or getattr(self.owner, 'moving', False) or not self.line_edit.isModified()
+                or not _has_keyboard(self.line_edit)):
+            self.line_edit.setText(self._shown(self.current_value))
 
     def show(self):
         if self.widget is not None:
@@ -1766,7 +1820,7 @@ class FloatingDimensionPill:
             widget.setValue(val)
             note_typed(self.dock, self._field_name())
             self.current_value = widget.value()
-            self.line_edit.setText(f"{self.current_value:.4g}")
+            self.line_edit.setText(self._shown(self.current_value))
             self.set_units(units.currentText() if units else "")
             if self.dock and hasattr(self.dock, "_foamcad_request_preview"):
                 self.dock._foamcad_request_preview()
@@ -1776,7 +1830,7 @@ class FloatingDimensionPill:
         except (ValueError, TypeError, RuntimeError):
             message = tr('Enter a finite value in compatible units within the dimension range')
             try:
-                message = range_message(*self._field_pair())
+                message = refusal(*self._field_pair(), text)
             except TypeError:
                 pass
             self.line_edit.setToolTip(message)
@@ -1812,12 +1866,20 @@ class FloatingDimensionPill:
             self.line_edit.setModified(False)
         return True
 
+    def _box(self):
+        return (self._field_pair() or (None,))[0]
+
+    def _shown(self, value):
+        from . import number_box
+        return number_box.shown(self._box(), value)
+
     def _pending_text(self):
         text = self.line_edit.text().strip()
-        if text == f"{self.current_value:.4g}":
+        from . import number_box
+        if text == self._shown(self.current_value):
             return False
         try:
-            return abs(float(text) - float(self.current_value)) > 1e-9
+            return abs(float(number_box.plain(self._box(), text)) - float(self.current_value)) > 1e-9
         except (TypeError, ValueError):
             return bool(text)
 
@@ -1866,7 +1928,7 @@ class FloatingDimensionPill:
         """Esc in the field: typed text that was never applied goes back to the shown value."""
         if self.line_edit is None or not self._pending_text():
             return False
-        self.line_edit.setText(f"{self.current_value:.4g}")
+        self.line_edit.setText(self._shown(self.current_value))
         self.line_edit.selectAll()
         return True
 
@@ -1891,7 +1953,7 @@ class FloatingDimensionPill:
         # One Esc reverts the typed text and cancels the tool together, as in
         # SpaceClaim/Discovery (TI-A-29); nothing was committed.
         self.current_value = float(self.initial_value)
-        self.line_edit.setText(f"{self.initial_value:.4g}")
+        self.line_edit.setText(self._shown(self.initial_value))
         self.cancel()
 
     def cycle_dimension(self):
@@ -1947,6 +2009,18 @@ class FloatingDimensionPill:
             pass
         return points
 
+    def _other_arrow_points(self):
+        """BUG-5130: widget-space points along the arrows of the tool's other dimensions."""
+        owner = getattr(self, 'owner', None)
+        layer = getattr(owner, 'layer', None)
+        points = []
+        for handle in (layer.handles() if getattr(layer, 'parent', None) is not None else ()):
+            if handle is owner:
+                continue
+            centre, _tip = handle.arrow_points()
+            points += [layer.screen(centre + handle.direction * (k * handle.scale)) for k in (-1.2, -.6, 0, .6, 1.2)]
+        return [p for p in points if p is not None]
+
     def update_position(self, pos_3d=None):
         if pos_3d is not None:
             self._anchor = pos_3d
@@ -1992,7 +2066,8 @@ class FloatingDimensionPill:
                 # edited (BUG-3544, D8): the box never sits over the part it changes.
                 x, y = pill_spot((x, y), (self.widget.width(), self.widget.height()),
                                  None if parent is None else (parent.width(), parent.height()),
-                                 self._handle_screen_points(pos_3d, x, y, parent), self._model_rect(parent))
+                                 self._handle_screen_points(pos_3d, x, y, parent), self._model_rect(parent),
+                                 others=self._other_arrow_points())
             self.widget.move(x, y)
         elif parent is not None and self._anchor_screen is None:
             # Nothing to sit beside yet: the corner. Once placed, a point that cannot be projected leaves the
@@ -2053,14 +2128,15 @@ class FloatingDimensionPill:
             return None
 
 
-def pill_spot(anchor, size, area, keep_clear=(), avoid=None, near=True, margin=10, gap=40):
+def pill_spot(anchor, size, area, keep_clear=(), avoid=None, near=True, margin=10, gap=40, others=()):
     """Where the floating pill goes (BUG-3544, owner D8: the value box stays next to the geometry).
 
     *anchor* is the handle's pixel, *size* the pill's, *area* the view's (None: no clamp). With ``near`` False the
     anchor is the user's dragged spot and is only kept inside the view. Otherwise the first of these that fits:
     a corner 40 px from the handle clear of its grip points *keep_clear* and of *avoid* (the edited body's screen
     box: left, top, right, bottom); the nearest side just outside that box, level with the handle; a corner clear
-    of the grip only (a body that fills the view leaves no room); the first corner.
+    of the grip only (a body that fills the view leaves no room); the first corner. A spot that is also clear of
+    *others*, the points of the tool's other arrows, comes before all of these (BUG-5130).
     """
     x, y = int(round(anchor[0])), int(round(anchor[1]))
     width, height = size
@@ -2074,8 +2150,11 @@ def pill_spot(anchor, size, area, keep_clear=(), avoid=None, near=True, margin=1
     if not near:
         return clamp(x, y)
 
+    def off(points, px, py):
+        return not any(px - 6 <= qx <= px + width + 6 and py - 6 <= qy <= py + height + 6 for qx, qy in points)
+
     def off_grip(px, py):
-        return not any(px - 6 <= qx <= px + width + 6 and py - 6 <= qy <= py + height + 6 for qx, qy in keep_clear)
+        return off(keep_clear, px, py)
 
     def off_body(px, py):
         if avoid is None:
@@ -2097,10 +2176,11 @@ def pill_spot(anchor, size, area, keep_clear=(), avoid=None, near=True, margin=1
         sides = sorted((clamp(*spot) for spot in ((right + 16, y - height // 2), (left - width - 16, y - height // 2),
                                                   (x - width // 2, top - height - 16), (x - width // 2, bottom + 16))),
                        key=lambda spot: abs(spot[0] + width / 2 - x) + abs(spot[1] + height / 2 - y))
-    for spots, fits in ((corners, clear), (sides, clear), (corners, off_grip)):
-        for spot in spots:
-            if fits(*spot):
-                return spot
+    for rest in ((others, ()) if others else ((),)):
+        for spots, fits in ((corners, clear), (sides, clear), (corners, off_grip)):
+            for spot in spots:
+                if fits(*spot) and off(rest, *spot):
+                    return spot
     return corners[0]
 
 def _copy_cursor(on):
@@ -2242,8 +2322,10 @@ class _CanvasLabel:
     def update(self, caption, value, unit):
         self.caption.setText(caption + ':')
         self.units.setText(unit)
-        text = '%.4g' % value
-        if not (self.edit.hasFocus() and self.pending()):
+        from .options_host import _has_keyboard
+        from . import number_box
+        text = number_box.shown((self.pair() or (None,))[0], value)
+        if not (_has_keyboard(self.edit) and self.pending()):
             self.edit.setText(text)
         self.shown = text
         self.frame.adjustSize()
@@ -2253,7 +2335,9 @@ class _CanvasLabel:
         if text == self.shown:
             return False
         try:
-            return abs(float(text) - float(self.shown)) > 1e-12
+            from . import number_box
+            box = (self.pair() or (None,))[0]
+            return abs(float(number_box.plain(box, text)) - float(number_box.plain(box, self.shown))) > 1e-12
         except (TypeError, ValueError):
             return bool(text)
 
@@ -2266,7 +2350,8 @@ class _CanvasLabel:
             widget, units = pair
             widget.setValue(typed_value(widget, units, self.edit.text().strip()))
             note_typed(self.handle.dock, self.handle.name)
-            self.shown = '%.4g' % widget.value()
+            from . import number_box
+            self.shown = number_box.shown(widget, widget.value())
             self.edit.setText(self.shown)
             self.edit.setToolTip('')
             dock = self.handle.dock
@@ -2274,7 +2359,7 @@ class _CanvasLabel:
                 dock._foamcad_request_preview()
             return True
         except (ValueError, TypeError, RuntimeError):
-            message = range_message(*pair) if pair else tr('no active dimension')
+            message = refusal(*pair, self.edit.text().strip()) if pair else tr('no active dimension')
             self.edit.setToolTip(message)
             invalid = getattr(getattr(self.handle, 'dock', None), '_foamcad_set_invalid', None)
             if invalid is not None:
@@ -2313,6 +2398,8 @@ class _CanvasLabel:
             if event.reason() == QtCore.Qt.MouseFocusReason:  # BUG-3569: typing replaces the value
                 QtCore.QTimer.singleShot(0, self.edit.selectAll)
         elif kind == QtCore.QEvent.FocusOut:
+            if left_for_another_program(QtCore, event):
+                return False
             now = time.monotonic()
             if now - self._focused_at < .25 and now - self._reclaimed_at > 1.0 and self._view_took_focus():
                 self._reclaimed_at = now
@@ -2502,7 +2589,7 @@ class CanvasLabels:
             entry.handle = handle
             widget, units = handle.dock._foamcad_fields[handle.name]
             field = handle.fields[handle.name]
-            caption = field.label + (tr(' (other side)') if getattr(handle, 'mirror', False) else '')
+            caption = tr(field.label) + (tr(' (other side)') if getattr(handle, 'mirror', False) else '')
             unit = units.currentText() if units else {'angle': 'deg', 'number': ''}.get(field.kind, 'mm')
             entry.update(caption, widget.value(), unit)
             hint = entry.frame.sizeHint()
@@ -2713,7 +2800,7 @@ class ParameterHandle:
         self.chooser.setAccessibleName('Dimension to drag')
         self.chooser.setObjectName('FoamCADHandleChooser')  # W7-X1: ui_state names it; input_pointer picks it
         for field in self.fields.values():
-            self.chooser.addItem(tr("Drag: {label}").format(label=field.label), field.name)
+            self.chooser.addItem(tr("Drag: {label}").format(label=tr(field.label)), field.name)
         dock.widget().layout().insertWidget(0, self.chooser)
         self.oblique_button = QtWidgets.QPushButton(tr('Switch to Oblique View'), dock.widget())
         self.oblique_button.setToolTip(tr("Handle axis points toward the camera. Switch to isometric view for "
@@ -2724,10 +2811,9 @@ class ParameterHandle:
             # when it returns; re-check as the camera settles or the button
             # stays up over a handle that is already usable (LIVE-006).
             try:
-                import FoamGui
                 from .options_host import _qt
                 QtCore = _qt()[0]
-                FoamGui.activeDocument().activeView().viewIsometric()
+                self.view.viewIsometric()  # BUG-4927: the handle's own view, not a second one in front
                 self.rebuild()
                 for delay in (250, 600, 1200):
                     QtCore.QTimer.singleShot(delay, self.refresh_oblique)
@@ -2964,8 +3050,7 @@ class ParameterHandle:
         if direction is None:
             return False
         try:
-            import FoamGui
-            view = FoamGui.activeDocument().activeView()
+            view = self.view  # BUG-4920: the handle's own view, not the one in front
             if not hasattr(view, 'getViewDirection'):
                 return False
             normal = FoamApp.Vector(direction)
@@ -2992,9 +3077,7 @@ class ParameterHandle:
         if kind != 'angle':
             return axis
         try:
-            import FoamGui
-            view = FoamGui.activeDocument().activeView()
-            return facing_disc_normal(axis, tuple(view.getViewDirection()))
+            return facing_disc_normal(axis, tuple(self.view.getViewDirection()))  # BUG-4920: its own view
         except Exception:  # noqa: BLE001 - no view: the hinge as it is
             return axis
 
@@ -3156,7 +3239,7 @@ class ParameterHandle:
             self._mark_handles()
         self.sync()
         if hasattr(self, 'pill') and self.pill is not None:
-            self.pill.set_label(field.label)
+            self.pill.set_label(tr(field.label))
             units = self.dock._foamcad_fields.get(self.name, (None, None))[1]
             unit_text = units.currentText() if units else {'angle': 'deg', 'number': ''}.get(field.kind, 'mm')
             self.pill.set_units(unit_text)
@@ -3174,7 +3257,7 @@ class ParameterHandle:
         """
         import FoamApp
         pair = self.dock._foamcad_fields.get('direction')
-        if getattr(self, 'name', None) != 'distance' or pair is None:
+        if getattr(self, 'name', None) != getattr(self.dock, '_foamcad_pull_size', 'distance') or pair is None:
             return None
         if getattr(self.dock, '_foamcad_tool_id', '') == 'Move':
             # BUG-3671: Move Face's chosen direction, unsigned: the facade moves every face that way by Distance
@@ -3210,6 +3293,7 @@ class ParameterHandle:
         pair = self.dock._foamcad_fields.get('symmetric')
         if pair and hasattr(pair[0], 'isChecked'):
             values['symmetric'] = bool(pair[0].isChecked())
+        values['size'] = getattr(self.dock, '_foamcad_pull_size', 'distance')  # PLAN-037: Pull edge, Action Surface
         return values
 
     def _sides(self):
@@ -3758,6 +3842,11 @@ class ParameterHandle:
         owner.last_amount = current
         if abs(delta) > 1e-9:
             owner.dragged = True
+        # BUG-5061: a click, or a drag back to where it began, is no travel: the value stays what it was, to the last
+        # digit; the increment and a vertex under the pointer apply to a drag only
+        still = no_travel(owner.accumulated, 1.0 if owner.fields[owner.name].kind == 'angle' else owner.scale)
+        if still:
+            owner.accumulated = 0.0
         travel = owner.accumulated / getattr(owner, 'share', 1.0)
         field = owner.fields[owner.name]
         if field.kind == 'number':  # SM-45: one handle length changes it by handle_scale
@@ -3766,7 +3855,8 @@ class ParameterHandle:
                                 unit, widget.minimum(), widget.maximum())
         value = flip_through_zero(owner, travel, unit, value)
         owner._snap_at = drag_event_position(dragger)  # A1-07: the snap looks where the drag is
-        value = snapped_drag_value(owner, field, value, unit, widget.minimum(), widget.maximum())  # A1-07
+        if not still:
+            value = snapped_drag_value(owner, field, value, unit, widget.minimum(), widget.maximum())  # A1-07
         widget.setValue(value)
         owner.turn_heads(widget.value())  # BUG-4101: the head turns as the drag crosses zero, not at release
         if hasattr(owner, 'pill') and owner.pill is not None:
@@ -4505,11 +4595,15 @@ class MoveTriadHandle:
         if dragger in self.rotation_draggers:
             delta = (delta + 180) % 360 - 180
         self.accumulated += delta
+        # BUG-5061: a click on the triad, or a drag back to where it began, keeps the value as it was
+        still = no_travel(self.accumulated, 1.0 if dragger in self.rotation_draggers else self.scale)
+        if still:
+            self.accumulated = 0.0
         self.last_amount = current
         unit = units.currentText() if units else 'mm'
         val = parameter_value(self.baseline, self.accumulated, unit,
                               widget.minimum(), widget.maximum())
-        if not _ctrl_held():  # BUG-3558: the triad's drags step like every other handle's (A1-07)
+        if not still and not _ctrl_held():  # BUG-3558: the triad's drags step like every other handle's (A1-07)
             kind = 'angle' if dragger in self.rotation_draggers else 'length'
             val = increment_value(val, unit, drag_increment(kind), widget.minimum(), widget.maximum())
         widget.setValue(val)

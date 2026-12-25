@@ -11,6 +11,7 @@ launcher choose or start the FoamCAD window (in the background, through -Resolve
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -326,6 +327,47 @@ class LauncherProcess(unittest.TestCase):
         self.assertIn("[fake launcher] working", errors)
         print(f"BUG-2727 stdio: initialize {initialized:.2f} s, tools/list {listed:.2f} s, launcher released "
               f"{opened:.2f} s, first tool call {answered:.2f} s", file=sys.stderr)
+
+
+@unittest.skipUnless(os.name == "nt" and LAUNCHER.is_file(), "the launcher is a PowerShell script")
+class IgnoredArguments(unittest.TestCase):
+    """BUG-4804: an argument the chosen route does not use is named on stderr. The real script runs in a folder laid
+    out as a release whose python.exe is a harmless system tool, so no server and no FoamCAD starts."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(folder.cleanup)
+        root = Path(folder.name)
+        (root / "bin").mkdir()
+        (root / "Mod" / "FoamCAD" / "Host").mkdir(parents=True)
+        shutil.copy(LAUNCHER, root)
+        shutil.copy(Path(os.environ["SystemRoot"]) / "System32" / "where.exe", root / "bin" / "python.exe")
+        (root / "bin" / "FoamCAD.exe").touch()
+        (root / "Mod" / "FoamCAD" / "Host" / "mcp_entry.py").touch()
+        cls.script = root / LAUNCHER.name
+
+    def notes(self, *arguments):
+        done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(self.script),
+                               *arguments], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertNotIn("[FoamCAD MCP]", done.stdout)  # stdout belongs to the MCP protocol
+        self.assertNotIn("Missing FoamCAD runtime path", done.stderr)
+        return [line for line in done.stderr.splitlines() if "[FoamCAD MCP]" in line]
+
+    def test_checkpoints_with_gui_is_named(self):
+        notes = self.notes("-Gui", "-Checkpoints", "X:\\cp")
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("-Checkpoints is not used with -Gui", notes[0])
+
+    def test_process_id_without_gui_is_named(self):
+        notes = self.notes("-ProcessId", "4242")
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("-ProcessId is only used with -Gui", notes[0])
+
+    def test_arguments_that_are_used_say_nothing(self):
+        self.assertEqual(self.notes("-Gui", "-ProcessId", "4242"), [])
+        self.assertEqual(self.notes("-Checkpoints", "X:\\cp"), [])
+
 
 if __name__ == "__main__":
     unittest.main()

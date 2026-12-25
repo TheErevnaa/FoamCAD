@@ -129,10 +129,10 @@ for level, zoom_out in (("fit", 1.0), ("zoomed out", 2.5)):
 
     # Window capture shows the pill (the scene render used to cover it).
     window = Gui.getMainWindow()
-    shown = agent_session._grab_window(view).toImage()
+    shown = agent_session.grab_widget(window).toImage()
     pill.widget.hide()
     QtTest.QTest.qWait(150)
-    hidden = agent_session._grab_window(view).toImage()
+    hidden = agent_session.grab_widget(window).toImage()
     pill.widget.show()
     QtTest.QTest.qWait(150)
     ratio = shown.devicePixelRatio()

@@ -28,6 +28,8 @@ OP_CALLOUT = "DRAWING.DIMENSION.CALLOUT"
 OP_SERIES = "DRAWING.DIMENSION.SERIES"
 OP_AUTO = "DRAWING.DIMENSION.AUTO"
 OP_IMPORT = "DRAWING.DIMENSION.IMPORT"
+DETAIL = "TechDraw::DrawViewDetail"
+BROKEN = "TechDraw::DrawBrokenView"
 
 LEADER = "TechDraw::DrawLeaderLine"
 RICH = "TechDraw::DrawRichAnno"
@@ -56,21 +58,173 @@ def _last(ctx, kind):
     return {}
 
 
+def axes(view):
+    """(direction, x direction) a view looks along. TechDraw draws a detail in those of its base view and leaves its
+    own at the front view's; DRAWING.VIEW.DETAIL sets them, one made before it did needs a Refresh (BUG-4880)."""
+    if getattr(view, "TypeId", "") == DETAIL and view.BaseView is not None:
+        view = view.BaseView
+    return HD._vec(view.Direction), HD._vec(view.XDirection)
+
+
 def view_frame(view):
-    return M.view_frame(HD._vec(view.Direction), HD._vec(view.XDirection))
+    return M.view_frame(*axes(view))
 
 
 def view_box(view):
     return HD._union_box(list(view.Source))
 
 
-def to_page(view, point, box=None):
-    """Sheet position (mm) of a model point drawn in ``view`` (TechDraw centres a view on its sources' box)."""
+def rotation(view):
+    """Degrees ``view`` is turned on the sheet, counterclockwise."""
+    return HD._num(getattr(view, "Rotation", 0.0))
+
+
+def _whole(view, point):
+    """(u, v) mm of a model point from the centre of the sources' box, along the view's axes."""
     from . import bom as BOM  # noqa: PLC0415
 
-    u, v = BOM.view_local(box or view_box(view), HD._vec(view.Direction), HD._vec(view.XDirection), tuple(point))
+    return BOM.view_local(view_box(view), *axes(view), tuple(point))
+
+
+def is_part_of_view(view):
+    """Whether ``view`` draws its sources shifted: a detail (centred on its anchor) or a broken view (BUG-4880)."""
+    return getattr(view, "TypeId", "") in (DETAIL, BROKEN)
+
+
+def break_spans(view):
+    """([(low, high), ...] across, the same upwards): what a broken view leaves out, in the frame of ``_whole``."""
+    spans = ([], [])
+    for item in getattr(view, "Breaks", None) or ():
+        cuts = [[_whole(view, v.Point) for v in edge.Vertexes] for edge in item.Shape.Edges]
+        for axis in (0, 1):
+            if all(abs(cut[0][axis] - cut[-1][axis]) < 1e-6 for cut in cuts):
+                spans[axis].append((min(c[0][axis] for c in cuts), max(c[0][axis] for c in cuts)))
+    return spans
+
+
+_TURN_SHIFTS = {}  # what turn_shift measured last
+
+
+def turn_shift(base):
+    """BUG-4929: how far the middle of the sources' box lies from where a detail of ``base`` takes it to be once
+    ``base`` is turned: TechDraw turns the whole part first and centres it anew, on the box of the turned part."""
+    from . import bom as BOM  # noqa: PLC0415
+
+    if not rotation(base) or base.isDerivedFrom("TechDraw::DrawViewSection"):
+        return 0.0, 0.0  # a section is centred already
+    import FoamApp  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    box, look, across = view_box(base), HD._vec(base.Direction), HD._vec(base.XDirection)
+    shapes = [s.Shape for s in base.Source]
+    key = (box, look, across, rotation(base), tuple(s.hashCode() for s in shapes))
+    if key not in _TURN_SHIFTS:
+        d = FoamApp.Vector(*look)
+        x = d.cross(FoamApp.Vector(0, 0, 1))  # ShapeUtils::getViewAxis: the box is measured level
+        x = x if x.Length > 1e-7 else FoamApp.Vector(1, 0, 0)
+        level = FoamApp.Rotation(x, d.cross(x), d, "ZXY")
+        part = Part.makeCompound(shapes)
+        part.Placement = FoamApp.Placement(FoamApp.Vector(), level.inverted() * FoamApp.Rotation(d, rotation(base))) \
+            * part.Placement
+        middle = level * part.optimalBoundingBox(True, False).Center
+        zero = (0.0,) * 6
+        was = BOM.turned(BOM.view_local(zero, look, across, [(box[i] + box[i + 3]) / 2.0 for i in range(3)]), rotation(base))
+        now = BOM.view_local(zero, look, across, (middle.x, middle.y, middle.z))
+        _TURN_SHIFTS.clear()
+        _TURN_SHIFTS[key] = was[0] - now[0], was[1] - now[1]
+    return _TURN_SHIFTS[key]
+
+
+def anchor_at(base, at):
+    """The ``AnchorPoint`` of a detail of ``base`` that shows ``at`` (of ``_whole``) in its middle."""
+    from . import bom as BOM  # noqa: PLC0415
+
+    (u, v), shift = BOM.turned(at, rotation(base)), turn_shift(base)
+    return u + shift[0], v + shift[1]
+
+
+def drawn_at(view):
+    """The function that says where ``view`` draws a point ``(u, v)`` of ``_whole``; the inverse of ``whole_point``."""
+    from . import bom as BOM  # noqa: PLC0415
+
+    if view.TypeId == DETAIL:
+        turn, shift, anchor = rotation(view.BaseView), turn_shift(view.BaseView), view.AnchorPoint
+        return lambda at: tuple(a + s - c for a, s, c in zip(BOM.turned(at, turn), shift, (anchor.x, anchor.y)))
+    if view.TypeId == BROKEN:
+        spans, gap, centre = break_spans(view), HD._num(view.Gap), _whole(view, view.getCompressedCenter())
+        return lambda at: tuple(BOM.closed_up(a, s, gap) - c for a, s, c in zip(at, spans, centre))
+    return lambda at: at
+
+
+def point_drawer(view):
+    """``view_point`` for many points: the view is read once."""
+    from . import bom as BOM  # noqa: PLC0415
+
+    box, look, drawn = view_box(view), axes(view), drawn_at(view)
+    return lambda point: drawn(BOM.view_local(box, *look, tuple(point)))
+
+
+def view_point(view, point):
+    """(u, v) mm at which ``view`` draws a model point: from the view's centre, unscaled, before its Rotation."""
+    return point_drawer(view)(point)
+
+
+def drawn_half(view):
+    """(half the width, half the height) mm of what ``view`` draws, unscaled: a detail's circle, a broken view closed
+    up, else the whole part (BUG-4951)."""
+    if view.TypeId == DETAIL:
+        return HD._num(view.Radius), HD._num(view.Radius)
+    box, at = view_box(view), point_drawer(view)
+    corners = [at((x, y, z)) for x in box[::3] for y in box[1::3] for z in box[2::3]]
+    return tuple((max(c[i] for c in corners) - min(c[i] for c in corners)) / 2.0 for i in (0, 1))
+
+
+def whole_point(view, u, v):
+    """``view_point`` read back: where the drawn point ``u, v`` lies on the whole, unbroken part (``_whole``)."""
+    from . import bom as BOM  # noqa: PLC0415
+
+    if view.TypeId == DETAIL:
+        shift = turn_shift(view.BaseView)
+        return BOM.turned((u + view.AnchorPoint.x - shift[0], v + view.AnchorPoint.y - shift[1]), -rotation(view.BaseView))
+    if view.TypeId == BROKEN:
+        centre = _whole(view, view.getCompressedCenter())
+        return tuple(BOM.opened_up(a + c, s, HD._num(view.Gap)) for a, s, c in zip((u, v), break_spans(view), centre))
+    return u, v
+
+
+def _shows(view, point):
+    if view.TypeId == DETAIL:
+        return math.hypot(*view_point(view, point)) <= HD._num(view.Radius)
+    u, v = _whole(view, point)
+    return not any(low < a < high for a, spans in zip((u, v), break_spans(view)) for low, high in spans)
+
+
+def drawn_middle(view, points):
+    """The first of the model ``points`` along an edge when the view draws all of them or none, else the middle of the
+    longest stretch it draws: an arrow belongs on the part of the edge that is there (BUG-4880)."""
+    runs = [[]]
+    for point in points[1:]:
+        if _shows(view, point):
+            runs[-1].append(point)
+        elif runs[-1]:
+            runs.append([])
+    longest = max(runs, key=len)
+    return points[0] if len(longest) in (0, len(points) - 1) else longest[len(longest) // 2]
+
+
+def to_page(view, point):
+    """Sheet position (mm) of a model point drawn in ``view`` (TechDraw centres a view on its sources' box and
+    turns it by its Rotation)."""
+    return sheet_point(view, *view_point(view, point))
+
+
+def sheet_point(view, u, v):
+    """Sheet position (mm) of ``u, v`` in the view's own frame (unscaled, before its Rotation: BUG-4848)."""
+    from . import bom as BOM  # noqa: PLC0415
+
     scale = HD._num(view.Scale)
     ox, oy = HD._view_origin(view)
+    u, v = BOM.turned((u, v), rotation(view))
     return ox + u * scale, oy + v * scale
 
 
@@ -81,9 +235,15 @@ def _edge_tip(edge, kind, view, params):
         c = edge.Curve.Center
         r = edge.Curve.Radius
         k = math.sqrt(0.5)
-        return (c.x + r * k * (x[0] + up[0]), c.y + r * k * (x[1] + up[1]), c.z + r * k * (x[2] + up[2]))
+        rim = (c.x + r * k * (x[0] + up[0]), c.y + r * k * (x[1] + up[1]), c.z + r * k * (x[2] + up[2]))
+        if is_part_of_view(view) and not _shows(view, rim):
+            return drawn_middle(view, [rim] + [(p.x, p.y, p.z) for p in edge.discretize(65)])
+        return rim
     mid = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2.0)
-    return (mid.x, mid.y, mid.z)
+    mid = (mid.x, mid.y, mid.z)
+    if is_part_of_view(view):
+        return drawn_middle(view, [mid] + [(p.x, p.y, p.z) for p in edge.discretize(65)])
+    return mid
 
 
 def callout_text(source, name, kind, view, options):
@@ -129,8 +289,7 @@ def callout_text(source, name, kind, view, options):
 def leader_points(tip, end, reference=0.0):
     """Way points of a leader from ``tip`` to ``end`` (sheet mm, +y up) as deltas from the tip with +y down.  With
     ``reference`` the line continues from ``end`` (its knee) as a horizontal reference line of that length, away
-    from the tip: a weld symbol sits on it.  BUG-4702: TechDraw draws a leader's last segment level
-    (``AutoHorizontal``), so a weld leader of two points lay flat along the edge and had no arrow line."""
+    from the tip: a weld symbol sits on it (BUG-4702)."""
     dx, dy = end[0] - tip[0], -(end[1] - tip[1])
     points = [(0.0, 0.0), (dx, dy)]
     if reference:
@@ -150,14 +309,95 @@ def make_leader(doc, page, view, tip, end, name, reference=0.0):
 
 
 def set_leader(leader, view, tip, end, reference=0.0):
-    """(Re)aim a leader: its attach point is the tip (unscaled, from the view centre), its way points the deltas."""
-    import FoamApp  # noqa: PLC0415
+    """(Re)aim a leader: its attach point is the tip (unscaled, from the view centre), its way points the deltas.
+    TechDraw turns both with the view, so they are stored turned back (BUG-4848)."""
+    leader.X, leader.Y = _attach_point(view, tip)
+    _set_way(leader, view, leader_points(tip, end, reference), 0.0)
+
+
+def _attach_point(view, tip):
+    from . import bom as BOM  # noqa: PLC0415
 
     scale = HD._num(view.Scale)
     ox, oy = HD._view_origin(view)
-    leader.X = (tip[0] - ox) / scale
-    leader.Y = (tip[1] - oy) / scale
-    leader.WayPoints = [FoamApp.Vector(x, y, 0.0) for x, y in leader_points(tip, end, reference)]
+    return BOM.turned(((tip[0] - ox) / scale, (tip[1] - oy) / scale), -rotation(view))
+
+
+def _set_way(leader, view, points, turn):
+    """Store way points (+y down) that are drawn as they should be when the view is turned by ``turn``."""
+    import FoamApp  # noqa: PLC0415
+
+    from . import bom as BOM  # noqa: PLC0415
+
+    back = [BOM.turned((x, -y), turn - rotation(view)) for x, y in points]
+    leader.AutoHorizontal = False  # BUG-4848: it laid the last leg flat, so a plain leader missed its note
+    leader.WayPoints = [FoamApp.Vector(x, -y, 0.0) for x, y in back]
+    HD._set_prop(leader, "FcTurn", "%.9g" % rotation(view))
+    HD._set_prop(leader, "FcStop", _way_end(leader))
+
+
+def _way_end(leader):
+    end = leader.WayPoints[-1]
+    return "%.4f,%.4f" % (round(end.x, 4) + 0.0, round(end.y, 4) + 0.0)  # + 0.0: no "-0.0000"
+
+
+def aims_at_text(leader, anno):
+    """Whether ``leader`` is a straight line that ends where it was put for its note ``anno``: one the user bent or
+    ended elsewhere stays as it is. A drawing from before BUG-4881 has no ``FcStop``; its leaders end at the middle."""
+    if leader is None or leader.LeaderParent is None or len(leader.WayPoints) != 2:
+        return False
+    if getattr(leader, "FcStop", ""):
+        return leader.FcStop == _way_end(leader)
+    tip, end = leader_drawn(leader)
+    return math.hypot(end[0] - tip[0] - HD._num(anno.X), end[1] - tip[1] - HD._num(anno.Y)) < 0.01
+
+
+def stop_at_text(leader, anno) -> bool:
+    """BUG-4881: end the leader of a note or a callout at the frame of its text, still aimed at its middle. True when
+    the leader changed."""
+    from . import text_size as TS  # noqa: PLC0415
+
+    if not aims_at_text(leader, anno):
+        return False
+    end = TS.cut((HD._num(anno.X), HD._num(anno.Y)), TS.note_box(anno.AnnoText, anno.ShowFrame))
+    tip, now = leader_drawn(leader)
+    if math.hypot(now[0] - tip[0] - end[0], now[1] - tip[1] - end[1]) < 1e-3:
+        return False
+    _set_way(leader, leader.LeaderParent, [(0.0, 0.0), (end[0], -end[1])], 0.0)
+    return True
+
+
+def leader_drawn(leader):
+    """Sheet points (mm) of a leader as TechDraw draws it, its arrow tip first."""
+    from . import bom as BOM  # noqa: PLC0415
+
+    view = leader.LeaderParent
+    tip = sheet_point(view, HD._num(leader.X), HD._num(leader.Y))
+    way = [BOM.turned((p.x, -p.y), rotation(view)) for p in leader.WayPoints]
+    return [(tip[0] + x, tip[1] + y) for x, y in way] or [tip]
+
+
+def follow_tip(leader, view, tip) -> bool:
+    """Move a leader's arrow to ``tip`` (sheet mm) and keep its line as it is drawn, also when the view was turned
+    since (``FcTurn``: the turn its way points are stored for). True when something changed."""
+    want = _attach_point(view, tip)
+    turn = HD._num(getattr(leader, "FcTurn", "") or 0.0)
+    changed = False
+    if abs(HD._num(leader.X) - want[0]) > 1e-6 or abs(HD._num(leader.Y) - want[1]) > 1e-6:
+        leader.X, leader.Y = want
+        changed = True
+    if abs(turn - rotation(view)) > 1e-6 or leader.AutoHorizontal:  # AutoHorizontal: made by an older version
+        _set_way(leader, view, [(p.x, p.y) for p in leader.WayPoints], turn)
+        changed = True
+    return changed
+
+
+def redraw(*objects):
+    """Paint changed leaders and notes: TechDraw does so when they are recomputed, not when they are changed, and a
+    refresh runs after the document's recompute (BUG-4848: a leader that was put right stayed on the sheet as it was)."""
+    for obj in objects:
+        if obj is not None:
+            obj.recompute()
 
 
 def make_rich(doc, page, leader, text, name, dx, dy):
@@ -269,6 +509,7 @@ def styled(annotate):
         kind = payload["kind"]
         if kind == "note":
             obj.AnnoText = rich_html(payload["text"], size, font)
+            stop_at_text(doc.getObject(obj.FcLeader) if obj.FcLeader else None, obj)
         else:
             params = ctx.command.params
             style_symbol(doc, obj, kind, font, size, params.get("x") is not None and params.get("y") is not None)
@@ -307,13 +548,13 @@ def callout(ctx) -> None:
         raise HD._fail("%s: %s" % (OP_CALLOUT, exc)) from None
     page = view.findParentPage()
     tip = to_page(view, tip3)
-    if params.get("x") is not None and params.get("y") is not None:
-        end = (HD._mm(ctx, params["x"], "x"), HD._mm(ctx, params["y"], "y"))
-    else:
+    end = HD._sheet_xy(ctx)
+    if end is None:
         end = (tip[0] + LABEL_OFFSET[0], tip[1] + LABEL_OFFSET[1])
     name = params.get("name", "Callout")
     leader = make_leader(doc, page, view, tip, end, "%sLeader" % name)
     anno = make_rich(doc, page, leader, text, name, end[0] - tip[0], end[1] - tip[1])
+    stop_at_text(leader, anno)
     for obj, role in ((leader, "callout_leader"), (anno, "callout")):
         HD._set_prop(obj, "FcRole", role)
     for key, value in (("FcKind", kind), ("FcSource", record["source"]), ("FcEdge", record["name"]),
@@ -391,15 +632,10 @@ def refresh_callout(doc, anno):
             HD._set_prop(anno, "FcStatus", M.STATUS_DANGLING)
             HD._set_prop(anno, "FcReason", str(exc))
             anno.AnnoText = rich_html("DANGLING")
+            stop_at_text(leader, anno)
+            redraw(leader, anno)
             return {"callout": anno.Name, "status": M.STATUS_DANGLING, "reason": str(exc), "text": None, "changed": True}
-        tip = to_page(view, tip3)
-        end = (HD._num(view.X) + HD._num(leader.X) * HD._num(view.Scale) + HD._num(anno.X),
-               HD._num(view.Y) + HD._num(leader.Y) * HD._num(view.Scale) + HD._num(anno.Y))
-        moved = abs(tip[0] - (HD._num(view.X) + HD._num(leader.X) * HD._num(view.Scale))) > 1e-4 or \
-            abs(tip[1] - (HD._num(view.Y) + HD._num(leader.Y) * HD._num(view.Scale))) > 1e-4
-        if moved:
-            wp = leader.WayPoints[-1]
-            set_leader(leader, view, tip, (tip[0] + wp.x, tip[1] - wp.y))
+        if follow_tip(leader, view, to_page(view, tip3)):
             changed = True
         if anno.FcStatus != M.STATUS_OK or text != anno.FcText:
             HD._set_prop(anno, "FcStatus", M.STATUS_OK)
@@ -408,6 +644,9 @@ def refresh_callout(doc, anno):
             HD._set_prop(anno, "FcText", text)
             anno.AnnoText = rich_html(text)
             changed = True
+    if stop_at_text(leader, anno) or changed:
+        changed = True
+        redraw(leader, anno)
     flagged = anno.FcStatus != M.STATUS_OK
     return {"callout": anno.Name, "status": anno.FcStatus, "reason": anno.FcReason,
             "text": None if flagged else text, "changed": changed}
@@ -456,14 +695,13 @@ def series(ctx) -> None:
     spacing = HD._mm(ctx, params["spacing"], "spacing") if params.get("spacing") is not None else 8.0
     if not spacing > 0:
         raise HD._fail("%s: spacing must be greater than zero" % OP_SERIES)
-    side = params.get("side") or ("-" if axis == "horizontal" else "+")
+    side = params.get("side") or "-"
     records = [_vertex_ref(ctx, view, text, "points[%d]" % i) for i, text in enumerate(points)]
-    box = view_box(view)
-    x, up, _d = view_frame(view)
+    at = point_drawer(view)
     coords = []
     for record in records:
         p = doc.getObject(record["source"]).Shape.getElement(record["name"]).Point
-        coords.append(_local(box, view, (p.x, p.y, p.z)))
+        coords.append(at((p.x, p.y, p.z)))
     index = 0 if axis == "horizontal" else 1
     if mode == "chain":
         order = sorted(range(len(records)), key=lambda i: coords[i][index])
@@ -471,7 +709,7 @@ def series(ctx) -> None:
     else:
         pairs = [(0, i) for i in range(1, len(records))]
     kind = "horizontal" if axis == "horizontal" else "vertical"
-    w, h, _depth = M.projected_extent(box, HD._vec(view.Direction), HD._vec(view.XDirection))
+    half_w, half_h = drawn_half(view)
     scale = HD._num(view.Scale)
     sign = -1.0 if side == "-" else 1.0
     offsets = X.series_offsets(len(pairs), spacing, "baseline" if mode == "baseline" else mode)
@@ -488,14 +726,14 @@ def series(ctx) -> None:
         dim = doc.getObject(_last(ctx, "drawing_dimension")["dimension"])
         if axis == "horizontal":
             text_u = coords[b][0] if mode == "ordinate" else (coords[a][0] + coords[b][0]) / 2.0
-            row = sign * (h / 2.0 * scale + FIRST_ROW_MM + extra)
+            row = sign * (half_h * scale + FIRST_ROW_MM + extra)
             dim.X = text_u * scale
             dim.Y = row  # M7 D-B073-3: '-' below the part, '+' above, as the option says (it was the other way)
         else:
             text_v = coords[b][1] if mode == "ordinate" else (coords[a][1] + coords[b][1]) / 2.0
-            col = sign * (w / 2.0 * scale + FIRST_ROW_MM + extra)
+            col = sign * (half_w * scale + FIRST_ROW_MM + extra)
             dim.X = col
-            dim.Y = -text_v * scale
+            dim.Y = text_v * scale  # BUG-4852: up on the sheet, as the view
         HD._set_prop(dim, "FcSeries", mode)
         apply_ordinate_style(dim, mode)
         made.append(dim.Name)
@@ -506,20 +744,15 @@ def series(ctx) -> None:
         "values_mm": [] if HD._deferred(ctx) else [HD._num(doc.getObject(n).getRawValue()) for n in made]}))
 
 
-def _local(box, view, point):
-    from . import bom as BOM  # noqa: PLC0415
-
-    return BOM.view_local(box, HD._vec(view.Direction), HD._vec(view.XDirection), point)
-
-
 # ------------------------------------------------------------------ automatic dimensioning
 
 
 def _model_features(view):
     """(vertices [(ref, u, v)], circles [(ref, diameter, depth)] seen face-on, profiles of the curved edges for
-    ``X.auto_pick``) of the objects drawn in ``view``."""
-    box = view_box(view)
+    ``X.auto_pick``) of the objects drawn in ``view``; of a detail only what lies whole inside its circle (BUG-4951)."""
+    at = point_drawer(view)
     x, up, d = view_frame(view)
+    radius = HD._num(view.Radius) if view.TypeId == DETAIL else None
     vertices, circles, profiles = [], [], []
     for source in view.Source:
         shape = getattr(source, "Shape", None)
@@ -527,14 +760,18 @@ def _model_features(view):
             continue
         for number, vertex in enumerate(shape.Vertexes, start=1):
             p = vertex.Point
-            u, v = _local(box, view, (p.x, p.y, p.z))
+            u, v = at((p.x, p.y, p.z))
+            if radius is not None and math.hypot(u, v) > radius:
+                continue
             vertices.append(("%s.Vertex%d" % (source.Name, number), u, v))
         for number, edge in enumerate(shape.Edges, start=1):
             name = HD._geom_name(edge)
             if name == "Line" or edge.Degenerated:
                 continue
+            if radius is not None and any(math.hypot(*at((p.x, p.y, p.z))) > radius for p in edge.discretize(33)):
+                continue
             if not name.startswith("Circle") or not edge.isClosed():
-                points = [_local(box, view, (p.x, p.y, p.z)) for p in edge.discretize(33)]
+                points = [at((p.x, p.y, p.z)) for p in edge.discretize(33)]
                 ends = [(min(p[i] for p in points), max(p[i] for p in points)) for i in (0, 1)]
                 profiles.append({"name": "%s.Edge%d" % (source.Name, number), "diameter": None,
                                  "centre": tuple((a + b) / 2.0 for a, b in ends),
@@ -544,7 +781,7 @@ def _model_features(view):
             centre = edge.Curve.Center
             profiles.append({
                 "name": "%s.Edge%d" % (source.Name, number), "diameter": 2.0 * edge.Curve.Radius,
-                "centre": _local(box, view, (centre.x, centre.y, centre.z)),
+                "centre": at((centre.x, centre.y, centre.z)),
                 "half": tuple(edge.Curve.Radius * max(0.0, 1.0 - (axis.x * w[0] + axis.y * w[1] + axis.z * w[2]) ** 2)
                               ** 0.5 for w in (x, up))})
             if abs(abs(axis.x * d[0] + axis.y * d[1] + axis.z * d[2]) - 1.0) > 1e-6:
@@ -689,31 +926,29 @@ def _place_auto(doc, made, overall, facing):
     for target, item in made:
         by_view.setdefault(target.Name, (target, []))[1].append(item)
     for target, items in by_view.values():
-        box = view_box(target)
-        w, h, _depth = M.projected_extent(box, HD._vec(target.Direction), HD._vec(target.XDirection))
         scale = HD._num(target.Scale)
+        half = tuple(size * scale for size in drawn_half(target))
         round_dims, centres = [], []
         for item in items:
             dim = doc.getObject(item["dimension"])
             if item["kind"] == "horizontal":
-                dim.X, dim.Y = 0.0, h / 2.0 * scale + FIRST_ROW_MM
+                dim.X, dim.Y = 0.0, half[1] + FIRST_ROW_MM
             elif item["kind"] == "vertical":
-                dim.X, dim.Y = w / 2.0 * scale + FIRST_ROW_MM, 0.0
+                dim.X, dim.Y = half[0] + FIRST_ROW_MM, 0.0
             elif item["kind"] == "diameter":
-                centre = _edge_centre(doc, target, box, item["edge"])
+                centre = _edge_centre(doc, target, item["edge"])
                 if item["edge"] in facing(target) or centre is None:
                     round_dims.append(dim)
                     centres.append((0.0, 0.0) if centre is None else (centre[0] * scale, centre[1] * scale))
                 elif overall.get(item["edge"]) == "vertical":
-                    dim.X, dim.Y = centre[0] * scale, h / 2.0 * scale + 2.5 * FIRST_ROW_MM
+                    dim.X, dim.Y = centre[0] * scale, half[1] + 2.5 * FIRST_ROW_MM
                 else:
-                    dim.X, dim.Y = w / 2.0 * scale + 2.5 * FIRST_ROW_MM, centre[1] * scale
-        half = (w / 2.0 * scale, h / 2.0 * scale)
+                    dim.X, dim.Y = half[0] + 2.5 * FIRST_ROW_MM, centre[1] * scale
         for dim, (x, y) in zip(round_dims, X.round_label_spots(centres, half, FIRST_ROW_MM, FIRST_ROW_MM)):
             dim.X, dim.Y = x, y
 
 
-def _edge_centre(doc, view, box, ref):
+def _edge_centre(doc, view, ref):
     """(u, v) mm in ``view`` of the centre of the circle ``ref`` ('Object.EdgeN'), or None."""
     source, _dot, edge = ref.partition(".")
     obj = doc.getObject(source)
@@ -721,7 +956,7 @@ def _edge_centre(doc, view, box, ref):
         c = obj.Shape.getElement(edge).Curve.Center
     except Exception:  # noqa: BLE001 - not a circle any more: the caller keeps the default spot
         return None
-    return _local(box, view, (c.x, c.y, c.z))
+    return view_point(view, (c.x, c.y, c.z))
 
 
 # ------------------------------------------------------------------ model-items import
@@ -775,7 +1010,11 @@ def _find_vertex(shape, point):
 
 def _vertex_of(sketch, geo_index, pos):
     """Model-space point of a sketch geometry's end point (pos 1 start, 2 end, 3 centre), or None."""
+    import FoamApp  # noqa: PLC0415
+
     placement = sketch.getGlobalPlacement() if hasattr(sketch, "getGlobalPlacement") else sketch.Placement
+    if geo_index == -1 and pos == 1:
+        return placement.multVec(FoamApp.Vector(0, 0, 0))  # the sketch's origin
     geo = sketch.Geometry[geo_index] if geo_index >= 0 else None
     if geo is None:
         return None
@@ -787,12 +1026,32 @@ def _vertex_of(sketch, geo_index, pos):
     return None
 
 
-def model_items(source, sketch):
+def _drawn_kind(view, axis, a, b, aligned):
+    """(kind, why) of a sketch's DistanceX / DistanceY from ``a`` to ``b`` in ``view``.  It is measured along the
+    sketch's own ``axis``, which is the sheet's horizontal or vertical only when the sketch is not turned in the view
+    (BUG-4860); a turned one is drawn ``aligned`` with its line, and refused when the line is not along the axis."""
+    def parallel(p, q):
+        return abs(sum(i * j for i, j in zip(p, q))) > (1.0 - 1e-9) * math.hypot(*p) * math.hypot(*q)
+
+    x, up, _d = view_frame(view)
+    axis = (axis.x, axis.y, axis.z)
+    if parallel(axis, x):
+        return "horizontal", None
+    if parallel(axis, up):
+        return "vertical", None
+    if parallel(axis, (b.x - a.x, b.y - a.y, b.z - a.z)):
+        return aligned, None
+    return aligned, "it is measured along an axis of its sketch that is turned in this view"
+
+
+def model_items(source, sketch, view):
     """What each driving dimension of ``sketch`` asks of the drawing: ``[(label, kind, ref_a, ref_b | None, why)]``.
 
     ``ref`` is ``Edge`` / ``Vertex`` names found in ``source``'s shape; an item the shape has no match for has its
     reference ``None`` and the reason in ``why``.
     """
+    import FoamApp  # noqa: PLC0415
+
     shape = source.Shape
     items = []
     placement = sketch.getGlobalPlacement() if hasattr(sketch, "getGlobalPlacement") else sketch.Placement
@@ -810,16 +1069,24 @@ def model_items(source, sketch):
             items.append((label, kind, edge, None, None if edge else "no circle of %s sits at that centre and radius" % source.Name))
             continue
         kind = {"Distance": "length", "DistanceX": "horizontal", "DistanceY": "vertical"}[c.Type]
-        if c.Second == -2000 or c.Second is None or c.Second < -1000:
+        axis = None if c.Type == "Distance" else placement.Rotation.multVec(
+            FoamApp.Vector(1, 0, 0) if c.Type == "DistanceX" else FoamApp.Vector(0, 1, 0))
+        alone = c.Second is None or c.Second < -1000
+        if alone and not (axis is not None and c.FirstPos):
             geo = sketch.Geometry[c.First] if 0 <= c.First < len(sketch.Geometry) else None
             ends = _global_points(sketch, geo) if geo is not None else None
             if ends is None:
                 items.append((label, kind, None, None, "it dimensions something other than a straight line"))
                 continue
             edge = _find_line(shape, *ends)
-            items.append((label, kind, edge, None, None if edge else "no straight edge of %s lies on that line" % source.Name))
+            why = None if edge else "no straight edge of %s lies on that line" % source.Name
+            if edge and axis is not None:
+                kind, why = _drawn_kind(view, axis, *ends, "length")
+            items.append((label, kind, None if why else edge, None, why))
         else:
-            pa, pb = _vertex_of(sketch, c.First, c.FirstPos), _vertex_of(sketch, c.Second, c.SecondPos)
+            # one point alone is dimensioned from the sketch's origin (BUG-4860: its whole line was measured)
+            pa = _vertex_of(sketch, c.First, c.FirstPos)
+            pb = _vertex_of(sketch, -1, 1) if alone else _vertex_of(sketch, c.Second, c.SecondPos)
             if pa is None or pb is None:
                 items.append((label, kind, None, None, "it dimensions points the model has no vertex for"))
                 continue
@@ -828,7 +1095,8 @@ def model_items(source, sketch):
                 items.append((label, kind if kind != "length" else "distance", None, None,
                               "no vertex of %s lies at one of its points" % source.Name))
             else:
-                items.append((label, kind if kind != "length" else "distance", va, vb, None))
+                kind, why = ("distance", None) if axis is None else _drawn_kind(view, axis, pa, pb, "distance")
+                items.append((label, kind, None if why else va, None if why else vb, why))
     return items
 
 
@@ -857,7 +1125,7 @@ def import_dimensions(ctx) -> None:
     name = params.get("name", "Imported")
     count = 0
     for source, sketch in candidates:
-        for label, kind, ref_a, ref_b, why in model_items(source, sketch):
+        for label, kind, ref_a, ref_b, why in model_items(source, sketch, view):
             refs = [r for r in (ref_a, ref_b) if r]
             entry = {"item": label, "kind": kind, "sketch": sketch.Name}
             if why:

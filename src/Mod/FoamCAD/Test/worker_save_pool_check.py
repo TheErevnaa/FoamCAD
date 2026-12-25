@@ -3,7 +3,7 @@
 
 A real one-worker WorkerPool (a FoamCADCmd child process) holds the replica. The "GUI thread" is this script's
 main thread: it runs the queued callbacks the pool's reader thread posts. Pavilion copy (N:\\FoamCAD\\Pavilion_Shell.FCStd,
-read only, copied to a temp directory); skipped when absent.
+read only, copied to a temp directory); [FAIL] when absent.
 
 1. a worker-written save re-opens with canon == the live document; the reported seq is the saved revision;
 2. an edit made while the worker writes leaves the document dirty at the end (clean False), the file valid;
@@ -40,7 +40,7 @@ def say(text):
 def main():
     src = Path(r"N:\FoamCAD\Pavilion_Shell.FCStd")
     if not src.exists():
-        check(True, "pavilion absent: skipped")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % src)
         return finish("worker_save_pool_check")
     import importlib.util
     spec = importlib.util.spec_from_file_location("Gui.save_driver_pool", HERE.parent / "Gui" / "save_driver.py")

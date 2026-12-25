@@ -18,9 +18,11 @@ feature editor; an operation in INVALIDATES that succeeds clears the record on t
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 from ..facade.envelope import Quantity
+from .bound_inputs import bound_names, own_names
 from .units import _ANGLE_TO_DEG, _LENGTH_TO_MM
 
 GROUP = "Parameters"
@@ -86,6 +88,78 @@ def _property_kind(value):
     return None
 
 
+def _fractional(op: str, key: str) -> bool:
+    """Whether parameter `key` of `op` is declared as a number that may be a fraction, not as a count."""
+    from ..facade.params import spec_of  # noqa: PLC0415 - keeps this module light at import
+    from ..facade.value_types import AnyOf, Integer, Number, QuantityType  # noqa: PLC0415
+
+    declared = getattr(spec_of(op, key), "type", None)
+    options = declared.types if isinstance(declared, AnyOf) else (declared,)
+    return (any(isinstance(o, (Number, QuantityType)) for o in options)
+            and not any(isinstance(o, Integer) for o in options))
+
+
+def whole_only(obj, prop: str) -> bool:
+    """PLAN-038 F-3-5: whether `prop` of a ReplayFeature is an integer property for a number that may be a fraction: a
+    factor given as 2, stored so by an earlier version."""
+    if type(getattr(obj, "Proxy", None)).__name__ != "ReplayFeature" or prop not in obj.PropertiesList or (
+            obj.getTypeIdOfProperty(prop) != "App::PropertyInteger"):
+        return False
+    names = json.loads(obj.Params or "{}").get("properties", {})
+    return any(name == prop and _fractional(obj.Operation, key) for key, name in names.items())
+
+
+def decimal_name(obj, prop: str) -> str:
+    """`prop`, or the name of the decimal property that took its place (`widen`)."""
+    return prop + "Decimal" if prop not in obj.PropertiesList and prop + "Decimal" in obj.PropertiesList else prop
+
+
+def widen(obj, prop: str, value) -> str:
+    """Put a decimal property in the place of that one when `value` needs it; the name to write to.
+
+    It gets a name of its own: undo loses a property that is removed and added under one name in one step."""
+    if isinstance(value, int) or not whole_only(obj, prop):
+        return prop
+    name, record = prop + "Decimal", json.loads(obj.Params)
+    obj.addProperty("App::PropertyFloat", name, GROUP, obj.getDocumentationOfProperty(prop))
+    setattr(obj, name, float(getattr(obj, prop)))
+    record["properties"] = {key: name if old == prop else old for key, old in record["properties"].items()}
+    obj.Params = json.dumps(record, sort_keys=True)
+    _point_at(obj, prop, name)
+    obj.removeProperty(prop)
+    return name
+
+
+def _point_at(obj, old: str, new: str) -> None:
+    """Let every expression, spreadsheet cell and feature relation that reads `obj`'s property `old` read `new`."""
+    from .feature_relations import relations_in  # noqa: PLC0415
+
+    names = "|".join(re.escape(n) for n in (obj.Name, f"<<{obj.Label}>>"))
+    named = re.compile(rf"(?<![\w.])({names})\.{old}\b")
+    bare = re.compile(rf"(?<![\w.#>])\.?{old}\b")
+
+    def moved(text, own=False):
+        text = named.sub(rf"\1.{new}", text)
+        return "".join(part if part.startswith("<<") else bare.sub(new, part)
+                       for part in re.split(r"(<<.*?>>)", text)) if own else text
+
+    for user in dict.fromkeys([*obj.InList, obj]):
+        for path, text in list(user.ExpressionEngine):
+            if moved(text, user is obj) != text:
+                user.setExpression(path, moved(text, user is obj))
+        if user.TypeId == "Spreadsheet::Sheet":
+            for cell in user.getUsedCells():
+                text = user.getContents(cell)
+                if text.startswith("=") and moved(text) != text:
+                    user.set(cell, moved(text))
+    for relation in relations_in(obj.Document):
+        driven = [moved(text) for text in relation.Driven]
+        if driven != relation.Driven:
+            relation.Driven = driven
+        if moved(relation.Master) != relation.Master:
+            relation.Master = moved(relation.Master)
+
+
 def _named_objects(doc, params, own=None):
     """Document objects the parameters name (``Obj`` or ``Obj.SubN``), in first-seen order."""
     found = []
@@ -132,6 +206,8 @@ class ReplayFeature:
         obj.setEditorMode("Operation", 1)
         props, taken = {}, set(obj.PropertiesList)
         for key, value in params.items():
+            if type(value) is int and _fractional(op, key):
+                value = float(value)
             kind = _property_kind(value) if key != "name" else None
             if kind is None:
                 continue
@@ -141,7 +217,7 @@ class ReplayFeature:
             setattr(obj, prop, kind[1])
             props[key] = prop
         obj.Operation = op
-        obj.Params = json.dumps({"params": _encode(params), "properties": props,
+        obj.Params = json.dumps({"params": _encode(own_names(obj, params)), "properties": props,
                                  "consumed": [o.Name for o in consumed]}, sort_keys=True)
         obj.Inputs = _named_objects(obj.Document, params, own=obj)
         proxy = ReplayFeature(obj)
@@ -174,7 +250,7 @@ class ReplayFeature:
         handler = solid_features.SOLID_FEATURE_HANDLERS.get(obj.Operation)
         if handler is None:
             raise RuntimeError(f"{obj.Name}: no handler for {obj.Operation!r}")
-        params = self.params_of(obj)
+        params = bound_names(obj.Inputs, self.params_of(obj))
         ctx = SimpleNamespace(document=obj.Document, command=SimpleNamespace(command_id=obj.Operation, params=params),
                               artifacts=[], warnings=[], created=[], modified=[], deleted=[], impacts=[],
                               lineage={}, timings={}, deferred=None, dry_run=False,
@@ -264,7 +340,7 @@ def stamp_record(obj, op: str, params) -> bool:
     obj.addProperty("App::PropertyString", "Params", "FoamCAD",
                     "Parameters the operation was given (JSON); the feature editor re-opens its panel with them", 8)
     obj.Operation = op
-    obj.Params = json.dumps({"params": creating_params(op, params)}, sort_keys=True)
+    obj.Params = json.dumps({"params": creating_params(op, own_names(obj, params))}, sort_keys=True)
     obj.setEditorMode("Operation", 1)
     obj.setEditorMode("Params", 1)
     return True
@@ -287,7 +363,7 @@ def refresh_record(obj, op: str, params, key: str) -> bool:
     except (TypeError, ValueError, AttributeError):
         stored = {}
     stored = {k: v for k, v in dict(stored).items() if k != key}
-    obj.Params = json.dumps({"params": {**stored, **creating_params(op, given)}}, sort_keys=True)
+    obj.Params = json.dumps({"params": {**stored, **creating_params(op, own_names(obj, given))}}, sort_keys=True)
     return True
 
 

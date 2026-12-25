@@ -1,17 +1,23 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """PUB.FOAMMESH_HANDOVER: finding FoamMesh.exe and the not-found message (F1), plain CPython. Nothing is launched."""
 
+import json
 import os
+import re
 import shutil
 import sys
 import tempfile
+import types
 import unittest
+import uuid
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD = os.path.dirname(HERE)
 sys.path.insert(0, MOD)
+sys.path.insert(0, HERE)
 
+from _module_stubs import patch_modules  # noqa: E402
 from foamcad.publish import foammesh_handover as ho  # noqa: E402
 
 
@@ -84,6 +90,167 @@ class Launch(unittest.TestCase):
         result = ho.launch("C:/work/fan.foamcad", exe="C:/Apps/FoamMesh.exe", launcher=launcher)
         self.assertFalse(result["launched"])
         self.assertTrue(result["message"].startswith("Saved. Open fan.foamcad in FoamMesh with File"))
+
+
+class _Temp(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fmh-b-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.file = os.path.join(self.tmp, "L\u00fcfter 1 \u7fbd\u6839.foamcad")
+        self.folder = os.path.join(self.tmp, "requests")
+        os.mkdir(self.folder)
+        with open(self.file, "wb") as handle:
+            handle.write(b"x")
+
+    def handover(self, env):
+        """The payload of PUB.FOAMMESH_HANDOVER with *env* as the whole environment."""
+        ctx = types.SimpleNamespace(command=types.SimpleNamespace(command_id="PUB.FOAMMESH_HANDOVER",
+                                                                  params={"path": self.file}),
+                                    document=None, artifacts=[])
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(ho, "_registry_candidates", return_value=[]):
+            ho.foammesh_handover(ctx)
+        return ctx.artifacts[0].payload
+
+
+class InsideErevnaa(_Temp):
+    """BUG-4887: OPEN-IN-FOAMMESH.md, the request file of version 1."""
+
+    def setUp(self):
+        super().setUp()
+        self.env = {ho.REQUESTS_ENV: self.folder}
+
+    def answer(self, request, body):
+        with open(os.path.join(self.folder, request + ".answer.json"), "w", encoding="utf-8") as handle:
+            handle.write(body if isinstance(body, str) else json.dumps(body))
+
+    def test_the_operation_writes_the_request_and_starts_nothing(self):
+        with mock.patch.object(ho, "LAUNCHER", side_effect=AssertionError("started")):
+            payload = self.handover(self.env)
+        self.assertEqual(payload["message"], f"Asked Erevnaa.AI to open {os.path.basename(self.file)} in FoamMesh.")
+        self.assertFalse(payload["launched"])
+        self.assertFalse(payload["not_found"])
+        self.assertRegex(payload["request"], r"^[0-9a-f]{32}$")
+        self.assertEqual(os.listdir(self.folder), [payload["request"] + ".request.json"])
+        with open(os.path.join(self.folder, payload["request"] + ".request.json"), encoding="utf-8") as handle:
+            body = json.load(handle)
+        self.assertTrue(re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$", body.pop("created")))
+        self.assertEqual(body, {"version": 1, "id": payload["request"], "app": "foammesh", "file": os.path.abspath(self.file),
+                                "from": "foamcad", "pid": os.getpid()})
+
+    def test_the_answer_is_read_once_and_removed(self):
+        request = ho.write_request(self.file, self.folder)
+        self.assertIsNone(ho.read_answer(self.folder, request))
+        self.answer(request, {"version": 1, "ok": False, "message": "Nicht m\u00f6glich."})
+        self.assertEqual(ho.read_answer(self.folder, request),
+                         {"ok": False, "code": "", "message": "Nicht m\u00f6glich."})
+        self.assertIsNone(ho.read_answer(self.folder, request))
+
+    def test_the_code_comes_beside_the_message_never_instead_of_it(self):
+        request = "a" * 32
+        self.answer(request, {"version": 1, "id": request, "ok": False, "code": "app_not_installed", "message": "No."})
+        self.assertEqual(ho.read_answer(self.folder, request),
+                         {"ok": False, "code": "app_not_installed", "message": "No."})
+        self.answer(request, {"version": 1, "ok": False, "code": "app_not_installed"})
+        self.assertEqual(ho.read_answer(self.folder, request)["message"], "")
+
+    def test_an_answer_with_another_id_is_no_answer(self):
+        self.answer("a" * 32, {"version": 1, "id": "b" * 32, "ok": True})
+        self.assertIsNone(ho.read_answer(self.folder, "a" * 32))
+        self.answer("a" * 32, {"version": 1, "id": str(uuid.UUID("a" * 32)), "ok": True})
+        self.assertTrue(ho.read_answer(self.folder, "a" * 32)["ok"], "with hyphens it is the same id")
+
+    def test_an_answer_that_is_not_version_1_is_no_answer(self):
+        for body in ("{", "[]", {"version": 2, "ok": True}):
+            self.answer("a" * 32, body)
+            self.assertIsNone(ho.read_answer(self.folder, "a" * 32))
+
+    def test_withdraw_removes_only_this_request(self):
+        first, second = (ho.write_request(self.file, self.folder) for _ in range(2))
+        self.answer(first, {"version": 1, "ok": True})
+        ho.withdraw_request(self.folder, first)
+        self.assertEqual(os.listdir(self.folder), [second + ".request.json"])
+
+    def test_an_answer_nobody_read_goes_with_a_later_request(self):
+        first = ho.write_request(self.file, self.folder)
+        self.answer(first, {"version": 1, "ok": True})
+        ho._ASKED[first] -= ho.STALE_S + 1
+        second = ho.write_request(self.file, self.folder)
+        self.assertEqual(os.listdir(self.folder), [second + ".request.json"])
+
+    def test_a_folder_that_cannot_be_written_is_said(self):
+        with mock.patch.object(ho.os, "replace", side_effect=PermissionError(13, "Permission denied")):
+            payload = self.handover(self.env)
+        self.assertIsNone(payload["request"])
+        self.assertFalse(payload["not_found"])
+        self.assertIn("could not be asked", payload["message"])
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def test_hosted_without_a_requests_folder_is_on_its_own(self):
+        """An Erevnaa.AI that sets EREVNAA_HOSTED only, or names a folder that is not there."""
+        for env in ({"EREVNAA_HOSTED": "1"}, {ho.REQUESTS_ENV: os.path.join(self.tmp, "gone")},
+                    {ho.REQUESTS_ENV: ""}, {ho.REQUESTS_ENV: self.file}):
+            with self.subTest(env=env):
+                payload = self.handover({"EREVNAA_HOSTED": "1", **env})
+                self.assertTrue(payload["not_found"])
+                self.assertIsNone(payload["request"])
+                self.assertEqual(payload["message"], ho.not_found_message(self.file))
+
+
+class Remembered(_Temp):
+    """BUG-4887: the FoamMesh.exe the person chose."""
+
+    def setUp(self):
+        super().setUp()
+        self.values = {}
+        group = types.SimpleNamespace(GetString=self.values.get, SetString=self.values.__setitem__,
+                                      RemString=lambda key: self.values.pop(key, None))
+        fake = types.ModuleType("FoamApp")
+        fake.ParamGet = lambda _path: group
+        patcher = patch_modules({"FoamApp": fake})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def exe(self, folder, name="FoamMesh.exe"):
+        os.makedirs(os.path.join(self.tmp, folder), exist_ok=True)
+        path = os.path.join(self.tmp, folder, name)
+        with open(path, "wb") as handle:
+            handle.write(b"MZ")
+        return path
+
+    def test_the_choice_comes_before_the_installed_one(self):
+        chosen, installed = self.exe("f\u00fcr mich"), self.exe("installed")
+        ho.remember_exe(chosen)
+        self.assertEqual(ho.find_foammesh({"PATH": ""}, registry=[installed]), chosen)
+        calls = []
+        with mock.patch.object(ho, "LAUNCHER", lambda args, cwd: calls.append(args)):
+            payload = self.handover({"EREVNAA_HOSTED": "1"})
+        self.assertTrue(payload["launched"])
+        self.assertEqual(calls, [[chosen, "--import", os.path.abspath(self.file)]])
+
+    def test_a_choice_that_is_gone_is_forgotten(self):
+        chosen, installed = self.exe("chosen"), self.exe("installed")
+        ho.remember_exe(chosen)
+        os.remove(chosen)
+        self.assertEqual(ho.find_foammesh({"PATH": ""}, registry=[installed]), installed)
+        self.assertEqual(self.values, {})
+
+    def test_only_foammesh_exe_is_taken(self):
+        self.assertTrue(ho.is_foammesh(self.exe("a", "foammesh.EXE")))
+        self.assertFalse(ho.is_foammesh(self.exe("a", "Other.exe")))
+        self.assertFalse(ho.is_foammesh(os.path.join(self.tmp, "gone", ho.EXE)))
+        ho.remember_exe(self.exe("a", "Other.exe"))
+        self.assertIsNone(ho.remembered_exe())
+
+    def test_a_choice_that_does_not_start_is_forgotten(self):
+        ho.remember_exe(self.exe("chosen"))
+
+        def launcher(args, cwd):
+            raise OSError("no")
+
+        result = ho.launch(self.file, launcher=launcher)
+        self.assertFalse(result["launched"])
+        self.assertIsNone(ho.remembered_exe())
 
 
 class RelayServerHasNoKernel(unittest.TestCase):

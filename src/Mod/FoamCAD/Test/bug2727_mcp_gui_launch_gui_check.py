@@ -41,6 +41,8 @@ from mcp_journey_common import mm, step  # noqa: E402
 lane = J.Lane('bug2727_mcp_gui_launch')
 jobs = queue.Queue()
 LAUNCHER = J.MODULE.parents[2] / 'Launch-FoamCAD-MCP.ps1'
+if not (LAUNCHER.parent / '.pixi').is_dir():  # a test tree on a packaged build: the launcher beside its bin folder
+    LAUNCHER = Path(App.getHomePath()) / LAUNCHER.name
 CONFIGURED = ['powershell.exe', '-NoProfile', '-File', str(LAUNCHER), '-Gui']
 LIMIT_S = 5.0
 

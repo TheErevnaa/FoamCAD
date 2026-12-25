@@ -21,6 +21,7 @@
  *                                                                          *
  ***************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -102,7 +103,9 @@ void AssemblyLink::onChanged(const App::Property* prop)
         return;
     }
 
-    if (prop == &Rigid) {
+    // An undo or redo puts the members, the joints and the places back itself. What is made here meanwhile would come
+    // on top of that: each redo of Flexible left another copy of the joints.
+    if (prop == &Rigid && !getDocument()->isPerformingTransaction()) {
         Base::Placement movePlc;
 
         // A flexible sub-assembly cannot be grounded.
@@ -358,6 +361,49 @@ void AssemblyLink::synchronizeComponents()
         [&children](App::DocumentObject* obj) { return children.find(obj) == children.end(); }
     );
 
+    // The members of a flexible AssemblyLink carry its place themselves (its own Placement is the identity), and
+    // are not synchronized below. A member added now takes the place of the instance from the one that is grounded in
+    // the definition: the others may have been moved in the instance. Without a grounded one, from the first.
+    Base::Placement instancePlc;
+    auto placementOf = [](App::DocumentObject* object) {
+        return dynamic_cast<App::PropertyPlacement*>(object->getPropertyByName("Placement"));
+    };
+    if (!isRigid()) {
+        const auto grounded = assembly->getGroundedParts();
+        bool found = false;
+        for (auto* member : assemblyLinkGroup) {
+            auto* subAsmLink = foam_cast<AssemblyLink*>(member);
+            auto* memberLink = dynamic_cast<App::Link*>(member);
+            if ((!subAsmLink && !memberLink) || (subAsmLink && !subAsmLink->isRigid())
+                || member->isLinkGroup()) {
+                continue;
+            }
+            auto* source = subAsmLink ? subAsmLink->getLinkedObject2(false)
+                                      : memberLink->getLinkedObject(false);
+            if (std::find(topLevelComponents.begin(), topLevelComponents.end(), source)
+                == topLevelComponents.end()) {
+                continue;
+            }
+            auto* sourceProp = placementOf(source);
+            auto* memberProp = placementOf(member);
+            const bool isGrounded = grounded.count(source) > 0;
+            if (sourceProp && memberProp && (!found || isGrounded)) {
+                instancePlc = memberProp->getValue() * sourceProp->getValue().inverse();
+                found = true;
+                if (isGrounded) {
+                    break;
+                }
+            }
+        }
+    }
+    auto placeInInstance = [&](App::DocumentObject* source, App::DocumentObject* member) {
+        auto* sourceProp = placementOf(source);
+        auto* memberProp = placementOf(member);
+        if (sourceProp && memberProp) {
+            memberProp->setValue(instancePlc * sourceProp->getValue());
+        }
+    };
+
     // We check if a component needs to be added to the AssemblyLink
     for (auto* obj : topLevelComponents) {
         if (!obj->isDerivedFrom<App::Part>() && !obj->isDerivedFrom<PartApp::Feature>()
@@ -427,6 +473,7 @@ void AssemblyLink::synchronizeComponents()
                     = doc->addObject("Assembly::AssemblyLink", obj->getNameInDocument());
                 auto* subAsmLink = static_cast<AssemblyLink*>(newObj);
                 subAsmLink->LinkedObject.setValue(obj);
+                placeInInstance(obj, subAsmLink);  // before Rigid: a flexible one hands it to its members
                 subAsmLink->Rigid.setValue(asmLink->Rigid.getValue());
                 subAsmLink->Label.setValue(obj->Label.getValue());
                 addObject(subAsmLink);
@@ -450,7 +497,7 @@ void AssemblyLink::synchronizeComponents()
                     auto* newObj = newElements[i];
                     auto* srcObj = srcElements[i];
                     if (newObj && srcObj) {
-                        syncPlacements(srcObj, newObj);
+                        placeInInstance(srcObj, newObj);
                     }
                     objLinkMap[srcObj] = newObj;
                 }
@@ -462,6 +509,7 @@ void AssemblyLink::synchronizeComponents()
                 auto* newLink = static_cast<App::Link*>(newObj);
                 newLink->LinkedObject.setValue(obj);
                 newLink->Label.setValue(obj->Label.getValue());
+                placeInInstance(obj, newLink);
                 addObject(newLink);
                 link = newLink;
             }

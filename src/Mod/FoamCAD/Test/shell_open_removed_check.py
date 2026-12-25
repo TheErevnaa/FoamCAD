@@ -155,8 +155,8 @@ def measure(label, skin, body, index, t, inward):
 
 def main():
     if not PORSCHE.exists():
-        print("[SKIP] %s is not on this machine" % PORSCHE, flush=True)
-        return 0
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % PORSCHE, False)
+        return 1
     cases = os.environ.get("SHELL233_CASES", "rear").split(",")
     folder = tempfile.mkdtemp(prefix="foamcad-bug233-")
     doc = FoamApp.openDocument(str(shutil.copy(PORSCHE, Path(folder) / PORSCHE.name)))

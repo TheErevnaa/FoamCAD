@@ -89,6 +89,16 @@ class ExitIsolation(unittest.TestCase):
         self.assertEqual(isolate_hidden(self.journal()), ["B", "C"])
         self.assertEqual(still_isolated(Doc(A=True, B=False, C=True), ["B", "C", "Gone"]), ["B"])
 
+    def test_an_operand_the_isolate_hid_comes_back(self):
+        # BUG-5040: it was on the screen before; only what a feature made since the isolate consumed stays hidden
+        doc = Doc(A=True, B=False, C=False)
+        for name, consumer in (("B", "Old"), ("C", "New")):
+            doc.objects[name].InList = [types.SimpleNamespace(Name=consumer, InList=[])]
+        made = types.SimpleNamespace(command_id="CAD.BOOLEAN", status="COMMITTED", params={}, modified=[],
+                                     created=["object:New"])
+        before = types.SimpleNamespace(**dict(vars(made), created=["object:Old"]))
+        self.assertEqual(still_isolated(doc, ["B", "C"], [before, *self.journal(), made]), ["B"])
+
     def test_spec_no_longer_requires_objects(self):
         spec = PARAM_SPECS["CAD.VISIBILITY.SET"]
         self.assertFalse(spec["objects"].required)

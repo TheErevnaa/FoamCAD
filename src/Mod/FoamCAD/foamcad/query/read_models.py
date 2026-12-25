@@ -55,7 +55,7 @@ from typing import Any, Iterable, Mapping
 
 from ..capability.modes import ModePolicy, default_policy
 from ..capability.registry import CapabilityRegistry, ReleaseClass
-from ..facade.dispatch import top_level_objects
+from ..facade.dispatch import member_frames, top_level_objects
 from ..facade.result_names import hidden_base
 from ..observer.dependency import CHAIN, Artifact, DependencyState
 from ..revision.model import ArtifactStatus, RevisionGraph, RevisionStatus
@@ -1041,7 +1041,8 @@ class ReadModels:
             or m.is_empty
         ]
 
-        report = validate_publication(self._regions, revision, require_fluid_volume=False)
+        report = validate_publication(self._regions, revision, require_fluid_volume=False,
+                                      frames=member_frames(self._document))
         blocking = report.blocking
 
         rev_status = None
@@ -1116,7 +1117,8 @@ class ReadModels:
         would show a user a green panel over a package that will be refused.
         """
         revision = self._require_revision(revision)
-        report = validate_publication(self._regions, revision, require_fluid_volume=False)
+        report = validate_publication(self._regions, revision, require_fluid_volume=False,
+                                      frames=member_frames(self._document))
 
         findings = [
             {
@@ -1409,7 +1411,8 @@ class ReadModels:
                 }
             )
 
-        report = validate_publication(self._regions, revision, require_fluid_volume=False)
+        report = validate_publication(self._regions, revision, require_fluid_volume=False,
+                                      frames=member_frames(self._document))
         head = self._graph.get(revision)
         regions_at_head = self._regions_at(revision)
 

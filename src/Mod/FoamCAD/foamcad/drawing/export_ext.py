@@ -54,9 +54,10 @@ def build_svg(width, height, lines, texts, title="FoamCAD drawing"):
         parts.append('<polyline points="%s" %s/>\n' % (" ".join("%s,%s" % (P._num(x), P._num(height - y)) for x, y in pts),
                                                        _STYLE.get(style, _STYLE["solid"])))
     parts.append("</g>\n")
-    for x, y, string, size in texts:
-        parts.append('<text x="%s" y="%s" font-family="Arial, Helvetica, sans-serif" font-size="%s" fill="#000">%s</text>\n'
-                     % (P._num(x), P._num(height - y), P._num(size), escape(str(string))))
+    for x, y, string, size, *turn in texts:
+        turned = ' transform="rotate(%s %s %s)"' % (P._num(-turn[0]), P._num(x), P._num(height - y)) if turn and turn[0] else ""
+        parts.append('<text x="%s" y="%s"%s font-family="Arial, Helvetica, sans-serif" font-size="%s" fill="#000">%s</text>\n'
+                     % (P._num(x), P._num(height - y), turned, P._num(size), escape(str(string))))
     parts.append("</svg>\n")
     return "".join(parts).encode("utf-8")
 
@@ -139,10 +140,34 @@ def converter_command(converter, dxf_path, dwg_path):
 def _prepare(ctx, page, op, label):
     """Wait for view geometry, refresh tracked objects and warn about each flagged one; returns the dangling dimensions."""
     H = HD._h()
-    for view in HD._parents_views(page):
+    drawn = [v for v in page.Views if hasattr(v, "getVisibleEdges")]  # BUG-4859: sections, details, broken views too
+    for view in drawn:
         HD._await_view(ctx, view)
+    from . import assembly_handlers as AH  # noqa: PLC0415 - it imports this package's handlers
+    from . import kept_lines as KL  # noqa: PLC0415
+
+    KL.refuse(ctx, [o for v in page.Views if v.isDerivedFrom(HD.VIEW) for o in KL.sources(v)])
+    # In the GUI the refresh below would only start a stale view's drawing, and an export keeps no model change
+    from . import follow  # noqa: PLC0415 - it imports this package's handlers
+
+    if HD._gui_up():
+        late = AH.stale_views(H._doc(ctx), page)
+    else:  # F-8-1: the refresh below never moves a view of an older drawing to the body that replaced its source
+        late = [v.Name for v in page.Views if v.isDerivedFrom(HD.VIEW) and follow.behind(v)]
+    ctx.warnings.extend(follow.pieces_texts(H._doc(ctx), page.Name))
+    if late:
+        raise HD._fail("%s: %s out of date and must be drawn again first; use Refresh Drawing (DRAWING.REFRESH), then export"
+                       % (op, "view %s is" % late[0] if len(late) == 1 else "views %s are" % ", ".join(late)))
     extra = {}
     rows = HD.refresh_document(H._doc(ctx), page.Name, extra)
+    HD.warn_misplaced(ctx, op, [page])
+    HD.warn_real_distances(ctx, op, [page])
+    from . import titleblock as TB  # noqa: PLC0415
+
+    fields, scale = getattr(page.Template, "EditableTexts", None) or {}, TB.sheet_scale(page)
+    if fields.get("scale") and scale is not None and fields["scale"] != TB.scale_field(scale):  # F-8-12
+        ctx.warnings.append("%s: the title block shows the scale %s, the sheet has %s; run Refresh Drawing"
+                            % (op, fields["scale"], TB.scale_field(scale)))
     dangling = [r["dimension"] for r in rows if r["status"] == M.STATUS_DANGLING]
     for name in dangling:
         ctx.warnings.append("%s: dimension %s is dangling and prints as DANGLING" % (op, name))
@@ -243,7 +268,7 @@ def print_sheet(ctx) -> None:
     if margin < 0:
         raise HD._fail("%s: margin must not be negative" % OP_PRINT)
     try:
-        factor = parse_print_scale(params.get("scale", "fit" if paper != "sheet" else "1:1"))
+        factor = parse_print_scale(params.get("scale", "1:1"))
         sheet_mm = HD._sheet_size(page)
         paper_mm, factor, offset = print_layout(sheet_mm, paper, factor, margin)
     except M.DrawingError as exc:
@@ -253,6 +278,7 @@ def print_sheet(ctx) -> None:
     data = P.build_pdf(sheet_mm[0], sheet_mm[1], lines, texts, title=str(page.Label), page_mm=paper_mm, factor=factor,
                        offset_mm=offset)
     _write(target, data)
+    HD.warn_lost_characters(ctx, OP_PRINT, texts)
     printed = False
     if params.get("send_to_printer"):
         printed = send_to_printer(ctx, {"lines": lines, "texts": texts, "sheet_mm": sheet_mm, "paper_mm": paper_mm,

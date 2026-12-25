@@ -16,10 +16,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
     from .drafting_panels import FieldRefusal, name_problem
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
     from drafting_panels import FieldRefusal, name_problem  # type: ignore[no-redef]
 
 OP = "SKETCH.IMPORT.DXF"
@@ -58,18 +58,25 @@ def summary_text(report):
 
 
 def unsupported_text(report):
-    """What was counted but not imported, or '' when everything was."""
+    """What was counted but not imported and what the reader noted (BUG-4864), or ''."""
     items = report.get("unsupported") or {}
-    if not items:
-        return ""
-    return tr("Not imported: {items}").format(
-        items=", ".join("%d %s" % (n, k) for k, n in sorted(items.items())))  # i18n-ok: count + DXF entity type
+    lines = list(report.get("notes") or ())
+    if items:
+        lines.insert(0, tr("Not imported: {items}").format(
+            items=", ".join("%d %s" % (n, k) for k, n in sorted(items.items()))))  # i18n-ok: count + DXF entity type
+    return "\n".join(lines)
+
+
+def layer_label(name, count, hidden):
+    return "%s (%d)" % (name, count) + (tr(", off in the drawing") if hidden else "")
 
 
 def region_label(row):
     holes = row["holes"]
-    return tr("Region %d: %.6g mm²%s") % (row["index"] + 1, row["area"],
+    text = tr("Region %d: %.6g mm²%s") % (row["index"] + 1, row["area"],
                                          (trn(", %d hole", ", %d holes", holes) % holes) if holes else "")
+    # BUG-4829: equal regions are told apart by where their middle is in the drawing
+    return text + tr(", centre {x:.5g}, {y:.5g}").format(x=row["center"][0] + 0.0, y=row["center"][1] + 0.0)
 
 
 def _mm(value):
@@ -216,10 +223,11 @@ def _fill(state, report):  # pragma: no cover - GUI
         state.layer_list.clear()
         from PySide import QtWidgets  # noqa: PLC0415
         for name, count in sorted(report["layers"].items()):
-            item = QtWidgets.QListWidgetItem("%s (%d)" % (name, count))
+            hidden = name in report.get("hidden_layers", ())  # BUG-4864: off or frozen starts unticked
+            item = QtWidgets.QListWidgetItem(layer_label(name, count, hidden))
             item.setData(0x0100, name)
             item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
-            item.setCheckState(QtCore.Qt.Checked)
+            item.setCheckState(QtCore.Qt.Unchecked if hidden else QtCore.Qt.Checked)
             state.layer_list.addItem(item)
         state.layer_list.blockSignals(False)
     ticked = {i for i in range(state.region_list.count()) if _checked(state.region_list.item(i))}
@@ -360,8 +368,12 @@ def open_dialog(path=None):  # pragma: no cover - GUI
                     anchor=values["anchor"], open_chains=values["open_chains"])
 
     def preview(values):
+        first = not state.layers_seen
         report = preview_dxf(state.path, **plan_options(values))
         _fill(state, report)
+        if first and report.get("hidden_layers"):  # read again without the layers just listed unticked
+            report = preview_dxf(state.path, **plan_options(values))
+            _fill(state, report)
         ok = not report.get("error")
         return SimpleNamespace(status="PLANNED" if ok else "REJECTED", succeeded=ok, needs_review=False,
                                message=summary_text(report), artifacts=())
@@ -375,7 +387,7 @@ def open_dialog(path=None):  # pragma: no cover - GUI
 
             raise FieldError(exc.field, exc.text) from exc  # D9: refused beside its field
         except ValueError as exc:
-            user_error(tr("[FoamCAD] Import DXF: %s\n") % exc)
+            user_error(tr("[FoamCAD] Import DXF: %s\n") % kernel_words(exc))
             return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc),
                                    artifacts=())
         def done(result):   # 2D.2: once its worker ends
@@ -389,8 +401,8 @@ def open_dialog(path=None):  # pragma: no cover - GUI
 
     dock = show_options(
         TOOL_ID, "Import DXF", fields, apply, preview=preview, header=header,
-        instructions=("Imports the drawing as a sketch. Closed outlines become regions (a loop inside a loop "
-                      "is a hole); Done adds one undo step, Esc cancels."),
+        instructions=tr("Imports the drawing as a sketch. Closed outlines become regions (a loop inside a loop "
+                        "is a hole); Done adds one undo step, Esc cancels."),
         prompt=tr("Set the options, check the preview, then Done."))
     if dock is not None:
         dock._foamcad_dxf_state = state

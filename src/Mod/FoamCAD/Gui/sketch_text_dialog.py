@@ -16,9 +16,9 @@ from __future__ import annotations
 
 import os
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 OP = "CAD.SKETCH.TEXT"
 BUNDLED = "Bundled (osifont)"  # i18n-ok: the value; the font box shows tr(BUNDLED)
@@ -124,19 +124,23 @@ class PendingCommit:
 
 def open_dialog(sketch):  # pragma: no cover - GUI
     """Show the dialog for ``sketch``; the controls are found by object name."""
+    import FoamApp  # noqa: PLC0415
     import FoamGui  # noqa: PLC0415
     from PySide import QtCore, QtWidgets  # noqa: PLC0415
 
     from .commands import invoke, pending  # noqa: PLC0415
+    from .native_tasks import in_command  # noqa: PLC0415
+    from .options_host import _event_filter, _expression_spin_box, set_exact  # noqa: PLC0415
     from .statusbar import user_error  # noqa: PLC0415
 
+    document_name, sketch_name = sketch.Document.Name, sketch.Name
     dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
     dialog.setObjectName("FoamCADSketchTextDialog")
     dialog.setWindowTitle(tr("Sketch Text"))
     layout = QtWidgets.QVBoxLayout(dialog)
     layout.addWidget(QtWidgets.QLabel(tr("<b>Add text to sketch %s</b>") % sketch.Label, dialog))
     form = QtWidgets.QFormLayout()
-    from foamcad.cad.sketch_transform import text_groups  # noqa: PLC0415
+    from foamcad.cad.sketch_transform import text_groups, text_now  # noqa: PLC0415
 
     groups = text_groups(sketch)
     chooser = QtWidgets.QComboBox(dialog)
@@ -146,29 +150,26 @@ def open_dialog(sketch):  # pragma: no cover - GUI
     text = QtWidgets.QLineEdit(dialog)
     text.setObjectName("FoamCADSketchTextString")
     form.addRow(tr("Text"), text)
-    height = QtWidgets.QDoubleSpinBox(dialog)
+    height = _expression_spin_box("length")(dialog)  # BUG-4863: "20/4", "1 in", "wall/2"
     height.setObjectName("FoamCADSketchTextHeight")
-    height.setDecimals(3)
-    height.setRange(0.001, 100000.0)
-    height.setSuffix(" mm")
+    height.setDecimals(4)
+    height.setRange(0.001, 100000.0)  # no suffix: the typed text is evaluated whole (A3-10)
     height.setValue(DEFAULT_HEIGHT)
-    form.addRow(tr("Height (capital letters)"), height)
+    form.addRow("%s, mm" % tr("Height (capital letters)"), height)  # i18n-ok: a translated label and its unit
     font = QtWidgets.QComboBox(dialog)
     font.setObjectName("FoamCADSketchTextFont")
     font.setEditable(True)
     font.addItems([tr(BUNDLED)] + font_choices()[1:])  # BUG-2459: shown translated, read back as BUNDLED
     form.addRow(tr("Font"), font)
     spins = {}
-    for key, label, low, high, suffix in (("x", "Position X", -1e6, 1e6, " mm"), ("y", "Position Y", -1e6, 1e6, " mm"),
-                                          ("tracking", "Letter spacing", -1000.0, 1000.0, " mm"),
-                                          ("angle", "Angle", -360.0, 360.0, " deg")):
-        box = QtWidgets.QDoubleSpinBox(dialog)
+    for key, label, low, high in (("x", "Position X", -1e6, 1e6), ("y", "Position Y", -1e6, 1e6),
+                                  ("tracking", "Letter spacing", -1000.0, 1000.0), ("angle", "Angle", -360.0, 360.0)):
+        box = _expression_spin_box("angle" if key == "angle" else "length")(dialog)
         box.setObjectName("FoamCADSketchText" + key.capitalize())
-        box.setDecimals(3)
+        box.setDecimals(4)
         box.setRange(low, high)
-        box.setSuffix(suffix)
         spins[key] = box
-        form.addRow(tr(label), box)
+        form.addRow(tr(label) + (", deg" if key == "angle" else ", mm"), box)  # i18n-ok: a translated label, its unit
     layout.addLayout(form)
     status = QtWidgets.QLabel("", dialog)
     status.setObjectName("FoamCADSketchTextStatus")
@@ -196,6 +197,7 @@ def open_dialog(sketch):  # pragma: no cover - GUI
     for child in (pick, colour, shapes):
         root.addChild(child)
     if graph is not None:
+        graph.ref()  # BUG-4825: the view may be closed before the dialog takes its preview out
         graph.addChild(root)
     dialog._foamcad_preview = {"root": root, "lines": 0}
 
@@ -229,18 +231,38 @@ def open_dialog(sketch):  # pragma: no cover - GUI
         dialog._foamcad_preview["lines"] = len(lines)
 
     def chosen(index):
+        note = ""
         if index > 0:
-            v = group_values(groups[index - 1])
+            now, note = text_now(sketch, groups[index - 1])  # F-4-3: where the letters stand
+            v = group_values(now)
             text.setText(v["text"])
-            height.setValue(v["height"])
+            set_exact(height, v["height"])
             font.setEditText(tr(BUNDLED) if v["font"] == BUNDLED else v["font"])
             for key in ("x", "y", "tracking", "angle"):
-                spins[key].setValue(v[key])
+                set_exact(spins[key], v[key])
+        refused.clear()
         preview()
+        if note:
+            status.setText(kernel_words(note))
 
     def drop():
         if graph is not None:
             graph.removeChild(root)
+            graph.unref()
+
+    refused = {}  # BUG-4863: box -> why its typed text is no value
+
+    def watch_typed(box, event):
+        """Said here: on Enter and on leaving the box Qt puts the old number back without a signal."""
+        enter = event.type() == QtCore.QEvent.KeyPress and event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)
+        if enter or event.type() == QtCore.QEvent.FocusOut:
+            problem = box._foamcad_problem()
+            if problem:
+                status.setText(tr(problem))
+                if not enter:
+                    refused[box] = problem
+            return enter and bool(problem)  # the text stays in the box to be put right
+        return False
 
     chooser.currentIndexChanged.connect(chosen)
     text.textChanged.connect(preview)
@@ -248,17 +270,49 @@ def open_dialog(sketch):  # pragma: no cover - GUI
     font.currentTextChanged.connect(preview)
     for box in spins.values():
         box.valueChanged.connect(preview)
+    typed_filter = _event_filter(watch_typed, dialog)
+    for box in (height, *spins.values()):
+        box.installEventFilter(typed_filter)
+        box.valueChanged.connect(lambda _value, box=box: refused.pop(box, None))
     dialog.finished.connect(lambda _r: drop())
     job = PendingCommit()
     dialog.finished.connect(lambda _r: job.close())
+
+    def in_front():
+        document = FoamApp.ActiveDocument
+        return document is not None and document.Name == document_name
+
+    def leave():
+        if not job.closed and not in_front() and not in_command():  # BUG-4927: not for an agent's view call
+            dialog.reject()
+
+    class Watch:
+        """BUG-4825: the dialog closes when another document comes to the front or its own is closed. Looked at
+        once the change is over, so a document that is only activated in passing does not count."""
+
+        def slotActivateDocument(self, _document):  # noqa: N802 - FoamCAD API
+            QtCore.QTimer.singleShot(0, leave)
+
+        slotDeletedDocument = slotActivateDocument  # noqa: N815 - FoamCAD API
+
+    watch = Watch()
+    FoamGui.addDocumentObserver(watch)
+    dialog.finished.connect(lambda _r: FoamGui.removeDocumentObserver(watch))
     ok = buttons.button(QtWidgets.QDialogButtonBox.Ok)
 
     def commit():
+        if refused:
+            status.setText(tr("%s. The value before it is kept.") % "; ".join(refused.values()))
+            refused.clear()
+            return
+        if not in_front() or FoamApp.ActiveDocument.getObject(sketch_name) is None:
+            status.setText(tr("The sketch of this text is not in the document in front any more."))
+            return
         try:
             params = text_params({"text": text.text(), "height": height.value(), "font": font_value(),
                                   "x": spins["x"].value(), "y": spins["y"].value(),
                                   "tracking": spins["tracking"].value(), "angle": spins["angle"].value()},
-                                 sketch.Name, edit=chooser.currentIndex() or None)
+                                 sketch_name, edit=chooser.currentIndex() or None)
         except ValueError as exc:
             status.setText(str(exc))
             return
@@ -269,8 +323,8 @@ def open_dialog(sketch):  # pragma: no cover - GUI
             if result.succeeded:
                 dialog.accept()
             else:
-                status.setText(result.message)
-                user_error(tr("[FoamCAD] Sketch Text: %s\n") % result.message)
+                status.setText(kernel_words(result.message))
+                user_error(tr("[FoamCAD] Sketch Text: %s\n") % kernel_words(result.message))
 
         value = invoke(OP, then=done, **params)
         if value is None:

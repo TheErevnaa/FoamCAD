@@ -33,6 +33,12 @@ def _qt():
     return QtCore, QtGui, QtWidgets
 
 
+def anything_in_edit() -> bool:
+    """Whether the active document has an object in edit (``allow_edit`` of a panel that works beside it, F-13-2)."""
+    gui = FoamGui.activeDocument()
+    return gui is not None and gui.getInEdit() is not None
+
+
 def sketch_in_edit():
     gui = FoamGui.activeDocument()
     obj = getattr(gui.getInEdit() if gui is not None else None, "Object", None)
@@ -118,6 +124,12 @@ def refused_text(message) -> str:
     except ImportError:  # pragma: no cover - FoamCAD's flat module path
         from result_text import plain_message  # type: ignore[no-redef]  # noqa: PLC0415
     return "refused: " + plain_message(message)
+
+
+def unread_entry(*boxes):
+    """BUG-4873: why the text of the first of *boxes* in use that holds no value is none ("" when all do). Qt puts
+    the old number back for such text without a signal, on Enter and on leaving the box."""
+    return next(filter(None, (box._foamcad_problem() for box in boxes if box.isEnabled())), "")
 
 
 def apply(sketch, radius_mm: float, then):
@@ -261,8 +273,9 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     observer = Observer()
 
-    from .options_host import _event_filter  # noqa: PLC0415
+    from .options_host import _event_filter, _has_keyboard  # noqa: PLC0415
     from . import event_dispatch  # noqa: PLC0415
+    from .native_tasks import in_command  # noqa: PLC0415
 
     def escape_filter(watched, event):
         """Esc anywhere in the main window cancels the tool, not the sketch."""
@@ -272,19 +285,22 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             finish()
             return True
         if (event.type() == QtCore.QEvent.KeyPress and watched is radius
-                and event.text() in ("-", "e", "E")):
-            # The spin box drops these keys silently; say why (T108).
-            status.setText(tr(RADIUS_RANGE_NOTE))
-            rejected_key[0] = True
-            return True
-        if (event.type() == QtCore.QEvent.KeyPress and watched is radius
                 and event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)):
-            radius.interpretText()
             QtCore.QTimer.singleShot(0, commit)
             return True
         return False
 
     escape = _event_filter(escape_filter, dock)  # BUG-215
+
+    def leave_filter(_watched, event):
+        """BUG-4873: on leaving the box Qt puts the old number back; the next commit says so and does not use it."""
+        reason = unread_entry(radius) if event.type() == QtCore.QEvent.FocusOut else ""
+        if reason:
+            typed_invalid[0], unread[0] = True, reason
+            status.setText(tr(reason) + "." + tr(" Kept %g mm; press Enter again to use it.") % radius.value())
+        return False
+
+    radius.installEventFilter(_event_filter(leave_filter, dock))
     timer = QtCore.QTimer(dock)
     timer.setInterval(300)
 
@@ -293,7 +309,7 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             return
         closed[0] = True
         clear_ghost()  # A3-07: Esc, Cancel, Done or leaving the sketch drops the preview
-        if not (typed_invalid[0] or rejected_key[0]):  # PLAN-021 A3-03: a typed radius is kept, not dropped
+        if not typed_invalid[0]:  # PLAN-021 A3-03: a typed radius is kept, not dropped
             radius.interpretText()
             FoamApp.ParamGet(_PARAMS).SetFloat("SketchFilletRadius", float(radius.value()))
         timer.stop()
@@ -308,11 +324,12 @@ def show(sketch):  # pragma: no cover - requires a GUI session
         dock.deleteLater()
 
     typed_invalid = [False]
-    rejected_key = [False]
+    unread = [""]   # BUG-4873: why the text left in the box was no value
 
     def note_typed(*_args):
-        if radius.hasFocus():
-            typed_invalid[0] = rejected_key[0] or not radius.hasAcceptableInput()
+        if _has_keyboard(radius):
+            typed_invalid[0] = not radius.hasAcceptableInput()
+            unread[0] = ""
 
     # Connecting to the spin box's internal QLineEdit keeps a dead Python
     # wrapper alive after every session (PySide 6.8); use the box's own signal.
@@ -324,16 +341,26 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             finish()   # the running fillet still lands
         if closed[0] or busy[0]:
             return None
-        if typed_invalid[0] or rejected_key[0]:
-            # Qt reverts an out-of-range entry to the last value, and drops
-            # "-" and exponents; never apply what is left as if it were typed.
-            typed_invalid[0] = rejected_key[0] = False
-            status.setText(tr(RADIUS_RANGE_NOTE) + tr(" Kept %g mm; press Enter again to use it.")
-                           % radius.value())
+        reason = unread_entry(radius)
+        if reason:  # BUG-4873: the text stays in the box to be put right
+            typed_invalid[0] = False
+            status.setText(tr(reason))
             return None
+        if typed_invalid[0]:
+            # Qt reverts an out-of-range entry to the last value; never apply
+            # what is left as if it were typed.
+            radius.interpretText()
+            reason, unread[0] = unread[0], ""
+            typed_invalid[0] = False
+            status.setText((tr(reason) + "." if reason else tr(RADIUS_RANGE_NOTE))
+                           + tr(" Kept %g mm; press Enter again to use it.") % radius.value())
+            return None
+        radius.interpretText()
         value = float(radius.value())
         busy[0] = True
         clear_ghost()  # A3-07: the real arc replaces the preview
+
+        from .options_host import stays_open  # noqa: PLC0415
 
         def applied(result, text):   # 2D.2: once its worker ends
             busy[0] = False
@@ -346,12 +373,16 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             if result is not None and result.succeeded:
                 armed[0] = True   # PLAN-021 A3-07: stay for the next corner
                 FoamGui.Selection.clearSelection()
+                if not stays_open():  # OD-1: a single click makes one
+                    return finish()
             if close_after and (result is None or result.succeeded):
                 finish()
 
         return apply(sketch, value, applied)
 
     def check_context():
+        if in_command():  # BUG-4927: an agent's view call has another document in front for the moment
+            return
         try:
             alive = sketch_in_edit() is sketch
         except Exception:  # noqa: BLE001 - the document may be closing
@@ -379,8 +410,6 @@ def show(sketch):  # pragma: no cover - requires a GUI session
         except Exception:  # noqa: BLE001 - selection mid-change: nothing to commit
             ready = False
         if ready:
-            if not (typed_invalid[0] or rejected_key[0]):
-                radius.interpretText()
             commit()
 
     from .options_host import _selection_stamp, restore_selection, watch_empty_clicks  # noqa: PLC0415

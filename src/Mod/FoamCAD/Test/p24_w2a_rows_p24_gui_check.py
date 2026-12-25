@@ -2,14 +2,15 @@
 """PLAN-024 wave 2 lane 2-A: shared-host rows that the contract sweep does not reach, live.
 
 (rib)    BUG-3057: one Rib Done sends exactly one CAD.RIB execute, with the typed thickness.
-(holes)  BUG-3101: Enter in the 3D view right after Fill All Holes opens (its exact preview still running) commits
-         one undo step.
+(holes)  BUG-3101: Enter in the 3D view right after Fill All Holes opens (its exact preview still running) is taken:
+         on untouched values it asks (D5), and the next Enter commits one undo step.
 (place)  BUG-2869 / BUG-2993: one Esc closes the Place Component dock (from its field and from the 3D view) with
          0 undo steps and no preview left.
 (refocus) BUG-3115: the main window loses and regains the activation while a panel field has the keyboard; the
          field keeps it, and the next digit goes on in the field (no in-canvas value box, no undo step).
 (name)   BUG-3148 (round 2): Sized Rectangle (number fields and a Name text field): only the name changed, a click
-         on empty canvas commits one undo step with that name, and the tool stays open (D9 C03).
+         on empty canvas commits one undo step with that name, and the tool, opened by one click, closes (OD-1,
+         which replaced D9 C03).
 (note)   BUG-3149 (round 2): a Sized Rectangle width of 0 is refused beside its field by the preview (FieldError);
          the note is still there after the 350 ms typed-value check, and Enter commits nothing.
 
@@ -77,8 +78,8 @@ def name(live, lane):
     out, err, trace = _empty_click(live)
     after = live.gui(_sketches)
     open_ = live.active().get("options_tool")
-    lane.check(live.undo() - u0 == 1 and "P24NameOnly" in after and bool(open_),
-               "BUG-3148: only the name changed; a click on empty canvas commits it (one undo step, tool stays open)",
+    lane.check(live.undo() - u0 == 1 and "P24NameOnly" in after and not open_,
+               "BUG-3148: only the name changed; a click on empty canvas commits it (one undo step, tool closes)",
                "undo %s -> %s sketches %s -> %s open=%s click=%s trace=%s" % (
                    u0, live.undo(), before, after, open_, str(out)[:160], trace))
     live.shot("name-empty-click")
@@ -158,6 +159,13 @@ def _canvas_trace():
     return []
 
 
+def _target_line(_doc):
+    import FoamGui
+    from PySide6 import QtWidgets
+    label = FoamGui.getMainWindow().findChild(QtWidgets.QLabel, "FoamCADOptionsTarget")
+    return label.text() if label is not None else ""
+
+
 def holes(live, lane):
     def open_box(doc):
         import FoamGui
@@ -178,13 +186,17 @@ def holes(live, lane):
             lane.note("Fill All Holes did not open (attempt %d)" % attempt)
             live.esc_to_idle()
             continue
+        live.keys("Return", target="view", wait_ms=800)
+        asked = live.gui(_target_line)
+        lane.check(live.undo() == u0 and "press Enter again" in asked, "BUG-3101: Enter in the view right after Fill "
+                   "All Holes opens is taken: it asks before it applies untouched values (D5)",
+                   "undo %s -> %s, status %s" % (u0, live.undo(), asked))
         live.keys("Return", target="view", wait_ms=1500)
         end = time.monotonic() + 20
         while live.undo() == u0 and time.monotonic() < end:
             time.sleep(0.3)
         sent = [c["command_id"] for c in RECORDER.commits(mark)]
-        lane.check(live.undo() - u0 == 1, "BUG-3101: Enter in the view right after Fill All Holes opens commits "
-                   "one undo step", "undo %s -> %s, sent %s, status %s" % (
+        lane.check(live.undo() - u0 == 1, "BUG-3101: the next Enter in the view commits one undo step", "undo %s -> %s, sent %s, status %s" % (
                        u0, live.undo(), sent, (live.panel() or {}).get("status")))
         live.esc_to_idle()
         return

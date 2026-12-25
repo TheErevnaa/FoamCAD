@@ -158,8 +158,8 @@ class QualityReport(_FoamCADCommand):
         show_options(
             "FoamCAD_QualityReport", self.menu_text, self.fields(), run,
             instructions=(
-                "Edges: %d, bodies: %d. Done measures them, stores the report on the document and opens the "
-                "Quality Report dock; Esc cancels. Nothing in the model changes." % (
+                tr("Edges: %d, bodies: %d. Done measures them, stores the report on the document and opens the "
+                "Quality Report dock; Esc cancels. Nothing in the model changes.") % (
                     len(scope["edges"]), len(scope["target"]))),
             prompt=tr("Set the options, then Done measures and opens the report."))
 

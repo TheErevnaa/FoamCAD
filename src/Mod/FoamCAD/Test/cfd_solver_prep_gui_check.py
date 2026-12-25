@@ -204,7 +204,9 @@ def enter_asks(window, dock, doc, label):
     focus = QtWidgets.QApplication.focusWidget()
     box = dock._foamcad_fields[expected][0] if expected else None
     check(box is not None and focus is not None and (focus is box or box.isAncestorOf(focus)),
-          "%s: the first Enter focuses the first value field (%s)" % (label, expected))
+          "%s: the first Enter focuses the first value field (%s; the keyboard is on %s, active window %s)"
+          % (label, expected, focus and "%s/%s" % (focus.metaObject().className(), focus.objectName()),
+             QtWidgets.QApplication.activeWindow()))
     target = dock.findChild(QtWidgets.QLabel, "FoamCADOptionsTarget")
     hint = target.text() if target is not None else ""
     check("press Enter again" in hint, "%s: the card says to press Enter again (%r)" % (label, hint[:160]))

@@ -738,6 +738,7 @@ def apply_accepted(named_shapes, detection: Detection, accepted: list[dict]):
 
     from .internal import ExtractionError  # noqa: PLC0415
     from ..cad.safe_solid import solid_from_shell  # noqa: PLC0415
+    from ..prep.repair_extra import caps_clash  # noqa: PLC0415
 
     replacements: dict = {}
     plugs = []
@@ -756,9 +757,8 @@ def apply_accepted(named_shapes, detection: Detection, accepted: list[dict]):
         if free:
             sewn = detection.sewn[name]
             faces = list(sewn.Faces)
-            for p in free:
-                faces.append(cap_face(detection, p))
-            shell = Part.Shell(faces)
+            caps = [cap_face(detection, p) for p in free]
+            shell = Part.Shell(faces + caps)
             shell.sewShape(1e-3)
             if not shell.isClosed():
                 left = [q["id"] for q in detection.proposals
@@ -770,6 +770,9 @@ def apply_accepted(named_shapes, detection: Detection, accepted: list[dict]):
                        "(run PREP.ANALYZE)")
                     + ". Accept every opening the fluid must be closed at, or repair the gap.")
             capped = solid_from_shell(shell)
+            if caps_clash(capped, caps, 1e-3):
+                raise ExtractionError(f"{name}: the caps would cut through each other or the walls, so no fluid was "
+                                      f"made. Cap the openings one by one.")
             kind = "wall" if shapes[name].Solids else "enclosure"
             replacements[name] = (kind, [capped])
     return replacements, plugs

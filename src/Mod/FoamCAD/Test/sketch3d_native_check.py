@@ -164,7 +164,8 @@ def snap_checks(doc, run, box):
     check(f"the snaps follow the box when it moves ({(start - box.Shape.Vertexes[0].Point).Length:.2g} mm)",
           (start - box.Shape.Vertexes[0].Point).Length < TOL and (end - V(15, 3, 2)).Length < TOL)
     check("the moved box face still holds its on-face points",
-          all(abs(q.z - 22.0) < 1e-6 for q in vertices(s) if abs(q.x - 10) < 1e-6 and q.z > 21))
+          all(min(e.distToShape(__import__("Part").Vertex(q))[0] for e in s.Shape.Edges) < 1e-6
+              for q in (V(10, 8, 22), V(20, 18, 22))))
     box.Placement.Base = V(0, 0, 0)
     doc.recompute()
 

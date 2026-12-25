@@ -491,6 +491,136 @@ def _escape_filter(_watched, event):  # pragma: no cover - GUI
     return False
 
 
+# ---- OD-1 (owner 2026-12-19): one use on a single click, again and again on a double click ----------------
+
+_SKETCHER = "User parameter:BaseApp/Preferences/Mod/Sketcher"
+#: FoamCAD commands that start a stock sketch tool in one of its other methods (BUG-4839).
+_STARTS = {"FoamCAD_SketchRectangle3": "Sketcher_CreateRectangle",
+           "FoamCAD_SketchRectangle3Center": "Sketcher_CreateRectangle"}
+_STAYS = [None]  # {"tool": activeTool() name, None until it runs} of the double-clicked tool, else None
+_USES: dict = {}
+
+
+def ends_by_itself(tool) -> bool:
+    """Whether the running stock tool, by its ``SketcherGui.activeTool()`` name, ends after one use when the
+    "continuous" setting is off (pure). The constraint tools and those without a name of their own (Trim, Split,
+    External, Carbon Copy) never read it; no tool ("") has nothing to end."""
+    return tool != "DSH_None" and not str(tool).startswith("DSH_Sketcher_Constrain")
+
+
+def _active_tool():  # pragma: no cover - GUI
+    import SketcherGui  # noqa: PLC0415
+
+    return SketcherGui.activeTool()
+
+
+def _set_continuous(on):  # pragma: no cover - GUI
+    import FoamApp  # noqa: PLC0415
+
+    FoamApp.ParamGet(_SKETCHER).SetBool("ContinuousCreationMode", bool(on))
+
+
+class _OneUse:  # pragma: no cover - GUI
+    """Ends a sketch tool that does not end by itself after the first undo step it commits, whether the ribbon, a
+    key or a menu started it (BUG-4862), unless it was double-clicked."""
+
+    def slotCommitTransaction(self, document):  # noqa: N802 - FoamCAD API
+        viewer = _sketch_viewer()
+        tool = _active_tool() if viewer is not None else ""
+        if _STAYS[0] is not None or ends_by_itself(tool):
+            return
+        import FoamGui  # noqa: PLC0415
+
+        if FoamGui.activeDocument().Document.Name == document.Name:
+            QtCore, _, _ = _qt()
+            QtCore.QTimer.singleShot(0, lambda: _stop_tool(tool))  # not inside the tool's own click
+
+
+def _stop_tool(tool):  # pragma: no cover - GUI
+    import FoamGui  # noqa: PLC0415
+
+    if _sketch_viewer() is not None and _active_tool() == tool and _STAYS[0] is None:
+        FoamGui.runCommand("Sketcher_StopOperation")
+
+
+def repeat_tool(name, stays_open) -> bool:  # pragma: no cover - GUI
+    """Set how often the sketch tool *name* works. True when it is running and must start again to go on."""
+    if not _STARTS.get(name, name).startswith("Sketcher_") or _sketch_viewer() is None:
+        return False
+    running = bool(_hint_text())
+    _set_continuous(stays_open)
+    _STAYS[0] = {"tool": None} if stays_open else None
+    if stays_open:
+        _once_again_after(_STAYS[0])
+    return bool(stays_open) and running
+
+
+def _once_again_after(stays):  # pragma: no cover - GUI
+    """The double-clicked tool ended: the next one, from a key or a menu too, works once (some tools read the
+    setting only when they finish a shape, so it holds as long as the tool runs)."""
+    QtCore, _, QtWidgets = _qt()
+
+    def look():
+        if _STAYS[0] is not stays:
+            return  # another tool took over
+        tool = _active_tool() if _sketch_viewer() is not None else ""
+        if QtWidgets.QApplication.activeModalWidget() or (tool and stays["tool"] in (None, tool)):
+            stays["tool"] = stays["tool"] or tool or None  # a modal window: Polygon still asks before it starts
+            QtCore.QTimer.singleShot(400, look)
+        else:
+            _STAYS[0] = None
+            _set_continuous(False)
+
+    QtCore.QTimer.singleShot(1000, look)
+
+
+def _handover_filter(watched, event):  # pragma: no cover - GUI
+    """BUG-4862: a key or a menu entry that starts a sketch tool while a double-clicked one runs starts it for one
+    use. A draw tool reads the setting as it starts, so it is off while the command runs, and on again after it when
+    the double-clicked tool is still the one running (a view key, a cancelled menu)."""
+    stays = _STAYS[0]
+    if stays is None:
+        return False
+    QtCore, _, QtWidgets = _qt()
+    if event.type() == QtCore.QEvent.Shortcut:
+        starts = watched.objectName().startswith("Sketcher_")
+    else:
+        starts = event.type() == QtCore.QEvent.Hide and isinstance(watched, QtWidgets.QMenu)
+    if not starts or _sketch_viewer() is None:
+        return False
+    before = _active_tool(), _hint_text()
+    _set_continuous(False)
+
+    def after():
+        if _STAYS[0] is not stays:
+            return
+        if QtWidgets.QApplication.activeModalWidget():
+            QtCore.QTimer.singleShot(200, after)
+            return
+        now = (_active_tool(), _hint_text()) if _sketch_viewer() is not None else ("", "")
+        if now[0] == before[0] and (now[0] != "DSH_None" or now[1] == before[1]):
+            _set_continuous(True)
+        else:
+            _STAYS[0] = None
+
+    QtCore.QTimer.singleShot(0, after)
+    return False
+
+
+def _install_one_use():  # pragma: no cover - GUI
+    import FoamApp  # noqa: PLC0415
+
+    from . import event_dispatch  # noqa: PLC0415
+    from .options_host import _event_filter  # noqa: PLC0415
+
+    QtCore, _, QtWidgets = _qt()
+    _set_continuous(False)  # OD-1: once, but for a double click
+    app = QtWidgets.QApplication.instance()
+    _USES["observer"], _USES["filter"] = _OneUse(), _event_filter(_handover_filter, app)
+    FoamApp.addDocumentObserver(_USES["observer"])
+    event_dispatch.install(app, _USES["filter"], (QtCore.QEvent.Shortcut, QtCore.QEvent.Hide))
+
+
 def _install_escape():  # pragma: no cover - GUI
     if _ESC["filter"] is not None:
         return
@@ -516,6 +646,7 @@ def install():  # pragma: no cover - GUI
         from .sketch_values import OVP_GROUP, apply_ovp_default  # noqa: PLC0415
 
         apply_ovp_default(FoamApp.ParamGet(OVP_GROUP))  # BUG-3341: value boxes from the first point
+        _install_one_use()
         _OBSERVER.append(_EditObserver())
         _install_escape()  # BUG-3342: one Esc ends a Sketcher draw tool
         FoamGui.addDocumentObserver(_OBSERVER[0])

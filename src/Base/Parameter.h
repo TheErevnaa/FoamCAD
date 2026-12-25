@@ -610,6 +610,15 @@ private:
     XERCES_CPP_NAMESPACE_QUALIFIER DOMDocument* _pDocument {nullptr};
     ParameterSerializer* paramSerializer {nullptr};
 
+    // BUG-4906: several processes share one file, so a save writes only what changed here
+    friend class ParameterGrp;
+    /// this document as it was when it was last loaded from or saved to the serializer's file
+    mutable XERCES_CPP_NAMESPACE_QUALIFIER DOMDocument* _pSavedDocument {nullptr};
+    /// paths of the groups emptied since then; true: replace the group in the file in any case
+    mutable std::map<std::string, bool> _replaced;
+    bool _sawErrors {false};
+    void rememberSaved() const;
+
     bool gIgnoreSave;
     bool gDoNamespaces;
     bool gDoSchema;

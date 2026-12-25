@@ -560,11 +560,62 @@ class FrameTest(unittest.TestCase):
         mixed = sp.in_target_frame(dict(rotate), None, vectors=("offset",), directions=("axis",))
         self.assertEqual((mixed["axis"], mixed["frame"]), ([1.0, 0.0, 0.0], "world"))
 
+    def test_trim_pieces_and_lattice_handles(self):
+        """F-21-1: a list of points is moved point by point, a lattice handle's offset is turned."""
+        q = lambda v: sp.Quantity(v, "mm")  # noqa: E731
+        one = sp.in_target_frame({"point": [q(100), q(5), q(0)]}, self.into, points=("point",))["point"]
+        out = sp.in_target_frame({"keep": [[q(100), q(5), q(0)], [q(1), q(2), q(3)]],
+                                  "handles": [{"index": [0, 1, 2], "offset": [q(10), q(0), q(0)]}]},
+                                 self.into, points=("keep",), vectors=("handles",))
+        self.assertEqual(out["keep"][0], one)
+        self.assertEqual(len(out["keep"]), 2)
+        turned = sp.in_target_frame({"offset": [q(10), q(0), q(0)]}, self.into, vectors=("offset",))["offset"]
+        self.assertEqual(out["handles"], [{"index": [0, 1, 2], "offset": turned}])
+
+    def test_an_edit_shows_the_model_and_keeps_what_nobody_changed(self):
+        """F-21-1: the form's numbers are the model's, 4 decimals of a point; a stored value comes back as it was."""
+        from math import cos, sin
+
+        q = lambda v: sp.Quantity(v, "mm")  # noqa: E731
+        numbers = lambda value: [float(getattr(c, "value", c)) for c in value]  # noqa: E731
+
+        def into(point, direction, a=-0.7, by=(3.3, 0, 0)):
+            turn = lambda v: (v[0] * cos(a) - v[1] * sin(a), v[0] * sin(a) + v[1] * cos(a), v[2])  # noqa: E731
+            return (point and turn([p - b for p, b in zip(point, by)]), direction and turn(direction))
+
+        def out_of(point, direction):
+            back = into(point, None, 0.7, (0, 0, 0))[0] if point else None
+            return (back and tuple(p + b for p, b in zip(back, (3.3, 0, 0))), into(None, direction, 0.7)[1])
+
+        record = {"source": ["A"], "mode": "rotate", "angle": sp.Quantity(30, "deg"), "axis": [0.6, 0.8, 0.0],
+                  "center": [q(1.123456789), q(2), q(3)], "factor": [1.0, 2.0, 3.0], "lattice": [3, 3, 4],
+                  "keep": [[q(1), q(2), q(3)]]}
+        shown = sp.edit_in_model(record, out_of)
+        self.assertEqual([shown[k] for k in ("factor", "lattice", "angle")], [[1.0, 2.0, 3.0], [3, 3, 4], record["angle"]])
+        self.assertNotEqual(numbers(shown["center"]), numbers(record["center"]))
+        plan = sp.edit_plan(shown, ("source",))
+        form = {name: tuple(round(c, 4) for c in default) if kind == "point" else default
+                for name, kind, default, _limit in plan}
+        params = sp.edit_params(plan, shown, form)
+        self.assertEqual(sp.edit_out_of_model(plan, record, params, into, True), dict(params, **{
+            k: record[k] for k in ("axis", "center", "keep")}))
+        changed = sp.edit_out_of_model(plan, record, sp.edit_params(plan, shown, dict(form, center=(3.3, 0.0, 5.0))),
+                                       into, True)
+        self.assertTrue(all(abs(a - b) < 1e-9 for a, b in zip(numbers(changed["center"]), (0, 0, 5))))
+        self.assertEqual(changed["axis"], record["axis"])
+        elsewhere = sp.edit_out_of_model(plan, record, params, None, False)  # an input picked in another part
+        self.assertEqual((elsewhere["frame"], elsewhere["keep"]), ("world", shown["keep"]))
+
     def test_commands_send_their_numbers_through_the_frame(self):
         """The commands, read as source: Transform turns its offset, Curve Trim maps its point, Curve Offset
         and Curve Trim say frame="world" for curves in different frames."""
         for module, cls, call in (
-                ("commands_surface", "SurfaceTransform", "vectors=('offset',), directions=('axis',)"),
+                ("commands_surface", "SurfaceTransform",
+                 "points=('center',), vectors=('offset',), directions=('axis',)"),
+                ("commands_surface", "SurfaceDeform", "points=('center',), vectors=('handles',)"),
+                ("commands_surface", "SurfaceTrim", "points=('keep', 'discard')"),
+                ("commands_surface", "SurfaceExtend", "points=('to_point',)"),
+                ("commands_surface", "CurveProject", "directions=('direction', 'target_direction')"),
                 ("commands_surface_d5", "CurveTrim", "points=('point',)"),
                 ("commands_surface_d5", "CurveOffset", "framed_payload(")):
             tree = ast.parse((ROOT / "Gui" / (module + ".py")).read_text(encoding="utf-8"))
@@ -581,7 +632,7 @@ SET_ELSEWHERE = {
     # poles: the Points field read as poles ("Typed points are" = Poles).
     "CAD.CURVE.PROJECT": {"source", "targets", "target", "frame"},  # the picks (target: the second curve of Curve mode)
     # frame (BUG-2491, here and on Transform, Deform, Trim): set by the command, "world" exactly when the
-    # picks sit in different frames (options_host.with_frame)
+    # picks sit in different frames (commands_surface.framed_payload)
     "CAD.CURVE.INTERSECT": {"a", "b", "kind", "target"},  # the picks; kind is the command
     "CAD.CURVE.BLEND": {"start", "end", "continuity", "tension"},  # picks; start_/end_ fields
     "CAD.SURFACE.FILL": {"boundary", "method", "frame"},  # boundary: the one-loop pick; method follows the lists

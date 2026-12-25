@@ -3,9 +3,9 @@
 
 The native OndselSolver exposes no degree-of-freedom count and no conflict
 list to Python: ``AssemblyObject.solve()`` returns 0 on success, -6 without a
-grounded part and -1 on a solver exception, and it silently drops a
-conflicting relation instead of failing (a second, different Distance joint
-between the same faces "solves" with code 0 and one of them violated).  This
+grounded part, -1 on a solver exception and -7 when it dropped a relation that
+does not hold where the parts are now (a second, different Distance joint
+between the same faces; before BUG-5031 that "solved" with code 0).  This
 module therefore analyses the document's *own* joints without moving anything:
 
 * ``collect`` reads bodies, grounded parts and joint connector frames from the
@@ -28,6 +28,9 @@ import math
 import time
 from typing import Any
 
+#: What ``AssemblyObject.solve()`` returns when the parts moved, but a joint does not hold (BUG-5031).
+NOT_HELD = -7
+
 #: Joint types whose relation is modelled exactly, with the scalar equation count.
 EQUATIONS = {
     "Fixed": 6, "Revolute": 5, "Cylindrical": 4, "Slider": 5, "Ball": 3,
@@ -37,6 +40,9 @@ EQUATIONS = {
 COUPLERS = ("RackPinion", "Screw", "Gears", "Belt")
 #: Largest number of equations an unmodelled Distance geometry pair can add.
 _UNMODELLED_DISTANCE_MAX = 5
+
+#: Distance between two edges: their axes, a straight edge being one of radius 0 (BUG-4964, 4970).
+_EDGE_PAIRS = ("line-line", "line-circle", "circle-line", "circle-circle")
 
 CONSISTENT_TOL = 1e-6   # mm of residual (rotation residuals are scaled to mm)
 RANK_TOL = 1e-7         # relative singular value cut for the Jacobian
@@ -143,14 +149,14 @@ def joint_residual(joint: dict, F1, F2, scale: float):
             if "cylinder" in geometry:
                 row.append(scale * float(curved[:3, 2] @ plane[:3, 2]))
             return np.array(row)
-        if geometry in ("cylinder-cylinder", "cylinder-sphere", "sphere-cylinder", "sphere-sphere"):
+        if geometry in ("cylinder-cylinder", *_EDGE_PAIRS, "cylinder-sphere", "sphere-cylinder", "sphere-sphere"):
             apart = abs(d + joint.get("radius", 0.0))
             if geometry == "sphere-sphere":
                 return np.array([float(np.linalg.norm(p)) - apart])
             axis, other = (F1, F2) if geometry.startswith("cylinder") else (F2, F1)
             v = other[:3, 3] - axis[:3, 3]
             off = float(np.linalg.norm(v - (v @ axis[:3, 2]) * axis[:3, 2]))
-            if geometry == "cylinder-cylinder":
+            if geometry == "cylinder-cylinder" or geometry in _EDGE_PAIRS:  # BUG-4964: two edges as two axes
                 return np.array([scale * R[0, 2], scale * R[1, 2], off - apart])
             return np.array([off - apart])
     return np.zeros(0)
@@ -162,7 +168,8 @@ def is_modelled(joint: dict) -> bool:
         return True
     return kind == "Distance" and joint.get("distance_geometry") in (
         "plane-plane", "point-point", "point-plane", "plane-point", "plane-cylinder", "cylinder-plane",
-        "plane-sphere", "sphere-plane", "cylinder-cylinder", "cylinder-sphere", "sphere-cylinder", "sphere-sphere")
+        "plane-sphere", "sphere-plane", "cylinder-cylinder", *_EDGE_PAIRS, "cylinder-sphere", "sphere-cylinder",
+        "sphere-sphere")
 
 
 def _limit_state(joint: dict, F1, F2):
@@ -562,11 +569,12 @@ def _element_kind(ref):
     return "unknown"
 
 
-def _face_radius(ref) -> float:
-    """Radius of a connector on a cylinder or sphere face, 0 for anything else (as the native joint reads it)."""
+def _radius(ref) -> float:
+    """Radius of a connector on a cylinder or sphere face or a circular edge, 0 for anything else (as the native joint
+    reads it)."""
     try:
         shape = ref[0].getSubObject(ref[1][0], 0)
-        return float(getattr(getattr(shape, "Surface", None), "Radius", 0.0))
+        return float(getattr(getattr(shape, "Curve" if shape.ShapeType == "Edge" else "Surface", None), "Radius", 0.0))
     except Exception:  # noqa: BLE001 - a whole-part or broken connector has no radius
         return 0.0
 
@@ -656,7 +664,7 @@ def collect(assembly) -> tuple[list[dict], list[dict]]:
             angle=float(getattr(joint, "Angle", 0.0)))
         if record["type"] == "Distance":
             record["distance_geometry"] = _distance_geometry(joint, r1, r2)
-            record["radius"] = _face_radius(r1) + _face_radius(r2)
+            record["radius"] = _radius(r1) + _radius(r2)
         if getattr(joint, "EnableLengthMin", False):
             record["length_min"] = float(joint.LengthMin)
         if getattr(joint, "EnableLengthMax", False):
@@ -711,9 +719,25 @@ def analyze_assembly(assembly, *, detail: bool = True) -> dict:
 
 def violated_relations(assembly) -> list[str]:
     """Names of modelled joints whose relation does not hold at the current pose."""
+    return list(relation_errors(assembly))
+
+
+def relation_errors(assembly) -> dict[str, float]:
+    """``violated_relations`` with how far off (mm) each one is."""
     bodies, joints = collect(assembly)
     live = [j for j in joints if not j.get("broken") and not j.get("suppressed")]
     model = _Model(bodies, [j for j in live if is_modelled(j)])
     tol = CONSISTENT_TOL * max(1.0, model.scale / 100.0)
     res = _per_joint_residual(model, model.joints, model.W)
-    return [name for name, value in res.items() if value > tol]
+    return {name: value for name, value in res.items() if value > tol}
+
+
+def limits_missed(assembly, joint) -> dict[str, tuple[float, float]]:
+    """{"length" / "angle": (value, nearest allowed value)} for the limits of ``joint`` the pose is outside of."""
+    bodies, joints = collect(assembly)
+    record = next((j for j in joints if j["name"] == joint.Name and not j.get("broken") and not j.get("suppressed")), None)
+    if record is None:
+        return {}
+    model = _Model(bodies, [record])
+    return {row["kind"]: (row["value"], row["min"] if row["min"] is not None and row["value"] < row["min"] else row["max"])
+            for row in _limit_state(record, *model.frames(record, model.W)) if row["state"] == "violated"}

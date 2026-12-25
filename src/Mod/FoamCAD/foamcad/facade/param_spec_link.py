@@ -93,10 +93,12 @@ LINK_SPEC = {
         'centre': P(Vector(LENGTH, 3), 'circular: new centre of an X/Y/Z axis.', default='unchanged'),
         'align': P(BOOLEAN, 'path: follow the path tangent.', default='unchanged'),
         'expand': _EXPAND,
+        'restore': P(BOOLEAN, 'True puts the elements of an expanded array that a file up to 1.1.6 holds at 0, 1, '
+                              '2 mm back at the places of the array; goes alone.', default='False'),
     },
 }
 
 LINK_RULES = {
     'CAD.PATTERN.LINK_EDIT': (AnyRequired('count', 'spacing', 'axis', 'count2', 'spacing2', 'axis2', 'angle',
-                                          'centre', 'align', 'expand'),),
+                                          'centre', 'align', 'expand', 'restore'),),
 }

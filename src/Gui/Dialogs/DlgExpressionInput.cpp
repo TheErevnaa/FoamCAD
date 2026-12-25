@@ -631,7 +631,7 @@ void DlgExpressionInput::acceptWithVarSet()
         // making it an expression in the variable set
         Gui::Command::doCommand(
             Gui::Command::Doc,
-            "App.getDocument('%s').getObject('%s').%s = %f",
+            "App.getDocument('%s').getObject('%s').%s = %.17g",
             obj->getDocument()->getName(),
             obj->getNameInDocument(),
             prop->getName(),
@@ -646,7 +646,7 @@ void DlgExpressionInput::acceptWithVarSet()
             obj->getDocument()->getName(),
             obj->getNameInDocument(),
             prop->getName(),
-            se->getText().c_str()
+            Base::Tools::escapeEncodeString(se->getText()).c_str()
         );
     }
     else if (const OperatorExpression* une = toUnitNumberExpr(expr)) {
@@ -657,7 +657,7 @@ void DlgExpressionInput::acceptWithVarSet()
             obj->getDocument()->getName(),
             obj->getNameInDocument(),
             prop->getName(),
-            une->toString().c_str()
+            Base::Tools::escapeEncodeString(une->toString()).c_str()
         );
     }
     else {

@@ -33,9 +33,9 @@ try:  # BUG-2459: display text follows the interface language
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
 try:  # BUG-3415: controls placed at the pointer (the minibar) follow the simulated pointer
-    from .input_context import note_pointer
+    from .input_context import current_tab, note_pointer
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from input_context import note_pointer  # type: ignore[no-redef]
+    from input_context import current_tab, note_pointer  # type: ignore[no-redef]
 
 #: Milliseconds between two simulated events, so the GUI handles one before the next.
 STEP_MS = 15
@@ -49,7 +49,12 @@ SETTLE_CHECKS = 3
 _UNGATED = ("prepare", "settle")
 
 #: A mouse button held by an `input_pointer` press across calls: the widget that took it (Qt's implicit grab).
-_HELD: dict[str, Any] = {"receiver": None, "button": None, "down": False}
+#: BUG-5065: ``at`` is when the tools last moved it, ``taken`` that the person at the desktop took it over.
+_HELD: dict[str, Any] = {"receiver": None, "button": None, "down": False, "at": 0.0, "taken": False}
+
+#: BUG-5065: how long after the tools' last event a held button is kept from the person's pointer. A press whose
+#: release never comes (the agent is gone) is let go by the next real move after it, as BUG-2264 has it.
+HOLD_S = 30.0
 
 #: Sequences still delivering events (kept alive until they finish).
 _SEQUENCES: set = set()
@@ -80,8 +85,16 @@ def _guard_menus() -> None:
     box). A menu shown while a simulated event is being sent, or while such a
     menu is open (its submenus), is moved to the point the event was aimed at
     and ignores real mouse buttons and moves; real focus changes still close it.
-    The filter is on the application only while an event is sent or such a
-    menu is open.
+    The filter is on the application only while an event is sent, such a
+    menu is open or the tools hold a button.
+
+    BUG-5065: the person's pointer carries no pressed button, so its move over
+    a view the tools drag in told FoamCAD that the button was up (BUG-2264):
+    the drag ended half-way, the tools' release became a click on what lay
+    there and the open tool was applied at the half-way value. Such a move
+    does not reach the widget that holds the button; a real press or release
+    does, and ends the hold. A real Esc works as before: it cancels the drag and
+    the tools' release then ends the gesture (N9-12) or is swallowed (BUG-2264).
     """
     QtCore, _QtGui, _QtTest, QtWidgets = _qt()
     if not _GUARD:
@@ -115,11 +128,19 @@ def _guard_menus() -> None:
                     self.release()
                 elif kind in real_mouse and event.spontaneous() and obj in self.driven:
                     return True
+                if kind in real_mouse and event.spontaneous():
+                    if not _holding():
+                        self.release()
+                    elif kind == E.MouseMove:
+                        return obj is _HELD["receiver"] and not event.buttons()
+                    elif obj is _HELD["receiver"] and not _SENDING["on"]:
+                        _HELD.update(receiver=None, button=None, down=False, taken=True)
+                        self.release()
                 return False
 
             def release(self):
                 self.driven = {m for m in self.driven if _alive(m) and m.isVisible()}
-                if self.installed and not self.driven and not _SENDING["on"]:
+                if self.installed and not self.driven and not _SENDING["on"] and not _holding():
                     _app().removeEventFilter(self)
                     self.installed = False
 
@@ -128,6 +149,20 @@ def _guard_menus() -> None:
     if not guard.installed:
         _app().installEventFilter(guard)
         guard.installed = True
+
+
+def _holding() -> bool:
+    """BUG-5065: whether the tools hold a button that the person's pointer must not let go."""
+    return (_HELD["button"] is not None and time.monotonic() - _HELD["at"] < HOLD_S
+            and _alive(_HELD["receiver"]))
+
+
+def end_hold() -> None:
+    """BUG-5065: no release may follow (the events stopped half-way, the session ended): a button still held is
+    no longer kept from the person's pointer, and its next move lets it go (BUG-2264)."""
+    _HELD["at"] = 0.0
+    if _GUARD:
+        _GUARD[0].release()
 
 
 def _send_step(step: Any) -> Any:
@@ -422,7 +457,7 @@ def _in_front(viewport: Any) -> bool:
     area = host.parentWidget() if host is not None else None
     if not isinstance(area, QtWidgets.QMdiArea):
         return True
-    return area.currentSubWindow() is widget
+    return current_tab(area) is widget
 
 
 def front_page(document: Any) -> Any:
@@ -431,7 +466,7 @@ def front_page(document: Any) -> Any:
     activate_window): a zoom aimed at the sheet zoomed the model, and the next screenshot showed the model."""
     QtWidgets = _qt()[3]
     area = _window().findChild(QtWidgets.QMdiArea)
-    sub = area.currentSubWindow() if area is not None else None
+    sub = current_tab(area) if area is not None else None
     widget = sub.widget() if sub is not None else None
     if document is None or not _alive(widget) or not widget.inherits("TechDrawGui::MDIViewPage"):
         return None
@@ -1108,6 +1143,15 @@ class Sequence:
                 self._keep_focus()
             except RuntimeError:  # BUG-4348: the kept widget was deleted while it was checked (a Spreadsheet
                 self.keep[0] = None  # alias commit rebuilt its table); the keys go where the focus is
+        if _HELD["taken"] and label in ("drag move", "release"):  # BUG-5065: its release would be a click there
+            _HELD["taken"] = False
+            self.failure = _error(
+                "UNSUPPORTED_OPERATION",
+                f"The person at the desktop pressed the mouse during the drag, which ended it; {label!r} and the "
+                f"events after it were not delivered ({self.sent} of {len(self.steps)} sent). Read ui_state, "
+                "then retry the call", retryable=True, reason="pointer_taken", step=label, events_sent=self.sent,
+                events=len(self.steps))
+            return self._finish()
         gate = self._gate(label) if self.window is not None and label not in _UNGATED else "go"
         if gate == "wait":
             _qt()[0].QTimer.singleShot(STEP_MS, self._next)
@@ -1248,6 +1292,8 @@ class Sequence:
         return "fail"
 
     def _finish(self) -> None:
+        if self.failure or self.error or self.cancelled:
+            end_hold()
         if getattr(self, "on_finish", None) is not None:  # BUG-4211: whether the steps all ran or it stopped
             hook, self.on_finish = self.on_finish, None
             try:
@@ -1413,9 +1459,10 @@ def _pointer(document: Any, args: dict[str, Any]) -> Sequence:
                 # BUG-2918: the button is up before the release is handled. A release that opens a modal dialog
                 # returns only when the dialog closes; the calls answering that dialog must not go to this one.
                 _HELD.update(receiver=None, button=None, down=False)
+            _HELD["at"] = time.monotonic()
             QtWidgets.QApplication.sendEvent(receiver, event)
             if kind == E.MouseButtonPress:
-                _HELD.update(receiver=receiver, button=which,
+                _HELD.update(receiver=receiver, button=which, taken=False,
                              down=isinstance(receiver, QtWidgets.QAbstractButton) and receiver.isDown())
         return send
 
@@ -2310,19 +2357,23 @@ def _tool_state(document: Any) -> dict[str, Any]:
     import FoamGui
 
     from . import toolmode
+    from .assembly_tree import _in_edit
     from .options_host import _find
     from .panel import open_tool_dock
 
     mode = toolmode.armed()
     gui_document = FoamGui.getDocument(document.Name)
     editing = gui_document.getInEdit() if gui_document is not None else None
+    edited = getattr(editing, "Object", None)
+    if editing is not None and edited is None:  # BUG-5103: an assembly's view provider has no .Object
+        edited = next(filter(_in_edit, document.findObjects("Assembly::AssemblyObject")), None)
     dock = _find()
     draft = getattr(FoamApp, "activeDraftCommand", None)
     return {"armed": {"tool_id": mode.tool_id, "command": mode.command, "operation": mode.operation}
             if mode is not None else sketch_tool(editing),  # BUG-4413
             "options_tool": open_form(dock)[0],
             "options_title": open_form(dock)[1],  # BUG-3735
-            "editing": getattr(getattr(editing, "Object", None), "Name", None),
+            "editing": getattr(edited, "Name", None),
             "tool_dock": getattr(open_tool_dock(), "objectName", lambda: None)(),  # BUG-3154
             "task_dialog": bool(FoamGui.Control.activeDialog()),
             "draft_command": (getattr(draft, "featureName", None) or type(draft).__name__) if draft else None}
@@ -2352,7 +2403,8 @@ def _overlays(window: Any) -> list[Any]:
     zoomable view): Qt makes it a visible top-level window kept off the screen, and it was painted over the view."""
     QtCore, _QtGui, _QtTest, QtWidgets = _qt()
     return [top for top in _app().topLevelWidgets()
-            if top is not window and _alive(top) and top.isVisible() and not top.inherits("QTipLabel")
+            if top is not window and _alive(top) and top.isVisible() and not top.isMinimized()
+            and not top.inherits("QTipLabel")
             and not top.testAttribute(QtCore.Qt.WidgetAttribute.WA_DontShowOnScreen)
             and top.graphicsProxyWidget() is None
             and not isinstance(top, QtWidgets.QSplashScreen)
@@ -2363,10 +2415,13 @@ def paint_overlays(image: Any, window: Any) -> None:
     """Paint the windows `_overlays` names over a grab of *window*, where they sit on screen. BUG-4442: shared by
     ui_state's screenshot and view_capture target=window, which left open menus, popups and dialogs out."""
     QtCore, QtGui = _qt()[:2]
-    painter = QtGui.QPainter(image)
+    from .agent_session import grab_widget
+
     for top in _overlays(window):
-        painter.drawPixmap(window.mapFromGlobal(top.mapToGlobal(QtCore.QPoint(0, 0))), top.grab())
-    painter.end()
+        picture = grab_widget(top)  # BUG-5073: a 3D view in a window of its own too
+        painter = QtGui.QPainter(image)
+        painter.drawPixmap(window.mapFromGlobal(top.mapToGlobal(QtCore.QPoint(0, 0))), picture)
+        painter.end()
 
 
 def popups_left_out(window: Any) -> list[str]:
@@ -2379,16 +2434,6 @@ def popups_left_out(window: Any) -> list[str]:
                     if tips.metaObject().className() == "Gui::CallTipsList" and tips.isVisible()]
 
 
-def _front_is_3d(window: Any) -> bool:
-    """BUG-3642: whether the main window's current tab is a 3D view (or there is no tab). A drawing page in front
-    was swapped for the 3D view before the grab, so no screenshot ever showed the page."""
-    QtWidgets = _qt()[3]
-    area = window.findChild(QtWidgets.QMdiArea)
-    sub = area.currentSubWindow() if area is not None else None
-    widget = sub.widget() if sub is not None else None
-    return widget is None or widget.inherits("Gui::View3DInventor")
-
-
 def _tabs(window: Any) -> list[tuple[Any, dict[str, Any]]]:
     """BUG-4336: the main window's MDI tabs (3D views, drawing pages), each with ``title`` as the tab shows it,
     the window's ``objectName`` (a drawing page's is the page object's Name), ``class`` and ``front``."""
@@ -2396,7 +2441,7 @@ def _tabs(window: Any) -> list[tuple[Any, dict[str, Any]]]:
     area = window.findChild(QtWidgets.QMdiArea)  # BUG-4311: never QMdiSubWindow.mdiArea()
     if area is None:
         return []
-    current = area.currentSubWindow()
+    current = current_tab(area)
     tabs = []
     for sub in area.subWindowList():
         widget = sub.widget()
@@ -2435,22 +2480,13 @@ def _bring_tab(window: Any, name: str) -> dict[str, Any]:
 
 
 def _screenshot(document: Any, path: str, name: str | None) -> dict[str, Any]:
+    from .agent_session import grab_widget, require_folder
+
+    require_folder(path)
     window = _window()
     widget = _find_widget(name) if name else window
-    if widget is not window:
-        image = widget.grab()
-    else:
-        from .agent_session import _grab_window
-
-        try:
-            if not _front_is_3d(window):
-                raise LookupError("a drawing page or other 2D window is in front")  # BUG-3642: keep it there
-            view, viewport = _view_widgets(document, front=False)  # BUG-4128: the shown tab is grabbed
-            if not _in_front(viewport):
-                raise LookupError("another document's window is in front")
-            image = _grab_window(view)
-        except Exception:  # noqa: BLE001 - no 3D view in front: the plain window grab
-            image = window.grab()
+    image = grab_widget(widget)  # BUG-3642/4128: the tabs as they are, none is brought to the front
+    if widget is window:
         paint_overlays(image, window)
     if not image.save(path, "PNG"):
         raise _error("INTERNAL_FAILURE", f"Could not write {path}")

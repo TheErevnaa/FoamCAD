@@ -319,7 +319,7 @@ void MDIView::printPdf()
         QStringLiteral("%1 (*.pdf)").arg(tr("PDF file"))
     );
     if (!self) {
-        getMainWindow()->showMessage(tr("Export cancelled: the view was closed"), 5000);
+        FileDialog::say(tr("Export cancelled: the view was closed"));
         return;
     }
     if (!filename.isEmpty()) {
@@ -398,7 +398,11 @@ QStringList MDIView::undoActions() const
     QStringList actions;
     Gui::Document* doc = getGuiDocument();
     if (doc) {
-        std::vector<std::string> vecUndos = doc->getUndoVector();
+        // FoamCAD PLAN-038 F-35-1: what still computes is the newest step
+        std::vector<std::string> vecUndos = doc->getUndoVectorInFlight();
+        for (const auto& name : doc->getUndoVector()) {
+            vecUndos.push_back(name);
+        }
         for (const auto& vecUndo : vecUndos) {
             actions << QCoreApplication::translate("Command", vecUndo.c_str());
         }

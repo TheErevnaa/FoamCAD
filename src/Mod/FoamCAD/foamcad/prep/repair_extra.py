@@ -22,7 +22,7 @@ from __future__ import annotations
 from collections import Counter
 
 from ..cad.handlers import GeometryError, _doc, _object, _require
-from ..cad.safe_solid import solid_from_shell
+from ..cad.safe_solid import result_problem, solid_from_shell
 from ..cad.units import to_mm
 from ..facade.dispatch import Facade, HandlerContext
 from ..facade.envelope import OperationArtifact
@@ -267,11 +267,17 @@ def resolve_folded_lump(solid):
 
 def trim_overlaps(solids):
     """(result solids, trimmed names): each solid cut by the ones before it, in order."""
+    from ..cad.overlap import measure  # noqa: PLC0415
+    from .policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
+
     kept, trimmed = [], []
     for index, solid in enumerate(solids):
         piece = solid
         for earlier in kept:
-            if piece.common(earlier).Volume > diagnose.OVERLAP_VOLUME_MM3:
+            found = measure(piece, earlier, DEFAULT_TOLERANCE_MM, contact=False)
+            if found.failed:  # BUG-4909: not known to be clear of each other
+                raise GeometryError(f"two of the solids could not be compared for an overlap: {found.failed}")
+            if found.exceeds(diagnose.OVERLAP_VOLUME_MM3):
                 piece = piece.cut(earlier)
                 if index not in trimmed:
                     trimmed.append(index)
@@ -367,29 +373,52 @@ def _snap_from(solids, max_gap_mm: float, start: int):
 
 # ------------------------------------------------------------------ fill holes, short edges
 
+#: Up to this many faces the whole result is searched for self-intersection, above it the caps and what they can meet.
+WHOLE_CHECK_FACES = 400
 
-def fill_free_loops(shape, tolerance_mm: float, max_size_mm: float | None = None):
-    """(shape, report): every closed loop of free edges closed with a plane or a fitted surface.
 
-    `max_size_mm` limits loops by the diagonal of their box.  Open loops, loops over the limit and
-    loops no surface fits are listed, never faked.
-    """
+def _open_edges(shape) -> list:
+    """The free edges of every shell of `shape` and of its faces that belong to no shell."""
+    import Part  # noqa: PLC0415
+
+    shells = [shape] if shape.ShapeType == "Shell" else list(shape.Shells)
+    free = [edge for shell in shells for edge in shell.getFreeEdges().Edges]
+    held = {face.hashCode() for shell in shells for face in shell.Faces}
+    loose = [face for face in shape.Faces if face.hashCode() not in held]
+    if loose:
+        rest = Part.makeCompound(loose)
+        edges = rest.Edges
+        free += [edges[i - 1] for i in diagnose._free_edges(rest)]
+    return free
+
+
+def _flat_caps(wires) -> list:
+    """Plane faces that fill closed flat loops: loops of one plane that lie inside each other share a face with holes."""
+    import Part  # noqa: PLC0415
+
+    groups: list = []
+    for wire in wires:
+        for group in groups:
+            if Part.makeCompound([group[0], wire]).findPlane() is not None:
+                group.append(wire)
+                break
+        else:
+            groups.append([wire])
+    caps = []
+    for group in groups:
+        nested = Part.makeFace(group, "Part::FaceMakerBullseye").Faces if len(group) > 1 else []
+        caps += [Part.Face(wire) for wire in group] if not nested or len(nested) == len(group) else nested
+    return caps
+
+
+def close_loops(shape, tolerance: Tolerance, max_size_mm: float | None = None):
+    """(caps, how, report): the faces that close every loop of free edges of `shape`, "planar" or "filled" for each."""
     import Part  # noqa: PLC0415
     from .handlers import _filled_cap  # noqa: PLC0415
 
-    work = shape.copy()
-    if work.ShapeType == "Face":
-        work = Part.Shell([work])
-    work.sewShape(tolerance_mm)
-    if hasattr(work, "getFreeEdges"):
-        free = list(work.getFreeEdges().Edges)
-    else:
-        free = [e for shell in work.Shells for e in shell.getFreeEdges().Edges]
-    faces = list(work.Faces)
     report = {"loops": 0, "filled": 0, "planar": 0, "fitted": 0, "too_large": 0, "open": 0, "unfittable": 0}
-    tol = Tolerance(policy=RepairPolicy.DECLARED_TOLERANCE, working_mm=tolerance_mm)
-    added = []
-    for cluster in Part.sortEdges(free):
+    flat, fitted = [], []
+    for cluster in Part.sortEdges(_open_edges(shape)):
         report["loops"] += 1
         try:
             wire = Part.Wire(cluster)
@@ -403,23 +432,92 @@ def fill_free_loops(shape, tolerance_mm: float, max_size_mm: float | None = None
             report["too_large"] += 1
             continue
         try:
-            if wire.findPlane() is None:
+            if wire.findPlane() is None:  # Part.Face may fit a non-planar loop
                 raise ValueError("not planar")
-            cap = Part.Face(wire)
+            Part.Face(wire)
+            flat.append(wire)
             report["planar"] += 1
-        except Exception:  # noqa: BLE001
-            cap = _filled_cap(cluster, wire, tol)
+        except Exception:  # noqa: BLE001 - IB-07: a non-planar loop gets a filled surface
+            cap = _filled_cap(cluster, wire, tolerance)
             if cap is None:
                 report["unfittable"] += 1
                 continue
+            fitted.append(cap)
             report["fitted"] += 1
-        added.append(cap)
         report["filled"] += 1
+    caps = _flat_caps(flat)
+    return caps + fitted, ["planar"] * len(caps) + ["filled"] * len(fitted), report
+
+
+def _cuts_itself(faces) -> bool:
+    import Part  # noqa: PLC0415
+
+    try:
+        Part.makeCompound(faces).check(True)
+    except Exception as exc:  # noqa: BLE001 - the kernel reports by raising
+        return "SelfIntersect" in str(exc)
+    return False
+
+
+def caps_clash(result, caps, tolerance_mm: float) -> bool:
+    """Whether the `caps` sewn into `result` cut each other or its other faces, which ``isValid`` does not see (F-5-6).
+
+    A cap can only cut a face whose box meets its own, so on a large body the others are left out. The check of the
+    whole also reports a fitted cap that only touches its neighbour along the opening, and a body that cut through
+    itself before, so each cap is then looked at: a cut leaves its rim, or the cap lies on another face.
+    """
+    slack = max(tolerance_mm, 1e-6 * result.BoundBox.DiagonalLength)
+    boxes = []
+    for cap in caps:
+        box = cap.BoundBox
+        box.enlarge(slack)
+        boxes.append(box)
+    faces = list(result.Faces)
+    near = [face for face in faces if any(box.intersect(face.BoundBox) for box in boxes)]
+    if not _cuts_itself(faces if len(faces) <= WHOLE_CHECK_FACES else near):
+        return False
+    known = [(cap.CenterOfMass, cap.Area, slack * (cap.Length + slack)) for cap in caps]
+    others = [face for face in near
+              if not any(face.CenterOfMass.distanceToPoint(centre) <= slack and abs(face.Area - area) <= room
+                         for centre, area, room in known)]
+    return any(_crosses(cap, face, slack) for i, cap in enumerate(caps) for face in others + caps[i + 1:]
+               if boxes[i].intersect(face.BoundBox))
+
+
+def _crosses(cap, face, slack: float) -> bool:
+    """Whether `face` cuts `cap` away from the rim of `cap`, or lies on it."""
+    import Part  # noqa: PLC0415
+
+    rim, room = Part.makeCompound(cap.Edges), max(slack, 2.0 * cap.getTolerance(1))
+    for edge in cap.section(face).Edges:
+        first, last = edge.ParameterRange
+        if any(rim.distToShape(Part.Vertex(edge.valueAt(first + (last - first) * k / 8)))[0] > room for k in range(9)):
+            return True
+    return cap.common(face).Area > room * cap.Length
+
+
+def fill_free_loops(shape, tolerance_mm: float, max_size_mm: float | None = None):
+    """(shape, report): every closed loop of free edges closed with a plane or a fitted surface.
+
+    `max_size_mm` limits loops by the diagonal of their box.  Open loops, loops over the limit and
+    loops no surface fits are listed, never faked.
+    """
+    import Part  # noqa: PLC0415
+
+    work = shape.copy()
+    if work.ShapeType == "Face":
+        work = Part.Shell([work])
+    work.sewShape(tolerance_mm)
+    added, _how, report = close_loops(
+        work, Tolerance(policy=RepairPolicy.DECLARED_TOLERANCE, working_mm=tolerance_mm), max_size_mm)
     if not added:
         return None, report
-    shell = Part.Shell(faces + added)
+    shell = Part.Shell(list(work.Faces) + added)
     shell.sewShape(tolerance_mm)
     result = solid_from_shell(shell) if shell.isClosed() else shell
+    if caps_clash(result, added, tolerance_mm):
+        raise GeometryError("PREP.FILL_HOLES: the result would cut through itself, so nothing was changed. "
+                            "Fill the openings one by one.")
     report["closed"] = bool(result.Solids)
     return result, report
 
@@ -457,7 +555,7 @@ def prepare_bodies(bodies, tolerance_mm: float = 0.01, ceiling_mm: float = 0.1) 
     valid, no worse than the import and within `ceiling_mm` of it; a body that fails any of
     those keeps its imported shape.
     """
-    from .handlers import _boundary_deviation, _heal_shape  # noqa: PLC0415
+    from .handlers import _boundary_deviation, _heal_shape, too_coarse  # noqa: PLC0415
 
     rows = []
     tolerance = Tolerance(policy=RepairPolicy.DECLARED_TOLERANCE, working_mm=tolerance_mm,
@@ -474,6 +572,8 @@ def prepare_bodies(bodies, tolerance_mm: float = 0.01, ceiling_mm: float = 0.1) 
             rows.append(row)
             continue
         try:
+            if too_coarse(shape, tolerance_mm):
+                raise GeometryError(f"thinner than the repair tolerance ({tolerance_mm:g} mm)")
             healed = _heal_shape(shape, tolerance)
             after = diagnose.analyze(healed, obj.Name)
             deviation = _boundary_deviation(shape, healed)
@@ -482,7 +582,7 @@ def prepare_bodies(bodies, tolerance_mm: float = 0.01, ceiling_mm: float = 0.1) 
             rows.append(row)
             continue
         worse = len(after.blocking) > len(before.blocking) or len(after.findings) > len(before.findings)
-        if not healed.isValid() or worse:
+        if not healed.isValid() or worse or result_problem(shape, healed, same_solids=True):
             row.update(status="kept_import", reason="the repaired shape was not better than the import")
         elif deviation > ceiling_mm + 1e-12:
             row.update(status="kept_import", reason=f"repair would move geometry {deviation:.3g} mm (limit {ceiling_mm:g} mm)")

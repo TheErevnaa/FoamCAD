@@ -9,8 +9,10 @@ functions so the wording and the parameter shape are testable without Qt.
 from __future__ import annotations
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 def report_from(result) -> dict | None:
@@ -130,7 +132,7 @@ class WrapPanel:  # pragma: no cover - requires a GUI session
         row.addWidget(self.name)
         self.coords = []
         for axis in "XYZ":
-            box = QtWidgets.QDoubleSpinBox(self.widget)
+            box = number_spin_box(self.widget)
             box.setObjectName("FoamCADWrapPassage" + axis)
             box.setRange(-1.0e6, 1.0e6)
             box.setDecimals(4)
@@ -141,7 +143,7 @@ class WrapPanel:  # pragma: no cover - requires a GUI session
         # BUG-4639: "(0 = point)" as a suffix made the half-size box and its unit 345 px wide; it is a label now
         layout.addWidget(QtWidgets.QLabel(tr("Half-size (0 = point):"), self.widget))
         row2 = QtWidgets.QHBoxLayout()
-        self.half = QtWidgets.QDoubleSpinBox(self.widget)
+        self.half = number_spin_box(self.widget)
         self.half.setObjectName("FoamCADWrapPassageHalf")
         self.half.setRange(0.0, 1.0e6)
         self.half.setDecimals(4)

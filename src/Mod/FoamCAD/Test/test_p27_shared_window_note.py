@@ -3,6 +3,8 @@
 clients ended up in one instance, their documents mixed, one was lost), and the launcher says on its console that
 it focused a running FoamCAD instead of starting one. Plain CPython."""
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,6 +47,26 @@ class SharedWindowNote(unittest.TestCase):
         text = _LAUNCHER.read_text(encoding="utf-8")
         focus = text[text.index("Focused existing instance"):]
         self.assertIn('Write-Host "FoamCAD is already running', focus[:focus.index("return")])
+
+    @unittest.skipUnless(sys.platform == "win32", "PowerShell launcher")
+    def test_launcher_never_writes_its_log_into_a_model(self):
+        """BUG-5085: two models dropped on Launch-FoamCAD.bat; the log went into the second, which then no longer
+        opened. The copy here has no FoamCAD beside it, so the launcher logs, says what is missing and stops."""
+        root = Path(self.tmp.name) / "repo"
+        log = root / "build" / "release" / "bin" / "launch.log"
+        log.parent.mkdir(parents=True)
+        for name in ("Launch-FoamCAD.ps1", "Launch-FoamCAD.bat"):
+            shutil.copy(_LAUNCHER.with_name(name), root / name)
+        models = [root / "first model.foamcad", root / "second.foamcad"]
+        for model in models:
+            model.write_bytes(b"model")
+        subprocess.run(["cmd", "/c", str(root / "Launch-FoamCAD.bat"), *map(str, models)], capture_output=True,
+                       timeout=60, stdin=subprocess.DEVNULL, check=False,
+                       env={**os.environ, "EREVNAA_TAB_ID": "test"})  # does not touch a FoamCAD that is running
+        self.assertEqual([model.read_bytes() for model in models], [b"model", b"model"])
+        text = log.read_text(encoding="utf-8", errors="replace")
+        self.assertIn("Arguments: %s %s" % tuple(models), text)
+        self.assertIn("FATAL: Missing FoamCAD runtime dependency", text)
 
 
 if __name__ == "__main__":

@@ -57,6 +57,22 @@ SoFCShape::SoFCShape()
     , nodeset(new SoBrepPointSet)
 {
     SO_NODE_CONSTRUCTOR(SoFCShape);
+
+    // FoamCAD BUG-5068: a subclass need not add all five to the scene; one nobody referenced was never freed
+    coords->ref();
+    norm->ref();
+    faceset->ref();
+    lineset->ref();
+    nodeset->ref();
+}
+
+SoFCShape::~SoFCShape()
+{
+    coords->unref();
+    norm->unref();
+    faceset->unref();
+    lineset->unref();
+    nodeset->unref();
 }
 
 void SoFCShape::initClass()

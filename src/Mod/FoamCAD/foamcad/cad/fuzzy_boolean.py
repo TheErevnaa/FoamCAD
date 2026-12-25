@@ -78,11 +78,23 @@ def _shape_widths(shape):
     return None
 
 
+#: BUG-2185: from this many faces their widths are measured on threads (Area and Length release the GIL); below
+#: it starting the threads costs more than it saves.
+THREADED_FACES = 500
+
+
 def face_widths(shape) -> list:
     """Mean width of each face of ``shape`` in ``Faces`` order (None: no perimeter); each face measured once."""
     widths = _shape_widths(shape)
     if widths is None:
-        widths = [face_fact(face, "width", _width) for face in shape.Faces]
+        faces = shape.Faces
+        if len(faces) >= THREADED_FACES:
+            from .occt_threads import side_by_side  # noqa: PLC0415
+
+            new = [face for face in faces if "width" not in (_facts(face, False) or ())]
+            for face, width in zip(new, side_by_side(*[lambda face=face: _width(face) for face in new])):
+                _facts(face, True).setdefault("width", width)
+        widths = [face_fact(face, "width", _width) for face in faces]
         _remember_shape(shape, widths)
     return widths
 
@@ -283,8 +295,12 @@ def install(obj, shape):
     shape's: the feature takes the result's frame first, or the body would land the base's Placement away from where
     it is (2000 mm on a probe). A result at the identity leaves the feature's Placement as it is."""
     placement = shape.Placement
-    if not placement.isIdentity() and not obj.Placement.isSame(placement, 0.0):
-        obj.Placement = placement
+    if not placement.isIdentity():
+        from .containers import placed  # noqa: PLC0415
+
+        placement = placed(obj, placement)
+        if not obj.Placement.isSame(placement, 0.0):
+            obj.Placement = placement
     obj.Shape = shape
 
 

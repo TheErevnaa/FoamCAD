@@ -139,8 +139,9 @@ def _page_and_view(ctx, kind):
 def _place(ctx, page, view, anchor_page, default_offset):
     """Sheet position (mm) of an annotation: ``x``/``y``, else the anchor plus the default offset, else the view's
     top-right, else the sheet centre."""
-    if ctx.command.params.get("x") is not None and ctx.command.params.get("y") is not None:
-        return _mm(ctx, "x"), _mm(ctx, "y")
+    at = HD._sheet_xy(ctx)
+    if at is not None:
+        return at
     if anchor_page is not None:
         return anchor_page[0] + default_offset[0], anchor_page[1] + default_offset[1]
     if view is not None:
@@ -169,6 +170,7 @@ def note(ctx, page, view):
     end = _place(ctx, page, view, tip, DX.LABEL_OFFSET)
     leader = DX.make_leader(doc, page, view, tip, end, "%sLeader" % name)
     anno = DX.make_rich(doc, page, leader, text, name, end[0] - tip[0], end[1] - tip[1])
+    DX.stop_at_text(leader, anno)
     HD._set_prop(leader, "FcRole", "note_leader")
     _track(anno, "note", "note", record, view, (end[0] - tip[0], end[1] - tip[1]), leader)
     H._recompute(ctx, anno)
@@ -187,8 +189,9 @@ def _symbol(ctx, page, view, kind, svg, width, height, tip_offset):
     sym = doc.addObject(SYMBOL, name)
     page.addView(sym)
     sym.Symbol = svg
-    if ctx.command.params.get("x") is not None and ctx.command.params.get("y") is not None:
-        x, y = _mm(ctx, "x"), _mm(ctx, "y")
+    at = HD._sheet_xy(ctx)
+    if at is not None:
+        x, y = at
     elif anchor is not None:
         x, y = anchor[0] + tip_offset[0], anchor[1] + tip_offset[1]
     elif view is not None:
@@ -489,8 +492,14 @@ def make_cosmetics(view, items, kind):
     import FoamApp  # noqa: PLC0415
 
     tags = []
+    part = DX.is_part_of_view(view)  # BUG-4880: the 3D calls know neither a detail's anchor nor a break
+    at = lambda point: FoamApp.Vector(*DX.view_point(view, point), 0.0)  # noqa: E731
     for item in items:
-        if item[0] == "line":
+        if part and item[0] == "line":
+            tag = view.makeCosmeticLine(at(item[1]), at(item[2]))
+        elif part:
+            tag = view.makeCosmeticCircleArc(at(item[1]), item[2], item[3], item[4])
+        elif item[0] == "line":
             tag = view.makeCosmeticLine3D(FoamApp.Vector(*item[1]), FoamApp.Vector(*item[2]))
         else:
             tag = view.makeCosmeticCircleArc3d(FoamApp.Vector(*item[1]), item[2], item[3], item[4])
@@ -654,6 +663,27 @@ def _same_items(a, b, tol=1e-6):
 # ------------------------------------------------------------------ revision table
 
 
+def _place_text(x, y):
+    return "%.4f,%.4f" % (x, y)
+
+
+def _revision_place(page, table, rows):
+    """Centre (sheet mm) a revision table with ``rows`` gets when the user gives none."""
+    from . import assembly_handlers as AH, layout as LY  # noqa: PLC0415
+
+    widths, row_h = X.revision_layout(rows)
+    w, h = sum(widths), row_h * (len(rows) + 1)
+    width, height = HD._sheet_size(page)
+    block = AH.title_block_rect(page)
+    if block is not None:  # M7 D-B075-4: above the title block, clear of the views, as standard drawings do
+        obstacles = AH.page_rects(page, skip=(table.Name,)) + [block]
+        spot = LY.free_slot((width, height), (w, h), (width - LY.MARGIN_MM - w / 2.0, block[3] + LY.GAP_MM + h / 2.0),
+                            obstacles)
+        if spot is not None:
+            return spot
+    return width - SHEET_EDGE_MM - w / 2.0, height - SHEET_EDGE_MM - h / 2.0
+
+
 def revision(ctx, page, view):
     from . import assembly_handlers as AH  # noqa: PLC0415
 
@@ -701,21 +731,21 @@ def revision(ctx, page, view):
     HD._set_prop(table, "FcRevRows", json.dumps(rows))
     widths, row_h = X.revision_layout(rows)
     w, h = sum(widths), row_h * (len(rows) + 1)
-    if params.get("x") is not None and params.get("y") is not None:
-        cx, cy = _mm(ctx, "x"), _mm(ctx, "y")
+    at = HD._sheet_xy(ctx)
+    moved = len(rows) > 1 and _place_text(HD._num(table.X), HD._num(table.Y)) != (
+        getattr(table, "FcAutoPlace", "") or _place_text(*_revision_place(page, table, rows[:-1])))
+    if at is not None:
+        cx, cy = at
+    elif moved:  # BUG-4868: the user put it there; the new row goes below, the top left corner stays
+        old_widths, _h = X.revision_layout(rows[:-1])
+        cx, cy = HD._num(table.X) + (w - sum(old_widths)) / 2.0, HD._num(table.Y) - row_h / 2.0
     else:
-        width, height = HD._sheet_size(page)
-        cx, cy = width - SHEET_EDGE_MM - w / 2.0, height - SHEET_EDGE_MM - h / 2.0
-        block = AH.title_block_rect(page)
-        if block is not None:  # M7 D-B075-4: above the title block, clear of the views, as standard drawings do
-            from . import layout as LY  # noqa: PLC0415
-
-            obstacles = AH.page_rects(page, skip=(table.Name,)) + [block]
-            spot = LY.free_slot((width, height), (w, h), (width - LY.MARGIN_MM - w / 2.0, block[3] + LY.GAP_MM + h / 2.0),
-                                obstacles)
-            if spot is not None:
-                cx, cy = spot
+        cx, cy = _revision_place(page, table, rows)
+        HD._set_prop(table, "FcAutoPlace", _place_text(cx, cy))
     table.X, table.Y = cx, cy
+    if moved and at is None:
+        AH._keep_inside(table)
+        cx, cy = HD._num(table.X), HD._num(table.Y)
     H._recompute(ctx, table)
     HD._record(ctx, data)
     HD._record(ctx, table)
@@ -801,20 +831,19 @@ def refresh_anchored(doc, obj):
                 obj.X, obj.Y = want
                 changed = True
         if leader is not None:
-            scale = HD._num(view.Scale)
-            ox, oy = HD._view_origin(view)
-            want = ((tip[0] - ox) / scale, (tip[1] - oy) / scale)
-            if abs(HD._num(leader.X) - want[0]) > 1e-6 or abs(HD._num(leader.Y) - want[1]) > 1e-6:
+            if DX.follow_tip(leader, view, tip):
                 if obj.FcRole == "gdt_frame":
                     DX.set_leader(leader, view, tip, (HD._num(obj.X) - _symbol_width(obj) / 2.0, HD._num(obj.Y)))
-                else:
-                    leader.X, leader.Y = want
                 changed = True
         if obj.FcStatus != M.STATUS_OK:
             HD._set_prop(obj, "FcStatus", M.STATUS_OK)
             HD._set_prop(obj, "FcReason", "")
             HD._set_prop(obj, "FcCandidates", "")
             changed = True
+        if obj.FcRole == "note" and DX.stop_at_text(leader, obj):
+            changed = True
+        if changed:
+            DX.redraw(leader, obj)
     return {"annotation": obj.Name, "role": obj.FcRole, "status": obj.FcStatus, "reason": obj.FcReason,
             "changed": changed}
 
@@ -838,6 +867,10 @@ def refresh_all(doc, sheet=None):
         if view.isDerivedFrom(HD.VIEW) and "FcMarks" in view.PropertiesList and view.FcMarks:
             if page is None or view.Name in {v.Name for v in page.Views}:
                 marks += refresh_marks(doc, view)
+    for obj in doc.Objects:
+        if obj.TypeId == GEOM_HATCH and getattr(obj, "FcRole", "") == "hatch" and obj.Source:
+            if page is None or obj.Source[0].Name in {v.Name for v in page.Views}:
+                annotations.append(refresh_hatch(obj))
     return {"callouts": callouts, "annotations": annotations, "marks": marks}
 
 
@@ -850,8 +883,98 @@ def _pat_path():
     return os.path.join(FoamApp.getResourceDir(), "Mod", "TechDraw", "PAT", "FCPAT.pat")
 
 
+#: what a hatch whose area is gone is put on: no view has it, so nothing is filled until the area is back
+LOST_FACE = "Face9999"
+
+
+def hatch_areas(view):
+    """``[u, v, area]`` of each FaceN of a view: its centre in the model's own coordinates along the view's axes and
+    its size in mm2. TechDraw numbers the faces by size, so a new hole renumbers them; these say which is which."""
+    from . import bom as BOM, render_ext as RX  # noqa: PLC0415
+
+    x, up, _d = DX.view_frame(view)
+    box, scale = DX.view_box(view), HD._num(view.Scale)
+    centre = [(box[i] + box[i + 3]) / 2.0 for i in range(3)]
+    found = []
+    for loop in RX.face_loops(RX.view_loops(view)):
+        area, cx, cy = RX.loop_area(loop), 0.0, 0.0
+        for (x0, y0), (x1, y1) in zip(loop, loop[1:] + loop[:1]):
+            cross = x0 * y1 - x1 * y0
+            cx, cy = cx + (x0 + x1) * cross, cy + (y0 + y1) * cross
+        u, v = DX.whole_point(view, *BOM.turned((cx / (6.0 * area * scale), cy / (6.0 * area * scale)), -DX.rotation(view)))
+        found.append([round(u + sum(a * b for a, b in zip(centre, x)), 4),
+                      round(v + sum(a * b for a, b in zip(centre, up)), 4), round(abs(area) / scale ** 2, 4)])
+    return found
+
+
+def follow_area(old, picked, now):
+    """Which area of ``now`` is area ``picked`` of ``old`` (lists of ``hatch_areas``); None when it is gone (pure).
+    The outline stays the outline; another area is the one still there, else the one that changed size about the same
+    centre, else the only new one of the same size (it moved)."""
+    if picked == 0 or picked >= len(old):
+        return picked if picked < len(now) else None
+
+    def centred(a, b):
+        return math.dist(a[:2], b[:2]) < 0.05
+
+    def sized(a, b):
+        return abs(a[2] - b[2]) <= 0.01 * max(a[2], b[2])
+
+    was = old[picked]
+    same = [k for k, a in enumerate(now) if centred(a, was) and sized(a, was)]
+    if same:
+        return same[0]
+    others = [a for k, a in enumerate(old) if k != picked]
+    new = [k for k, a in enumerate(now) if k and not any(centred(a, o) and sized(a, o) for o in others)]
+    resized = [k for k in new if centred(now[k], was)]
+    if resized:
+        return min(resized, key=lambda k: abs(now[k][2] - was[2]))
+    moved = [k for k in new if sized(now[k], was)]
+    return moved[0] if len(moved) == 1 else None
+
+
+def _remember_areas(obj, areas):
+    HD._set_prop(obj, "FcAreas", json.dumps({"faces": list(obj.Source[1]), "areas": areas}))
+    HD._set_prop(obj, "FcStatus", M.STATUS_OK)
+    HD._set_prop(obj, "FcReason", "")
+
+
+def refresh_hatch(obj):
+    """BUG-4858: keep a hatch on the area it was put on when the model changes; flag it when that area is gone."""
+    view, names = obj.Source[0], list(obj.Source[1])
+    before = names, getattr(obj, "FcStatus", "")
+    if HD.view_state(view) == "ready":
+        now = hatch_areas(view)
+        kept = json.loads(getattr(obj, "FcAreas", "") or "null")
+        if kept is None or (LOST_FACE not in names and names != kept["faces"]):
+            _remember_areas(obj, now)  # made by an older version, or put on another face since
+        else:
+            faces = [follow_area(kept["areas"], int(n[4:]), now) for n in kept["faces"]]
+            names = [LOST_FACE if k is None else "Face%d" % k for k in faces]
+            if names != before[0]:
+                obj.Source = (view, names)
+            if LOST_FACE not in names:
+                _remember_areas(obj, now)
+            else:
+                HD._set_prop(obj, "FcStatus", M.STATUS_DANGLING)
+                HD._set_prop(obj, "FcReason", "the area this hatch filled in %s is gone; give the hatch another face or "
+                                              "remove it" % view.Name)
+    status = getattr(obj, "FcStatus", "") or M.STATUS_OK
+    return {"annotation": obj.Name, "role": "hatch", "status": status, "reason": getattr(obj, "FcReason", ""),
+            "changed": names != before[0] or (before[1] not in ("", status))}
+
+
+def show_hatch(obj) -> None:
+    """BUG-4897: the window paints the faces inside an outline over the outline's hatch; let them show it."""
+    shows = getattr(obj.Source[0], "ViewObject", None) if obj.Source else None
+    if shows is not None and shows.FaceTransparency != 100:
+        shows.FaceTransparency = 100
+
+
 def hatch(ctx) -> None:
     """DRAWING.HATCH: add, edit or remove the hatching of a face of a view."""
+    from ..facade.envelope import EntityRef  # noqa: PLC0415
+
     H = HD._h()
     HD._td()
     params = ctx.command.params
@@ -885,6 +1008,8 @@ def hatch(ctx) -> None:
         obj.PatternRotation = rotation or 0.0
         HD._set_prop(obj, "FcRole", "hatch")
         HD._set_prop(obj, "FcPattern", pattern or "diagonal")
+        if HD.view_state(view) == "ready":
+            _remember_areas(obj, hatch_areas(view))
         H._recompute(ctx, obj)
         HD._record(ctx, obj)
         what = obj
@@ -893,6 +1018,7 @@ def hatch(ctx) -> None:
         if action == "remove":
             name = obj.Name
             doc.removeObject(name)
+            ctx.deleted.append(EntityRef("object", name))
             ctx.artifacts.append(HD._artifact("drawing_hatch", {"hatch": name, "action": "remove"}))
             return
         if pattern is not None:
@@ -904,9 +1030,12 @@ def hatch(ctx) -> None:
             obj.PatternRotation = rotation
         if params.get("face") is not None:
             obj.Source = (obj.Source[0], _view_faces(ctx, obj.Source[0], params["face"]))
+            if HD.view_state(obj.Source[0]) == "ready":
+                _remember_areas(obj, hatch_areas(obj.Source[0]))
         H._recompute(ctx, obj)
         ctx.modified.append(HD._ref(obj.Name))
         what = obj
+    show_hatch(what)
     view, faces = what.Source
     ctx.artifacts.append(HD._artifact("drawing_hatch", {
         "hatch": what.Name, "action": action, "view": view.Name, "faces": list(faces),

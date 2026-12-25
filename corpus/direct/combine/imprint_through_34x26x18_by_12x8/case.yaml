@@ -1,8 +1,8 @@
 # FoamCAD-authored (artifact 5 §4). Regenerate with:
 #   python corpus/direct/combine/authoring/author_split_face_imprint.py
 #
-# Goldens are inclusion-exclusion arithmetic on the construction
-# dimensions, NOT read from DIRECT.IMPRINT.
+# Goldens are counted by hand on the construction dimensions,
+# NOT read from DIRECT.IMPRINT.
 case_id: direct.combine.imprint_through_34x26x18_by_12x8
 operation: DIRECT.IMPRINT
 geometry_class: analytic_solid
@@ -17,9 +17,10 @@ tolerance_basis:
   counts_are_exact: true
 expect:
   status: COMMITTED
-  solids: 4
-  fragment_volumes: [1536.0, 1536.0, 1728.0, 14184.0]
-  total_volume: { value: 18984.0, unit: mm^3, tol_rel: 1e-09 }
+  solids: 1
+  faces_after: 8
+  edges_after: 20
+  total_volume: { value: 15912.0, unit: mm^3, tol_rel: 1e-09 }
   edges_increase: true
 determinism:
   repeat: 3

@@ -17,7 +17,9 @@ from _native import native_foamcad, native_reason  # noqa: E402
 FoamApp = native_foamcad()
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-STEP = r"N:\FoamCAD\Pavilion_Handoff\Pavilion_Shell_vents50.step"
+# beside the programme tree above this checkout (N:\FoamCAD, or C:\N\FoamCAD on a test machine)
+STEP = next((str(folder / "Pavilion_Handoff" / "Pavilion_Shell_vents50.step") for folder in Path(__file__).resolve().parents
+             if (folder / "Pavilion_Handoff" / "Pavilion_Shell_vents50.step").is_file()), "")
 
 
 @unittest.skipIf(FoamApp is None, native_reason())

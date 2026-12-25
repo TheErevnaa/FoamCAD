@@ -191,7 +191,8 @@ void Gui::Dialog::DlgCreateNewPreferencePackImp::accept()
             this,
             tr("Pack already exists"),
             tr("A preference pack with that name already exists. Overwrite it?"),
-            QMessageBox::Yes | QMessageBox::Cancel
+            QMessageBox::Yes | QMessageBox::Cancel,
+            QMessageBox::Cancel  // FoamCAD F-1-11: Enter keeps the old pack
         );
         if (result == QMessageBox::Cancel) {
             return;

@@ -22,18 +22,25 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <cmath>
 #include <memory>
 #include <BRepAdaptor_CompCurve.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepFill.hxx>
+#include <BRepGProp.hxx>
 #include <BRepLib_MakeWire.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <Precision.hxx>
 #include <ShapeAnalysis.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
+#include <Standard_Failure.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
@@ -41,15 +48,24 @@
 #include <TopoDS_Shell.hxx>
 #include <TopTools_HSequenceOfShape.hxx>
 #include <TopTools_ListOfShape.hxx>
+#include <gp_XYZ.hxx>
 
+
+#include <QtGlobal>
 
 #include <App/Link.h>
 
 #include <App/Document.h>
+#include <Base/Console.h>
 #include "PartFeatures.h"
 #include "TopoShapeOpCode.h"
 
 using namespace Part;
+
+namespace Part
+{
+extern void throwIfInvalidIfCheckModel(const TopoDS_Shape& shape, const TopLoc_Location& frame);
+}
 
 PROPERTY_SOURCE(Part::RuledSurface, Part::Feature)
 
@@ -434,6 +450,123 @@ void Thickness::handleChangedPropertyType(
     }
 }
 
+namespace
+{
+enum class Wall
+{
+    Right,
+    Wrong,
+    CannotTell
+};
+
+// FoamCAD BUG-5116: core patch. OCCT's thick solid reports success also for a wall that is none: the body itself, not
+// hollowed, a broken solid, or a shape far outside the body (BUG-152). CAD.SHELL looks at the wall it makes, but a
+// module cannot refuse a recompute, so after an edit of the body such a wall was shown as up to date. Only what is
+// surely no wall is Wrong: a good one must never be refused.
+Wall judgeWall(
+    const TopoDS_Shape& body,
+    const TopoDS_Shape& wall,
+    const std::vector<TopoShape>& opened,
+    double thickness,
+    bool skin,
+    bool arcs
+)
+{
+    auto volume = [](const TopoDS_Shape& shape) {
+        GProp_GProps props;
+        BRepGProp::VolumeProperties(shape, props);
+        return props.Mass();
+    };
+    auto area = [](const TopoDS_Shape& shape) {
+        GProp_GProps props;
+        BRepGProp::SurfaceProperties(shape, props);
+        return props.Mass();
+    };
+    auto count = [](const TopoDS_Shape& shape, TopAbs_ShapeEnum type) {
+        int found = 0;
+        for (TopExp_Explorer it(shape, type); it.More(); it.Next()) {
+            ++found;
+        }
+        return found;
+    };
+    auto box = [](const TopoDS_Shape& shape) {
+        Bnd_Box bounds;  // without the display mesh: a curved body reaches further than its mesh
+        BRepBndLib::AddOptimal(shape, bounds, Standard_False, Standard_False);
+        return bounds;
+    };
+    auto valid = [&body](const TopoDS_Shape& shape) {
+        try {
+            throwIfInvalidIfCheckModel(shape, body.Location());
+            return true;
+        }
+        catch (const Base::RuntimeError&) {
+            return false;
+        }
+    };
+    // No room for a cavity behind one flat opened face. A line through the body along that face ends on two closed
+    // faces, any other line on one at least, so no point is as far as the thickness from all of them.
+    auto tooThick = [&](const Bnd_Box& room) {
+        if (opened.size() != 1 || room.IsVoid()) {
+            return false;
+        }
+        const BRepAdaptor_Surface face(TopoDS::Face(opened.front().getShape()), Standard_False);
+        if (face.GetType() != GeomAbs_Plane) {
+            return false;
+        }
+        const gp_XYZ across = face.Plane().Axis().Direction().XYZ();
+        const gp_XYZ size = room.CornerMax().XYZ() - room.CornerMin().XYZ();
+        for (int axis = 1; axis <= 3; ++axis) {
+            const int walls = std::fabs(across.Coord(axis)) < 1e-9 ? 2 : 1;
+            if (walls * -thickness > size.Coord(axis) * (1 + 1e-6)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    try {
+        if (wall.IsNull() || count(wall, TopAbs_SOLID) == 0) {
+            return Wall::Wrong;
+        }
+        const bool hollowed = skin && thickness < 0.0;
+        const double full = hollowed ? volume(body) : 0.0;
+        const double left = hollowed ? volume(wall) : 0.0;
+        if (hollowed) {
+            if (full <= 0.0) {
+                return Wall::CannotTell;  // a body that is inside out: OCCT builds its inward wall outside
+            }
+            if (std::fabs(left - full) <= 1e-6 * full && count(wall, TopAbs_FACE) <= count(body, TopAbs_FACE)) {
+                return Wall::Wrong;  // the body itself
+            }
+            if (tooThick(box(body))) {
+                return Wall::Wrong;
+            }
+        }
+        if (!valid(wall)) {
+            // BRepCheck also rejects walls that are as they should be (a hollowed cone), so the volume has to be far
+            // off too: a wall holds about its area times its thickness
+            return hollowed && valid(body) && left > 1.5 * area(body) * -thickness ? Wall::Wrong : Wall::CannotTell;
+        }
+        const Bnd_Box taken = box(wall);
+        Bnd_Box room = box(body);
+        if (taken.IsVoid() || room.IsVoid()) {
+            return Wall::CannotTell;
+        }
+        const double size = std::sqrt(room.SquareExtent());
+        room.Enlarge(1.1 * std::fabs(thickness) + (arcs ? 1e-3 : 1.0) * size);
+        if (room.IsOut(taken.CornerMin()) || room.IsOut(taken.CornerMax())) {
+            return arcs ? Wall::Wrong : Wall::CannotTell;  // a sharp corner can reach out any distance
+        }
+        if (hollowed && left > full) {
+            return left > full * 1.01 ? Wall::Wrong : Wall::CannotTell;
+        }
+        return Wall::Right;
+    }
+    catch (const Standard_Failure&) {
+        return Wall::CannotTell;
+    }
+}
+}  // namespace
+
 App::DocumentObjectExecReturn* Thickness::execute()
 {
     std::vector<TopoShape> shapes;
@@ -457,10 +590,27 @@ App::DocumentObjectExecReturn* Thickness::execute()
     short mode = (short)Mode.getValue();
     short join = (short)Join.getValue();
 
-    this->Shape.setValue(
-        TopoShape(0, getDocument()->getStringHasher())
-            .makeElementThickSolid(base, shapes, thickness, tol, inter, self, mode, static_cast<JoinType>(join))
-    );
+    TopoShape wall(0, getDocument()->getStringHasher());
+    wall.makeElementThickSolid(base, shapes, thickness, tol, inter, self, mode, static_cast<JoinType>(join));
+    if (std::fabs(thickness) > 2 * tol) {  // thinner than that, makeElementThickSolid gives the body itself
+        const Wall is = judgeWall(base.getShape(), wall.getShape(), shapes, thickness, mode == 0, join == 0);
+        if (is == Wall::Wrong) {
+            return new App::DocumentObjectExecReturn(
+                "The wall did not come out right on the body as it is now. "
+                "Undo the change, or delete this shell and shell the body again."
+            );
+        }
+        if (is == Wall::CannotTell) {
+            Base::Console().warning(
+                this->getFullLabel(),
+                QT_TRANSLATE_NOOP(
+                    "Notifications",
+                    "Whether the wall came out right could not be checked. Please look at it."
+                ) "\n"
+            );
+        }
+    }
+    this->Shape.setValue(wall);
     return Part::Feature::execute();
 }
 

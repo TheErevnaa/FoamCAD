@@ -50,6 +50,8 @@ import math
 
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
+from .containers import placed
+from .face_links import followed, remember, texts
 from .handlers import GeometryError, _doc, _foamcad, _object, _record, _recompute
 from .units import to_deg, to_mm, to_scalar
 
@@ -201,15 +203,18 @@ class BoundaryCopy:
         obj.Source = (source, [sub])
         BoundaryCopy(obj)
 
+    @followed("Source")
     def execute(self, obj):
         source, subs = obj.Source
         shape = source.Shape.getElement(subs[0]).copy()
-        placement = shape.Placement  # BUG-946: a recompute replaces the Location of an assigned shape with Placement
+        # BUG-946: a recompute replaces the Location of an assigned shape with Placement
+        placement = placed(obj, shape.Placement)
         obj.Shape = shape
         obj.Placement = placement
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None
@@ -507,11 +512,17 @@ class ConstrainedFill:
         obj.Tolerance3d, obj.ToleranceAngle = settings["tolerance_3d_mm"], settings["tolerance_g1_rad"]
         ConstrainedFill(obj)
 
+    @staticmethod
+    def bodies(obj):
+        """The body each of the supports is on: that of its edge."""
+        return [body for body, _subs in obj.Boundaries]
+
+    @followed("Boundaries")
     def execute(self, obj):
         import Part  # noqa: PLC0415
 
         items = []
-        for (source, subs), face_sub in zip(obj.Boundaries, obj.Supports):
+        for (source, subs), face_sub in zip(obj.Boundaries, texts(obj, "Supports", self.bodies(obj))):
             items.append((source.Shape.getElement(subs[0]),
                           source.Shape.getElement(face_sub) if face_sub else None))
         obj.Shape = Part.constrainedFilling(
@@ -520,6 +531,7 @@ class ConstrainedFill:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj, "Supports", bodies=self.bodies(obj))
 
     def __getstate__(self):
         return None

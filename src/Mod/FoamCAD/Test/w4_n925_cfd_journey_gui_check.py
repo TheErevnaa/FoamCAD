@@ -112,6 +112,9 @@ def main():
         check("G1 [GUI] Preview changed nothing", len(doc.Objects) == objs0 and doc.UndoCount == undo0)
         rows = steps_text(dock)
         print("  preview rows: %s" % rows, flush=True)
+        key_return(fields["tolerance"][0])  # D5 (owner 2026-11-24): on untouched values the first Enter asks
+        settle(1.0)
+        check("G1 [GUI real Return] the first Return commits nothing", doc.UndoCount == undo0)
         key_return(fields["tolerance"][0])
         settle(3.0)
         added = [o for o in doc.Objects if o.Name != obj.Name and hasattr(o, "Shape") and o.Shape.Solids]

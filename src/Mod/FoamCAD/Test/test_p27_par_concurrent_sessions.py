@@ -50,6 +50,7 @@ class _Discovery:
 def _server(bound=None):
     server = mcp.Server.__new__(mcp.Server)
     server.live, server.pending, server.bound_pid = None, None, bound
+    server.resolve, server.hand_detached = None, False
     return server
 
 

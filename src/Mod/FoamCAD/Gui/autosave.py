@@ -146,7 +146,9 @@ def message_timeout(text, state) -> int:
 
 def _notify(text):  # pragma: no cover - GUI/runtime integration
     try:
-        FoamGui.getMainWindow().statusBar().showMessage(text, message_timeout(text, _STATE[0]))
+        from .statusbar import say  # noqa: PLC0415
+
+        say(text, message_timeout(text, _STATE[0]), over_tool=False)  # a tool's instructions come first
     except Exception:  # noqa: BLE001 - a status message is never worth a failure
         pass
 
@@ -192,6 +194,21 @@ def _worker_checkpoint(document):  # pragma: no cover - GUI/runtime integration
         return False
 
 
+def _start_worker_checkpoint(document, name):
+    """``_worker_checkpoint`` with its bookkeeping. BUG-5012: marked before the call, as a job that fails while it
+    starts marks the document changed again; marked after it, the document counted as checkpointed and no retry or
+    later tick wrote it until its next edit."""
+    started, tracker = _clock(), _TRACKER[0]
+    if tracker is not None:
+        tracker.mark_checkpointed(document)
+    if not _worker_checkpoint(document):
+        if tracker is not None:
+            tracker.mark_changed(document)
+        return False
+    _LAST[name] = (_clock() - started, _clock())
+    return True
+
+
 def checkpoint_modified_documents():  # pragma: no cover - GUI/runtime integration
     """Start a checkpoint of every modified document; returns how many started.
 
@@ -210,10 +227,7 @@ def checkpoint_modified_documents():  # pragma: no cover - GUI/runtime integrati
             name = getattr(document, "Name", "<unknown>")
             if _is_modified(document) and not _throttled(name):
                 started = _clock()
-                if _worker_checkpoint(document):
-                    _LAST[name] = (_clock() - started, _clock())
-                    if _TRACKER[0] is not None:
-                        _TRACKER[0].mark_checkpointed(document)
+                if _start_worker_checkpoint(document, name):
                     saved += 1
                 elif store.checkpoint_async(
                     document, on_done=lambda record, error, document=document: _report(document, record, error)
@@ -351,6 +365,18 @@ def _worker_job_open(document):
         return False
 
 
+def _other_copy_open(name):
+    """BUG-5012: a worker save or checkpoint of another document is being copied. The program has one save-copy
+    session, so a checkpoint of *name* begun now fails ("Another document has a save-copy session open")."""
+    try:
+        from . import save_driver
+
+        driver = save_driver._DRIVER[0]
+        return driver is not None and any(n != name and job.state == "sidecar" for n, job in driver.jobs.items())
+    except Exception:  # noqa: BLE001 - no driver: no worker job
+        return False
+
+
 def _last_checkpoint(name):
     last = _LAST.get(name)
     return -1.0 if last is None else last[1]
@@ -385,11 +411,10 @@ def _start_sliced_checkpoint():  # pragma: no cover - GUI/runtime integration
             if store.worker_busy(document) or _worker_job_open(document):
                 _retry_soon("worker")
                 continue
-            started = _clock()
-            if _worker_checkpoint(document):
-                _LAST[name] = (_clock() - started, _clock())
-                if _TRACKER[0] is not None:
-                    _TRACKER[0].mark_checkpointed(document)
+            if _other_copy_open(name):
+                _single_shot(_RETRY_MS, checkpoint_when_idle)
+                return 0
+            if _start_worker_checkpoint(document, name):
                 _next_document()
                 return 1
             if _ABORT_STREAK.get(name, 0) >= _MAX_ABORTS and not _worker_possible(document):
@@ -479,6 +504,9 @@ def _sliced_tick():  # pragma: no cover - GUI/runtime integration
         state = job.step(_slice_ms())
     except Exception as exc:  # noqa: BLE001 - loud: nothing durable was written
         _JOB[0] = None
+        if name not in FoamApp.listDocuments():      # closed meanwhile: there is nothing left to protect
+            _next_document()
+            return
         _SLICED_STATS["failed"] += 1
         if tracker is not None:
             tracker.mark_changed(document)

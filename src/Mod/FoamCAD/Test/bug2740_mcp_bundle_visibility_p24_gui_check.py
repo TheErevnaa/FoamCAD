@@ -11,10 +11,11 @@ Acceptance (PLAN-024 wave 1, lane 1-H): MCP-written documents open with the same
 Each case is built by a private headless MCP server with the L1 steps and written with workflow_export (as L1 did).
 The bundle's model.foamcad is opened with Gui/open_router.open_paths, the function File > Open calls after its native
 dialog (agents cannot drive native dialogs). In the opened document every object's view visibility must equal its
-saved App Visibility, and (Hole, Pocket, Split) the operation's result must be the one solid shown.
+saved App Visibility, and (Hole, Pocket, Split) the operation's result must be the one solid shown. BUG-3023: Hole
+and Pocket of an MCP recipe build a Body as in the window, so the shown solids are the Body and its tip.
 Lane 1-H: Split Body's tool body stays shown in the GUI route too (DIRECT.SPLIT.BODY keeps the tool as a body; lane
 1-H diag ``d_gui_ref``: Box hidden, Box001 and Split shown), so for split_body the solids shown must be Box001 and
-Split, the GUI-written document's state, not Split alone.
+the split bodies, the GUI-written document's state, not Split alone. BUG-3946: one body per region, Split and Split001.
 Run: python <gui_slot.py> <token> --runtime baseline --script Test/bug2740_mcp_bundle_visibility_p24_gui_check.py ...
 """
 import sys
@@ -32,12 +33,12 @@ def cases(mm):
     return {
         "hole": ([box("Box")], ("CAD.HOLE", "Hole", dict(base="Box", face="Face6", diameter=mm(6),
                                                          end_condition="through_all",
-                                                         position=[mm(10), mm(10), mm(20)])), "Hole"),
+                                                         position=[mm(10), mm(10), mm(20)])), ["Body", "Hole"]),
         "pocket": ([box("Box"), ("CAD.SKETCH.CONSTRAIN", "Sk", dict(name="Sk", width=mm(10), height=mm(10), plane="XY",
                                                                      offset=mm(20)))],
-                   ("CAD.POCKET", "Pocket", dict(base="Box", profile="Sk", depth=mm(5))), "Pocket"),
+                   ("CAD.POCKET", "Pocket", dict(base="Box", profile="Sk", depth=mm(5))), ["Body", "Pocket"]),
         "split_body": ([box("Box"), box("Box001", 10)], ("DIRECT.SPLIT.BODY", "Split", dict(base="Box", tool="Box001")),
-                       ["Box001", "Split"]),
+                       ["Box001", "Split", "Split001"]),
         "mirror": ([box("Box")], ("CAD.MIRROR", "Mirror", dict(base="Box", plane="YZ")), None),
     }
 

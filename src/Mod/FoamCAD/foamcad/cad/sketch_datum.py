@@ -20,6 +20,36 @@ _ELLIPTIC = ("Part::GeomEllipse", "Part::GeomArcOfEllipse")
 STEPS = (1, 2, 4, 8, 16, 32, 64, 128)
 
 
+#: The smallest size (mm) of a sketch. Measured: a circle or a rectangle extrudes to the right volume down to 1e-6 and
+#: to none, or to an invalid solid, from 1e-7 on.
+MIN_SIZE = 1e-6
+
+
+def size_problem(what: str, value: float) -> str:
+    """Why *value* (mm) is no size for a curve of a sketch, or ''."""
+    if value >= MIN_SIZE * (1 - 1e-9):
+        return ""
+    return f"{what} {value:g} mm is too small: a sketch size must be at least {MIN_SIZE:g} mm"
+
+
+def datum_problem(sketch, constraint, what: str, value: float) -> str:
+    """Why dimension *constraint* cannot take *value* (mm), or ''. A distance_x / distance_y may be 0 or negative,
+    but not 0 between the ends of a line that has no other extent."""
+    kind = getattr(constraint, "Type", "")
+    if kind in ("Distance", "Radius", "Diameter"):
+        return size_problem(what, value)
+    if kind not in ("DistanceX", "DistanceY") or abs(value) >= MIN_SIZE:
+        return ""
+    line, second = constraint.First, constraint.Second
+    whole = second == -2000 and int(constraint.FirstPos) == 0
+    ends = second == line and {int(constraint.FirstPos), int(constraint.SecondPos)} == {1, 2}
+    if line < 0 or not (whole or ends) or sketch.Geometry[line].TypeId != "Part::GeomLineSegment":
+        return ""
+    across = sketch.getPoint(line, 2) - sketch.getPoint(line, 1)
+    other = across.y if kind == "DistanceX" else across.x
+    return size_problem(what, abs(value)) if abs(other) < MIN_SIZE else ""
+
+
 class DatumError(RuntimeError):
     """The solver cannot reach the requested value."""
 
@@ -166,6 +196,10 @@ def set_datums(sketch, changes: dict) -> dict:
     plan = {i: (o, t) for i, (o, t) in plan.items() if o != t}
     if not plan:
         return {i: float(v) * datum_scale(sketch, i) for i, v in changes.items()}
+    for index in plan:
+        problem = datum_problem(sketch, sketch.Constraints[index], repr(names[index]), float(changes[index]))
+        if problem:
+            raise DatumError(problem)
     failed = _walk(sketch, plan, 0.0, 1.0, 0, [0])
     if failed is None:
         return {i: float(v) * datum_scale(sketch, i) for i, v in changes.items()}

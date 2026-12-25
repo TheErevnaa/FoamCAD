@@ -637,6 +637,13 @@ class EnterFocusTests(unittest.TestCase):
         self.assertFalse(self.owns(self._SpinBox(self._Widget(dock)), dock))
         self.assertFalse(self.owns(self._LineEdit(dock), dock))
 
+    def test_a_key_sent_to_an_editor_is_that_editors(self):
+        """BUG-4944: in an inactive window there is no focus widget to ask."""
+        editors, box, view = (self._LineEdit, self._SpinBox), self._SpinBox(), self._Widget()
+        self.assertIs(toolmode.key_owner(box, None, editors), box)
+        self.assertIs(toolmode.key_owner(view, box, editors), box)
+        self.assertIsNone(toolmode.key_owner(view, None, editors))
+
     def test_no_editor_focus_lets_the_form_commit(self):
         dock = self._Dock()
         self.assertFalse(self.owns(None, dock))

@@ -94,6 +94,16 @@ class CheckpointCopyOffGuiTests(_AppData):
         self.assertEqual((Path(moved["to"]), moved["copied"]), (new, 2))
         self.assertEqual(workflow._sha256(new / (record["id"] + ".foamcad")), record["sha256"])
 
+    def test_a_later_save_does_not_parse_the_whole_property(self):
+        # BUG-5107: 47 MB on the airliner, half a second at the start and again at the end of every save.
+        document, _record, _old, _new = self.saved_once()
+        workflow.migrate_checkpoints(document, document.FileName)
+        self.assertIn("graph", json.loads(getattr(document, PROPERTY)))
+        with mock.patch.object(workflow, "_payload", side_effect=AssertionError("parsed the whole property")):
+            self.assertIsNone(workflow.migrate_checkpoints(document, document.FileName))
+            self.assertEqual(workflow.prune_app_data_checkpoints(document), 2)  # the unsaved document's two files
+            self.assertEqual(workflow.prune_app_data_checkpoints(document), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

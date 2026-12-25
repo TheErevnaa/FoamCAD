@@ -118,7 +118,8 @@ def scan_commands(base, root=ROOT):
     for path in py_files(base):
         r = os.path.relpath(path, root).replace(os.sep, "/")
         for node in ast.walk(parse(path)):
-            if isinstance(node, ast.Call) and call_name(node) == "runCommand":
+            if isinstance(node, ast.Call) and ("runCommand" == call_name(node) or isinstance(node.func, ast.BoolOp)
+                    and any(getattr(v, "attr", "") == "runCommand" for v in node.func.values)):  # (run or X.runCommand)(..)
                 arg = node.args[0] if node.args else None
                 key = arg.value if isinstance(arg, ast.Constant) and isinstance(arg.value, str) else "<dynamic>"
                 hits.append((r, node.lineno, key))

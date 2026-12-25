@@ -8,7 +8,7 @@ Env: P28_OUT = output folder (default %TEMP%/foamcad-p28_pb_panels_gui_check).
 Rows (one [PASS]/[FAIL] line each, the row id first):
   PN04  AO radius shows 'Auto' at 0 and stops at nice(size * 0.25);
   PN06  the shadow / AO detail fields are hidden while their effect is off;
-  PN07  the two info chips and the Three-point / Studio / Sun / Turntable buttons (Sun adds a light);
+  PN07  the two info chips and the Three-point / Studio / Sun / Turntable buttons (Sun is then the only light, BUG-4638);
   PN08  an edit shows at once (preview), Cancel puts the view back and leaves the document as it was;
   PN11  the light card: 330 px wide, 150 px from the top, 14 px from the right of the 3D view;
   PN12  two quick slider moves are one undo step after the 700 ms burst;
@@ -149,7 +149,9 @@ def scene_panel_rows(doc):
     sun = dock.findChild(QtWidgets.QPushButton, "FoamCADSceneAction_rig_sun") if dock is not None else None
     if sun is not None:
         sun.click()
-        check("PN07", "Sun button adds a light", pump(5.0, lambda: len(so.lights_of(doc)) > lights),
+        # BUG-4638 (owner 2026-12-08): a preset replaces the lights of the scene
+        check("PN07", "Sun button leaves one light, a sun",
+              lights > 1 and pump(5.0, lambda: [str(o.Kind) for o in so.lights_of(doc)] == [m.KIND_DIRECTIONAL]),
               "%d -> %d" % (lights, len(so.lights_of(doc))))
     if dock is not None and hasattr(dock, "_foamcad_close"):
         dock._foamcad_close()

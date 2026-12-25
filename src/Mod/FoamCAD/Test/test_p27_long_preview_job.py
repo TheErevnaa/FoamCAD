@@ -52,11 +52,12 @@ def _job_host():
 class JobBar(unittest.TestCase):
     def test_bar_lists_the_preview_with_seconds_and_cancels_it(self):
         host = _job_host().JobHost()
-        host.bar, host.label, host.list = MagicMock(), MagicMock(), MagicMock()
+        host.bar, host.label, host.list, host.cancel_button = (MagicMock() for _ in range(4))
         receipt = types.SimpleNamespace(command_id="DIRECT.OFFSET.FACE", state="running", elapsed=42.7,
                                         cancel=MagicMock())
-        task = types.SimpleNamespace(kind="preview")
-        host.jobs, host.previews = (lambda: []), (lambda: [(None, receipt, task)])
+        task = types.SimpleNamespace(kind="preview", extra={})
+        entry = types.SimpleNamespace(doc_name="Doc")
+        host.jobs, host.previews = (lambda: []), (lambda: [(entry, receipt, task)])
         host._tick()
         host.bar.setVisible.assert_called_with(True)
         host.label.setText.assert_called_with("1 running, 0 queued  42 s")
@@ -66,10 +67,37 @@ class JobBar(unittest.TestCase):
 
     def test_bar_goes_when_nothing_runs(self):
         host = _job_host().JobHost()
-        host.bar, host.label, host.list = MagicMock(), MagicMock(), MagicMock()
+        host.bar, host.label, host.list, host.cancel_button = (MagicMock() for _ in range(4))
         host.jobs = host.previews = lambda: []
         host._tick()
         host.bar.setVisible.assert_called_with(False)
+
+
+class MayClose(unittest.TestCase):
+    """PLAN-038 F-17-2: closing asks about a command of the document, not about the repair ahead of an edit."""
+
+    def close(self, *commands, answer=None):
+        module = _job_host()
+        receipts = [types.SimpleNamespace(command_id=name, cancel=MagicMock()) for name in commands]
+        module.in_flight = lambda _name: receipts
+        module.host = MagicMock()
+        box = module.QtWidgets.QMessageBox.return_value
+        buttons = {"Wait": object(), "Close and Drop": object()}
+        box.addButton.side_effect = lambda text, _role: buttons[text]
+        box.clickedButton.return_value = buttons.get(answer)
+        out = module.may_close("Doc"), box.exec.called, module.host.return_value.drop_on_close.called
+        self.assertFalse(any(r.cancel.called for r in receipts))    # they end with the document, not before
+        return out
+
+    def test_nothing_or_only_the_repair_asks_nothing(self):
+        self.assertEqual(self.close(), (True, False, False))
+        self.assertEqual(self.close("FOAMCAD.REPAIR.WARM"), (True, False, False))
+
+    def test_wait_keeps_the_document_and_its_command(self):
+        self.assertEqual(self.close("CAD.CUT", "FOAMCAD.REPAIR.WARM", answer="Wait"), (False, True, False))
+
+    def test_close_and_drop_leaves_the_commands_to_the_close(self):
+        self.assertEqual(self.close("CAD.CUT", "CAD.PAD", answer="Close and Drop"), (True, True, True))
 
 
 class CancelledCard(unittest.TestCase):

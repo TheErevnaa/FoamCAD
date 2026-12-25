@@ -91,7 +91,7 @@ def mutual_case():
         a0 = trim.Shape.Area
         check("before the move: area 5000 (target x>50) + 3000 (tool z>0) = 8000", abs(a0 - 8000) < 1, "%.3f" % a0)
         raw = trim.Anchors
-        check("anchors v2 record the tool-side pick as a tool face", '"tool"' in raw and '"version": 2' in raw, raw[:200])
+        check("anchors v3 record the tool-side pick as a tool face", '"tool"' in raw and '"version": 3' in raw, raw[:200])
         # old documents (saved before BUG-1840, picks still on the faces): no Anchors property at all
         trim.removeProperty("Anchors")
         trim.removeProperty("AnchorNote")
@@ -102,7 +102,7 @@ def mutual_case():
         trim = doc.getObject("MT")
         tool = doc.getObject("Tool")
         check("old document: Anchors derived on load, source and tool pick",
-              "Anchors" in trim.PropertiesList and '"version": 2' in trim.Anchors and '"tool"' in trim.Anchors,
+              "Anchors" in trim.PropertiesList and '"version": 3' in trim.Anchors and '"tool"' in trim.Anchors,
               trim.Anchors[:160] if "Anchors" in trim.PropertiesList else "no property")
         check("old document: the migration is recorded (%s)" % trim.AnchorNote[:60], trim.AnchorNote.startswith("migrated"))
         tool.Shape = rect(55, 55, 0, 100, -30, 30, "x")
@@ -122,7 +122,7 @@ def mutual_case():
         trim.Anchors = "[[0, 0.75, 0.5], null]"
         trim.touch()
         doc.recompute()
-        check("v1 anchors upgraded to v2 with the tool pick anchored", '"version": 2' in trim.Anchors and '"tool"' in trim.Anchors,
+        check("v1 anchors upgraded to v3 with the tool pick anchored", '"version": 3' in trim.Anchors and '"tool"' in trim.Anchors,
               trim.Anchors[:160])
         tool.Shape = rect(52, 52, 0, 100, -30, 30, "x")
         doc.recompute()

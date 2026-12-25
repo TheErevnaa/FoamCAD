@@ -14,6 +14,9 @@ Pure geometry on a ``Part.Shape`` and 1-based face indices, no document access (
 
 from __future__ import annotations
 
+from ..direct.stack import FollowsOriginal
+from .containers import placed
+
 PROPAGATIONS = ("none", "tangent", "all")
 DRAFT_MODES = ("neutral", "parting_line", "step")
 _AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
@@ -143,7 +146,7 @@ def _face_normal(face):
     return face.normalAt(u, v)
 
 
-class PartDraftFeature:
+class PartDraftFeature(FollowsOriginal):
     """FeaturePython proxy: ``Base`` with the faces at ``FaceCentres`` tapered ``Angle`` about a neutral plane.
 
     A draft of a plain Part solid needs no PartDesign Body: the faces are held by their centroid and area
@@ -176,8 +179,33 @@ class PartDraftFeature:
         obj.Angle = angle_deg
         obj.Reversed = bool(reverse)
         PartDraftFeature(obj)
+        PartDraftFeature.keep(obj, base, faces)
+
+    @staticmethod
+    def keep(obj, base, faces):
+        """Store the drafted faces as they are now, with their element names, for the next edit (PLAN-038 F-3-4)."""
+        import Part  # noqa: PLC0415
+
+        from .face_follow import alone, name_of  # noqa: PLC0415
+
+        if "FaceNames" not in obj.PropertiesList:  # Hidden + Output (+ NoRecompute): records, not inputs
+            obj.addProperty("App::PropertyStringList", "FaceNames", "Draft", "Element names of the drafted faces", 4 | 8)
+            obj.addProperty("App::PropertyBoolList", "FacesAlone", "Draft", "No other face shares the name", 4 | 8)
+            obj.addProperty("Part::PropertyPartShape", "DraftedFaces", "Draft", "The drafted faces, in Base's frame",
+                            4 | 8 | 16)
+        shape = base.Shape
+        local = shape.Placement.inverse()
+        subs = ["Face%d" % next(i for i, f in enumerate(shape.Faces, 1) if f.isSame(face)) for face in faces]
+        obj.FaceNames = [name_of(shape, sub) for sub in subs]
+        obj.FacesAlone = [alone(shape, sub) for sub in subs]
+        obj.DraftedFaces = Part.Compound([face.transformed(local.toMatrix(), True) for face in faces])
+        obj.FaceCentres = [local.multVec(f.CenterOfMass) for f in faces]
+        obj.FaceAreas = [float(f.Area) for f in faces]
+        obj.FaceNormals = [local.Rotation.multVec(_face_normal(f)) for f in faces]
 
     def execute(self, obj):
+        from .face_follow import find  # noqa: PLC0415
+
         base = getattr(obj, "Base", None)
         if base is None or not obj.FaceCentres:
             return
@@ -185,14 +213,21 @@ class PartDraftFeature:
         frame = shape.Placement
         picked = []
         normals = list(getattr(obj, "FaceNormals", None) or [])
+        names, single = list(getattr(obj, "FaceNames", None) or []), list(getattr(obj, "FacesAlone", None) or [])
+        old = obj.DraftedFaces.Faces if names else []
         for index, (centre, area) in enumerate(zip(obj.FaceCentres, obj.FaceAreas)):
+            if len(names) == len(old) == len(obj.FaceCentres) and names[index]:
+                found = find(names[index], old[index].transformed(frame.toMatrix(), True), shape, alone=single[index])
+                if found:
+                    picked.extend(f for f in (shape.Faces[n - 1] for n in found) if not any(f.isSame(p) for p in picked))
+                    continue
             here = frame.multVec(centre)
             face = min(shape.Faces, key=lambda f: (f.CenterOfMass - here).Length)
             if (face.CenterOfMass - here).Length > 1e-4 or abs(face.Area - area) > max(1e-4, 1e-5 * area):
                 # The Base was edited and the face moved or resized: follow it by its normal, provided
                 # exactly one face of the Base still faces that way.
                 face = None
-                if len(normals) == len(obj.FaceCentres):
+                if len(normals) == len(obj.FaceCentres) and not names:
                     want = frame.Rotation.multVec(normals[index])
                     same = [f for f in shape.Faces if _face_normal(f).getAngle(want) < 1e-3]
                     if len(same) == 1 and same[0] not in picked:
@@ -203,8 +238,9 @@ class PartDraftFeature:
         result = part_draft(shape, picked, frame.multVec(obj.NeutralPoint),
                             frame.Rotation.multVec(obj.NeutralNormal), float(obj.Angle.Value), obj.Reversed)
         # A recompute puts the object's own Placement on the shape it is handed, so carry Base's frame over first.
-        obj.Placement = result.Placement
+        obj.Placement = placed(obj, result.Placement)
         obj.Shape = result
+        self.keep(obj, base, picked)
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self

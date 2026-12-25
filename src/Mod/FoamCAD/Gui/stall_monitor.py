@@ -508,8 +508,8 @@ def native_watcher_command(python: str, script: str, pid: int, beat: str, out: s
             "--start-hang-after", str(HANG_START_S), "--quiet" if quiet else "--ask"] + (["--gui-thread", str(gui_thread)] if gui_thread is not None else [])
 
 
-def _launch_native_watcher(base: str):
-    """Start the watcher process; returns (proc, beat_file, note)."""
+def _launch_native_watcher(base: str, gui_thread: int | None = None):
+    """Start the watcher process; returns (proc, beat_file, note). ``gui_thread`` when not called on that thread."""
     import subprocess  # noqa: PLC0415
 
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "native_stacks.py")
@@ -520,11 +520,12 @@ def _launch_native_watcher(base: str):
     beat = base + ".beat"
     try:
         os.makedirs(os.path.dirname(os.path.abspath(beat)), exist_ok=True)
-        with open(beat, "w", encoding="utf-8") as handle:
-            handle.write(str(os.getpid()))
+        if not os.path.exists(beat):  # BUG-4908: start_watchdog wrote it; its age counts from there
+            with open(beat, "w", encoding="utf-8") as handle:
+                handle.write(str(os.getpid()))
         proc = subprocess.Popen(
             native_watcher_command(python, script, os.getpid(), beat, base + ".native.txt", hang_dump_s(),
-                                   gui_thread=threading.get_ident()),  # called on the GUI thread
+                                   gui_thread=gui_thread or threading.get_ident()),
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError as exc:
@@ -532,6 +533,37 @@ def _launch_native_watcher(base: str):
     _SHARED["py_out"] = python_stacks_path(base + ".native.txt") if py_stack_s() else None
     _SHARED["machine_out"] = machine_samples_path(base + ".native.txt")
     return proc, beat, ""
+
+
+#: BUG-4908: a start-up not usable after this long gets its hang watcher anyway, well before HANG_START_S.
+LATE_LAUNCH_S = 8.0
+
+
+def _launch_when_usable(base: str, gui_thread: int):
+    """BUG-4908: the watcher is a Python process of its own, so it starts once the window can be used. A start-up
+    that hangs never gets there: a thread launches it after ``LATE_LAUNCH_S``, and the beat file's age still counts
+    from the start. (Not covered: a hang inside native code that holds the GIL during start-up.)"""
+    from .startup_turns import when_usable  # noqa: PLC0415
+
+    lock, beat = threading.Lock(), base + ".beat"
+
+    def launch():
+        with lock:
+            if _SHARED["beat"] != beat or _SHARED["proc"] is not None or _SHARED["note"]:
+                return  # stopped meanwhile, launched, or failed to launch
+            proc, _beat, note = _launch_native_watcher(base, gui_thread)
+            _SHARED.update(proc=proc, note=note)
+
+    late = threading.Timer(LATE_LAUNCH_S, launch)
+    late.daemon = True
+    late.start()
+
+    def usable():
+        late.cancel()
+        launch()
+
+    when_usable(usable)
+    return late
 
 
 def write_open_documents(beat: str, written):
@@ -549,16 +581,23 @@ def write_open_documents(beat: str, written):
 
 
 def start_watchdog():
-    """Product start (InitGui): the out-of-process watcher plus a once-a-second GUI-thread heartbeat. Cheap: no
-    20 ms timer, no Python thread. Returns the beat file, or None when opted out / unavailable."""
+    """Product start (InitGui): the GUI-thread heartbeat now, and the out-of-process watcher that reads it once the
+    window can be used (BUG-4908). Cheap: no 20 ms timer. Returns the beat file, or None when opted out."""
     if not native_enabled() or _SHARED["beat"]:
         return _SHARED["beat"]
     from PySide6 import QtCore  # noqa: PLC0415 - GUI host only
 
-    proc, beat, note = _launch_native_watcher(native_base(""))
-    _SHARED.update(proc=proc, beat=beat, owner=None, note=note)
-    if beat is None:
+    base = native_base("")
+    beat = base + ".beat"
+    try:
+        os.makedirs(os.path.dirname(os.path.abspath(beat)), exist_ok=True)
+        with open(beat, "w", encoding="utf-8") as handle:
+            handle.write(str(os.getpid()))
+    except OSError as exc:
+        _SHARED.update(proc=None, beat=None, owner=None, note="native watcher failed to start: %s" % exc)
         return None
+    _SHARED.update(proc=None, beat=beat, owner=None, note="")
+    _SHARED["late"] = _launch_when_usable(base, threading.get_ident())
     timer = QtCore.QTimer()
     timer.setTimerType(QtCore.Qt.CoarseTimer)  # BUG-1750/1761: no WINMM timer thread posting into the GUI queue
     timer.setInterval(int(BEAT_S * 1000))  # BUG-2570/2585: the beat's age is the block within 250 ms
@@ -628,7 +667,11 @@ class harness_block:  # noqa: N801 - used as a context manager, like `stage`
 
 
 def stop_watchdog() -> None:
-    timer, proc, beat = _SHARED["timer"], _SHARED["proc"], _SHARED["beat"]
+    timer, beat, late = _SHARED["timer"], _SHARED["beat"], _SHARED.get("late")
+    _SHARED["beat"] = None  # BUG-4908: a launch still waiting is off
+    if late is not None:
+        late.cancel()
+    proc = _SHARED["proc"]
     if timer is not None:
         timer.stop()
     if proc is not None:

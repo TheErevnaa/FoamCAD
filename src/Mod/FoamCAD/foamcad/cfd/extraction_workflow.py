@@ -9,6 +9,7 @@ commit describe the same complete operation, with one undo unit.
 from dataclasses import replace
 
 from ..prep.diagnose import _free_edges
+from ..cad.partdesign import world_shape
 from ..prep.handlers import _opening_cap_artifact, cap_opening
 from ..prep.policy import tolerance_from_params
 from ..naming.handlers import surface_create
@@ -136,7 +137,7 @@ def _name_plugged_openings(ctx, openings, ordinal):
     cap_faces = []
     for ref in openings:
         obj_name, _, sub = ref.partition(".")
-        face = ctx.document.getObject(obj_name).Shape.getElement(sub)
+        face = world_shape(ctx.document.getObject(obj_name)).getElement(sub)
         cap_faces.extend(opening_plug(face)[1])
     records = [item.payload for item in ctx.artifacts if item.kind == "extracted_cavities"]
     fluids = [cavity["object"] for cavity in records[-1]["cavities"]] if records else []

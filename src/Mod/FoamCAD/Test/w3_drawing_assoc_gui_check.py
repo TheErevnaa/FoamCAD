@@ -55,6 +55,22 @@ def settle():
     Gui.updateGui()
 
 
+def press_ctrl(view, key):
+    """BUG-4932: Qt runs a window's shortcut only while that window is the active one, and another program's window
+    (a second check on the machine) can take the activation; a user's key would then go there too."""
+    import time
+    window = Gui.getMainWindow()
+    end = time.perf_counter() + 10.0
+    print('  before the key the FoamCAD window is active: %s' % (QtWidgets.QApplication.activeWindow() is window), flush=True)
+    while QtWidgets.QApplication.activeWindow() is not window and time.perf_counter() < end:
+        window.activateWindow()
+        settle()
+    check(QtWidgets.QApplication.activeWindow() is window, 'the FoamCAD window is the active one for the key')
+    view.setFocus()
+    QtTest.QTest.keyClick(view, key, QtCore.Qt.ControlModifier)
+    print('  after the key the FoamCAD window is active: %s' % (QtWidgets.QApplication.activeWindow() is window), flush=True)
+
+
 def wait_enabled(action_name, limit_s=3.0):
     """A user presses Ctrl+Z when the Undo button is live; FoamCAD refreshes the action on its own timer after a
     document change, so wait (bounded) for that, as a person looking at the toolbar does. Prints the lag."""
@@ -277,13 +293,13 @@ def run():
     view.setFocus()
     settle()
     wait_enabled('Std_Undo')
-    QtTest.QTest.keyClick(view, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)
+    press_ctrl(view, QtCore.Qt.Key_Z)
     settle()
     hole_dim = doc.getObject(hole_name)
     check(hole_dim.FcStatus == 'dangling', 'Ctrl+Z puts the hole back out again and the dimension is marked dangling (%s)'
           % hole_dim.FcStatus)
     wait_enabled('Std_Redo')
-    QtTest.QTest.keyClick(view, QtCore.Qt.Key_Y, QtCore.Qt.ControlModifier)
+    press_ctrl(view, QtCore.Qt.Key_Y)
     settle()
     hole_dim = doc.getObject(hole_name)
     check(hole_dim.FcStatus == 'ok' and abs(hole_dim.getRawValue() - 10.0) < 1e-6,

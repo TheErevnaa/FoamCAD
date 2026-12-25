@@ -8,6 +8,7 @@ App::Link as consuming its source. The live half is ``Test/w7x13_mcp_check.py`` 
 
 from __future__ import annotations
 
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -79,10 +80,7 @@ class LinkConsumptionTests(unittest.TestCase):
         self.assertEqual([o.Name for o in dispatch.top_level_objects(_Doc(tool, link, boolean))], ["Merge"])
 
     def test_assembly_operands_do_not_include_the_source(self):
-        try:
-            from foamcad.cad.assembly_operations import _consumed_operands
-        except ImportError as exc:  # pragma: no cover - the module needs nothing native at import
-            self.skipTest(str(exc))
+        from foamcad.cad.assembly_operations import _consumed_operands
         box, link, _asm = _assembly_scene()
         self.assertEqual(_consumed_operands(link), [])  # CAD.DELETE operands / VISIBILITY.SET leave Box alone
 
@@ -102,7 +100,7 @@ class OccurrenceTwinTests(unittest.TestCase):
         table.add_region(region)
         table.membership(region.sem_id, rev1).add(TopologicalEntityRef(owner, "Face1", "Doc"), _sig(owner))
         after = {"Doc#Box.Face1": _sig("Box"), "Doc#BoxLink.Face1": _sig("BoxLink")}
-        report = Reconciler(dependents={"Box": ["BoxLink"], "BoxLink": ["Asm"]}).reconcile(
+        report = Reconciler().reconcile(
             table, from_revision=rev1, to_revision=rev2, after=after)
         (outcome,) = report.outcomes
         members = [f"{m.object_name}.{m.subelement}" for m in table.membership(region.sem_id, rev2).members]
@@ -161,6 +159,24 @@ class McpResidueTests(unittest.TestCase):
         self.assertEqual([t[0] for t in mcp.TOOLS[-len(contributed):]], list(contributed))
         self.assertTrue({"param_slider", "scene_grid", "scene_preferences", "scene_gui"} <= set(contributed))
 
+    def test_bug4803_the_workflow_guide_names_every_argument_and_which_are_optional(self):
+        from types import SimpleNamespace
+
+        from foamcad.agent.mcp import Server
+
+        server = Server(SimpleNamespace())
+        server.dispatch({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        listed = server.dispatch({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})["result"]["tools"]
+        guide = (MODULE / "Host" / "MCP-WORKFLOW.md").read_text(encoding="utf-8")
+        rows = dict(re.findall(r"^\| `([a-z_]+)` \|.*\| ([^|]*) \|$", guide, re.M))
+        self.assertGreater(len(listed), 60)
+        for tool in listed:
+            required = tool["inputSchema"].get("required", ())
+            wanted = {name: name not in required for name in tool["inputSchema"].get("properties", {})}
+            cell = re.sub(r"\(.*?\)", "", rows[tool["name"]])
+            with self.subTest(tool=tool["name"]):
+                self.assertEqual({name: bool(mark) for name, mark in re.findall(r"`([a-z_]+)`(\??)", cell)}, wanted)
+
     def test_bug3424_a_refused_query_carries_a_top_level_code(self):
         from foamcad.agent import mcp
 
@@ -213,15 +229,13 @@ class _Line:
 class KeyTriageTests(unittest.TestCase):
     """BUG-3422: keys accepted but dropped, and kernel text where a reason belongs."""
 
-    def test_ifc_type_on_an_element_without_an_ifc_class_is_refused_in_words(self):
-        from foamcad.cad import bim_ops
+    def test_an_operation_offers_ifc_type_only_when_its_element_has_an_ifc_class(self):  # BUG-4996
+        from foamcad.facade.params import DECLARED
 
-        axis = type("Axis", (), {"Name": "Axis", "Label": "Axis"})()
-        with self.assertRaises(Exception) as caught:
-            bim_ops._finish(_ctx("CAD.BIM.AXIS", ifc_type="Grid"), axis, "axis")
-        self.assertNotIsInstance(caught.exception, AttributeError)
-        self.assertEqual(getattr(caught.exception, "error_code", ""), "INVALID_INPUT")
-        self.assertIn("no IFC class", str(caught.exception))
+        for op in ("AXIS", "AXIS_SYSTEM", "GRID", "SECTION_PLANE"):
+            self.assertNotIn("ifc_type", DECLARED["CAD.BIM." + op], op)
+        for op in ("LEVEL", "WALL", "STRUCTURE", "OPENING", "SPACE", "ROOF", "STAIRS", "HIERARCHY"):
+            self.assertIn("ifc_type", DECLARED["CAD.BIM." + op], op)
 
     def test_through_on_a_line_is_refused(self):
         from foamcad.cad import sketch_operations

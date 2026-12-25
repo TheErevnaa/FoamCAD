@@ -35,9 +35,8 @@ Three groups here, and the third is the one that keeps the fix:
 
 Plus `TestRegenerateRemainsTheSafetyNet`: bind-time refusal is the improvement,
 not the replacement. A binding can go stale after it is made -- someone deletes
-the property, renames the constraint, reopens an older document -- so the
-regeneration-time failure has to keep working, and keep leaving the geometry
-alone when it fires.
+the property, renames the constraint, reopens an older document -- so
+regeneration has to name it and pass it over (PLAN-038 F-12-3).
 
 Runs without FoamCAD: the document is faked, because what is under test is the
 handler's decision, not the kernel's.
@@ -102,6 +101,7 @@ class _FakeSketch:
 
     def setDatum(self, index, value):
         self.datums[index] = value
+        self.Constraints[index].Value = float(value)  # as a real sketch: the value written is read back
 
 
 class _FakeSheet:
@@ -506,25 +506,25 @@ class TestRegenerateRemainsTheSafetyNet(_Binding):
         self.assertTrue(result.succeeded, result.message)
         self.assertEqual(self.document.edit.Distance, 12.0)
 
-    def test_a_binding_that_goes_stale_after_the_bind_is_refused_at_regenerate(self):
+    def test_a_binding_that_goes_stale_after_the_bind_is_passed_over_with_a_warning(self):
         """The window bind-time verification cannot cover, exercised.
 
         The bind is made and verified while `Distance` exists; the property is
         then removed, as a reopened older document or an upstream edit would
-        remove it. Nothing re-runs `_verify_binding`, so the refusal has to
-        come from the write itself -- which is why the safety net stays.
+        remove it. PLAN-038 F-12-3: the binding is named and passed over, so it
+        does not stop every other parameter.
         """
         self._bound_direct_edit()
         self.document.edit.remove_property("Distance")
         result = self.run_command(
             "PARAM.REGENERATE", values={"pull_distance": Quantity(12.0, "mm")}
         )
-        self.assertIsNot(result.status, LifecycleState.COMMITTED)
+        self.assertTrue(result.succeeded, result.message)
+        self.assertTrue(any("no longer drives Pulled.Distance" in w for w in result.warnings), result.warnings)
         self.assertNotIn("Distance", self.document.edit.PropertiesList)
 
-    def test_a_stale_direct_edit_binding_leaves_other_objects_untouched(self):
-        """A design point that cannot be applied in full must be applied not at
-        all (§14.3 step 2), including when the obstacle is found mid-write."""
+    def test_a_stale_direct_edit_binding_does_not_stop_the_others(self):
+        """PLAN-038 F-12-3: one dead binding must not make the whole model unchangeable."""
         self._bound_direct_edit()
         self.register(name="Pad length", value=10.0)
         self.run_command(
@@ -539,9 +539,11 @@ class TestRegenerateRemainsTheSafetyNet(_Binding):
                 "pad_length": Quantity(33.0, "mm"),
             },
         )
-        self.assertIsNot(result.status, LifecycleState.COMMITTED)
+        self.assertTrue(result.succeeded, result.message)
+        self.assertEqual(self.document.pad.Length, 33.0)
+        self.assertTrue(any("no longer drives Pulled.Distance" in w for w in result.warnings), result.warnings)
 
-    def test_a_stale_sketch_binding_is_refused_at_regenerate(self):
+    def test_a_stale_sketch_binding_is_passed_over_with_a_warning(self):
         """`_apply` carries its own message for this: the index a datum lives
         at moves, so the name is resolved again on every design point."""
         self.register(name="Width")
@@ -555,8 +557,8 @@ class TestRegenerateRemainsTheSafetyNet(_Binding):
         result = self.run_command(
             "PARAM.REGENERATE", values={"width": Quantity(12.0, "mm")}
         )
-        self.assertIsNot(result.status, LifecycleState.COMMITTED)
-        self.assertIn("stale", result.message)
+        self.assertTrue(result.succeeded, result.message)
+        self.assertTrue(any("no longer drives Sketch.width" in w for w in result.warnings), result.warnings)
         self.assertEqual(self.document.sketch.datums, written)
 
     def test_a_refused_design_point_does_not_write_any_bound_value(self):
@@ -761,6 +763,9 @@ class _FakeFluid:
         self.Shape = _NoShape()
         setattr(self, EXTRACTION_PROPERTY, json.dumps(
             {"params": encode({"walls": walls, "name": "Fluid"}), "index": 1}))
+
+    def getGlobalPlacement(self):  # a top-level object
+        return type("Placement", (), {"isIdentity": staticmethod(lambda _tolerance: True)})()
 
 
 class TestRegenerateReExtractsFluid(_Binding):

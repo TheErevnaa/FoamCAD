@@ -23,6 +23,7 @@ import os
 import tempfile
 import time
 import traceback
+from pathlib import Path
 
 import FoamApp
 import FoamGui
@@ -32,7 +33,7 @@ from PySide6 import QtWidgets
 from Gui import stall_monitor
 from Gui.commands import invoke, session
 
-FIXTURES = r"N:\FoamCAD\scratch\responsive_fixtures"
+FIXTURES = str(Path(__file__).resolve().parents[5] / "scratch" / "responsive_fixtures")  # beside the tree the check runs from
 FIXTURE = os.environ.get("P4_FIXTURE", "pavilion")
 ROUNDS = int(os.environ.get("P4_ROUNDS", "2"))
 OUT = os.environ.get("P4_OUT", os.path.join((os.environ.get("P24_CHECK_EVIDENCE") or tempfile.gettempdir()), "foamcad-display_undo_gui_check"))

@@ -75,7 +75,7 @@ class TestOptionsHostWiring(unittest.TestCase):
     def test_source_contract(self):
         source = (MODULE / "Gui" / "options_host.py").read_text(encoding="utf-8")
         self.assertIn("commit_before[0] = _document_state(document)\n        result = run(apply)", source)
-        self.assertEqual(source.count("_truthful(result, commit_before[0], document)"), 3)
+        self.assertEqual(source.count("_truthful(result, commit_before[0], document)"), 4)
         self.assertIn("_COMMIT_CARRY[0] = (tool_id, kept_open_text(shown_title, _truthful(", source)  # A2 BUG-3618
         # M7 D-B038-4: the form's own carried() wraps _carried (and scrolls the report into view)
         self.assertIn("shown = _carried(tool_id, text, refused, keep=keep, stamp=stamp)", source)

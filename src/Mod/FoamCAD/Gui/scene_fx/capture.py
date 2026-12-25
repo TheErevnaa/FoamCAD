@@ -19,6 +19,10 @@ import math
 SAVE_PICTURE_PATH = "User parameter:BaseApp/Preferences/View"
 GRAB = "GrabFramebuffer"
 
+#: BUG-5073: the reply's note when the view's window is minimised.
+MINIMISED_NOTE = ("the window is minimised and paints no frame: captured with the offscreen renderer, which does not "
+                  "draw the view's effects (%s) as the view shows them; restore the window to keep them")
+
 #: The note of the last capture (commands_views.save_image's callers read it for their reply).
 LAST = [None]
 
@@ -81,6 +85,9 @@ def grab(view, path: str, width: int, height: int, background: str) -> dict:  # 
     from . import navigation, rig  # noqa: PLC0415
 
     how = plan(rig.effects_in(view), background)
+    if how["method"] == "frame" and view.graphicsView().viewport().window().isMinimized():
+        # BUG-5073: a minimised window paints no frame; the one read back was garbage
+        how = {**how, "method": "offscreen", "note": MINIMISED_NOTE % ", ".join(how["effects"])}
     LAST[0] = how
     if how["method"] != "frame":
         view.saveImage(path, width, height, background)
@@ -111,9 +118,16 @@ def grab(view, path: str, width: int, height: int, background: str) -> dict:  # 
 
 def _render_now(view) -> None:  # pragma: no cover - GUI host
     """Paint the view's frame now: without anti-aliasing ``GrabFramebuffer`` reads the last painted frame, which
-    would not have the zoom a wider or taller capture just set."""
+    would not have the camera, the draw style or the zoom a capture just set.
+
+    BUG-5037: ``repaint()`` does not do it. In a window that holds an OpenGL view Qt only queues the paint, and the
+    capture read the frame of before. The queued request is delivered here."""
     try:
-        view.graphicsView().viewport().repaint()
+        from PySide6 import QtCore  # noqa: PLC0415
+
+        viewport = view.graphicsView().viewport()
+        viewport.update()
+        QtCore.QCoreApplication.sendEvent(viewport.window(), QtCore.QEvent(QtCore.QEvent.Type.UpdateRequest))
     except Exception:  # noqa: BLE001 - a view without a graphics view: the grab renders its own frame
         pass
 

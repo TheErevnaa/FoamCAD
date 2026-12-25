@@ -55,6 +55,40 @@ def tr(text: str, context: str = CONTEXT, disambiguation: str | None = None) -> 
     return out or text
 
 
+def inline(text: str) -> str:
+    """The word ``text`` in the middle of a sentence: lower case in English, the translation as it stands otherwise
+    (a German noun keeps its capital)."""
+    return tr(text) if _STATE["code"] else text.lower()
+
+
+def kernel_words(message) -> str:
+    """What the kernel says (*message*: its text or an exception) as the window shows it: the English as it is, in
+    another language the translation by ``kernel_texts`` (BUG-5018)."""
+    text = "" if message is None else str(message)
+    if not _STATE["code"]:
+        return text
+    try:
+        from .result_text import facade_text
+    except ImportError:  # the flat module path
+        from result_text import facade_text  # type: ignore[no-redef]
+    return facade_text(text)
+
+
+#: BUG-5017: a ribbon label that is written like another one but means something else, by its command: the comment
+#: that tells the two apart in the catalogue ("Project" the verb, beside the BIM "Project").
+LABEL_MEANINGS = {"FoamCAD_CurveProject": "project a curve onto faces"}
+
+
+def tr_label(spec) -> str:
+    """The label of a ribbon button or menu entry in the current language."""
+    return tr(spec.label, disambiguation=LABEL_MEANINGS.get(spec.action))
+
+
+def message_key(source: str, comment: str | None = None) -> str:
+    """How the catalogue's readers and writers name a source with a disambiguation (gettext's way)."""
+    return f"{source}\x04{comment}" if comment else source
+
+
 def trn(singular: str, plural: str, n: int, context: str = CONTEXT) -> str:
     """``singular`` when ``n`` is 1, else ``plural``, in the current language: a counted noun is translated
     as a whole sentence, never as an English "s" suffix (BUG-2459)."""
@@ -121,7 +155,8 @@ def _ts_translator_class():
             return not self.catalogue
 
         def translate(self, context, source, disambiguation=None, n=-1):
-            return self.catalogue.get((context, source))
+            return (self.catalogue.get((context, message_key(source, disambiguation)))
+                    or self.catalogue.get((context, source)))
 
     return TsTranslator
 

@@ -86,10 +86,20 @@ def bim_axis():
     check(pair is not None and [round(d, 6) for d in pair.Distances][-1] == 250.0,
           "CAD.BIM.AXIS spacing sets the distance between axes when there are two (%s)"
           % (pair is not None and list(pair.Distances)))
-    refused = run(f, "CAD.BIM.AXIS", ifc_type="Grid")
-    check(not refused.succeeded and refused.error_code == "INVALID_INPUT" and "IFC class" in refused.message
-          and "AttributeError" not in refused.message and "FeaturePython" not in refused.message,
-          "CAD.BIM.AXIS ifc_type is refused in words: %s / %s" % (refused.error_code, refused.message[:140]))
+    # BUG-4996: none of these has an IFC class, so the key is not theirs; before, they offered it and refused it
+    from foamcad.facade.params import DECLARED
+
+    for op, params in (("AXIS", {}), ("AXIS_SYSTEM", {"axes": [base.Name]}), ("GRID", {"x_count": 1}),
+                       ("SECTION_PLANE", {})):
+        check("ifc_type" not in DECLARED["CAD.BIM." + op], "CAD.BIM.%s does not offer ifc_type" % op)
+        count = len(doc.Objects)
+        refused = run(f, "CAD.BIM." + op, ifc_type="Grid", **params)
+        check(not refused.succeeded and refused.error_code == "INVALID_INPUT" and "ifc_type" in refused.message
+              and "AttributeError" not in refused.message and "FeaturePython" not in refused.message
+              and len(doc.Objects) == count,
+              "CAD.BIM.%s ifc_type is refused in words: %s / %s" % (op, refused.error_code, refused.message[:200]))
+        made = run(f, "CAD.BIM." + op, **params)
+        check(made.succeeded, "CAD.BIM.%s without it works: %s" % (op, made.message[:140]))
     FoamApp.closeDocument(doc.Name)
 
 

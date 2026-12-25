@@ -783,6 +783,12 @@ public:
             "'stopped at its time budget'. 0 clears it. Set it around one call and clear it after."
         );
         add_varargs_method(
+            "setKernelStop",
+            &Module::setKernelStop,
+            "setKernelStop(seconds) -- BUG-5121: from now on this process ends itself (exit code 86) when one whole-\n"
+            "body offset or thick solid runs longer than `seconds`. For a worker process only. 0 clears it."
+        );
+        add_varargs_method(
             "getSortedClusters",
             &Module::getSortedClusters,
             "getSortedClusters(list of edges) -- Helper method to sort and cluster a variety of "
@@ -3103,6 +3109,16 @@ private:
             throw Py::Exception();
         }
         OCCTProgressIndicator::deadline = seconds > 0.0 ? OCCTProgressIndicator::steadyNow() + seconds : 0.0;
+        return Py::None();
+    }
+
+    Py::Object setKernelStop(const Py::Tuple& args)
+    {
+        double seconds = 0.0;
+        if (!PyArg_ParseTuple(args.ptr(), "d", &seconds)) {
+            throw Py::Exception();
+        }
+        KernelStop::seconds = seconds;
         return Py::None();
     }
 

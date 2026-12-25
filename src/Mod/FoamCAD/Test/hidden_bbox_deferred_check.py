@@ -21,7 +21,7 @@ import statistics
 import tempfile
 import time
 
-PAVILION = r"N:\FoamCAD\Pavilion_Shell.FCStd"
+HOLES = 100  # per side: the box of a grille of 100 x 100 round holes takes well over 20 ms
 
 
 def main():
@@ -37,12 +37,14 @@ def main():
         print("[%s] %s%s" % ("PASS" if ok else "FAIL", label, (" -- " + str(detail)) if detail else ""), flush=True)
 
     work = tempfile.mkdtemp(prefix="hidden_bbox_")
-    copy = os.path.join(work, "Pavilion_copy.FCStd")
-    shutil.copyfile(PAVILION, copy)
-    doc = FoamApp.openDocument(copy)
+    doc = FoamApp.newDocument("HiddenBox")
     try:
         QtTest.QTest.qWait(300)
-        source = doc.getObject("ShellGrilles").Shape
+        side = 10.0 * HOLES
+        rim = Part.makePolygon([FoamApp.Vector(x, y, 0) for x, y in ((0, 0), (side, 0), (side, side), (0, side), (0, 0))])
+        rings = [Part.Wire(Part.makeCircle(3.0, FoamApp.Vector(10.0 * i + 5, 10.0 * j + 5, 0)))
+                 for i in range(HOLES) for j in range(HOLES)]
+        source = Part.Face([rim] + rings).extrude(FoamApp.Vector(0, 0, 4))
         check("the source shape is large", len(source.Faces) > 2000, len(source.Faces))
         path = os.path.join(work, "shape.brp")
         source.exportBinary(path)

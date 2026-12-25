@@ -144,6 +144,109 @@ def edge_handle_direction(shape, edge, point, view_direction=None, readable=0.5)
     return best if best is not None and across(best) > across(bisector) else bisector
 
 
+def _corner(shape, edge, point):
+    """The body at ``point`` on ``edge`` as a wedge square to the edge: ``(into, inward, width)``, from the way ``into``
+    a face beside the edge, turning to ``inward``, ``width`` (radians) wide; 0 for a sheet. None without a face.
+    Read from the faces beside the edge alone: asking the whole solid took 0.2 s on a plate with 600 holes."""
+    import math  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    along = edge.tangentAt(edge.Curve.parameter(point))
+    ways = []
+    for face in shape.ancestorsOfType(edge, Part.Face)[:2]:
+        normal = face_normal_at(face, point)
+        forward = next(e for e in face.Edges if e.isSame(edge)).Orientation == "Forward"
+        ways.append((normal.cross(along if forward else along * -1), normal * -1, face))
+    if not ways:
+        return None
+    into, inward, face = ways[0]
+    if not shape.Solids:
+        return into, inward, 0.0
+    if len(ways) == 1 or edge.isSeam(face):
+        return into, inward, math.pi
+    other = ways[1][0]
+    return into, inward, math.atan2(other.dot(inward), other.dot(into)) % (2 * math.pi)
+
+
+def _way_out(corners, direction):
+    """How far ``direction`` is from clear of the body at its ``corners`` (`_corner`): 0 clear, 1 it runs on a face or
+    along the edge, 2 it goes into the material."""
+    import math  # noqa: PLC0415
+
+    worst = 0
+    for into, inward, width in corners:
+        x, y = direction.dot(into), direction.dot(inward)
+        angle = math.atan2(y, x) % (2 * math.pi)
+        if math.hypot(x, y) < 1e-3 or min(angle, 2 * math.pi - angle, abs(angle - width)) < 1e-3:
+            worst = 1
+        elif angle < width:
+            return 2
+    return worst
+
+
+def edge_pull_directions(shape, edges, view_direction=None):
+    """PLAN-037: the ways a surface can be pulled out of the picked ``edges`` (1-based) of a body: ``(choices, best)``,
+    ``choices`` a dict of label -> unit vector in the frame of ``shape`` and ``best`` the label to start with.
+
+    A curve in a plane, or a chain of edges in one: the plane's normal. A straight edge: the outward normal of each
+    face beside it ("Face6 normal") and, between two faces, their bisector; on the border of an open sheet first the
+    way on along the sheet. Always X, Y and Z, unless the edge lies along that axis. A direction with no side of its
+    own points to the side away from the body. The best is clear of the body and not along the view; of those a way
+    on along the sheet, else the most upright normal, and the bisector when no normal is left.
+    """
+    import Part  # noqa: PLC0415
+
+    vector = type(shape.BoundBox.Center)
+    picked = [shape.Edges[i - 1] for i in edges]
+    points = [_edge_middle(edge) for edge in picked[:3]]
+    corners = [corner for corner in map(lambda e, p: _corner(shape, e, p), picked, points) if corner]
+
+    def side(direction):  # the side away from the body; when both are the same, up or toward +X / +Y
+        direction = vector(direction).normalize()
+        if max(direction, key=abs) < 0:
+            direction = direction * -1
+        return min((direction, direction * -1), key=lambda d: _way_out(corners, d))
+
+    edge, point = picked[0], points[0]
+    along = edge.tangentAt(edge.Curve.parameter(point))
+    straight = all(e.Curve.TypeId == "Part::GeomLine" and e.tangentAt(e.FirstParameter).cross(along).Length < 1e-6
+                   for e in picked)
+    choices, first = {}, None
+    if straight:
+        beside = sorted({shape.findSubShape(face)[1]: face for face in shape.ancestorsOfType(edge, Part.Face)}.items())
+        sheet = len(beside) == 1 and not edge.isSeam(beside[0][1])
+        if sheet:
+            first = "Along the face"
+            choices[first] = edge_normal_at(shape, edge, point)
+        normals = []
+        for index, face in beside:
+            normal = face_normal_at(face, point)
+            if all((normal - other).Length > 1e-6 for other in normals):
+                normals.append(normal)
+                choices["Face%d normal" % index] = side(normal) if sheet else normal
+        if len(normals) == 2 and (normals[0] + normals[1]).Length > 1e-6:
+            choices["Between the faces"] = (normals[0] + normals[1]).normalize()
+    else:
+        from .surface_create import plane_normal  # noqa: PLC0415
+        from .surface_utils import SurfaceUtilityError  # noqa: PLC0415
+        try:
+            choices["Curve normal"] = side(vector(*plane_normal(Part.Compound(picked))))
+        except SurfaceUtilityError:
+            pass  # a curve or chain in no plane: the axes
+    named = tuple(choices)
+    for label, axis in (("X", (1, 0, 0)), ("Y", (0, 1, 0)), ("Z", (0, 0, 1))):
+        if not (straight and vector(*axis).cross(along).Length < 1e-6):
+            choices[label] = side(vector(*axis))
+
+    def rank(label):
+        way = choices[label]
+        end_on = view_direction is not None and abs(way.dot(vector(view_direction).normalize())) > 0.92
+        return (_way_out(corners, way), end_on, label != first, label == "Between the faces",
+                -round(way.z, 6))
+
+    return choices, min(named or tuple(choices), key=rank)
+
+
 def silhouette_point(face, point, view_direction, limit=0.7):
     """BUG-4631: ``(point, normal)`` where a round face's normal is square to the view, at the pick, or None.
 

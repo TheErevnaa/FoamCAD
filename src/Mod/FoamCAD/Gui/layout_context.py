@@ -101,6 +101,7 @@ def install(window):  # pragma: no cover - Qt integration
                 preferences.SetBool('TasksPinned', value)
             pin.toggled.connect(set_pinned)
             dock.addAction(pin)
+            dock._foamcad_pin = pin  # BUG-4771: Preferences sets the same tick
             dock.setContextMenuPolicy(QtCore.Qt.ActionsContextMenu)
         # once Structure exists: the first refresh runs in the ribbon's start-up turn, before the Structure dock
         if (preferences.GetInt('TasksPlacement', 0) < TASKS_PLACEMENT_VERSION
@@ -486,11 +487,14 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
         apply(preferences.GetString('Preset', DEFAULT_PRESET), persist=False)
     advanced.toggled.connect(toggle_advanced)
 
-    def sync_advanced():  # the Ribbon tabs page edits the same setting (H3)
-        advanced.blockSignals(True)
-        advanced.setChecked(_developer_wanted())
-        advanced.blockSignals(False)
-    menu.aboutToShow.connect(sync_advanced)
+    ticks = [(advanced, _developer_wanted)]
+
+    def sync_ticks():  # the Ribbon tabs page (H3) and the FoamCAD page (BUG-4807) edit the same settings
+        for action, wanted in ticks:
+            action.blockSignals(True)
+            action.setChecked(wanted())
+            action.blockSignals(False)
+    menu.aboutToShow.connect(sync_ticks)
     keep_source(menu.addAction(tr('Customize ribbon…')), 'Customize ribbon…').triggered.connect(
         lambda: __import__('Gui.ribbon_customize', fromlist=['show_dialog']).show_dialog(tabs, window))
     menu.addSeparator()
@@ -508,6 +512,7 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
         preferences.SetBool('IdleSuggestions', checked)
         apply_idle_suggestions(FoamApp)
     suggestions.toggled.connect(toggle_suggestions)
+    ticks.append((suggestions, lambda: preferences.GetBool('IdleSuggestions', False)))
     tool_preferences = FoamApp.ParamGet('User parameter:BaseApp/Preferences/Mod/FoamCAD')
     for label, key in (('Tool guides', 'ShowToolGuides'), ('Separate distance ruler', 'ShowRuler')):
         action = menu.addAction(tr(label))
@@ -516,6 +521,7 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
         action.setToolTip(tr('Applies when the next modeling tool is opened'))
         keep_source(action, label, 'Applies when the next modeling tool is opened')
         action.toggled.connect(lambda checked, setting=key: tool_preferences.SetBool(setting, checked))
+        ticks.append((action, lambda setting=key: tool_preferences.GetBool(setting, False)))
     button.setMenu(menu)
     tabs.setCornerWidget(button, QtCore.Qt.TopRightCorner)
     # This changes ribbon presentation only, never existing dock placement.

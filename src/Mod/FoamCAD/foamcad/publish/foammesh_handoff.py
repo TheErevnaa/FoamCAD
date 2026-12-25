@@ -323,12 +323,18 @@ class Model:
     """What the section is written from: the named surfaces, the volumes and the pairs at one revision."""
 
     def __init__(self, doc, regions, rev):
+        from .foammesh_measure import one_body_per_solid  # noqa: PLC0415
+
         self.doc, self.regions, self.rev = doc, regions, rev
         self.findings: list[dict] = []
         all_regions = regions.regions_for_revision(rev) if rev is not None else []
         self.surfaces = sorted((r for r in all_regions if _kind(r) == "surfreg" and _role(r) != "analysis_group"),
                                key=lambda r: r.export_name)
-        self.volumes = sorted((r for r in all_regions if _kind(r) == "volreg"), key=lambda r: r.export_name)
+        named = sorted((r for r in all_regions if _kind(r) == "volreg"), key=lambda r: r.export_name)
+        #: F-11-21: one body per solid, whatever is named on it; `volumes` are the bodies
+        self.bodies = one_body_per_solid(doc, regions, rev, named)
+        self.volumes = self.bodies.bodies
+        self.named_volumes = named
         # an interface region's members are its two sides, so it may have no membership row in a revision
         self.interfaces = sorted((r for r in regions.regions.values() if getattr(r, "pair", None) is not None),
                                  key=lambda r: r.export_name)
@@ -351,14 +357,13 @@ class Model:
                     objects.append(ref.object_name)
             self.members[sid] = refs
         self.volume_objects: dict[str, list[str]] = {}
-        for region in self.volumes:
-            names = []
+        for region in named:
             for ref in self._refs(region):
-                if ref.object_name not in names:
-                    names.append(ref.object_name)
                 if not ref.subelement and ref.object_name not in objects:
                     objects.append(ref.object_name)
-            self.volume_objects[str(region.sem_id)] = names
+        for region in self.volumes:
+            refs = getattr(self.bodies.memberships.get((region.sem_id, rev)), "members", ()) or ()
+            self.volume_objects[str(region.sem_id)] = list(dict.fromkeys(ref.object_name for ref in refs))
         self.object_names = sorted(objects)
         for owner, others in sorted(overlaps.items()):
             self.findings.append(finding(
@@ -370,6 +375,10 @@ class Model:
     def _refs(self, region):
         membership = self.regions.memberships.get((region.sem_id, self.rev))
         return list(getattr(membership, "members", ()) or ())
+
+    def body_id(self, sem_id) -> str:
+        """The body a stored volume id means: its own, or the one that holds its solids (F-11-21)."""
+        return self.bodies.body_id.get(str(sem_id), str(sem_id))
 
     def name_of(self, sem_id: str) -> str:
         for region in self.surfaces + self.volumes + self.interfaces:
@@ -402,11 +411,48 @@ class Model:
             out.setdefault(obj, {})[face] = names[sid]
         return out
 
+    def bodies_left_out(self) -> list[dict]:
+        """F-11-18: the shown solids that no region names; FoamMesh does not get them."""
+        from .foammesh_measure import _refinement_boxes  # noqa: PLC0415
+        from .model_bodies import model_objects  # noqa: PLC0415
+
+        if not getattr(self.doc, "Objects", None):
+            return []
+        boxes = {box["name"] for box in _refinement_boxes(self.doc)}
+        names = [obj.Label for obj in model_objects(self.doc, flatten=True)
+                 if getattr(obj, "Visibility", False) and obj.Shape.Solids and obj.Name not in self.object_names
+                 and obj.Label not in boxes]
+        if not names:
+            return []
+        shown = ", ".join(map(repr, names[:5])) + (", ..." if len(names) > 5 else "")
+        return [finding("BODIES_LEFT_OUT", "warning",
+                        f"shown bodies that no region names are not handed over ({len(names)}): {shown}. Name their "
+                        "faces, or hide them")]
+
+    def empty_findings(self) -> list[dict]:
+        """Surfaces to be published that have no faces (F-11-24); a rule for the remaining faces may find none."""
+        lost, idle = [], []
+        for region in sorted(self.regions.regions.values(), key=lambda r: r.export_name):
+            if (_kind(region) == "surfreg" and region.is_published and region.pair is None
+                    and _role(region) != "analysis_group" and not self._refs(region)):
+                (idle if region.remainder_of else lost).append(region)
+        out = []
+        if lost:
+            names = ", ".join(repr(r.display_name) for r in lost)
+            message = (f"named surfaces with no faces: {names}. Add faces to them (Named Regions > Add Selected "
+                       "Faces) or delete them")
+            out.append(finding("EMPTY_SURFACES", "blocking", message, [r.sem_id for r in lost]))
+        if idle:
+            names = ", ".join(repr(r.display_name) for r in idle)
+            message = f"no faces are left for the surfaces of all remaining faces: {names}. They are not handed over"
+            out.append(finding("EMPTY_SURFACES", "warning", message, [r.sem_id for r in idle]))
+        return out
+
     def name_findings(self) -> list[dict]:
         """Duplicate names, names that are not file stems, names with a FaceN token (blocking)."""
         from .patches import patch_name  # noqa: PLC0415
 
-        out = []
+        out = self.empty_findings()
         seen: dict[str, list[str]] = {}
         for region in self.surfaces:
             seen.setdefault(region.export_name.lower(), []).append(str(region.sem_id))
@@ -424,6 +470,22 @@ class Model:
                                    f"{len(ids)} surfaces are named {self.name_of(ids[0])!r} (names are compared "
                                    "without case: they are file names)", ids))
         return out
+
+    def failed_findings(self) -> list[dict]:
+        """Bodies that could not be rebuilt: their shape is not the one the model describes (F-11-27, blocking)."""
+        from .model_bodies import failed_rebuilds, failed_text  # noqa: PLC0415
+
+        objects = [obj for obj in map(self.doc.getObject, self.object_names) if obj is not None]
+        return [finding("BODY_REBUILD_FAILED", "blocking", safe_text(failed_text(*row)))
+                for row in failed_rebuilds(objects)]
+
+    def stale_findings(self) -> list[dict]:
+        """Fluids and zones that no longer match what they were made from, as the package has them (F-11-6)."""
+        from ..cfd.handlers import stale_derived_objects, stale_text  # noqa: PLC0415
+
+        codes = {"fluid": "STALE_FLUID", "zone": "STALE_ZONE"}
+        return [finding(codes.get(item["kind"], "STALE_BODY"), "blocking", safe_text(stale_text(item)))
+                for item in stale_derived_objects(self.doc) if item["object"] in self.object_names]
 
     def unnamed_findings(self) -> list[dict]:
         """Faces of the written bodies that no surface names (F6: unnamed faces refuse the publish)."""
@@ -450,10 +512,13 @@ class Model:
 # --------------------------------------------------------------------------- geometry (kernel)
 
 def geometry_key(model: Model, deviation_mm: float) -> str:
-    """Changes when the written geometry would change: a shape, a placement, a face name or the deviation."""
+    """Changes when the written geometry would change: a shape, a placement, a face name, the surface a face belongs
+    to (the geometry record is kept by surface id: F-11-2) or the deviation."""
     # Older cache entries accepted a partial STEP readback when distinct surface names matched.
     digest = hashlib.sha256(b"step-face-counts-v1")
     digest.update(repr(round(deviation_mm, 12)).encode())
+    from ..cad.partdesign import container_frame  # noqa: PLC0415
+
     for name in model.object_names:
         obj = model.doc.getObject(name)
         shape = getattr(obj, "Shape", None)
@@ -461,7 +526,9 @@ def geometry_key(model: Model, deviation_mm: float) -> str:
             digest.update(f"{name}:none".encode())
             continue
         digest.update(f"{name}:{shape.hashCode()}:{len(shape.Faces)}:{shape.Placement.toMatrix().A}".encode())
+        digest.update(repr(tuple(round(v, 9) for v in container_frame(obj).toMatrix().A)).encode())
     digest.update(json.dumps(model.face_names(), sort_keys=True).encode())
+    digest.update(repr(sorted(model.face_owner.items())).encode())
     return digest.hexdigest()
 
 
@@ -517,6 +584,7 @@ def write_geometry(model: Model, out: str, deviation_mm: float) -> tuple[dict, l
     """
     import Part  # noqa: PLC0415
 
+    from ..cad.partdesign import world_shape  # noqa: PLC0415
     from .cfd_geometry import _curved_edge_length, area_allowance  # noqa: PLC0415
     from .handlers import _feature_edges, write_xcaf  # noqa: PLC0415
 
@@ -532,11 +600,14 @@ def write_geometry(model: Model, out: str, deviation_mm: float) -> tuple[dict, l
     geometry = []
 
     # ---- BREP: the compound, its faces named by identity in memory, then read back from the file
-    compound = Part.makeCompound([obj.Shape for obj in objects])
+    # where the model shows them, and one shape per body from here on: two reads need not give the same faces;
+    # a copy: the two bodies of a zone share faces, and the compound lists a shared face once (F-11-14)
+    shapes = {obj.Name: world_shape(obj).copy() for obj in objects}
+    compound = Part.makeCompound(list(shapes.values()))
     by_hash: dict[str, dict[int, list[tuple[int, Any]]]] = {}
     for obj in objects:
         table: dict[int, list] = {}
-        for index, face in enumerate(obj.Shape.Faces, start=1):
+        for index, face in enumerate(shapes[obj.Name].Faces, start=1):
             table.setdefault(face.hashCode(), []).append((index, face))
         by_hash[obj.Name] = table
     expected = []   # per compound face: (owner sem_id, area m2, centroid m)
@@ -615,11 +686,12 @@ def write_geometry(model: Model, out: str, deviation_mm: float) -> tuple[dict, l
     brep_area: dict[str, float] = {sid: 0.0 for sid in names}
     bound: dict[str, float | None] = {sid: 0.0 for sid in names}
     for obj in objects:
+        shape = shapes[obj.Name]
         try:
-            obj.Shape.tessellate(deviation_mm, True)
+            shape.tessellate(deviation_mm, True)
         except TypeError:  # pragma: no cover - a runtime without the cache-clearing flag
-            obj.Shape.tessellate(deviation_mm)
-        for index, face in enumerate(obj.Shape.Faces, start=1):
+            shape.tessellate(deviation_mm)
+        for index, face in enumerate(shape.Faces, start=1):
             sid = model.face_owner.get((obj.Name, f"Face{index}"))
             if sid is None:
                 continue
@@ -689,13 +761,13 @@ def _pair_records(model: Model) -> tuple[list[dict], list[dict], dict[str, str]]
                                   "sideA": side_a, "sideB": side_b,
                                   # FC-7: the parent recorded at pairing, else the volume region the side bounds
                                   # (its `body`); a pair whose volumes are whole objects records no parent
-                                  "regionA": (str(pair.parent_a) if getattr(pair, "parent_a", None)
+                                  "regionA": (model.body_id(pair.parent_a) if getattr(pair, "parent_a", None)
                                               else model.body_of(side_a)),
-                                  "regionB": (str(pair.parent_b) if getattr(pair, "parent_b", None)
+                                  "regionB": (model.body_id(pair.parent_b) if getattr(pair, "parent_b", None)
                                               else model.body_of(side_b))}
         zone = getattr(pair, "zone", None)
         if zone:
-            record["zone"] = str(zone)
+            record["zone"] = model.body_id(zone)
         transform = scale_transform(getattr(pair, "transform", None))
         record["transform"] = transform
         tolerance = getattr(pair, "match_tolerance", None)
@@ -752,9 +824,10 @@ def _check_stale(model: Model, region, check: dict) -> bool:
     zone axis; LANE-A) no longer matches at this revision. A later revision alone (a native Undo checkpoint, an
     unrelated edit) does not make it stale. A check stored without a fingerprint falls back to its revision."""
     if check.get("fingerprint"):
+        from ..cad.partdesign import member_frames  # noqa: PLC0415
         from ..semantic.pair_checks import check_status  # noqa: PLC0415
 
-        return check_status(model.regions, region, model.rev) == "stale"
+        return check_status(model.regions, region, model.rev, member_frames(model.doc)) == "stale"
     return bool(check.get("revision")) and str(check.get("revision")) != str(model.rev)
 
 
@@ -841,11 +914,12 @@ def build_section(doc, regions, rev, out: str | None, *, cache: dict | None = No
     the files are in *out*, the geometry is not rewritten. Returns ``(handoff, cache)``. Never raises for a model
     that is not ready: what is wrong goes into ``handoff["validation"]``.
     """
+    from ..cad.assembly_export import not_exact  # noqa: PLC0415
     from .foammesh_measure import forbidden_keys, in_units, measure_setup  # noqa: PLC0415
     from .patches import model_diagonal_mm, suggested_deviation_mm  # noqa: PLC0415
 
     model = Model(doc, regions, rev)
-    findings = list(model.findings) + model.name_findings()
+    findings = model.failed_findings() + model.stale_findings() + list(model.findings) + model.name_findings()
     flags = {"allFacesNamed": True, "namesUnique": True, "noTopologyTokens": True, "brepReadBack": False,
              "brepFaceMapComplete": False, "stepNamesReadBack": False, "stlAreaChecked": False,
              "pairsChecked": False}
@@ -854,8 +928,13 @@ def build_section(doc, regions, rev, out: str | None, *, cache: dict | None = No
     flags["allFacesNamed"] = not unnamed and not any(f["code"] == "FACE_IN_TWO_SURFACES" for f in findings)
     flags["namesUnique"] = not any(f["code"] == "DUPLICATE_NAME" for f in findings)
     objects = [doc.getObject(n) for n in model.object_names]
+    boxed = not_exact([o for o in objects if o is not None], "export")
+    if boxed:  # the faces named, and the volume, would be those of the box
+        findings.append(finding("PART_NOT_EXACT", "blocking", boxed))
     deviation = suggested_deviation_mm(model_diagonal_mm([o for o in objects if o is not None])) if objects else 0.1
     naming_blocks = any(f["severity"] == "blocking" for f in findings)
+    findings.extend(finding(f["code"], f["severity"], f["message"], f["ids"]) for f in model.bodies.findings)
+    findings.extend(model.bodies_left_out())
     if not model.surfaces:
         findings.append(finding("NO_NAMED_SURFACES", "blocking",
                                 "the model has no named surface; name the boundary faces first (Name Surface)"))
@@ -935,13 +1014,35 @@ def build_section(doc, regions, rev, out: str | None, *, cache: dict | None = No
 
 
 def clear_geometry(out: str) -> None:
-    """Remove the geometry files of an earlier write from *out* (handoff.json stays until it is replaced)."""
+    """Remove the geometry files of an earlier write from *out* (handoff.json stays until it is replaced). For a folder
+    of FoamCAD's own only: into one that the user chose, ``chosen_folder.place_files`` puts the section."""
     for rel in (BREP_FILE, STEP_FILE):
         path = os.path.join(out, rel)
         if os.path.isfile(path):
             os.remove(path)
     for rel in (STL_DIR, os.path.dirname(FEATURES_FILE)):
         shutil.rmtree(os.path.join(out, rel), ignore_errors=True)
+
+
+def _earlier_files(out: str) -> set[str]:
+    """The files that an earlier section wrote into *out*, by its handoff.json, and that nobody changed (F-26-1)."""
+    from .chosen_folder import unchanged  # noqa: PLC0415
+
+    named = {}
+    try:
+        with open(os.path.join(out, HANDOFF_FILE), encoding="utf-8") as handle:
+            record = json.load(handle)
+        if record.get("schema") != SCHEMA_ID:
+            return set()
+        for item in record.get("geometry", []):
+            if item.get("file") in (BREP_FILE, STEP_FILE, FEATURES_FILE):
+                named[item["file"]] = item.get("sha256")
+            for name, digest in item.get("sha256ByFile", {}).items():
+                if os.path.basename(name) == name:
+                    named[f"{STL_DIR}/{name}"] = digest
+        return {HANDOFF_FILE} | unchanged(out, named)
+    except (OSError, ValueError, AttributeError, TypeError):   # no record of ours
+        return set()
 
 
 def failure_handoff(doc, rev, message: str) -> dict:
@@ -1119,9 +1220,11 @@ def foammesh_section(ctx) -> None:
 
     ``dry_run`` (or a dry-run command): returns ``{handoff, validation}`` as the artifact payload and leaves
     nothing behind. ``output_dir``: writes the section's files there. Otherwise the section is staged for the next
-    save. Refuses a model with unnamed or doubly named faces (F6); every other finding is reported, not refused.
+    save. Refuses a model with unnamed or doubly named faces (F6), a body that could not be rebuilt or a fluid
+    that is out of date; every other finding is reported, not refused.
     """
     from ..facade.envelope import OperationArtifact  # noqa: PLC0415
+    from .chosen_folder import place_files  # noqa: PLC0415
     from .handlers import PublishError  # noqa: PLC0415
 
     doc = ctx.document
@@ -1142,15 +1245,22 @@ def foammesh_section(ctx) -> None:
     out = params.get("output_dir")
     probe, _cache = build_section(doc, ctx.regions, rev, None, write_geometry_files=False)
     refused = [f for f in probe["validation"]["findings"]
-               if f["code"] in ("UNNAMED_FACES", "FACE_IN_TWO_SURFACES", "NO_NAMED_SURFACES")]
+               if f["severity"] == "blocking" and f["code"] in (
+                   "BODY_REBUILD_FAILED", "STALE_FLUID", "STALE_ZONE", "STALE_BODY", "UNNAMED_FACES",
+                   "FACE_IN_TWO_SURFACES", "NO_NAMED_SURFACES", "PART_NOT_EXACT", "EMPTY_SURFACES")]
     if refused:
         raise PublishError(f"{ctx.command.command_id}: " + "; ".join(f["message"] for f in refused))
     if out:
         out = os.path.abspath(str(out))
         os.makedirs(out, exist_ok=True)
-        handoff, _cache = build_section(doc, ctx.regions, rev, out)
         path = os.path.join(out, HANDOFF_FILE)
-        write_json(path, handoff)
+        scratch = tempfile.mkdtemp(prefix="foammesh-section-")
+        try:
+            handoff, _cache = build_section(doc, ctx.regions, rev, scratch)
+            write_json(os.path.join(scratch, HANDOFF_FILE), handoff)
+            place_files(scratch, out, _earlier_files(out), HANDOFF_FILE)
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
     else:
         handoff = stage_section(doc, ctx.regions, rev)
         path = os.path.join(_transient_dir(doc) or "", SECTION_DIR, HANDOFF_FILE)
@@ -1163,6 +1273,7 @@ def foammesh_measure(ctx) -> None:
 
     Uses the last save's measurement when the model has not changed since; ``{remeasure: true}`` measures again.
     """
+    from ..cad.assembly_export import not_exact  # noqa: PLC0415
     from ..facade.envelope import OperationArtifact  # noqa: PLC0415
     from .foammesh_measure import in_units, measure_setup  # noqa: PLC0415
     from .handlers import PublishError  # noqa: PLC0415
@@ -1174,6 +1285,9 @@ def foammesh_measure(ctx) -> None:
     rev = ctx.revision.rev_id
     model = Model(doc, ctx.regions, rev)
     objects = [o for o in (doc.getObject(n) for n in model.object_names) if o is not None]
+    boxed = not_exact(objects, "measure")
+    if boxed:
+        raise PublishError(f"{ctx.command.command_id}: {boxed}")
     deviation = suggested_deviation_mm(model_diagonal_mm(objects)) if objects else 0.1
     cached = None
     if not ctx.command.params.get("remeasure", False):
@@ -1194,15 +1308,21 @@ def foammesh_measure(ctx) -> None:
         setup_mm, findings = measure_setup(doc, ctx.regions, rev, deviation_mm=deviation,
                                            pairs={p["id"]: p for p in pairs})
     ctx.artifacts.append(OperationArtifact(kind="foammesh_measure", payload={
-        "setup_mm": setup_mm, "setup_m": in_units(setup_mm, SCALE_TO_M), "findings": findings,
+        "setup_mm": setup_mm, "setup_m": in_units(setup_mm, SCALE_TO_M),
+        "findings": model.failed_findings() + model.stale_findings() + model.bodies.findings + findings,
         "cached": cached is not None}))
 
 
 def measure_key(model: Model, geometry: str | None) -> str:
-    """Changes when the measurement would: the geometry key, a role, a tag or a patch type."""
-    return json.dumps([geometry, sorted((str(r.sem_id), _role(r), sorted(r.tags),
-                                         getattr(r, "mesh_patch_type", None))
-                                        for r in model.surfaces + model.volumes)], default=str)
+    """Changes when the measurement would (F-11-1): the geometry key, anything stored on a named region, its members,
+    or what `measure_setup` reads from the document itself."""
+    from .foammesh_measure import document_facts  # noqa: PLC0415
+
+    regions = sorted((str(r.sem_id), vars(r), [(ref.object_name, ref.subelement) for ref in model._refs(r)])
+                     for r in model.surfaces + model.named_volumes + model.interfaces)
+    objects = [obj for obj in map(model.doc.getObject, model.object_names) if obj is not None]
+    return json.dumps([geometry, regions, document_facts(model.doc, objects)],
+                      default=lambda v: sorted(v) if isinstance(v, (set, frozenset)) else str(v))
 
 
 __all__ = ["SCHEMA_ID", "SCHEMA_VERSION", "ROLE_MAP", "RELATION_KINDS", "surface_mapping", "pair_kind",

@@ -15,7 +15,7 @@ them back. Every number below is compared bit for bit (struct-packed doubles), n
                 (position, quaternion, raw axis and angle) and the shape's matrices and points == those in memory
                 before the save; a saveCopy of the reopened document reopens == again;
   pavilion   -- PavilionShell of Pavilion_Shell.FCStd (a copy) saved and reopened == as opened, when the file is
-                present, else [SKIP];
+                present, else [FAIL];
   legacy     -- a document whose BREP has no trailer and whose Placement has no Exact attribute (older builds) opens
                 with the same volume and Placement to 1e-9.
 """
@@ -161,7 +161,7 @@ if os.path.exists(PAVILION):
           % (count, len(placed) + len(shaped), len(body.Shape.Faces)), count == 0)
     FoamApp.closeDocument(doc.Name)
 else:
-    print("[SKIP] pavilion (extra case): model file missing: %s" % PAVILION, flush=True)
+    check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % PAVILION, False)
 
 # legacy: no trailer, no Exact attribute
 doc = FoamApp.newDocument("ExactLegacy")

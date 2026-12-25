@@ -52,11 +52,25 @@ class TestDraftRoute(unittest.TestCase):
             if kinds is not None:
                 self.assertIn(kind, kinds, name)
 
+    def test_the_panel_name_and_layer_go_to_the_operation(self):
+        """BUG-4744: they were dropped when the buttons moved to DRAFT.DRAW."""
+        from Gui.draft_placement import chosen
+        self.assertEqual(chosen({"strip": object(), "name": " Wall ", "layer": "Layer"}), {"name": "Wall", "layer": "Layer"})
+        self.assertEqual(chosen({"strip": object(), "name": "  ", "layer": None}), {})
+        self.assertEqual(chosen({"strip": None, "name": "Wall", "layer": "Layer"}), {})
+        source = (MODULE / "Gui" / "draft_route.py").read_text(encoding="utf-8")
+        self.assertEqual(source.count("chosen(_STATE)"), 2)
+
     def test_operations_take_what_the_buttons_send(self):
         for key in ("rotation", "start_angle", "end_angle", "face", "layer"):
             self.assertIn(key, SPEC["DRAFT.DRAW"], key)
         for key in ("z_delta", "z_count", "fuse", "link", "row_delta", "rows", "count"):
             self.assertIn(key, SPEC["DRAFT.MODIFY"], key)
+
+    def test_downgrade_pieces_know_their_source(self):  # BUG-4889
+        self.assertEqual(draft_route.piece_sources(6, [12]), [0] * 6)          # one box, its faces
+        self.assertEqual(draft_route.piece_sources(1, [12, 12]), [0])          # two boxes, one cut
+        self.assertEqual(draft_route.piece_sources(4, [2, 1, 1]), [0, 0, 1, 2])  # wires, their edges
 
 
 if __name__ == "__main__":

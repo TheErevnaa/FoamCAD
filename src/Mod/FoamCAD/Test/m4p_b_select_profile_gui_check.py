@@ -60,14 +60,8 @@ def main():
             time.sleep(0.003)
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def prof_text(profile, limit=45, sort="cumulative"):
         buf = io.StringIO()
@@ -75,6 +69,8 @@ def main():
         return buf.getvalue()
 
     path = q20.fixture_path(size, mode, Path(env("FOAMCAD_Q20_DIR", str(q20.default_dir()))))
+    if not path.is_file():  # as BUG-3042: the fixture is written here when no earlier run left it
+        q20.write_fixtures(size, path.parent)
     t0 = time.perf_counter()
     doc = FoamApp.openDocument(str(path))
     FoamApp.setActiveDocument(doc.Name)

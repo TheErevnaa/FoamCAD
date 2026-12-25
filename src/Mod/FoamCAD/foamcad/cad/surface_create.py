@@ -27,6 +27,7 @@ import math
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
 from . import surface_fit as fit
+from .face_links import followed, remember, texts
 from .handlers import GeometryError, HandlerContext, _doc, _object
 from .surface_utils import SurfaceUtilityError, _Feature, _fail, _finish, _foamcad, _length
 from .units import UnitError, to_deg, to_scalar
@@ -60,11 +61,15 @@ JOIN_MM = 1e-4
 def curve_of(links, pieces=False):
     """One shape (edge or wire) from the (object, subs) links of one curve reference. M7 O1: with ``pieces`` (an
     extrude) curves that do not join (two separate lines of one sketch) are a compound of their wires."""
-    _, Part = _foamcad()
     edges = []
     for obj, subs in links:
         subs = [s for s in (subs or []) if s]
         edges.extend([obj.Shape.getElement(s) for s in subs] if subs else list(obj.Shape.Edges))
+    return _joined(edges, pieces)
+
+
+def _joined(edges, pieces=False):
+    _, Part = _foamcad()
     if not edges:
         raise SurfaceUtilityError("the reference has no edges")
     if len(edges) == 1:
@@ -752,6 +757,7 @@ class SurfaceRuledFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed()
     def execute(self, obj):
         face, _ = ruled(curve_of(_group(obj.Curve1)), curve_of(_group(obj.Curve2)), obj.Align)
         obj.Shape = face
@@ -772,6 +778,7 @@ class SurfacePlanarFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed()
     def execute(self, obj):
         shapes = [e for o, s in obj.Boundary for e in _edges_of_link((o, list(s)))]
         obj.Shape = planar(shapes, float(obj.Tolerance))[0]
@@ -791,12 +798,14 @@ class SurfaceProfileFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    @followed()
     def execute(self, obj):
         import json  # noqa: PLC0415
 
         data = json.loads(obj.Data)
         path = curve_of(_group(obj.Path)) if len(obj.Path) else None
-        shape, _ = profile_surface(curve_of(_group(obj.Profile), obj.Kind == "extrude"), obj.Kind, path=path, **data)
+        profile = curve_of(_group(obj.Profile), obj.Kind == "extrude")
+        shape, _ = profile_surface(profile, obj.Kind, path=path, **data)
         obj.Shape = shape
 
 
@@ -822,12 +831,17 @@ class SurfaceBoundaryFeature(_Feature):
     def __init__(self, obj):
         obj.Proxy = self
 
+    def onDocumentRestored(self, obj):
+        super().onDocumentRestored(obj)
+        remember(obj, "Supports")
+
+    @followed("Edges")
     def execute(self, obj):
         doc = obj.Document
         # One shape per edge: the property reads back consecutive edges of one object as one entry (BUG-2747)
         shapes = [curve_of([(o, [s])]) for o, subs in obj.Edges for s in (subs or [""])]
         supports = []
-        for ref in obj.Supports:
+        for ref in texts(obj, "Supports"):
             if not ref:
                 supports.append(None)
                 continue
@@ -982,6 +996,9 @@ def surface_profile(ctx: HandlerContext) -> None:
         _fail(op, exc)
     obj = _doc(ctx).addObject("Part::FeaturePython", params.get("name", "ProfileSurface"))
     SurfaceProfileFeature.setup(obj, links, kind, {"json": json.dumps(data), "path": path_links})
+    from .partdesign import stand_in_body  # noqa: PLC0415 - partdesign imports this package
+
+    stand_in_body(ctx, obj, [o for o, _ in links + path_links])  # BUG-4987
     report.update(profile=ref, path=path_ref)
     _finish(ctx, obj, op, "profile_report", report)
 
@@ -1105,6 +1122,16 @@ def _surface_boundary_nsided(ctx, op, params, raw):
         if level == "G0" and spec.get("support") is not None:
             raise input_error(GeometryError(f"{op}: {spec['edge']} is G0; a support face only applies to G1/G2"))
         support = spec.get("support")
+        if level != "G0" and support is None:  # BUG-4876: found, as with 2 or 4 edges, on the edge's own object
+            [(owner, _sub)], ref = _edge_one(ctx, spec["edge"], op)
+            edge = curve_of([(owner, _sub)])
+            found = [f"{owner.Name}.Face{i}" for i, face in enumerate(owner.Shape.Faces, 1)
+                     if any(edge.isSame(e) for e in face.Edges)]
+            if len(found) != 1:
+                raise GeometryError(f"{op}: {ref} asks for {level} but "
+                                    + (f"{len(found)} faces contain it ({', '.join(found)})" if found
+                                       else "no face contains it") + "; name the support face in 'support'")
+            support = found[0]
         entries.append((str(spec["edge"]), LEVELS.index(level), None if support is None else str(support)))
     fill = fill_params(entries, params.get("name", "Boundary"), gap, angle)
     if dataclasses.is_dataclass(ctx) and dataclasses.is_dataclass(ctx.command):

@@ -53,6 +53,18 @@ class RepairPolicyWordsTests(unittest.TestCase):
             self.assertNotEqual(options_host.choice_label(policy.value), policy.value)
         self.assertEqual(options_host.choice_label("declared_tolerance"), "Up to Maximum deviation")
 
+    def test_the_directions_of_a_pulled_edge_are_german(self):
+        """PLAN-037: made while Pull runs, one of them with the number of a face."""
+        from Gui import i18n
+        from test_i18n import _qt_app
+
+        _qt_app()
+        self.assertEqual(options_host.choice_label("Face6 normal"), "Face6 normal")
+        self.addCleanup(i18n.set_language, "")
+        self.assertTrue(i18n.set_language("de"))
+        self.assertEqual([options_host.choice_label(c) for c in ("Face6 normal", "Between the faces", "Along the face")],
+                         ["Normale von Face6", "Zwischen den Flächen", "Entlang der Fläche"])
+
 
 class PickLabelTests(unittest.TestCase):
     def setUp(self):

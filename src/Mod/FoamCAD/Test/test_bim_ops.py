@@ -146,6 +146,7 @@ class Obj:
         Obj.counter += 1
         self.Name = f"{kind}{Obj.counter}"
         self.Label = kind
+        self.Proxy = types.SimpleNamespace(Type=kind)
         self.IfcType = ""
         self.Placement = Placement()
         self.members = []
@@ -153,6 +154,12 @@ class Obj:
 
     def addObject(self, obj):  # noqa: N802
         self.members.append(obj)
+
+    def getEnumerationsOfProperty(self, _name):  # noqa: N802
+        return ["Wall", "Slab", "Covering"]
+
+
+SOUND = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True)
 
 
 class FakeArch:
@@ -188,6 +195,7 @@ class FakeArch:
         obj = self._initializeArchObject("Part::FeaturePython", "_Window", internalName="Window")
         self.calls.append(("Window", dict(preset=windowtype, width=width, height=height, placement=placement)))
         obj.Hosts = []
+        obj.Shape = SOUND
         return obj
 
     def makeSpace(self, objects=None, baseobj=None, name=None):  # noqa: N802
@@ -197,7 +205,8 @@ class FakeArch:
         return self._make("Roof", dict(baseobj=baseobj, **kw))
 
     def makeStairs(self, baseobj=None, length=None, width=None, height=None, steps=None, name=None):  # noqa: N802
-        return self._make("Stairs", dict(length=length, width=width, height=height, steps=steps))
+        return self._make("Stairs", dict(length=length, width=width, height=height, steps=steps), Length=length,
+                          Height=height, NumberOfSteps=steps, Structure="Massive", StructureThickness=150.0)
 
     def makeSectionPlane(self, objectslist=None, name=None):  # noqa: N802
         return self._make("SectionPlane", dict(objects=objectslist), Width=0, Height=0)

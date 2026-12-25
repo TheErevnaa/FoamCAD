@@ -510,7 +510,13 @@ def show_find_pairs(dock=None):  # pragma: no cover - requires a GUI session
                             "Accept creates them as one undo step. Change a kind afterwards in the Pairs panel.").format(n=len(proposals))
                          + ("\n" + "\n".join(refused) if refused else ""))
 
+    from .doc_scoped import belong  # noqa: PLC0415
+
+    left = belong(dialog, dialog.reject)  # F-12-16
+
     def do_accept():
+        if left():
+            return
         sent = dict(params, dry_run=False, **model.accept_params(state["proposals"], checked()))
         accept.setEnabled(False)
 

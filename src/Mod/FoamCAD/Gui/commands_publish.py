@@ -61,9 +61,9 @@ try:  # pragma: no cover - exercised by whichever layout the runtime uses
 except ImportError:  # pragma: no cover
     from commands import _FoamCADCommand, _SelectionCommand, invoke, preview
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def invoke_background(command_id: str, *, then=None, **params):
@@ -102,7 +102,7 @@ def invoke_background(command_id: str, *, then=None, **params):
 #: already exists. A finding with no entry is shown without a suggestion
 #: rather than with a guess, because "try validating again" is what a user
 #: does when the tool has nothing to say and should not be dressed as help.
-_NEXT_STEPS: dict[str, str] = {
+_NEXT_STEPS = {
     "SEMANTIC.UNRESOLVED_REVIEW": (
         "resolve the mapping in the Named Regions panel (Review queue); "
         "12.16 blocks publication until a reviewer decides"
@@ -137,6 +137,11 @@ _NEXT_STEPS: dict[str, str] = {
 }
 
 
+#: The severities of the findings as the gate line counts them.
+_SEVERITY_WORDS = {"information": "information", "recommendation": "recommendation", "warning": "warning",
+                   "blocking_error": "blocking_error"}
+
+
 # The panel always renders these five required rows.  Their checked/pass state
 # comes only from the Facade's `category_evidence`; absence is NOT CHECKED,
 # never an inferred pass from an empty findings list.
@@ -151,7 +156,7 @@ REQUIRED_CATEGORIES: tuple[tuple[str, str], ...] = (
 
 def next_step(finding_id: str) -> str:
     """What clears *finding_id*, or "" when nothing specific is known."""
-    return _NEXT_STEPS.get(finding_id, "")
+    return tr(_NEXT_STEPS[finding_id]) if finding_id in _NEXT_STEPS else ""
 
 
 def blocking_rows(payload: dict) -> list[dict]:
@@ -172,7 +177,7 @@ def blocking_rows(payload: dict) -> list[dict]:
                 # shortcut.
                 "category_id": finding.get("category", ""),
                 "entity": finding.get("entity", ""),
-                "explanation": finding.get("why", ""),
+                "explanation": kernel_words(finding.get("why", "")),
                 "next_step": next_step(finding.get("id", "")),
             }
         )
@@ -185,7 +190,7 @@ def warning_rows(payload: dict) -> list[dict]:
     They do not block publication; the explanation says so, so a warning row cannot read as a refusal."""
     return [{"finding_id": finding.get("id", ""), "category_id": finding.get("category", ""),
              "entity": finding.get("entity", ""),
-             "explanation": tr("Warning, does not block: {why}").format(why=finding.get("why", "")),
+             "explanation": tr("Warning, does not block: {why}").format(why=kernel_words(finding.get("why", ""))),
              "next_step": next_step(finding.get("id", ""))}
             for finding in payload.get("warnings", [])]
 
@@ -256,12 +261,12 @@ def gate_summary(payload: dict) -> str:
     """
     blocking = len(payload.get("blocking", []))
     counts = payload.get("summary", {})
-    detail = ", ".join(f"{count} {name}" for name, count in sorted(counts.items()))
+    detail = ", ".join(f"{count} {tr(_SEVERITY_WORDS[name]) if name in _SEVERITY_WORDS else name}" for name, count in sorted(counts.items()))
 
     parts = []
     category_rows = validation_categories(payload)
-    unchecked = [row["label"] for row in category_rows if not row["checked"]]
-    failed = [row["label"] for row in category_rows if row["checked"] and not row["passed"]]
+    unchecked = [tr(row["label"]) for row in category_rows if not row["checked"]]
+    failed = [tr(row["label"]) for row in category_rows if row["checked"] and not row["passed"]]
     if unchecked:
         parts.append(
             tr("NOT CHECKED: required category evidence is absent for {categories}. This is not a pass "
@@ -837,8 +842,8 @@ class EnclosureCustom(_EnclosureCommand):
             "Enclosure", "Custom Enclosure", fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="Give the six walls, or choose a solid you already modelled. "
-                         "The model must lie inside it. Defaults are the model's box grown by one model length.",
+            instructions=tr("Give the six walls, or choose a solid you already modelled. "
+                         "The model must lie inside it. Defaults are the model's box grown by one model length."),
             prompt=tr("Give the six walls or choose a solid; the model must lie inside."),
         )
         if dock is not None and "solid" in dock._foamcad_fields:

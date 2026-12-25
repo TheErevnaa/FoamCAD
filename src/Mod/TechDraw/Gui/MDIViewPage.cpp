@@ -226,13 +226,13 @@ bool MDIViewPage::onMsg(const char* pMsg, const char**)
         return true;
     }
     else if (strcmp("Undo", pMsg) == 0) {
-        doc->undo(1);
+        doc->requestUndo(this);
         Gui::Command::updateActive();
         fixSceneDependencies();    // check QGraphicsScene item parenting
         return true;
     }
     else if (strcmp("Redo", pMsg) == 0) {
-        doc->redo(1);
+        doc->requestRedo(this);
         Gui::Command::updateActive();
         return true;
     }
@@ -259,11 +259,14 @@ bool MDIViewPage::onHasMsg(const char* pMsg) const
     else if (strcmp("CanPan",pMsg) == 0) {
         return true;
     }
-    else if (strcmp("Redo", pMsg) == 0 && getAppDocument()->getAvailableRedos() > 0) {
-        return true;
+    // FoamCAD BUG-5047: as SheetView; a view whose document was closed under a dialog is still asked
+    else if (strcmp("Redo", pMsg) == 0) {
+        App::Document* doc = getAppDocument();
+        return doc && doc->getAvailableRedos() > 0;
     }
-    else if (strcmp("Undo", pMsg) == 0 && getAppDocument()->getAvailableUndos() > 0) {
-        return true;
+    else if (strcmp("Undo", pMsg) == 0) {
+        App::Document* doc = getAppDocument();
+        return doc && (doc->getAvailableUndos() > 0 || !getGuiDocument()->getUndoVectorInFlight().empty());
     }
     else if (strcmp("Print", pMsg) == 0) {
         return true;
@@ -331,10 +334,29 @@ void MDIViewPage::fixSceneDependencies()
 /// PagePrinter handles the actual printing mechanics.
 
 
+namespace {
+// FoamCAD BUG-4969: a page whose template was deleted has no size. Said before a file or printer is asked for.
+bool refuseWithoutTemplate(const TechDraw::DrawPage* page)
+{
+    if (dynamic_cast<TechDraw::DrawTemplate*>(page->Template.getValue())) {
+        return false;
+    }
+    QMessageBox::warning(
+        Gui::getMainWindow(), MDIViewPage::tr("No template"),
+        MDIViewPage::tr("The sheet \"%1\" has no template, so its paper size is not known.\n"
+                        "Set its Template property, then print or export it.")
+            .arg(QString::fromUtf8(page->Label.getValue())));
+    return true;
+}
+}  // namespace
+
 /// overrides of MDIView print methods so that they print the QGraphicsScene instead
 /// of the COIN3d scenegraph.
 void MDIViewPage::printPdf()
 {
+    if (refuseWithoutTemplate(getPage())) {
+        return;
+    }
     QStringList filter;
     filter << QObject::tr("PDF (*.pdf)");
     filter << QObject::tr("All Files (*.*)");
@@ -345,7 +367,7 @@ void MDIViewPage::printPdf()
 
                                          QString(), filter.join(QLatin1String(";;")));
     if (!self) {
-        Gui::getMainWindow()->showMessage(tr("Export cancelled: the view was closed"), 5000);
+        Gui::FileDialog::say(tr("Export cancelled: the view was closed"));
         return;
     }
     if (fn.isEmpty()) {
@@ -360,6 +382,9 @@ void MDIViewPage::printPdf()
 
 void MDIViewPage::print()
 {
+    if (refuseWithoutTemplate(getPage())) {
+        return;
+    }
     auto pageAttr = PagePrinter::getPaperAttributes(getViewProviderPage());
 
     QPrinter printer(QPrinter::HighResolution);
@@ -384,6 +409,9 @@ void MDIViewPage::print()
 
 void MDIViewPage::printPreview()
 {
+    if (refuseWithoutTemplate(getPage())) {
+        return;
+    }
     auto pageAttr = PagePrinter::getPaperAttributes(getViewProviderPage());
 
     QPrinter printer(QPrinter::HighResolution);
@@ -526,6 +554,9 @@ QString MDIViewPage::defaultFileName()
     std::string docLabel{doc->Label.getValue()};
     std::string pageLabel{getPage()->Label.getValue()};
     auto pageTemplate = dynamic_cast<TechDraw::DrawTemplate*>(getPage()->Template.getValue());
+    if (!pageTemplate) {
+        return QString::fromStdString(docLabel + separator + pageLabel);  // FoamCAD BUG-4969
+    }
     auto textMap = pageTemplate->EditableTexts.getValues();
     auto drawingNumber = textMap["drawing_number"];
     auto revision = textMap["revision_index"];
@@ -546,13 +577,22 @@ void MDIViewPage::saveSVG(std::string filename)
 
 void MDIViewPage::saveSVG()
 {
+    if (refuseWithoutTemplate(getPage())) {
+        return;
+    }
     QStringList filter;
     filter << QStringLiteral("SVG (*.svg)");
     filter << QObject::tr("All files (*.*)");
+    // FoamCAD BUG-5047: as printPdf
+    QPointer<MDIViewPage> self(this);
     QString fn =
         Gui::FileDialog::getSaveFileName(Gui::getMainWindow(), QObject::tr("Export page as SVG"),
 
                                          defaultFileName(), filter.join(QLatin1String(";;")));
+    if (!self) {
+        Gui::FileDialog::say(tr("Export cancelled: the view was closed"));
+        return;
+    }
     if (fn.isEmpty()) {
         return;
     }
@@ -571,10 +611,16 @@ void MDIViewPage::saveDXF()
     QStringList filter;
     filter << QStringLiteral("DXF (*.dxf)");
     filter << QObject::tr("All files (*.*)");
+    // FoamCAD BUG-5047: as printPdf
+    QPointer<MDIViewPage> self(this);
     QString fn =
         Gui::FileDialog::getSaveFileName(Gui::getMainWindow(), QObject::tr("Export page as DXF"),
 
                                          defaultFileName(), filter.join(QLatin1String(";;")));
+    if (!self) {
+        Gui::FileDialog::say(tr("Export cancelled: the view was closed"));
+        return;
+    }
     if (fn.isEmpty()) {
         return;
     }
@@ -593,13 +639,22 @@ void MDIViewPage::savePDF(std::string filename)
 
 void MDIViewPage::savePDF()
 {
+    if (refuseWithoutTemplate(getPage())) {
+        return;
+    }
     QStringList filter;
     filter << QStringLiteral("PDF (*.pdf)");
     filter << QObject::tr("All Files (*.*)");
+    // FoamCAD BUG-5047: as printPdf
+    QPointer<MDIViewPage> self(this);
     QString fn =
         Gui::FileDialog::getSaveFileName(Gui::getMainWindow(), QObject::tr("Export page as PDF"),
 
                                          defaultFileName(), filter.join(QLatin1String(";;")));
+    if (!self) {
+        Gui::FileDialog::say(tr("Export cancelled: the view was closed"));
+        return;
+    }
     if (fn.isEmpty()) {
         return;
     }
@@ -625,6 +680,11 @@ void MDIViewPage::printAllPages()
         App::Document* doc = App::GetApplication().getActiveDocument();
         if (!doc) {
             return;
+        }
+        for (auto* obj : doc->getObjectsOfType(TechDraw::DrawPage::getClassTypeId())) {
+            if (refuseWithoutTemplate(static_cast<TechDraw::DrawPage*>(obj))) {
+                return;
+            }
         }
         if (printer.outputFileName().isEmpty()) {
             PagePrinter::printAll(&printer, doc);

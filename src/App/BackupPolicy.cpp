@@ -23,8 +23,21 @@
 
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/regex.hpp>
+#include <cstring>
 #include <filesystem>
 #include <string>
+
+#include <QCoreApplication>
+
+#include <FCConfig.h>
+#ifdef FC_OS_WIN32
+# ifndef NOMINMAX
+#  define NOMINMAX
+# endif
+# include <Windows.h>
+# include <KtmW32.h>
+# pragma comment(lib, "KtmW32.lib")
+#endif
 
 #include <Base/TimeInfo.h>
 #include <Base/Console.h>
@@ -32,6 +45,7 @@
 #include <Base/FileInfo.h>
 #include <Base/Interpreter.h>
 #include <Base/Tools.h>
+#include <Base/Uuid.h>
 #include <Base/Writer.h>
 
 #include "BackupPolicy.h"
@@ -60,7 +74,236 @@ bool keepAsBackup(const Base::FileInfo& fi, const std::string& newName)
     fs::copy_file(source, target, fs::copy_options::none, ec);
     return !ec;
 }
+
+void putInPlace(const std::string& sourcename, const std::string& targetname)
+{
+    std::error_code ec;
+    std::filesystem::rename(Base::FileInfo::stringToPath(sourcename), Base::FileInfo::stringToPath(targetname), ec);
+    if (ec) {
+        throw App::saveFailure(targetname, ec, true);
+    }
+}
 }  // namespace
+
+Base::FileException App::saveFailure(const std::string& target, const std::error_code& why, bool replacing)
+{
+    enum class Reason
+    {
+        Full,
+        Refused,
+        Held,
+        Kept,
+        Gone,
+        ReadOnly,
+        Other
+    } reason = Reason::Other;
+    if (why == std::errc::no_space_on_device) {
+        reason = Reason::Full;
+    }
+    else if (replacing && why == std::errc::operation_not_permitted) {
+        reason = Reason::Kept;
+    }
+    else if (why == std::errc::permission_denied || why == std::errc::operation_not_permitted
+             || why == std::errc::read_only_file_system) {
+        // the folder took the new file, so it is the old one that cannot be replaced: a program has it open
+        reason = replacing ? Reason::Held : Reason::Refused;
+    }
+    else if (why == std::errc::no_such_file_or_directory || why == std::errc::no_such_device
+             || why == std::errc::io_error) {
+        reason = Reason::Gone;
+    }
+#ifdef FC_OS_WIN32
+    if (why.category() == std::system_category()) {  // what the standard library does not tell apart
+        switch (why.value()) {
+            case ERROR_HANDLE_DISK_FULL:
+            case ERROR_DISK_FULL:
+            case ERROR_DISK_QUOTA_EXCEEDED:
+                reason = Reason::Full;
+                break;
+            case ERROR_SHARING_VIOLATION:
+            case ERROR_LOCK_VIOLATION:
+            case ERROR_USER_MAPPED_FILE:
+                reason = Reason::Held;
+                break;
+            case ERROR_FILE_READ_ONLY:
+                reason = Reason::ReadOnly;
+                break;
+            case ERROR_WRITE_PROTECT:
+                reason = Reason::Refused;
+                break;
+            case ERROR_NOT_READY:
+            case ERROR_DEV_NOT_EXIST:
+            case ERROR_BAD_NETPATH:
+            case ERROR_BAD_NET_NAME:
+            case ERROR_NETNAME_DELETED:
+            case ERROR_UNEXP_NET_ERR:
+            case ERROR_NETWORK_UNREACHABLE:
+            case ERROR_HOST_UNREACHABLE:
+            case ERROR_DEVICE_NOT_CONNECTED:
+            case ERROR_NO_SUCH_DEVICE:
+                reason = Reason::Gone;
+                break;
+            default:
+                break;
+        }
+    }
+#endif
+    QString text;
+    switch (reason) {
+        case Reason::Full:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. The disk is full: free some space, or save to another drive"
+            );
+            break;
+        case Reason::Refused:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. You may not write in this folder: save to another one, or ask for permission"
+            );
+            break;
+        case Reason::Held:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. Another program holds it: close the file there, then save again"
+            );
+            break;
+        case Reason::Kept:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. You may not replace or delete files in the folder %2: save to another one, or ask for permission"
+            );
+            break;
+        case Reason::Gone:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. Its drive or folder cannot be reached: connect it again, or save to another one"
+            );
+            break;
+        case Reason::ReadOnly:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. The file is read-only: change that in its properties, or save under another name"
+            );
+            break;
+        case Reason::Other:
+            text = QCoreApplication::translate(
+                "App::Document",
+                "\"%1\" was not saved. It could not be written: try again, or save to another drive"
+            );
+            break;
+    }
+    const QString file = QString::fromStdString(target);
+    text = reason == Reason::Kept ? text.arg(file, QString::fromStdString(Base::FileInfo(target).dirPath())) : text.arg(file);
+    std::string message = text.toStdString();
+    if (why) {
+        // the system's own words stay in it: FileException::setPyException reads the errno from them (BUG-4520)
+        const auto general = why.default_error_condition();
+        message += " (";
+        if (general.category() == std::generic_category()) {
+            message += std::string(std::strerror(general.value())) + ", ";  // NOLINT(concurrency-mt-unsafe)
+        }
+        message += std::to_string(why.value()) + ")";
+    }
+    return Base::FileException(message);
+}
+
+std::string App::saveTemporary(const std::string& target, const std::string& privateDir)
+{
+    const std::string suffix = "." + Base::Uuid::createUuid().substr(0, 8);
+    const std::string beside = target + suffix;
+#ifdef FC_OS_WIN32
+    constexpr DWORD shareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    const auto mayDelete = [](const std::string& path) {
+        HANDLE file = CreateFileW(Base::FileInfo::stringToPath(path).c_str(), DELETE, shareAll, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            return GetLastError() != ERROR_ACCESS_DENIED;
+        }
+        CloseHandle(file);
+        return true;
+    };
+    // whoever makes a file may delete it through the handle that made it, whatever the folder says: this one never stays.
+    // Its name is not one of a temporary file, which others look for.
+    std::string trial = beside;
+    trial[target.size()] = '~';
+    HANDLE probe = CreateFileW(Base::FileInfo::stringToPath(trial).c_str(),
+                               GENERIC_WRITE | DELETE,
+                               shareAll,
+                               nullptr,
+                               CREATE_NEW,
+                               FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
+                               nullptr);
+    if (probe != INVALID_HANDLE_VALUE) {
+        const bool may = mayDelete(trial) && mayDelete(target);
+        CloseHandle(probe);
+        if (!may) {
+            return privateDir + "/Save" + suffix;
+        }
+    }
+#endif
+    return beside;
+}
+
+bool App::writeOver(const std::string& source, const std::string& target, bool backupWanted)
+{
+    const std::filesystem::path from = Base::FileInfo::stringToPath(source);
+    const std::filesystem::path to = Base::FileInfo::stringToPath(target);
+    if (from.parent_path() == to.parent_path()) {
+        return false;
+    }
+#ifdef FC_OS_WIN32
+    const bool there = Base::FileInfo(target).exists();
+    // a transaction of the file system: a crash or a power cut before the commit leaves the old file whole
+    HANDLE transaction = CreateTransaction(nullptr, nullptr, 0, 0, 0, 0, nullptr);
+    // Over the network the same calls succeed without a transaction. So look first: a file made in a true one is not seen
+    // from outside. It goes with its handle.
+    const std::wstring probeName = to.wstring() + L"~" + from.extension().wstring().substr(1);
+    HANDLE probe = CreateFileTransactedW(probeName.c_str(),
+                                         GENERIC_WRITE | DELETE,
+                                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                         nullptr,
+                                         CREATE_NEW,
+                                         FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE,
+                                         nullptr,
+                                         transaction,
+                                         nullptr,
+                                         nullptr);
+    DWORD why = GetLastError();
+    bool real = false;
+    if (probe != INVALID_HANDLE_VALUE) {
+        real = GetFileAttributesW(probeName.c_str()) == INVALID_FILE_ATTRIBUTES;
+        why = ERROR_TRANSACTIONS_UNSUPPORTED_REMOTE;
+        CloseHandle(probe);
+    }
+    bool done = false;
+    if (real) {
+        done = CopyFileTransactedW(from.c_str(), to.c_str(), nullptr, nullptr, nullptr, 0, transaction)
+            && CommitTransaction(transaction);
+        why = done ? ERROR_SUCCESS : GetLastError();
+    }
+    if (transaction != INVALID_HANDLE_VALUE) {
+        CloseHandle(transaction);
+    }
+    // without an old file there is nothing a break could damage
+    const bool unsupported = why == ERROR_INVALID_FUNCTION || why == ERROR_NOT_SUPPORTED || why == ERROR_ACCESS_DENIED
+        || (why >= ERROR_INVALID_TRANSACTION && why <= ERROR_TRANSACTIONS_NOT_FROZEN);
+    if (unsupported && !there) {
+        done = CopyFileW(from.c_str(), to.c_str(), TRUE) != 0;
+        why = done ? ERROR_SUCCESS : GetLastError();
+    }
+    Base::FileInfo(source).deleteFile();
+    if (!done) {
+        throw saveFailure(target,
+                          unsupported && there ? std::make_error_code(std::errc::operation_not_permitted)
+                                               : std::error_code(static_cast<int>(why), std::system_category()),
+                          there);
+    }
+    if (there && backupWanted) {
+        Base::Console().warning("No backup made: files in this folder cannot be deleted\n");
+    }
+#endif
+    return true;
+}
 
 void BackupPolicy::setPolicy(const Policy p)
 {
@@ -144,10 +387,7 @@ void BackupPolicy::applyStandard(const std::string& sourcename, const std::strin
         // project file, so it is never deleted first.
     }
 
-    if (Base::FileInfo tmp(sourcename); !tmp.renameFile(targetname.c_str())) {
-        throw Base::FileException("Cannot rename tmp save file to project file",
-                                  Base::FileInfo(targetname));
-    }
+    putInPlace(sourcename, targetname);
 }
 
 void BackupPolicy::applyTimeStamp(const std::string& sourcename, const std::string& targetname)
@@ -328,12 +568,7 @@ void BackupPolicy::applyTimeStamp(const std::string& sourcename, const std::stri
         // deleted first; the rename below replaces it.
     }
 
-    Base::FileInfo tmp(sourcename);
-    if (!tmp.renameFile(targetname.c_str())) {
-        throw Base::FileException(
-            "Save interrupted: Cannot rename temporary file to project file",
-            tmp);
-    }
+    putInPlace(sourcename, targetname);
 
     if (backupManagementError) {
         throw Base::FileException(

@@ -41,6 +41,7 @@
 #include <App/Application.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/DocumentObserver.h>
 #include <App/PropertyPythonObject.h>
 #include <Base/Console.h>
 #include <Base/Exception.h>
@@ -51,6 +52,7 @@
 #include <Gui/Application.h>
 #include <Gui/Command.h>
 #include <Gui/Document.h>
+#include <Gui/FileDialog.h>
 #include <Gui/MainWindow.h>
 #include <Gui/MDIView.h>
 #include <Gui/Selection/Selection.h>
@@ -289,6 +291,7 @@ TechDraw::DrawPage* DrawGuiUtil::findPage(Gui::Command* cmd, bool findAny)
 {
     std::vector<std::string> names;
     std::vector<std::string> labels;
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     auto docs = App::GetApplication().getDocuments();
 
     if (findAny) {
@@ -321,7 +324,11 @@ TechDraw::DrawPage* DrawGuiUtil::findPage(Gui::Command* cmd, bool findAny)
                 labels.push_back(label);
             }
             DlgPageChooser dlg(labels, names, Gui::getMainWindow());
-            if (dlg.exec() == QDialog::Accepted) {
+            const bool accepted = dlg.exec() == QDialog::Accepted;
+            if (Gui::FileDialog::documentLeft(before)) {
+                return nullptr;  // the search below needs the document
+            }
+            if (accepted) {
                 std::string selName = dlg.getSelection();
                 if (selName.empty()) {
                     showNoPageMessage();
@@ -367,7 +374,7 @@ TechDraw::DrawPage* DrawGuiUtil::findPage(Gui::Command* cmd, bool findAny)
                 labels.push_back(label);
             }
             DlgPageChooser dlg(labels, names, Gui::getMainWindow());
-            if (dlg.exec() == QDialog::Accepted) {
+            if (dlg.exec() == QDialog::Accepted && !Gui::FileDialog::documentLeft(before)) {
                 std::string selName = dlg.getSelection();
                 if (selName.empty()) {
                     showNoPageMessage();
@@ -392,7 +399,7 @@ TechDraw::DrawPage* DrawGuiUtil::findPage(Gui::Command* cmd, bool findAny)
             labels.push_back(label);
         }
         DlgPageChooser dlg(labels, names, Gui::getMainWindow());
-        if (dlg.exec() == QDialog::Accepted) {
+        if (dlg.exec() == QDialog::Accepted && !Gui::FileDialog::documentLeft(before)) {
             std::string selName = dlg.getSelection();
             if (selName.empty()) {
                 showNoPageMessage();

@@ -400,22 +400,27 @@ class RouterTests(unittest.TestCase):
         opened, imported, native = [], [], []
         app = types.SimpleNamespace(openDocument=lambda p: opened.append(p))
         sess = types.ModuleType("open_session")
-        sess.open_from_gui = lambda p: native.append(p) or p.endswith("a.foamcad")
+        sess.open_from_gui = lambda p: native.append(p) or p.endswith(".foamcad")
+        sess.request_state = lambda p: "failed" if p == "taken.foamcad" else "pending"
+        sess.take_request = lambda p: ("failed", "", p + " is open in another tab")
         saved = {k: sys.modules.get(k) for k in ("FoamApp", "open_session")}
         sys.modules["FoamApp"], sys.modules["open_session"] = app, sess
-        old = orr.import_file
+        old, old_say, said = orr.import_file, orr._say_refused, []
+        old_wait, orr._report_failure = orr._report_failure, lambda p: None  # it waits for the queued open
         orr.import_file = lambda p, op: imported.append((p, op))
+        orr._say_refused = said.append
         try:
-            n = orr.open_paths(["a.foamcad", "b.FCStd", "c.step", "d.dxf"])
+            n = orr.open_paths(["a.foamcad", "b.FCStd", "c.step", "d.dxf", "taken.foamcad"])
         finally:
-            orr.import_file = old
+            orr.import_file, orr._say_refused, orr._report_failure = old, old_say, old_wait
             for k, v in saved.items():
                 if v is None:
                     sys.modules.pop(k, None)
                 else:
                     sys.modules[k] = v
-        self.assertEqual(n, 4)
-        self.assertEqual(native, ["a.foamcad", "b.FCStd"])
+        self.assertEqual(n, 5)
+        self.assertEqual(native, ["a.foamcad", "b.FCStd", "taken.foamcad"])
+        self.assertEqual(said, ["taken.foamcad is open in another tab"])  # BUG-4907
         self.assertEqual(opened, ["b.FCStd", "d.dxf"])  # the stepped open declined b.FCStd: stock open
         self.assertEqual(imported, [("c.step", "DOC.IMPORT.STEP")])
 
@@ -443,6 +448,7 @@ class DynamicSiteTests(unittest.TestCase):
              "startpage.py", "structure.py", "toolguides.py", "toolmode.py", "viewport_menu.py", "onboarding.py")
     NATIVE = r"[\"']((?:Std|Sketcher|Part|PartDesign|Draft|Arch|BIM|Assembly|Surface|Spreadsheet)_\w+)[\"']"
     ALLOWED = {"Std_Open", "Std_Export", "Std_Copy", "Std_TreeSelection",  # TreeSelection: selection mode only
+               "Std_Properties",  # BUG-5076: structure.py only listens to its action, to show the Properties dock
                "Std_Undo", "Std_Redo",  # BUG-3108/3092: toolmode runs the undo/redo chords through run_command
                "Assembly_ActivateAssembly"}  # PLAN-035 A1: the tree menu's Activate (ledger NF-047; sets the view's
     # active assembly, no recompute)

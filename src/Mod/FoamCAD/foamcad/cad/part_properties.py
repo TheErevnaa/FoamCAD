@@ -37,14 +37,18 @@ def material_entry(part):
     """The library material of a part, or None.
 
     The stored id counts while the stored name still is that material's: CAD.PART.METADATA.SET or a
-    configuration may write another name later, and the name then decides (when one material has it)."""
+    configuration may write another name later, and the name then decides (when one material has it). A user material
+    that this computer does not have is never taken for the library material of the same name (F-10-10)."""
     material = str(getattr(part, MATERIAL_PROPERTY, "") or "")
     library = material_library.library()
-    stored = library.get(getattr(part, MATERIAL_ID_PROPERTY, "") or "")
+    ident = str(getattr(part, MATERIAL_ID_PROPERTY, "") or "")
+    stored = library.get(ident)
     if stored is not None and (not material or stored.answers_to(material)
                                or library.old_name_id(material) == stored.id):
         return stored
-    return library.resolve(material) if material.strip() else None
+    found = library.resolve(material) if material.strip() else None
+    missing = stored is None and ident.casefold().startswith(material_library.USER_PREFIX)
+    return None if missing and found is not None and not found.user else found
 
 
 def part_properties(part) -> dict:
@@ -127,7 +131,9 @@ def part_mass_kg(part):
 
     items = [i for i in _shown_tree(part) if not _is_container(i)
              and getattr(i, "Shape", None) is not None and not i.Shape.isNull() and i.Shape.Solids]
-    top = [i for i in items if not any(parent in items for parent in i.InList)]
+    from ..publish.model_bodies import left_out  # noqa: PLC0415
+
+    top = [i for i in items if left_out(i, linked=True) is None]
     if not top:
         return None
     from .volume import volume as adaptive_volume  # noqa: PLC0415 - BUG-299: Shape.Volume is wrong on long B-spline edges

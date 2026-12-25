@@ -146,10 +146,7 @@ class Proposals(unittest.TestCase):
         self.assertEqual(m.accept_params(self.PROPOSALS, [True, True]), {"accept": ["p1", "p2"]})
 
     def test_accept_params_keys_are_declared_by_find(self):
-        try:
-            from foamcad.facade.param_spec_fmh_a import SPEC_FMH_A  # noqa: PLC0415
-        except ImportError:
-            self.skipTest("lane A param specs not importable here")
+        from foamcad.facade.param_spec_fmh_a import SPEC_FMH_A  # noqa: PLC0415
         spec = SPEC_FMH_A.get(m.FIND)
         if spec is None:
             self.skipTest("no FIND spec table entry")

@@ -12,6 +12,7 @@ later steps still meet the oracle.
 """
 from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
 import math
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -65,19 +66,15 @@ def sketches(doc):
     return [o for o in doc.Objects if o.TypeId == "Sketcher::SketchObject"]
 
 
-def sized_rectangle_panel(width, height, plane="XY"):
-    """Ribbon > Sized Rectangle, typed width/height, a real click on Create. Returns the new sketch name."""
-    L.click_ribbon("FoamCAD_SketchConstrain")
-    dock = L.panel_module._find_dock("FoamCADSketchConstrain")
-    if dock is None or not dock.isVisible():
-        raise Invalid("Sized Rectangle did not open its dock")
-    L.type_number(dock._foamcad_fields["width"], width)
-    L.type_number(dock._foamcad_fields["height"], height)
-    create = next(b for b in dock.findChildren(QtWidgets.QPushButton) if b.text() == "Create")
-    QtTest.QTest.mouseClick(create, Q.LeftButton)
+def sized_rectangle_panel(doc, width, height):
+    """Ribbon > Sized Rectangle, typed width/height, a real click on Done. Returns the panel's status text.
+    BUG-4915: an Options card since BUG-2744, no longer its own dock."""
+    dock = L.open_tool("FoamCAD_SketchConstrain")
+    L.type_number(L.field(dock, "width"), width)
+    L.type_number(L.field(dock, "height"), height)
+    L.commit(doc)
     wait(500)
-    text = dock._foamcad_status.text()
-    return dock, text
+    return L.status_text()
 
 
 def in_edit(doc):
@@ -111,7 +108,7 @@ def main():
     # ---------------------------------------------------------------- B1 plate sketch
     def b1():
         before = {o.Name for o in doc.Objects}
-        dock, text = sized_rectangle_panel(PLATE_W, PLATE_H)
+        text = sized_rectangle_panel(doc, PLATE_W, PLATE_H)
         new = [o for o in sketches(doc) if o.Name not in before]
         ok = len(new) == 1
         if ok:
@@ -123,7 +120,7 @@ def main():
                 sk.Name, bb.XLength, bb.YLength, sk.FullyConstrained, text)
         else:
             ev = "no new sketch; panel says %r" % text
-        dock.close()
+        L.close_tool()
         record("B1 plate sketch 60 x 40", GUI, "one sketch, bbox 60 x 40, fully constrained", ok, ev)
         if not ok:
             raise L.Fallback()
@@ -171,8 +168,7 @@ def main():
             raise Invalid("face sketch not made/opened (new=%s, in edit=%s)" % ([o.Name for o in new], in_edit(doc)))
         slot = new[0]
         ctx["slot"] = slot.Name
-        dock, text = sized_rectangle_panel(SLOT_W, SLOT_H)
-        dock.close()
+        text = sized_rectangle_panel(doc, SLOT_W, SLOT_H)
         leave_sketch(doc)
         bb = slot.Shape.BoundBox
         gp = slot.getGlobalPlacement().Base
@@ -487,6 +483,9 @@ def main():
             raise Invalid("no reopened document")
         FoamApp.setActiveDocument(again.Name)
         out = ctx["path"].with_suffix(".step")
+        # BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+        # calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+        os.environ.pop("FOAMCAD_MCP_INPUT", None)
         QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (str(out), ""))
         b = [o for o in again.Objects if o.TypeId == "PartDesign::Body"][-1]
         L.select(again, b.Name)

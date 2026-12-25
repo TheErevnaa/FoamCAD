@@ -15,7 +15,8 @@ the facade operations for the same edits, so an agent or a script can do them wi
 
 Moves in place go through the Sketcher's own ``addMove`` and keep every constraint. Rotate and scale in place
 rebuild the geometry (the Sketcher has no in-place API for them): constraints among the moved geometry that a
-rotation or scale cannot break are carried over, dimensions are scaled with the geometry, and the count of
+rotation or scale cannot break are carried over (in place with their names and formulas), dimensions are scaled
+with the geometry, and the count of
 constraints that could not be carried (to geometry outside the selection, or horizontal/vertical after a turn)
 is reported. Every operation recomputes once and reports the sketch status (degrees of freedom) like the
 other sketch edits.
@@ -25,10 +26,12 @@ from __future__ import annotations
 
 import math
 import os
+from uuid import uuid4
 
 from ..facade.dispatch import HandlerContext
 from .handlers import GeometryError, _foamcad, _recompute
-from .sketch_edit import _count, _finish, _indices
+from .sketch_edit import _HELD_TOLERANCE, _count, _finish, _indices, blocked, held_by, record_geometry, refuse_parameter
+from .sketch_datum import size_problem
 from .sketch_operations import _point, _require, _sketch
 from .units import to_deg, to_mm, to_scalar
 
@@ -41,6 +44,8 @@ _CARRY_ALWAYS = ("Coincident", "Tangent", "Parallel", "Perpendicular", "Equal", 
 _CARRY_SIZE = ("Distance", "Radius", "Diameter")
 #: Constraints tied to the sketch axes: lost when geometry turns.
 _AXIS_BOUND = ("Horizontal", "Vertical", "DistanceX", "DistanceY")
+#: Every dimension in mm.
+_SIZES = _CARRY_SIZE + ("DistanceX", "DistanceY")
 
 
 def _vector2(ctx, name, default=(0.0, 0.0)):
@@ -76,15 +81,41 @@ def _clone(constraint, mapping, value):
     return Sketcher.Constraint(*args)
 
 
-def _carry(sketch, mapping, *, scale_by=1.0, turned=False):
+def _formulas(sketch) -> dict:
+    """{"Constraints.width" or "Constraints[3]": expression} of ``sketch``."""
+    return {path.lstrip("."): text for path, text in sketch.ExpressionEngine if "Constraints" in path}
+
+
+def _restore(sketch, clones, formulas, scale_by) -> None:
+    """BUG-4843: give each (number, old number, old constraint) clone of an edit in place its name and formula back."""
+    for number, _old, constraint in clones:
+        if constraint.Name:
+            sketch.renameConstraint(number, constraint.Name)
+    for number, old, constraint in clones:
+        text = formulas.get(f"Constraints.{constraint.Name}") or formulas.get(f"Constraints[{old}]")
+        if not text:
+            continue
+        if constraint.Type in _SIZES and scale_by != 1.0:
+            # "width / 2" follows the scaled width by itself; "10 mm" does not
+            value = sketch.evalExpression(text)
+            if abs(float(getattr(value, "Value", value)) - constraint.Value * scale_by) > 1e-6:
+                text = f"({text}) * {scale_by!r}"
+        sketch.setExpression(f"Constraints[{number}]", text)  # a name such as "h" is no path
+
+
+def _carry(sketch, mapping, *, scale_by=1.0, turned=False, moved=None):
     """Re-add the constraints among ``mapping`` (old geometry index -> new) that the transform keeps true.
+
+    ``moved`` = (constraints, formulas) read before the originals were deleted, for an edit in place: those
+    constraints get their names and formulas back; the constraints of a copy have neither.
 
     Returns (carried, dropped): how many were re-added, how many referred to geometry outside the selection
     or cannot survive the transform. Fails soft: if the carried set over-constrains the sketch it is removed
     again and every one counts as dropped.
     """
     carried, dropped, added = 0, 0, []
-    for constraint in list(sketch.Constraints):
+    constraints, formulas = moved or (list(sketch.Constraints), {})
+    for old, constraint in enumerate(constraints):
         refs = _refs(constraint)
         if not refs or not any(ref in mapping for ref in refs):
             continue
@@ -96,17 +127,27 @@ def _carry(sketch, mapping, *, scale_by=1.0, turned=False):
         if not inside or not keeps:
             dropped += 1
             continue
-        value = constraint.Value * scale_by if (kind in _CARRY_SIZE or kind in ("DistanceX", "DistanceY")) else None
-        clone = _clone(constraint, mapping, value)
-        added.append(sketch.addConstraint(clone))
+        value = constraint.Value * scale_by if kind in _SIZES else None
+        number = sketch.addConstraint(_clone(constraint, mapping, value))
+        if kind in _SIZES or kind == "Angle":
+            sketch.setLabelDistance(number, constraint.LabelDistance * scale_by)
+            sketch.setLabelPosition(number, constraint.LabelPosition * (1.0 if kind == "Angle" else scale_by))
+            if not constraint.Driving:
+                sketch.setDriving(number, False)
+        if not constraint.IsActive:
+            sketch.setActive(number, False)
+        added.append((number, old, constraint))
         carried += 1
     if added:
         from .sketch_edit import sketch_status  # noqa: PLC0415
 
+        sketch.solve()  # a reference dimension was redundant until it was made a reference
         if sketch_status(sketch)["state"] == "over":
-            for number in sorted(added, reverse=True):
+            for number, _old, _constraint in reversed(added):
                 sketch.delConstraint(number)
             return 0, carried + dropped
+        if moved:
+            _restore(sketch, added, formulas, scale_by)
     return carried, dropped
 
 
@@ -119,8 +160,7 @@ def _rotated(geometry, centre, degrees):
 
 
 def _rebuild(ctx, sketch, sources, transform, *, copy, kind, scale_by=1.0, turned=False, **payload):
-    """Add transformed copies of ``sources``; unless ``copy``, delete the originals and carry constraints."""
-    first = _count(ctx, sketch)
+    """Add transformed copies of ``sources`` and carry constraints; unless ``copy``, they replace the originals."""
     geometries, flags = [], []
     for index in sources:
         geometry = sketch.Geometry[index].copy()
@@ -130,18 +170,18 @@ def _rebuild(ctx, sketch, sources, transform, *, copy, kind, scale_by=1.0, turne
             raise GeometryError(f"cannot {kind} geometry {index} ({type(geometry).__name__}): {exc}") from exc
         geometries.append(geometry)
         flags.append(bool(sketch.getConstruction(index)))
-    created = []
-    for geometry, flag in zip(geometries, flags):
-        created.append(int(sketch.addGeometry(geometry, flag)))
+    moved = None
+    if not copy:  # the originals go first, so their names, formulas and ids are free for what replaces them
+        moved = (list(sketch.Constraints), _formulas(sketch))
+        ids = [sketch.getGeometryId(index) for index in sources]
+        sketch.delGeometries(sources)
+    created = [int(sketch.addGeometry(geometry, flag)) for geometry, flag in zip(geometries, flags)]
+    if not copy:
+        for index, number in zip(created, ids):
+            sketch.setGeometryId(index, number)
     mapping = dict(zip(sources, created))
     # Constraints among the moved geometry follow it; the originals of a copy keep theirs.
-    carried, dropped = _carry(sketch, mapping, scale_by=scale_by, turned=turned)
-    if not copy:
-        sketch.delGeometries(sources)
-        shift = lambda i: i - sum(1 for s in sources if s < i)  # noqa: E731
-        created = [shift(i) for i in created]
-    if first == _count(ctx, sketch) and copy:
-        raise GeometryError(f"{kind} added no geometry")
+    carried, dropped = _carry(sketch, mapping, scale_by=scale_by, turned=turned, moved=moved)
     _finish(ctx, sketch, f"sketch_{kind}", source=sources, created=created, copy=bool(copy),
             constraints_carried=carried, constraints_dropped=dropped, **payload)
 
@@ -153,8 +193,17 @@ def _copy_flag(ctx) -> bool:
 # ------------------------------------------------------------------- move
 
 
+def _defining_points(sketch, indices) -> dict:
+    """{index: {position: point}}: the start, end and centre of each curve, those it has (a point: itself)."""
+    curves = sketch.Geometry
+    return {index: {pos: getattr(curves[index], name) for pos, name in enumerate(("StartPoint", "EndPoint", "Center"), 1)
+                    if hasattr(curves[index], name)} or {1: sketch.getPoint(index, 1)} for index in indices}
+
+
 def move_sketch_geometry(ctx: HandlerContext) -> None:
-    """CAD.SKETCH.MOVE: move geometry by ``delta`` [dx, dy] (a copy, ``copies`` times, with ``copy``)."""
+    """CAD.SKETCH.MOVE: move geometry by ``delta`` [dx, dy] (a copy, ``copies`` times, with ``copy``).
+
+    A move in place that constraints do not allow is refused."""
     sketch = _sketch(ctx)
     sources = _indices(ctx, sketch)
     FoamApp = _foamcad()
@@ -166,7 +215,30 @@ def move_sketch_geometry(ctx: HandlerContext) -> None:
         raise GeometryError("copies must be at least 1")
     _recompute(ctx, sketch)
     if not _copy_flag(ctx):
-        sketch.addMove(sources, delta)
+        before, start = _defining_points(sketch, sources), sketch.Geometry
+
+        def held_back():
+            after = _defining_points(sketch, sources)
+            return [index for index in sources if any((new - old - delta).Length > _HELD_TOLERANCE
+                                                      for old, new in zip(before[index].values(), after[index].values()))]
+
+        held = sorted(blocked(sketch) & set(sources))
+        if not held:
+            record_geometry(sketch)
+            sketch.addMove(sources, delta)
+            sketch.solve()
+            if held_back():  # BUG-4857: put back or bent by what is joined to it. Drag its points instead, as the
+                sketch.Geometry = start                                  # mouse does, so that the rest follows
+                sketch.solve()
+                try:
+                    sketch.moveGeometries([(index, pos) for index in sources for pos in before[index]], delta, True)
+                except ValueError:
+                    pass  # the solver found no such place; held as it stands
+            held = held_back()
+        if held:
+            raise GeometryError(f"geometry {', '.join(map(str, held))} is held by its constraints and cannot move by "
+                                f"({delta.x:g}, {delta.y:g}): {held_by(sketch, held)}; change or remove what holds it "
+                                "first")
         _finish(ctx, sketch, "sketch_move", source=sources, created=[], copy=False,
                 delta_mm=[delta.x, delta.y])
         return
@@ -209,6 +281,19 @@ def scale_sketch_geometry(ctx: HandlerContext) -> None:
     if abs(factor - 1.0) < _TOL:
         raise GeometryError("scale factor 1 changes nothing")
     centre = _vector2(ctx, "centre")
+    if factor < 1:
+        for index in sources:
+            curve = sketch.Geometry[index]
+            size = min([curve.length()] + [getattr(curve, name) for name in ("Radius", "MinorRadius")
+                                           if hasattr(curve, name)]) if hasattr(curve, "length") else None
+            problem = size_problem(f"geometry {index}:", size * factor) if size is not None else ""
+            if problem:
+                raise GeometryError(problem)
+    if not _copy_flag(ctx):  # F-4-6: a parameter would put its own value back at the next rebuild
+        for constraint in sketch.Constraints:
+            refs = _refs(constraint)
+            if constraint.Type in _SIZES and refs and all(ref in sources for ref in refs):
+                refuse_parameter(ctx.regions, sketch, constraint.Name)
     _recompute(ctx, sketch)
     _rebuild(ctx, sketch, sources, lambda g: g.scale(FoamApp.Vector(centre.x, centre.y, 0), factor),
              copy=_copy_flag(ctx), kind="scale", scale_by=factor, factor=factor, centre_mm=[centre.x, centre.y])
@@ -281,8 +366,10 @@ def pattern_linear_sketch(ctx: HandlerContext) -> None:
             spacing_lines=[i for i in created if sketch.getConstruction(i)] if parametric else [])
 
 
-def _polar_parametric(sketch, sources, centre, count, step):
+def _polar_parametric(sketch, sources, centre, count, step) -> str:
     """BUG-803: a polar array held by constraints, so one named Angle constraint (PolarStep) drives every copy.
+
+    Returns that constraint's name: PolarStep, or PolarStep2, PolarStep3... for a further array in the sketch.
 
     The Sketcher has no polar-array API, so this builds the equivalent: a construction point at the centre
     and, for each defining point of each source (line ends, circle/arc centre, arc ends), one construction
@@ -308,6 +395,10 @@ def _polar_parametric(sketch, sources, centre, count, step):
         else:
             raise GeometryError(f"a parametric polar array holds lines, circles and circular arcs; geometry "
                                 f"{index} is a {kind} (turn parametric off to copy it)")
+    taken = {constraint.Name for constraint in getattr(sketch, "Constraints", ())}  # BUG-4844
+    step_name, number = "PolarStep", 2
+    while step_name in taken:
+        step_name, number = f"PolarStep{number}", number + 1
     first = sketch.GeometryCount
     constraints_before = sketch.ConstraintCount
     hub_pt = FoamApp.Vector(centre.x, centre.y, 0)
@@ -348,10 +439,10 @@ def _polar_parametric(sketch, sources, centre, count, step):
                     sketch.addConstraint(Sketcher.Constraint("Equal", before, line))
                 angle = sketch.addConstraint(Sketcher.Constraint("Angle", before, 1, line, 1, math.radians(step)))
                 if not named:
-                    sketch.renameConstraint(angle, "PolarStep")
+                    sketch.renameConstraint(angle, step_name)
                     named = True
                 else:
-                    sketch.setExpression(f"Constraints[{angle}]", "Constraints.PolarStep")
+                    sketch.setExpression(f"Constraints[{angle}]", f"Constraints.{step_name}")
                 previous[(index, pos)] = line
     if sketch.solve() != 0:
         for number in range(sketch.ConstraintCount - 1, constraints_before - 1, -1):
@@ -370,6 +461,7 @@ def _polar_parametric(sketch, sources, centre, count, step):
         if sketch.solve() != 0:
             sketch.delConstraint(pin)
             sketch.solve()
+    return step_name
 
 
 def pattern_circular_sketch(ctx: HandlerContext) -> None:
@@ -394,11 +486,11 @@ def pattern_circular_sketch(ctx: HandlerContext) -> None:
     _recompute(ctx, sketch)
     first = _count(ctx, sketch)
     if ctx.command.params.get("parametric", False):
-        _polar_parametric(sketch, sources, centre, count, step)
+        step_name = _polar_parametric(sketch, sources, centre, count, step)
         created = list(range(first, _count(ctx, sketch)))
         _finish(ctx, sketch, "sketch_pattern_circular", source=sources, created=created, count=count,
                 angle_deg=angle, step_deg=step, centre_mm=[centre.x, centre.y], parametric=True,
-                step_constraint="PolarStep")
+                step_constraint=step_name)
         return
     carried = dropped = 0
     for number in range(1, count):
@@ -411,10 +503,11 @@ def pattern_circular_sketch(ctx: HandlerContext) -> None:
         mapping = {old: added + k for k, old in enumerate(sources)}
         c, d = _carry(sketch, mapping, turned=abs(math.sin(math.radians(degrees) / 2)) > 1e-9)
         carried += c
-        dropped = d
+        dropped += d
     created = list(range(first, _count(ctx, sketch)))
     _finish(ctx, sketch, "sketch_pattern_circular", source=sources, created=created, count=count,
-            angle_deg=angle, step_deg=step, centre_mm=[centre.x, centre.y], constraints_carried=carried)
+            angle_deg=angle, step_deg=step, centre_mm=[centre.x, centre.y], constraints_carried=carried,
+            constraints_dropped=dropped)
 
 
 # ------------------------------------------------------------------- text
@@ -458,7 +551,7 @@ TEXT_PROPERTY = "FoamCADText"
 
 
 def text_groups(sketch) -> list:
-    """The texts CAD.SKETCH.TEXT put in ``sketch``: [{text, height, font, tracking, position, angle, tags}]."""
+    """The texts CAD.SKETCH.TEXT put in ``sketch``: [{text, height, font, tracking, position, angle, mark, ids}]."""
     import json  # noqa: PLC0415
 
     raw = getattr(sketch, TEXT_PROPERTY, "") or ""
@@ -474,16 +567,33 @@ def _store_groups(sketch, groups) -> None:
 
     if not hasattr(sketch, TEXT_PROPERTY):
         sketch.addProperty("App::PropertyString", TEXT_PROPERTY, "FoamCAD",
-                           "Texts made by CAD.SKETCH.TEXT (string, height, font, position, geometry tags); "
+                           "Texts made by CAD.SKETCH.TEXT (string, height, font, position, geometry ids); "
                            "CAD.SKETCH.TEXT with edit=N rewrites text N", 0)
         sketch.setEditorMode(TEXT_PROPERTY, 1)
     setattr(sketch, TEXT_PROPERTY, json.dumps(groups))
 
 
-def _tagged(sketch, tags) -> list:
-    """Indices of the geometry whose Tag is in ``tags`` (geometry deleted since is skipped)."""
-    wanted = set(tags)
-    return [i for i, g in enumerate(sketch.Geometry) if getattr(g, "Tag", None) in wanted]
+def _letters(sketch, record) -> dict:
+    """{index of a curve: its number in text ``record``} for the letters; refused when they cannot be told (BUG-4828).
+
+    A letter has both the geometry id in the record (saved with the file, unlike a geometry Tag) and the text's
+    mark: a copy of a letter shares only the mark, a curve drawn after a letter was deleted may get only its id.
+    The window's Move, Rotate and Scale replace the curves by new ones with neither: those are known by their shape.
+    """
+    if "ids" not in record:
+        raise GeometryError(f"the text {record.get('text')!r} was saved by an older version of FoamCAD, which did not "
+                            f"record which curves are its letters; delete the old letters from {sketch.Name} and add "
+                            "the text as a new one")
+    ids, found = {number: n for n, number in enumerate(record["ids"])}, {}
+    for index, geometry in enumerate(sketch.Geometry):
+        if sketch.getGeometryId(index) in ids and geometry.hasExtensionOfName(TEXT_PROPERTY) \
+                and geometry.getExtensionOfName(TEXT_PROPERTY).Value == record["mark"]:
+            found[index] = ids[sketch.getGeometryId(index)]
+    found = found or _letters_by_shape(sketch, record)
+    if not found:
+        raise GeometryError(f"the letters of the text {record.get('text')!r} are no longer in {sketch.Name}; add the "
+                            "text as a new one")
+    return found
 
 
 def glyph_wires(text, directory, font, height, tracking=0.0):
@@ -503,13 +613,118 @@ def glyph_wires(text, directory, font, height, tracking=0.0):
     return wires
 
 
+def _letter_curves(wires, position, angle) -> list:
+    """The curves of the outlines ``wires``, one list for each, put at ``position`` and turned by ``angle``."""
+    FoamApp = _foamcad()
+    Part = __import__("Part")
+    out = []
+    for wire in wires:
+        curves = []
+        for edge in wire.OrderedEdges:
+            geometry = _edge_geometry(edge, FoamApp, Part)
+            geometry.translate(position)
+            if abs(angle) > _TOL:
+                _rotated(geometry, position, angle)
+            curves.append(geometry)
+        out.append(curves)
+    return out
+
+
+def _recorded_points(record) -> list:
+    """Start, middle and end of each curve of text ``record`` where it was written, as complex numbers."""
+    directory, font = resolve_font(record.get("font_arg"))
+    wires = glyph_wires(record["text"], directory, font, record["height"], record.get("tracking", 0.0))
+    position = _foamcad().Vector(record["position"][0], record["position"][1], 0)
+    return [_three_points(g) for curves in _letter_curves(wires, position, record.get("angle", 0.0)) for g in curves]
+
+
+def _three_points(curve) -> list:
+    first, last = curve.FirstParameter, curve.LastParameter
+    return [complex(p.x, p.y) for p in map(curve.value, (first, (first + last) / 2, last))]
+
+
+def _fit(before, after):
+    """``(a, b, off)``: the shift, turn and size a * z + b that takes the points *before* nearest to *after*, and how
+    far the worst point is off. A few points that were pulled away do not bend the answer."""
+    a, b = 1 + 0j, 0j
+    pairs = list(zip(before, after))
+    used = pairs
+    for _round in range(8):
+        zm, wm = sum(z for z, _w in used) / len(used), sum(w for _z, w in used) / len(used)
+        spread = sum(abs(z - zm) ** 2 for z, _w in used)
+        if spread < _TOL:
+            break
+        a = sum((w - wm) * (z - zm).conjugate() for z, w in used) / spread
+        b = wm - a * zm
+        off = [abs(a * z + b - w) for z, w in pairs]
+        limit = max(1e-6, 2 * sorted(off)[len(off) // 2])
+        kept = [pair for pair, distance in zip(pairs, off) if distance <= limit]
+        if len(kept) == len(used):
+            break
+        used = kept
+    return a, b, max(abs(a * z + b - w) for z, w in pairs)
+
+
+def _letters_by_shape(sketch, record) -> dict:
+    """The letters of ``record`` among the curves without a text's mark: one run of curves of its shape, or {}."""
+    try:
+        recorded = _recorded_points(record)
+    except GeometryError:
+        return {}
+    plain = [index for index, g in enumerate(sketch.Geometry)
+             if type(g).__name__ in ("LineSegment", "BSplineCurve") and not g.hasExtensionOfName(TEXT_PROPERTY)]
+    points = {index: _three_points(sketch.Geometry[index]) for index in plain} if len(plain) >= len(recorded) else {}
+    near = 1e-3 * record["height"]
+    for start in range(len(points) - len(recorded) + 1):
+        run = plain[start:start + len(recorded)]
+        for some in (2, len(recorded)):  # two curves first: nearly every wrong start ends there
+            a, _b, off = _fit([p for three in recorded[:some] for p in three],
+                              [p for index in run[:some] for p in points[index]])
+            if off > near * max(abs(a), 1e-3):
+                break
+        else:
+            return {index: n for n, index in enumerate(run)}
+    return {}
+
+
+def text_now(sketch, record) -> tuple:
+    """``(record, note)``: text ``record`` with the position, angle, height and tracking its letters have now.
+
+    The record keeps the settings the text was written with; moving, turning and scaling change the curves only
+    (F-4-3). A text that was not moved keeps its exact numbers. ``note`` says what could not be read, or ''.
+    """
+    try:
+        letters = _letters(sketch, record)
+    except GeometryError:
+        return record, ""  # write_text refuses, with this reason
+    try:
+        recorded = _recorded_points(record)
+    except GeometryError as exc:
+        return record, f"the place of the text {record['text']!r} could not be read from its letters: {exc}"
+    pairs = [(recorded[n], _three_points(sketch.Geometry[index])) for index, n in letters.items() if n < len(recorded)]
+    if not pairs:
+        return record, ""
+    a, b, off = _fit([p for old, _new in pairs for p in old], [p for _old, new in pairs for p in new])
+    size = abs(a)
+    changed = off > 1e-3 * record["height"] * max(size, 1e-3) or len(recorded) != len(record["ids"])
+    note = f"the letters of the text {record['text']!r} were changed in shape; they are written new" if changed else ""
+    was = complex(*record["position"])
+    if size < _TOL or (abs(a - 1) * abs(record["height"]) < 1e-6 and abs(a * was + b - was) < 1e-6):
+        return record, note
+    place = a * was + b
+    angle = record.get("angle", 0.0) + math.degrees(math.atan2(a.imag, a.real))
+    if abs(angle) > 360:
+        angle = math.remainder(angle, 360)
+    return {**record, "position": [round(place.real, 9), round(place.imag, 9)], "angle": round(angle, 9),
+            "height": round(record["height"] * size, 9), "tracking": round(record.get("tracking", 0.0) * size, 9)}, note
+
+
 def write_text(sketch, old, text, height, tracking, position, angle, font_name, recompute=None):
     """Write the outlines of ``text`` into ``sketch`` (replacing the geometry of record ``old`` when given).
 
     Returns (created indices, wires, joins, constraints dropped, font file, record dict). Shared by
     CAD.SKETCH.TEXT and by the SketchText annotation, whose Text property edits the sketch live (BUG-800).
     """
-    FoamApp = _foamcad()
     Part = __import__("Part")
     Sketcher = __import__("Sketcher")
     directory, font = resolve_font(font_name)
@@ -517,24 +732,23 @@ def write_text(sketch, old, text, height, tracking, position, angle, font_name, 
     if recompute is not None:
         recompute()
     dropped = 0
+    mark = uuid4().hex
     if old:
-        doomed = _tagged(sketch, old["tags"])
+        doomed = list(_letters(sketch, old))
         inside = set(doomed)
         dropped = sum(1 for c in sketch.Constraints if any(r in inside for r in _refs(c))
                       and not all(r in inside for r in _refs(c)))
-        if doomed:
-            sketch.delGeometries(doomed)
+        sketch.delGeometries(doomed)
     first = sketch.GeometryCount
-    wire_ids = []
-    for wire in wires:
-        ids = []
-        for edge in wire.OrderedEdges:
-            geometry = _edge_geometry(edge, FoamApp, Part)
-            geometry.translate(position)
-            if abs(angle) > _TOL:
-                _rotated(geometry, position, angle)
-            ids.append(int(sketch.addGeometry(geometry, False)))
-        wire_ids.append(ids)
+    counts, outlines = [], []
+    for curves in _letter_curves(wires, position, angle):
+        counts.append(len(outlines))
+        for geometry in curves:
+            geometry.setExtension(Part.GeometryStringExtension(mark, TEXT_PROPERTY))
+            outlines.append(geometry)
+    # F-16-12: in one call; one call per curve copies the whole sketch each time
+    ids = [int(i) for i in sketch.addGeometry(outlines, False)] if outlines else []
+    wire_ids = [ids[a:b] for a, b in zip(counts, [*counts[1:], len(ids)])]
     joins = []
     for ids in wire_ids:
         for a, b in zip(ids, ids[1:] + ids[:1]):
@@ -549,7 +763,7 @@ def write_text(sketch, old, text, height, tracking, position, angle, font_name, 
     created = list(range(first, sketch.GeometryCount))
     record = {"text": text, "height": float(height), "font": font, "font_arg": font_name,
               "tracking": float(tracking), "position": [position.x, position.y], "angle": float(angle),
-              "tags": [sketch.Geometry[i].Tag for i in created]}
+              "mark": mark, "ids": [int(sketch.getGeometryId(i)) for i in created]}
     return created, wires, joins, dropped, font, record
 
 
@@ -557,7 +771,7 @@ class SketchTextAnnotation:
     """App::FeaturePython proxy tied to a sketch: editing Text/Height/Tracking/Angle/Font regenerates the glyphs.
 
     The Sketcher has no text entity, so the string lives here as ordinary properties (the property panel is the
-    GUI field) and the glyph outlines in the sketch are the generated result, found again by their geometry tags.
+    GUI field) and the glyph outlines in the sketch are the generated result, found again by their geometry ids.
     """
 
     def __init__(self, obj):
@@ -592,14 +806,26 @@ class SketchTextAnnotation:
         old = groups[obj.Group - 1]
         self.busy = True
         try:
-            position = _foamcad().Vector(old["position"][0], old["position"][1], 0)
-            record = write_text(sketch, old, str(obj.Text), float(obj.Height.Value), float(obj.Tracking.Value),
-                                position, float(obj.Angle.Value), str(obj.Font) or None)[5]
+            now, note = text_now(sketch, old)  # F-4-3: only the property that changed is asked for
+            asked = {"Text": str(obj.Text), "Height": float(obj.Height.Value), "Tracking": float(obj.Tracking.Value),
+                     "Angle": float(obj.Angle.Value), "Font": str(obj.Font) or None}
+            text, height, tracking, angle, font = (
+                asked[name] if name == prop else now.get(key) for name, key in
+                (("Text", "text"), ("Height", "height"), ("Tracking", "tracking"), ("Angle", "angle"),
+                 ("Font", "font_arg")))
+            position = _foamcad().Vector(now["position"][0], now["position"][1], 0)
+            record = write_text(sketch, old, text, height, tracking or 0.0, position, angle or 0.0, font)[5]
+            if note:
+                _foamcad().Console.PrintWarning(f"SketchText {obj.Name}: {note}\n")
+            obj.Text, obj.Height, obj.Tracking = record["text"], record["height"], record["tracking"]
+            obj.Angle, obj.Font = record["angle"], record["font_arg"] or ""
             groups[obj.Group - 1] = record
             _store_groups(sketch, groups)
             sketch.recompute()
         except GeometryError as exc:
             _foamcad().Console.PrintError(f"SketchText {obj.Name}: {exc}\n")
+            obj.Text, obj.Height, obj.Tracking = old["text"], old["height"], old.get("tracking", 0.0)
+            obj.Angle, obj.Font = old.get("angle", 0.0), old.get("font_arg") or ""  # what is still drawn
         finally:
             self.busy = False
 
@@ -631,7 +857,8 @@ def text_sketch_geometry(ctx: HandlerContext) -> None:
     Glyph outlines become lines and B-splines joined end to end with coincident constraints, so a closed letter
     is a closed profile: extrude it or cut it like any sketched outline. ``tracking`` adds spacing between
     letters, ``angle`` turns the whole string about ``position``. The string and its settings are kept on the
-    sketch (``FoamCADText``): ``edit`` = N rewrites text N in place, every setting not given keeps its value.
+    sketch (``FoamCADText``): ``edit`` = N rewrites text N where its letters stand now (moved, turned or scaled
+    since), every setting not given keeps its value.
     """
     sketch = _sketch(ctx)
     params = ctx.command.params
@@ -643,18 +870,21 @@ def text_sketch_geometry(ctx: HandlerContext) -> None:
             raise GeometryError(f"edit must be the 1-based number of a text in {sketch.Name} (1..{len(groups)})"
                                 if groups else f"{sketch.Name} holds no text made by CAD.SKETCH.TEXT to edit")
         old = groups[editing - 1]
+    now, note = text_now(sketch, old) if old else (old, "")  # F-4-3: what is not given stays as the letters stand
+    if note:
+        ctx.warnings.append(note)
     text = params["text"] if params.get("text") is not None else old.get("text") if old else _require(ctx, "text")
     if not isinstance(text, str) or not text.strip():
         raise GeometryError("text must be a non-empty string")
     if len(text) > 500:
         raise GeometryError("text is limited to 500 characters")
-    height = to_mm(params["height"]) if params.get("height") is not None else old.get("height") if old \
+    height = to_mm(params["height"]) if params.get("height") is not None else now.get("height") if old \
         else to_mm(_require(ctx, "height"))
     if not height > 0:
         raise GeometryError("text height must be greater than zero")
-    tracking = to_mm(params["tracking"]) if params.get("tracking") is not None else old.get("tracking", 0.0)
-    position = _vector2(ctx, "position", tuple(old.get("position", (0.0, 0.0))))
-    angle = to_deg(params["angle"]) if params.get("angle") is not None else old.get("angle", 0.0)
+    tracking = to_mm(params["tracking"]) if params.get("tracking") is not None else now.get("tracking", 0.0)
+    position = _vector2(ctx, "position", tuple(now.get("position", (0.0, 0.0))))
+    angle = to_deg(params["angle"]) if params.get("angle") is not None else now.get("angle", 0.0)
     font_name = params["font"] if "font" in params else old.get("font_arg")
     created, wires, joins, dropped, font, record = write_text(
         sketch, old, text, height, tracking, position, angle, font_name, lambda: _recompute(ctx, sketch))

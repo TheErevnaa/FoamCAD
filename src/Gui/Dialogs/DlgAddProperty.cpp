@@ -952,7 +952,8 @@ void DlgAddProperty::recordMacroAdd(
         FC_ERR("Cannot record macro for container of type " << container->getTypeId().getName());
         return;
     }
-    command << ".addProperty('" << type << "', '" << name << "', '" << group << "', '" << doc + "')";
+    command << ".addProperty('" << type << "', '" << name << "', '"
+            << Base::Tools::escapeEncodeString(group) << "', '" << Base::Tools::escapeEncodeString(doc) << "')";
     Application::Instance->macroManager()->addLine(Gui::MacroManager::App, command.str().c_str());
 }
 

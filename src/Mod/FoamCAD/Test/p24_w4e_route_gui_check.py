@@ -48,8 +48,8 @@ def listen():
         if m is None or getattr(m, "_l_wrapped", False):
             continue
         real = m.notify
-        m.notify = lambda text, level="message", real=real: (SAID.append((level, str(text).strip())),
-                                                              real(text, level))[1]
+        m.notify = lambda text, level="message", *rest, real=real: (SAID.append((level, str(text).strip())),
+                                                                     real(text, level, *rest))[1]
         m._l_wrapped = True
     return True
 
@@ -102,9 +102,9 @@ def fx_pocket(doc):
 
 
 def fx_revolve(doc):
-    import Part
-    sk = doc.addObject("Sketcher::SketchObject", "RevSk")
-    sk.addGeometry(Part.Circle(App.Vector(0, 10, 0), App.Vector(0, 0, 1), 3))  # the V axis crosses it, H does not
+    # The V axis crosses it and it stands on the H axis. A profile that touches no axis opens on Picked edge
+    # (BUG-3826), so the circle clear of both axes that stood here has no default to test.
+    _square(doc.addObject("Sketcher::SketchObject", "RevSk"), -5, 0, 10)
 
 
 def fx_fair(doc):
@@ -139,7 +139,7 @@ class Run:
             doc.recompute()
             return [o.Name for o in doc.Objects]
         names = on_gui(build)
-        self.c.tool("view_set", camera="isometric", fit="all")
+        self.c.tool("view_set", camera="iso", fit="all")
         return names
 
     def close_doc(self):

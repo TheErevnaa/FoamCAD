@@ -169,7 +169,9 @@ class CheckpointYieldsTests(unittest.TestCase):
     """A recovery checkpoint ends the warmer's copy in flight before it opens its own save-copy session (r2349 on
     build 8: every pavilion checkpoint failed with "A save-copy session is already open for this document")."""
 
-    def test_job_host_ends_the_copy_of_that_document_only(self):
+    def test_job_host_ends_the_copies_of_every_document(self):
+        """BUG-4773: the core has one save-copy session for the program ("Another document has a save-copy session
+        open"), so a copy of any document stands in the way; this test asked for the named document only before."""
         from _module_stubs import ModuleStubs
         stubs = ModuleStubs({})
         for name in ("FoamApp", "FoamGui"):
@@ -182,10 +184,10 @@ class CheckpointYieldsTests(unittest.TestCase):
         entry = types.SimpleNamespace(scheduler=types.SimpleNamespace(executor=executor))
         with patch.object(job_host, "_HOST", [types.SimpleNamespace(entries={"Pav": entry})]):
             self.assertEqual(job_host.yield_priming("Pav", "a recovery checkpoint is starting"), 1)
-            self.assertEqual(job_host.yield_priming("Other", "x"), 0)
+            self.assertEqual(job_host.yield_priming("Other", "a save is starting"), 1)
         with patch.object(job_host, "_HOST", [None]):
             self.assertEqual(job_host.yield_priming("Pav", "x"), 0, "no job host yet: nothing to end")
-        self.assertEqual(ended, ["a recovery checkpoint is starting"])
+        self.assertEqual(ended, ["a recovery checkpoint is starting", "a save is starting"])
 
     def test_the_sliced_checkpoint_asks_before_it_begins(self):
         from _module_stubs import ModuleStubs

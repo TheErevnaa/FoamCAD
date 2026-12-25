@@ -247,6 +247,107 @@ def _restore(ctx: HandlerContext, doc, target, already: set, on_failure: str, in
             "reattached": healed}
 
 
+#: Features that do not build without the edge or face they name, and the link that names it.
+_NAMING_LINKS = {
+    "Part::Fillet": "EdgeLinks", "Part::Chamfer": "EdgeLinks", "Part::Thickness": "Faces",
+    "PartDesign::Fillet": "Base", "PartDesign::Chamfer": "Base", "PartDesign::Draft": "Base",
+    "PartDesign::Thickness": "Base", "Sketcher::SketchObject": "AttachmentSupport",
+}
+
+
+def lost_links(doc) -> set:
+    """BUG-5054, 5115: names of the features that still build, but whose edge or face has a name nobody can read, or one
+    of another element.
+
+    A mapped name holds numbers of strings ("#2b;:M;FUS"). Up to 1.1.6 a shape could be saved without those strings;
+    the next rebuild loses such an edge whatever is edited, so the edit did not break it. Their dependents are
+    included: they fail with it. A combined body of such a file can have the names of other elements; the next rebuild
+    looks for those edges and faces by geometry only.
+    """
+    from .handlers import objects_of_types  # noqa: PLC0415
+    from .name_repair import _links, misnamed_shapes  # noqa: PLC0415
+
+    lost = set()
+    wrong = {o.Name for body in misnamed_shapes(doc) for o in (body, *body.InListRecursive)}
+    if wrong:  # whatever names an edge or face of them: a joint and a dimension too
+        users = {name for (name, _prop), rows in _links(doc.Objects).items() if any(b in wrong and s for b, s in rows)}
+        lost = {o.Name for name in users for o in (doc.getObject(name), *doc.getObject(name).InListRecursive)}
+    for obj in objects_of_types(doc, tuple(_NAMING_LINKS)):
+        try:
+            value = getattr(obj, _NAMING_LINKS[obj.TypeId])
+            base, subs = value[0] if isinstance(value, list) else value
+            subs = [sub.rsplit(".", 1)[-1] for sub in subs if "Edge" in sub or "Face" in sub]
+            shape = base.Shape if subs else None
+            if shape is None or shape.Hasher is None:
+                continue
+            numbers = {n for sub in subs for n in re.findall("#([0-9a-f]+)", str(shape.getElementMappedName(sub)))}
+            if any(shape.Hasher.getID(int(number, 16)) is None for number in numbers):
+                lost.add(obj.Name)
+                lost.update(o.Name for o in obj.InListRecursive)
+        except (AttributeError, TypeError, ValueError, IndexError, KeyError):  # no link, or a test double
+            continue
+    return lost
+
+
+def excuse_lost(ctx, doc) -> set:
+    """``lost_links`` before a rebuild; those that build now are kept for ``say_lost``."""
+    lost = lost_links(doc)
+    if lost and ctx is not None:
+        ctx.at_risk = (getattr(ctx, "at_risk", None) or set()) | {n for n in lost if doc.getObject(n).isValid()}
+    if ctx is not None and getattr(ctx, "gone_before", None) is None:
+        from .name_repair import misnamed_shapes  # noqa: PLC0415
+
+        if misnamed_shapes(doc):
+            ctx.gone_before = gone_links(doc)
+    return lost
+
+
+def gone_links(doc) -> set:
+    """(object, the object it refers to) of the links to an edge or face that is gone; Undo or a new choice brings it back."""
+    from .name_repair import _links  # noqa: PLC0415
+
+    return {(name, base) for (name, _prop), rows in _links(doc.Objects).items() for base, subs in rows
+            if base and any("?" in sub for sub in ([subs] if isinstance(subs, str) else subs))}
+
+
+def lost_its_link(ctx, doc, obj) -> bool:
+    """Did *obj* build before this command and fail only because its edge or face had an unreliable name (``lost_links``)?
+    ``say_lost`` names it; it does not refuse the edit."""
+    return obj.Name in (getattr(ctx, "at_risk", None) or ()) and obj.Name in {name for name, _base in gone_links(doc)}
+
+
+def gone_text(doc, gone) -> str:
+    """BUG-5115: what to tell the user of links to a wrongly named body that the edit could not carry over."""
+    label = lambda name: _label(doc.getObject(name)) if doc.getObject(name) else name  # noqa: E731
+    return (f"{len(gone)} feature(s) lost their edge or face in this rebuild: "
+            f"{', '.join(f'{label(name)} (on {label(base)})' for name, base in sorted(gone))}. An earlier version saved "
+            f"wrong names for the edges and faces of that body; the edit is kept. Pick the edges or faces again, or undo "
+            f"the edit")
+
+
+def lost_text(failed) -> str:
+    """What to tell the user of features that failed because nobody can read the names of their edges or faces."""
+    return (f"{len(failed)} feature(s) failed in this rebuild: {', '.join(_label(o) for o in failed)}. An earlier "
+            f"version saved the names of their edges or faces so that they are not reliable; the edit is kept. Pick the "
+            f"edges or faces again")
+
+
+def say_lost(ctx, doc, already) -> None:
+    """After the rebuild: name the features of `already` that built before it and do not now. They do not refuse the
+    edit, but their loss is never silent."""
+    names = (getattr(ctx, "at_risk", None) or set()) & set(already)
+    before = getattr(ctx, "gone_before", None)
+    gone = gone_links(doc) - before if before is not None else set()
+    if gone:
+        ctx.gone_before = before | gone
+        ctx.warnings.append(f"{ctx.command.command_id}: {gone_text(doc, gone)}")
+    names -= {name for name, _base in getattr(ctx, "gone_before", None) or ()}  # told by the line above
+    failed = [o for o in (doc.getObject(n) for n in sorted(names)) if o is not None and not o.isValid()]
+    if failed:
+        ctx.at_risk -= {o.Name for o in failed}
+        ctx.warnings.append(f"{ctx.command.command_id}: {lost_text(failed)}")
+
+
 def lost_dressups(doc) -> list:
     """BUG-3817/3613: names of the switched-on fillets/chamfers in error, the ones ``heal_lost_edges`` may re-attach.
 
@@ -393,7 +494,7 @@ def repair_suppress(inner):
                 remember(target)  # the geometry it had while it worked, before it is switched off
             return inner(ctx)
         on_failure = _h._on_failure(ctx)
-        payload = _restore(ctx, doc, target, invalid_names(doc), on_failure)
+        payload = _restore(ctx, doc, target, invalid_names(doc, ctx), on_failure)
         ctx.artifacts.append(OperationArtifact(kind="feature_suppress", payload=payload))
         return None
 
@@ -441,7 +542,7 @@ def repair_edit(inner):
         if not (on_edges or suppressed or wants_restore):
             return inner(ctx)
         on_failure = _h._on_failure(ctx)
-        already = invalid_names(doc)
+        already = invalid_names(doc, ctx)
         changes = []
         if on_edges:
             if params.get("reattach_property") is not None:

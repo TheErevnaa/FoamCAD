@@ -26,6 +26,8 @@ import json
 import math
 
 from ..facade.envelope import OperationArtifact  # noqa: F401 - kept for symmetry with sibling modules
+from .containers import placed
+from .face_links import followed
 from .handlers import GeometryError, HandlerContext, _doc
 from .safe_solid import solid_from_shell
 from .surface_utils import _Feature, _faces_of, _finish, _links
@@ -1567,7 +1569,7 @@ def resolve_seams(ctx, seams, tolerance):
 
 def _assign(obj, shape):
     """Set the feature's shape keeping its Location: a FeaturePython drops it when only Shape is set."""
-    placement = shape.Placement
+    placement = placed(obj, shape.Placement)
     obj.Shape = shape
     obj.Placement = placement
 
@@ -1616,12 +1618,12 @@ class _OptionFeature(_Feature):
 
     @classmethod
     def placed(cls, obj, shape):
-        """The built shape in `obj`'s own frame: a world-frame build goes back through `from_world`."""
+        """The built shape in `obj`'s own frame: a world-frame build goes back through `result_from_world`."""
         if not cls.world(obj):
             return shape
-        from .partdesign import from_world  # noqa: PLC0415
+        from .partdesign import result_from_world  # noqa: PLC0415
 
-        return from_world(obj, shape)
+        return result_from_world(obj, shape)
 
     @staticmethod
     def pack(key, value):
@@ -1663,6 +1665,7 @@ class SurfaceTransformFeature(_OptionFeature):
     def setup(cls, obj, links, opts):
         super().setup(obj, links, {**opts, "has_center": opts["center"] is not None})
 
+    @followed()
     def execute(self, obj):
         o = self.read(obj)
         o["center"] = o["center"] if o.pop("has_center") else None
@@ -1681,6 +1684,7 @@ class SurfaceFairFeature(_OptionFeature):
     FIELDS = (("Hold", "App::PropertyEnumeration", "hold", "Continuity kept at the outer rows", HOLDS),
               ("MaxDeviation", "App::PropertyLength", "max_deviation", "Largest allowed distance to the original", None))
 
+    @followed()
     def execute(self, obj):
         shape, report = fair(_faces_of(list(obj.Source)), self.read(obj))
         _assign(obj, shape)
@@ -1714,6 +1718,7 @@ class SurfaceDeformFeature(_OptionFeature):
     def setup(cls, obj, links, opts):
         super().setup(obj, links, {**opts, "has_center": opts["center"] is not None})
 
+    @followed()
     def execute(self, obj):
         o = self.read(obj)
         o["center"] = o["center"] if o.pop("has_center") else None
@@ -1734,6 +1739,7 @@ class SurfaceFlattenFeature(_OptionFeature):
               ("Seams", "App::PropertyString", "seams", "Seam polylines (JSON list of point lists)", None),
               ("AutoSeams", "App::PropertyInteger", "auto_seams", "Most seams cut automatically", None))
 
+    @followed()
     def execute(self, obj):
         faces = _faces_of(list(obj.Source))
         if len(faces) != 1:
@@ -1746,11 +1752,25 @@ class SurfaceFlattenFeature(_OptionFeature):
 # ------------------------------------------------------------------ handlers
 
 
+def _on_flat(handles, faces):
+    """F-5-8: a flat body has one layer of lattice points across it; a handle in another layer had no effect at all."""
+    _, Part = _foamcad()
+    box = Part.Compound(faces).BoundBox
+    size = (box.XLength, box.YLength, box.ZLength)
+    out = {}
+    for index, offset in handles.items():
+        index = tuple(i if length > 1e-6 * box.DiagonalLength else 0 for i, length in zip(index, size))
+        out[index] = tuple(a + b for a, b in zip(out.get(index, (0.0, 0.0, 0.0)), offset))
+    return out
+
+
 def _run(ctx, op, parse, compute, feature, one_face=False, default_name=""):
     params = ctx.command.params
     opts = parse(params)
     links = _links(ctx, "source", op)
     faces = _faces_of(links, opts.get("world", False))
+    if opts.get("handles"):
+        opts["handles"] = _on_flat(opts["handles"], faces)
     if one_face and len(faces) != 1:
         raise GeometryError(f"{op}: source must name exactly one face ('Obj.FaceN'); got {len(faces)}")
     try:

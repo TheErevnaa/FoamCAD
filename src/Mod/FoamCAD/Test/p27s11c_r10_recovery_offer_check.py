@@ -4,8 +4,9 @@
 
 Launch with the same ``FOAMCAD_GUI_PROFILE=real FOAMCAD_USER_HOME=<folder>`` as session 1 (the keep switch is not
 needed here). FOAMCAD_DISABLE_RECOVERY_PROMPT must not be set. The check opens no document (that would make the
-start-up offer stay quiet) and waits for FoamCAD's own start-up discovery to show the recovery dialog; it then answers
-"Later", which keeps the checkpoint on offer.
+start-up offer stay quiet) and waits for FoamCAD's own start-up discovery to offer the checkpoint in the status bar.
+Since BUG-4653 (owner, 2026-12-09) start-up opens no recovery dialog (BUG-4981): the check sees that none came, clicks
+the button, and answers "Later" in the dialog, which keeps the checkpoint on offer.
 
 It needs session 1 on the same profile first, so run_checks skips it by design, like session 1 (BUG-4445). Run, after
 session 1, with the same new folder::
@@ -47,7 +48,7 @@ def pump_until(predicate, seconds):
 
 def main():
     import FoamApp
-    from PySide6 import QtWidgets
+    from PySide6 import QtCore, QtTest, QtWidgets
     from Gui import recovery_dialog
 
     print("  FOAMCAD_USER_HOME=%s  UserAppData=%s  pid=%d" % (
@@ -63,10 +64,20 @@ def main():
         found = recovery_dialog._DIALOG[0]
         return found if found is not None and found.isVisible() else None
 
-    shown = pump_until(lambda: dialog() is not None, 90)
-    check("BUG-4347 (b): the start-up recovery dialog is shown without any request", shown,
+    def offered():
+        found = recovery_dialog._PROMPT[0]
+        return found if found is not None and found.isVisible() else None
+
+    shown = pump_until(lambda: offered() is not None, 90)
+    check("BUG-4347 (b): the start-up offers the recovery without any request", shown,
           [w.objectName() for w in _qt_live.top_level_widgets() if w.isVisible()])
     if not shown:
+        return
+    pump_until(lambda: dialog() is not None, 2)
+    check("BUG-4653: the start-up opens no recovery dialog", dialog() is None)
+    QtTest.QTest.mouseClick(offered(), QtCore.Qt.LeftButton)
+    if not check("a click on the status bar button opens the recovery dialog",
+                 pump_until(lambda: dialog() is not None, 30)):
         return
     shown_dialog = dialog()
     check("it is FoamCAD's recovery dialog", shown_dialog.objectName() == "FoamCADRecoveryDialog",

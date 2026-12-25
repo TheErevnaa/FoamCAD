@@ -29,6 +29,7 @@
 #include <Inventor/fields/SoSFVec3f.h>
 #include <Inventor/nodekits/SoBaseKit.h>
 #include <Inventor/nodes/SoShape.h>
+#include <Inventor/nodes/SoTransformation.h>
 #include <FCGlobal.h>
 
 
@@ -39,6 +40,45 @@ class SbVec2s;
 
 namespace Gui
 {
+/** Scales what follows so that one unit is \a scaleFactor pixels on the screen, wherever and in whatever view it is.
+ * FoamCAD BUG-5036, BUG-5043 (a core change because the window never came to rest, or froze): the size used to be
+ * written into the field of an SoScale while the scene was drawn. Each written size told every place that uses the
+ * mark and asked for one more frame. Here each action works the size out of its own state and writes nothing.
+ * A copy of an SoShapeScale keeps the size it had: its scaleFactor is not connected to its part "scale".
+ * An .iv file holds no size (VRML and X3D files do): one read back has size 1 until a view draws it.
+ */
+class GuiExport SoScreenScale: public SoTransformation
+{
+    using inherited = SoTransformation;
+
+    SO_NODE_HEADER(SoScreenScale);
+
+public:
+    SoScreenScale();
+    static void initClass();
+
+    SoSFFloat active;
+    SoSFFloat scaleFactor;
+
+protected:
+    ~SoScreenScale() override;
+    void doAction(SoAction* action) override;
+    void GLRender(SoGLRenderAction* action) override;
+    void callback(SoCallbackAction* action) override;
+    void getBoundingBox(SoGetBoundingBoxAction* action) override;
+    void getMatrix(SoGetMatrixAction* action) override;
+    void getPrimitiveCount(SoGetPrimitiveCountAction* action) override;
+    void pick(SoPickAction* action) override;
+
+private:
+    float sizeIn(SoState* state, float pixelRatio) const;
+    float sizeFor(SoState* state) const;
+
+    //! what a view last drew: for an action that meets no camera, and the pixel ratio for one that is not a drawing
+    float drawnSize {1.0F};
+    float drawnRatio;
+};
+
 class GuiExport SoShapeScale: public SoBaseKit
 {
     using inherited = SoBaseKit;
@@ -57,7 +97,6 @@ public:
     SoSFFloat scaleFactor;
 
 protected:
-    void GLRender(SoGLRenderAction* action) override;
     ~SoShapeScale() override;
 };
 

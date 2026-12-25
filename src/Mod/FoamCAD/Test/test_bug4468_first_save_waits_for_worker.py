@@ -97,6 +97,16 @@ class WaitForWorker(unittest.TestCase):
         self.assertIn("did not start within 30 s", self.fell[0])
         self.assertEqual(self.sched.timers, [])
 
+    def test_a_worker_that_cannot_be_asked_falls_back(self):
+        """BUG-4967: the error ended the polling, the job stayed "starting", and every later Save waited for it."""
+        doc, backend = EngineDoc(self.tmp.name, seq=5), StartingBackend(5)
+        job = self.job(doc, backend)
+        job.start()
+        backend.usable = mock.Mock(side_effect=OSError("no temporary folder"))
+        self.poll()
+        self.assertEqual((job.state, self.sched.timers), ("fallback", []))
+        self.assertIn("no temporary folder", self.fell[0])
+
     def test_closed_or_superseded_while_waiting_drops_the_job(self):
         doc, backend = EngineDoc(self.tmp.name, seq=5), StartingBackend(5)
         job = self.job(doc, backend)
@@ -147,15 +157,15 @@ class DriverHook(unittest.TestCase):
         driver = save_driver.SaveDriver()
         with mock.patch.object(save_driver, "_after", lambda s, fn: self.timers.append(fn)), \
                 mock.patch.object(save_driver, "_single_shot", lambda fn: fn()), \
-                mock.patch.object(driver, "eligible", lambda d, legacy=False: True), \
+                mock.patch.object(driver, "eligible", lambda d, legacy=False, linked=False: True), \
                 mock.patch.object(driver, "backend_for", lambda d, create=True: backend):
             self.assertTrue(driver._on_save(doc, False))   # True: the stock inline save does not run
             job = driver.jobs[doc.Name]
             self.assertEqual(job.state, "starting")
             self.assertTrue(any("save worker is starting" in str(line) for line in self.logs), self.logs)
-            # a second Save meanwhile is that same save, not a second write
-            with mock.patch.object(save_driver, "say_not_saved", lambda d, why: self.logs.append(why)):
-                self.assertTrue(driver._on_save(doc, False))
+            # a second Save meanwhile starts no second write beside it (BUG-4967: it follows when this one ends)
+            self.assertTrue(driver._on_save(doc, False))
+            self.assertIs(driver.jobs[doc.Name], job)
             job.closed = True
             self.timers.pop(0)()
         self.assertEqual(job.state, "dropped")

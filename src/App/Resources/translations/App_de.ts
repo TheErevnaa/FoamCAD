@@ -79,4 +79,42 @@ Der Benutzer sollte dann auf die Schaltfläche Aktualisieren in der Haupt-Symbol
       <translation>Ursprung</translation>
     </message>
   </context>
+  <context>
+    <name>App::Document</name>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. The file is read-only: change that in its properties, or save under another name</source>
+      <translation>"%1" wurde nicht gespeichert. Die Datei ist schreibgeschützt: das in ihren Eigenschaften ändern oder unter einem anderen Namen speichern</translation>
+    </message>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. The disk is full: free some space, or save to another drive</source>
+      <translation>"%1" wurde nicht gespeichert. Der Datenträger ist voll: Platz schaffen oder auf einem anderen Laufwerk speichern</translation>
+    </message>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. You may not write in this folder: save to another one, or ask for permission</source>
+      <translation>"%1" wurde nicht gespeichert. In diesen Ordner darf nicht geschrieben werden: in einem anderen speichern oder um die Berechtigung bitten</translation>
+    </message>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. Another program holds it: close the file there, then save again</source>
+      <translation>"%1" wurde nicht gespeichert. Ein anderes Programm hält die Datei: dort schließen, dann erneut speichern</translation>
+    </message>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. You may not replace or delete files in the folder %2: save to another one, or ask for permission</source>
+      <translation>"%1" wurde nicht gespeichert. Im Ordner %2 dürfen keine Dateien ersetzt oder gelöscht werden: in einem anderen speichern oder um die Berechtigung bitten</translation>
+    </message>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. Its drive or folder cannot be reached: connect it again, or save to another one</source>
+      <translation>"%1" wurde nicht gespeichert. Laufwerk oder Ordner ist nicht erreichbar: wieder verbinden oder an einem anderen Ort speichern</translation>
+    </message>
+    <message>
+      <location filename="../../BackupPolicy.cpp"/>
+      <source>"%1" was not saved. It could not be written: try again, or save to another drive</source>
+      <translation>"%1" wurde nicht gespeichert. Die Datei konnte nicht geschrieben werden: erneut versuchen oder auf einem anderen Laufwerk speichern</translation>
+    </message>
+  </context>
 </TS>

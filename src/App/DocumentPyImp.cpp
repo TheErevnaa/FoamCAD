@@ -171,13 +171,14 @@ PyObject* DocumentPy::saveAs(PyObject* args)
 PyObject* DocumentPy::saveCopy(PyObject* args)
 {
     char* fn;
-    if (!PyArg_ParseTuple(args, "s", &fn)) {
+    int ownFolder = 0;
+    if (!PyArg_ParseTuple(args, "s|p", &fn, &ownFolder)) {
         return nullptr;
     }
 
     PY_TRY
     {
-        getDocumentPtr()->saveCopy(fn);
+        getDocumentPtr()->saveCopy(fn, ownFolder != 0);
         Py_Return;
     }
     PY_CATCH
@@ -1211,9 +1212,34 @@ Py::Boolean DocumentPy::getHasPendingTransaction() const
     return {getDocumentPtr()->hasPendingTransaction()};
 }
 
+// FoamCAD PLAN-038 F-35-1: a script cannot wait here for a command that still computes in a worker, and without it the
+// step before that command would be taken back: refused with the reason. True (and the error set) when refused.
+static bool refusedInFlight(const Document* document)
+{
+    PyObject* module = PyImport_GetModule(Py::String("Gui.job_host").ptr());
+    if (!module) {
+        PyErr_Clear();
+        return false;  // no workers without it
+    }
+    try {
+        Py::Object host(module, true);
+        Py::Tuple args(1);
+        args.setItem(0, Py::String(document->getName()));
+        Py::String why(Py::Callable(host.getAttr("script_refusal")).apply(args));
+        if (why.size() == 0) {
+            return false;
+        }
+        PyErr_SetString(PyExc_RuntimeError, why.as_std_string("utf-8").c_str());
+    }
+    catch (Py::Exception&) {
+        // the error is set
+    }
+    return true;
+}
+
 PyObject* DocumentPy::undo(PyObject* args)
 {
-    if (!PyArg_ParseTuple(args, "")) {
+    if (!PyArg_ParseTuple(args, "") || refusedInFlight(getDocumentPtr())) {
         return nullptr;
     }
     if (getDocumentPtr()->getAvailableUndos()) {
@@ -1224,7 +1250,7 @@ PyObject* DocumentPy::undo(PyObject* args)
 
 PyObject* DocumentPy::redo(PyObject* args)
 {
-    if (!PyArg_ParseTuple(args, "")) {
+    if (!PyArg_ParseTuple(args, "") || refusedInFlight(getDocumentPtr())) {
         return nullptr;
     }
     if (getDocumentPtr()->getAvailableRedos()) {

@@ -23,13 +23,16 @@ try:
         _selected_face_refs,
         invoke,
         invoke_each,
+        refuse_without_geometry,
         scheduled,
         preview,
         show_result_in_inspect,
     )
+    from . import follow_model
     from .family_async import call
     from .options_host import OptionField, show_options, _event_filter
 except ImportError:  # pragma: no cover - FoamCAD flat import path
+    import follow_model  # type: ignore
     from family_async import call  # type: ignore
     from commands import (  # type: ignore
         _FoamCADCommand,
@@ -37,6 +40,7 @@ except ImportError:  # pragma: no cover - FoamCAD flat import path
         _selected_face_refs,
         invoke,
         invoke_each,
+        refuse_without_geometry,
         scheduled,
         preview,
         show_result_in_inspect,
@@ -114,10 +118,17 @@ def pair_summary(title, result):
     for artifact in getattr(result, "artifacts", ()):
         payload = artifact.payload
         if artifact.kind == "interference_report":
-            worst = max(payload["pairs"], key=lambda row: row["common_volume_mm3"])
-            if payload["interference_count"]:
+            worst = max(payload["pairs"], key=lambda row: row["common_volume_mm3"] or 0.0)
+            failed = sum(bool(row.get("comparison_failed")) for row in payload["pairs"])
+            if payload["interference_count"] and not worst["common_volume_mm3"]:  # BUG-4909: they overlap, by how much?
+                worst = next(row for row in payload["pairs"] if row.get("interferes"))
+                text = tr("{left} / {right} overlap; the shared volume could not be measured").format(
+                    left=worst["left"], right=worst["right"])
+            elif payload["interference_count"]:
                 text = tr("{left} / {right} share {volume:.2f} mm³").format(
                     left=worst["left"], right=worst["right"], volume=worst["common_volume_mm3"])
+            elif failed:
+                text = tr("the comparison failed for {count} pair(s)").format(count=failed)
             elif payload["contact_count"]:
                 text = tr("no interference, the bodies touch")
             else:
@@ -147,18 +158,37 @@ def clearance_lines(result, quantity) -> tuple:
     return ()
 
 
-def _report_pair(command, result):  # pragma: no cover - GUI
+def _report_pair(command, result, doc, bodies=(), read=None):  # pragma: no cover - GUI
     show_result_in_inspect(command.menu_text, result, command.tool_tip)
     text = pair_summary(command.menu_text, result)
     if text:
         from .statusbar import user_message  # noqa: PLC0415
 
         user_message(text + "\n")
-    from . import measure_overlay, measure_zone  # noqa: PLC0415
+    _draw_clearance(command, result, doc, bodies, read)
+
+
+def _draw_clearance(command, result, document, bodies, read) -> bool:  # pragma: no cover - GUI
+    """BUG-3837: the witness line and value, as Measure draws a pair; measured again after an edit of
+    *bodies* (F-10-14), whose `follow_model.state` was *read*."""
+    from . import analysis_overlay, measure_overlay, measure_zone  # noqa: PLC0415
 
     lines = clearance_lines(result, measure_zone.quantity)
-    if lines and FoamApp.ActiveDocument is not None:  # BUG-3837: the witness line and value, as Measure draws a pair
-        measure_overlay.show(FoamApp.ActiveDocument.Name, lines)
+    if not lines or not measure_overlay.show(document.Name, lines):
+        return False
+
+    def again(wanted):
+        now = follow_model.state(document.Name, bodies)
+
+        def landed(result):
+            if wanted() and not _draw_clearance(command, result, document, bodies, now):
+                follow_model.out_of_date(command.menu_text)
+
+        invoke(command.operation_id, targets=bodies, then=landed)
+
+    analysis_overlay.follow(document.Name, measure_overlay.CHANNEL, command.menu_text,
+                            [document.getObject(name) for name in bodies], again, read)
+    return True
 
 
 class _PairDiagnostic(_FoamCADCommand):
@@ -187,9 +217,9 @@ class Interference(_PairDiagnostic):
             (_bodies_field(),) + interference_fields(),
             lambda values: self._run(_picked_bodies(values), values),
             instructions=(
-                "An overlap thinner on average than the contact tolerance (or no "
+                tr("An overlap thinner on average than the contact tolerance (or no "
                 "larger than the minimum volume, when set) is numeric noise from "
-                "touching faces and is reported as contact (BUG-058)."
+                "touching faces and is reported as contact (BUG-058).")
             ),
             prompt=tr("Pick the bodies to check, then Done."),
         )
@@ -197,8 +227,9 @@ class Interference(_PairDiagnostic):
     def _run(self, targets, values):  # pragma: no cover - GUI
         if len(targets) < self.minimum:
             raise ValueError(tr("pick at least two bodies"))
+        doc = FoamApp.ActiveDocument
         return invoke(self.operation_id, **interference_params(targets, values),
-                      then=lambda result: _report_pair(self, result))
+                      then=lambda result: _report_pair(self, result, doc))
 
 
 def _bodies_field():  # pragma: no cover - GUI
@@ -255,10 +286,13 @@ class Clearance(_PairDiagnostic):
             targets = _picked_bodies(values)
             if len(targets) < self.minimum:
                 raise ValueError(tr("pick at least two bodies"))
-            return invoke(self.operation_id, targets=targets, then=lambda result: _report_pair(self, result))
+            doc = FoamApp.ActiveDocument
+            read = follow_model.state(doc.Name, targets)
+            return invoke(self.operation_id, targets=targets,
+                          then=lambda result: _report_pair(self, result, doc, targets, read))
 
         show_options("Clearance", self.menu_text, (_bodies_field(),), run,
-                     instructions="The closest distance and witness points of every pair of the picked bodies.",
+                     instructions=tr("The closest distance and witness points of every pair of the picked bodies."),
                      prompt=tr("Pick the bodies to measure between, then Done."))
 
 
@@ -280,7 +314,7 @@ class WallThickness(_FoamCADCommand):
             if _arm_tool(self):  # A4-13: arm and wait for the bodies rather than refuse
                 return
         objects = _selected_objects()
-        if not objects:
+        if not objects or refuse_without_geometry(self.menu_text, objects):
             return
         # A4-13: every selected body is read, not only the first. M7 D-B046-3: Inspect shows every body read so
         # far in one report (it used to show each in turn, so only the last stayed).
@@ -346,8 +380,8 @@ class Curvature(_FoamCADCommand):
             self.menu_text,
             fields,
             lambda values: self._run(obj.Name, faces, values),
-            instructions="Reports each face's mid-parameter curvature and its extremes to Inspect; "
-                         "it reads again when the samples change.",
+            instructions=tr("Reports each face's mid-parameter curvature and its extremes to Inspect; "
+                         "it reads again when the samples change."),
             prompt=tr("Change the samples to read the curvature again."),
         )
         if dock is not None:
@@ -388,8 +422,8 @@ class _StructuralRepair(_FoamCADCommand):
             lambda values: scheduled(invoke, self.operation_id, target=target, **kp.params(self.operation_id, values)),
             preview=lambda values: preview(self.operation_id, target=target, **kp.params(self.operation_id, values)),
             instructions=(
-                "Preview the topology delta first. The repair creates a governed "
-                "replacement and preserves the source as lineage."
+                tr("Preview the topology delta first. The repair creates a governed "
+                "replacement and preserves the source as lineage.")
             ),
             prompt=tr("Preview the change first, then Done."),
         )
@@ -452,9 +486,9 @@ class _TolerantRepair(_StructuralRepair):
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
             instructions=(
-                "Preview shows the faces before -> after. The repair creates a governed "
+                tr("Preview shows the faces before -> after. The repair creates a governed "
                 "replacement and preserves the source as lineage; a merge by angle must stay "
-                "within the distance given."
+                "within the distance given.")
             ),
             prompt=tr("Set the tolerances, preview, then Done."),
         )
@@ -511,7 +545,7 @@ class FixInexactEdges(_FoamCADCommand):
             fields,
             lambda values: scheduled(invoke, self.operation_id, target=target, **params(values)),
             preview=lambda values: preview(self.operation_id, target=target, **params(values)),
-            instructions="The Facade rejects any measured deviation above the declared maximum.",
+            instructions=tr("The Facade rejects any measured deviation above the declared maximum."),
             prompt=tr("Set the tolerance and its maximum, preview, then Done."),
         )
         if dock is not None:
@@ -567,8 +601,8 @@ class _IntentCommand(_FoamCADCommand):
                 self.operation_id, {name: values[name] for name in own}, values, own)),
             # An intent object changes no geometry: nothing to preview (TI-E-012).
             instructions=(
-                "This creates an explicit unreviewed intent object. Solver physics "
-                "is not inferred from the geometry."
+                tr("This creates an explicit unreviewed intent object. Solver physics "
+                "is not inferred from the geometry.")
             ),
             prompt=tr("Fill in the fields, then Done."),
         )
@@ -747,8 +781,8 @@ class PullUpTo(_FoamCADCommand):
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
             instructions=(
-                "Pick the faces to pull, then the face to stop at (any shape, any body). A parallel plane "
-                "keeps an exact Direct Edit Stack distance. Done applies; Esc cancels."
+                tr("Pick the faces to pull, then the face to stop at (any shape, any body). A parallel plane "
+                "keeps an exact Direct Edit Stack distance. Done applies; Esc cancels.")
             ),
             prompt=tr("Pick the faces to pull, then the face to stop at."),
         )
@@ -835,8 +869,8 @@ class SurfaceQuality(_FoamCADCommand):
 
         show_options(
             "SurfaceQuality", self.menu_text, fields, run,
-            instructions="Select the body, choose the analysis and Done: the report goes to Inspect. Draft "
-                         "needs a pull direction, deviation a reference body (Inputs).",
+            instructions=tr("Select the body, choose the analysis and Done: the report goes to Inspect. Draft "
+                         "needs a pull direction, deviation a reference body (Inputs)."),
             prompt=tr("Select the body, choose the analysis, then Done."),
             follows_selection=True,
         )
@@ -921,9 +955,9 @@ class Zebra(_FoamCADCommand):
             lambda values: apply(values, True),
             preview=lambda values: apply(values, False),
             instructions=(
-                "Stripes update live. Smooth (G2) seams keep the stripes continuous, a "
+                tr("Stripes update live. Smooth (G2) seams keep the stripes continuous, a "
                 "tangent break (G1) kinks them and a crease (G0) offsets them. Done keeps "
-                "them until you press Zebra Stripes again; Cancel removes them."
+                "them until you press Zebra Stripes again; Cancel removes them.")
             ),
             prompt=tr("Adjust the stripes; Done keeps them, Cancel removes them."),
         )
@@ -1071,6 +1105,32 @@ class CurvatureMap(_FoamCADCommand):
                             "Reading curvature at %d vertices in the background…", count) % count
                 if count else tr("Reading curvature combs in the background…"))
 
+        def out_of_date():
+            curvature_map.clear(document.Name)
+            state["text"] = follow_model.out_of_date_text()
+            show_key()
+
+        def repeat(values, wanted):
+            """F-10-14: the shape has changed: its values are read again, the map drawn when they are there."""
+            def ready(request):
+                if not wanted():
+                    return
+                if request is not None and request.failure or edge_counts() != counted:
+                    follow_model.out_of_date(self.menu_text)
+                else:
+                    draw(values, False)
+
+            missing = curvature_map.reads(objects, curvature_map_values(values), edges)
+            if missing and edge_counts() == counted:
+                curvature_map.MapRequest(missing, ready, invoke)
+            else:
+                ready(None)
+
+        def edge_counts():  # combs on picked edges: other edges carry their numbers when some come or go
+            return [obj.Shape.countElement("Edge") for obj in objects if obj.Name in (edges or ())]
+
+        counted = edge_counts()
+
         def draw(values, keep):
             try:
                 display = curvature_map.show(document, objects, curvature_map_values(values), edges)
@@ -1078,6 +1138,9 @@ class CurvatureMap(_FoamCADCommand):
                 return refused(str(exc))
             if keep:
                 state["committed"] = True
+            follow_model.follow(("curvature_map", document.Name), self.menu_text, document.Name,
+                                [obj.Name for obj in objects], out_of_date,
+                                lambda wanted: repeat(values, wanted), place=False)
             state["text"] = display.legend()
             from PySide import QtCore  # noqa: PLC0415
 
@@ -1093,10 +1156,10 @@ class CurvatureMap(_FoamCADCommand):
             lambda values: apply(values, True),
             preview=lambda values: apply(values, False),
             instructions=(
-                "The map updates live: blue low, green middle, red high, grey where "
+                tr("The map updates live: blue low, green middle, red high, grey where "
                 "curvature is undefined. A colour step at a seam is a curvature (G2) "
                 "break; a step in a comb's envelope is one too. Done keeps the display "
-                "until you press Curvature Map again; Cancel removes it."
+                "until you press Curvature Map again; Cancel removes it.")
             ),
             prompt=tr("Adjust the map; Done keeps it, Cancel removes it."),
         )

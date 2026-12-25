@@ -219,7 +219,7 @@ def orientation():
           f"{record.get('volume_before_mm3')} -> {record.get('volume_after_mm3')}")
 
     if not os.path.isfile(PAVILION):
-        print(f"  [SKIP] the pavilion is not at {PAVILION}")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % PAVILION)
         return
     pavilion = env.doc.addObject("Part::Feature", "Pavilion")
     pavilion.Shape = Part.read(PAVILION)

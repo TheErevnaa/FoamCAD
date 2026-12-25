@@ -9,7 +9,8 @@ after a second. Here the field that has the focus (X, or Length) also takes a wh
     @25<30       relative polar: distance 25 at 30 degrees in the working plane
     25<30        polar from the working-plane origin
 
-Each number may carry a unit (``1 in``, ``30 deg``). Enter hands the point to the stock
+Each number may carry a unit (``1 in``, ``30 deg``) and is read by the one number rule (`number_box`, F-14-1): beside
+a semicolon ``12,5`` is 12.5 in every number format. Enter hands the point to the stock
 ``DraftToolBar.validatePoint`` -- the same path as the three fields -- so every Draft tool that takes points
 takes these. While such text is typed the mouse does not move the point. Draft's one-letter shortcuts still
 work: the syntax uses no letters.
@@ -20,11 +21,15 @@ work: the syntax uses no letters.
 from __future__ import annotations
 
 import math
+import re
 import time
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from . import number_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    import number_box  # type: ignore[no-redef]
+from foamcad.cad.number_text import split_list, to_plain
 
 
 def is_coordinate_text(text: str, decimal: str = ".") -> bool:
@@ -37,12 +42,13 @@ def is_coordinate_text(text: str, decimal: str = ".") -> bool:
     return decimal != "," and "," in text
 
 
-def _number(token: str, to_mm, what: str, decimal: str = ".") -> float:
+def _number(token: str, to_mm, what: str, plain) -> float:
     token = token.strip()
     if not token:
         raise ValueError(tr("a %s is missing") % what)
+    token = plain(token)
     try:
-        return float(token.replace(decimal, ".") if decimal != "." else token)
+        return float(token)
     except ValueError:
         pass
     if to_mm is None:
@@ -53,12 +59,23 @@ def _number(token: str, to_mm, what: str, decimal: str = ".") -> float:
         raise ValueError(tr("%r is not a %s (%s)") % (token, what, exc)) from None
 
 
-def parse_coordinate(text: str, decimal: str = ".", to_mm=None, to_deg=None):
+def _split(body: str) -> list:
+    """The numbers of a point without a semicolon, in a format with a decimal point: commas separate. ValueError when
+    they could be decimal signs as well (``1,5, 2,5``)."""
+    parts = body.split(",")
+    if all(part.strip() for part in parts) and re.fullmatch(r"[-+0-9.,eE\s]+", body):
+        return split_list(body)
+    return parts
+
+
+def parse_coordinate(text: str, decimal: str = ".", to_mm=None, to_deg=None, plain=None):
     """``(dx, dy, dz), relative`` in working-plane millimetres for a typed point.
 
     `to_mm` / `to_deg` turn a token with a unit into millimetres / degrees (FoamApp.Units in the GUI); without
-    them only plain numbers are accepted. Raises ValueError with the reason for text that is not a point.
+    them only plain numbers are accepted. `plain` writes a typed number with a point (`number_box.plain` of the field;
+    without it the format that has the sign `decimal`). Raises ValueError with the reason for text that is not a point.
     """
+    plain = plain or (lambda token: to_plain(token, decimal, "," if decimal == "." else ".", decimal))
     raw = text.strip()
     relative = raw.startswith("@")
     body = raw[1:].strip() if relative else raw
@@ -68,10 +85,10 @@ def parse_coordinate(text: str, decimal: str = ".", to_mm=None, to_deg=None):
         distance, _, angle = body.partition("<")
         if "<" in angle:
             raise ValueError(tr("one < only: distance<angle"))
-        d = _number(distance, to_mm, tr("distance"), decimal)
-        token = angle.strip()
+        d = _number(distance, to_mm, tr("distance"), plain)
+        token = plain(angle.strip())
         try:
-            a = float(token.replace(decimal, ".") if decimal != "." else token)
+            a = float(token)
         except ValueError:
             if to_deg is None:
                 raise ValueError(tr("%r is not an angle") % token) from None
@@ -82,10 +99,10 @@ def parse_coordinate(text: str, decimal: str = ".", to_mm=None, to_deg=None):
         r = math.radians(a)
         return (d * math.cos(r), d * math.sin(r), 0.0), relative
     separator = ";" if (";" in body or decimal == ",") else ","
-    parts = body.split(separator)
+    parts = body.split(separator) if separator == ";" else _split(body)
     if len(parts) not in (2, 3):
         raise ValueError(tr("two or three numbers: x%sy[%sz]") % (separator, separator))
-    values = [_number(p, to_mm, tr("coordinate"), decimal) for p in parts]
+    values = [_number(p, to_mm, tr("coordinate"), plain) for p in parts]
     if len(values) == 2:
         values.append(0.0)
     return tuple(values), relative
@@ -106,10 +123,8 @@ def _units():  # pragma: no cover - GUI
     return to_mm, to_deg
 
 
-def _decimal():  # pragma: no cover - GUI
-    from PySide import QtCore  # noqa: PLC0415
-
-    return QtCore.QLocale().decimalPoint()
+def _decimal(field):  # pragma: no cover - GUI
+    return number_box.signs(field)[0]
 
 
 def enter_point(toolbar, text) -> bool:  # pragma: no cover - GUI
@@ -117,10 +132,12 @@ def enter_point(toolbar, text) -> bool:  # pragma: no cover - GUI
     from .statusbar import user_error  # noqa: PLC0415
 
     to_mm, to_deg = _units()
+    field = toolbar.xValue
     try:
-        (x, y, z), relative = parse_coordinate(text, _decimal(), to_mm, to_deg)
+        (x, y, z), relative = parse_coordinate(text, _decimal(field), to_mm, to_deg,
+                                               lambda token: number_box.plain(field, token))
     except ValueError as exc:
-        user_error(tr("[FoamCAD] Point: %s\n") % exc)
+        user_error(tr("[FoamCAD] Point: %s\n") % kernel_words(exc))
         return False
     saved = toolbar.globalMode, toolbar.relativeMode
     toolbar.x, toolbar.y, toolbar.z = x, y, z
@@ -140,7 +157,7 @@ def _show_numbers(toolbar, values):  # pragma: no cover - GUI
         for name, value in zip(("xValue", "yValue", "zValue"), values):
             box = getattr(toolbar, name, None)
             if box is not None:
-                box.setText("%g" % value)
+                box.setText(("%g" % value).replace(".", _decimal(box)))
     finally:
         toolbar.display_point_active = False
 
@@ -163,8 +180,8 @@ def _attach(toolbar):  # pragma: no cover - GUI
         field.setToolTip((field.toolTip() + "\n" if field.toolTip() else "")
                          + tr("Or type a whole point: x,y  @dx,dy  @distance<angle, then Enter"))
 
-        def edited(text, _toolbar=toolbar):
-            if is_coordinate_text(text, _decimal()):
+        def edited(text, _toolbar=toolbar, _field=field):
+            if is_coordinate_text(text, _decimal(_field)):
                 _hold_mouse(_toolbar)
 
         field.textEdited.connect(edited)
@@ -173,7 +190,7 @@ def _attach(toolbar):  # pragma: no cover - GUI
             def eventFilter(self, watched, event, _toolbar=toolbar):
                 if (event.type() == QtCore.QEvent.KeyPress
                         and event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)
-                        and is_coordinate_text(watched.text(), _decimal())):
+                        and is_coordinate_text(watched.text(), _decimal(watched))):
                     if enter_point(_toolbar, watched.text()):
                         watched.selectAll()
                     return True   # never let the stock field parse "10,20" as one number
@@ -188,15 +205,19 @@ def _attach(toolbar):  # pragma: no cover - GUI
 VALUE_FIELDS = ("xValue", "yValue", "zValue", "lengthValue", "angleValue", "radiusValue")
 
 
-def value_problem(text: str, to_quantity, decimal: str = ".") -> str | None:
+def value_problem(text: str, to_quantity, field=None, whole_point: bool = True) -> str | None:
     """BUG-3354 (W7-X3): why the text typed in a Draft value field is refused, or None (pure). An empty field and
     a whole point ("10,20", for X and Length) are the stock path's; anything else must read as a number or a
-    quantity ("12", "1 in", "2*5 mm"). Stock left "abc" in the box and went on silently (Polyline even closed)."""
+    quantity ("12", "1 in", "2*5 mm"). `whole_point`: the field takes one. Stock left "abc" in the box and went on silently (Polyline even closed)."""
     text = str(text or "").strip()
-    if not text or is_coordinate_text(text, decimal):
+    if not text or whole_point and is_coordinate_text(text, number_box.signs(field)[0]):
         return None
     try:
-        to_quantity(text if decimal == "." else text.replace(decimal, "."))
+        text = number_box.plain(field, text)
+    except ValueError as exc:
+        return str(exc)
+    try:
+        to_quantity(text)
     except Exception:  # noqa: BLE001 - any parse failure is a refusal
         return tr("'{text}' is not a number or a length; type a value such as 12 or 12 mm").format(text=text)
     return None
@@ -265,7 +286,7 @@ def _check_values(toolbar):  # pragma: no cover - GUI
                     shortcut = typed_shortcut(watched.text(), letters)
                     if shortcut is not None and _run_shortcut(toolbar, shortcut, watched.text().strip().upper()):
                         return True  # BUG-3475: the letter alone + Enter runs its shortcut
-                why = value_problem(watched.text(), FoamApp.Units.Quantity, _decimal())
+                why = value_problem(watched.text(), FoamApp.Units.Quantity, watched, _name in ("xValue", "lengthValue"))
                 if why is None:
                     return False
                 from .statusbar import user_error  # noqa: PLC0415

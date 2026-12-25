@@ -49,12 +49,20 @@
 #include <QCoreApplication>
 #include <QByteArray>  // FoamCAD (F10): the container
 #include <QLibrary>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 
 #include <FCConfig.h>
+#ifdef FC_OS_WIN32
+# include <fcntl.h>
+# include <io.h>
+# include <share.h>
+# include <winerror.h>
+#endif
 
 #include <App/DocumentPy.h>
 #include <App/FoamCadContentKeys.h>  // FoamCAD (F10)
@@ -562,12 +570,55 @@ std::string foamMeshSectionArchive(const std::string& transientDir)
     return {};
 }
 
-// FoamCAD (F10): seal the plain archive *plain* (with the staged FoamMesh/ section added) and write it to *path*.
-// On failure the file is removed when *removeOnFailure* (it is the save's temporary file) and the save fails.
+// FoamCAD (BUG-5011): why the C runtime could not open or write a file. Clear it first; ask before the next call.
+void clearWriteError()
+{
+    errno = 0;
+#ifdef FC_OS_WIN32
+    _set_doserrno(0);
+#endif
+}
+
+std::error_code writeError()
+{
+#ifdef FC_OS_WIN32
+    unsigned long code = 0;
+    if (_get_doserrno(&code) == 0 && code != 0) {
+        return {static_cast<int>(code), std::system_category()};
+    }
+#endif
+    return {errno, std::generic_category()};
+}
+
+// FoamCAD (BUG-5011): why a save may not replace the file that is there.
+Base::FileException cannotReplace(const Base::FileInfo& file)
+{
+#ifdef FC_OS_WIN32
+    const fs::path path = utf8FsPath(file.filePath());
+    std::error_code ec;
+    const bool readOnly = (fs::status(path, ec).permissions() & fs::perms::owner_write) == fs::perms::none;
+    if (readOnly) {
+        return saveFailure(file.filePath(), {ERROR_FILE_READ_ONLY, std::system_category()});
+    }
+    // the same question as FileInfo::isWritable asks: may it be opened with nobody else having it
+    clearWriteError();
+    int handle = -1;
+    if (_wsopen_s(&handle, path.c_str(), _O_WRONLY | _O_BINARY, _SH_DENYRW, 0) == 0) {
+        _close(handle);  // it was let go meanwhile
+        return saveFailure(file.filePath(), {ERROR_SHARING_VIOLATION, std::system_category()});
+    }
+    return saveFailure(file.filePath(), writeError());
+#else
+    return saveFailure(file.filePath(), std::make_error_code(std::errc::permission_denied));
+#endif
+}
+
+// FoamCAD (F10): seal the plain archive *plain* (with the staged FoamMesh/ section added) and write it to *path*, the
+// temporary file of a save of *target*. On failure that file is removed and the save fails.
 void writeSealedArchive(const std::string& path,
                         std::string plain,
                         const std::string& transientDir,
-                        bool removeOnFailure)
+                        const std::string& target)
 {
     std::uint16_t flags = 0;
     const std::string section = foamMeshSectionArchive(transientDir);
@@ -584,26 +635,30 @@ void writeSealedArchive(const std::string& path,
         sealed = FoamCadContainer::seal(plain, flags);
     }
     catch (const std::exception& e) {
-        if (removeOnFailure) {
-            Base::FileInfo(path).deleteFile();
-        }
-        throw Base::FileException(e.what(), path.c_str());
+        Base::FileInfo(path).deleteFile();
+        throw Base::FileException(e.what(), target.c_str());
     }
     Base::FileInfo fi(path);
     bool written = false;
+    std::error_code why;
     {
+        clearWriteError();
         Base::ofstream out(fi, std::ios::out | std::ios::binary | std::ios::trunc);
         if (out.is_open()) {
             out.write(sealed.data(), static_cast<std::streamsize>(sealed.size()));
+            if (out.fail()) {
+                why = writeError();  // closing may fail for another reason
+            }
             out.close();
             written = !out.fail();
         }
+        if (!written && !why) {
+            why = writeError();
+        }
     }
     if (!written) {
-        if (removeOnFailure) {
-            fi.deleteFile();
-        }
-        throw Base::FileException("Failed to write all data to file", fi);
+        fi.deleteFile();
+        throw saveFailure(target, why);
     }
 }
 
@@ -1269,6 +1324,13 @@ void Document::onChanged(const Property* prop)
     else if (prop == &ShowHidden) {
         GetApplication().signalShowHidden(*this);
     }
+    else if (prop == &FileName && *FileName.getValue() && !testStatus(Restoring)) {
+        // FoamCAD (F-22-15): saved into another folder, the links to other files must not lead to the files that
+        // lie at the same places there. Journaled, so a worker that writes the file gets the new paths.
+        for (auto link : PropertyXLink::followDocument(*this)) {
+            journalProperty(foam_cast<DocumentObject*>(link->getContainer()), link);
+        }
+    }
     else if (prop == &Uid) {
         std::string new_dir =
             getTransientDirectoryName(this->Uid.getValueStr(), this->FileName.getStrValue());
@@ -1466,6 +1528,8 @@ Document::~Document()
 #ifdef FC_LOGUPDATECHAIN
     Console().log("-App::Document: %s %p\n", getName(), this);
 #endif
+
+    abortSaveCopy("document closed");  // FoamCAD (BUG-5071): before what it writes is destroyed
 
     try {
         clearUndos();
@@ -2359,13 +2423,30 @@ bool Document::saveAs(const char* _file)
     return saved;
 }
 
-bool Document::saveCopy(const char* file) const
+const std::string& Document::getCopyFile() const
+{
+    return d->copyFile;
+}
+
+bool Document::saveCopy(const char* file, bool ownFolder) const
 {
     // FoamCAD (BUG-2220): the path is written exactly as given. checkFileName's default
     // extension belongs to the user-facing saveAs and to Gui::Document::saveCopy's dialog;
     // a caller passing a temp or snapshot path must get that file back.
     const std::string exact(file);
-    return this->FileName.getStrValue() != exact ? saveToFile(exact.c_str()) : false;
+    if (this->FileName.getStrValue() == exact) {
+        return false;
+    }
+    struct CopyFile
+    {
+        std::string& name;
+        ~CopyFile()
+        {
+            name.clear();
+        }
+    } guard {d->copyFile};
+    guard.name = ownFolder ? exact : std::string();
+    return saveToFile(exact.c_str());
 }
 
 // Save the document under the name it has been opened
@@ -2583,6 +2664,13 @@ bool Document::saveToFile(const char* filename, bool encrypted) const
     try {
         nativePath = canonical_path(filename);
     }
+    catch (const fs::filesystem_error& e) {
+        if (QString::fromUtf8(filename).length() < 260) {
+            throw saveFailure(filename, e.code());
+        }
+        throw Base::FileException(pathError("Cannot create the folder for the document", filename),
+                                  filename);
+    }
     catch (const std::exception&) {
         throw Base::FileException(pathError("Cannot create the folder for the document", filename),
                                   filename);
@@ -2591,20 +2679,20 @@ bool Document::saveToFile(const char* filename, bool encrypted) const
     // check if file is writeable, then block the save if it is not.
     Base::FileInfo originalFileInfo(nativePath);
     if (originalFileInfo.exists() && !originalFileInfo.isWritable()) {
-        throw Base::FileException("Unable to save document because file is marked as read-only or write permission is not available.", originalFileInfo);
+        throw cannotReplace(originalFileInfo);
     }
 
     // make a tmp. file where to save the project data first and then rename to
     // the actual file name. This may be useful if overwriting an existing file
     // fails so that the data of the work up to now isn't lost.
-    std::string uuid = Base::Uuid::createUuid();
     std::string fn = nativePath;
-    if (policy) {
+    // FoamCAD (BUG-5011): a container never overwrites the document in place, whatever the backup policy
+    const bool aside = policy || encrypted;
+    if (aside) {
         // FoamCAD (BUG-224): 8 hex digits instead of the 36-character UUID, so
         // the temporary name costs 9 characters of the Windows path limit
         // rather than 37 (saving failed from a 223-character path).
-        fn += ".";
-        fn += uuid.substr(0, 8);
+        fn = saveTemporary(nativePath, TransientDir.getStrValue());
     }
 
 
@@ -2629,12 +2717,17 @@ bool Document::saveToFile(const char* filename, bool encrypted) const
                 catch (...) {  // NOLINT(bugprone-empty-catch): a destructor; the next save sweeps it
                 }
             }
-        } removeUnlessWritten {fn, policy};
+        } removeUnlessWritten {fn, aside};
         Base::FileInfo tmp(fn);
+        clearWriteError();
         Base::ofstream file(tmp, std::ios::out | std::ios::binary);
+        const std::error_code openError = writeError();
 
         Base::ZipWriter writer(encrypted ? static_cast<std::ostream&>(plainArchive) : file);
         if (!file.is_open()) {
+            if (QString::fromUtf8(fn.c_str()).length() < 260) {
+                throw saveFailure(nativePath, openError);
+            }
             throw Base::FileException(pathError("Failed to open file", fn), tmp);
         }
 
@@ -2670,10 +2763,13 @@ bool Document::saveToFile(const char* filename, bool encrypted) const
         removeUnlessWritten.armed = false;
     }
     if (encrypted) {
-        writeSealedArchive(fn, plainArchive.str(), TransientDir.getStrValue(), policy);
+        writeSealedArchive(fn, plainArchive.str(), TransientDir.getStrValue(), nativePath);
     }
 
-    if (policy) {
+    if (aside && writeOver(fn, nativePath, policy && hGrp->GetBool("CreateBackupFiles", true))) {
+        // FoamCAD (BUG-5027): the old file could not be replaced by a rename
+    }
+    else if (policy) {
         // if saving the project data succeeded rename to the actual file name
         int count_bak = static_cast<int>(GetApplication()
                             .GetParameterGroupByPath("User parameter:BaseApp/Preferences/Document")
@@ -2705,6 +2801,14 @@ bool Document::saveToFile(const char* filename, bool encrypted) const
         backupPolicy.setNumberOfFiles(count_bak);
         backupPolicy.apply(fn, nativePath);
         removePartialSaveTemps(nativePath);  // FoamCAD (BUG-4519)
+    }
+    else if (aside) {
+        std::error_code ec;
+        fs::rename(utf8FsPath(fn), utf8FsPath(nativePath), ec);
+        if (ec) {
+            Base::FileInfo(fn).deleteFile();
+            throw saveFailure(nativePath, ec, true);
+        }
     }
 
     signalFinishSave(*this, filename);
@@ -2813,6 +2917,24 @@ struct App::SaveCopySession
             reason = why;
         }
     }
+    // FoamCAD (BUG-5071): an object or a property is about to be destroyed. The session ends, also when that
+    // happens inside a slice, and calls nothing of it any more.
+    template<typename Pred>
+    void forget(const char* why, Pred&& gone)
+    {
+        if (!aborted) {
+            aborted = true;
+            reason = why;
+        }
+        std::erase_if(steppedSeen, [&gone](const SteppedSaveFile* stepped) {
+            const auto* prop = dynamic_cast<const Property*>(stepped);
+            if (!prop || !gone(*prop)) {
+                return false;
+            }
+            stepped->saveDocFileEnd();
+            return true;
+        });
+    }
     void disconnect()
     {
         for (auto& c : conns) {
@@ -2831,19 +2953,27 @@ static App::SaveCopySession* activeSaveCopySession = nullptr;
 
 void App::SaveCopySession::release(bool removeTmp)
 {
-    disconnect();
-    for (const auto* stepped : steppedSeen) {
-        stepped->saveDocFileEnd();
+    // First of all, and whatever fails below: a session that is given up must not stand in the way of the next
+    if (activeSaveCopySession == this) {
+        activeSaveCopySession = nullptr;
     }
-    steppedSeen.clear();
-    writer.reset();
-    file.reset();
+    auto quietly = [](auto&& part) {
+        try {
+            part();
+        }
+        catch (...) {
+            FC_ERR("a copy of the document could not be ended cleanly");
+        }
+    };
+    disconnect();
+    for (const auto* stepped : std::exchange(steppedSeen, {})) {
+        quietly([stepped]() { stepped->saveDocFileEnd(); });
+    }
+    quietly([this]() { writer.reset(); });
+    quietly([this]() { file.reset(); });
     if (removeTmp && !tmpPath.empty()) {
         Base::FileInfo(tmpPath).deleteFile();
         tmpPath.clear();
-    }
-    if (activeSaveCopySession == this) {
-        activeSaveCopySession = nullptr;
     }
 }
 
@@ -2907,11 +3037,11 @@ Document::SaveCopyManifest Document::beginSaveCopy(const char* filename,
         }
         Base::FileInfo originalFileInfo(s.nativePath);
         if (originalFileInfo.exists() && !originalFileInfo.isWritable()) {
-            throw Base::FileException("Unable to save document because file is marked as read-only or write permission is not available.", originalFileInfo);
+            throw cannotReplace(originalFileInfo);
         }
         // Always a temporary name here: the file is validated by the caller and only
         // moved into place when the whole snapshot is complete.
-        s.tmpPath = s.nativePath + "." + Base::Uuid::createUuid().substr(0, 8);
+        s.tmpPath = saveTemporary(s.nativePath, TransientDir.getStrValue());
         Base::FileInfo tmp(s.tmpPath);
         s.file = std::make_unique<Base::ofstream>(tmp, std::ios::out | std::ios::binary);
         s.writer = std::make_unique<SteppedZipWriter>(*s.file);
@@ -2978,7 +3108,6 @@ Document::SaveCopyManifest Document::beginSaveCopy(const char* filename,
     watch(signalBeforeChange, "document property about to change");
     watch(signalChanged, "document property changed");
     watch(signalNewObject, "object added");
-    watch(signalDeletedObject, "object removed");
     watch(signalBeforeChangeObject, "object property about to change");
     watch(signalChangedObject, "object property changed");
     watch(signalTouchedObject, "object touched");
@@ -2997,6 +3126,18 @@ Document::SaveCopyManifest Document::beginSaveCopy(const char* filename,
     watch(signalChangePropertyEditor, "property editor change");
     watch(signalRestoreDocument, "document restoring");
     watch(signalFinishRestoreObject, "object restored");
+    // An object deleted outside a transaction (undo off) is destroyed at once, with its properties.
+    s.conns.push_back(signalDeletedObject.connect([sp](const DocumentObject& object) {
+        sp->forget("object removed", [&object](const Property& prop) { return prop.getContainer() == &object; });
+    }));
+    s.conns.push_back(GetApplication().signalRemoveDynamicProperty.connect([sp](const Property& removed) {
+        const auto* object = foam_cast<const DocumentObject*>(removed.getContainer());
+        const auto* document = foam_cast<const Document*>(removed.getContainer());
+        if ((object && object->getDocument() != sp->owner) || (document && document != sp->owner)) {
+            return;  // another document's; a view provider's may be this one's
+        }
+        sp->forget("property removed", [&removed](const Property& prop) { return &prop == &removed; });
+    }));
     // Other documents saving or restoring share process-global tables (ElementMap ids).
     watch(GetApplication().signalStartSaveDocument, "another save started");
     watch(GetApplication().signalFinishSaveDocument, "another save finished");
@@ -3015,8 +3156,8 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
     }
     SaveCopySession& s = *session;
     auto teardown = [&](bool removeTmp) {
-        s.release(removeTmp);
         d->saveSession.reset();
+        s.release(removeTmp);
     };
     auto aborted = [&]() {
         d->lastSaveCopyReason = s.reason;
@@ -3041,8 +3182,14 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
         // another save, copy or restore rebuilt the StringHasher table (and cleared its marks)
         s.flag("string hasher table was reset");
     }
-    if (s.aborted || changedGui()) {
-        return aborted();
+    try {
+        if (s.aborted || changedGui()) {
+            return aborted();
+        }
+    }
+    catch (...) {
+        teardown(true);
+        throw;
     }
 
     const auto deadline = std::chrono::steady_clock::now()
@@ -3074,15 +3221,18 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
         auto& objs = s.objects;
         const bool exporting = isExporting(nullptr) != 0U;
         while (s.stage < 5) {
+            if (s.aborted) {
+                return aborted();
+            }
             switch (s.stage) {
                 case 0:  // Document::Save: beforeSave() of every object
-                    while (s.index < objs.size()) {
+                    while (s.index < objs.size() && !s.aborted) {
                         objs[s.index++]->beforeSave();
                         if (timeUp()) {
                             return SaveCopyState::Running;
                         }
                     }
-                    s.stage = 1;
+                    s.stage = 1;  // when aborted, the loop above ends it
                     break;
                 case 1:  // rest of Document::Save
                     beforeSave();
@@ -3179,7 +3329,7 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
                             s.index = 0;
                             break;
                         case 4:  // object data
-                            while (s.index < objs.size()) {
+                            while (s.index < objs.size() && !s.aborted) {
                                 DocumentObject* o = objs[s.index++];
                                 writer.Stream() << writer.ind() << "<Object name=\"" << o->getExportName() << "\"";
                                 if (o->hasExtensions()) {
@@ -3210,7 +3360,7 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
                     s.fileOpen = false;
                     break;
                 default:  // 4: writeFiles, one entry (or one slice of a stepped entry) at a time
-                    while (s.fileIndex < s.writer->fileCount()) {
+                    while (s.fileIndex < s.writer->fileCount() && !s.aborted) {
                         if (!s.fileOpen) {
                             s.writer->beginEntry(s.fileIndex);
                             s.fileOpen = true;
@@ -3282,7 +3432,10 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
     // ---- promote: the snapshot is complete and no change was seen ----
     try {
         auto hGrp = GetApplication().GetParameterGroupByPath("User parameter:BaseApp/Preferences/Document");
-        if (s.policy) {
+        if (writeOver(s.tmpPath, s.nativePath, s.policy && hGrp->GetBool("CreateBackupFiles", true))) {
+            // FoamCAD (BUG-5027): the old file could not be replaced by a rename
+        }
+        else if (s.policy) {
             int count_bak = static_cast<int>(hGrp->GetInt("CountBackupFiles", 1));
             bool backup = hGrp->GetBool("CreateBackupFiles", true);
             if (!backup) {
@@ -3305,10 +3458,9 @@ Document::SaveCopyState Document::stepSaveCopy(double budgetMs)
         }
         else {
             std::error_code ec;
-            fs::rename(fs::path(s.tmpPath), fs::path(s.nativePath), ec);
+            fs::rename(utf8FsPath(s.tmpPath), utf8FsPath(s.nativePath), ec);
             if (ec) {
-                throw Base::FileException("Cannot move the finished save-copy into place",
-                                          Base::FileInfo(s.nativePath));
+                throw saveFailure(s.nativePath, ec, true);
             }
         }
     }
@@ -3338,8 +3490,8 @@ void Document::abortSaveCopy(const char* reason)
         session->reason = d->lastSaveCopyReason;
         return;
     }
-    session->release(true);
     d->saveSession.reset();
+    session->release(true);
 }
 
 bool Document::isSavingCopy() const
@@ -3397,9 +3549,9 @@ Document::ExternalSaveInfo Document::beginExternalSave(const char* filename)
     }
     Base::FileInfo originalFileInfo(info.target);
     if (originalFileInfo.exists() && !originalFileInfo.isWritable()) {
-        throw Base::FileException("Unable to save document because file is marked as read-only or write permission is not available.", originalFileInfo);
+        throw cannotReplace(originalFileInfo);
     }
-    info.tmp = info.target + "." + Base::Uuid::createUuid().substr(0, 8);
+    info.tmp = saveTemporary(info.target, TransientDir.getStrValue());
     return info;
 }
 
@@ -3420,12 +3572,19 @@ bool Document::finishExternalSave(const char* tmp, const char* target)
             if (!in) {
                 throw Base::FileException("Cannot read the externally written document file", tmpPath.c_str());
             }
+            clearWriteError();
             std::stringstream plain;
             plain << in.rdbuf();
+            if (static_cast<std::uintmax_t>(plain.tellp()) != fs::file_size(utf8FsPath(tmpPath))) {
+                throw saveFailure(native, writeError());  // FoamCAD (BUG-5011): a part of it would replace the document
+            }
             in.close();
-            writeSealedArchive(tmpPath, plain.str(), TransientDir.getStrValue(), true);
+            writeSealedArchive(tmpPath, plain.str(), TransientDir.getStrValue(), native);
         }
-        if (hGrp->GetBool("BackupPolicy", true)) {
+        if (writeOver(tmpPath, native, hGrp->GetBool("BackupPolicy", true) && hGrp->GetBool("CreateBackupFiles", true))) {
+            // FoamCAD (BUG-5027): the old file could not be replaced by a rename
+        }
+        else if (hGrp->GetBool("BackupPolicy", true)) {
             int count_bak = static_cast<int>(hGrp->GetInt("CountBackupFiles", 1));
             if (!hGrp->GetBool("CreateBackupFiles", true)) {
                 count_bak = -1;
@@ -3446,16 +3605,15 @@ bool Document::finishExternalSave(const char* tmp, const char* target)
         }
         else {
             std::error_code ec;
-            fs::rename(fs::path(tmpPath), fs::path(native), ec);
+            fs::rename(utf8FsPath(tmpPath), utf8FsPath(native), ec);
             if (ec) {
-                throw Base::FileException("Cannot move the finished document into place",
-                                          Base::FileInfo(native));
+                throw saveFailure(native, ec, true);
             }
         }
     }
     catch (...) {
         std::error_code ec;
-        fs::remove(fs::path(tmpPath), ec);
+        fs::remove(utf8FsPath(tmpPath), ec);
         throw;
     }
     signalFinishSave(*this, target);
@@ -4547,8 +4705,16 @@ int Document::recompute(const std::vector<DocumentObject*>& objs,
                             break;
                         }
                         // if something happened filter all object in its
-                        // inListRecursive from the queue then proceed
-                        obj->getInListEx(filter, true);
+                        // inListRecursive from the queue then proceed. They keep the
+                        // shape of before, so they stay touched: a skipped object must
+                        // not pass for up to date (F-2-2).
+                        std::set<DocumentObject*> waiting;
+                        obj->getInListEx(waiting, true);
+                        for (auto waits : waiting) {
+                            if (filter.insert(waits).second) {
+                                waits->enforceRecompute();
+                            }
+                        }
                         filter.insert(obj);
                         continue;
                     }

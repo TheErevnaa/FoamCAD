@@ -3,12 +3,14 @@
 
 A request `n` is `req-NNNNNNNN.json` (+ `.bin` payload); the reply is `rep-NNNNNNNN.json` (+ `.bin`). The
 header is renamed into place last, so a reader never sees a half-written message. Pure file I/O, except a writer that
-opts in (`shared`): its payload is a named shared-memory block the header names (BUG-2240).
+opts in (`shared`): its payload is a named shared-memory block the header names (BUG-2240), or the whole message is
+such a block when the two sides share a key (BUG-4732).
 """
 
 from __future__ import annotations
 
 import os
+import struct
 import time
 import uuid
 from pathlib import Path
@@ -46,8 +48,50 @@ def _shared_block(payload: bytes):
     return name, block
 
 
+#: BUG-4732: a file another process just wrote costs its reader the real-time scan (4-7 ms on ERE-2), and a pool round
+#: trip reads two or three. A message up to this size (header and payload) travels in a block named by the two sides'
+#: key (`new_key`) and its number; its .json file is empty and only says that the message is there.
+MESSAGE_LIMIT = 1 << 20
+_NO_PAYLOAD = 0xFFFFFFFF
+
+
+def new_key() -> str:
+    """BUG-4732: the key two sides of a spool share so whole messages can go in memory; "" where they cannot."""
+    return uuid.uuid4().hex if SHARED_MEMORY else ""
+
+
+def _message_name(key: str, prefix: str, n: int) -> str:
+    return f"foamcad-spool-{key}-{_name(prefix, n)}"
+
+
+def _message_block(key: str, prefix: str, n: int, header: dict, payload: bytes | None):
+    """The mmap holding message `n` whole; None when it is too large for one or none can be made."""
+    import mmap  # noqa: PLC0415
+
+    text = messages.header_json(header).encode("utf-8")
+    if len(text) + len(payload or b"") > MESSAGE_LIMIT:
+        return None
+    data = struct.pack("<II", len(text), _NO_PAYLOAD if payload is None else len(payload)) + text + (payload or b"")
+    try:
+        block = mmap.mmap(-1, len(data), tagname=_message_name(key, prefix, n))
+        block.write(data)
+    except (OSError, ValueError):
+        return None
+    return block
+
+
+def _read_message(key: str, prefix: str, n: int) -> tuple[dict, bytes | None]:
+    name = _message_name(key, prefix, n)
+    sizes = _read_shared(name, 8)
+    text, size = struct.unpack("<II", sizes) if sizes else (0, 0)
+    data = _read_shared(name, 8 + text + (0 if size == _NO_PAYLOAD else size)) if sizes else None
+    if data is None:
+        raise TransportError(f"message {_name(prefix, n)}: its writer ended before it was read")
+    return messages.header_from_json(data[8:8 + text].decode("utf-8")), None if size == _NO_PAYLOAD else data[8 + text:]
+
+
 def _read_shared(name: str, length: int) -> bytes | None:
-    """The payload in block `name`, or None when no such block exists (its writer closed it or is gone)."""
+    """The first `length` bytes of block `name`, or None when no such block exists (its writer closed it or is gone)."""
     import ctypes  # noqa: PLC0415
     import mmap  # noqa: PLC0415
     from ctypes import wintypes  # noqa: PLC0415
@@ -71,11 +115,19 @@ def _read_shared(name: str, length: int) -> bytes | None:
         block.close()
 
 
-def write(directory, prefix: str, n: int, header: dict, payload: bytes | None = None, shared: bool = False):
+def write(directory, prefix: str, n: int, header: dict, payload: bytes | None = None,
+          shared: bool | str = False):
     """Write message `n`. `shared` (BUG-2240): a non-empty payload goes in a named shared-memory block instead of the
     .bin file; the block is returned and its writer keeps it open until the reader has taken the message (closing it
-    frees it). Returns None otherwise."""
+    frees it). A key (BUG-4732, `new_key`): the whole message does, or it goes in files when it is too large.
+    Returns None otherwise."""
     block = None
+    if isinstance(shared, str):
+        block = _message_block(shared, prefix, n, header, payload) if shared else None
+        if block is not None:
+            _path(directory, prefix, n, ".json").touch()     # the block is complete before the file can be seen
+            return block
+        shared = False
     if payload is not None:
         made = _shared_block(payload) if shared and payload and SHARED_MEMORY else None
         if made is not None:
@@ -109,8 +161,16 @@ def _retrying(action):
             time.sleep(0.001)
 
 
-def read(directory, prefix: str, n: int) -> tuple[dict, bytes | None] | None:
+def read(directory, prefix: str, n: int, key: str = "") -> tuple[dict, bytes | None] | None:
     head = _path(directory, prefix, n, ".json")
+    if key:
+        try:
+            if head.stat().st_size == 0:
+                return _read_message(key, prefix, n)
+        except FileNotFoundError:
+            return None
+        except PermissionError:     # held for a moment (BUG-2196): `_retrying` waits for it below
+            pass
     try:
         text = _retrying(lambda: head.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -149,9 +209,10 @@ class DirectoryWaiter:
     On Windows an OS wait on a change-notification handle (FindFirstChangeNotificationW): an idle server uses no CPU
     and wakes as soon as a request is renamed into place. The handle is re-armed right after it fires and before the
     caller looks again, so a request that lands between that look and the next wait leaves it signalled (no lost
-    wake-up). `os_wait` is False elsewhere (or when the handle cannot be made): the caller polls as before."""
+    wake-up). `os_wait` is False elsewhere (or when the handle cannot be made): the caller polls as before.
+    `subtree`: also the folders below `directory`, made later or not."""
 
-    def __init__(self, directory):
+    def __init__(self, directory, subtree: bool = False):
         self._k32 = self._handle = None
         if os.name == "nt":
             import ctypes  # noqa: PLC0415
@@ -164,7 +225,7 @@ class DirectoryWaiter:
             k32.FindCloseChangeNotification.argtypes = [wintypes.HANDLE]
             k32.WaitForSingleObject.restype = wintypes.DWORD
             k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
-            handle = k32.FindFirstChangeNotificationW(str(Path(directory).resolve()), False, 0x3)  # FILE_NAME|DIR_NAME
+            handle = k32.FindFirstChangeNotificationW(str(Path(directory).resolve()), subtree, 0x3)  # FILE_NAME|DIR_NAME
             if handle and handle != ctypes.c_void_p(-1).value:
                 self._k32, self._handle = k32, handle
 
@@ -249,7 +310,7 @@ def serve(worker, directory, *, poll: float = 0.01, hot_poll: float | None = HOT
             block.close()
 
 
-def _release_taken(directory, blocks: dict) -> None:
+def release_taken(directory, blocks: dict) -> None:
     """Close the shared blocks of replies the master has read (it removes a reply's header once it has it)."""
     for k in [k for k in blocks if not _path(directory, "rep", k, ".json").exists()]:
         blocks.pop(k).close()
@@ -261,7 +322,7 @@ def _serve(worker, directory, waiter, poll, hot_poll, idle_timeout, shared=False
     blocks = {} if blocks is None else blocks
     while True:
         if blocks:
-            _release_taken(directory, blocks)
+            release_taken(directory, blocks)
         item = read(directory, "req", n)
         if item is None:
             now = time.monotonic()
@@ -305,6 +366,8 @@ class SpoolTransport:
         #: BUG-2240: request payloads in shared memory (`write`); each block is kept until the request's reply arrives
         self.shared = shared
         self._blocks: dict = {}
+        self._taken = -1            # the last request whose reply `poll` took
+        self.key = ""               # BUG-4732: the worker's key for whole messages in shared memory
 
     def send(self, msg) -> int:
         header, payload = (msg, None) if isinstance(msg, dict) else messages.to_wire(msg)
@@ -317,9 +380,10 @@ class SpoolTransport:
 
     def poll(self, n: int):
         """The reply to request `n`, or None when it has not arrived."""
-        item = read(self.directory, "rep", n)
+        item = read(self.directory, "rep", n, self.key)
         if item is None:
             return None
+        self._taken = n
         block = self._blocks.pop(n, None)   # the worker read the request before it answered
         if block is not None:
             block.close()

@@ -167,8 +167,10 @@ App::DocumentObjectExecReturn* Mirroring::execute()
     */
     if (refObject) {
         if (refObject->isDerivedFrom<Part::Plane>() || refObject->isDerivedFrom<App::Plane>()
-            || (strstr(refObject->getNameInDocument(), "Plane")
-                && refObject->isDerivedFrom<Part::Datum>())) {
+            || (refObject->isDerivedFrom<Part::Datum>()
+                && refObject->isDerivedFrom(Base::Type::fromName("PartDesign::Plane")))) {
+            // The type says that a datum is a plane, never its name: "Dat" was taken for a bounded
+            // face, whose position lay elsewhere (PLAN-038 F-21-22).
             Part::Feature* plane = static_cast<Part::Feature*>(refObject);
             Base::Vector3d base = plane->Placement.getValue().getPosition();
             axbase = gp_Pnt(base.x, base.y, base.z);

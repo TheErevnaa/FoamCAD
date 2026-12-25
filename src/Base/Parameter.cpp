@@ -28,7 +28,6 @@
 #include <iostream>
 #include <memory>
 #include <xercesc/dom/DOM.hpp>
-#include <xercesc/framework/LocalFileFormatTarget.hpp>
 #include <xercesc/framework/LocalFileInputSource.hpp>
 #include <xercesc/framework/MemBufFormatTarget.hpp>
 #include <xercesc/framework/MemBufInputSource.hpp>
@@ -40,8 +39,12 @@
 #include <string>
 #include <utility>
 
+#include <QDeadlineTimer>
+#include <QFile>
 #include <QFileInfo>
 #include <QLockFile>
+#include <QSaveFile>
+#include <QThread>
 #include <QDir>
 
 #include <FCConfig.h>
@@ -218,6 +221,9 @@ void ParameterGrp::copyTo(const Base::Reference<ParameterGrp>& Grp)
 
     // delete previous content
     Grp->Clear(true);
+    if (Grp->_Manager) {
+        Grp->_Manager->_replaced[Grp->GetPath()] = true;
+    }
 
     // copy all
     insertTo(Grp);
@@ -1384,6 +1390,9 @@ void ParameterGrp::Clear(bool notify)
     }
 
     Base::StateLocker guard(_Clearing);
+    if (_Manager) {
+        _Manager->_replaced.emplace(GetPath(), this == _Manager);
+    }
 
     // early trigger notification of group removal when all its children
     // hierarchies are intact.
@@ -1726,6 +1735,7 @@ ParameterManager::~ParameterManager()
 {
     _Reset();
     delete _pDocument;
+    delete _pSavedDocument;
     delete paramSerializer;
 }
 
@@ -1833,6 +1843,157 @@ int getTimeout()
     const int timeout = 5000;
     return timeout;
 }
+
+LocalFileInputSource getInputSource(const Base::FileInfo& file)
+{
+#if defined(FC_OS_WIN32)
+    std::wstring name = file.toStdWString();
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+    return LocalFileInputSource(reinterpret_cast<const XMLCh*>(name.c_str()));
+#else
+    return LocalFileInputSource(XStr(file.filePath().c_str()).unicodeForm());
+#endif
+}
+
+/// Replaces the file in one step, so that an interrupted write leaves the old one whole. BUG-4956: Windows refuses
+/// that while anyone (virus scanner, backup) has the file open. It is free again in a moment as a rule; if not, it is
+/// written in place, and the old content is put back should that write break.
+bool replaceFile(const QString& path, const char* data, qint64 size, QString& error)
+{
+    const int patience = 1500;
+    const int pause = 20;
+    for (QDeadlineTimer deadline(patience);; QThread::msleep(pause)) {
+        QSaveFile target(path);
+        if (!target.open(QIODevice::WriteOnly) || target.write(data, size) != size) {
+            error = target.errorString();
+            return false;
+        }
+        if (target.commit()) {
+            return true;
+        }
+        error = target.errorString();
+        if (deadline.hasExpired()) {
+            break;
+        }
+    }
+
+    const QString kept = path + QStringLiteral(".old");
+    QFile::remove(kept);
+    if (!QFile::copy(path, kept)) {
+        return false;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        error = file.errorString();
+        QFile::remove(kept);
+        return false;
+    }
+    const bool written = file.write(data, size) == size && file.flush();
+    if (!written) {
+        error = file.errorString();
+    }
+    file.close();
+    if (!written) {
+        QFile old(kept);
+        const QByteArray content = old.open(QIODevice::ReadOnly) ? old.readAll() : QByteArray();
+        QFile again(path);
+        if (content.isEmpty() || !again.open(QIODevice::WriteOnly)
+            || again.write(content) != content.size() || !again.flush()) {
+            error += QStringLiteral("; the settings before are in ") + kept;
+            return false;
+        }
+    }
+    QFile::remove(kept);
+    return written;
+}
+
+// BUG-4906: merge of the changes of this process into the file of all processes
+
+using ElementMap = std::map<std::pair<std::string, std::string>, DOMElement*>;
+
+bool isGroup(const DOMElement* elem)
+{
+    return XMLString::equals(elem->getNodeName(), XStrLiteral("FCParamGroup").unicodeForm());
+}
+
+/// the values and sub-groups of a group, by type and name
+ElementMap childElements(const DOMElement* group)
+{
+    ElementMap res;
+    for (auto child = group ? group->getFirstElementChild() : nullptr; child;
+         child = child->getNextElementSibling()) {
+        res.emplace(
+            std::pair(
+                std::string(StrX(child->getNodeName()).c_str()),
+                std::string(StrX(child->getAttribute(XStrLiteral("Name").unicodeForm())).c_str())
+            ),
+            child
+        );
+    }
+    return res;
+}
+
+bool sameContent(const DOMElement* one, const DOMElement* two)
+{
+    if (!isGroup(one)) {
+        const XStr value("Value");
+        return XMLString::equals(
+                   one->getAttribute(value.unicodeForm()),
+                   two->getAttribute(value.unicodeForm())
+               )
+            && XMLString::equals(one->getTextContent(), two->getTextContent());
+    }
+    const auto first = childElements(one);
+    const auto second = childElements(two);
+    return first.size() == second.size()
+        && std::equal(first.begin(), first.end(), second.begin(), [](const auto& lhs, const auto& rhs) {
+               return lhs.first == rhs.first && sameContent(lhs.second, rhs.second);
+           });
+}
+
+/// Brings into 'file' what differs between 'saved' (may be null) and 'own'.
+void mergeChanges(
+    const DOMElement* own,
+    const DOMElement* saved,
+    DOMElement* file,
+    const std::string& path,
+    const std::map<std::string, bool>& replaced
+)
+{
+    const auto ownElements = childElements(own);
+    const auto savedElements = childElements(saved);
+    const auto fileElements = childElements(file);
+    auto find = [](const ElementMap& elements, const ElementMap::key_type& key) -> DOMElement* {
+        const auto it = elements.find(key);
+        return it == elements.end() ? nullptr : it->second;
+    };
+
+    for (const auto& [key, elem] : ownElements) {
+        const DOMElement* before = find(savedElements, key);
+        DOMElement* inFile = find(fileElements, key);
+        const std::string elemPath = path.empty() ? key.second : path + "/" + key.second;
+        const auto mark = isGroup(elem) ? replaced.find(elemPath) : replaced.end();
+        const bool changed = !before || !sameContent(elem, before);
+        if (isGroup(elem) && inFile && mark == replaced.end()) {
+            mergeChanges(elem, before, inFile, elemPath, replaced);
+        }
+        else if (changed || (mark != replaced.end() && mark->second)) {
+            DOMNode* copy = file->getOwnerDocument()->importNode(elem, true);
+            if (inFile) {
+                file->replaceChild(copy, inFile)->release();
+            }
+            else {
+                file->appendChild(copy);
+            }
+        }
+    }
+    for (const auto& [key, elem] : savedElements) {
+        DOMElement* inFile = find(fileElements, key);
+        if (inFile && !find(ownElements, key)) {
+            file->removeChild(inFile)->release();
+        }
+    }
+}
 }  // namespace
 
 //**************************************************************************
@@ -1862,14 +2023,16 @@ int ParameterManager::LoadDocument(const char* sFileName)
             std::cerr << "Failed to access file for reading: " << sFileName << std::endl;
             return 1;
         }
-#if defined(FC_OS_WIN32)
-        std::wstring name = file.toStdWString();
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        LocalFileInputSource inputSource(reinterpret_cast<const XMLCh*>(name.c_str()));
-#else
-        LocalFileInputSource inputSource(XStr(file.filePath().c_str()).unicodeForm());
-#endif
-        return LoadDocument(inputSource);
+        const int result = LoadDocument(getInputSource(file));
+        if (result == 1 && paramSerializer) {
+            if (paramSerializer->GetFileName() == sFileName) {
+                rememberSaved();
+            }
+            else if (_pSavedDocument) {
+                _replaced[""] = true;  // another file was loaded over the settings on purpose
+            }
+        }
+        return result;
     }
     catch (const Base::Exception& e) {
         std::cerr << e.what() << std::endl;
@@ -1937,6 +2100,7 @@ int ParameterManager::LoadDocument(const XERCES_CPP_NAMESPACE_QUALIFIER InputSou
         return 0;
     }
 
+    _sawErrors = errReporter->getSawErrors();
     _pDocument = parser->adoptDocument();
 
     if (!_pDocument) {
@@ -1966,28 +2130,57 @@ void ParameterManager::SaveDocument(const char* sFileName) const
             std::cerr << "Failed to access file for writing: " << sFileName << std::endl;
             return;
         }
-        //
-        // Plug in a format target to receive the resultant
-        // XML stream from the serializer.
-        //
-        // LocalFileFormatTarget prints the resultant XML stream
-        // to a file once it receives any thing from the serializer.
-        //
-        XMLFormatTarget* myFormTarget {};
-#if defined(FC_OS_WIN32)
-        std::wstring name = file.toStdWString();
+
+        if (!_pDocument) {
+            return;
+        }
+
+        // BUG-4906: another process may have saved the shared file since it was read here
+        const bool shared = paramSerializer && paramSerializer->GetFileName() == sFileName;
+        const auto all = _replaced.find("");
+        Base::Reference<ParameterManager> merged;
+        if (shared && _pGroupNode && (all == _replaced.end() || !all->second) && file.exists()) {
+            try {
+                auto current = Create();
+                if (current->LoadDocument(getInputSource(file)) == 1 && !current->_sawErrors) {
+                    const DOMElement* saved = _pSavedDocument
+                        ? FindElement(_pSavedDocument->getDocumentElement(), "FCParamGroup", "Root")
+                        : nullptr;
+                    mergeChanges(_pGroupNode, saved, current->_pGroupNode, "", _replaced);
+                    merged = current;
+                }
+            }
+            catch (const Base::Exception& e) {
+                // an unreadable file is written anew
+                std::cerr << e.what() << std::endl;
+            }
+        }
+
+        MemBufFormatTarget buffer;
+        (merged.isValid() ? *merged : *this).SaveDocument(&buffer);
+
+        QString error;
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        myFormTarget = new LocalFileFormatTarget(reinterpret_cast<const XMLCh*>(name.c_str()));
-#else
-        myFormTarget = new LocalFileFormatTarget(file.filePath().c_str());
-#endif
-        SaveDocument(myFormTarget);
-        delete myFormTarget;
+        const auto data = reinterpret_cast<const char*>(buffer.getRawBuffer());
+        if (!replaceFile(QString::fromStdString(file.filePath()), data, static_cast<qint64>(buffer.getLen()), error)) {
+            std::cerr << "Failed to write file: " << sFileName << ": " << error.toStdString() << std::endl;
+            return;
+        }
+        if (shared) {
+            rememberSaved();
+        }
     }
     catch (XMLException& e) {
         std::cerr << "An error occurred during creation of output transcoder. Msg is:" << std::endl
                   << StrX(e.getMessage()) << std::endl;
     }
+}
+
+void ParameterManager::rememberSaved() const
+{
+    delete _pSavedDocument;
+    _pSavedDocument = static_cast<DOMDocument*>(_pDocument->cloneNode(true));
+    _replaced.clear();
 }
 
 void ParameterManager::SaveDocument(XMLFormatTarget* pFormatTarget) const

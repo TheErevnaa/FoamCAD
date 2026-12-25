@@ -277,18 +277,30 @@ def run(ctx) -> None:
 
     # -- the state to come back to --------------------------------------------------------
     original = configs.snapshot_values(registry)
-    governed = configs.governed(registry)
+    switches = [configs.suppression(registry, row, ctx.document) for _name, row in runs if row is not None]
+    governed = sorted({n for wanted, _lost in switches for n in wanted})
     from ..cad import history as _history  # noqa: PLC0415 - BUG-623: a Part fillet's state is its bypass
 
-    suppress_original = {n: _history.suppressed_state(_object(ctx, n)) for n in governed}
+    held = [n for n in governed if _history.held_by_user(_object(ctx, n))]  # F-12-23: held again at the end
+    suppress_original = {n: n not in held and _history.suppressed_state(_object(ctx, n)) for n in governed}
     active = registry.active_configuration
     modified_mark, warnings_mark, artifacts_mark = len(ctx.modified), len(ctx.warnings), len(ctx.artifacts)
     lineage_before = dict(ctx.lineage)
     token = ctx.command.cancellation_token
 
+    # F-12-6: a value set but not rebuilt: the model goes back to what it was built with, the value and its mark stay
+    built, pending = dict(registry.built), registry.pending(set_only=True)
+
     def restore() -> None:
         """BUG-2294: the way back to the starting values; a refused jump is split in halves of the move."""
-        _return_to(ctx, registry, dict(original), dict(suppress_original) or None)
+        _return_to(ctx, registry, {**original, **pending}, dict(suppress_original) or None)
+        if pending:
+            for name in pending:
+                registry.find_by_export_name(name).value = original[name]
+            values = registry.evaluate()
+            for parameter in registry.parameters.values():
+                parameter.value = values[parameter.export_name]
+            registry.built = built
 
     def restore_or_note(row: dict) -> None:
         """Put the model back after a failed point; a way back that fails is recorded, never fatal."""
@@ -299,12 +311,15 @@ def run(ctx) -> None:
             restore_failures.append(row["index"])
 
     rows: list[dict] = []
+    lost_entries: list[str] = []
     restore_failures: list[int] = []
     final_warning = ""
     cancelled = False
     for config_name, config_row in runs:
         base = configs.point_for(registry, config_row) if config_row is not None else {}
-        suppress = ({n: n in config_row["suppressed"] for n in governed} if config_row is not None else None)
+        suppress, lost = (configs.suppression(registry, config_row, ctx.document) if config_row is not None
+                          else (None, []))
+        lost_entries.extend(configs.lost_text(config_name, name) for name in lost)
         for point in points:
             index = len(rows) + 1
             row = {"index": index, "configuration": config_name, "status": "", "reason": "",
@@ -333,6 +348,8 @@ def run(ctx) -> None:
                 restore_or_note(row)
     try:
         restore()
+        for name in held:
+            _history.hold_suppressed(ctx.document, _object(ctx, name), _history.descendants(ctx.document, name))
     except Exception as exc:  # noqa: BLE001 - BUG-2294: the table is still the result
         restore_failures.append(len(rows))
         final_warning = (f"WARNING: the model could not be returned to the starting values after the study "
@@ -345,6 +362,7 @@ def run(ctx) -> None:
     del ctx.artifacts[artifacts_mark:]
     ctx.lineage.clear()
     ctx.lineage.update(lineage_before)
+    ctx.warnings.extend(lost_entries)
     if final_warning:
         ctx.warnings.append(final_warning)
 
@@ -383,7 +401,7 @@ def run(ctx) -> None:
 def _return_to(ctx, registry, target: dict, suppress, depth: int = 4) -> None:
     """Regenerate to `target`; when the solver refuses the jump, go through the halfway values (BUG-2294)."""
     try:
-        _regenerate_point(ctx, dict(target), suppress=suppress)
+        _regenerate_point(ctx, dict(target), suppress=suppress, back=True)
         return
     except Exception:
         if depth <= 0:

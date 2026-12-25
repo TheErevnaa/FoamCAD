@@ -21,6 +21,7 @@ _sys_bug4533.path.insert(0, _os_bug4533.path.dirname(_os_bug4533.path.abspath(__
 import _qt_live  # noqa: E402
 import ctypes
 import hashlib
+import io
 import os
 import shutil
 import subprocess
@@ -196,7 +197,8 @@ def main():
         print("[INFO] X: after the save with space: %s ; boxes %s" % (listing(), boxes[seen:]), flush=True)
         check("with space again, Save succeeds without a box", saved and len(boxes) == seen)
         try:
-            with zipfile.ZipFile(str(target)) as archive:
+            from foamcad.publish import foammesh_container  # .foamcad is an encrypted container since F10
+            with zipfile.ZipFile(io.BytesIO(foammesh_container.unseal(target.read_bytes())[0])) as archive:
                 written = b'name="B574Edit"' in archive.read("Document.xml")
         except Exception as exc:  # noqa: BLE001
             print("[INFO] saved file read failed: %s" % exc, flush=True)

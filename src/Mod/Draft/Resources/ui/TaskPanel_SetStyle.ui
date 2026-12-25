@@ -293,7 +293,7 @@
            </widget>
           </item>
           <item row="0" column="1">
-           <widget class="QDoubleSpinBox" name="ScaleMultiplier">
+           <widget class="Gui::DecimalSpinBox" name="ScaleMultiplier">
             <property name="toolTip">
              <string>The annotation scale multiplier is the inverse of the scale set in the
 Annotation scale widget. If the scale is 1:100 the multiplier is 100.</string>
@@ -360,7 +360,7 @@ Annotation scale widget. If the scale is 1:100 the multiplier is 100.</string>
            </widget>
           </item>
           <item row="2" column="1">
-           <widget class="QDoubleSpinBox" name="LineSpacing">
+           <widget class="Gui::DecimalSpinBox" name="LineSpacing">
             <property name="toolTip">
              <string>The line spacing for multi-line texts and labels (relative to the font size)</string>
             </property>
@@ -673,6 +673,11 @@ for linear dimensions.</string>
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::InputField</class>
    <extends>QLineEdit</extends>

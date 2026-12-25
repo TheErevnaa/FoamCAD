@@ -131,6 +131,9 @@ def main():
         tolerance.setFocus()
         settle(0.2)
         QtTest.QTest.keyClick(tolerance, QtCore.Qt.Key_Return)
+        settle(1.0)
+        check("the first Enter on an untouched form only asks for a value (D5, BUG-3589)", doc.UndoCount == undo0)
+        QtTest.QTest.keyClick(tolerance, QtCore.Qt.Key_Return)
         settle(3.0)
         added = [o for o in doc.Objects if o.Name != obj.Name and hasattr(o, "Shape") and o.Shape.Solids]
         check("Enter applied: exactly one new body (%s)" % [o.Name for o in added], len(added) == 1)

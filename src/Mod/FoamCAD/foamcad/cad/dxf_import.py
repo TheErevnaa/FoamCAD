@@ -532,7 +532,9 @@ def region_faces(wires, tol=1e-6):
     for face in pieces:
         box = face.BoundBox
         outer = abs(Part.Face(face.OuterWire).Area)
+        centre = face.CenterOfMass
         out.append({"face": face, "area": face.Area, "outer_area": outer, "holes": len(face.Wires) - 1,
+                    "center": (centre.x, centre.y),
                     "bbox": (box.XMin, box.YMin, box.XMax, box.YMax)})
     out.sort(key=lambda r: (-round(r["outer_area"], 6), round(r["bbox"][0], 6), round(r["bbox"][1], 6)))
     return out
@@ -559,7 +561,7 @@ def _split_overlaps(plan, tol):
         plan.report["split_note"] = "overlapping outlines could not be split: %s" % exc
         return
     plan.regions = [{"index": k, "outer": None, "holes": c["holes"], "outer_area": c["outer_area"],
-                     "area": c["area"], "bbox": c["bbox"]} for k, c in enumerate(cells)]
+                     "area": c["area"], "bbox": c["bbox"], "center": c["center"]} for k, c in enumerate(cells)]
     plan.cells = True
 
 
@@ -587,6 +589,19 @@ def _walk(prims, comp):
             node = nxt[1]
         polygon.extend(pts[:-1])
     return polygon
+
+
+def _centroid(polygon):
+    """The centre of a polygon's area."""
+    x0, y0 = polygon[0]
+    twice = cx = cy = 0.0
+    for (ax, ay), (bx, by) in zip(polygon, polygon[1:] + polygon[:1]):
+        ax, ay, bx, by = ax - x0, ay - y0, bx - x0, by - y0
+        cross = ax * by - bx * ay
+        twice += cross
+        cx += (ax + bx) * cross
+        cy += (ay + by) * cross
+    return (x0 + cx / (3 * twice), y0 + cy / (3 * twice)) if twice else (x0, y0)
 
 
 def _nest(plan):
@@ -620,11 +635,21 @@ def _nest(plan):
             continue
         holes = [j for j, other in enumerate(loops) if other["parent"] == i and other["depth"] % 2 == 1]
         area = loop["area"] - sum(loops[j]["area"] for j in holes)
-        regions.append({"outer": i, "holes": holes, "outer_area": loop["area"], "area": area, "bbox": loop["bbox"]})
+        parts = [(loop["area"], _centroid(loop["polygon"]))] + [(-loops[j]["area"], _centroid(loops[j]["polygon"]))
+                                                                for j in holes]
+        center = tuple(sum(a * c[k] for a, c in parts) / (area or 1.0) for k in (0, 1))
+        regions.append({"outer": i, "holes": holes, "outer_area": loop["area"], "area": area, "bbox": loop["bbox"],
+                        "center": center})
     regions.sort(key=lambda r: (-round(r["outer_area"], 6), round(r["bbox"][0], 6), round(r["bbox"][1], 6)))
     for index, region in enumerate(regions):
         region["index"] = index
     plan.regions = regions
+
+
+def hidden_layers(drawing):
+    """BUG-4864: the layers with entities that are switched off or frozen in the drawing, sorted."""
+    hidden = {name.upper() for name, state in drawing.layer_state.items() if state["off"] or state["frozen"]}
+    return sorted(name for name in drawing.layers if name.upper() in hidden)
 
 
 def preview_dxf(path, units="auto", **options):
@@ -635,14 +660,16 @@ def preview_dxf(path, units="auto", **options):
         return {"error": str(exc), "refusal": True}
     base = {"version": drawing.version, "insunits": drawing.insunits, "layers": dict(drawing.layers),
             "layer_state": dict(drawing.layer_state), "unsupported": dict(drawing.unsupported),
-            "units_declared": drawing.insunits in _declared_codes()}
+            "units_declared": drawing.insunits in _declared_codes(), "hidden_layers": hidden_layers(drawing),
+            "notes": list(drawing.notes)}
     try:
         plan = plan_import(drawing, units=units, **options)
     except DxfRefusal as exc:
         base.update({"error": str(exc), "refusal": True})
         return base
     base.update(plan.report)
-    base["regions"] = [{"index": r["index"], "area": r["area"], "holes": _hole_count(r), "bbox": r["bbox"]}
+    base["regions"] = [{"index": r["index"], "area": r["area"], "holes": _hole_count(r), "bbox": r["bbox"],
+                        "center": r["center"]}
                        for r in plan.regions]
     return base
 
@@ -729,14 +756,27 @@ def _refuse_open_enclosing(plan):
         hint = ("Raise the merge tolerance to at least %.4g mm to close it, or fix the drawing." % (gap * 1.01)
                 if gap is not None else "Close the outline in the drawing.")
         raise GeometryError(
-            "%s: the outline of %d entit%s is open (%sat about (%.4g, %.4g) mm) and encloses %d closed loop(s) that "
-            "would be extruded as solid material instead of holes. %s" % (
-                OP, len(chain), "y" if len(chain) == 1 else "ies",
-                ("gap of %.4g mm " % gap) if gap is not None else "", where[0], where[1], len(inside), hint))
+            f"{OP}: the outline of {len(chain)} {'entity' if len(chain) == 1 else 'entities'} is open "
+            f"({f'gap of {gap:.4g} mm ' if gap is not None else ''}at about ({where[0]:.4g}, {where[1]:.4g}) mm) and "
+            f"encloses {len(inside)} closed loop(s) that would be extruded as solid material instead of holes. {hint!s}")
 
 
-def _faces_for_regions(sketch, tol=1e-6):
-    return [r["face"] for r in region_faces(sketch.Shape.Wires, tol)]
+def sketch_regions(sketch, tol=1e-6):
+    """The closed regions of ``sketch`` as ``region_faces`` gives them, in the sketch's own frame: that is how the
+    plan numbered them (BUG-4829: sorted by global X and Y they came in another order on a turned plane)."""
+    from .sketch_surface import local_shape  # noqa: PLC0415
+
+    return region_faces(local_shape(sketch).Wires, tol)
+
+
+def _same_place(region, regions):
+    """The one of ``regions`` that lies where the plan's ``region`` does (areas of sampled curves differ a little
+    from the exact ones, so numbers alone could swap two regions of one size)."""
+    def gap(other):
+        return (math.dist(region["center"], other["center"]) + math.dist(region["bbox"], other["bbox"])
+                + abs(math.sqrt(region["area"]) - math.sqrt(other["area"])))
+
+    return min(regions, key=gap)
 
 
 def _proxy(ctx, params):
@@ -941,7 +981,7 @@ def import_dxf(ctx) -> None:
                     OP, len(plan.regions) - 1, selected))
 
     FoamApp = _foamcad()
-    import Part  # noqa: PLC0415
+    from .sketch_surface import chosen_regions  # noqa: PLC0415
 
     doc = _doc(ctx)
     sketch_params = {k: params[k] for k in _PASS_THROUGH if params.get(k) is not None}
@@ -953,15 +993,21 @@ def import_dxf(ctx) -> None:
     sketch = _object(ctx, ctx.created[before].identifier)
 
     populate_sketch(ctx, sketch, plan)
-    from ..publish.reimport import remember_source  # noqa: PLC0415
-    remember_source(sketch, path)  # D-B027-7: Update from File starts from the file this sketch came from
+    from ..publish.reimport import dxf_settings, remember_source  # noqa: PLC0415
+    # D-B027-7, BUG-4762: Update from File starts from the file this sketch came from and how it was read
+    remember_source(sketch, path, dxf_settings(params.get("units", "auto"), scale, tolerance, params.get("layers"),
+                                               origin, params.get("anchor", "origin"),
+                                               params.get("open_chains", "construction")))
     _recompute(ctx, sketch)
     _record(ctx, sketch, created=False)
     ctx.modified.append(EntityRef("object", sketch.Name))
 
-    note = open_chain_note(plan.report)
-    if note:
-        ctx.warnings.append("%s: %s" % (OP, note))
+    notes = [open_chain_note(plan.report)] + list(drawing.notes)
+    hidden = hidden_layers(drawing) if params.get("layers") is None else []
+    if hidden:
+        notes.append("layers that are off or frozen in the drawing were imported too: %s (name the wanted ones in "
+                     "'layers' to leave them out)" % ", ".join(hidden))
+    ctx.warnings.extend("%s: %s" % (OP, note) for note in notes if note)
     result = dict(plan.report)
     result.update({"sketch": sketch.Name, "file": os.path.basename(str(path)),
                    "regions": [{"index": r["index"], "area": r["area"], "holes": _hole_count(r)} for r in plan.regions]})
@@ -974,7 +1020,8 @@ def import_dxf(ctx) -> None:
         result["region_objects"] = made
 
     if extrude:
-        faces = _faces_for_regions(sketch, max(tolerance, 1e-6))
+        tol = max(tolerance, 1e-6)
+        faces = sketch_regions(sketch, tol)
         if len(faces) != len(plan.regions):
             raise GeometryError(
                 "%s: the sketch produced %d closed region(s) but the file analysis found %d; nothing was changed. "
@@ -988,10 +1035,11 @@ def import_dxf(ctx) -> None:
         if len(chosen) == len(faces) and not plan.cells:
             base = sketch
         else:
-            base = doc.addObject("Part::Feature", "%s_Regions" % sketch.Name)
-            base.Shape = Part.Compound([faces[i] for i in chosen])
+            every = len(chosen) == len(faces)
+            picked = faces if every else [_same_place(plan.regions[i], faces) for i in chosen]
+            base = chosen_regions(doc, sketch, [r["face"] for r in picked], tol, every)  # BUG-4847
+            _recompute(ctx, base)
             _record(ctx, base)
-            base.Visibility = False
         feature = doc.addObject("Part::Extrusion", params.get("extrude_name", "DXFExtrude"))
         feature.Base = base
         feature.DirMode = "Custom"

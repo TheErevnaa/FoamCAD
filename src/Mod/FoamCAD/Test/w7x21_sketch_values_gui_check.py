@@ -147,7 +147,8 @@ def scenario(live, lane):
         lane.check(len(lines) == 3, "Polyline: three segments, closed on the first point", str(lines))
         lane.check(u1 - u0 == 1, "BUG-3141: the 3-segment polyline is one undo step", "undo %s -> %s" % (u0, u1))
         # BUG-4073 (owner D31, replaces BUG-3141's revert): Esc ends the chain and keeps its segments, one step.
-        g0 = len(live.gui(geo("X21Pl")))
+        start("X21Pl", "Sketcher_CreatePolyline")  # OD-1: the closed polyline was the one use of a single click
+        g0, u1 = len(live.gui(geo("X21Pl"))), live.undo()
         click(20, 0)
         click(30, 0)
         click(30, 10, wait=900)

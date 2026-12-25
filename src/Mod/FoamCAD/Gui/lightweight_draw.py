@@ -22,9 +22,9 @@ its own nodes, through its own path (a delayed path of the same render pass), so
 plain scene. Each proxy's links are merged in chunks of ``CHUNK_LINKS`` and only the chunks involved are rebuilt (a
 whole proxy's block cost about 30 ms per click on the 2,000-link fixture, lane-K probe 18). The plain scene is drawn
 while the merged block is out of date (a link, its proxy or the container changed: rebuilt in slices once the document is
-quiet), for the one frame before a changed selection is taken out, and while the container itself, a parent of
-it or more than ``MAX_OWN`` children are selected. A proxy it cannot copy exactly (texture, transparency, an
-unknown node) leaves the whole container on the plain scene. The settled image is the same either way (pixel diff
+quiet, and a rebuild the next change overtakes is dropped, BUG-5024), for the one frame before a changed selection is
+taken out, and while the container itself, a parent of it or more than ``MAX_OWN`` children are selected. A
+proxy it cannot copy exactly (texture, transparency, an unknown node) leaves the whole container on the plain scene. The settled image is the same either way (pixel diff
 in the lane-K run-5 evidence).
 """
 
@@ -152,6 +152,10 @@ class _Slow(Exception):
     """The document and the scene graph do not line up for the quick collection: read every link's nodes."""
 
 
+class _Changed(Exception):
+    """The model changed between two slices of a build: it starts over once the document is quiet (BUG-5024)."""
+
+
 # ---------------------------------------------------------------------------------------------------- scene graph
 
 def _addr(node) -> int:
@@ -165,12 +169,15 @@ def _tname(node) -> str:
 class _Mirror:
     """A snapshot node with its children read once (pivy calls that return a node are slow: each one casts).
 
-    A switch's children it does not show are not read (None): the merged copy holds an empty group there.
+    A switch's children it does not show are not read (None): the merged copy holds an empty group there. A mirror
+    that outlives the call takes a reference on each of its nodes, listed in *held*.
     """
 
     __slots__ = ("node", "name", "kind", "which", "kids", "geometry")
 
-    def __init__(self, coin, node):
+    def __init__(self, coin, node, held=None):
+        if held is not None:
+            held.append(_ds.hold(node))
         self.node, self.name, self.which, self.kids = node, _tname(node), None, []
         if node.isOfType(coin.SoShape.getClassTypeId()):
             self.kind = "shape"
@@ -189,7 +196,7 @@ class _Mirror:
         else:
             self.kind = "state"
         if node.isOfType(coin.SoGroup.getClassTypeId()):
-            self.kids = [_Mirror(coin, node.getChild(i)) if self.which in (None, -3, i) else None
+            self.kids = [_Mirror(coin, node.getChild(i), held) if self.which in (None, -3, i) else None
                          for i in range(node.getNumChildren())]
         self.geometry = self.kind in ("shape", "coord", "normal") or any(k.geometry for k in self.active())
 
@@ -378,6 +385,7 @@ class MergedDraw:
         self.items = {}  # container child name -> its index in the container's node (links and other children)
         self.sources = {}  # (proxy name, chunk start) -> [snapshot, its _Mirror, [(link name, matrix)], index in merged]
         self.others = {}  # other child name -> [its node, index in the merged block]
+        self.held = []  # the scene nodes `sources` and `others` name, each with a reference of ours (BUG-5024)
         self.owner = {}  # link name -> its (proxy name, chunk start)
         self.own = frozenset()  # children left out of the merged block, drawn by their own nodes (delayed paths)
         self.syncing = False  # a selection sync is queued
@@ -427,9 +435,9 @@ class MergedDraw:
                         self.root.removeChild(node)
         except Exception:  # noqa: BLE001 - the view provider went first
             pass
-        _ds.release(self.root, self.mode)
+        _ds.release(self.root, self.mode, *self.held)
         self.root = self.mode = self.outer = self.gate = self.on_cb = self.merged = None
-        self.building = None
+        self.building, self.held, self.sources, self.others = None, [], {}, {}
 
     # -------------------------------------------------------------------------------------------- render pass
     def current(self) -> bool:
@@ -597,6 +605,8 @@ class MergedDraw:
         except StopIteration:
             self.building = None
             return False
+        except _Changed:
+            self.reason = "out of date"
         except Unsupported as exc:
             self.reason = "unsupported: %s" % exc
         except Exception as exc:  # noqa: BLE001 - leave the plain scene in charge
@@ -608,6 +618,21 @@ class MergedDraw:
         return False
 
     def _build(self):
+        """The slices of one build. A scene node has no reference of its own in Python, and between two slices a part or
+        a joint can be deleted: every node kept over a slice is held, and a changed model ends the build (BUG-5024)."""
+        held = []
+        try:
+            for _slice in self._slices(held):
+                yield
+                if self.version != self.build_for:
+                    raise _Changed
+        except BaseException:  # dropped half way too (GeneratorExit)
+            _ds.release(*held)
+            raise
+        before, self.held = self.held, held
+        _ds.release(*before)
+
+    def _slices(self, held):
         import FoamApp
         from pivy import coin
 
@@ -630,18 +655,21 @@ class MergedDraw:
             watch.update((link.Name, link.LinkedObject.Name))
             tops.add(link.Name)
         tops.update(o.Name for o in others)
+        self.watch, self.tops = watch, tops  # from the first slice on: a change of one of these ends the build
         try:
             sources, passthrough, items = self._collect_fast(coin, holder, links)
             self.path = "fast"  # i18n-ok: diagnostic state read by the checks, never shown
         except _Slow as exc:
             self.path = "slow: %s" % exc  # i18n-ok: diagnostic state read by the checks, never shown
-            sources, passthrough, items = yield from self._collect_slow(coin, holder, links)
+            sources, passthrough, items = yield from self._collect_slow(coin, holder, links, held)
         named = {}  # holder index -> name of the other children (joints, exact occurrences, groups)
         for obj in others:
             at = holder.findChild(obj.ViewObject.RootNode)
             if at >= 0:
                 named[at] = obj.Name
                 items[obj.Name] = at
+        held.extend(_ds.hold(child) for _at, child in passthrough)
+        held.extend(_ds.hold(snapshot) for snapshot, _entries in sources.values())
         yield
         shown = sum(len(e[1]) for e in sources.values())
         if not eligible(shown):
@@ -653,7 +681,7 @@ class MergedDraw:
         kept, owner, kept_others = {}, {}, {}
         deadline = time.perf_counter() + SLICE_S
         for proxy, (snapshot, entries) in sources.items():
-            mirror = _Mirror(coin, snapshot) if entries else None
+            mirror = _Mirror(coin, snapshot, held) if entries else None
             for start, part in chunks(entries):
                 key = (proxy, start)
                 kept[key] = [snapshot, mirror, part, merged.getNumChildren()]
@@ -673,7 +701,7 @@ class MergedDraw:
         self.merged, self.items, self.sources, self.others, self.owner = merged, items, kept, kept_others, owner
         self.own = frozenset()
         self.shown_child = shown_child
-        self.watch, self.tops, self.links = watch, tops, shown
+        self.links = shown
         self.ready_for = self.build_for
         self.reason = ""
 
@@ -720,10 +748,11 @@ class MergedDraw:
         others = [(i, holder.getChild(i)) for i in range(holder.getNumChildren()) if i not in used_at]
         return sources, others, taken
 
-    def _collect_slow(self, coin, holder, links):
-        """As `_collect_fast`, reading every link's nodes (sliced)."""
+    def _collect_slow(self, coin, holder, links, held):
+        """As `_collect_fast`, reading every link's nodes (sliced; what it keeps goes into *held*)."""
         deadline = time.perf_counter() + SLICE_S
         kids = [holder.getChild(i) for i in range(holder.getNumChildren())]
+        held.extend(map(_ds.hold, kids))
         in_holder = {_addr(k): i for i, k in enumerate(kids)}
         taken, sources = {}, {}
         action = coin.SoGetMatrixAction(coin.SbViewportRegion())
@@ -736,7 +765,10 @@ class MergedDraw:
                 raise Unsupported("%s is not drawn by the container" % link.Name)
             xform, mode, snapshot = _link_parts(coin, root)
             taken[link.Name] = in_holder[_addr(root)]
-            entry = sources.setdefault(_addr(snapshot), [snapshot, []])
+            entry = sources.get(_addr(snapshot))
+            if entry is None:
+                held.append(_ds.hold(snapshot))
+                entry = sources[_addr(snapshot)] = [snapshot, []]
             which = mode.whichChild.getValue()
             if which == 0:
                 action.apply(xform)

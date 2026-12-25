@@ -9,7 +9,7 @@ Steps (input tools only; fixtures and the MCP comparison over MCP):
    the PNG, adds no undo step; MCP CAD.CAMERA.RENDER with the same keys writes a PNG with the same pixels.
 3. Again with scale 3 px/mm (no fit), tolerance 0 (automatic; the panel remembers step 2's 0.05 mm) and an
    automatic scale bar: GUI and MCP PNGs agree.
-4. Match Photo Camera (the native photo dialog is stubbed to return the fixture photo, as e8_export_gui_check does
+4. Match Photo Camera (the photo dialog is stubbed to return the fixture photo, as e8_export_gui_check does
    for its save dialog): the panel has a Sensor height field.
 Run: python <gui_slot.py> <token> --runtime a --script Test/p24_w1i_render_photo_gui_check.py --json <path>
 """
@@ -173,13 +173,14 @@ def scenario(live, lane):
     photo = str(folder / "mcp_fit.png")
 
     def stub(_doc):
-        from PySide import QtWidgets
-        QtWidgets.QFileDialog._p24_open = QtWidgets.QFileDialog.getOpenFileName
-        QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (photo, ""))
+        # a window driven by the input tools opens Qt's own dialog, not the static call (W7-X9, BUG-3348)
+        from Gui import options_host
+        options_host._p24_dialog = options_host._qt_file_dialog
+        options_host._qt_file_dialog = lambda *a, **k: (photo, "")
 
     def unstub(_doc):
-        from PySide import QtWidgets
-        QtWidgets.QFileDialog.getOpenFileName = QtWidgets.QFileDialog._p24_open
+        from Gui import options_host
+        options_host._qt_file_dialog = options_host._p24_dialog
 
     live.gui(stub)
     try:

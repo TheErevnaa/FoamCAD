@@ -96,7 +96,12 @@ def admitted_tabs(policy=None, disabled=None):
     disabled = disabled_extensions() if disabled is None else disabled
     builtin = frozenset(TAB_ORDER)
     public.reserve_labels(builtin)
-    public.refresh_approvals()  # BUG-2286: the signed approvals file, if the user approved add-ons
+    try:  # BUG-2286: the signed approvals file, if the user approved add-ons; F-19-2: for the files that are there
+        import FoamApp
+        from foamcad.addons import refresh_trust
+        refresh_trust(os.path.join(FoamApp.getUserAppDataDir(), "Mod"))
+    except (ImportError, AttributeError):  # outside FoamCAD
+        public.refresh_approvals()
     tabs, refusals = [], []
     for contribution in public.contributions():
         clash = [tab.label for tab in contribution.tabs if tab.label in builtin]

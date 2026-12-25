@@ -177,7 +177,10 @@ protected:
 private:
     void validateInput() override;
     void updateText(const Base::Quantity&);
+    void showRefusal(const QString& why);
     void updateEdit(const QString& text);
+    /// Shows the text of a quantity. The box keeps the quantity itself, not its rounded text.
+    void showQuantity(const QString& text, const Base::Quantity& quant);
     void updateFromCache(bool notify, bool updateUnit = true);
     QString getUserString(const Base::Quantity& val, double& factor, QString& unitString) const;
     QString getUserString(const Base::Quantity& val) const;

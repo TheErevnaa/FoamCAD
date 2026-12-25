@@ -126,7 +126,7 @@
          </widget>
         </item>
         <item row="4" column="2">
-         <widget class="QDoubleSpinBox" name="dsbRotation">
+         <widget class="Gui::DecimalSpinBox" name="dsbRotation">
           <property name="wrapping">
            <bool>true</bool>
           </property>
@@ -225,14 +225,14 @@
          </widget>
         </item>
         <item row="5" column="2">
-         <widget class="QDoubleSpinBox" name="dsbOffsetX">
+         <widget class="Gui::DecimalSpinBox" name="dsbOffsetX">
           <property name="alignment">
            <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
           </property>
          </widget>
         </item>
         <item row="6" column="2">
-         <widget class="QDoubleSpinBox" name="dsbOffsetY">
+         <widget class="Gui::DecimalSpinBox" name="dsbOffsetY">
           <property name="alignment">
            <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
           </property>
@@ -246,6 +246,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::FileChooser</class>
    <extends>QWidget</extends>

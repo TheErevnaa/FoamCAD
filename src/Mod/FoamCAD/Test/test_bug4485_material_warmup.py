@@ -33,8 +33,7 @@ class MaterialWarmup(unittest.TestCase):
 
     def test_initgui_schedules_it_after_startup(self):
         source = (ROOT / "InitGui.py").read_text(encoding="utf-8")
-        self.assertIn("QTimer.singleShot(MATERIALS_WARM_MS, warm_material_manager)", source)
-        self.assertGreater(import_warmup.MATERIALS_WARM_MS, 0)
+        self.assertIn("_when_usable(warm_material_manager)", source)  # BUG-4908: was 2 s after InitGui
 
 
 if __name__ == "__main__":

@@ -138,6 +138,7 @@ def run():
     feature(doc, 'Dome', dome.toShape().translated(V(300, 300, 0)))
     doc.recompute()
     Gui.SendMsgToActiveView('ViewFit')
+    from Gui import toolmode
     from Gui.history_observer import install
     install().reconcile(doc, 'B4 fixtures')
     settle()
@@ -188,16 +189,21 @@ def run():
                 return widget.isVisibleTo(content)
         return widget.isVisibleTo(dock)
 
+    def drawn(text):
+        """Whether the status line shows a finished preview (the panel says its states in words, BUG-2459)."""
+        low = text.lower()
+        return 'review' in low and not any(word in low for word in (
+            'running', 'waiting', 'cancelled', 'refused', 'failed', 'not applied'))
+
     def preview(dock, label, expect=True):
         dock._foamcad_preview()
         settle(250)
         for _ in range(100):  # the exact preview is computed in the background
-            if 'RUNNING' not in dock._foamcad_status.text():
+            if 'running' not in dock._foamcad_status.text().lower():
                 break
             settle(200)
         text = dock._foamcad_status.text()
-        drawn = 'review' in text and 'CANCELLED' not in text and 'refused' not in text and 'FAILED' not in text
-        ok = drawn if expect else not drawn
+        ok = drawn(text) if expect else not drawn(text) and 'running' not in text.lower()
         check(ok, '%s: live preview %s (%r)' % (label, 'shown' if expect else 'refused', text[:150]))
         return ok
 
@@ -333,10 +339,10 @@ def run():
                 dock._foamcad_preview()
                 settle(250)
                 for _ in range(100):
-                    if 'RUNNING' not in dock._foamcad_status.text():
+                    if 'running' not in dock._foamcad_status.text().lower():
                         break
                     settle(200)
-                if 'review' in dock._foamcad_status.text() and 'refused' not in dock._foamcad_status.text()                         and 'FAILED' not in dock._foamcad_status.text() and 'CANCELLED' not in dock._foamcad_status.text():
+                if drawn(dock._foamcad_status.text()):
                     done = True
                     break
             check(done, 'Blend rolling ball: a live preview on one ball side (%r)' % dock._foamcad_status.text()[:150])
@@ -446,6 +452,15 @@ def run():
             check(v['hold'] == 'G1' and abs(num(v['max_deviation']) - 0.1) < 1e-9,
                   'Fair: defaults Hold G1, Max deviation 0.1 mm')
             if preview(dock, 'Fair'):
+                # D5 (owner 2026-11-24): in a form nothing was changed in, the first Enter asks, the second applies
+                names, undo = {o.Name for o in doc.Objects}, doc.UndoCount
+                widget = next(iter(dock._foamcad_fields.values()))[0]
+                widget.setFocus()
+                QtTest.QTest.keyClick(widget, QtCore.Qt.Key_Return)
+                settle(300)
+                check(is_open(dock) and {o.Name for o in doc.Objects} == names and doc.UndoCount == undo,
+                      'Fair: the first Enter in an untouched form asks and changes nothing (undo %d -> %d)'
+                      % (undo, doc.UndoCount))
                 new = commit(dock, 'Fair', how='enter')
                 fair = new[0] if new else None
                 check(fair is not None and fair.Achieved.startswith('deviation') and fair.Hold == 'G1',
@@ -535,15 +550,21 @@ def run():
             settle()
         escape('FoamCAD_SurfaceFlatten', [('Dome', 'Face1')], 'Flatten')
 
-        # Nothing picked: a refusal, no panel.
+        # Nothing picked: the tool arms and asks for the pick, and changes nothing (PLAN-021 2C.2; a refusal before).
         Gui.Selection.clearSelection()
         settle()
+        names, undo = {o.Name for o in doc.Objects}, doc.UndoCount
         for command in ('FoamCAD_SurfaceTransform', 'FoamCAD_SurfaceFair', 'FoamCAD_SurfaceDeform',
                         'FoamCAD_SurfaceFlatten'):
             control(command)()
             settle(120)
             dock = window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions')
-            check(dock is None or not dock.isVisible(), '%s with nothing picked opens no panel' % command)
+            armed = toolmode._ARMED[0]
+            check(bool(armed) and {o.Name for o in doc.Objects} == names and doc.UndoCount == undo,
+                  '%s with nothing picked arms and waits for the pick, nothing changed (armed %r, panel %s)'
+                  % (command, armed, dock is not None and dock.isVisible()))
+            QtTest.QTest.keyClick(window, QtCore.Qt.Key_Escape)
+            settle(120)
         # Match picks its face and reference inside its form (a tool with roles opens on an empty selection,
         # commands_surface._SurfaceTool.Activated): the form opens with empty pick lists and changes nothing.
         names, undo = {o.Name for o in doc.Objects}, doc.UndoCount

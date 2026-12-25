@@ -12,6 +12,10 @@ try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+try:
+    from .result_text import facade_text
+except ImportError:  # pragma: no cover - as above
+    from result_text import facade_text  # type: ignore[no-redef]
 
 #: Rows the checklist builds (BUG-535: was 60, the rest kept their default unseen). The list scrolls and
 #: filters, so every relation of a body under relations.MAX_FACES is shown; this only bounds widget count.
@@ -143,7 +147,7 @@ def build_checklist(parent, rows, hidden, enabled, on_change):
         search.textChanged.connect(apply_filter)
         box._foamcad_filter = search
     for r in rows:
-        check = QtWidgets.QCheckBox(r.label, holder)
+        check = QtWidgets.QCheckBox(facade_text(r.label), holder)
         check.setObjectName("FoamCADRelation_" + r.id)
         check.setChecked(r.id in enabled)
         check.setToolTip(tr("Off by default: tick to keep these walls mirrored; the edit is "

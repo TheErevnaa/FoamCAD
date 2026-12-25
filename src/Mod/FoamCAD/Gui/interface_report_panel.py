@@ -28,9 +28,9 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from statusbar import user_error  # type: ignore[no-redef]
     from volume_extract_panel import Overlay, artifact_payload, zoom_to  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 try:  # F12 (FoamMesh hand-off): pairs from the report rows
     from . import foammesh_model as fm
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -197,7 +197,7 @@ class InterfacePanel:
         try:
             call(self._invoke, fm.FROM_REPORT, previewed, mode=ExecutionMode.DRY_RUN, rows=rows, dry_run=True)
         except Exception as exc:  # noqa: BLE001
-            self._say(tr("refused: {exc}").format(exc=exc))
+            self._say(tr("refused: {exc}").format(exc=kernel_words(exc)))
         return None
 
     def _keys(self, owner):
@@ -256,8 +256,8 @@ class InterfacePanel:
             call(self._invoke, "CFD.INTERFACE_REPORT", done, mode=ExecutionMode.DRY_RUN,
                          bodies=self.bodies, **self._params())
         except Exception as exc:  # noqa: BLE001
-            self._say(tr("refused: {exc}").format(exc=exc))
-            user_error(tr("[FoamCAD] Interface Report: {exc}\n").format(exc=exc))
+            self._say(tr("refused: {exc}").format(exc=kernel_words(exc)))
+            user_error(tr("[FoamCAD] Interface Report: {exc}\n").format(exc=kernel_words(exc)))
             return None
         # The report is routed: the panel fills when it arrives. The result is returned only when it ran inline.
         return outcome[0] if outcome else None
@@ -321,7 +321,12 @@ def confirm_pairs(text, detail):  # pragma: no cover - GUI; the live check repla
     box.setDetailedText(detail)
     box.setStandardButtons(QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel)
     box.setDefaultButton(QtWidgets.QMessageBox.Ok)
-    return box.exec_() == QtWidgets.QMessageBox.Ok
+    import FoamApp  # noqa: PLC0415
+
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
+    return box.exec_() == QtWidgets.QMessageBox.Ok and not document_left(before)
 
 
 def _item(text):

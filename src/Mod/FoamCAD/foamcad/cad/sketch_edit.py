@@ -22,7 +22,8 @@ from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.history import outside_undo
 from ..facade.params import input_error
 from .handlers import GeometryError, _check_recomputed, _foamcad, _object, _recompute, invalid_names
-from .sketch_operations import _endpoint, _index, _point, _require, _sketch, corner_curves, round_corner
+from .sketch_operations import (_endpoint, _index, _point, _require, _sketch, corner_curves, edit_changes, edit_snapshot,
+                                round_corner)
 from .units import to_deg, to_mm
 
 #: ``CAD.SKETCH.MIRROR`` axes that are not geometry: the sketch's own X and Y axes.
@@ -119,6 +120,28 @@ def _is_line(geometry) -> bool:
     return type(geometry).__name__ == "LineSegment"
 
 
+#: Constraints that hold a size or a place, named first when an edit could not move a curve (BUG-4857).
+_HOLDS = ("Block", "Distance", "DistanceX", "DistanceY", "Radius", "Diameter", "Angle", "Equal", "Symmetric")
+#: Gap (mm) between what an edit asked for and what the solver left that still counts as done.
+_HELD_TOLERANCE = 1e-5
+
+
+def blocked(sketch) -> set:
+    """The curves a Block constraint locks: the solver keeps them wherever they are put, so an edit must not."""
+    return {c.First for c in sketch.Constraints if c.Type == "Block" and c.IsActive}
+
+
+def held_by(sketch, geometry) -> str:
+    """BUG-4857: the driving constraints on curves ``geometry`` in words ("Distance 3 'width'"), sizes and locks first."""
+    wanted = set(geometry)
+    found = [(c.Type not in _HOLDS, number, c) for number, c in enumerate(sketch.Constraints, 1)
+             if c.Driving and wanted & {c.First, c.Second, c.Third}]
+    names = [f"{c.Type} {number}" + (f" {c.Name!r}" if c.Name else "") for _rank, number, c in sorted(
+        found, key=lambda item: item[:2])]
+    return ", ".join(names[:4]) + (f" and {len(names) - 4} more" if len(names) > 4 else "") if names \
+        else "the constraints on the curves joined to it"
+
+
 def _count(ctx: HandlerContext, sketch) -> int:
     return int(getattr(sketch, "GeometryCount", 0))
 
@@ -147,7 +170,7 @@ def trim_sketch_geometry(ctx: HandlerContext) -> None:
     geometry = _index(_require(ctx, "geometry"), name="geometry", count=_count(ctx, sketch))
     point = _point(_require(ctx, "point"), "point", FoamApp)
     _recompute(ctx, sketch)  # the solver must hold the geometry before it can trim
-    before, count = _signature(sketch), _count(ctx, sketch)
+    before, count, held = _signature(sketch), _count(ctx, sketch), edit_snapshot(sketch)
     try:
         sketch.trim(geometry, point)
     except Exception as exc:  # noqa: BLE001 - the Sketcher's reason is the message
@@ -156,14 +179,27 @@ def trim_sketch_geometry(ctx: HandlerContext) -> None:
         raise GeometryError(
             f"nothing to trim: geometry {geometry} is not crossed by another curve near "
             f"({point.x:g}, {point.y:g}); draw or extend the cutting curve first")
-    _finish(ctx, sketch, "sketch_trim", geometry=geometry, geometry_count=_count(ctx, sketch))
+    _finish(ctx, sketch, "sketch_trim", geometry=geometry, geometry_count=_count(ctx, sketch),
+            **edit_changes(sketch, held))
 
 
 # ----------------------------------------------------------------- extend
 
 
+def record_geometry(sketch, curves=None) -> None:
+    """Record ``sketch``'s geometry for Undo as it is now: the Sketcher's addMove, and its extend on an arc, change
+    the curves in place before the undo step takes its copy, so an Undo or a refusal kept the changed curves.
+    ``curves``: what to put there instead."""
+    sketch.Geometry = sketch.Geometry if curves is None else curves
+
+
+def _curve_length(geometry) -> float:
+    return float(geometry.length())
+
+
 def extend_sketch_geometry(ctx: HandlerContext) -> None:
-    """CAD.SKETCH.EXTEND: lengthen one end of a line or arc by ``length`` (negative shortens)."""
+    """CAD.SKETCH.EXTEND: lengthen one end of a line or arc by ``length`` (negative shortens), measured along
+    the curve. Refused when a constraint keeps the end from going there."""
     sketch = _sketch(ctx)
     geometry = _index(_require(ctx, "geometry"), name="geometry", count=_count(ctx, sketch))
     end = _endpoint(_require(ctx, "end"), "end")
@@ -172,13 +208,52 @@ def extend_sketch_geometry(ctx: HandlerContext) -> None:
         raise GeometryError("extend length must not be zero")
     _recompute(ctx, sketch)
     before = _signature(sketch)
+    curve = sketch.Geometry[geometry]
+    increment, target, was, curves = length, None, None, sketch.Geometry
+    if type(curve).__name__ in ("LineSegment", "ArcOfCircle"):
+        was = _curve_length(curve)
+        if was + length <= _HELD_TOLERANCE:
+            raise GeometryError(f"cannot shorten geometry {geometry} by {-length:g} mm: it is {was:g} mm long")
+    if type(curve).__name__ == "ArcOfCircle":  # BUG-4827: the Sketcher adds an angle to an arc's end
+        increment = length / curve.Radius
+        if was / curve.Radius + increment > 2.0 * math.pi - 1e-9:
+            raise GeometryError(f"cannot extend geometry {geometry} by {length:g} mm: the arc would make a full turn "
+                                f"(at most {2.0 * math.pi * curve.Radius - was:g} mm are left)")
+        moved = sketch.getPoint(geometry, end) - curve.Center
+        turn = increment if end == 2 else -increment
+        target = curve.Center + _foamcad().Vector(moved.x * math.cos(turn) - moved.y * math.sin(turn),
+                                                  moved.x * math.sin(turn) + moved.y * math.cos(turn), 0)
+        locked = blocked(sketch)
+        if geometry in locked:
+            raise GeometryError(f"geometry {geometry} is held by its constraints and cannot be extended by {length:g} "
+                                f"mm: {held_by(sketch, [geometry])}; change or remove what holds it first")
+        for c in sketch.Constraints:  # a line joined to that end goes with it, or the solver would meet half way
+            for one, pos, other, other_pos in ((c.First, c.FirstPos, c.Second, c.SecondPos),
+                                               (c.Second, c.SecondPos, c.First, c.FirstPos)):
+                if c.Type == "Coincident" and (one, pos) == (geometry, end) and other >= 0 \
+                        and other not in locked and _is_line(curves[other]):
+                    setattr(curves[other], "StartPoint" if other_pos == 1 else "EndPoint", target)
+    elif was is not None:
+        away = sketch.getPoint(geometry, end) - sketch.getPoint(geometry, 3 - end)
+        target = sketch.getPoint(geometry, 3 - end) + away * ((was + length) / was)
+    record_geometry(sketch, curves)
     try:
-        sketch.extend(geometry, length, end)
+        sketch.extend(geometry, increment, end)
     except Exception as exc:  # noqa: BLE001
         raise GeometryError(f"cannot extend geometry {geometry} by {length:g} mm: {exc}. "
                             "Extend applies to lines and circular arcs.") from exc
     if _signature(sketch) == before:
         raise GeometryError(f"extending geometry {geometry} changed nothing")
+    # BUG-4857: the solver may have put the end back, or slid the whole curve instead of lengthening it
+    sketch.solve()
+    grown = _curve_length(sketch.Geometry[geometry]) - was
+    gap = (sketch.getPoint(geometry, end) - target).Length
+    if gap > _HELD_TOLERANCE or abs(grown) < _HELD_TOLERANCE:
+        raise GeometryError(f"geometry {geometry} is held by its constraints and cannot be extended by {length:g} mm: "
+                            f"{held_by(sketch, [geometry])}; change or remove what holds it first")
+    if abs(grown - length) > _HELD_TOLERANCE:
+        ctx.warnings.append(f"geometry {geometry} changed by {grown:g} mm, not {length:g} mm: its constraints moved the "
+                            f"other end as well ({held_by(sketch, [geometry])})")
     _finish(ctx, sketch, "sketch_extend", geometry=geometry, end=end, length_mm=length)
 
 
@@ -217,23 +292,36 @@ def mirror_sketch_geometry(ctx: HandlerContext) -> None:
     if reference in sources:
         raise GeometryError("the mirror line cannot be one of the geometries being mirrored")
     Sketcher = __import__("Sketcher")
-    before = _count(ctx, sketch)
+    before, constraints = _count(ctx, sketch), sketch.ConstraintCount
+    was_over = sketch_status(sketch)["state"] == STATE_OVER
     try:
-        sketch.addSymmetric(sources, reference, position)
+        sketch.addSymmetric(sources, reference, position, True)
     except Exception as exc:  # noqa: BLE001
         raise GeometryError(f"cannot mirror {sources}: {exc}") from exc
     created = list(range(before, _count(ctx, sketch)))
     if len(created) != len(sources):
         raise GeometryError("mirror added no geometry")
-    # Tie each copy to its original (addSymmetric only copies). A mirrored arc runs the other way round, so
-    # its end points swap. Kinds that carry no point the solver can pin completely (ellipses, B-splines) are
-    # tied by the points they do have and reported as partly tied; the rest are reported untied.
+    # BUG-4856: the Sketcher ties the copies itself and then leaves out the constraints of the originals, which
+    # together with the ties over-constrained every dimensioned curve. It ties no B-spline: that is done here by
+    # its end points. If its ties are rejected they are taken out and each curve is tied, or left free, on its own.
+    sketch.solve()
+    rejected = not was_over and sketch_status(sketch)["state"] == STATE_OVER
+    if rejected:
+        for number in range(sketch.ConstraintCount - 1, constraints - 1, -1):
+            if sketch.Constraints[number].Type != "InternalAlignment":
+                sketch.delConstraint(number)
+    # A mirrored arc runs the other way round, so its end points swap. Kinds that carry no point the solver can
+    # pin completely (ellipses, B-splines) are tied by the points they do have and reported as partly tied; the
+    # rest are reported untied.
     tied, partly, untied = [], [], []
     for source, copy in zip(sources, created):
         kind = type(sketch.Geometry[source]).__name__
         pairs, whole = _MIRROR_TIES.get(kind, ((), False))
         if not pairs:
             untied.append(copy)
+            continue
+        if not rejected and kind != "BSplineCurve":
+            (tied if whole else partly).append(copy)
             continue
         numbers = []
         for a, b in pairs:
@@ -258,6 +346,20 @@ def mirror_sketch_geometry(ctx: HandlerContext) -> None:
 # ----------------------------------------------------------------- offset
 
 
+def _arc_about(centre, radius, start, middle, end, Part, FoamApp):
+    """The arc of ``radius`` about ``centre`` between the directions of ``start`` and ``end``, through ``middle``'s.
+
+    BUG-4830: the angles come from the points. A curve's own parameters count from its own axis, which turns with
+    the curve and may run clockwise, while a new circle counts from the sketch's X axis.
+    """
+    first, half, last = (math.atan2(p.y - centre.y, p.x - centre.x) for p in (start, middle, end))
+    full = 2.0 * math.pi
+    if (half - first) % full > (last - first) % full:  # it runs clockwise from start to end
+        first, last = last, first
+    circle = Part.Circle(FoamApp.Vector(centre.x, centre.y, 0), FoamApp.Vector(0, 0, 1), radius)
+    return Part.ArcOfCircle(circle, first, first + (last - first) % full)
+
+
 def _to_sketch_geometry(edge, Part, FoamApp):
     curve = edge.Curve
     name = type(curve).__name__
@@ -266,8 +368,9 @@ def _to_sketch_geometry(edge, Part, FoamApp):
     if name == "Circle":
         if edge.isClosed():
             return Part.Circle(curve.Center, FoamApp.Vector(0, 0, 1), curve.Radius)
-        circle = Part.Circle(curve.Center, FoamApp.Vector(0, 0, 1), curve.Radius)
-        return Part.ArcOfCircle(circle, edge.FirstParameter, edge.LastParameter)
+        first, last = edge.FirstParameter, edge.LastParameter
+        return _arc_about(curve.Center, curve.Radius, edge.valueAt(first), edge.valueAt((first + last) / 2),
+                          edge.valueAt(last), Part, FoamApp)
     raise GeometryError(f"offset produced a {name}; only lines, circles and circular arcs are offset")
 
 
@@ -298,8 +401,11 @@ def _offset_single(geometry, index, distance, FoamApp, Part):
     radius = geometry.Radius + distance
     if radius <= _TOL:
         raise GeometryError(f"offset {distance:g} mm collapses geometry {index} (radius {geometry.Radius:g} mm)")
-    circle = Part.Circle(geometry.Center, FoamApp.Vector(0, 0, 1), radius)
-    return [circle if kind == "Circle" else Part.ArcOfCircle(circle, geometry.FirstParameter, geometry.LastParameter)]
+    if kind == "Circle":
+        return [Part.Circle(geometry.Center, FoamApp.Vector(0, 0, 1), radius)]
+    first, last = geometry.FirstParameter, geometry.LastParameter
+    return [_arc_about(geometry.Center, radius, geometry.value(first), geometry.value((first + last) / 2),
+                       geometry.value(last), Part, FoamApp)]
 
 
 def _offset_chain(wire, first, distance, FoamApp, Part):
@@ -339,7 +445,7 @@ def offset_sketch_geometry(ctx: HandlerContext) -> None:
     re-joined; an open chain of several curves offsets to the left of its first
     curve. ``both`` adds the opposite-side copy as well; ``cap="round"`` closes an
     open line, arc or chain into a slot with a half circle at each end. The originals
-    stay, and a failing side adds nothing.
+    stay, and a failing side adds nothing. The offset of construction geometry is construction too.
     """
     sketch = _sketch(ctx)
     sources = _indices(ctx, sketch)
@@ -350,11 +456,27 @@ def offset_sketch_geometry(ctx: HandlerContext) -> None:
         raise GeometryError(f"cap must be one of {', '.join(repr(c) for c in _CAPS)}; got {cap!r}")
     results = offset_geometry(sketch, sources, distance, both, cap)
     before = _count(ctx, sketch)
+    construction = all(sketch.getConstruction(index) for index in sources)  # BUG-4866
     for geometry in results:
-        sketch.addGeometry(geometry, False)
+        sketch.addGeometry(geometry, construction)
     created = list(range(before, _count(ctx, sketch)))
     _finish(ctx, sketch, "sketch_offset", source=sources, created=created, distance_mm=distance,
             both=both, cap=cap)
+
+
+def closed_outline(sketch, sources):
+    """The closed wire several curves form, else None (the Offset Entities panel asks which side is out)."""
+    if len(sources) < 2:
+        return None
+    Part = __import__("Part")
+    wire = Part.Wire(Part.sortEdges([sketch.Geometry[index].toShape() for index in sources])[0])
+    return wire if wire.isClosed() else None
+
+
+def inside_outline(sketch, sources, point) -> bool:
+    """Whether *point* (sketch-local) is inside the closed outline *sources* form; False when they form none."""
+    wire = closed_outline(sketch, sources)
+    return wire is not None and __import__("Part").Face(wire).isInside(point, 1e-7, True)
 
 
 def offset_geometry(sketch, sources, distance, both=False, cap="none") -> list:
@@ -882,6 +1004,7 @@ def corner_trim_sketch(ctx: HandlerContext) -> None:
             raise GeometryError(f"the pick on geometry {index} sits on the corner; pick the part of the line to keep")
         keep_pos = max(keep)[1]
         plans.append((index, 3 - keep_pos))  # the end that moves is the other one
+    far = {index: sketch.getPoint(index, 3 - move_pos) for index, move_pos in plans}
     old = [i for i, c in enumerate(sketch.Constraints)
            if c.Type == "Coincident" and {c.First, c.Second} == {first, second}]
     for index, move_pos in plans:
@@ -889,6 +1012,13 @@ def corner_trim_sketch(ctx: HandlerContext) -> None:
     for i in reversed(old):
         sketch.delConstraint(i)
     sketch.addConstraint(Sketcher.Constraint("Coincident", plans[0][0], plans[0][1], plans[1][0], plans[1][1]))
+    sketch.solve()
+    for index, move_pos in plans:  # BUG-4857: a held line slid along, or did not reach the corner
+        if (sketch.getPoint(index, move_pos) - corner).Length > _HELD_TOLERANCE or (
+                sketch.getPoint(index, 3 - move_pos) - far[index]).Length > _HELD_TOLERANCE:
+            raise GeometryError(f"geometry {index} is held by its constraints and cannot end at the corner "
+                                f"({corner.x:g}, {corner.y:g}): {held_by(sketch, [index])}; change or remove what holds "
+                                "it first")
     _finish(ctx, sketch, "sketch_corner_trim", geometry=[first, second], corner=[corner.x, corner.y])
 
 
@@ -968,11 +1098,13 @@ def convert_geometry(sketch, shapes, mode) -> tuple:
     """
     FoamApp = _foamcad()
     Part = __import__("Part")
-    inverse = sketch.getGlobalPlacement().inverse().toMatrix()
+    from .partdesign import container_frame  # noqa: PLC0415
+
+    inverse = sketch.getGlobalPlacement().inverse()
     results, approximate = [], []
-    for _obj, shape in shapes:
-        local = shape.copy()
-        local.transformShape(inverse)
+    for obj, shape in shapes:
+        local = shape.copy()  # F-21-1: in the frame of the part that holds `obj`
+        local.transformShape((inverse if obj is None else inverse.multiply(container_frame(obj))).toMatrix())
         if mode == "intersect":
             edges = [e for wire in local.slice(FoamApp.Vector(0, 0, 1), 0) for e in wire.Edges]
         else:
@@ -1018,6 +1150,7 @@ def convert_sketch_geometry(ctx: HandlerContext) -> None:
 
     if link:
         before = _external_count(sketch)
+        held = len(sketch.ExternalGeo)
         seen = set()
         for obj, shape in shapes:
             whole = obj.Shape
@@ -1030,7 +1163,8 @@ def convert_sketch_geometry(ctx: HandlerContext) -> None:
         if _external_count(sketch) == before:
             raise GeometryError("no edge could be linked from these sources")
         _finish(ctx, sketch, "sketch_convert", source=[str(s) for s in sources], mode=mode, link=True,
-                created=[], linked=_external_count(sketch) - before)
+                created=[], linked=_external_count(sketch) - before,
+                external_geometry=[-1 - i for i in range(held, len(sketch.ExternalGeo))])
         return
 
     results, approximate = convert_geometry(sketch, shapes, mode)
@@ -1045,6 +1179,28 @@ def convert_sketch_geometry(ctx: HandlerContext) -> None:
 # -------------------------------------------------------- set a dimension
 
 _DATUM_KINDS = {"Distance", "DistanceX", "DistanceY", "Radius", "Diameter", "Angle"}
+
+
+def refuse_other_driver(regions, sketch, index: int) -> None:
+    """PLAN-038 (F-4-1, F-4-6): an expression or a parameter puts its own value back at the next rebuild."""
+    from .drivers import refuse_driven  # noqa: PLC0415
+
+    name = sketch.Constraints[index].Name
+    refuse_driven(sketch, f"Constraints.{name}" if name else f"Constraints[{index}]", name or f"Constraint{index + 1}")
+    refuse_parameter(regions, sketch, name)
+
+
+def refuse_parameter(regions, sketch, name: str) -> None:
+    """Refuse to change the dimension *name* by hand while a parameter drives it."""
+    from ..param.registry import BindingKind, registry_of  # noqa: PLC0415 - lazy: param imports cad
+    from ..param.targets import same_object  # noqa: PLC0415
+
+    registry = registry_of(regions)
+    for parameter in registry.parameters.values() if name and registry is not None else ():
+        if any(b.kind is BindingKind.SKETCH and b.object_name == sketch.Name and b.target == name
+               and same_object(registry, sketch.Document, b) for b in parameter.all_bindings):
+            raise GeometryError(f"{name} is driven by the parameter {parameter.display_name}. "
+                                f"Change the parameter instead.")
 
 
 def constraint_set_value(ctx: HandlerContext) -> None:
@@ -1069,6 +1225,7 @@ def constraint_set_value(ctx: HandlerContext) -> None:
         raise GeometryError(f"constraint {index} is a {constraint.Type} constraint, not a dimension: it has no value")
     if not constraint.Driving:
         raise GeometryError(f"constraint {index} is a reference dimension (it measures); make it driving first")
+    refuse_other_driver(ctx.regions, sketch, index)
     value = _require(ctx, "value")
     number = math.radians(to_deg(value)) if constraint.Type == "Angle" else to_mm(value)
     old = constraint.Value
@@ -1080,7 +1237,7 @@ def constraint_set_value(ctx: HandlerContext) -> None:
     snapshot = _param._dressup_snapshot(doc) if doc is not None else {}
     # BUG-3637/3845: the recompute below runs before _finish's, which would then count what this edit broke (an
     # open revolve profile, a fillet whose edges were not found again) as broken before it, and commit.
-    already = invalid_names(doc) if snapshot else set()
+    already = invalid_names(doc, ctx) if snapshot else set()
     from .sketch_datum import DatumError, datum_scale, set_datum  # noqa: PLC0415 - BUG-2280/2292/2293
 
     old = old / datum_scale(sketch, index)  # an ellipse axis holds 2 x its radius; the value here is the radius

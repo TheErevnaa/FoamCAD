@@ -154,6 +154,12 @@ class Geometry(unittest.TestCase):
         self.assertTrue(R.follows([0, 0], [45, 0], 3.0, 10.0, pixels_per_mm_after=20.0))  # perspective: mean 15
         self.assertTrue(R.follows([0, 0], [9, 0], 7.0, 1.0))  # 2 px of rounding on a short move
 
+    def test_zero_point(self):
+        pad = {"centre": [751.0, 500.0], "increase": [0.0, -1.0], "pixels_per_mm": 3.3}
+        self.assertEqual(R.zero_point(pad, 10.0), [751.0, 533.0])  # drawn at the end of the default 10 mm
+        self.assertEqual(R.zero_point(pad, None), [751.0, 500.0])
+        self.assertEqual(R.zero_point(dict(pad, pixels_per_mm=None), 10.0), [751.0, 500.0])
+
     def test_below_fold(self):
         fields = [{"field": "a", "rect": [0, 10, 50, 20], "kind": "spin"},
                   {"field": "b", "full_rect": [0, 400, 50, 20], "rect": [0, 400, 50, 5], "kind": "checkbox"},

@@ -17,6 +17,7 @@ import FoamApp as App
 import FoamGui as Gui
 import Part
 from PySide6 import QtCore, QtTest, QtWidgets
+from job_wait import wait_idle
 
 V = App.Vector
 failed, passed = [], [0]
@@ -124,6 +125,7 @@ def scenario(doc):
     check(box is not None, 'a preview is shown for the picked direction (bbox %s)' % (box,))
     # the walls cut: a flush plane at y=0 and at y=10/sqrt2 leave z-extent from the tilted cut
     dock._foamcad_apply_button.click()
+    wait_idle(120.0)  # the commit runs in a worker
     settle(700)
     thk = [o for o in doc.Objects if o.Name not in ('Plate', 'Ref') and hasattr(o, 'Walls')]
     check(len(thk) == 1, 'Done commits one Thicken feature (%s)' % [o.Name for o in doc.Objects])

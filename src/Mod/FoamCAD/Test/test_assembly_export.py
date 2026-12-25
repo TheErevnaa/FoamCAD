@@ -41,6 +41,9 @@ class Object:
     def isDerivedFrom(self, type_id):
         return self.TypeId == type_id
 
+    def hasExtension(self, _name):
+        return False
+
     def getGlobalPlacement(self):
         return self.Placement
 
@@ -156,6 +159,7 @@ class TestAssemblyExport(unittest.TestCase):
         part.Label, part.FoamCADPartNumber = "PartA", "P-001"
         proxy = Object(document, "PartA_LW", "Part::Feature")
         proxy.Label = "PartA (lightweight box)"
+        proxy.FoamCADLightweightProxy = '{"source": "PartA", "bbox": []}'
         objects.update({o.Name: o for o in (root, part, proxy)})
         link = Object(document, "LA", "App::Link", Placement(), proxy)
         link.FoamCADExactSource = "PartA"

@@ -42,7 +42,7 @@ from .tolerance_health import valid_in_own_frame  # noqa: E402 - BUG-2497: the o
 import json
 import math
 
-from ..facade.dispatch import HandlerContext
+from ..facade.dispatch import HandlerContext, _consumes
 from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.params import input_error
 from .handlers import (
@@ -111,6 +111,11 @@ def _save(obj, record: dict | None) -> None:
 
 def _is_profile(obj) -> bool:
     return obj.TypeId in _PROFILE_TYPES or obj.isDerivedFrom("Part::Part2DObject")
+
+
+def _is_cutter(obj) -> bool:
+    """What a hole or pocket command made only to cut with; no body of the user's."""
+    return obj.Name.startswith(("HoleTool", "PocketTool"))
 
 
 def _is_structural(obj) -> bool:
@@ -246,7 +251,8 @@ def _read_links(obj) -> dict:
     links = {}
     for prop in obj.PropertiesList:
         kind = obj.getTypeIdOfProperty(prop)
-        if kind not in LINK_TYPES or prop in _DERIVED_LINKS:
+        if kind not in LINK_TYPES or prop in _DERIVED_LINKS \
+                or {"ReadOnly", "Immutable"} & set(obj.getPropertyStatus(prop)):
             continue
         value = getattr(obj, prop)
         if kind in _LINK_SINGLE:
@@ -312,6 +318,23 @@ def inputs_of(obj) -> list[str]:
 def users_of(doc, name: str) -> list[str]:
     """Names of the objects built from *name*, held or live."""
     return [o.Name for o in doc.Objects if o.Name != name and name in inputs_of(o)]
+
+
+def waits_for(obj):
+    """The feature that failed to rebuild and that *obj* waits for, or None (F-2-2).
+
+    The recompute skips everything built on a failed feature; such an object keeps its shape from before.
+    """
+    state = getattr(obj, "State", None) or ()
+    if "Touched" not in state or "Invalid" in state or load(obj) is not None:
+        return None
+    return next((o for o in getattr(obj, "OutListRecursive", ()) if "Invalid" in o.State), None)
+
+
+def waiting_text(body, failed) -> str:
+    name, cause = body.Label or body.Name, failed.Label or failed.Name
+    return (f"{name} still has its shape from before: it waits for {cause}, which could not rebuild. "
+            f"Undo, or edit or suppress {cause}.")
 
 
 def descendants(doc, name: str) -> list[str]:
@@ -462,15 +485,18 @@ def hold(doc, names, reason: dict) -> list[str]:
         if record is None:
             shell = _is_profile(obj)
             record = {"links": {}, "visible": bool(getattr(obj, "Visibility", True)), "shell": shell,
-                      "reasons": []}
+                      "reasons": [], "owner": [obj.Name, getattr(obj, "ID", None)]}
             if not shell:
                 refs = _lost_edge_refs(obj) if reason["kind"] == ERROR else None
                 if refs:
                     record["edge_refs"] = refs
                 record["links"] = _read_links(obj)
+                record["ids"] = {n: getattr(doc.getObject(n), "ID", None) for n in link_targets(record["links"])}
                 _clear_links(obj, record["links"])
                 _empty_shape(obj)
             if hasattr(obj, "Visibility"):
+                # F-16-11: Undo brings Visibility back only for an object the step has already changed
+                _save(obj, record)
                 obj.Visibility = False
         record["reasons"] = [r for r in record["reasons"] if (r["kind"], r.get("root")) !=
                              (reason["kind"], reason.get("root"))] + [dict(reason)]
@@ -479,6 +505,25 @@ def hold(doc, names, reason: dict) -> list[str]:
     for name in held:
         doc.getObject(name).purgeTouched()
     return held
+
+
+def is_held_copy(obj) -> bool:
+    """F-12-30: whether the hold record of *obj* was copied with it from another feature. The record names features;
+    the ids tell a copy in another document, where the same names may be free or belong to other features."""
+    owner = (load(obj) or {}).get("owner")
+    return owner is not None and owner != [obj.Name, getattr(obj, "ID", None)]
+
+
+def lost_inputs(doc, obj) -> list[str]:
+    """The inputs the hold record of *obj* names that this document does not have."""
+    record = load(obj) or {}
+    ids = record.get("ids", {}) if is_held_copy(obj) else {}
+    lost = []
+    for name in link_targets(record.get("links") or {}):
+        source = doc.getObject(name)
+        if source is None or (name in ids and getattr(source, "ID", None) != ids[name]):
+            lost.append(name)
+    return lost
 
 
 def _unhold(doc, obj, record: dict) -> None:
@@ -524,23 +569,32 @@ def release(doc, predicate, keep=frozenset()) -> list[str]:
     return restored
 
 
+#: Marks an object the bar or a suppression made visible, until it is hidden again (PLAN-038 F-3-8). It stands in the
+#: document, so it survives a save and never mixes up two documents. An object the user had shown is not marked.
+REVEALED_PROP = "FoamRevealed"
+
+
+def _reveal(obj) -> None:
+    if not hasattr(obj, "Visibility") or obj.Visibility:
+        return
+    obj.Visibility = True
+    if REVEALED_PROP not in obj.PropertiesList:
+        obj.addProperty("App::PropertyBool", REVEALED_PROP, "FoamCAD",
+                        "Shown by the rollback bar or a suppression; hidden again afterwards", 12)  # Hidden, Output
+    setattr(obj, REVEALED_PROP, True)
+
+
 def _restore_revealed(doc) -> None:
     """Hide again the inputs a bar/suppression showed when its last reason is gone."""
-    revealed = [name for name in _REVEALED if doc.getObject(name) is not None]
-    for name in revealed:
-        if not _held_roots_for(doc, name):
-            obj = doc.getObject(name)
-            if hasattr(obj, "Visibility") and any(not (load(doc.getObject(user)) or {}).get("reasons")
-                                                  for user in users_of(doc, name)):
-                obj.Visibility = False
-            _REVEALED.discard(name)
-
-
-_REVEALED: set[str] = set()
-
-
-def _held_roots_for(doc, name: str) -> bool:
-    return any(load(doc.getObject(user)) for user in users_of(doc, name))
+    for obj in list(doc.Objects):
+        if not getattr(obj, REVEALED_PROP, False):
+            continue
+        users = [doc.getObject(name) for name in users_of(doc, obj.Name)]
+        if any(load(user) for user in users):
+            continue
+        setattr(obj, REVEALED_PROP, False)
+        if any(_consumes(user, obj) for user in users):
+            obj.Visibility = False
 
 
 def reveal_inputs(doc, roots) -> None:
@@ -551,10 +605,39 @@ def reveal_inputs(doc, roots) -> None:
             continue
         for source in inputs_of(obj):
             src = doc.getObject(source)
-            if src is not None and not _is_profile(src) and not _is_structural(src) and load(src) is None \
-                    and hasattr(src, "Visibility") and "Shape" in src.PropertiesList:
-                src.Visibility = True
-                _REVEALED.add(source)
+            if src is not None and not (_is_profile(src) or _is_structural(src) or _is_cutter(src)) and load(src) is None \
+                    and "Shape" in src.PropertiesList:
+                _reveal(src)
+
+
+def left_shown(doc) -> list:
+    """[(base, [what is made from it])]: earlier stages an older version left visible after the bar or a suppression.
+
+    It kept no record, and a base shown on purpose looks the same, so this is something to ask about, not to change.
+    Only a base whose user has been held at some time counts: its hold property stays, empty.
+    """
+    from .assembly_operations import _visible_consumers  # noqa: PLC0415
+
+    def solid(obj) -> bool:
+        return bool(getattr(getattr(obj, "Shape", None), "Solids", None))
+
+    found = []
+    for obj in doc.Objects:
+        if not getattr(obj, "Visibility", False) or getattr(obj, REVEALED_PROP, False) \
+                or not any(HOLD_PROP in user.PropertiesList and _consumes(user, obj) for user in obj.InList):
+            continue
+        over = [user for user in _visible_consumers(obj) if solid(user)]
+        if over and solid(obj):
+            found.append((obj, over))
+    return found
+
+
+def left_shown_text(base, over) -> str:
+    last = ", ".join(obj.Label for obj in over)
+    text = f"{base.Label} is shown together with {last}, which is made from it."
+    if base.getParentGeoFeatureGroup() is not None:  # a component or part is exported and weighed as it is shown
+        text = f"{base.Label} is shown together with {last}, which is made from it. Exports and masses count both."
+    return text
 
 
 def sync_held(doc) -> None:
@@ -630,8 +713,8 @@ def set_bar(doc, root: str, position: str) -> list[str]:
     for name in held:
         doc.getObject(name).purgeTouched()
     reveal_inputs(doc, [root] if position == "before" else [])
-    if position == "after" and hasattr(target, "Visibility") and load(target) is None:
-        target.Visibility = True
+    if position == "after" and load(target) is None:
+        _reveal(target)
     return held
 
 
@@ -656,22 +739,72 @@ def is_bypassable(obj) -> bool:
 
 
 def suppressed_state(obj) -> bool:
-    """Whether *obj* is suppressed: its native ``Suppressed`` flag, or the bypass of a Part fillet/chamfer."""
-    if is_bypassable(obj):
-        return _bypass_record(obj) is not None and any(r["kind"] == SUPPRESS for r in reasons(obj))
-    return bool(getattr(obj, "Suppressed", False))
+    """Whether *obj* itself is suppressed: its ``Suppressed`` flag, or a hold of its own (CAD.FEATURE.SUPPRESS, the
+    bypass of a Part fillet/chamfer)."""
+    return bool(getattr(obj, "Suppressed", False)) or any(
+        r["kind"] == SUPPRESS and r.get("root") == obj.Name for r in (load(obj) or {}).get("reasons", ()))
+
+
+def held_by_user(obj) -> bool:
+    """Whether CAD.FEATURE.SUPPRESS holds *obj*: it has no shape then, a flagged or bypassed one passes its base."""
+    return suppressed_state(obj) and not getattr(obj, "Suppressed", False) and not _bypass_record(obj)
+
+
+def _set_flag(obj, wanted: bool) -> None:
+    obj.Suppressed = wanted
+    if load(obj) is not None:
+        obj.purgeTouched()  # a held feature must never be recomputed
+
+
+def suppressed_parent(doc, obj) -> str | None:
+    """The feature to unsuppress instead of *obj*, which is suppressed only because that one is. F-12-30: a copy of a
+    suppressed feature is restored by itself, also when its original is gone."""
+    root = next((r["root"] for r in reasons(obj) if r["kind"] == SUPPRESS), None)
+    if root is None or suppressed_state(obj) or doc.getObject(root) is None or (
+            is_held_copy(obj) and load(obj)["owner"][0] == root):
+        return None
+    return root
+
+
+def release_suppressed(doc, obj) -> list[str]:
+    """F-12-23: take back every kind of suppression *obj* has of its own: the ``Suppressed`` flag, the hold and the
+    bypass. Returns the names of the features that compute again. Ask `suppressed_parent` before."""
+    alone = not suppressed_state(obj)  # a copy: its record names the original
+    if any(r["kind"] == SUPPRESS for r in (load(obj) or {}).get("reasons", ())):
+        lost = lost_inputs(doc, obj)
+        if lost:
+            raise GeometryError(
+                f"{obj.Label} cannot be restored: this document does not have the features it is made from "
+                f"({', '.join(lost)}). Restore the original first, then copy it together with them.")
+    flagged = bool(getattr(obj, "Suppressed", False))
+    if flagged:
+        _set_flag(obj, False)
+    restored = release(doc, lambda o, r: r["kind"] == SUPPRESS and (
+        o.Name == obj.Name if alone else r.get("root") == obj.Name))
+    record = _bypass_record(obj)
+    if record:
+        for name in record.get("consumers", []):
+            consumer = doc.getObject(name)
+            if consumer is not None:
+                replace_input(doc, consumer, record.get("base", ""), obj.Name)
+        base_obj = doc.getObject(record.get("base", ""))
+        if record.get("revealed") and base_obj is not None:
+            base_obj.Visibility = False
+        setattr(obj, BYPASS_PROP, "")
+    return restored if obj.Name in restored or not flagged else [obj.Name, *restored]
 
 
 def apply_suppressed(doc, obj, wanted: bool) -> None:
     """Suppress or restore one feature. A Part fillet/chamfer has no ``Suppressed`` property (and an empty edge
     list is an error), so it is bypassed: its consumers are re-linked to its base and it is held out of the
     recompute (the same hold CAD.FEATURE.SUPPRESS uses); restoring re-links the consumers back."""
-    if not is_bypassable(obj):
-        obj.Suppressed = bool(wanted)
-        return
     if bool(wanted) == suppressed_state(obj):
         return
-    if wanted:
+    if not wanted:
+        release_suppressed(doc, obj)
+    elif not is_bypassable(obj):
+        _set_flag(obj, True)
+    else:
         base = _base_name(obj)
         if not base:
             raise GeometryError(f"{obj.Name} has no base to pass through; it cannot be suppressed")
@@ -690,17 +823,6 @@ def apply_suppressed(doc, obj, wanted: bool) -> None:
             obj.setEditorMode(BYPASS_PROP, 2)
         setattr(obj, BYPASS_PROP, json.dumps({"base": base, "consumers": consumers, "revealed": revealed}))
         obj.purgeTouched()
-        return
-    record = _bypass_record(obj) or {}
-    release(doc, lambda _o, r: r["kind"] == SUPPRESS and r.get("root") == obj.Name)
-    for name in record.get("consumers", []):
-        consumer = doc.getObject(name)
-        if consumer is not None:
-            replace_input(doc, consumer, record.get("base", ""), obj.Name)
-    base_obj = doc.getObject(record.get("base", ""))
-    if record.get("revealed") and base_obj is not None:
-        base_obj.Visibility = False
-    setattr(obj, BYPASS_PROP, "")
 
 
 # -------------------------------------------------------- failures after a rebuild
@@ -785,6 +907,9 @@ def mark_failures(ctx: HandlerContext, doc, failed: list, cause: str) -> list[di
 
 def settle(ctx: HandlerContext, doc, already: set, *, cause: str, on_failure: str) -> list[dict]:
     """After a rebuild: refuse (rolling the command back) or record error states for what failed."""
+    from .feature_repair import say_lost  # noqa: PLC0415 - imports this module
+
+    say_lost(ctx, doc, already)
     failed = failed_after(doc, already)
     if not failed:
         return []
@@ -843,7 +968,7 @@ def rollback(ctx: HandlerContext) -> None:
     doc = _doc(ctx)
     params = ctx.command.params
     on_failure = _on_failure(ctx)
-    already = invalid_names(doc)
+    already = invalid_names(doc, ctx)
     if params.get("roll_forward"):
         current = bar(doc)
         if current is None:
@@ -854,6 +979,10 @@ def rollback(ctx: HandlerContext) -> None:
         recompute(ctx, doc)
         rows = settle(ctx, doc, already - set(restored),
                       cause=f"rolling forward from {current['root']}", on_failure=on_failure)
+        root = doc.getObject(current["root"])
+        for base, over in left_shown(doc):  # a bar set and saved by an older version
+            if root is not None and (base is root or base.Name in inputs_of(root)):
+                ctx.warnings.append(f"CAD.HISTORY.ROLLBACK: {left_shown_text(base, over)}")
         _record_all(ctx, doc, restored)
         ctx.artifacts.append(OperationArtifact(kind="rollback", payload={
             "bar": None, "restored": restored, "errors": rows}))
@@ -889,6 +1018,15 @@ def rollback(ctx: HandlerContext) -> None:
         "bar": {"root": target.Name, "position": position}, "held": held}))
 
 
+def hold_suppressed(doc, target, below) -> None:
+    """Hold *target*, and with it the features *below* it, as suppressed by the user."""
+    hold(doc, [target.Name], {"kind": SUPPRESS, "root": target.Name, "detail": "suppressed by the user"})
+    child = {"kind": SUPPRESS, "root": target.Name,
+             "detail": f"suppressed because its parent {target.Label or target.Name} is suppressed"}
+    hold(doc, below, child)
+    reveal_inputs(doc, [target.Name])
+
+
 def suppress(ctx: HandlerContext) -> None:
     """CAD.FEATURE.SUPPRESS: suppress (default) or unsuppress a feature; dependents go with it, and are reported."""
     doc = _doc(ctx)
@@ -903,7 +1041,7 @@ def suppress(ctx: HandlerContext) -> None:
     if _is_structural(target):
         raise input_error(GeometryError(f"CAD.FEATURE.SUPPRESS: {target.Name} is not a model feature"))
     on_failure = _on_failure(ctx)
-    already = invalid_names(doc)
+    already = invalid_names(doc, ctx)
     if is_body_feature(target):  # BUG-632: PartDesign features carry a native Suppressed flag
         _suppress_body_feature(ctx, doc, target, wanted, already, on_failure)
         return
@@ -914,13 +1052,7 @@ def suppress(ctx: HandlerContext) -> None:
                 f"CAD.FEATURE.SUPPRESS: suppressing {target.Name} would also suppress {len(below)} dependent "
                 f"feature(s): {', '.join(below)}. Pass dependents='suppress' to allow it.")
         _require_holdable(ctx, doc, [target.Name, *below])
-        reason = {"kind": SUPPRESS, "root": target.Name,
-                  "detail": "suppressed by the user"}
-        hold(doc, [target.Name], reason)
-        child = {"kind": SUPPRESS, "root": target.Name,
-                 "detail": f"suppressed because its parent {target.Label or target.Name} is suppressed"}
-        hold(doc, below, child)
-        reveal_inputs(doc, [target.Name])
+        hold_suppressed(doc, target, below)
         recompute(ctx, doc)
         ctx.modified.append(EntityRef("object", target.Name))
         _record_all(ctx, doc, below)
@@ -931,21 +1063,60 @@ def suppress(ctx: HandlerContext) -> None:
                 f"{target.Label or target.Name}: {', '.join(below)}")
         ctx.artifacts.append(OperationArtifact(kind="feature_suppress", payload=report))
         return
-    if not any(r["kind"] == SUPPRESS and r.get("root") == target.Name for r in reasons(target)):
-        own = [r for r in reasons(target) if r["kind"] == SUPPRESS]
-        if own:
-            raise GeometryError(
-                f"CAD.FEATURE.SUPPRESS: {target.Name} is suppressed because its parent {own[0]['root']} is; "
-                f"unsuppress {own[0]['root']} instead.")
+    parent = suppressed_parent(doc, target)
+    if parent:
+        raise GeometryError(
+            f"CAD.FEATURE.SUPPRESS: {target.Name} is suppressed because its parent {parent} is; "
+            f"unsuppress {parent} instead.")
+    if not suppressed_state(target) and not any(r["kind"] == SUPPRESS for r in reasons(target)):
         ctx.warnings.append(f"CAD.FEATURE.SUPPRESS: {target.Name} is not suppressed; nothing to restore")
         return
-    restored = release(doc, lambda _o, r: r["kind"] == SUPPRESS and r.get("root") == target.Name)
+    restored = release_suppressed(doc, target)
     recompute(ctx, doc)
     rows = settle(ctx, doc, already - set(restored), cause=f"unsuppressing {target.Name}", on_failure=on_failure)
     ctx.modified.append(EntityRef("object", target.Name))
     _record_all(ctx, doc, restored)
     ctx.artifacts.append(OperationArtifact(kind="feature_suppress", payload={
         "object": target.Name, "suppressed": False, "restored": restored, "errors": rows}))
+
+
+def passes_base(obj) -> bool:
+    """F-3-1: whether *obj* shows its base because of suppressions: a suppressed feature, a pattern whose features are
+    all suppressed, or a Body that holds no other features."""
+    if getattr(obj, "Suppressed", False):
+        return True
+    if getattr(obj, "TypeId", "") == "PartDesign::Body":
+        features = [f for f in body_features(obj) if f.isDerivedFrom("PartDesign::Feature")
+                    and f.TypeId != "PartDesign::FeatureBase"]
+        return bool(features) and all(map(passes_base, features))
+    originals = getattr(obj, "Originals", None)
+    return bool(originals) and all(getattr(o, "Suppressed", False) for o in originals)
+
+
+def outdated_patterns(doc) -> list[str]:
+    """F-3-1: the patterns that show an old shape although all their features are suppressed, as files up to 1.1.6 hold
+    them. The next rebuild of such a pattern takes that shape away."""
+    found = []
+    for obj in doc.Objects:
+        base = getattr(obj, "BaseFeature", None)
+        if not getattr(obj, "Originals", None) or base is None or getattr(obj, "Suppressed", False) or not passes_base(obj):
+            continue
+        mine, below = obj.Shape, base.Shape
+        if len(mine.Faces) != len(below.Faces) or abs(mine.Volume - below.Volume) > 1e-6 * max(1.0, abs(below.Volume)):
+            found.append(obj.Name)
+    return found
+
+
+def lost_place_warning(obj) -> str:
+    """F-12-27: what to say when *obj* is restored, or "". Ask before the change. A suppressed primitive of an older
+    file did not keep its placement. An attached one finds its place again; every other PartDesign feature takes it
+    from its sketch or its base."""
+    if (not getattr(obj, "Suppressed", False) or not obj.isDerivedFrom("PartDesign::FeaturePrimitive")
+            or getattr(obj, "SuppressedPlacement", None) or getattr(obj, "MapMode", "Deactivated") != "Deactivated"):
+        return ""
+    body = body_of(obj) or obj
+    return (f"This file was saved without the place of {obj.Label} while it was suppressed. It now "
+            f"stands at the origin of {body.Label}; set its placement again.")
 
 
 def _suppress_body_feature(ctx: HandlerContext, doc, target, wanted: bool, already: set, on_failure: str) -> None:
@@ -955,6 +1126,7 @@ def _suppress_body_feature(ctx: HandlerContext, doc, target, wanted: bool, alrea
         return
     body = body_of(target)
     later = [o.Name for o in body_features(body) if body.Group.index(o) > body.Group.index(target)]
+    lost = lost_place_warning(target)
     target.Suppressed = wanted
     recompute(ctx, doc)
     broken = [o for o in body.Group if o.Name not in already and "Invalid" in (getattr(o, "State", None) or ())]
@@ -969,6 +1141,12 @@ def _suppress_body_feature(ctx: HandlerContext, doc, target, wanted: bool, alrea
     rows = settle(ctx, doc, already, cause=f"{'suppressing' if wanted else 'unsuppressing'} {target.Name}",
                   on_failure=on_failure)
     ctx.modified.append(EntityRef("object", target.Name))
+    if lost and not wanted:
+        ctx.warnings.append(lost)
+    if wanted:
+        for pattern in body.Group:  # F-3-1
+            if target in (getattr(pattern, "Originals", None) or ()) and passes_base(pattern):
+                ctx.warnings.append(f"{pattern.Label} has nothing left to repeat while {target.Label} is suppressed.")
     if later and wanted:
         ctx.warnings.append(
             f"CAD.FEATURE.SUPPRESS: {', '.join(later)} stay in the Body and now build on the feature before "
@@ -981,17 +1159,47 @@ def _suppress_body_feature(ctx: HandlerContext, doc, target, wanted: bool, alrea
 # ----------------------------------------------------------- edit / repair
 
 
+#: Features that take material away from the one before them.
+_CUTS = ("PartDesign::Hole", "PartDesign::Pocket", "PartDesign::Groove", "Part::Cut")
+
+
+def _removes(obj):
+    """Whether the subtractive feature `obj` takes material from its base; None when that cannot be said."""
+    base = getattr(obj, "Base" if obj.TypeId == "Part::Cut" else "BaseFeature", None)
+    shape, before = getattr(obj, "Shape", None), getattr(base, "Shape", None)
+    if (shape is None or before is None or shape.isNull() or before.isNull() or getattr(obj, "Suppressed", False)
+            or load(obj) is not None or "Invalid" in (getattr(obj, "State", None) or ())):
+        return None
+    if len(shape.Faces) != len(before.Faces):  # no volume needs to be measured
+        return True
+    return before.Volume - shape.Volume > 1e-9 * max(1.0, before.Volume)
+
+
+def cutting(target) -> list:
+    """PLAN-038 F-3-7: names of `target` and the features after it that take material away now."""
+    return [o.Name for o in dict.fromkeys([target, *(getattr(target, "InListRecursive", None) or ())])
+            if (getattr(o, "TypeId", "") in _CUTS or getattr(o, "TypeId", "").startswith("PartDesign::Subtractive"))
+            and _removes(o)]
+
+
+def say_idle_cuts(ctx: HandlerContext, names) -> None:
+    """A notice for each of `names` (from `cutting`, before an edit) that takes nothing away any more."""
+    for name in names:
+        obj = ctx.document.getObject(name)
+        if obj is not None and _removes(obj) is False:
+            body = body_of(obj) or obj.Base
+            ctx.warnings.append(f"{obj.Label} no longer removes anything from {body.Label}.")
+
+
 def _set_parameter(ctx: HandlerContext, obj, prop: str, value) -> str:
     """Write one parameter (blend size, edge list, or an editable dimension). Returns 'old -> new' text."""
-    from .browser import BLEND_PARAMETERS  # noqa: PLC0415
+    from .browser import BLEND_PARAMETERS, blend_side  # noqa: PLC0415
+    from .drivers import refuse_driven  # noqa: PLC0415 - F-12-1
 
-    if BLEND_PARAMETERS.get(obj.TypeId) == prop:
-        size = to_mm(value)
-        if not math.isfinite(size) or size <= 0:
-            raise GeometryError(f"{prop} must be a positive length")
-        old = float(obj.Edges[0][1]) if obj.Edges else float("nan")
-        obj.Edges = [(edge[0], size, size) for edge in obj.Edges]
-        return f"{prop} {old:g} -> {size:g} mm"
+    if blend_side(obj, prop):
+        from .features import set_blend_size  # noqa: PLC0415
+
+        return set_blend_size(obj, prop, value)
     if prop == "Edges" and obj.TypeId in BLEND_PARAMETERS:
         if not isinstance(value, (list, tuple)) or not value or not all(isinstance(i, int) for i in value):
             raise input_error(GeometryError("Edges must be a non-empty list of 1-based edge indices"))
@@ -999,11 +1207,19 @@ def _set_parameter(ctx: HandlerContext, obj, prop: str, value) -> str:
         first = obj.Edges[0]
         obj.Edges = [(int(i), first[1], first[2]) for i in value]
         return f"Edges {old} -> {[int(i) for i in value]}"
+    from .replay_feature import decimal_name, widen  # noqa: PLC0415
+    from .solid_edit import set_body_limit  # noqa: PLC0415
+
+    prop = decimal_name(obj, prop)
+    limit = set_body_limit(obj, prop, value)
+    if limit:
+        return limit
     if prop not in obj.PropertiesList:
         raise input_error(GeometryError(f"{obj.Name} has no property {prop}"))
     kind = obj.getTypeIdOfProperty(prop)
-    if any(name == prop and expr for name, expr in getattr(obj, "ExpressionEngine", ())):
-        raise GeometryError(f"{prop} is expression-driven; edit its driving parameter")
+    refuse_driven(obj, prop)
+    prop = widen(obj, prop, value)
+    kind = obj.getTypeIdOfProperty(prop)
     old = getattr(obj, prop)
     old_text = getattr(old, "UserString", None) or str(old)
     if kind in ("App::PropertyLength", "App::PropertyDistance"):
@@ -1023,7 +1239,11 @@ def _set_parameter(ctx: HandlerContext, obj, prop: str, value) -> str:
         new = to_scalar(value, bare_ok=True) if kind == "App::PropertyFloat" else to_mm(value)
     else:
         raise GeometryError(f"{prop} is not an editable dimension")
-    setattr(obj, prop, new)
+    from .bim_ops import before_size_edit  # noqa: PLC0415 - as CAD.FEATURE.SET does
+    from .features import set_dimension  # noqa: PLC0415
+
+    before_size_edit(obj, prop, new)
+    set_dimension(obj, prop, new)
     return f"{prop} {old_text} -> {getattr(getattr(obj, prop), 'UserString', None) or new}"
 
 
@@ -1040,6 +1260,16 @@ def _swap_member(members: list[str], replace: str | None, target_name: str, labe
         raise input_error(GeometryError(
             f"CAD.FEATURE.EDIT: {replace!r} is not a member of {label} ({', '.join(members)})"), "MISSING_REFERENCE")
     return [target_name if name == replace else name for name in members]
+
+
+def _swap_on_path(doc, obj, prop: str, old: list, new: list) -> None:
+    """PLAN-038 F-2-17: the hidden path of a sweep runs between the same sections as the sweep, so it takes the swap too."""
+    from .sweep_span import is_span  # noqa: PLC0415
+
+    if prop == "Sections":
+        for user in {o for name in old for o in doc.getObject(name).InList if is_span(o)}:
+            if obj in user.InList or load(obj) is not None:
+                user.Sections = [doc.getObject(dict(zip(old, new)).get(o.Name, o.Name)) for o in user.Sections]
 
 
 def _reattach(doc, obj, prop: str, target_name: str, replace: str | None = None) -> str:
@@ -1066,6 +1296,7 @@ def _reattach(doc, obj, prop: str, target_name: str, replace: str | None = None)
             item["v"] = [target_name, list(old[1])]
         elif item["t"] == "list":
             item["v"] = _swap_member(list(old), replace, target_name, f"{obj.Name}.{prop}")
+            _swap_on_path(doc, obj, prop, old, item["v"])
             _save(obj, record)
             return f"{prop} {replace or old[0]} -> {target_name}"
         elif item["t"] == "sublist":
@@ -1084,6 +1315,7 @@ def _reattach(doc, obj, prop: str, target_name: str, replace: str | None = None)
         swapped = _swap_member([o.Name for o in current], replace, target_name, f"{obj.Name}.{prop}")
         old_name = replace or current[0].Name
         setattr(obj, prop, [target if name == target_name else doc.getObject(name) for name in swapped])
+        _swap_on_path(doc, obj, prop, [o.Name for o in current], swapped)
         return f"{prop} {old_name} -> {target_name}"
     if kind in _LINK_SUBLIST:
         current = list(getattr(obj, prop))
@@ -1118,6 +1350,8 @@ def edit(ctx: HandlerContext) -> None:
     On a feature in an error state this is the repair: the corrected definition is rebuilt together with the
     features blocked behind it. Nothing is recorded as failed unless the rebuild still fails.
     """
+    from .bound_inputs import reattached  # noqa: PLC0415
+
     doc = _doc(ctx)
     params = ctx.command.params
     target = _object(ctx, str(_require(ctx, "object")))
@@ -1127,21 +1361,24 @@ def edit(ctx: HandlerContext) -> None:
         raise input_error(GeometryError("CAD.FEATURE.EDIT: property and value go together"))
     if attach is not None and "reattach_to" not in params:
         raise input_error(GeometryError("CAD.FEATURE.EDIT: reattach_property needs reattach_to"))
-    already = invalid_names(doc)
+    already = invalid_names(doc, ctx)
+    cuts = cutting(target)
     changes = []
     if prop is not None:
         changes.append(f"{target.Label or target.Name}.{_set_parameter(ctx, target, str(prop), params['value'])}")
     if attach is not None:
-        changes.append(f"{target.Label or target.Name}.{_reattach(doc, target, str(attach), str(params['reattach_to']), params.get('reattach_replace'))}")
+        changes.append(f"{target.Label or target.Name}." + reattached(
+            ctx, target, str(attach), str(params["reattach_to"]), params.get("reattach_replace"), _reattach))
     cause = "; ".join(changes) if changes else f"retrying {target.Label or target.Name}"
     if load(target) is not None and not load(target).get("shell"):
         target.purgeTouched()  # a held feature is edited in its stored definition, never recomputed
+    # F-2-2: a feature that failed because of an earlier value of *target* is tried again as well
+    roots = {target.Name, *descendants(doc, target.Name)} if prop is not None or attach is not None else {target.Name}
     healing = [o.Name for o in doc.Objects if any(
-        (r["kind"] == ERROR and r.get("root") == target.Name) or (r["kind"] == BLOCKED and r.get("root") == target.Name)
-        for r in reasons(o))]
+        r["kind"] in (ERROR, BLOCKED) and r.get("root") in roots for r in reasons(o))]
     restored: list[str] = []
     if healing:
-        restored = release(doc, lambda _o, r: r["kind"] in (ERROR, BLOCKED) and r.get("root") == target.Name)
+        restored = release(doc, lambda _o, r: r["kind"] in (ERROR, BLOCKED) and r.get("root") in roots)
     recompute(ctx, doc)
     label = target.Label or target.Name
     if not changes:
@@ -1157,8 +1394,13 @@ def edit(ctx: HandlerContext) -> None:
                 [{"code": "REBUILD_FAILED", "operation": ctx.command.command_id, "object": o.Name,
                   "native_error": o.getStatusString(), "cause": cause} for o in again])
     rows = settle(ctx, doc, already - set(restored), cause=cause, on_failure=on_failure)
+    say_idle_cuts(ctx, cuts)
     ctx.modified.append(EntityRef("object", target.Name))
     _record_all(ctx, doc, restored)
+    if prop is not None:
+        from .bim_ops import after_size_edit  # noqa: PLC0415
+
+        after_size_edit(ctx, target, str(prop))
     ctx.artifacts.append(OperationArtifact(kind="feature_edit", payload={
         "object": target.Name, "change": changes, "repaired": [n for n in healing if load(doc.getObject(n)) is None],
         "errors": rows}))
@@ -1166,11 +1408,12 @@ def edit(ctx: HandlerContext) -> None:
         ctx.warnings.append(f"CAD.FEATURE.EDIT: {target.Name} rebuilt; {len(restored)} feature(s) recomputed")
     elif not changes and not healing:
         state = state_of(target)
-        ctx.warnings.append(
+        ctx.no_change = (
             f"CAD.FEATURE.EDIT: {label} already rebuilds without an error; retrying it, nothing changed"
             if state["kind"] == "ok" else
             f"CAD.FEATURE.EDIT: {label} has no error of its own to retry ({state['reason'] or state['kind']}); "
             f"nothing changed" + (f". Fix {state['root']} first" if state["kind"] == BLOCKED and state["root"] else ""))
+        ctx.warnings.append(ctx.no_change)
 
 
 # ------------------------------------------------------------------- insert
@@ -1356,6 +1599,7 @@ def make_insert_handler(facade):
         from ..facade.batch import admitted, _merge  # noqa: PLC0415
         from ..facade.dispatch import LifecycleTrace  # noqa: PLC0415
         from ..facade.envelope import Command  # noqa: PLC0415
+        from . import linked_edit  # noqa: PLC0415
 
         doc = _doc(ctx)
         params = ctx.command.params
@@ -1376,14 +1620,21 @@ def make_insert_handler(facade):
         if doc.getObject(str(after)) is None:
             raise input_error(GeometryError(f"CAD.HISTORY.INSERT: no object named {after!r}"), "MISSING_REFERENCE")
         after = str(after)
+        if "base" in params_contract.DECLARED.get(operation, ()) and "base" not in inner_params:
+            inner_params["base"] = after
+        if inner_params.get("base") == after:
+            try:  # BUG-4747: an edit of a linked copy or component is made on its source, so it is inserted there
+                redirect = linked_edit.resolve(doc, operation, inner_params)
+            except ValueError as exc:
+                raise GeometryError(f"CAD.HISTORY.INSERT: {exc}") from None
+            if redirect is not None:
+                after = redirect.source.Name
         if is_body_feature(doc.getObject(after)):
             raise input_error(GeometryError(
                 f"CAD.HISTORY.INSERT: {after} is a PartDesign Body feature; a Body inserts new features after its "
                 f"Tip. Roll back to {after} (CAD.HISTORY.ROLLBACK) and add the feature in the Body instead."))
-        if "base" in params_contract.DECLARED.get(operation, ()) and "base" not in inner_params:
-            inner_params["base"] = after
         followers = users_of(doc, after)
-        already = invalid_names(doc)
+        already = invalid_names(doc, ctx)
         child = Command(command_id=operation, actor=ctx.command.actor, source=ctx.command.source,
                         expected_revision=ctx.command.expected_revision,
                         idempotency_key=f"{ctx.command.idempotency_key}#insert", params=inner_params,
@@ -1391,7 +1642,7 @@ def make_insert_handler(facade):
         facade._validate(child, LifecycleTrace())
         sub = HandlerContext(command=child, revision=ctx.revision, regions=ctx.regions, policy=ctx.policy,
                              document=ctx.document, dry_run=ctx.dry_run)
-        facade._handlers[operation](sub)
+        linked_edit.run(sub, facade._handlers[operation])
         _merge(ctx, sub)
         _splice(ctx, doc, after, followers, already, bar_set=current is not None, on_failure=on_failure)
 
@@ -1408,7 +1659,7 @@ def _at_the_bar(facade, operation: str, inner):
         if anchor is None or str(ctx.command.params.get("base")) != anchor:
             return inner(ctx)
         followers = users_of(doc, anchor)
-        already = invalid_names(doc)
+        already = invalid_names(doc, ctx)
         inner(ctx)
         if any(doc.getObject(r.identifier) is not None and anchor in [x.Name for x in doc.getObject(r.identifier).OutList]
                for r in ctx.created):
@@ -1424,6 +1675,8 @@ REORDER_DIRECTIONS = ("earlier", "later")
 #: Features that make material from a sketch; every other solid feature needs a solid before it.
 _STARTS_A_BODY = ("PartDesign::Pad", "PartDesign::Revolution", "PartDesign::Loft", "PartDesign::Pipe",
                   "PartDesign::Helix")
+#: The solid a Body was made on (its BaseFeature), always its first feature.
+_BASE_SOLID = "PartDesign::FeatureBase"
 
 
 def _feature_block(body, feature) -> list:
@@ -1433,6 +1686,43 @@ def _feature_block(body, feature) -> list:
                   if o in group and not is_body_feature(o) and o.TypeId != "App::Origin"
                   and all(user is feature or user not in group for user in o.InList)]
     return sorted(companions, key=group.index) + [feature]
+
+
+def _on_the_same_line(old, new) -> bool:
+    """Whether the edge `new` lies where `old` did: the same, or longer or shorter at its ends."""
+    import Part  # noqa: PLC0415
+
+    if type(old.Curve).__name__ != type(new.Curve).__name__:
+        return False
+    return any(a.distToShape(Part.Vertex(b.valueAt((b.FirstParameter + b.LastParameter) / 2.0)))[0] <= 1e-6
+               for a, b in ((old, new), (new, old)))
+
+
+def _keep_edges(ctx: HandlerContext, doc, body, blends: dict) -> None:
+    """PLAN-038 F-3-9: put the fillets and chamfers of `body` (`blends`: name -> base, edges, base shape before the
+    move) on the edges they were on. Nothing moves in space by a change of order, so an edge found elsewhere is
+    another edge, and the move is refused."""
+    from .edge_refind import describe, resolve  # noqa: PLC0415
+    from .feature_repair import remember  # noqa: PLC0415
+
+    for obj in body_features(body):  # in build order: each one's base is right before its edges are looked up
+        if obj.Name not in blends:
+            continue
+        _, subs, old = blends[obj.Name]
+        base, now = obj.Base
+        shape = getattr(base, "Shape", None)
+        if not subs or len(subs) != len(now) or shape is None or shape.isNull() or "Invalid" in base.State:
+            continue  # picked by face, or built on nothing: the scan for what does not rebuild names it
+        found = resolve(describe(old, subs), shape).chosen
+        if not found or not all(any(_on_the_same_line(old.getElement(s), shape.getElement(f)) for s in subs)
+                                for f in found):
+            raise GeometryError(
+                f"CAD.FEATURE.REORDER: {obj.Label} no longer finds its edges on {base.Label} in this order. "
+                "The order is unchanged.")
+        if found != [str(name) for name in now]:
+            obj.Base = (base, found)
+            recompute(ctx, doc)
+            remember(obj)
 
 
 def reorder(ctx: HandlerContext) -> None:
@@ -1463,13 +1753,20 @@ def reorder(ctx: HandlerContext) -> None:
     order = [o for o in features if o is not target]
     order.insert(neighbour_index, target)
     first = order[0]
-    if first.TypeId not in _STARTS_A_BODY and not first.TypeId.startswith("PartDesign::Additive"):
+    if features[0].TypeId == _BASE_SOLID and first is not features[0]:
+        raise GeometryError(
+            f"CAD.FEATURE.REORDER: {body.Label or body.Name} is built on the solid {features[0].Label}, which stays "
+            "its first feature. The order is unchanged.")
+    if first.TypeId not in (*_STARTS_A_BODY, _BASE_SOLID) and not first.TypeId.startswith("PartDesign::Additive"):
         raise GeometryError(
             f"CAD.FEATURE.REORDER: {first.Label or first.Name} ({first.TypeId.split('::')[-1]}) would become the "
             f"first feature of {body.Label or body.Name} with no solid to work on. Move a Pad, Revolution, "
             "Loft or Pipe first instead. The order is unchanged.")
     before_volume = float(body.Shape.Volume) if getattr(body, "Shape", None) is not None and not body.Shape.isNull() else 0.0
-    already = invalid_names(doc)
+    already = invalid_names(doc, ctx)
+    from ..param.handlers import _dressup_snapshot  # noqa: PLC0415 - param imports cad
+
+    blends = _dressup_snapshot(doc, features)
     block = _feature_block(body, target)
     other = _feature_block(body, neighbour)
     for obj in block:
@@ -1494,6 +1791,7 @@ def reorder(ctx: HandlerContext) -> None:
     last = body_features(body)[-1]
     body.Tip = last
     recompute(ctx, doc)
+    _keep_edges(ctx, doc, body, blends)
     broken = [o for o in doc.Objects if o.Name not in already and "Invalid" in (getattr(o, "State", None) or ())]
     if broken:
         raise GeometryError(

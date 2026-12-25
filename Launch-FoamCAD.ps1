@@ -1,6 +1,9 @@
 # Launch the local developer build with its pinned runtime. No machine-wide changes.
 [CmdletBinding()]
 param(
+    # BUG-5085: every plain argument is a file or option for FoamCAD. Without this the second model of two
+    # (two files dropped on Launch-FoamCAD.bat) was taken as -LogPath and had the launch log written into it.
+    [Parameter(Position = 0, ValueFromRemainingArguments = $true)]
     [string[]]$FoamCADArguments = @('--write-log'),
     [switch]$NewInstance,
     [string]$LogPath
@@ -27,7 +30,7 @@ function Write-LaunchLog([string]$message) {
 Write-LaunchLog "Launch requested for FoamCAD. Arguments: $($FoamCADArguments -join ' ')"
 
 # Check for existing instance (LIVE-004: focus existing instance instead of duplicate)
-if (-not $NewInstance) {
+if (-not $NewInstance -and -not $env:EREVNAA_TAB_ID) {  # BUG-4907: a tab of Erevnaa.AI is always its own window
     $existing = Get-Process -Name 'FoamCAD' -ErrorAction SilentlyContinue | Where-Object {
         try {
             $_.MainModule.FileName -eq (Resolve-Path $foamExecutable).Path

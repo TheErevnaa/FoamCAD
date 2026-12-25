@@ -26,9 +26,11 @@ except ImportError:  # pragma: no cover - FoamCAD flat import path
 try:
     from . import face_hide as _fh
     from . import doc_scoped as _ds
+    from . import follow_model
 except ImportError:  # pragma: no cover - FoamCAD flat import path
     import face_hide as _fh  # type: ignore[no-redef]
     import doc_scoped as _ds  # type: ignore[no-redef]
+    import follow_model  # type: ignore[no-redef]
 
 #: Parting-line colour: magenta stands off every class colour (the curvature comb uses it too).
 PARTING_COLOUR = (0.85, 0.0, 0.85)
@@ -38,6 +40,7 @@ GHOST_MOVED = (0.95, 0.65, 0.1)
 def _dropped(key, overlay):
     """The document closed or was replaced (BUG-2576): take the overlay out of the scene."""
     _fh.unwatch_mesh(("analysis_overlay",) + key)
+    follow_model.unwatch(("analysis_overlay",) + key)
     overlay.remove()
 
 
@@ -65,7 +68,7 @@ class Overlay:
         self.painted = {}  # object name -> {face index: rgb}
         self._painted_nodes = {}  # object name -> [(parent, node)] of its paint_faces nodes
         self._face_counts = {}  # object name -> faces of the mesh the paint was made for
-        self._styles = []  # (selection root field, its value before the paint)
+        self._styles = []  # (view provider root, its selectionStyle before the paint)
 
     # ------------------------------------------------------------ faces
     def paint_faces(self, obj, colours) -> bool:
@@ -226,19 +229,18 @@ class Overlay:
         """M7 D-B043-2: a painted body still selected (a tool's picks stay in the view) is highlighted by its box,
         not by colouring every face over the analysis colours. The scene node's own style is set, not the view
         object's SelectionStyle property, so the document is not modified; `remove` puts it back."""
+        from .scene_fx.nodes import field_text, node_address  # noqa: PLC0415
+
         field = root.getField("selectionStyle") if hasattr(root, "getField") else None
-        if field is None or any(f is field or f == field for f, _old in self._styles):
+        if field is None or any(node_address(r) == node_address(root) for r, _old in self._styles):
             return
-        old = field.get()
+        old = field_text(root, "selectionStyle")
         field.set("Box")
-        self._styles.append((field, old))
+        self._styles.append((root, old))  # F-13-6: the root, which this reference keeps, not its field
 
     def remove(self):
-        for field, old in self._styles:
-            try:
-                field.set(old)
-            except Exception:  # noqa: BLE001 - the view provider is gone with its document
-                pass
+        for root, old in self._styles:
+            root.getField("selectionStyle").set(old)
         self._styles = []
         for parent, node in self._nodes:
             at = parent.findChild(node)
@@ -274,7 +276,16 @@ def clear(document_name: str, channel: str | None = None) -> bool:
     for key in keys:
         _fh.unwatch_mesh(("analysis_overlay",) + key)
         _ACTIVE.pop(key).remove()
+    for key in [(document_name, channel)] if channel else keys:  # also a repeat that has not drawn yet
+        follow_model.unwatch(("analysis_overlay",) + key)
     return bool(keys)
+
+
+def follow(document_name, channel, title, objects, again=None, since=None) -> None:
+    """F-10-14: the drawing of this channel shows values of *objects*; `follow_model.follow`."""
+    names = [obj.Name for obj in objects if obj is not None]
+    follow_model.follow(("analysis_overlay", document_name, channel), title, document_name, names,
+                        lambda: clear(document_name, channel), again, since)
 
 
 # ---------------------------------------------------------------- views of results
@@ -365,4 +376,5 @@ def show_revision(document, inventory, face_diff=None) -> tuple[Overlay, dict]:
     if ghosts_moved:
         overlay.add_boxes(document.Name, ghosts_moved, GHOST_MOVED)
     counts["ghosts"] = len(ghosts_removed) + len(ghosts_moved)
+    follow(document.Name, "revision", "Revision Comparison", [document.getObject(name) for name in overlay.painted])
     return overlay, counts

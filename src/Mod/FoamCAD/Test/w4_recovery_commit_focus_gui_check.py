@@ -5,13 +5,19 @@ profile checkpoints; this check explicitly invokes production discovery UI
 using a real temporary integrity-checked store. Selection/setup are declared
 API setup; mode/distance, commit, Undo/Redo and recovery controls use Qt input.
 No focus correction occurs between Enter commit, recovery arrival and Ctrl+Z.
+Since BUG-4653 (owner, 2026-12-09) an automatic arrival builds no dialog, it only
+shows the status bar button; the dialog opens on a click there (BUG-4981).
 """
 import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _qt_live  # noqa: E402 - BUG-4533
 
 import FoamApp as App
 import FoamGui as Gui
@@ -90,6 +96,26 @@ def foreground(where):
             return
         raise Elsewhere('%s: %s; OS foreground %s'%(where,focus(),os_foreground()))
 
+def shown_dialogs():
+    return [w for w in _qt_live.top_level_widgets() if w.objectName()=='FoamCADRecoveryDialog' and w.isVisible()]
+
+def arrive():
+    # the automatic arrival, as at start-up: the scan runs on a thread and ends with the button; returns the button
+    recovery_dialog._DIALOG[0]=None
+    if recovery_dialog._PROMPT[0] is not None:recovery_dialog._PROMPT[0].hide()
+    recovery_dialog.discover_pending_recovery()
+    until(lambda:recovery_dialog._SCAN[0] is None and recovery_dialog._PROMPT[0] is not None
+          and recovery_dialog._PROMPT[0].isVisible(),10)
+    settle(.5)
+    return recovery_dialog._PROMPT[0]
+
+def review(prompt):
+    # a real click on the button; the dialog it opened
+    QtTest.QTest.mouseClick(prompt,QtCore.Qt.LeftButton)
+    until(lambda:bool(shown_dialogs()),10);settle(.3)
+    if recovery_dialog._DIALOG[0] is None:raise RuntimeError('the recovery button opened no dialog')
+    return recovery_dialog._DIALOG[0]
+
 original=(recovery_dialog._store,recovery_dialog._DIALOG[0])
 watermark_before=recovery_dialog._watermark()
 owned=[]
@@ -104,14 +130,13 @@ try:
         App.closeDocument(seed.Name)
         baseline=checkpoint_hashes(folder)
         recovery_dialog._store=lambda:store
-        recovery_dialog._DIALOG[0]=None
 
-        # Blank-start control: visible, selectable and dismissible. No restore
-        # or checkpoint deletion is authorized by this oracle.
-        recovery_dialog.discover_pending_recovery()
-        until(lambda:recovery_dialog._DIALOG[0] is not None)
-        dialog=recovery_dialog._DIALOG[0]
-        settle(.5)
+        # Blank-start control: offered by the button, then visible, selectable and
+        # dismissible. No restore or checkpoint deletion is authorized by this oracle.
+        prompt=arrive()
+        check('blank startup shows the button and no dialog',prompt is not None and prompt.isVisible()
+              and '(1)' in prompt.text() and not shown_dialogs(),focus())
+        dialog=review(prompt)
         table=dialog.findChild(QtWidgets.QTreeWidget,'FoamCADRecoveryCandidates')
         check('blank startup offers the checkpoint',dialog.isVisible() and table is not None
               and table.topLevelItemCount()==1,focus())
@@ -169,15 +194,10 @@ try:
         foreground('after the Enter commit')
         check('commit naturally returns active window to main',app.activeWindow() is main,focus())
 
-        recovery_dialog._DIALOG[0]=None
-        recovery_dialog.discover_pending_recovery()
-        until(lambda:recovery_dialog._DIALOG[0] is not None)
-        dialog=recovery_dialog._DIALOG[0]
-        settle(.5)
+        prompt=arrive()
         evidence['after_initial_recovery_focus']=focus()
         foreground('after the recovery arrival')
-        prompt=main.findChild(QtWidgets.QPushButton,'FoamCADRecoveryAvailable')
-        check('automatic recovery arrival defers dialog and preserves main activation',not dialog.isVisible()
+        check('automatic recovery arrival defers dialog and preserves main activation',not shown_dialogs()
               and app.activeWindow() is main and app.activeModalWidget() is None,focus())
         check('deferred recovery remains discoverable',prompt is not None and prompt.isVisible()
               and prompt.isEnabled())
@@ -214,7 +234,7 @@ try:
         check('Ctrl+Y restores committed Chamfer',redone['names']==after['names']
               and redone['visible']==after['visible'] and redone['undo']==after['undo'],redone)
         if prompt is not None:
-            QtTest.QTest.mouseClick(prompt,QtCore.Qt.LeftButton);settle(.3)
+            dialog=review(prompt)
             table=dialog.findChild(QtWidgets.QTreeWidget,'FoamCADRecoveryCandidates')
             check('explicit Recovery click reveals the preserved catalog',dialog.isVisible()
                   and table.topLevelItemCount()==1 and dialog.restore_button.isEnabled(),focus())

@@ -7,16 +7,11 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    from foamcad.cad import match
-    from foamcad.cad.handlers import GeometryError
-    from foamcad.facade.envelope import Quantity
-except ImportError as exc:  # pragma: no cover - the kernel side imports FoamCAD lazily
-    match = None
-    REASON = str(exc)
+from foamcad.cad import match
+from foamcad.cad.handlers import GeometryError
+from foamcad.facade.envelope import Quantity
 
 
-@unittest.skipIf(match is None, "match not importable")
 class MatchHelpers(unittest.TestCase):
     def test_orders(self):
         self.assertEqual([match.order_of(c) for c in ("G0", "G1", "G2")], [0, 1, 2])
@@ -50,7 +45,6 @@ class MatchHelpers(unittest.TestCase):
         self.assertEqual(list(match.MATCH_HANDLERS), ["CAD.SURFACE.MATCH"])
 
 
-@unittest.skipIf(match is None, "match not importable")
 class MatchOptions(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(match.options({}), {"continuity": "G2", "side": "auto", "locks": (),

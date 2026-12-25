@@ -407,9 +407,14 @@ def main():
         dist = (anchor(h) - h.position).dot(axis_of(h))
         check("S3 handle still sits at the same place (%.4g mm vs %.4g mm)" % (dist, mm_value),
               abs(dist - mm_value) < 1e-3)
-        h.sync()  # PLAN-024 2-B: the caption is the handle's Qt label (its unit beside the value box)
-        caption = h.layer.entries[h.name].units.text() if h.name in getattr(h.layer, "entries", {}) else ""
-        check("S3 handle caption names inches (%r)" % caption, caption == "in")
+        h.sync()  # D8 (BUG-3542): one value box; while the pill is up it is the caption, with its unit
+        h.layer.refresh()
+        check("S3 the pill is the handle's one value box", p.widget.isVisible() and h.name not in h.layer.entries)
+        p.hide()
+        h.layer.refresh()
+        caption = h.layer.entries[h.name].units.text() if h.name in h.layer.entries else ""
+        check("S3 handle caption names inches without the pill (%r)" % caption, caption == "in")
+        p.show()
         b0 = widget.value()
         if drag_handle(view, viewport(), h, 40) is None:
             check("S3 drag in inches found the handle", False)
@@ -473,7 +478,14 @@ def main():
         mouse_release(vpw, QtCore.QPoint(grip[0].x(), grip[0].y()))
         settle(300)
         d2 = dock()
-        check("S5 D9 (BUG-3128): one Esc during a drag closes the tool", d2 is None or not d2.isVisible())
+        # BUG-4419 (lead decision): an Esc during a drag cancels the drag only; the next one closes the tool
+        check("S5 Esc during a drag puts the value back, the tool stays open (%r, %r)" % (v0, widget.value()),
+              d2 is not None and d2.isVisible() and abs(widget.value() - v0) < 1e-9 and not h.moving)
+        check("S5 ... and the shape, with no undo step (undo %d->%d, z %.3f->%.3f)"
+              % (undo0, doc.UndoCount, z0, zlen(doc)), doc.UndoCount == undo0 and abs(zlen(doc) - z0) < 1e-9)
+        QtTest.QTest.keyClick(vpw, Q.Key_Escape)
+        settle(300)
+        check("S5 the next Esc closes the tool", dock() is None or not dock().isVisible())
         d = open_pull(doc, body)  # again, for Esc with typed text in the pill
         p2 = pill_of(d) if d is not None else None
         if check("S5 Pull opens again", p2 is not None):

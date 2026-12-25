@@ -10,7 +10,9 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 from pivy import coin
+from PySide6 import QtCore, QtGui, QtWidgets
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # fixture lives beside this file
 import options_offscreen_check as fixture
 with fixture._STUBS:
@@ -87,6 +89,59 @@ class TypedDefaultCommitsOnClickOutside(unittest.TestCase):
         self.type_into_box('2')
         self.assertEqual(self.dock._foamcad_leave('empty_click'), 'commit')
         self.assertAlmostEqual(float(self.applied[0]['distance']), 2.0)
+
+    def test_a_value_set_by_the_program_replaces_text_nobody_typed(self):
+        """BUG-5062: a drag leaves the keyboard in the box; a value set after it left the drag's text standing, and
+        leaving the form took that text for a typed value and put it back."""
+        line, field = self.pill.line_edit, self.dock._foamcad_fields['distance'][0]
+        line.setFocus()
+        self.pill.set_value(3.0, force=True)  # what the drag shows
+        field.setValue(5.0)
+        self.assertEqual(line.text(), '5')
+        self.dock._foamcad_leave('empty_click')
+        self.assertEqual((field.value(), self.applied), (5.0, []))
+
+    def test_typed_text_stays_when_the_program_sets_a_value(self):
+        self.pill.line_edit.setFocus()
+        self.type_into_box('2')
+        self.dock._foamcad_fields['distance'][0].setValue(5.0)
+        self.assertEqual(self.pill.line_edit.text(), '2')
+
+    def leave(self, active):
+        """The focus-out of a change of the active window; *active* is the application's active window after it."""
+        event = QtGui.QFocusEvent(QtCore.QEvent.FocusOut, QtCore.Qt.ActiveWindowFocusReason)
+        with mock.patch.object(QtWidgets.QApplication, 'activeWindow', staticmethod(lambda: active)):
+            fixture.app.sendEvent(self.pill.line_edit, event)
+
+    def test_another_program_in_front_leaves_a_half_typed_number(self):
+        """BUG-5064: the text was taken ("2." became "2") and the next digit replaced it."""
+        line, field = self.pill.line_edit, self.dock._foamcad_fields['distance'][0]
+        self.type_into_box('2.')
+        self.leave(None)
+        self.assertEqual((line.text(), line.isModified(), field.value()), ('2.', True, 1.0))
+        fixture.QtTest.QTest.keyClicks(line, '6')
+        self.assertEqual(self.dock._foamcad_leave('empty_click'), 'commit')
+        self.assertAlmostEqual(float(self.applied[0]['distance']), 2.6)
+
+    def test_another_window_of_foamcad_takes_a_half_typed_number(self):
+        self.type_into_box('2.')
+        self.leave(self.dock)
+        self.assertEqual((self.pill.line_edit.text(), self.dock._foamcad_fields['distance'][0].value()), ('2', 2.0))
+
+    def test_text_typed_behind_another_program_keeps_the_keyboard(self):
+        """BUG-5064: back in front, the panel field that had the keyboard before took it from the box."""
+        from Gui import toolmode
+        window = types.SimpleNamespace(isActiveWindow=lambda: True)
+        field = mock.Mock(window=lambda: window, isVisible=lambda: True)
+        area = types.SimpleNamespace(isAncestorOf=lambda widget: True)
+        give_back = toolmode._view_activation_keeper_class().give_back
+        with mock.patch.object(QtWidgets.QApplication, 'focusWidget', staticmethod(lambda: self.pill.line_edit)):
+            self.type_into_box('2.')
+            give_back(field, area)
+            field.setFocus.assert_not_called()
+            self.pill.line_edit.setText('1')  # nothing typed
+            give_back(field, area)
+            field.setFocus.assert_called_once()
 
     def test_stitch_close_gaps_typed_equal_commits(self):
         # the row's Stitch case: its value field (Close gaps up to, 0.01) has the same in-canvas box

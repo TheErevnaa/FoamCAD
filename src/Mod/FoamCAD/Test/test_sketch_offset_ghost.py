@@ -74,7 +74,7 @@ class TestTheGhost(unittest.TestCase):
     def test_the_handler_adds_what_the_ghost_draws(self):
         handler = _segment("foamcad/cad/sketch_edit.py", "offset_sketch_geometry")
         self.assertIn("results = offset_geometry(sketch, sources, distance, both, cap)", handler)
-        self.assertIn("sketch.addGeometry(geometry, False)", handler)
+        self.assertIn("sketch.addGeometry(geometry, construction)", handler)
         self.assertNotIn("addGeometry", _segment("foamcad/cad/sketch_edit.py", "offset_geometry"))
 
     def test_the_panel_previews_with_the_ghost_and_drops_it(self):
@@ -300,6 +300,24 @@ class TestALengthFieldQuantity(unittest.TestCase):
                                                 {"distance": Quantity(2.0, "cm"), "both": False, "cap": "arc"})
         self.assertAlmostEqual(to_mm(params["distance"]), 20.0)
         self.assertAlmostEqual(float(params["distance"]), 20.0)
+
+    def test_flip_side_sends_the_distance_negative(self):
+        """BUG-4840: the operation takes the other side as a negative distance; both sides and a round cap round a
+        line have no side to flip."""
+        from unittest import mock  # noqa: PLC0415
+
+        from foamcad.cad.units import to_mm  # noqa: PLC0415
+        from foamcad.facade import Quantity  # noqa: PLC0415
+
+        line = type("LineSegment", (), {})()
+        circle = type("Circle", (), {})()
+        for curve, both, cap, want in ((line, False, "none", -20.0), (line, True, "none", 20.0),
+                                       (line, False, "round", 20.0), (circle, False, "round", -20.0)):
+            sketch = types.SimpleNamespace(Name="Sketch", Geometry=[curve])
+            with mock.patch.object(sketch_tools, "offset_sources", return_value=[0]):
+                params = sketch_tools.offset_params(sketch, {"distance": Quantity(2.0, "cm"), "flip": True,
+                                                             "both": both, "cap": cap})
+            self.assertAlmostEqual(to_mm(params["distance"]), want)
 
 
 if __name__ == "__main__":

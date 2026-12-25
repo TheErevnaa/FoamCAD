@@ -199,7 +199,8 @@ class LiveContext(ToolContext):
         service = self.service
         response = service.execute_command(ApiRequest(operation_id, params, expected_revision=str(service.facade.head),
                                                       session_id=service.session_id))
-        return {"ok": bool(response.ok), "operation": operation_id, "status": str(response.status),
+        # BUG-4768: a change that asks for review landed, as `HeadlessContext` has it (`response.ok` is False for it)
+        return {"ok": bool(response.ok or response.status == "REQUIRES_REVIEW"), "operation": operation_id, "status": str(response.status),
                 "message": response.message or "", "revision": response.after_revision,
                 "warnings": list(getattr(response, "warnings", None) or ()),
                 "artifacts": _artifacts(getattr(response, "artifacts", None))}

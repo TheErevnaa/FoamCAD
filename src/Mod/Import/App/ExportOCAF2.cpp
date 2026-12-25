@@ -382,13 +382,21 @@ void ExportOCAF2::exportObjects(std::vector<App::DocumentObject*>& objs, const c
     aShapeTool->UpdateAssemblies();
 }
 
+// The object is \a sub of \a parentObj. That is normally the object that holds it. Below a scaled or mirrored link it is
+// that link instead, because the shape has to take the scale with it: \a holder is then the object that holds it, and
+// \a above the length of the holder's part of \a sub.
 TDF_Label ExportOCAF2::exportObject(
     App::DocumentObject* parentObj,
     const char* sub,
     TDF_Label parent,
-    const char* name
+    const char* name,
+    App::DocumentObject* holder,
+    std::size_t above
 )
 {
+    if (!holder) {
+        holder = parentObj;
+    }
     App::DocumentObject* obj;
     auto shape = Part::Feature::getTopoShape(
         parentObj,
@@ -410,17 +418,31 @@ TDF_Label ExportOCAF2::exportObject(
     // When setting SHUO's, we'll need this prefix for matching.
     std::string prefix;
     if (sub) {
-        auto len = strlen(sub);
+        const char* own = sub + above;
+        auto len = strlen(own);
         if (len > 1) {
             --len;
             // The prefix ends with the second last '.', so search for it.
             for (int i = 0; len != 0; --len) {
-                if (sub[len] == '.' && ++i == 2) {
-                    prefix = std::string(sub, len + 1);
+                if (own[len] == '.' && ++i == 2) {
+                    prefix = std::string(own, len + 1);
                     break;
                 }
             }
         }
+    }
+
+    // A location cannot hold a scale or a mirroring. The shape of an object below a scaled link has it in its geometry,
+    // so it is not the shape that the same object has elsewhere, and what the object holds is scaled as well.
+    bool scaledAbove = false;
+    if (sub) {
+        Base::Matrix4D whole;
+        Base::Matrix4D own;
+        parentObj->getSubObject(sub, nullptr, &whole, false);
+        obj->getSubObject(nullptr, nullptr, &own);
+        own.inverseGauss();
+        whole *= own;
+        scaledAbove = whole.hasScale() != Base::ScaleType::NoScaling;
     }
 
     TDF_Label label;
@@ -462,7 +484,7 @@ TDF_Label ExportOCAF2::exportObject(
             else {
                 label = aShapeTool->AddShape(shape.getShape(), Standard_False, Standard_False);
             }
-            setupObject(label, name ? parentObj : obj, shape, prefix, name);
+            setupObject(label, name ? holder : obj, shape, prefix, name);
             return label;
         }
         auto next = linked->getLinkedObject(false, nullptr, false, depth++);
@@ -489,7 +511,7 @@ TDF_Label ExportOCAF2::exportObject(
             }
 
             label = aShapeTool->AddComponent(parent, shape.getShape(), Standard_False);
-            setupObject(label, name ? parentObj : obj, shape, prefix, name);
+            setupObject(label, name ? holder : obj, shape, prefix, name);
         }
         else {
             // Here means we are exporting a single non-assembly object. We must
@@ -509,14 +531,16 @@ TDF_Label ExportOCAF2::exportObject(
                 shape.setShape(shape.getShape().Located(TopLoc_Location()));
             }
             label = aShapeTool->AddShape(shape.getShape(), Standard_False, Standard_False);
-            auto o = name ? parentObj : obj;
+            auto o = name ? holder : obj;
             if (o != linked) {
                 setupObject(label, linked, shape, prefix, nullptr, true);
             }
             setupObject(label, o, shape, prefix, name, true);
         }
 
-        myObjects.emplace(obj, label);
+        if (!scaledAbove) {
+            myObjects.emplace(obj, label);
+        }
         for (auto link : links) {
             myObjects.emplace(link, label);
         }
@@ -563,8 +587,10 @@ TDF_Label ExportOCAF2::exportObject(
             continue;
         }
 
-        TDF_Label childLabel
-            = exportObject(obj, subobj.c_str(), label, linkArray ? childName.c_str() : nullptr);
+        const char* element = linkArray ? childName.c_str() : nullptr;
+        TDF_Label childLabel = scaledAbove
+            ? exportObject(parentObj, (sub + subobj).c_str(), label, element, obj, strlen(sub))
+            : exportObject(obj, subobj.c_str(), label, element);
         if (childLabel.IsNull()) {
             continue;
         }
@@ -616,7 +642,9 @@ TDF_Label ExportOCAF2::exportObject(
     auto baseShape = shape;
     baseShape.setShape(aShapeTool->GetShape(label));
 
-    myObjects.emplace(obj, label);
+    if (!scaledAbove) {
+        myObjects.emplace(obj, label);
+    }
     for (auto link : links) {
         myObjects.emplace(link, label);
     }
@@ -631,9 +659,11 @@ TDF_Label ExportOCAF2::exportObject(
 
     if (!parent.IsNull()) {
         // If we are a component, swap in the base shape but keep our location.
-        shape.setShape(baseShape.getShape().Located(shape.getShape().Location()));
-        label = aShapeTool->AddComponent(parent, label, shape.getShape().Location());
-        setupObject(label, name ? parentObj : obj, shape, prefix, name);
+        // Below a scaled link its members have their place in their geometry already.
+        TopLoc_Location location = scaledAbove ? TopLoc_Location() : shape.getShape().Location();
+        shape.setShape(baseShape.getShape().Located(location));
+        label = aShapeTool->AddComponent(parent, label, location);
+        setupObject(label, name ? holder : obj, shape, prefix, name);
     }
     return label;
 }

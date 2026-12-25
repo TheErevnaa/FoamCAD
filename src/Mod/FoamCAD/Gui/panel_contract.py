@@ -18,6 +18,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+try:
+    from .i18n import tr
+except ImportError:  # pragma: no cover - FoamCAD's flat module path
+    from i18n import tr  # type: ignore[no-redef]
+
 LENGTH_UNITS = ("mm", "cm", "m", "in", "ft")
 ANGLE_UNITS = ("deg", "rad")
 
@@ -158,7 +163,7 @@ def preview_line(state: str, detail: str = "") -> str:
     """
     info = PREVIEW_STATES[state]
     detail = str(detail or "").strip()
-    return info.word + (": " + detail if detail else "")
+    return tr(info.word) + (": " + detail if detail else "")
 
 
 def can_commit(state: str) -> bool:

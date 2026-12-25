@@ -64,16 +64,19 @@ def _overlapping(objects: Sequence[Any], limit: int = 5) -> list[str]:
 
     Only asked after a failed round trip, to say why; boxes are checked before the Boolean common.
     """
+    from ..cad import overlap  # noqa: PLC0415
+    from ..prep.policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
+
     pairs = []
     for i, a in enumerate(objects):
         for b in objects[i + 1:]:
             try:
                 if not a.Shape.BoundBox.intersect(b.Shape.BoundBox):
                     continue
-                shared = a.Shape.common(b.Shape).Volume
+                found = overlap.measure(a.Shape, b.Shape, DEFAULT_TOLERANCE_MM, contact=False)
             except Exception:  # noqa: BLE001 - the explanation is a courtesy
                 continue
-            if shared > 1e-6 * max(1.0, min(a.Shape.Volume, b.Shape.Volume)):
+            if found.exceeds(1e-6 * max(1.0, min(a.Shape.Volume, b.Shape.Volume))):
                 pairs.append(f"{a.Name}/{b.Name}")
                 if len(pairs) >= limit:
                     return pairs
@@ -99,6 +102,7 @@ def export_step(
     # packages, and this module is not one of them. The publish adapter
     # owns the import and the missing-runtime error that goes with it.
     from foamcad.publish.handlers import _freeform, _mesh_volume, part_module, write_xcaf
+    from foamcad.publish.model_bodies import failed_rebuilds, failed_text
 
     Part = part_module()
 
@@ -179,6 +183,8 @@ def export_step(
             ErrorCode.INVALID_INPUT,
             "No valid solid objects were provided for STEP export",
         )
+
+    warnings = [f"{failed_text(*row)}. It was written with the shape it has now." for row in failed_rebuilds(valid_solids)]
 
     # 3. Write to temporary pending file in target directory first (.pending.step)
     temp_step = out_dir / (Path(filename).stem + ".pending.step")
@@ -305,4 +311,5 @@ def export_step(
         "roundtrip_verified": True,
         "files": list(manifest_files.keys()),
         "manifest": manifest_data,
+        **({"warnings": warnings} if warnings else {}),
     }

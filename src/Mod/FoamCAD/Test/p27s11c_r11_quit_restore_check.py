@@ -161,7 +161,7 @@ def bug_4440():
     check("no remembered document folder (the R26 state)", remembered == "", remembered)
 
     record = types.SimpleNamespace(document="R11Restore", created_ns=time.time_ns(), source_path="", reason="timer",
-                                   size=2048)
+                                   size=2048, owner="", file="1700000000000000000.foamcad")
     catalog = types.SimpleNamespace(records=[record], errors=[])
     dialog = recovery_dialog._dialog_class()(types.SimpleNamespace(), catalog, None)
     dialog.show()

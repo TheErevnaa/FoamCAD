@@ -184,6 +184,7 @@ def pick(live, lane, label):
 def scenario(live, lane):
     fixture(live, lane)
     pick(live, lane, "plain")
+    live.gui(lambda doc: doc.undo())  # two faces of LC on one face of LA contradict each other, refused since BUG-4991
     # bug2988 runs its commits after Edit in Context on LC and a second press that returns to the assembly
     live.select("LC")
     live.open_tool("FoamCAD_ContextEdit")

@@ -18,9 +18,9 @@ from __future__ import annotations
 import math
 
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 #: Stock tool class name -> DRAFT.DRAW kind.
 DRAW_TOOLS = {"Line": "wire", "Wire": "wire", "Rectangle": "rectangle", "Arc": "circle", "Circle": "circle",
@@ -76,6 +76,12 @@ def plain_layer():  # pragma: no cover - GUI
     return group.Name if utils.get_type(group) == "Layer" else None
 
 
+def current_layer():  # pragma: no cover - GUI
+    """The ``layer`` parameter that puts a new object on the Draft tray's current layer; {} when that is not a layer."""
+    layer = plain_layer()
+    return {"layer": layer} if layer else {}
+
+
 def _plane(tool):  # pragma: no cover - GUI
     wp = getattr(tool, "wp", None)
     if wp is None:
@@ -101,16 +107,13 @@ def draw_params(tool, lines):  # pragma: no cover - GUI
         return None
     wp = _plane(tool)
     out = {"kind": kind, "rotation": list(wp.get_placement().Rotation.Q)}
-    face = getattr(tool, "getStrings", None)
-    if face is not None:
-        out["face"] = tool.getStrings()[3] == "True"
+    if kind != "point":  # BUG-4797: always sent, the worker that draws reads its own copy of the settings
+        out["face"] = bool(draft_params.get_param("MakeFaceMode"))
     if kind == "wire":
         out.update(points=[_pt(n) for n in tool.node], closed=closed_in(lines))
     elif kind in ("bspline", "bezier"):
         out.update(points=[_pt(n) for n in tool.node], closed=closed_in(lines))
         del out["rotation"]  # the stock curves keep world points and no plane placement
-        if kind == "bezier":
-            out.pop("face", None)  # the stock Bezier passes none: Draft's setting decides
     elif kind == "circle":
         out.update(points=[_pt(tool.center)], radius=_mm(tool.rad))
         if not tool.closedCircle:
@@ -119,7 +122,7 @@ def draw_params(tool, lines):  # pragma: no cover - GUI
             start, end = arc_angles(tool.firstangle, tool.angle)
             out.update(start_angle=Quantity(start, "deg"), end_angle=Quantity(end, "deg"))
     elif kind == "arc":
-        out.update(points=[_pt(p) for p in tool.points], face=False)
+        out.update(points=[_pt(p) for p in tool.points])
     elif kind == "polygon":
         out.update(points=[_pt(tool.center)], radius=_mm(tool.rad), sides=int(tool.ui.numFaces.value()))
     elif kind == "point":
@@ -143,6 +146,9 @@ def draw_params(tool, lines):  # pragma: no cover - GUI
             out.update(points=[_pt(base)], width=_mm(length), height=_mm(height))
     if layer:
         out["layer"] = layer
+    from .draft_placement import _STATE, chosen  # noqa: PLC0415
+
+    out.update(chosen(_STATE))  # BUG-4744: the panel's Name and Layer
     return out
 
 
@@ -151,7 +157,7 @@ def _report(what):  # pragma: no cover - GUI
 
     def told(final):
         if final is not None and not final.succeeded:
-            user_error(tr("[FoamCAD] %s: %s\n") % (what, final.message or tr("refused")))
+            user_error(tr("[FoamCAD] %s: %s\n") % (what, kernel_words(final.message) or tr("refused")))
     return told
 
 
@@ -182,7 +188,11 @@ def _route_commit(cls):  # pragma: no cover - GUI
             params = None
         if params is None:
             return stock(self, name, lines)
-        _run("DRAFT.DRAW", name, **params)
+        # The tool's finish() queued the removal of its temporary object. Run after it: a removal while the worker
+        # draws is a newer revision, and the drawn object was refused (BUG-4739).
+        from draftutils.todo import ToDo  # noqa: PLC0415
+
+        ToDo.delayAfter(lambda: _run("DRAFT.DRAW", name, **params), None)
 
     cls.commit = commit
     cls._foamcad_draw_routed = True
@@ -200,6 +210,8 @@ def _route_clone():  # pragma: no cover - GUI
         import FoamApp  # noqa: PLC0415
         import FoamGui  # noqa: PLC0415
 
+        from .draft_placement import _STATE, chosen  # noqa: PLC0415
+
         objs = FoamGui.Selection.getSelection()
         if not objs or any(not hasattr(o, "Shape") for o in objs) or plain_layer() is None:
             return stock(self)
@@ -213,10 +225,48 @@ def _route_clone():  # pragma: no cover - GUI
                     if made is not None:
                         FoamGui.Selection.addSelection(made)
             self.finish()  # then Draft_Move on the clones, when the stock setting asks for it
-        _run("DRAFT.MODIFY", tr("Clone"), after, action="clone", objects=[o.Name for o in objs])
+        _run("DRAFT.MODIFY", tr("Clone"), after, action="clone", objects=[o.Name for o in objs],
+             **chosen(_STATE))  # BUG-4744: the panel's Name and Layer
 
     tool.proceed = proceed
     tool._foamcad_draw_routed = True
+
+
+def _look(obj):  # pragma: no cover - GUI
+    """What Draft's ``format_object`` copies from *obj*, kept for after *obj* is gone."""
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from draftutils import gui_utils  # noqa: PLC0415
+
+    view = obj.ViewObject
+    names = [p for p in view.PropertiesList if p not in ("BoundingBox", "Proxy", "RootNode", "Visibility")]
+    kept = SimpleNamespace(PropertiesList=names, **{p: getattr(view, p) for p in names})
+    if hasattr(view, "DiffuseColor"):
+        kept.DiffuseColor = gui_utils.get_diffuse_color(obj)
+    shape = getattr(obj, "Shape", None)
+    return SimpleNamespace(ViewObject=kept, Shape=SimpleNamespace(Faces=[None] * len(shape.Faces if shape else ())),
+                           edges=len(shape.Edges if shape else ()))
+
+
+def piece_sources(pieces, edges):
+    """The index of the source of each of *pieces* new objects, for sources with *edges* edges each: Downgrade makes
+    everything from the first source, unless it splits several wires into their edges, one source after the other."""
+    if len(edges) > 1 and pieces == sum(edges):
+        return [index for index, count in enumerate(edges) for _edge in range(count)]
+    return [0] * pieces
+
+
+def _dress_pieces(looks, pieces):  # pragma: no cover - GUI
+    """BUG-4889: the look Draft gives the pieces itself; the worker that made them has no view to copy it from."""
+    from draftutils import gui_utils  # noqa: PLC0415
+    from draftutils import params as draft_params  # noqa: PLC0415
+
+    for piece, index in zip(pieces, piece_sources(len(pieces), [look.edges for look in looks])):
+        gui_utils.format_object(piece, looks[index], ignore_construction=True)
+    colours = getattr(looks[0].ViewObject, "DiffuseColor", None) or ()
+    if len(looks) == 1 and len(pieces) == len(colours) and draft_params.get_param("preserveFaceColor"):
+        for piece, colour in zip(pieces, colours):  # one object split into its faces: each keeps its own colour
+            piece.ViewObject.ShapeColor = colour
 
 
 def _route_downgrade():  # pragma: no cover - GUI
@@ -228,6 +278,7 @@ def _route_downgrade():  # pragma: no cover - GUI
     stock = tool.proceed
 
     def proceed(self):
+        import FoamApp  # noqa: PLC0415
         import FoamGui  # noqa: PLC0415
 
         objs = FoamGui.Selection.getSelection()
@@ -235,7 +286,16 @@ def _route_downgrade():  # pragma: no cover - GUI
             return stock(self)
         if self.call is not None:
             self.end_callbacks(self.call)
-        _run("DRAFT.MODIFY", tr("Downgrade"), action="downgrade", objects=[o.Name for o in objs], delete=True)
+        doc = FoamApp.ActiveDocument
+        base = getattr(objs[0], "Base", None) if len(objs) == 1 and hasattr(objs[0], "PlacementList") else None
+        looks = [_look(o) for o in ([base] if base is not None else objs)]  # an array: its copies look like its base
+
+        def after(final):
+            made = [doc.getObject(ref.identifier) for ref in final.created] if final is not None and final.succeeded else []
+            made = [piece for piece in made if piece is not None]
+            if made:
+                _dress_pieces(looks, made)
+        _run("DRAFT.MODIFY", tr("Downgrade"), after, action="downgrade", objects=[o.Name for o in objs], delete=True)
         self.finish()
 
     tool.proceed = proceed

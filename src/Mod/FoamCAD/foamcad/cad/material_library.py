@@ -21,7 +21,8 @@ from __future__ import annotations
 import json
 import os
 import re
-from dataclasses import dataclass, field
+import unicodedata
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 SHIPPED_FOLDER = Path(__file__).resolve().parents[2] / "Resources" / "materials"
@@ -41,7 +42,7 @@ class MaterialError(ValueError):
 
 
 def _key(text) -> str:
-    return re.sub(r"\s+", " ", str(text or "")).strip().casefold()
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(text or ""))).strip().casefold()
 
 
 def friendly_label(name: str) -> str:
@@ -69,6 +70,7 @@ class Entry:
     fluid: dict | None = field(default=None, compare=False)
     colour: tuple | None = None  # sRGB 0-1
     user: bool = False
+    file: str = field(default="", compare=False)  # a user material's file name
 
     @property
     def kind(self) -> str:
@@ -216,7 +218,7 @@ class Library:
             self.notes.append("user material %s (%s): the id belongs to a library material, loaded as %s"
                               % (given, file_name, ident))
         row["id"] = ident if given else ""
-        entry = _entry(row, self.state_label, user=True)
+        entry = replace(_entry(row, self.state_label, user=True), file=file_name)
         if entry.id.casefold() in self._by_id:
             self.notes.append("user material %s (%s) left out: another user file already has this id"
                               % (entry.id, file_name))
@@ -331,8 +333,18 @@ def _user_files(folder) -> tuple:
 # ---------------------------------------------------------------------- user materials
 
 
+#: Longest id made from a name; the numbers of ``_free_slot`` come on top.
+_SLUG_LENGTH = 60
+
+
 def slug(name) -> str:
-    text = re.sub(r"[^a-z0-9]+", "_", str(name or "").casefold()).strip("_")
+    """The ASCII id made from a name (F-10-10): accents are dropped ("Öl" -> "ol"), a letter that has no ASCII form is
+    written as its code ("钢" -> "u94a2"), all else is "_". Two names may still give one id: ``user_material_slot``."""
+    out = []
+    for char in unicodedata.normalize("NFC", str(name or "")).casefold():
+        plain = "".join(c for c in unicodedata.normalize("NFKD", char) if not unicodedata.combining(c))
+        out.append(plain if plain.isascii() else "u%04x" % ord(char) if char.isalnum() else "_")
+    text = re.sub(r"[^a-z0-9]+", "_", "".join(out)).strip("_")[:_SLUG_LENGTH].rstrip("_")
     if not text:
         raise MaterialError("a material needs a name with at least one letter or digit")
     return text
@@ -369,25 +381,85 @@ def user_material_record(name, kind="solid", density=None, source="", *, ident=N
     return record
 
 
-def save_user_material(folder, record: dict) -> Path:
-    """Write *record* (``user_material_record``) as ``<id without prefix>.json`` in the user folder.
+def _free_slot(library: Library, folder: Path, name: str) -> tuple[str, Path]:
+    """An id and a file for a new material *name* that no other material and no other file has."""
+    base, number = slug(name), 1
+    while True:
+        text = base if number == 1 else "%s_%d" % (base, number)
+        path = folder / (text + ".json")
+        if library.get(USER_PREFIX + text) is None and not path.exists():
+            return USER_PREFIX + text, path
+        number += 1
 
-    Saving the same id again replaces the file (an edit). The shipped folder is refused."""
+
+def user_material_slot(folder, name, ident=None) -> tuple[str, Path, Entry | None]:
+    """F-10-10: the id and the file a user material *name* is saved under, and the material it changes (None: a new one).
+
+    A material of that name keeps its id and file; *ident* names the material to change, which may give it a new name.
+    A new material never takes the id or the file of another one."""
+    folder = Path(folder)
+    library = Library(user_folder=folder)
+    mine = [entry for entry in library.entries if entry.user]
+    same = [entry for entry in mine if _key(entry.name) == _key(name)]
+    if ident:
+        old = library.get(ident)
+        if old is None or not old.user:
+            raise MaterialError("no material of your own has the id %s" % ident)
+        other = next((entry for entry in same if entry.id != old.id), None)
+        if other is not None:
+            raise MaterialError("another material of yours is already named '%s' (%s)" % (other.name, other.id))
+    elif len(same) > 1:
+        raise MaterialError("%d materials of yours are named '%s'; give the id of the one to change: %s"
+                            % (len(same), same[0].name, ", ".join(entry.id for entry in same)))
+    elif not same:
+        return (*_free_slot(library, folder, name), None)
+    else:
+        old = same[0]
+    path = folder / old.file
+    if not isinstance(json.loads(path.read_text(encoding="utf-8")), dict):
+        raise MaterialError("'%s' is in the file %s, which can hold several materials and was not written by FoamCAD; "
+                            "change it in that file" % (old.name, old.file))
+    return old.id, path, old
+
+
+def save_user_material(folder, record: dict, ident=None) -> Path:
+    """Write *record* (``user_material_record``) into the user folder, under the id and file of ``user_material_slot``;
+    ``record["id"]`` is that id afterwards. *ident*: the material to change, also when *record* gives it a new name.
+
+    What the file of a changed material holds besides (aliases, a colour, a fluid's phase) stays. The shipped folder
+    is refused."""
     if not folder:
         raise MaterialError("no user material folder (FoamCAD's user data folder is not known here)")
     folder = Path(folder)
     if folder.resolve() == SHIPPED_FOLDER.resolve() or SHIPPED_FOLDER.resolve() in folder.resolve().parents:
         raise MaterialError("user materials are never written into the shipped library folder")
     _entry(dict(record), "", user=True)  # the record reads back
-    ident = str(record["id"])
-    if not ident.casefold().startswith(USER_PREFIX):
-        raise MaterialError("a user material id starts with %r" % USER_PREFIX)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / (slug(ident[len(USER_PREFIX):]) + ".json")
-    path.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    record["id"], path, old = user_material_slot(folder, record["name"], ident)
+    if old is not None:
+        before = json.loads(path.read_text(encoding="utf-8"))
+        kept = {key: value for key, value in before.items() if key not in record and key != "fluid"}
+        record.update(kept, aliases=record["aliases"] or list(before.get("aliases") or ()))
+        if "fluid" in record and isinstance(before.get("fluid"), dict):
+            record["fluid"]["phase"] = record["fluid"]["phase"] or str(before["fluid"].get("phase") or "")
+    fresh = path.with_name(path.name + ".tmp")  # a write that fails leaves the old file whole
+    fresh.write_text(json.dumps(record, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(fresh, path)
     return path
 
 
+def name_note(entry: Entry | None) -> str:
+    """What to say when a library material also has the name of the user material *entry* ("" when none has)."""
+    found = library().candidates(entry.name) if entry is not None else []
+    if not any(not other.user for other in found):
+        return ""
+    if len(found) == 1:
+        return ("A library material is also named '%s'. By name the library one is used; choose yours from the list."
+                % entry.name)
+    return ("A library material is also named '%s', so the name alone does not say which one is meant; choose yours "
+            "from the list." % entry.name)
+
+
 __all__ = ["Entry", "Library", "MaterialError", "SHIPPED_FOLDER", "SHIPPED_INDEX", "USER_PREFIX", "KINDS",
-           "FLUID_UNITS", "default_user_folder", "friendly_label", "library", "save_user_material", "slug",
-           "user_material_record"]
+           "FLUID_UNITS", "default_user_folder", "friendly_label", "library", "name_note", "save_user_material", "slug",
+           "user_material_record", "user_material_slot"]

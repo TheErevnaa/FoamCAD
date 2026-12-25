@@ -228,14 +228,9 @@ def install_suggestions():  # pragma: no cover - requires a GUI session
         dock.setWidget(body)
         dock._foamcad_summary = heading
         dock._foamcad_rows = rows
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
-        existing = [
-            other for other in window.findChildren(QtWidgets.QDockWidget)
-            if other is not dock
-            and other.objectName() in ("FoamCADInspect", "FoamCADSelectionRules")
-        ]
-        if existing:
-            window.tabifyDockWidget(existing[0], dock)
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock, front=False)
         # Suggestions are available on demand; a fresh, empty panel must not
         # claim viewport width. Existing instances retain the user's choice.
         dock.hide()

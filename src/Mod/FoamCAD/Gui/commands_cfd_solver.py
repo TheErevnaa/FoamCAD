@@ -35,9 +35,9 @@ except ImportError:  # pragma: no cover
     from options_host import FieldError  # type: ignore
     from statusbar import select_refs, user_error, user_message  # type: ignore
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 FAN_DIRECTIONS = ("normal", "reverse")
 EXPORT_PRESETS = ("openfoam_snappy", "per_patch")
@@ -149,7 +149,7 @@ def region_choices(rows, picked=()):
             label = "%s (%d)" % (row["display_name"], n)
         labels.append(label)
         ids[label] = row["sem_id"]
-        if default is None and any(str(ref) in str(member) for ref in picked for member in row.get("members", ())):
+        if default is None and any(str(member).split("#", 1)[-1] in picked for member in row.get("members", ())):
             default = label
     if default is None and labels:
         labels.insert(0, REGION_PROMPT)
@@ -214,9 +214,11 @@ def export_params(values, directory) -> dict:
 
 
 def _diagonal(selection) -> float:
-    box = selection[0].Shape.BoundBox
+    from foamcad.cad.partdesign import world_shape  # noqa: PLC0415 - bodies in moved containers, where they stand
+
+    box = world_shape(selection[0]).BoundBox
     for extra in selection[1:]:
-        box = box.united(extra.Shape.BoundBox)
+        box = box.united(world_shape(extra).BoundBox)
     return max(box.DiagonalLength, 1.0)
 
 
@@ -227,9 +229,62 @@ def default_max_gap(gaps, diagonal) -> float:
     return round(1.25 * max(apart), 6) if apart else round(diagonal / 50.0, 6)
 
 
-def _gaps(selection):  # pragma: no cover - GUI
-    return [a.Shape.distToShape(b.Shape)[0]
-            for i, a in enumerate(selection) for b in selection[i + 1:]]
+def _measure_gaps(dock, bodies, diagonal):  # pragma: no cover - GUI
+    """BUG-4816: the Largest gap of an open Proximity Hints card, from CAD.CLEARANCE through the scheduler: heavy
+    bodies are measured in a worker while the card stands, small ones at once. Returns ``pending()``: whether the
+    card still shows its provisional value. A value the user typed is never replaced."""
+    from uuid import uuid4
+
+    from . import job_host, unit_override
+    from .commands import receipt_result, session
+    from .options_host import decimals_for
+    from foamcad.facade import Actor, Command, Source
+
+    widget, units = dock._foamcad_fields["max_gap"]
+
+    def shown():
+        return widget.value(), str(units.currentText()) if units is not None else "mm"
+
+    opened, running = shown(), [None]
+
+    def measured(result):
+        running[0] = None
+        report = next((a.payload for a in getattr(result, "artifacts", ()) if a.kind == "clearance_report"), None)
+        if getattr(dock, "_foamcad_retired", False):
+            return
+        dock._foamcad_status.setText("")
+        if report is None or shown() != opened:
+            return
+        gap = default_max_gap([pair["clearance_mm"] for pair in report["pairs"]], diagonal)
+        value = unit_override.convert(gap, "length", "mm", opened[1])
+        blocked = widget.blockSignals(True)
+        try:
+            widget.setDecimals(max(widget.decimals(), decimals_for(value)))
+            widget.setValue(value)
+        finally:
+            widget.blockSignals(blocked)
+        dock._foamcad_rebase_field(widget, late_default=True)
+
+    document = FoamApp.ActiveDocument
+    facade = session(document)
+    command = Command(command_id="CAD.CLEARANCE", actor=Actor.USER, source=Source.GUI, expected_revision=facade.head,
+                      idempotency_key="gaps-" + uuid4().hex, params={"targets": list(bodies)})
+    if job_host.mode() != "scheduled":
+        measured(facade.execute(command))
+        return lambda: False
+    running[0] = receipt = job_host.host().submit(document, facade, command)
+    receipt.add_done_callback(lambda done: measured(receipt_result(done)))
+    if running[0] is not None:
+        dock._foamcad_status.setText(tr("Measuring the gaps between the bodies…"))
+        dock.destroyed.connect(lambda *_a: receipt.cancel())  # a closed card needs no measurement
+
+    def pending():
+        if running[0] is None or shown() != opened:
+            receipt.cancel()  # a typed value needs no measurement (done already: nothing to cancel)
+            return False
+        return True
+
+    return pending
 
 
 def _picked_faces(object_name=None):
@@ -276,8 +331,8 @@ class CapAllOpenings(_SelectionCommand):
         show_options(
             "Cap All Openings", "Cap All Openings", fields,
             lambda values: scheduled(invoke, self.operation_id, **cap_all_params(values, walls)),
-            instructions="Walls: %s (model about %.4g mm across). Every proposed opening is capped; one needing "
-                         "review is left open and named in the result." % (", ".join(walls), diagonal),
+            instructions=tr("Walls: %s (model about %.4g mm across). Every proposed opening is capped; one needing "
+                         "review is left open and named in the result.") % (", ".join(walls), diagonal),
             prompt=tr("Set the options, then Done caps every opening."),
         )
 
@@ -305,7 +360,7 @@ class FanSurface(_SelectionCommand):
         show_options(
             "Fan Surface", "Fan Surface", fields,
             lambda values: invoke(self.operation_id, **fan_params(values, obj)),
-            instructions="Surface: %s. A fan is a surface the flow crosses; the solver applies the fan model." % obj,
+            instructions=tr("Surface: %s. A fan is a surface the flow crosses; the solver applies the fan model.") % obj,
             prompt=tr("Set the fan's direction and pressure rise, then Done."),
         )
 
@@ -331,7 +386,7 @@ class PorousJump(_SelectionCommand):
         show_options(
             "Porous Jump", "Porous Jump", fields,
             lambda values: invoke(self.operation_id, **jump_params(values, obj)),
-            instructions="Surface: %s. The jump model and its coefficients are the solver's." % obj,
+            instructions=tr("Surface: %s. The jump model and its coefficients are the solver's.") % obj,
             prompt=tr("Set the loss coefficient, then Done."),
         )
 
@@ -391,7 +446,7 @@ class SelectAdjacent(_SelectionCommand):
 
         show_options(
             "Select Touching Faces", "Select Touching Faces", fields, run,
-            instructions="Seed: %s. Done selects the neighbouring faces; nothing in the model changes." %
+            instructions=tr("Seed: %s. Done selects the neighbouring faces; nothing in the model changes.") %
                          ", ".join(faces[:4]) + (" ..." if len(faces) > 4 else ""),
             prompt=tr("Set how far to grow the selection, then Done."),
         )
@@ -431,7 +486,7 @@ class SizeHint(_SelectionCommand):
         show_options(
             "Size Hint", "Size Hint", fields,
             lambda values: invoke(self.operation_id, **params(values)),
-            instructions="Intent only: FoamCAD does not mesh. The hint travels in the CFD Geometry manifest.",
+            instructions=tr("Intent only: FoamCAD does not mesh. The hint travels in the CFD Geometry manifest."),
             prompt=tr("Set the target size, then Done. Nothing is meshed here."),
         )
 
@@ -453,8 +508,9 @@ class ProximityHints(_SelectionCommand):
         from .options_host import OptionField, show_options
 
         bodies = [o.Name for o in selection]
+        diagonal, pending = _diagonal(selection), lambda: False
         fields = (
-            OptionField("max_gap", "Largest gap", default=default_max_gap(_gaps(selection), _diagonal(selection)),
+            OptionField("max_gap", "Largest gap", default=default_max_gap((), diagonal),
                         minimum=0.0001,
                         help="Gaps up to this width (but not touching) become hints."),
             OptionField("cells_across", "Cells across a gap", "int", 3, minimum=1, maximum=100,
@@ -469,13 +525,17 @@ class ProximityHints(_SelectionCommand):
                                        "Gaps found between the bodies and the size each asks of the mesher.")
 
         def run(values):
+            if pending():
+                raise FieldError("max_gap", tr("the gaps are still being measured: wait a moment, or type a value"))
             return call(invoke, self.operation_id, done, **proximity_params(values, bodies))
 
-        show_options(
+        dock = show_options(
             "Proximity Hints", "Proximity Hints", fields, run,
-            instructions="Bodies: %s. Intent only: nothing is meshed." % ", ".join(bodies),
+            instructions=tr("Bodies: %s. Intent only: nothing is meshed.") % ", ".join(bodies),
             prompt=tr("Set the gap limits, then Done. Nothing is meshed here."),
         )
+        if dock is not None:
+            pending = _measure_gaps(dock, bodies, diagonal)
 
 
 class ExportForSolver(_SelectionCommand):
@@ -524,12 +584,13 @@ class ExportForSolver(_SelectionCommand):
             except FieldError:
                 raise  # the form marks the field (FRAMEWORK-API section 12)
             except ValueError as exc:
-                user_error(tr("[FoamCAD] Export for Solver: %s\n") % exc)
+                user_error(tr("[FoamCAD] Export for Solver: %s\n") % kernel_words(exc))
                 return None
 
             def done(result):
                 if result is not None and not result.succeeded:
-                    user_error(tr("[FoamCAD] Export for Solver refused: %s\n") % (result.message or result.status))
+                    user_error(tr("[FoamCAD] Export for Solver refused: %s\n") % kernel_words(
+                        result.message or result.status))
                 elif result is not None:
                     user_message(tr("[FoamCAD] solver export written to %s\n") % params["output_dir"])
 
@@ -541,8 +602,8 @@ class ExportForSolver(_SelectionCommand):
 
         show_options(
             "Export for Solver", "Export for Solver", fields, run,
-            instructions="Runs the package validation, the CFD geometry set and the package in one step. "
-                         "A refusal writes nothing and names the face or region at fault.",
+            instructions=tr("Runs the package validation, the CFD geometry set and the package in one step. "
+                         "A refusal writes nothing and names the face or region at fault."),
             prompt=tr("Choose the folder, then Done validates and writes."),
         )
 

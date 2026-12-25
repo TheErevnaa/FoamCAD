@@ -7,15 +7,10 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    from foamcad.cad import surface_edit as se
-    from foamcad.cad.handlers import GeometryError
-except ImportError as exc:  # pragma: no cover - the kernel side imports FoamCAD lazily
-    se = None
-    REASON = str(exc)
+from foamcad.cad import surface_edit as se
+from foamcad.cad.handlers import GeometryError
 
 
-@unittest.skipIf(se is None, "surface_edit not importable")
 class Locks(unittest.TestCase):
     def test_levels_map_to_row_counts(self):
         self.assertEqual(se.parse_locks({"u0": "G1", "v1": "g2", "u1": "none"}), {"u0": 1, "v1": 2})
@@ -38,7 +33,6 @@ class Locks(unittest.TestCase):
         self.assertEqual(sorted({i for i, _ in se.locked_rows({"u0": 2}, 2, 2)}), [1, 2])
 
 
-@unittest.skipIf(se is None, "surface_edit not importable")
 class Poles(unittest.TestCase):
     def test_pole_indices_are_one_based_and_bounded(self):
         self.assertEqual(se.parse_pole([2, 3], 4, 3), (2, 3))
@@ -47,7 +41,6 @@ class Poles(unittest.TestCase):
                 se.parse_pole(bad, 4, 3)
 
 
-@unittest.skipIf(se is None, "surface_edit not importable")
 class Symmetry(unittest.TestCase):
     # a 3 x 2 grid symmetric across XZ (y -> -y); the middle row lies on the plane
     GRID = {(1, 1): (0.0, -10.0, 0.0), (1, 2): (10.0, -10.0, 0.0),
@@ -84,7 +77,6 @@ class Symmetry(unittest.TestCase):
         self.assertEqual(se.mirror((1, 2, 3), "YZ"), (-1, 2, 3))
 
 
-@unittest.skipIf(se is None, "surface_edit not importable")
 class Steps(unittest.TestCase):
     def test_a_step_serialises_stably(self):
         a = se.step_json({"action": "raise_degree", "v": 4, "u": 3})

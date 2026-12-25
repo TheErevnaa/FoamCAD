@@ -228,7 +228,10 @@ class StudyRun:
             payload["partial"] = True
         export = self.params.get("export_path")
         if export and self.done_rows:
-            payload["exported_to"] = study.write(str(export), payload)
+            try:
+                payload["exported_to"] = study.write(str(export), payload)
+            except OSError as exc:  # the table is kept and `on_done` still runs (F-12-24)
+                payload["export_error"] = f"{export}: {exc.strerror or exc}"
         # Nothing ran and the first chunk was refused (bad parameter name ...): no table, only the refusal.
         refused = self.done_rows == 0 and not self.cancelled and self._stop_reason == "refused"
         self.payload = None if refused else payload

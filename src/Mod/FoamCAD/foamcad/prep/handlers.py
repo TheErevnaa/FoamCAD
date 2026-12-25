@@ -38,7 +38,8 @@ from ..cad.handlers import (
 )
 from ..cad.inside import contains
 from ..cad.occt_threads import iges_guard
-from ..cad.safe_solid import solid_from_shell
+from ..cad.partdesign import to_world, world_shape
+from ..cad.safe_solid import result_problem, solid_from_shell
 from ..cad.shapefix_reuse import fix_small_faces
 from ..cad.units import to_deg, to_mm, to_mm2, to_scalar
 from ..cad.volume import report_volume
@@ -203,7 +204,7 @@ def _worst_distance(faces, reference) -> float:
     """The largest distance from sample points of *faces* (vertices, tessellation, a UV grid) to *reference*."""
     import Part  # noqa: PLC0415
 
-    worst = 0.0
+    samples = []
     for face in faces:
         points = [v.Point for v in face.Vertexes]
         try:
@@ -223,12 +224,8 @@ def _worst_distance(faces, reference) -> float:
                         points.append(face.valueAt(u, v))
         except Exception:  # noqa: BLE001 - boundary samples still bound it
             pass
-        for point in points:
-            try:
-                worst = max(worst, reference.distToShape(Part.Vertex(point))[0])
-            except Exception:  # noqa: BLE001
-                continue
-    return worst
+        samples += points
+    return review.farthest(samples, reference, review.points_on(reference, Part.makeCompound(list(faces)).BoundBox))
 
 
 def _surface_deviation(before, after) -> float:
@@ -249,28 +246,7 @@ def _surface_deviation(before, after) -> float:
     for faces, other in ((only_in(before, after), after), (only_in(after, before), before)):
         if not faces:
             continue
-        reference = Part.makeCompound(list(other.Faces))
-        for face in faces:
-            points = [v.Point for v in face.Vertexes]
-            try:
-                mesh = list(face.tessellate(max(face.BoundBox.DiagonalLength * 0.1, 1e-3))[0])
-                points += mesh[:: max(1, len(mesh) // 64)]
-            except Exception:  # noqa: BLE001
-                pass
-            try:
-                u0, u1, v0, v1 = face.ParameterRange
-                for i in range(1, 8):
-                    for j in range(1, 8):
-                        u, v = u0 + (u1 - u0) * i / 8.0, v0 + (v1 - v0) * j / 8.0
-                        if face.isPartOfDomain(u, v):
-                            points.append(face.valueAt(u, v))
-            except Exception:  # noqa: BLE001
-                pass
-            for point in points:
-                try:
-                    worst = max(worst, reference.distToShape(Part.Vertex(point))[0])
-                except Exception:  # noqa: BLE001
-                    continue
+        worst = max(worst, _worst_distance(faces, Part.makeCompound(list(other.Faces))))
     return round(worst, 9)
 
 
@@ -418,6 +394,11 @@ def _governed(
     feature); the default is a plain `Part::Feature`.
     """
     before = base.Shape
+    # A fitted patch may bulge a little out of the box of an open body; a tenth of its size is far more than that.
+    reach = None if tolerance.ceiling_mm is None else tolerance.ceiling_mm + 0.1 * before.BoundBox.DiagonalLength
+    problem = result_problem(before, new_shape, reach_mm=reach)
+    if problem:
+        raise GeometryError(f"{operation}: the result for {base.Label} would be {problem}, so nothing was changed.")
     deviation = deviation if exact else _measured_deviation(before, new_shape, deviation)
 
     # `deleted` is an input, not an afterthought: _emit serialises the record,
@@ -452,8 +433,11 @@ def _governed(
 
     # III.4(3): the review travels with every verdict, refusals included, so a
     # person who is told "no" is also told by how much and what is left.
+    # The places in it are world points: `before` and `new_shape` are in the frame of the Part or Body holding `base`.
+    held = not base.Shape.isNull() and not world_shape(base).isPartner(base.Shape)
     summary = review.build(
-        operation=operation, target=base.Name, before=before, after=new_shape,
+        operation=operation, target=base.Name, before=to_world(base, before) if held else before,
+        after=to_world(base, new_shape) if held else new_shape,
         deviation_mm=deviation, budget_mm=tolerance.ceiling_mm,
         topology_changed=record.topology.changed, findings=findings, notes=notes,
     )
@@ -653,6 +637,91 @@ def _insert_mesh(doc, path: Path, operation_id: str) -> dict:
     return notes
 
 
+def _gltf_body_names(gltf: dict, stem: str) -> list:
+    """The name of each body of a glTF file in the order the reader makes them (children first, then the node's own
+    mesh): the node's, or the mesh's when the node has none (F-9-21)."""
+    nodes, meshes, names = gltf.get("nodes") or [], gltf.get("meshes") or [], []
+
+    def walk(index):
+        node = nodes[index]
+        for child in node.get("children") or []:
+            walk(child)
+        if "mesh" in node and any(p.get("mode", 4) == 4 for p in meshes[node["mesh"]]["primitives"]):
+            names.append(next((n for n in (node.get("name"), meshes[node["mesh"]].get("name")) if n and n.strip()), stem))
+
+    for root in gltf["scenes"][gltf.get("scene", 0)].get("nodes") or []:
+        walk(root)
+    return names
+
+
+def _marked_gltf(path: Path, folder: str) -> tuple:
+    """(file to read, {mark: mesh name}, names of the bodies, notice) of a glTF file (F-9-11, F-9-21).
+
+    The reader makes a body of each primitive of a mesh, and leaves out those without a material beside others with
+    one. For a file with such a mesh the file to read is a copy in *folder* in which its primitives all have a
+    material and accessors of their own (the reader makes one body of data that two meshes share), and its name is a
+    mark, so that the pieces can be told from bodies grouped in the file; else the file itself. A .bin beside the file
+    is put into the copy; the reader does not find one whose name is written with %20 or the like, so such a file is
+    read through a copy too.
+    """
+    import base64  # noqa: PLC0415
+    import shutil  # noqa: PLC0415
+
+    from ..publish.handlers import _edit_gltf  # noqa: PLC0415
+
+    copy, marks = Path(folder) / f"marked{path.suffix.lower()}", {}
+
+    def unquote(uri):
+        return re.sub(rb"%([0-9A-Fa-f]{2})", lambda m: bytes.fromhex(m[1].decode()), uri.encode()).decode()
+
+    def in_pieces(gltf):
+        return [(n, mesh) for n, mesh in enumerate(gltf.get("meshes") or []) if len(mesh["primitives"]) > 1]
+
+    try:
+        gltf = _edit_gltf(str(path))
+        names = _gltf_body_names(gltf, path.stem)
+        beside = {n: b["uri"] for n, b in enumerate(gltf.get("buffers") or [])
+                  if not b.get("uri", "data:").startswith("data:")}
+        if not in_pieces(gltf) and not any("%" in uri for uri in beside.values()):
+            return path, {}, names, ""
+        data = {n: (path.parent / unquote(uri)).read_bytes() for n, uri in beside.items()}
+    except Exception:  # noqa: BLE001 - not glTF, or a part of it is missing: the reader says so
+        return path, {}, [], ""
+
+    def mark(gltf):
+        plain = {"pbrMetallicRoughness": {"baseColorFactor": [0.6038, 0.6038, 0.6038, 1.0]}}  # 0.8 grey, linear
+
+        def own(accessor):
+            gltf["accessors"].append(dict(gltf["accessors"][accessor]))
+            return len(gltf["accessors"]) - 1
+
+        for n, mesh in in_pieces(gltf):
+            marks[f"mesh{n}_"] = mesh.get("name") or path.stem
+            mesh["name"] = f"mesh{n}_"
+            for primitive in mesh["primitives"]:
+                primitive["attributes"] = {kind: own(a) for kind, a in primitive["attributes"].items()}
+                if "indices" in primitive:
+                    primitive["indices"] = own(primitive["indices"])
+            if not any("material" in p for p in mesh["primitives"]):
+                continue
+            for primitive in mesh["primitives"]:
+                if "material" not in primitive:
+                    if plain not in gltf["materials"]:
+                        gltf["materials"].append(plain)
+                    primitive["material"] = gltf["materials"].index(plain)
+        for n, content in data.items():
+            gltf["buffers"][n]["uri"] = ("data:application/octet-stream;base64,"
+                                         + base64.b64encode(content).decode("ascii"))
+
+    try:
+        shutil.copyfile(path, copy)
+        _edit_gltf(str(copy), mark)
+    except OSError:
+        return path, {}, names, ("There was no room for a temporary copy of the file: bodies can come in pieces, with "
+                                 "the names of their meshes")
+    return copy, marks, names, ""
+
+
 def _insert_gltf(doc, path: Path, operation_id: str) -> dict:
     """Load a glTF (.glb/.gltf) file as one sewn triangle shell per mesh node.
 
@@ -660,29 +729,82 @@ def _insert_gltf(doc, path: Path, operation_id: str) -> dict:
     the file's triangles. It reads into a hidden scratch document -- it would
     otherwise add its App::Part tree and origin -- and each shaped leaf is
     copied here as a flat body at its global placement, named after its node,
-    like an STL body. Tessellated, not exact (8.1).
+    like an STL body. The pieces of one mesh are joined, with their colours on
+    the faces. Tessellated, not exact (8.1).
     """
+    import tempfile  # noqa: PLC0415
+
     import FoamApp  # noqa: PLC0415
     import Import  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    from ..cad.appearance_style import show_file_colours  # noqa: PLC0415
+
+    def in_origin(shape):
+        shape = Part.Shape(shape)  # the same geometry, no copy of it
+        shape.Placement = FoamApp.Placement()
+        return shape
 
     scratch = FoamApp.newDocument("FoamCADGltfImport", hidden=True, temp=True)
     notes = {"bodies": 0, "faces": 0}
     try:
-        Import.insert(str(path), scratch.Name)
+        with tempfile.TemporaryDirectory(prefix="foamcad-gltf-") as folder:
+            source, marks, names, notice = _marked_gltf(path, folder)
+            # said in full: the import preferences would join all meshes into one body (merge is on in the window)
+            read = Import.insert(str(source), scratch.Name, merge=False, useLinkGroup=False, mode=0)
         scratch.recompute()
+        colour_of = {leaf.Name: colours[0] for leaf, colours in read or () if colours}
+        found: dict = {}  # the reader's body, or its group of a mesh in pieces: [the name it gave, the leaves]
+        counts: dict = {}  # the faces of a shape: counted once for all nodes that share a mesh
         for leaf in scratch.Objects:
             shape = getattr(leaf, "Shape", None)
-            if (not leaf.isDerivedFrom("Part::Feature") or shape is None or shape.isNull()
-                    or not shape.Faces):
+            if not leaf.isDerivedFrom("Part::Feature") or shape is None or shape.isNull():
                 continue
-            shape = shape.copy()
-            shape.Placement = leaf.getGlobalPlacement()
-            # D-B026-4: named after its node, as Import STEP names a body after its product
-            obj = doc.addObject("Part::Feature", leaf.Label or path.stem or "ImportedMesh")
+            shape = in_origin(shape)
+            if shape.hashCode() not in counts:
+                counts[shape.hashCode()] = len(shape.Faces)
+            if not counts[shape.hashCode()]:
+                continue
+            group = leaf.getParentGeoFeatureGroup()
+            mark = re.match(r"mesh\d+_", leaf.Label) if marks and group is not None else None
+            if mark and mark.group() in marks and group.Label.startswith(mark.group()):
+                key, name = group.Name, marks[mark.group()]
+            else:
+                key, name = leaf.Name, leaf.Label or path.stem
+            found.setdefault(key, [name]).append(leaf)
+        if len(names) != len(found):
+            notice = notice or "The bodies have the names of their meshes: they do not match the nodes of the file"
+            names = [name for name, *_leaves in found.values()]
+        if notice and any(names):
+            notes["notice"] = notice
+        # D-B026-4: named after its node, as Import STEP names a body after its product
+        joined: dict = {}  # the pieces of a mesh: (their one shape, its colours, its faces)
+        for name, (_name, *leaves) in zip(names, found.values()):
+            pieces = [in_origin(leaf.Shape) for leaf in leaves]
+            colours = [colour_of.get(leaf.Name) for leaf in leaves]
+            key = tuple((piece.hashCode(), str(colour)) for piece, colour in zip(pieces, colours))
+            if key not in joined:
+                shape, faces = pieces[0], counts[pieces[0].hashCode()]
+                if len(pieces) > 1:
+                    shape = Part.makeCompound(pieces)
+                    shape.sewShape()
+                    shape = shape.Shells[0] if len(shape.Shells) == 1 else shape
+                    colour_at = {_face_key(f): colour for piece, colour in zip(pieces, colours) for f in piece.Faces}
+                    colours = [colour_at.get(_face_key(f)) for f in shape.Faces]
+                    faces = len(colours)
+                joined[key] = shape, colours, faces
+            # nodes that share a mesh share its shape, each in its own place: a copy each took minutes and gigabytes
+            shape, colours, faces = joined[key]
+            shape = Part.Shape(shape)
+            shape.Placement = leaves[0].getGlobalPlacement()
+            obj = doc.addObject("Part::Feature", name or "ImportedMesh")
             obj.Shape = shape
-            obj.Label = leaf.Label or path.stem
+            obj.Label = name
+            if all(colours):
+                set_file_colours(obj, colours)
+                show_file_colours(obj)
             notes["bodies"] += 1
-            notes["faces"] += len(shape.Faces)
+            notes["faces"] += faces
     finally:
         FoamApp.closeDocument(scratch.Name)
     if not notes["bodies"]:
@@ -901,13 +1023,14 @@ _STEP_FACE_NAME = re.compile(r"ADVANCED_FACE\s*\(\s*'[^']")
 _STEP_CURVE_STYLE = re.compile(r"CURVE_STYLE\s*\(")
 
 
-def _flat_step_face_data(doc, path: Path, bodies) -> None:
+def _flat_step_face_data(doc, path: Path, bodies, file_shape=None) -> None:
     """Face names and edge colours for a flat STEP import (ISSUE-22).
 
     The flat `Part.insert` read keeps neither. When the file has either, it is
     read again through `Import.insert` into a hidden scratch document, and
     each face's name and each edge's colour is matched onto *bodies* by
     position (centroid and area or length), as the GUI matches face colours.
+    *file_shape* is the one body's shape as the file has it, when the body is scaled or was moved since.
     """
     try:
         text = path.read_text(encoding="latin-1")
@@ -936,12 +1059,28 @@ def _flat_step_face_data(doc, path: Path, bodies) -> None:
         shape = getattr(obj, "Shape", None)
         if shape is None or shape.isNull():
             continue
-        shape = shape.copy()
-        shape.Placement = obj.getGlobalPlacement()
+        shape = (file_shape or shape).copy()
+        if file_shape is None:
+            shape.Placement = obj.getGlobalPlacement()
         set_file_face_names(obj, [names.get(_face_key(f), "") for f in shape.Faces])
         found = [edge_colours.get(_edge_key(e)) for e in shape.Edges]
         if any(c is not None for c in found):
             set_file_edge_colours(obj, [c if c is not None else _plain_edge_colour() for c in found])
+
+
+def _step_string(text: str) -> str:
+    """A STEP string as the name it stands for: the escapes of ISO 10303-21 (\\X2\\, \\X4\\, \\X\\, \\S\\) read."""
+    def wide(match):
+        width = 4 if match.group(1) == "2" else 8
+        digits = match.group(2)
+        try:
+            return bytes.fromhex(digits).decode("utf-16-be" if width == 4 else "utf-32-be")
+        except ValueError:
+            return match.group(0)
+
+    text = re.sub(r"\\X([24])\\([0-9A-Fa-f]*)\\X0\\", wide, text.replace("''", "'"))
+    text = re.sub(r"\\X\\([0-9A-Fa-f]{2})", lambda m: chr(int(m.group(1), 16)), text)
+    return re.sub(r"\\S\\([\x20-\x7e])", lambda m: chr(ord(m.group(1)) + 128), text)
 
 
 def _step_layers(path: Path) -> dict:
@@ -954,9 +1093,13 @@ def _step_layers(path: Path) -> dict:
     gives an empty map rather than an error: layers are supplementary.
     """
     try:
-        text = path.read_text(encoding="latin-1")
+        raw = path.read_bytes()
     except OSError:
         return {}
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
     if "PRESENTATION_LAYER_ASSIGNMENT" not in text:
         return {}
     entities = {int(m.group(1)): (m.group(2).upper(), m.group(3)) for m in re.finditer(
@@ -965,7 +1108,7 @@ def _step_layers(path: Path) -> dict:
 
     def string(key):
         found = re.match(r"\s*'((?:[^']|'')*)'", entities.get(key, ("", ""))[1])
-        return found.group(1).replace("''", "'") if found else ""
+        return _step_string(found.group(1)) if found else ""
 
     # Representation -> product, through SHAPE_DEFINITION_REPRESENTATION and
     # the product definition chain; representation relationships pass it down.
@@ -1465,6 +1608,10 @@ def _import(ctx: HandlerContext) -> None:
             if obj not in before and not obj.isDerivedFrom("Part::Feature") and hasattr(obj, "Placement"):
                 placement = obj.Placement
                 placement.Base = placement.Base * options["scale"]
+                body = getattr(obj, "LinkedObject", None)
+                if body is not None and body.isDerivedFrom("Part::Feature") and not obj.LinkTransform:
+                    # the body scaled about its group's origin, not its own, and a link does not have its placement
+                    placement.Base += placement.Rotation.multVec(body.Placement.inverse().Base) * (options["scale"] - 1)
                 obj.Placement = placement
         doc.recompute()
 
@@ -1597,6 +1744,8 @@ def _import(ctx: HandlerContext) -> None:
 
     # 3.8: an n-gon that arrives as n-2 triangles was modified, and a report
     # nobody reads is not a disclosure -- so it also becomes a warning.
+    if translation.get("notice"):
+        ctx.warnings.append(translation["notice"])
     if translation.get("polygon_faces"):
         ctx.warnings.append(
             f"{ctx.command.command_id}: {translation['polygon_faces']} of "
@@ -1621,10 +1770,11 @@ def _import(ctx: HandlerContext) -> None:
     # it for a reopened document. On the first imported body, inside this
     # transaction, so a rollback or Undo removes it with the geometry.
     if ctx.command.command_id == "DOC.IMPORT.STEP":
-        from foamcad.publish.reimport import remember_source  # noqa: PLC0415
+        from foamcad.publish.reimport import remember_source, step_settings  # noqa: PLC0415
         for obj in imported:  # D-B027-7: Update from File starts from the file each body came from
             if getattr(obj, "TypeId", "") == "Part::Feature":
-                remember_source(obj, path)
+                remember_source(obj, path, step_settings(options.get("scale", 1.0), obj.Placement.inverse().Base,
+                                                         obj.getGlobalPlacement()))
     if imported:
         import_record.attach(imported[0], {
             "operation_id": ctx.command.command_id,
@@ -1844,18 +1994,19 @@ def analyze(ctx: HandlerContext) -> None:
     params = ctx.command.params
     base = _object(ctx, str(_require(ctx, "target")))
     target_size = to_mm(params["target_size"]) if params.get("target_size") is not None else None
+    shape = world_shape(base)
     result = diagnose.analyze(
-        base.Shape, base.Name,
+        shape, base.Name,
         target_size_mm=target_size,
         interference=bool(params.get("interference", True)),
         gap_mm=to_mm(params["gap"]) if params.get("gap") is not None else None,
         min_feature_mm=to_mm(params["min_feature"]) if params.get("min_feature") is not None else None,
     )
-    findings = list(result.findings) + diagnose.scale_sanity(base.Shape, base.Name)
+    findings = list(result.findings) + diagnose.scale_sanity(shape, base.Name)
 
     payload = result.to_dict()
     payload["scale_findings"] = [f.finding_id for f in findings if f.finding_id.startswith("SCALE.")]
-    payload["openings"] = diagnose.openings(base.Shape)
+    payload["openings"] = diagnose.openings(shape)
     from ..cad.handlers import refine_off_surface  # noqa: PLC0415
 
     off_surface = refine_off_surface(base)  # BUG-252: a stored BUG-219 refine merge
@@ -1898,7 +2049,7 @@ def _surface_quality(ctx: HandlerContext, base) -> None:
     samples = int(params.get("samples", surface_quality.DEFAULT_SAMPLES))
     if not 1 <= samples <= 64:
         raise GeometryError(f"PREP.ANALYZE: samples must be 1..64 per face side; got {samples}")
-    shape = base.Shape
+    shape = world_shape(base)
     try:
         if "curvature" in kinds:
             result = surface_quality.curvature(shape, samples)
@@ -1913,7 +2064,7 @@ def _surface_quality(ctx: HandlerContext, base) -> None:
             ctx.artifacts.append(OperationArtifact(kind="draft", payload=result))
         if "deviation" in kinds:
             reference = _object(ctx, str(_require(ctx, "reference")))
-            result = surface_quality.deviation(shape, reference.Shape, samples)
+            result = surface_quality.deviation(shape, world_shape(reference), samples)
             result["reference"] = reference.Name
             ctx.artifacts.append(OperationArtifact(kind="deviation", payload=result))
     except ValueError as exc:
@@ -1923,7 +2074,25 @@ def _surface_quality(ctx: HandlerContext, base) -> None:
 # ------------------------------------------------------------------ heal
 
 
-def _heal_result(shape, tolerance: Tolerance):
+def too_coarse(shape, working_mm: float) -> float | None:
+    """The thinnest measure of `shape` in mm when a repair at `working_mm` would take the body itself for a gap (F-5-2).
+
+    A solid: the smallest side of its box, or twice its volume over its area where it lies askew. An open skin: the
+    smallest side of its box, unless it is as good as flat.
+    """
+    thinnest = []
+    for part in shape.Solids or [shape]:
+        box = part.BoundBox
+        sides = sorted((box.XLength, box.YLength, box.ZLength))
+        if part.Solids:
+            thinnest.append(min(sides[0], 2.0 * abs(part.Volume) / part.Area) if part.Area else 0.0)
+        elif part.Area > 1.01 * sides[1] * sides[2]:
+            thinnest.append(sides[0])
+    size = min(thinnest, default=math.inf)
+    return size if working_mm >= size else None
+
+
+def _heal_result(shape, tolerance: Tolerance, label: str = "the body"):
     """Heal a copy of `shape`; (healed, deviation) or GeometryError.
 
     `deviation` is the wall measure `_governed` should use, None to let it
@@ -1931,6 +2100,11 @@ def _heal_result(shape, tolerance: Tolerance):
     """
     from ..cad.tolerance_health import repair  # noqa: PLC0415
 
+    size = too_coarse(shape, tolerance.working_mm)
+    if size is not None:
+        raise GeometryError(
+            f"PREP.HEAL: the working tolerance ({tolerance.working_mm:g} mm) is not smaller than the thinnest part of "
+            f"{label} ({size:.3g} mm). Nothing was changed. Use a smaller tolerance.")
     try:
         # D-B049-4: inherited tolerance damage is repaired in the healed copy, not in the source (HEAL_EXEMPT).
         healed = _heal_shape(repair(shape)[0].copy(), tolerance)
@@ -1944,6 +2118,9 @@ def _heal_result(shape, tolerance: Tolerance):
             f"a non-goal; raise the tolerance deliberately, or repair the "
             f"source CAD."
         )
+    problem = result_problem(shape, healed, same_solids=True)
+    if problem:
+        raise GeometryError(f"PREP.HEAL: the result for {label} would be {problem}, so nothing was changed.")
 
     # Collapsing a sliver moves material without moving many vertices, and the
     # cube-root-of-volume fallback overstates that badly; measure the wall.
@@ -2000,7 +2177,7 @@ class HealedFeature:
         if source is None or getattr(source, "Shape", None) is None or source.Shape.isNull():
             raise GeometryError(f"{obj.Name}: no source shape to heal")
         tolerance = self.tolerance(obj)
-        healed, deviation = _heal_result(source.Shape, tolerance)
+        healed, deviation = _heal_result(source.Shape, tolerance, source.Label)
         tolerance.check(_measured_deviation(source.Shape, healed, deviation),
                         what=f"PREP.HEAL recompute of {obj.Name}")
         obj.Shape = healed
@@ -2038,7 +2215,7 @@ def heal(ctx: HandlerContext) -> None:
             "(15.5): it may move geometry by any amount."
         )
 
-    healed, deviation = _heal_result(base.Shape, tolerance)
+    healed, deviation = _heal_result(base.Shape, tolerance, base.Label)
     _governed(ctx, base, healed, tolerance, "PREP.HEAL", name="Healed",
               deviation=deviation, make=_make_healed(base, tolerance))
     # Healing validity is not closure: report what is still open (TI-E-014).
@@ -3938,43 +4115,13 @@ def cap_opening(ctx: HandlerContext) -> None:
     # Cap only the *opening* loops -- the wires formed by the free (naked) edges.
     # Iterating shape.Wires would also cap every existing face's own boundary,
     # producing overlapping faces and an invalid shell.
-    cap_faces = []
-    cap_kinds: list[str] = []
-    rejected = 0
-    faces = list(shape.Faces)
     # A hollow imported enclosure can be a compound of an open outer shell
     # and a closed inner shell. Compound has no getFreeEdges() method in the
     # native API, but its child shells do. Keep both shells: once the outer
     # opening is capped, Part.Solid accepts the closed multi-shell compound
     # and retains the internal void for CFD extraction.
-    if hasattr(shape, "getFreeEdges"):
-        free_edges = list(shape.getFreeEdges().Edges)
-    else:
-        free_edges = [edge for shell in getattr(shape, "Shells", ())
-                      if hasattr(shell, "getFreeEdges")
-                      for edge in shell.getFreeEdges().Edges]
-    for cluster in Part.sortEdges(free_edges):
-        try:
-            wire = Part.Wire(cluster)
-        except Exception:  # noqa: BLE001
-            continue
-        if not wire.isClosed():
-            continue
-        try:
-            if wire.findPlane() is None:  # Part.Face may fit a non-planar loop
-                raise ValueError("not planar")
-            cap_face = Part.Face(wire)
-            cap_kinds.append("planar")
-        except Exception:  # noqa: BLE001 - a non-planar loop cannot cap flatly
-            # IB-07: a non-planar loop gets a filled (GeomPlate) surface, kept
-            # only if it is valid and its boundary lies on the loop.
-            cap_face = _filled_cap(cluster, wire, tolerance)
-            if cap_face is None:
-                rejected += 1
-                continue
-            cap_kinds.append("filled")
-        faces.append(cap_face)
-        cap_faces.append(cap_face)
+    cap_faces, cap_kinds, report = _repair_extra.close_loops(shape, tolerance)
+    rejected = report["unfittable"]
 
     if not cap_faces:
         raise GeometryError(
@@ -3983,9 +4130,12 @@ def cap_opening(ctx: HandlerContext) -> None:
             "The fallback is a manual patch."
         )
 
-    shell = Part.Shell(faces)
+    shell = Part.Shell(list(shape.Faces) + cap_faces)
     shell.sewShape(tolerance.working_mm)
     result = solid_from_shell(shell) if shell.isClosed() else shell
+    if _repair_extra.caps_clash(result, cap_faces, tolerance.working_mm):
+        raise GeometryError("PREP.CAP_OPENING: the result would cut through itself, so nothing was changed. "
+                            "Fill the openings one by one.")
 
     record = _governed(ctx, base, result, tolerance, "PREP.CAP_OPENING", name="Capped")
     result_obj = _doc(ctx).getObject(record.created[0])

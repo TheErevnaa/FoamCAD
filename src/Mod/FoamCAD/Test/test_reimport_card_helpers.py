@@ -21,10 +21,7 @@ setUpModule, tearDownModule = _STUBS.install, _STUBS.remove
 
 def _load():
     # the module imports FoamCAD / FoamGui and the Gui command base at import time: stub what a plain CPython lacks
-    try:
-        from Gui import commands_reimport  # noqa: PLC0415
-    except Exception as exc:  # noqa: BLE001
-        raise unittest.SkipTest("Gui.commands_reimport needs the FoamCAD GUI modules: %s" % exc)
+    from Gui import commands_reimport  # noqa: PLC0415
     return commands_reimport
 
 

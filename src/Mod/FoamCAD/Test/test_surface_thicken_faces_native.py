@@ -1,6 +1,6 @@
 """CAD.SURFACE.THICKEN T6: per-face offsets (`face_offsets`; Plan/artifacts/thicken-w2-20261013/t6-faces/DESIGN.md).
 
-DRAFT, to move into Test/ at integration (and register in CMakeLists / NATIVE_EXTRA). Oracles, per case:
+DRAFT, to move into Test/ at integration (and register in CMakeLists). Oracles, per case:
 one valid closed solid; volume = sum_i area_i * (o1_i + o2_i) (+ the analytic wedge / overlap terms of the L
 fixture) within 0.1 % (flat) / 1 % (curved); the far skin of every face at that face's own offsets, by probes
 that are independent of the tool's own verification (a point o - 2*TOL off the skin is inside the solid, a

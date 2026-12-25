@@ -14,9 +14,9 @@ import threading
 import time
 import uuid
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 
@@ -321,7 +321,12 @@ def warm_on_open(document, facade):
             return None
         from foamcad.cad.tolerance_health import CACHE_KEEP
         from . import job_host
-        return job_host.host().warm_repairs(document, facade, names, limit=CACHE_KEEP)
+        receipt = job_host.host().warm_repairs(document, facade, names, limit=CACHE_KEEP)
+        # BUG-5098: the first body is in repair from the start, so a tool opened on it does not send it again: the
+        # second repair only waited for the first (16 s), holding a worker and four of the threads the edit needs.
+        # A later body of the list is still sent on its own, ahead of its turn.
+        _WARMED.add((document.Name, names[0], document.getObject(names[0]).Shape.hashCode()))
+        return receipt
     except Exception as exc:  # noqa: BLE001 - the tool-open warm-up and the commit still repair
         import FoamApp
         log = getattr(getattr(FoamApp, 'Console', None), 'PrintLog', None)
@@ -777,7 +782,8 @@ class Manager:
         except Exception as exc:
             clear()
             result = CommandResult(status=LifecycleState.FAILED, command_id=command_id,
-                                   message=tr("Background preview could not be displayed: {exc}").format(exc=str(exc)))
+                                   message=tr("Background preview could not be displayed: {exc}").format(
+                                       exc=kernel_words(exc)))
         completion = {'event': 'completion', 'status': result.status.value,
                             'latency_ms': (time.monotonic()-ticket.submitted)*1000,
                             'compute_ms': payload.get('compute_ms'), 'open_ms': payload.get('open_ms'),

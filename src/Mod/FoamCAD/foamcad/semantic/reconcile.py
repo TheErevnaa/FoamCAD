@@ -49,7 +49,7 @@ bare interpreter and runs in a Worker (§19.5).
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from .ids import SemanticId
@@ -60,6 +60,7 @@ from .region import (
     RegionTable,
     ReviewState,
     SemanticRegion,
+    SurfaceType,
     TopologicalEntityRef,
     signature_hash,
 )
@@ -332,11 +333,14 @@ def _exactly_equal(a: GeometricSignature, b: GeometricSignature) -> bool:
     Exact means exact. A face that moved by 1 micron is not the same face; it
     is a face that moved, and pretending otherwise is how a wrong remap starts.
     """
+    return _signature_kind(a, b) and _distance(a.centroid, b.centroid) <= POSITION_TOL_MM
+
+
+def _signature_kind(a: GeometricSignature, b: GeometricSignature) -> bool:
+    """The same surface, area and radius, wherever the two lie."""
     if a.surface_type != b.surface_type:
         return False
     if a.area <= 0 or abs(a.area - b.area) / max(a.area, 1e-12) > AREA_REL_TOL:
-        return False
-    if _distance(a.centroid, b.centroid) > POSITION_TOL_MM:
         return False
     if (a.radius is None) != (b.radius is None):
         return False
@@ -354,6 +358,26 @@ def _same_normal(a: GeometricSignature, b: GeometricSignature) -> bool:
     if la < 1e-12 or lb < 1e-12:
         return False
     return sum(x * y for x, y in zip(na, nb)) / (la * lb) > 1.0 - 1e-6
+
+
+def _on_surface(a: GeometricSignature, b: GeometricSignature) -> bool:
+    """Whether the two may be parts of one face: the same kind, radius and side, and for planes the same plane."""
+    if a.surface_type != b.surface_type or (a.radius is None) != (b.radius is None) or (
+            a.radius is not None and abs(a.radius - b.radius) > POSITION_TOL_MM):
+        return False
+    if a.surface_type is not SurfaceType.PLANE:
+        return True
+    return _same_normal(a, b) and abs(sum(
+        n * (p - q) for n, p, q in zip(b.normal, a.centroid, b.centroid))) <= POSITION_TOL_MM
+
+
+def _are_parts(parts: list, whole: GeometricSignature) -> bool:
+    """Whether `parts`, two or more, make up `whole`: its area is their sum and its centre is theirs."""
+    area = sum(p.area for p in parts)
+    if len(parts) < 2 or area <= 0 or abs(area - whole.area) > AREA_REL_TOL * area:
+        return False
+    return _distance([sum(p.area * p.centroid[i] for p in parts) / area for i in range(3)],
+                     whole.centroid) <= POSITION_TOL_MM
 
 
 def _distance(a, b) -> float:
@@ -484,8 +508,8 @@ class Reconciler:
         imported_labels: dict[str, str] | None = None,
         rule_matches: dict[str, list[str]] | None = None,
         consumers: dict[str, list[str]] | None = None,
-        dependents: dict[str, list[str]] | None = None,
         before: dict[str, GeometricSignature] | None = None,
+        held: frozenset[str] = frozenset(),
     ):
         self._lineage = lineage or {}
         #: BUG-018: `{after ref: before ref}` for every face that came through
@@ -495,9 +519,14 @@ class Reconciler:
         #: it was, and the member it is offered for went away.
         self._unchanged: dict[str, str] = {}
         self._before = before or {}
-        #: `{object name: [object names that link to it]}`, consuming or not.
-        #: Only the rung-5 twin tie-break reads it (ISSUE-26).
-        self._dependents = dependents or {}
+        #: Bodies whose faces all came through under their own names.
+        self._same_bodies: set[str] = set()
+        #: F-11-27: bodies in error. Their shape is not theirs, so `after` leaves them out and what names them
+        #: stays as it is until they compute again.
+        self._held = held
+        self._now: dict[str, GeometricSignature] = {}
+        self._bodies: set[str] = set()  #: with faces now
+        self._instead: dict[str, list[str]] = {}  #: `_became` of the bodies that are gone
         #: `{object name: [top-level object names]}`: which surviving objects
         #: now contain an object that an operation consumed. A Pull or a
         #: Boolean replaces a solid with a feature built on it; the dependency
@@ -522,11 +551,11 @@ class Reconciler:
         #: for repeated processing of the same revision", so the original
         #: claim is snapshotted once and reused.
         self._sources: dict[tuple, tuple] = {}
-        #: Rung 8's working memory: `{before face hash: {after refs}}` for
+        #: Rung 8's working memory: `{(body, before face hash): {after refs}}` for
         #: faces already mapped this run. Populated as regions are reconciled
         #: in sorted order, so what a later region sees is a deterministic
         #: function of the input (pass criterion 3).
-        self._images: dict[str, set[str]] = {}
+        self._images: dict[tuple[str, str], set[str]] = {}
 
     def reconcile(
         self,
@@ -551,11 +580,15 @@ class Reconciler:
             for ref, sig in after.items()
             if (sig.parent_body, _signature_key(sig)) in was
         }
+        self._same_bodies = {sig.parent_body for sig in self._before.values()} - {
+            sig.parent_body for one, other in ((self._before, after), (after, self._before))
+            for ref, sig in one.items() if ref not in other or _signature_key(other[ref]) != _signature_key(sig)}
         # Rung 8 remembers only within one run. A Reconciler reused for a
         # second reconcile must not see the first one's mappings, or the same
         # inputs would produce different evidence the second time — pass
         # criterion 3 fails silently, which is the worst way for it to fail.
         self._images = {}
+        self._now, self._bodies, self._instead = after, {sig.parent_body for sig in after.values()}, {}
         self._seed_images(table, from_revision, after)
         prior_review = {sid: r.review_state for sid, r in table.regions.items()}
 
@@ -595,7 +628,9 @@ class Reconciler:
                 current = table.memberships.get((sem_id, to_revision))
                 if current is not None and current.members:
                     continue
-            objects = set(region.remainder_of)
+            # the rule follows a body into the one result built on it (a Fill)
+            objects = set(region.remainder_of).union(
+                *(c for o in region.remainder_of if len(c := self._became(o)) == 1))
             held: set[str] = set()
             for other_id, other in table.regions.items():
                 if other_id == region.sem_id:
@@ -617,13 +652,22 @@ class Reconciler:
                 if outcome is None:
                     outcome = RegionOutcome(sem_id, region.display_name, Outcome.ACCEPTED, RegionStatus.CURRENT)
                     report.outcomes.append(outcome)
-            elif len(remainder) != outcome.members_before:
-                continue
+            elif len(remainder) != outcome.members_before + (len(was.lost) if was is not None else 0):
+                # F-11-19: the same faces, less those another region names now (the sides of a contact pair)
+                current = table.memberships.get((sem_id, to_revision))
+                freed = {f"{r.object_name}.{r.subelement}" for r in current.members} - held if current is not None else set()
+                if (outcome.outcome is not Outcome.ACCEPTED or not freed or current.lost  # faces that are gone: F-11-28
+                        or freed != {(lambda r: f"{r.object_name}.{r.subelement}")(_ref(x, template)) for x in remainder}):
+                    continue
             target = table.membership(region.sem_id, to_revision)
             for stale in list(target.members):
                 target.remove(stale)
             for reference in remainder:
                 target.add(_ref(reference, template), after.get(reference))
+            region.review_state = (was.review_before if was is not None and was.lost else None) or prior_review.get(
+                outcome.sem_id, region.review_state)
+            target.forget_lost()
+            target.status = RegionStatus.CURRENT
             outcome.outcome = Outcome.ACCEPTED
             outcome.status = RegionStatus.CURRENT
             outcome.members_after = target.member_count
@@ -631,8 +675,11 @@ class Reconciler:
                 ("rule-based membership filled: %d face(s) of %s that no other region claims (the region was empty)"
                  if empty else
                  "rule-based membership re-derived: %d face(s) of %s that no other region claims "
-                 "(face count unchanged), accepted without review") % (len(remainder), ", ".join(sorted(objects))))
-            region.review_state = prior_review.get(outcome.sem_id, region.review_state)
+                 "(face count unchanged), accepted without review" if len(remainder) >= outcome.members_before else
+                 "rule-based membership re-derived: %d face(s) of %s; the others belong to another region now")
+                % (len(remainder), ", ".join(sorted(objects))))
+            if region.review_state is ReviewState.INVALIDATED:   # it had lost its faces; the rule found new ones
+                region.review_state = ReviewState.UNREVIEWED
 
     def _seed_images(
         self,
@@ -713,19 +760,22 @@ class Reconciler:
         if key in self._sources:
             # A repeat over the same revision pair reuses the original claim,
             # never the membership this method wrote last time (20.5).
-            source_members, source_signatures = self._sources[key]
+            source_members, source_signatures, source_lost = self._sources[key]
             source_members = list(source_members)
             source_signatures = dict(source_signatures)
         elif touched:
             source_members = list(target.members)
             source_signatures = dict(target.signatures)
+            source_lost = list(target.lost)
         else:
             # Never seeded: remap the parent's claim, which is what this method
             # has always done and what the geometry ladder expects.
             source_members = list(before.members)
             source_signatures = dict(before.signatures)
+            source_lost = list(before.lost)
+            target.review_before = before.review_before
         self._sources.setdefault(
-            key, (tuple(source_members), dict(source_signatures))
+            key, (tuple(source_members), dict(source_signatures), tuple(source_lost))
         )
 
         # Reconciliation *defines* the child's membership; it does not add to
@@ -746,10 +796,29 @@ class Reconciler:
 
         mapped: list[TopologicalEntityRef] = []
         worst = Outcome.ACCEPTED
+        lost: list[GeometricSignature] = []
+        for signature in source_lost:
+            back = self._returned(signature, after, claimed)
+            if back is None:
+                lost.append(signature)
+            else:
+                mapped.append(_ref(back, _NOWHERE))
+                claimed.add(back)
+        newly_lost = len(lost)
+        joined = self._joined(source_signatures, after, claimed)
 
         for member in sorted(source_members, key=str):
-            signature = source_signatures.get(str(member))
-            evidence, matches = self._match(member, signature, region, after, claimed)
+            signature = self._with_origins(str(member), source_signatures.get(str(member)))
+            if str(member) in joined:  # §12.14: the faces of this region that are one face now
+                reference = joined[str(member)]
+                evidence = MappingEvidence(
+                    method=MappingMethod.EXACT_EQUIVALENCE, confidence=1.0, confidence_category=ConfidenceCategory.HIGH,
+                    candidate_count=1, score_separation=1.0, unique=True, lineage_compatible=True, adjacency_valid=True,
+                    role_compatible=True, is_critical=region.is_critical, before_signature=_signature_key(signature),
+                    after_signature=_signature_key(after[reference]))
+                matches = [_ref(reference, member)]
+            else:
+                evidence, matches = self._match(member, signature, region, after, claimed)
             outcome.evidence.append(evidence)
 
             accept, refusals = _accept(evidence)
@@ -774,9 +843,27 @@ class Reconciler:
                     claimed.add(str(reference))
             else:
                 worst = Outcome.INVALIDATED
+                if signature is not None:
+                    lost.append(signature)
+        newly_lost = len(lost) > newly_lost
+
+        # F-11-28: what is gone stays known, and the region is out of date until it is back or a person decides
+        if newly_lost and not source_lost and target.review_before is None:
+            target.review_before = region.review_state
+        target.lost = lost
+        if source_lost and not lost and target.review_before is not None and worst is Outcome.ACCEPTED:
+            region.review_state, target.review_before = target.review_before, None
+        if lost:
+            target.status = RegionStatus.STALE
+        elif target.status is RegionStatus.STALE and worst is Outcome.ACCEPTED and region.review_state not in (
+                ReviewState.PENDING_REVIEW, ReviewState.INVALIDATED):
+            target.status = RegionStatus.CURRENT
 
         # §12.14: a face that disappears leaves the region unmapped.
         if not mapped:
+            if source_members or source_lost:   # F-11-24: the region itself says so, until its geometry is assigned again
+                target.status = RegionStatus.UNMAPPED
+                region.review_state = ReviewState.INVALIDATED
             outcome.outcome = Outcome.INVALIDATED
             outcome.status = RegionStatus.UNMAPPED
             outcome.notes.append(
@@ -786,7 +873,10 @@ class Reconciler:
             return outcome
 
         for reference in mapped:
-            target.add(reference, after.get(str(reference)))
+            source = source_signatures if reference.object_name in self._held else after
+            target.add(reference, source.get(str(reference)))
+        if target.status is RegionStatus.UNMAPPED:
+            target.status = RegionStatus.CURRENT
 
         outcome.members_after = target.member_count
         outcome.outcome = worst
@@ -825,6 +915,13 @@ class Reconciler:
 
         return outcome
 
+    def _with_origins(self, key, signature):
+        """A signature of a file saved before it told what its face comes from learns it from the face itself."""
+        now = self._before.get(key)
+        if signature is None or signature.origins or now is None or not _exactly_equal(signature, now):
+            return signature
+        return replace(signature, origins=now.origins, alone=now.alone)
+
     def _match(
         self,
         member: TopologicalEntityRef,
@@ -842,6 +939,17 @@ class Reconciler:
             is_critical=region.is_critical,
             before_signature=_signature_key(signature) if signature else "",
         )
+
+        if member.object_name in self._held:
+            evidence.method = MappingMethod.HISTORY
+            evidence.confidence = 1.0
+            evidence.confidence_category = ConfidenceCategory.HIGH
+            evidence.candidate_count = 1
+            evidence.score_separation = 1.0
+            evidence.unique = evidence.lineage_compatible = True
+            evidence.adjacency_valid = evidence.role_compatible = True
+            evidence.after_signature = evidence.before_signature
+            return evidence, [member]
 
         # -- a whole object is not a subelement ---------------------------
         #
@@ -879,7 +987,7 @@ class Reconciler:
                 evidence.after_signature = str(member)
                 return evidence, [member]
 
-            images = sorted(set(self._consumers.get(member.object_name, ())))
+            images = sorted(set(self._became(member.object_name)))
             if images and region.intent in _PINNED_INTENTS:
                 # An exclusion names the tool itself, which is still in the
                 # document as an operand. Moving it onto the consumer would
@@ -954,8 +1062,13 @@ class Reconciler:
         # nobody named appeared assigned. An unchanged face under its own name
         # is identity, not inference, so it maps to itself and the partition
         # gates see the overlap the user actually created.
+        # F-11-25: so it is with a face of another body in the same place. The
+        # normal, or the rest of the body, tells the two faces on the joint of
+        # a compound apart, which an edit may have renumbered.
         own = str(member)
-        if own in claimed and own in after and _exactly_equal(signature, after[own]):
+        if (own in after and _exactly_equal(signature, after[own])
+                and (own in claimed or signature.parent_body in self._same_bodies
+                     or _same_normal(signature, after[own]))):
             evidence.method = MappingMethod.EXACT_EQUIVALENCE
             evidence.confidence = 1.0
             evidence.confidence_category = ConfidenceCategory.HIGH
@@ -974,29 +1087,13 @@ class Reconciler:
             for reference, candidate in sorted(after.items())
             if reference not in claimed and _exactly_equal(signature, candidate)
         ]
-        # ISSUE-26: a Pull to a new body leaves its source in the model and
-        # builds a body on it whose face sits on the source's. That body
-        # links the source without consuming it, so the dependency graph says
-        # the twin is derived, not the same face: the source's own face wins.
-        # Only then -- a twin on a body with no link to the old one (a split
-        # that adds free-standing bodies) keeps the tie and goes to review.
-        # BUG-3462: the same holds the other way round. A face named on an
-        # assembly occurrence (an App::Link) coincides with its source body's,
-        # and the occurrence is built on the source: its own face wins.
-        related = [r for r in exact if self._lineage_ok(signature, after[r])]
-        derived = self._dependents.get(signature.parent_body, ())
-        if (len(exact) > 1 and len(related) == 1 and signature.parent_body
-                and all(after[r].parent_body in derived
-                        or signature.parent_body in self._dependents.get(after[r].parent_body, ())
-                        for r in exact if r not in related)):
-            exact = related
-        if not related:
-            # BUG-018: a face cannot migrate between parent bodies and stay the
-            # same face, so an exact twin that exists only on another body --
-            # the fluid's side of a CHT interface, left behind when the wall's
-            # face went -- is not this face. Proposing it put each interface
-            # side on the other body; the member is unmapped instead.
-            exact = []
+        # F-11-25: the body decides. A face of another body in the same place
+        # -- a copy, a hidden variant, the source of a Pull to a new body
+        # (ISSUE-26) or of an assembly occurrence (BUG-3462) -- is not this
+        # face, and it does not put this one in doubt. BUG-018: when only the
+        # other body has it -- the fluid's side of a CHT interface, left behind
+        # when the wall's face went -- the member is unmapped.
+        exact = [r for r in exact if self._lineage_ok(signature, after[r])]
         if len(exact) > 1:
             # ISSUE-26: the two faces on the joint of a multi-solid compound
             # coincide (same type, area, centroid) and face opposite ways, one
@@ -1035,9 +1132,46 @@ class Reconciler:
             )
             evidence.role_compatible = True
             evidence.after_signature = ", ".join(exact)
-            # Still a tie, but what the reviewer is shown is the twin on the
-            # member's own body, not whichever name sorts first (BUG-018).
-            return evidence, [_ref(related[0], member)]
+            return evidence, [_ref(exact[0], member)]
+
+        # -- the element names: what the faces come from (F-11-28) ----------
+        family = None
+        beside = [r for r, c in after.items() if self._lineage_ok(signature, c)] if signature.origins else []
+        named = {r: after[r] for r in beside if after[r].origins}
+        if named:
+            family = self._family(signature, named)
+            if not family:  # one that does not say what it comes from may be it: the rungs below decide
+                family = [r for r in beside if r not in named]
+            free = [r for r in family if r not in claimed and self._unchanged.get(r, own) == own]
+            if not free:
+                evidence.method = MappingMethod.NONE
+                evidence.reasons = ["the face is not in the model now: no face comes from what it came from"]
+                return evidence, []
+            if signature.alone and free[0] in named:
+                # One face is it, whatever its size and place now. Several are its pieces, or one of another kind:
+                # a person says what the name means.
+                one = len(family) == 1 and after[free[0]].surface_type == signature.surface_type
+                evidence.method = MappingMethod.HISTORY
+                evidence.confidence = 1.0
+                evidence.confidence_category = ConfidenceCategory.HIGH
+                evidence.candidate_count = len(family)
+                evidence.score_separation = 1.0 if one else 0.0
+                evidence.unique = one
+                evidence.lineage_compatible = evidence.adjacency_valid = evidence.role_compatible = True
+                evidence.after_signature = ", ".join(_signature_key(after[r]) for r in free)
+                return evidence, [_ref(r, member) for r in free]
+
+        if family is None:  # no names: the faces that this one is cut into (a split body)
+            pieces = [r for r, c in sorted(after.items())
+                      if r not in claimed and self._lineage_ok(signature, c) and _on_surface(c, signature)]
+            if _are_parts([after[r] for r in pieces], signature):
+                evidence.method = MappingMethod.SIGNATURE
+                evidence.confidence = 1.0
+                evidence.confidence_category = ConfidenceCategory.HIGH
+                evidence.candidate_count = len(pieces)
+                evidence.lineage_compatible = evidence.adjacency_valid = evidence.role_compatible = True
+                evidence.after_signature = ", ".join(_signature_key(after[r]) for r in pieces)
+                return evidence, [_ref(r, member) for r in pieces]
 
         # -- rung 6: geometric signature ------------------------------------
         # BUG-018 residual: a face that came through unchanged is still some
@@ -1050,6 +1184,7 @@ class Reconciler:
                 for reference, candidate in after.items()
                 if reference not in claimed
                 and self._unchanged.get(reference, own) == own
+                and (family is None or reference in family)
             ),
             key=lambda pair: (-pair[0], pair[1]),
         )
@@ -1083,6 +1218,13 @@ class Reconciler:
         if best_score >= REVIEW_THRESHOLD:
             if not evidence.lineage_compatible:
                 return evidence, []
+            if family is None and (region.is_critical or not evidence.unique):
+                # BUG-5127: a cut took a part out of the face and left several. The person who is asked sees them all.
+                left = [r for r in pieces if self._unchanged.get(r, own) == own]
+                if best_ref in left and len(left) > 1 and sum(after[r].area for r in left) < signature.area:
+                    evidence.unique, evidence.candidate_count = False, len(left)
+                    evidence.after_signature = ", ".join(_signature_key(after[r]) for r in left)
+                    return evidence, [_ref(r, member) for r in left]
             return evidence, [_ref(best_ref, member)]
 
         # Rung 6 could not see it. Resemblance has run out, but a rule the user
@@ -1090,8 +1232,9 @@ class Reconciler:
         weak = evidence
         if not lower_rungs:
             return weak, []
+        others = claimed if family is None else claimed.union(r for r in after if r not in family)
         for rung in (self._rule, self._adjacent_to_mapped):
-            found, refs = rung(member, signature, region, after, claimed)
+            found, refs = rung(member, signature, region, after, others)
             if found is not None:
                 return found, refs
         return weak, []
@@ -1184,6 +1327,9 @@ class Reconciler:
                 (self._adjacency(signature, candidate, after)[2], reference)
                 for reference, candidate in after.items()
                 if reference not in claimed
+                # F-11-28: a hole's neighbours are also beside every wall, and a face that did not change is itself
+                and candidate.surface_type == signature.surface_type
+                and self._unchanged.get(reference, str(member)) == str(member)
             ),
             key=lambda pair: (-pair[0], pair[1]),
         )
@@ -1214,6 +1360,56 @@ class Reconciler:
         evidence.unique = evidence.candidate_count <= 1
         return evidence, [_ref(best_ref, member)]
 
+    @staticmethod
+    def _family(signature, faces) -> list[str]:
+        """Those of `faces` that come from what the face of `signature` came from (cad.face_origins)."""
+        own = {o for o in signature.origins if not o.startswith("^")}
+        found = sorted(r for r, face in faces.items() if own.intersection(face.origins))
+        if found:
+            return found
+        own = {o.lstrip("^") for o in signature.origins}
+        return sorted(r for r, face in faces.items() if own.intersection(o.lstrip("^") for o in face.origins))
+
+    def _returned(self, signature, after, claimed) -> str | None:
+        """The face that is the lost one of `signature` again: at its place as it was, or by what it comes from."""
+        there = {r: c for r, c in sorted(after.items()) if self._lineage_ok(signature, c)}
+        exact = [r for r, c in there.items() if r not in claimed and _exactly_equal(signature, c)]
+        if len(exact) > 1:
+            exact = [r for r in exact if _same_normal(signature, after[r])]
+        if len(exact) == 1:
+            return exact[0]
+        family = self._family(signature, there) if signature.alone else []
+        if len(family) == 1 and family[0] not in claimed and after[family[0]].surface_type == signature.surface_type:
+            return family[0]
+        return None
+
+    def _joined(self, members, after, claimed) -> dict[str, str]:
+        """{member: the face now} for faces of one region that a merge made one: its area is their sum, and its
+        centre is theirs. `members` are their signatures."""
+        groups: dict = {}
+        for key, sig in members.items():
+            if sig is not None and key not in after:
+                groups.setdefault((sig.surface_type, sig.radius and round(sig.radius, 6)), []).append((key, sig))
+        found = {}
+        for reference, now in after.items():
+            parts = [(key, sig) for key, sig in groups.get((now.surface_type, now.radius and round(now.radius, 6)), ())
+                     if self._lineage_ok(sig, now) and _on_surface(sig, now)]
+            if reference not in claimed and _are_parts([sig for _key, sig in parts], now):
+                found.update((key, reference) for key, _sig in parts)
+        return found
+
+    def _became(self, body) -> list[str]:
+        """The bodies that `body` is now: those built on it; when it is gone (its feature suppressed or deleted, the
+        body split), the ones that came in its place, which have faces that come from what its own came from."""
+        if body in self._consumers or body in self._held or body in self._bodies:
+            return self._consumers.get(body, [])
+        if body not in self._instead:
+            old = {s.parent_body for s in self._before.values()}
+            own = {o for s in self._before.values() if s.parent_body == body for o in s.origins if not o.startswith("^")}
+            self._instead[body] = sorted({s.parent_body for s in self._now.values()
+                                          if s.parent_body not in old and own.intersection(s.origins)})
+        return self._instead[body]
+
     def _lineage_ok(self, before: GeometricSignature, after: GeometricSignature) -> bool:
         """§12.15: compatible lineage or parent context.
 
@@ -1227,7 +1423,7 @@ class Reconciler:
         # A feature built on the body (a Pull, a Boolean) is that body now;
         # the dependency graph says so, which is lineage, not resemblance.
         return (before.parent_body == after.parent_body
-                or after.parent_body in self._consumers.get(before.parent_body, ()))
+                or after.parent_body in self._became(before.parent_body))
 
     def _adjacency(
         self,
@@ -1256,7 +1452,7 @@ class Reconciler:
         corroborations = 0
 
         for neighbour in before.neighbor_hashes:
-            images = self._images.get(neighbour)
+            images = self._images.get((before.parent_body, neighbour))
             if not images:
                 continue  # never mapped: an unknown, not a contradiction
             witnesses += 1
@@ -1274,8 +1470,13 @@ class Reconciler:
         """Remember what a mapped face became, for later regions' rung 8."""
         if signature is None:
             return
-        key = signature_hash(signature)
+        # F-21-4: with its body; the same face of another body is no neighbour.
+        key = (signature.parent_body, signature_hash(signature))
         self._images.setdefault(key, set()).update(str(r) for r in references)
+
+
+#: The template of a reference that names its object itself.
+_NOWHERE = TopologicalEntityRef("", "", "")
 
 
 def _ref(reference: str, template: TopologicalEntityRef) -> TopologicalEntityRef:

@@ -17,6 +17,7 @@ from typing import Any, Callable
 from ..facade.result_codec import encode_command, split_large_params
 from ..replica import messages
 from ..replica.master import ReplicaMaster
+from ..replica.linked_files import linked_documents
 from ..replica.messages import TaskReport, TaskRequest, TaskResult
 from . import state_mirror
 from .scheduler import ExecutorReport
@@ -48,11 +49,20 @@ class ExecutorBase:
         preview = getattr(task, "kind", "") == "preview"   # PLAN-019 P5: reads the replica, mints no ids
         reserve = getattr(doc, "reserveObjectIds", None)
         id_base = int(reserve(ID_BLOCK)) if reserve is not None and not preview else 0
+        if not preview:
+            # BUG-5010: stamped again with the head the worker is sent below. A native edit (a sketch just closed) is
+            # recorded as its own revision a moment later, while the dispatch's change set is still being written:
+            # the worker then refused the command ("revision conflict") although it holds that very edit.
+            task.command = self.scheduler._stamped(task)
         large, blobs = split_large_params(task.command.params)   # BUG-2668: big params go in the payload file
         body = {"command": encode_command(task.command, omit=large), "state": state_mirror.export_state(facade),
                 "doc_name": getattr(doc, "Name", ""),  # BUG-2234: the worker rebinds params onto its replica
                 # BUG-2804, BUG-2970: files the task writes, and defaults it reads, name the user's document
                 "doc_label": getattr(doc, "Label", ""), "doc_file": getattr(doc, "FileName", "")}
+        from ..cad import worker_preferences  # noqa: PLC0415 - imports the kernel package
+
+        body["preferences"] = worker_preferences.export()   # BUG-4766: as they are now, not at the worker's start
+        body["linked"] = [d.Name for d in linked_documents(doc)]   # BUG-4773: where the replica's links must lead
         if preview:
             body["task"] = "preview"
         else:
@@ -72,6 +82,8 @@ class ExecutorBase:
             return ExecutorReport("done", reply.report["result"], reply.report["outcome"], reply.committed, merged,
                                   dict(reply.report.get("timings", {})), worker=worker)
         if reply.status == "resync":
+            if (reply.report or {}).get("linked"):
+                return ExecutorReport("linked", detail=reply.report["linked"], worker=worker)   # BUG-4773
             missing = (reply.report or {}).get("missing")
             detail = "replica lacks %s" % ", ".join(missing) if missing else "replica not at base_seq"
             return ExecutorReport("resync", detail=detail, worker=worker)
@@ -96,12 +108,20 @@ class ExecutorBase:
             return info
         return merge
 
+    def parked(self, task) -> None:
+        """F-17-4: the result of `task` waits for a dialog of the user. Its replica holds changes the master does not
+        and may serve other tasks meanwhile: it is copied again before the next one."""
+        task.extra["parked"] = True
+        name = self.replica_name(task)
+        if name in self.master.replicas:
+            self.master.replicas[name].acked_seq = None
+
     def settled(self, task, report: ExecutorReport) -> None:
         """After a successful adopt: put the worker's replica in step. Non-blocking in the pool."""
         if not report.committed:
             return
         before, after = task.extra.pop("merged", (None, None))
-        if before is None:
+        if before is None or task.extra.get("parked"):
             return
         msg = self.master.settle_message(self.replica_name(task), report.changeset, before, after,
                                          trust=not self.verify)
@@ -261,6 +281,10 @@ def rebind_proxies(doc, since: int) -> int:
             from ..cad.assembly_operations import apply_appearance  # noqa: PLC0415
 
             apply_appearance([obj], force=True)
+        if obj is not None and len(row) > 2 and "FoamCADFaceColors" in (row[2] or ()):
+            from ..cad.face_values import show  # noqa: PLC0415 - F-10-3: the worker moved them with their faces
+
+            show(obj)
         if obj is not None and len(row) > 2 and SKETCH_SOLVER_INPUTS & set(row[2] or ()):
             resolve_edited_sketch(obj)
         proxy = getattr(obj, "Proxy", None) if obj is not None else None

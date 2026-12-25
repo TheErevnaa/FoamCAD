@@ -7,7 +7,7 @@
 - BUG-4106: after a Shell commit the panel shows no "Not applied" under the success line.
 - BUG-4107: with Inspect following the selection, edge and vertex picks are measured with no notifier.
 - BUG-4108: Thicken with Keep tool open stays open on its result.
-- BUG-4113: Horizontal on a vertical line says why in the status bar.
+- BUG-4113: Horizontal on a vertical line says why in the prompt zone.
 - BUG-4116: a polled autosave hold-off message expires on its own.
 - BUG-4120: the model tree's menu on a component offers Open Part.
 - BUG-4110: an agent open of the Mavic3 copy runs in slices (the GUI keeps beating); a camera fit over every
@@ -461,13 +461,16 @@ def main():
         Gui.Selection.addSelection(doc.Name, sketch.Name, "Edge1")
         settle()
         print("horizontal selection: %s" % [(s.ObjectName, s.SubElementNames) for s in Gui.Selection.getSelectionEx()])
-        count, constraints = len(status), sketch.ConstraintCount
+        from Gui import notices
+
+        # BUG-4135/4943: the refusal is said in FoamCAD's prompt zone and Notices, not as a status-bar message
+        count, constraints = len(notices.NOTICES.items), sketch.ConstraintCount
         Gui.runCommand("Sketcher_ConstrainHorizontal", 0)
         pump(800)
-        said = " | ".join(status[count:])
+        said = " | ".join(n.text for n in notices.NOTICES.items[count:])
         check(sketch.ConstraintCount == constraints, "Horizontal on the vertical line adds no constraint")
         print("horizontal said: %r, status now %r" % (said, window.statusBar().currentMessage()))
-        check("vertical" in said.lower(), "BUG-4113: the status bar says why", said[:300])
+        check("vertical" in said.lower(), "BUG-4113: the prompt zone says why", said[:300])
         Gui.activeDocument().resetEdit()
         pump(800)
 

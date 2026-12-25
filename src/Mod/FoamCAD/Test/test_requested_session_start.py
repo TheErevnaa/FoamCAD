@@ -39,7 +39,7 @@ class FakeApp:
         raise RuntimeError("no document")
 
 
-class RequestedStart(unittest.TestCase):
+class _Fakes(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
@@ -56,6 +56,8 @@ class RequestedStart(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+
+class RequestedStart(_Fakes):
     def test_it_keeps_waiting_while_the_stepped_open_of_its_file_runs(self):
         path = os.path.join(self.folder.name, "Big.FCStd")
         with mock.patch.object(open_session, "request_state", return_value="pending"):
@@ -76,6 +78,36 @@ class RequestedStart(unittest.TestCase):
             self.assertNotIn("FOAMCAD_AGENT_SESSION", os.environ)
         record = Path(self.folder.name) / "FoamCAD" / "sessions" / "sid-access.failed"
         self.assertIn("OSError: pipe denied", record.read_text(encoding="utf-8"))
+
+
+class EndpointRecord(_Fakes):
+    """BUG-5111: Windows refuses the record of the window's endpoint: the window says so and tries again."""
+
+    def test_the_window_keeps_its_endpoint_and_writes_the_record_later(self):
+        from foamcad.agent import app_endpoint
+        warned = []
+        self.app.Console.PrintWarning = warned.append
+        server = mock.Mock(published=False)
+        server.publish.side_effect = [False, True]
+        with mock.patch.object(app_endpoint, "AppEndpointServer", return_value=server), \
+                mock.patch.multiple(agent_session, _GuiAppHost=mock.Mock(), _QtOwnerDispatcher=mock.Mock(),
+                                    automatic_sessions_enabled=lambda: True, _ENDPOINT=[None]):
+            agent_session.apply_agent_access()
+            self.assertIs(agent_session._ENDPOINT[0], server)
+            for left in (1, 1, 0):  # refused at the start, refused once more, written
+                self.assertEqual(len(self.timers), left)
+                if left:
+                    self.timers.pop()()
+        self.assertEqual((server.publish.call_count, len(warned)), (2, 1))
+
+    def test_a_closed_endpoint_is_not_written_again(self):
+        self.app.Console.PrintWarning = lambda text: None
+        server = mock.Mock(published=False)
+        with mock.patch.object(agent_session, "_ENDPOINT", [server]):
+            agent_session._publish_later(server)
+            agent_session._ENDPOINT[0] = None
+            self.timers.pop()()
+        server.publish.assert_not_called()
 
 
 if __name__ == "__main__":

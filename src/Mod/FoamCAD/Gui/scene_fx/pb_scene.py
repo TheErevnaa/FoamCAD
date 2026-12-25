@@ -42,6 +42,8 @@ DISPLAY_TOOLS_WARNING = ("[FoamCAD] The older Display Tools add-on is installed 
                          "lights, effects and appearance built in; remove the add-on so the two do not both draw "
                          "lights.\n")
 _STATE = {"observer": None}
+#: BUG-5117: {name of a document made but not looked at yet (`_new_document`): the file name FoamCAD itself gave it}
+_CREATED: dict = {}
 
 
 # --------------------------------------------------------------------------------------------- pure parts
@@ -57,12 +59,19 @@ def new_document_wanted(type_ids, *, file_name="", auto_scene=True, temporary=Fa
 RESTORE_RETRY_MS, RESTORE_TRIES = 100, 600
 
 
-def created_document_route(*, restoring: bool, file_name: str = "") -> str:
+def created_document_route(*, restoring: bool, file_name: str = "", own_name: str = "") -> str:
     """What a just-created document is, once the event loop runs: 'wait' (still being read), 'opened' (read from
-    a file: AutoSceneOnOpen and the Scene tree entry) or 'new' (AutoScene)."""
+    a file: AutoSceneOnOpen and the Scene tree entry) or 'new' (AutoScene; no file name, or *own_name*)."""
     if restoring:
         return "wait"
-    return "opened" if file_name else "new"
+    return "opened" if file_name and file_name != own_name else "new"
+
+
+def file_name_given(name: str, file_name: str) -> None:
+    """BUG-5117: FoamCAD chose where the model it has just made will save (`file_tab.place_in_project`). It was not
+    read from that file: it is still a new model."""
+    if name in _CREATED:
+        _CREATED[name] = file_name
 
 
 def opened_document_wanted(*, has_scene, auto_scene_on_open=False, temporary=False, has_gui=True) -> bool:
@@ -111,6 +120,7 @@ def _gui_document(doc):  # pragma: no cover - GUI
 def _populate(doc, empty: bool) -> None:  # pragma: no cover - GUI
     import FoamApp
 
+    from .. import untouched
     from ..commands import invoke
 
     if FoamApp.ActiveDocument is not doc:
@@ -119,18 +129,14 @@ def _populate(doc, empty: bool) -> None:  # pragma: no cover - GUI
     name = doc.Name
 
     def done(result):
+        live = FoamApp.listDocuments().get(name)  # BUG-4229: closed while the command ran
         if not getattr(result, "succeeded", False):
             FoamApp.Console.PrintLog(f"[FoamCAD] AutoScene: {getattr(result, 'message', '')}\n")
-            return
-        live = FoamApp.listDocuments().get(name)  # BUG-4229: closed while the command ran
-        if live is None:
-            return
-        attach_view_providers(live)
-        if empty:
-            gui = _gui_document(live)
-            if gui is not None:
-                gui.Modified = False  # a new empty document has nothing to save yet
+        elif live is not None:
+            attach_view_providers(live)
+        untouched.command_done(name, own=empty)  # a new empty document has nothing to save yet
 
+    untouched.await_command(name)
     invoke(m.OP_ENSURE, populate=True, then=done)
 
 
@@ -139,20 +145,22 @@ def _new_document(name, tries: int = 0) -> None:  # pragma: no cover - GUI
 
     doc = FoamApp.listDocuments().get(name)
     if doc is None:
+        _CREATED.pop(name, None)
         return
     route = created_document_route(restoring=bool(getattr(doc, "Restoring", False)),
-                                   file_name=getattr(doc, "FileName", ""))
+                                   file_name=getattr(doc, "FileName", ""), own_name=_CREATED.get(name, ""))
     if route == "wait":
         if tries < RESTORE_TRIES:
             from PySide import QtCore
 
             QtCore.QTimer.singleShot(RESTORE_RETRY_MS, lambda: _new_document(name, tries + 1))
         return
+    _CREATED.pop(name, None)
     if route == "opened":
         _opened_document(name)
         return
-    if not new_document_wanted([o.TypeId for o in doc.Objects], file_name=getattr(doc, "FileName", ""),
-                               auto_scene=bool(_pref("AutoScene")), temporary=bool(getattr(doc, "Temporary", False)),
+    if not new_document_wanted([o.TypeId for o in doc.Objects], auto_scene=bool(_pref("AutoScene")),
+                               temporary=bool(getattr(doc, "Temporary", False)),
                                has_gui=_gui_document(doc) is not None):
         return
     _populate(doc, empty=not doc.Objects)
@@ -451,7 +459,13 @@ class _Observer:  # pragma: no cover - GUI
         from PySide import QtCore
 
         name = doc.Name
+        _CREATED[name] = ""
         QtCore.QTimer.singleShot(0, lambda: _new_document(name))
+
+    def slotOpenTransaction(self, doc, _label):  # noqa: N802
+        from ..untouched import transaction_opened
+
+        transaction_opened(doc.Name)  # BUG-5113
 
     def slotCreatedObject(self, obj):  # noqa: N802
         type_id, name = getattr(obj, "TypeId", ""), getattr(obj, "Name", "")

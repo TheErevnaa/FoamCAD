@@ -11,6 +11,8 @@ builds.
 
 from __future__ import annotations
 
+from .face_links import listed, unrecorded
+
 
 def laws(shape, edges, stations):
     """``[(edge, [(parameter, radius), ...]), ...]`` for `shape`'s 1-based
@@ -43,6 +45,7 @@ class VariableFillet:
     def execute(self, obj):
         if len(obj.StationAt) != len(obj.StationRadius) or len(obj.StationAt) < 2:
             raise ValueError("StationAt and StationRadius need the same length, at least 2")
+        listed(obj, obj.Base, "Edges", "Edge")
         shape = obj.Base.Shape
         where = ", ".join(f"Edge{i}" for i in obj.Edges)
         try:
@@ -57,6 +60,8 @@ class VariableFillet:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        if unrecorded(obj, "Edges", obj.Base):
+            listed(obj, obj.Base, "Edges", "Edge")
 
     def __getstate__(self):
         return None

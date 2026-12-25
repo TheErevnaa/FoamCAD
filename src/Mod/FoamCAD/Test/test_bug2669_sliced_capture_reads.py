@@ -75,7 +75,8 @@ class _Face:
 class _Obj:
     def __init__(self, name, face_set, n_points, n_faces):
         self.Name, self.Document = name, types.SimpleNamespace(Name="Doc2669")
-        coords = types.SimpleNamespace(point=_Field(_Vec((float(i), 0.0, 1.0)) for i in range(n_points)))
+        coords = types.SimpleNamespace(point=_Field(_Vec((float(i), 0.0, 1.0)) for i in range(n_points)),
+                                       this=0x2669, getNodeId=lambda: 1)   # the mesh's identity (BUG-5024)
         self.parts = (object(), face_set, coords)
         self.Shape = types.SimpleNamespace(isNull=lambda: False, countSubElements=lambda _kind: n_faces,
                                            hashCode=lambda: 42, Faces=[_Face() for _ in range(n_faces)])
@@ -89,6 +90,9 @@ class SlicedSiteTests(unittest.TestCase):
         coin = types.SimpleNamespace(SbVec3f=types.SimpleNamespace(getValue=_Vec.getValue))
         patches = [mock.patch.object(cm, "_face_site", lambda _root: self.obj.parts),
                    mock.patch.object(cm, "_coin", lambda: coin),
+                   # the open document's object, which each turn looks up again (BUG-5024)
+                   mock.patch.object(cm, "_object", lambda document, name:
+                                     self.obj if (document, name) == ("Doc2669", "Body") else None),
                    mock.patch.object(cm, "SLICE", 64)]
         for patch in patches:
             patch.start()

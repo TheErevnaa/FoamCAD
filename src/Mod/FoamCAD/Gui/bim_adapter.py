@@ -88,8 +88,8 @@ def ensure_bim_commands() -> list[str]:
     return missing
 
 
-def load_soon(delay_ms: int = 0) -> bool:
-    """BUG-2876: register the stock BIM/Arch commands once the event loop runs (the window is up), so the BIM tab's
+def load_soon() -> bool:
+    """BUG-2876: register the stock BIM/Arch commands once the window can be used (BUG-4908), so the BIM tab's
     stock buttons are live, with their own tooltips, before the tab is first opened. Returns whether it was queued."""
     if FoamGui is None or _STATE["loaded"] or _STATE.get("queued"):
         return False
@@ -99,8 +99,10 @@ def load_soon(delay_ms: int = 0) -> bool:
         return False
     if QtCore.QCoreApplication.instance() is None:
         return False
+    from .startup_turns import when_usable  # noqa: PLC0415
+
     _STATE["queued"] = True
-    QtCore.QTimer.singleShot(delay_ms, ensure_bim_commands)
+    when_usable(ensure_bim_commands)  # BUG-4908: ~250 ms of imports
     return True
 
 

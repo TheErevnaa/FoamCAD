@@ -58,6 +58,7 @@
 
 #include <App/Application.h>
 #include <App/Document.h>
+#include <App/ElementNameChange.h>
 #include <App/FeaturePythonPyImp.h>
 #include <App/GeoFeature.h>
 #include <App/Link.h>
@@ -1472,8 +1473,10 @@ void Feature::onBeforeChange(const App::Property* prop)
             }
         }
         // FoamCAD: applyChangeSet() writes properties like a restore, so skip the element cache work too
+        // (not for names that will not be followed, BUG-5115)
         if (getDocument() && !getDocument()->testStatus(App::Document::Restoring)
-            && !getDocument()->isPerformingTransaction() && !getDocument()->isApplyingChangeSet()) {
+            && !getDocument()->isPerformingTransaction()
+            && (!getDocument()->isApplyingChangeSet() || Data::ElementNameChange::isDistrusted(this))) {
             std::vector<App::DocumentObject*> objs;
             std::vector<std::string> subs;
             for (auto prop : App::PropertyLinkBase::getElementReferences(this)) {
@@ -1950,9 +1953,10 @@ App::DocumentObjectExecReturn* FilletBase::execute()
 
 void FilletBase::onChanged(const App::Property* prop)
 {
-    // FoamCAD: no syncEdgeLink() while a change set is applied; EdgeLinks arrives in the set
+    // FoamCAD: no syncEdgeLink() while a change set is applied; EdgeLinks arrives in the set. Nor in an undo or redo,
+    // which brings EdgeLinks itself: a lost edge would be linked again by its number (BUG-5115).
     if (getDocument() && !getDocument()->testStatus(App::Document::Restoring)
-        && !getDocument()->isApplyingChangeSet()) {
+        && !getDocument()->isApplyingChangeSet() && !getDocument()->isPerformingTransaction()) {
         if (prop == &Edges || prop == &Base) {
             if (!prop->testStatus(App::Property::User3)) {
                 syncEdgeLink();
@@ -1981,7 +1985,27 @@ void FilletBase::syncEdgeLink()
     for (auto& info : Edges.getValues()) {
         subs.emplace_back(sub + std::to_string(info.edgeid));
     }
+    std::vector<App::PropertyLinkBase::ShadowSub> known;
+    if (EdgeLinks.getValue() == Base.getValue()) {
+        known = EdgeLinks.getShadowSubs();
+    }
     EdgeLinks.setValue(Base.getValue(), subs);
+    // FoamCAD BUG-5115: an edge that is one with others for now has more than one name. The link keeps the one it had.
+    auto shadows = EdgeLinks.getShadowSubs();
+    bool changed = false;
+    for (auto& shadow : shadows) {
+        const auto it = std::find_if(known.begin(), known.end(), [&shadow](const auto& had) {
+            return had.oldName == shadow.oldName && !had.newName.empty();
+        });
+        if (it != known.end()) {
+            changed = changed || it->newName != shadow.newName;
+            shadow.newName = it->newName;
+            known.erase(it);
+        }
+    }
+    if (changed) {
+        EdgeLinks.setValue(Base.getValue(), subs, std::move(shadows));
+    }
 }
 
 void FilletBase::onUpdateElementReference(const App::Property* prop)

@@ -401,7 +401,8 @@ def _finite_float(text):
 
 def _loads(line):
     """`json.loads` without NaN/Infinity: they are not JSON, and a CAD length
-    of NaN must never reach a handler."""
+    of NaN must never reach a handler. A line that is not UTF-8 arrives with lone surrogates (`main`): no JSON either."""
+    line.encode("utf-8")
     return json.loads(line, parse_constant=_reject_constant, parse_float=_finite_float)
 
 
@@ -562,11 +563,14 @@ def failed_result(name, value):
 
     A client that only reads isError must not take a ROLLED_BACK command, a failed recipe (ok=false) or a REFUSED
     query for a success. A PENDING (wait=false) or PLANNED (dry run) reply is not a failure; nor is a status read
-    (session_job_status, proposal_status) that reports a failed job: the read itself worked."""
+    (session_job_status, proposal_status) that reports a failed job: the read itself worked. BUG-5055: nor is a
+    preview, which commits nothing and so ends CANCELLED with ok=true."""
     if name not in _ACTION_TOOLS or not isinstance(value, dict):
         return False
     if name == "model_rebuild":  # one build that did not land; a variants batch reports each variant instead
         return "variants" not in value and value.get("error") is not None and not value.get("committed")
+    if value.get("status") == "CANCELLED" and value.get("ok") is True:
+        return False
     return value.get("ok") is False or value.get("status") in _FAILED_STATUSES
 
 
@@ -633,30 +637,37 @@ def operation_resource(facade, operation_id, queries=None):
 
 
 
-def _product_version() -> str:
-    """BUG-4624: the product version (branding ExeVersion), not the foamcad package's ``__version__`` (0.0.1)."""
-    try:
-        import FoamApp  # noqa: PLC0415
+def _loaded_app():
+    """The FoamApp of this process, or None. BUG-4912: never imported here. A server that only relays to a window
+    must stay without a CAD kernel; one with a document of its own has loaded it by the time it answers."""
+    return sys.modules.get("FoamApp")
 
-        version = str(FoamApp.ConfigGet("ExeVersion") or "").strip()
-    except Exception:  # noqa: BLE001 - no application config (plain CPython): fall back to the package
-        version = ""
-    if version:
-        return version
+
+def _product_version() -> str:
+    """BUG-4624: the product version (branding ExeVersion), not the foamcad package's ``__version__`` (0.0.1).
+    A relay reads it from the branding.xml of its own release (BUG-4912)."""
+    app = _loaded_app()
+    if app is not None:
+        try:
+            version = str(app.ConfigGet("ExeVersion") or "").strip()
+        except Exception:  # noqa: BLE001 - no application config
+            version = ""
+        if version:
+            return version
+    from pathlib import Path  # noqa: PLC0415
+    from xml.etree import ElementTree  # noqa: PLC0415
+
+    module = Path(__file__).resolve().parents[2]
+    for branding in (module.parents[1] / "bin" / "branding.xml", module / "Distribution" / "branding.xml"):
+        try:
+            version = (ElementTree.parse(branding).getroot().findtext("ExeVersion") or "").strip()
+        except (OSError, ElementTree.ParseError):
+            continue
+        if version:
+            return version
     from .. import __version__  # noqa: PLC0415
 
     return __version__
-
-def _addons():
-    """PLAN-034 R3b: the installed add-ons and their state; none without an application to ask for its folder."""
-    from .. import addons  # noqa: PLC0415
-
-    try:
-        import FoamApp  # noqa: PLC0415
-        return addons.report(os.path.join(FoamApp.getUserAppDataDir(), "Mod"),
-                             FoamApp.ParamGet(addons.DISABLED_GROUP))
-    except Exception:  # noqa: BLE001 - no application, or one that cannot say: capabilities must still answer
-        return []
 
 
 class Server:
@@ -673,6 +684,7 @@ class Server:
         # Erevnaa.AI hosting: the launcher, run at a tool call while attached to nothing (not at the handshake)
         self.resolve = None
         self.hand_detached = False  # session_detach by the agent: no window is chosen for it again
+        self.host_window = None  # BUG-4907: (pid, choose) the host's file named last
         self.inflight = None  # plan 4.1: (JSON-RPC id, request_id) of the running session_execute
         self.bound_pid = bound_pid()  # BUG-3999: the only FoamCAD window this server acts on (None: any named one)
 
@@ -750,6 +762,19 @@ class Server:
         else:
             self.attach(found["--session"], self.bound_pid)
 
+    def follow_host(self):
+        """BUG-4907: the host's file names the tab the agent works in and is read at every call. When it names another
+        one since the last call (or says that one must be chosen), this window is let go, so the choice runs again."""
+        from .app_endpoint import host_window
+        now = host_window()
+        if now == (None, False):  # no file, half written, or no tab: a window that is gone is noticed as before
+            return
+        before, self.host_window = self.host_window, now
+        if before in (None, now) or now[0] is not None and now[0] == getattr(self, "live_pid", None):
+            return
+        self.detach()
+        self.launch = None
+
     def attach_window(self):
         """PLAN-032: a tool needs a document in the window that had none: the one in front by now, else a new one."""
         from .app_endpoint import AppClient, active_session, find_app_endpoint
@@ -783,8 +808,12 @@ class Server:
         while not discovery.is_file():
             if failed.is_file():  # BUG-2347: the window said why its session did not start
                 self.pending = None
-                reason = failed.read_text(encoding="utf-8", errors="replace")
-                failed.unlink(missing_ok=True)
+                try:
+                    reason = failed.read_text(encoding="utf-8", errors="replace")
+                except OSError as exc:  # BUG-5110
+                    reason = f"the reason it wrote could not be read ({exc})"
+                with contextlib.suppress(OSError):  # BUG-5110: Windows may refuse for a moment
+                    failed.unlink(missing_ok=True)
                 raise CadApiError(ErrorCode.INTERNAL_FAILURE,
                                   f"FoamCAD (pid {pid}) could not start agent session {session_id}: {reason}; "
                                   "call session_list, then session_attach")
@@ -887,6 +916,22 @@ class Server:
         except (OSError, ValueError):
             return None
 
+    def _live_record(self):
+        """The attached session's discovery record. BUG-5110: Windows may refuse to open it for a moment; without it
+        the call is refused, because it would go to the document in front instead of the attached one."""
+        from .errors import CadApiError, ErrorCode
+        from .session import _get_discovery_dir
+        record = _get_discovery_dir() / f"{self.live.session_id}.json"
+        for attempt in range(5):
+            try:
+                return json.loads(record.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                error = exc
+            if attempt < 4:
+                time.sleep(0.1)
+        raise CadApiError(ErrorCode.BUSY_DOCUMENT, f"The record of the attached session could not be read ({error}); "
+                          "nothing was sent, call again", retryable=True)
+
     def check_live_owner(self):
         """BUG-3999: before every call routed to the attached session, its window must still be the one attached to
         (and the bound one). A session record that now names another process (a reused session id, another window's
@@ -931,7 +976,8 @@ class Server:
         session_id = self.live.session_id
         pid = getattr(self, "live_pid", None)
         self.detach()
-        (_get_discovery_dir() / f"{session_id}.json").unlink(missing_ok=True)
+        with contextlib.suppress(OSError):  # BUG-5110: Windows may refuse for a moment; list_active_sessions removes it
+            (_get_discovery_dir() / f"{session_id}.json").unlink(missing_ok=True)
         from .app_endpoint import find_app_endpoint
         if pid is not None and find_app_endpoint(pid) is not None:
             # D-B025-6: the document went (replaced by one opened from a ribbon list, closed in the window) but its
@@ -958,7 +1004,6 @@ class Server:
         """app_quit: ask the owning FoamCAD's app endpoint to close without saving."""
         from .app_endpoint import AppClient, find_app_endpoint
         from .errors import CadApiError, ErrorCode
-        from .session import _get_discovery_dir
         if args.get("discard_unsaved") is not True:
             raise CadApiError(ErrorCode.INVALID_INPUT, "app_quit discards unsaved changes; pass discard_unsaved=true. "
                               "Nothing was closed: the window and its documents are still open")  # BUG-3629
@@ -967,7 +1012,7 @@ class Server:
         if pid is None:
             if self.live is None:
                 raise CadApiError(ErrorCode.INVALID_INPUT, "Name the FoamCAD window with pid, or session_attach first")
-            meta = json.loads((_get_discovery_dir() / f"{self.live.session_id}.json").read_text(encoding="utf-8"))
+            meta = self._live_record()
             pid = meta.get("pid")
         endpoint = find_app_endpoint(pid) if pid is not None else None
         if endpoint is None:
@@ -984,13 +1029,12 @@ class Server:
         """document_create/open/save/close: the owning FoamCAD's app endpoint, by pid or the attached session."""
         from .app_endpoint import AppClient, find_app_endpoint
         from .errors import CadApiError, ErrorCode
-        from .session import _get_discovery_dir
         args = dict(args)
         # BUG-3999: a bound server opens only in its window. BUG-4414: the bound window also when none is named
         pid = self.window_pid(args.pop("pid", None))
         meta = {}
         if self.live is not None:
-            meta = json.loads((_get_discovery_dir() / f"{self.live.session_id}.json").read_text(encoding="utf-8"))
+            meta = self._live_record()
         if pid is None:
             pid = meta.get("pid")
         if pid is None and self.live is None:
@@ -1015,11 +1059,39 @@ class Server:
             self.closed_in = pid  # BUG-4414: later unattached document calls stay in this window
         return result
 
+    def addons(self):
+        """PLAN-034 R3b: the installed add-ons and their state for ``capabilities``. BUG-4912: a relay asks its window
+        (the bound or attached one, else the only one open); without an answer the list is empty and a note says why."""
+        from .app_endpoint import AppClient, addon_list, find_app_endpoint, find_app_endpoints
+        try:
+            app = _loaded_app()
+            if app is not None:
+                return addon_list(app)
+            pid = self.window_pid(None)
+            if pid is None and self.live is not None:
+                pid = self._session_owner(self.live.session_id)
+            if pid is None:
+                windows = find_app_endpoints()
+                endpoint = windows[0] if len(windows) == 1 else None
+            else:
+                endpoint = find_app_endpoint(pid)
+            if endpoint is None:
+                return {"addons": [], "addons_note": "Not known: this server is connected to no FoamCAD window, and the "
+                                                     "window keeps the add-ons."}
+            client = AppClient(endpoint)
+            try:
+                return client.call("addons")
+            finally:
+                client.close()
+        except Exception as exc:  # noqa: BLE001 - an older or busy window: capabilities must still answer
+            return {"addons": [], "addons_note": f"Not known: the FoamCAD window did not tell its add-ons ({exc})."}
+
     def files_call(self, name, args):
         """PLAN-032 F2: document_list / project_folder, answered by the window named, bound or attached to, else by
         the only FoamCAD window; with no window, here."""
         from .app_endpoint import AppClient, file_list, find_app_endpoint, find_app_endpoints, project_folder
         from .errors import CadApiError, ErrorCode
+        from ..support.closed_window import ClosedWindow
         args = dict(args)
         pid = self.window_pid(args.pop("pid", None))
         if pid is None and self.live is not None:
@@ -1037,8 +1109,12 @@ class Server:
         if endpoint is None:
             if name == "project_folder":
                 return project_folder(args.get("path"))
-            import FoamApp  # noqa: PLC0415
-            return file_list(FoamApp, args.get("scope"))
+            # BUG-4912: a relay does not load the kernel to look; it reads the window's files
+            app = _loaded_app() or ClosedWindow(_product_version())
+            result = file_list(app, args.get("scope"))
+            if getattr(app, "note", ""):
+                result["note"] = app.note
+            return result
         client = AppClient(endpoint)
         try:
             return client.call("files" if name == "document_list" else "project", **args)
@@ -1179,6 +1255,9 @@ class Server:
             if not _finite(args):
                 return error(-32602, "Tool arguments must not contain NaN or Infinity")
             try:
+                if (self.resolve is not None and not self.hand_detached and self.bound_pid is None
+                        and name not in ("session_list", "session_attach", "session_detach")):
+                    self.follow_host()
                 if (self.resolve is not None and not self.hand_detached and self.launch is None
                         and self.live is None and self.pending is None and not getattr(self, "empty_window", None)
                         and name not in ("session_list", "session_attach", "session_detach")):
@@ -1222,7 +1301,7 @@ class Server:
                     else:
                         value = {'operations': [v.to_dict() for v in views], 'summary': summary(views),
                                  'input_tools': self.input_state()}
-                    value['addons'] = _addons()  # PLAN-034 R3b: read only; installing is a GUI action
+                    value.update(self.addons())  # PLAN-034 R3b: read only; installing is a GUI action
                 elif name.startswith('execution_'):
                     method = {'execution_status': 'state'}.get(name, name.removeprefix('execution_'))
                     value = getattr(self.service.execution(), method)(**args)
@@ -1635,6 +1714,8 @@ def main(launcher=None):
     import os
     from ..support import project_files
     project_files.start()  # PLAN-032 E: FOAMCAD_PROJECT_DIR, set by the program this server was started from
+    # PLAN-038 F-15-1: JSON-RPC is UTF-8; the code page of the machine garbled letters beyond ASCII
+    sys.stdin.reconfigure(encoding="utf-8", errors="surrogateescape")
     protocol = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", buffering=1)
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     from .execution import HostLocked
@@ -1644,6 +1725,11 @@ def main(launcher=None):
     except HostLocked as exc:  # BUG-2908: say why over JSON-RPC, not only on stderr before the handshake
         print(f"FoamCAD MCP server refused: {exc}", file=sys.stderr)
         try:
+            if any(argument.split("=", 1)[0] == "--recovery" for argument in sys.argv[1:]):
+                # F-15-3: Host/mcp_supervisor.py waits for this line before it reads the client; without it nothing
+                # is answered and neither process ends when the client leaves
+                protocol.write(json.dumps({"foamcad/ready": {"refused": True}}) + "\n")
+                protocol.flush()
             serve_refusal(str(exc), output_stream=protocol)
         finally:
             protocol.close()

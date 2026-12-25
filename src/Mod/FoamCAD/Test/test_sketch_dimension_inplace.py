@@ -116,7 +116,7 @@ class TestTheInPlaceBox(unittest.TestCase):
         self.assertIn('"setDatum(%i,App.Units.Quantity(\'%.17g %s\'))"', body)  # P29-097: full precision
         self.assertIn("performAutoScale", body)
         self.assertEqual(body.count("Gui::Command::commitCommand();"), 1)
-        self.assertIn("Gui::NotifyUserError", body)
+        self.assertIn("refuseDimension(", body)  # F-4-2: an existing dimension too
         self.assertNotIn("openCommand", body)  # the caller's transaction, not a second one
 
 

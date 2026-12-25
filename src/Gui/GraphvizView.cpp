@@ -265,7 +265,7 @@ void GraphvizGraphicsView::mouseReleaseEvent(QMouseEvent* e)
 
 GraphvizView::GraphvizView(App::Document& _doc, QWidget* parent)
     : MDIView(nullptr, parent)
-    , doc(_doc)
+    , doc(&_doc)
     , nPending(0)
 {
     // Create scene
@@ -349,6 +349,7 @@ void GraphvizView::updateSvgItem(const App::Document& doc)
     }
     dotProc->setEnvironment(QProcess::systemEnvironment());
     flatProc->setEnvironment(QProcess::systemEnvironment());
+    QPointer<GraphvizView> self(this);  // FoamCAD BUG-5047: the view or its document may be closed under the dialogs
     do {
         flatProc->start(unflatten, flatArgs);
         bool value = flatProc->waitForStarted();
@@ -368,7 +369,10 @@ void GraphvizView::updateSvgItem(const App::Document& doc)
                 QMessageBox::Yes,
                 QMessageBox::No
             );
-            if (ret == QMessageBox::No) {
+            if (!self) {
+                return;
+            }
+            if (ret == QMessageBox::No || this->doc.expired()) {
                 disconnectSignals();
                 return;
             }
@@ -376,7 +380,10 @@ void GraphvizView::updateSvgItem(const App::Document& doc)
                 Gui::getMainWindow(),
                 tr("Graphviz installation path")
             );
-            if (path.isEmpty()) {
+            if (!self) {
+                return;
+            }
+            if (path.isEmpty() || this->doc.expired()) {
                 disconnectSignals();
                 return;
             }
@@ -432,7 +439,10 @@ void GraphvizView::done()
     nPending--;
     if (nPending > 0) {
         nPending = 0;
-        updateSvgItem(doc);  // BUG-2627: it starts the worker itself; a second start wrote to running processes
+        if (doc.expired()) {
+            return;
+        }
+        updateSvgItem(**doc);  // BUG-2627: it starts the worker itself; a second start wrote to running processes
     }
 }
 
@@ -469,6 +479,10 @@ QByteArray GraphvizView::exportGraph(const QString& format)
     QString exe = QStringLiteral("%1/dot").arg(path);
     QString unflatten = QStringLiteral("%1/unflatten").arg(path);
 #endif
+    if (path.isEmpty()) {  // FoamCAD BUG-5094: found on PATH, as in updateSvgItem
+        exe = QStringLiteral("dot");
+        unflatten = QStringLiteral("unflatten");
+    }
 
     dotProc.setEnvironment(QProcess::systemEnvironment());
     dotProc.start(exe, args);
@@ -534,13 +548,19 @@ bool GraphvizView::onMsg(const char* pMsg, const char**)
         }
 
         QString selectedFilter;
+        // FoamCAD BUG-5047: as printPdf
+        QPointer<GraphvizView> self(this);
         QString fn = Gui::FileDialog::getSaveFileName(
-            this,
+            getMainWindow(),
             tr("Export graph"),
             QString(),
             filter.join(QLatin1String(";;")),
             &selectedFilter
         );
+        if (!self) {
+            FileDialog::say(tr("Export cancelled: the view was closed"));
+            return true;
+        }
         if (!fn.isEmpty()) {
             QString format;
             for (const auto& it : std::as_const(formatMap)) {
@@ -551,8 +571,12 @@ bool GraphvizView::onMsg(const char* pMsg, const char**)
             }
             QByteArray buffer;
             if (format == QLatin1String("gv")) {
+                if (doc.expired()) {
+                    FileDialog::say(tr("Not exported: the document was closed"));
+                    return true;
+                }
                 std::stringstream str;
-                doc.exportGraphviz(str);
+                doc->exportGraphviz(str);
                 buffer = QByteArray::fromStdString(str.str());
             }
             else {
@@ -635,10 +659,6 @@ void GraphvizView::print()
 
 void GraphvizView::printPdf()
 {
-    QStringList filter;
-    filter << QStringLiteral("%1 (*.pdf)").arg(tr("PDF format"));
-
-    QString selectedFilter;
     // FoamCAD BUG-4529: the file dialog's modal loop deletes a view closed in it; the dialog is not the view's
     // child, and the view is checked before its graph is exported.
     QPointer<GraphvizView> self(this);
@@ -646,15 +666,14 @@ void GraphvizView::printPdf()
         getMainWindow(),
         tr("Export graph"),
         QString(),
-        filter.join(QLatin1String(";;")),
-        &selectedFilter
+        QStringLiteral("%1 (*.pdf)").arg(tr("PDF format"))
     );
     if (!self) {
-        getMainWindow()->showMessage(tr("Export cancelled: the view was closed"), 5000);
+        FileDialog::say(tr("Export cancelled: the view was closed"));
         return;
     }
     if (!fn.isEmpty()) {
-        QByteArray buffer = exportGraph(selectedFilter);
+        QByteArray buffer = exportGraph(QStringLiteral("pdf"));
         if (buffer.isEmpty()) {
             return;
         }

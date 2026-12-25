@@ -51,8 +51,8 @@ def listen():
         if m is None or getattr(m, "_l_wrapped", False):
             continue
         real = m.notify
-        m.notify = lambda text, level="message", real=real: (SAID.append((level, str(text).strip())),
-                                                              real(text, level))[1]
+        m.notify = lambda text, level="message", *rest, real=real: (SAID.append((level, str(text).strip())),
+                                                                     real(text, level, *rest))[1]
         m._l_wrapped = True
     return True
 
@@ -117,7 +117,7 @@ class Run:
             doc.recompute()
             return [o.Name for o in doc.Objects]
         names = on_gui(build)
-        self.c.tool("view_set", camera="isometric", fit="all")
+        self.c.tool("view_set", camera="iso", fit="all")
         return names
 
     def close_doc(self):
@@ -276,10 +276,15 @@ class Run:
             presses = live.esc_to_idle()
             self.lane.check(presses == 1 and self.undo() == undo0, "%s: Esc closes in one press, no undo step" % label,
                             {"presses": presses, "undo": [undo0, self.undo()]})
-        # Enter commits one undo step
+        # Enter commits one undo step; with nothing typed the first Enter only asks for a value (D5, BUG-4221)
         if self.open(label + " Enter", fixture, picks, action):
             self.settle()
             undo0 = self.undo()
+            live.keys("Return", wait_ms=1500)
+            time.sleep(2.0)
+            asked = self.panel_text()
+            self.lane.check(self.undo() == undo0 and "press Enter again" in asked,
+                            "%s: the first Enter with nothing typed asks once, no undo step (D5)" % label, asked[-300:])
             live.keys("Return", wait_ms=1500)
             undo1 = self.wait_undo(undo0)
             self.lane.check(undo1 - undo0 == 1, "%s: Enter commits one undo step" % label, [undo0, undo1])
@@ -323,7 +328,7 @@ class Run:
         time.sleep(2.0)
         said = [t for _l, t in SAID[said0:]]
         status = self.panel_text()
-        reason = [t for t in said + [status] if "unknown relation" in t]
+        reason = [t for t in said + [status] if "unknown relation" in t.lower()]
         self.lane.check(self.undo() == undo0 and bool(reason),
                         "%s: an unknown relation id is refused with the reason, no undo step" % label,
                         {"undo": [undo0, self.undo()], "said": said[-3:], "status": status[-200:]})
@@ -345,7 +350,8 @@ def scenario(live, lane):
          lambda p: p.get("name") == "Replaced" and p.get("maintain_relations") is False),
         ("Move Body", fx_block, [("Block", "")], "FoamCAD_DirectMoveBody",
          (("position_x", "5"), ("relative_rotation", False)), lambda p: p.get("relative_rotation") is False),
-        ("Move Component", fx_comp, [("Comp", "")], "FoamCAD_DirectMoveComponent", (("position_x", "5"),), None),
+        # the pivot (the box centre) stands at X 5: another value, or nothing is committed (BUG-4232)
+        ("Move Component", fx_comp, [("Comp", "")], "FoamCAD_DirectMoveComponent", (("position_x", "15"),), None),
         ("Imprint", fx_plate, [("Base", ""), ("Tool", "Face5")], "FoamCAD_DirectImprint", (("name", "Marked"),),
          lambda p: p.get("tool_face") == "Face5" and p.get("name") == "Marked"),
         ("Split Face", fx_two, [("Base", ""), ("Tool", "")], "FoamCAD_DirectSplitFace", (), None),

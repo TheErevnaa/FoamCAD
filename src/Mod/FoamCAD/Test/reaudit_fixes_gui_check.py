@@ -7,6 +7,7 @@ BUG-390  Cut with Box.Face6 selected leaves the body and its volume intact and s
 BUG-391  Replace NURBS with two faces selected no longer raises the Quantity/float() error
 BUG-393  the file import docks say "then Done", and the dock has Done and Cancel (no Apply)
 """
+import os
 import sys
 import tempfile
 import time
@@ -110,7 +111,8 @@ def main():
         check("no Quantity/float() error in the report",
               "float()" not in text and "not 'Quantity'" not in text)
         check("the operation was actually reached (a facade result, planar face refused or done)",
-              bool(status) and not status.startswith(("refused:", "Not applied:")))
+              # BUG-4915: since BUG-4185 the operation's own refusal is also shown behind "Not applied:"
+              "Use Replace face analytic" in status or (bool(status) and not status.startswith(("refused:", "Not applied:"))))
         for dock in options_docks():
             dock._foamcad_close()
         settle(0.4)
@@ -121,6 +123,9 @@ def main():
         stl = Path(tempfile.gettempdir()) / "reaudit_fixes.stl"
         stl.write_text("solid x\nendsolid x\n")
         real_dialog = QtGui.QFileDialog.getOpenFileName
+        # BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+        # calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+        os.environ.pop("FOAMCAD_MCP_INPUT", None)
         QtGui.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(stl), ""))
         try:
             for command, label in (("FoamCAD_ImportStl", "STL"), ("FoamCAD_ImportStep", "STEP"),
@@ -132,7 +137,7 @@ def main():
                 labels = [w.text() for d in docks[-1:] for w in d.findChildren(QtWidgets.QLabel)]
                 buttons = [w.text() for d in docks[-1:] for w in d.findChildren(QtWidgets.QPushButton)]
                 print("  %s: notes=%r buttons=%r" % (label, [t for t in labels if "then" in t], buttons), flush=True)
-                check("%s dock says 'then Done'" % label, any(t.endswith("then Done.") for t in labels))
+                check("%s dock says 'then Done'" % label, any(t.lower().endswith("then done.") for t in labels))  # glTF: "... None. Then Done."
                 check("%s dock has Done and Cancel and no Apply" % label,
                       "Done" in buttons and "Cancel" in buttons and "Apply" not in buttons)
                 for dock in docks:

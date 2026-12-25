@@ -28,6 +28,7 @@ from ..cad.units import to_mm
 from ..facade.dispatch import Facade, HandlerContext
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
+from ..support.open_files import model_refusal
 from . import wrap_kernel
 from .wrap_kernel import Passage, WrapRefused
 
@@ -162,6 +163,14 @@ def wrap_envelope(ctx: HandlerContext) -> None:
     if resolution <= 0:
         raise input_error(GeometryError(f"{OP}: resolution must be a positive length, got {resolution:g} mm."))
 
+    export = params.get("export_path")
+    if export:
+        refused = model_refusal(export)
+        if refused:
+            raise input_error(GeometryError(f"{OP}: {refused}"))
+        if Path(str(export)).exists() and not params.get("overwrite", False):
+            raise input_error(GeometryError(f"{OP}: {export} exists; pass overwrite=true to replace it"))
+
     sources = [_object(ctx, str(n)) for n in names]
     chunks = []
     per_source = {}
@@ -233,7 +242,6 @@ def wrap_envelope(ctx: HandlerContext) -> None:
         except Exception:  # noqa: BLE001 - cosmetic
             pass
     report["object"] = obj.Name
-    export = params.get("export_path")
     if export:
         target = Path(str(export))
         wrap_kernel.write_binary_stl(target, result.vertices, result.faces)

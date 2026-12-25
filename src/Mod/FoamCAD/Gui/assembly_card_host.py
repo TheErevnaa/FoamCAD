@@ -62,6 +62,7 @@ def _ensure_active_window():
 
 
 COMMIT_WORD = "Done"  # i18n-ok: shown through _tr() in adopt
+_REPORTS = []  # the open report cards (interference, parts list): Enter does not reach them
 _OPEN = []  # the open adopted cards, newest last (Enter from the 3D view commits the newest visible one)
 
 
@@ -103,7 +104,7 @@ class _CloseWithDocument:
             name = document.Name
         except Exception:  # noqa: BLE001 - a document already gone
             return
-        for dialog in cards_of(name, list(_OPEN)):
+        for dialog in cards_of(name, [*_OPEN, *_REPORTS]):
             try:
                 dialog.reject()
             except RuntimeError:  # deleted with its window
@@ -112,6 +113,14 @@ class _CloseWithDocument:
 
 
 _CLOSER = []
+
+
+def close_with_document(dialog, document):  # pragma: no cover - GUI
+    """F-7-13: a report card closes when *document* does."""
+    dialog._foamcad_doc = document.Name
+    _REPORTS.append(dialog)
+    dialog.finished.connect(lambda _code: _REPORTS.remove(dialog) if dialog in _REPORTS else None)
+    _watch_documents()
 
 
 def _watch_documents():  # pragma: no cover - GUI
@@ -123,6 +132,42 @@ def _watch_documents():  # pragma: no cover - GUI
         FoamApp.addDocumentObserver(_CLOSER[0])
     except Exception:  # noqa: BLE001 - no document service (adapter audits): open_card still drops stale cards
         pass
+
+
+class CardPreview:
+    """The Preview button of a card (BUG-4778): one preview at a time, computed in a worker. The button is off while it
+    runs; closing the card or starting the real command cancels it, and its late answer is then ignored."""
+
+    def __init__(self, dialog, button, say):
+        self.button, self.say, self.receipt = button, say, None
+        dialog.finished.connect(lambda _code: self.cancel())
+
+    def start(self, value, show) -> None:
+        """`show(result)` with what `invoke(..., mode=PREVIEW_ONLY)` returned, now or when its worker ends."""
+        if not hasattr(value, "add_done_callback"):
+            show(value)
+            return
+        self.receipt = value
+        self.button.setEnabled(False)
+        self.say(_tr("Working out the preview…"))
+        value.add_done_callback(lambda done: self._ended(done, show))
+
+    def _ended(self, receipt, show) -> None:
+        if self.receipt is not receipt:
+            return
+        self.receipt = None
+        self.button.setEnabled(True)
+        if receipt.result is None and receipt.outcome == "cancelled":
+            self.say(_tr("Preview cancelled."))
+        else:
+            from .commands import receipt_result  # noqa: PLC0415
+            show(receipt_result(receipt))
+
+    def cancel(self) -> None:
+        receipt, self.receipt = self.receipt, None
+        if receipt is not None:
+            self.button.setEnabled(True)
+            receipt.cancel()
 
 
 def open_card():
@@ -161,11 +206,13 @@ def canvas_commit_allowed(stayed, edited) -> bool:
 
 
 def canvas_commit_card(dialog):  # pragma: no cover - GUI
-    """D9 C03 (BUG-3384): commit *dialog* at its values from a click on empty canvas; the card stays open (the
-    tool stays armed) instead of closing as after Done. Returns what ``commit_open_card`` returned, or a reason."""
+    """D9 C03 (BUG-3384): commit *dialog* at its values from a click on empty canvas; a card opened by a double
+    click stays open (OD-1), else it closes as after Done. Returns what ``commit_open_card`` returned, or a reason."""
     if not canvas_commit_allowed(getattr(dialog, "_foamcad_stayed", False), getattr(dialog, "_foamcad_edited", True)):
         return "nothing changed since the last commit"
-    dialog._foamcad_stay = True
+    from .options_host import stays_open  # noqa: PLC0415
+
+    dialog._foamcad_stay = stays_open()
     committed = commit_open_card()
     if not committed:
         dialog._foamcad_stay = False
@@ -298,6 +345,7 @@ def empty_click_filter(owner, is_current, commit, tag):  # pragma: no cover - GU
 
 
 def adopt(dialog, status, commit_button=None):
+    from .doc_scoped import belong  # noqa: PLC0415
     """Give *dialog* the C2-host surface. ``status`` is its status label; ``commit_button`` the OK/Place button."""
     QtCore, QtWidgets = _qt()
     state = {"invalid": "", "committing": False}
@@ -323,7 +371,7 @@ def adopt(dialog, status, commit_button=None):
 
     def commit(fn):
         """Run fn() unless a commit already ran in this event-loop turn."""
-        if state["committing"] or state["invalid"]:
+        if state["committing"] or state["invalid"] or left():
             return None
         state["committing"] = True
         QtCore.QTimer.singleShot(0, lambda: state.update(committing=False))
@@ -357,14 +405,23 @@ def adopt(dialog, status, commit_button=None):
             selection.connect(edited)
     dialog._foamcad_escape_filter = flt
     plain_accept = dialog.accept
+    from .options_host import OPENER, stays_open  # noqa: PLC0415
+    opener = OPENER[0]
 
     def accept():
-        """BUG-3384: the card's own accept after a canvas-click commit keeps it open, ready for the next value."""
-        if not getattr(dialog, "_foamcad_stay", False):
-            return plain_accept()
+        """BUG-3384: the card's own accept after a canvas-click commit keeps it open, ready for the next value.
+        OD-1: so does Done on a tool started by a double click; a card that cannot start afresh opens again."""
+        again = bool(opener) and stays_open()
+        reset = getattr(dialog, "_foamcad_after_stay", None)
+        if not getattr(dialog, "_foamcad_stay", False) and not (again and reset is not None):
+            closed = plain_accept()
+            if again:
+                import FoamGui  # noqa: PLC0415
+
+                QtCore.QTimer.singleShot(0, lambda: FoamGui.runCommand(opener) if stays_open() else None)
+            return closed
         dialog._foamcad_stay = False
         dialog._foamcad_stayed, dialog._foamcad_edited = True, False
-        reset = getattr(dialog, "_foamcad_after_stay", None)
         if reset is not None:
             reset()
         status.setText(status.text() + " " + _tr("Committed; the card stays open for the next change."))
@@ -379,6 +436,7 @@ def adopt(dialog, status, commit_button=None):
             commit_button.setToolTip(tip)
     dialog._foamcad_commit_button = commit_button
     dialog._foamcad_doc = _documents()[0]
+    left = belong(dialog, dialog.reject)  # F-12-16
     _OPEN.append(dialog)
     _watch_documents()
     card_canvas_click(dialog)

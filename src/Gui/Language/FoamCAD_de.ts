@@ -5775,6 +5775,11 @@ dieses Dialogs ausgewählt wurden</translation>
   <context>
     <name>Gui::EditorView</name>
     <message>
+      <location filename="../EditorView.cpp"/>
+      <source>Not saved: the view was closed</source>
+      <translation>Nicht gespeichert: Die Ansicht wurde geschlossen</translation>
+    </message>
+    <message>
       <location filename="../EditorView.cpp" line="210"/>
       <source>Modified file</source>
       <translation>Geänderte Datei</translation>
@@ -5840,9 +5845,19 @@ Alle Änderungen speichern?</translation>
       <source>Formatted</source>
       <translation>Formatiert</translation>
     </message>
+    <message>
+      <location filename="../EditorView.cpp" line="523"/>
+      <source>Export cancelled: the view was closed</source>
+      <translation>Export abgebrochen: Die Ansicht wurde geschlossen</translation>
+    </message>
   </context>
   <context>
     <name>Gui::FileDialog</name>
+    <message>
+      <location filename="../FileDialog.cpp"/>
+      <source>Cancelled: the document was closed or another one became active while the dialog was open</source>
+      <translation>Abgebrochen: Das Dokument wurde geschlossen, oder ein anderes wurde aktiv, während der Dialog offen war</translation>
+    </message>
     <message>
       <location filename="../FileDialog.cpp" line="281"/>
       <source>Save As</source>
@@ -5922,6 +5937,11 @@ Alle Änderungen speichern?</translation>
   <context>
     <name>Gui::GraphvizView</name>
     <message>
+      <location filename="../GraphvizView.cpp"/>
+      <source>Not exported: the document was closed</source>
+      <translation>Nicht exportiert: Das Dokument wurde geschlossen</translation>
+    </message>
+    <message>
       <location filename="../GraphvizView.cpp" line="322"/>
       <source>Graphviz not found</source>
       <translation>Graphviz nicht gefunden</translation>
@@ -5999,6 +6019,11 @@ Alle Änderungen speichern?</translation>
       <location filename="../GraphvizView.cpp" line="607"/>
       <source>Export graph</source>
       <translation>Abhängigkeitsdiagramm exportieren</translation>
+    </message>
+    <message>
+      <location filename="../GraphvizView.cpp" line="653"/>
+      <source>Export cancelled: the view was closed</source>
+      <translation>Export abgebrochen: Die Ansicht wurde geschlossen</translation>
     </message>
   </context>
   <context>
@@ -7648,6 +7673,86 @@ Stattdessen ein anderes Verzeichnis angeben?</translation>
       <source>Can't open file '%1' for writing.</source>
       <translation>Datei '%1' kann nicht zum Schreiben geöffnet werden.</translation>
     </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="348"/>
+      <source>Printed to %1</source>
+      <translation>Gedruckt: %1</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="357"/>
+      <source>Printing to %1 failed: the printer wrote no file</source>
+      <translation>Drucken nach %1 fehlgeschlagen: Der Drucker hat keine Datei geschrieben</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="378"/>
+      <source>Printing cancelled: the 3D view was closed</source>
+      <translation>Drucken abgebrochen: Die 3D-Ansicht wurde geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="395"/>
+      <source>XPS file</source>
+      <translation>XPS-Datei</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="396"/>
+      <source>All files</source>
+      <translation>Alle Dateien</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="398"/>
+      <source>Print to file</source>
+      <translation>In Datei drucken</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="400"/>
+      <source>Printing cancelled</source>
+      <translation>Drucken abgebrochen</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="417"/>
+      <source>Printing to %1…</source>
+      <translation>Drucken nach %1…</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="425"/>
+      <source>Printing to %1 failed: %2</source>
+      <translation>Drucken nach %1 fehlgeschlagen: %2</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="429"/>
+      <source>Printing to %1 failed</source>
+      <translation>Drucken nach %1 fehlgeschlagen</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="479"/>
+      <source>Export cancelled: the 3D view was closed</source>
+      <translation>Export abgebrochen: Die 3D-Ansicht wurde geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="528"/>
+      <source>Printing failed: %1</source>
+      <translation>Drucken fehlgeschlagen: %1</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="538"/>
+      <source>the 3D view is closed</source>
+      <translation>Die 3D-Ansicht ist geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="548"/>
+      <source>the 3D view was closed while printing</source>
+      <translation>Die 3D-Ansicht wurde während des Druckens geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="559"/>
+      <source>can't open file '%1' for writing</source>
+      <translation>Datei '%1' kann nicht zum Schreiben geöffnet werden</translation>
+    </message>
+    <message>
+      <location filename="../View3DInventor.cpp" line="563"/>
+      <source>the printer did not start the job</source>
+      <translation>Der Drucker hat den Auftrag nicht begonnen</translation>
+    </message>
   </context>
   <context>
     <name>Gui::WorkbenchGroup</name>
@@ -8503,16 +8608,6 @@ Die Datei unter einem anderen Namen speichern?</translation>
       <translation>Das Dokument kann im Moment nicht geschlossen werden.</translation>
     </message>
     <message>
-      <location filename="../Document.cpp" line="2454"/>
-      <source>Failed to save document '%1'. Would you like to cancel the closure?</source>
-      <translation>Speichern des Dokuments '%1' fehlgeschlagen. Soll das Schließen abgebrochen werden?</translation>
-    </message>
-    <message>
-      <location filename="../Document.cpp" line="2456"/>
-      <source>Document saving failed. Would you like to cancel the closure?</source>
-      <translation>Speichern des Dokuments fehlgeschlagen. Soll das Schließen abgebrochen werden?</translation>
-    </message>
-    <message>
       <location filename="../Document.cpp" line="2461"/>
       <source>Unable to save document</source>
       <translation>Dokument konnte nicht gespeichert werden</translation>
@@ -8663,9 +8758,28 @@ Choose 'Abort' to abort</source>
       <translation>%1 Dokument(e) nicht gespeichert</translation>
     </message>
     <message>
-      <location filename="../MainWindow.cpp" line="1022"/>
-      <source>Some documents could not be saved. Cancel closing?</source>
-      <translation>Einige Dokumente konnten nicht gespeichert werden. Schließen abbrechen?</translation>
+      <location filename="../MainWindow.cpp" line="925"/>
+      <source>These documents were not saved:
+
+%1</source>
+      <translation>Diese Dokumente wurden nicht gespeichert:
+
+%1</translation>
+    </message>
+    <message>
+      <location filename="../MainWindow.cpp" line="926"/>
+      <source>If you close them without saving, all changes in them are lost.</source>
+      <translation>Wenn Sie sie ohne Speichern schließen, gehen alle Änderungen darin verloren.</translation>
+    </message>
+    <message>
+      <location filename="../MainWindow.cpp" line="928"/>
+      <source>Close Without Saving</source>
+      <translation>Ohne Speichern schließen</translation>
+    </message>
+    <message>
+      <location filename="../MainWindow.cpp" line="929"/>
+      <source>Keep Open</source>
+      <translation>Geöffnet lassen</translation>
     </message>
     <message>
       <location filename="../Dialogs/DlgMacroExecuteImp.cpp" line="554"/>
@@ -9064,6 +9178,83 @@ aktuellen Kopie gehen verloren.
       <location filename="../ViewProviderGroupExtension.cpp" line="276"/>
       <source>Delete group contents recursively?</source>
       <translation>Inhalt der Gruppe rekursiv löschen?</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="260"/>
+      <source>Not imported: the document was closed</source>
+      <translation>Nicht importiert: Das Dokument wurde geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="549"/>
+      <source>Not exported: the object was closed or deleted</source>
+      <translation>Nicht exportiert: Das Objekt wurde geschlossen oder gelöscht</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="619"/>
+      <source>Not merged: the document was closed</source>
+      <translation>Nicht zusammengeführt: Das Dokument wurde geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="724"/>
+      <source>Not exported: the document was closed</source>
+      <translation>Nicht exportiert: Das Dokument wurde geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="804"/>
+      <source>Document Recovery</source>
+      <translation>Dokument-Wiederherstellung</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="805"/>
+      <source>No documents from an earlier session are waiting for recovery.</source>
+      <translation>Es warten keine Dokumente aus einer früheren Sitzung auf Wiederherstellung.</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="1065"/>
+      <source>A print dialog is already open; finish or cancel it first.</source>
+      <translation>Ein Druckdialog ist bereits geöffnet; diesen zuerst abschließen oder abbrechen.</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="1112"/>
+      <source>Printing: opening the print dialog…</source>
+      <translation>Drucken: Der Druckdialog wird geöffnet…</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="1731"/>
+      <source>File open in another tab</source>
+      <translation>Datei in einem anderen Tab geöffnet</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="1732"/>
+      <source>'%1' is open in the tab '%2'. Saving here replaces its file; that tab keeps the old model and could save it over this one. Replace it?</source>
+      <translation>'%1' ist im Tab '%2' geöffnet. Speichern hier ersetzt seine Datei; jener Tab behält das alte Modell und könnte es über dieses speichern. Ersetzen?</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="1757"/>
+      <source>Not saved: the document was closed</source>
+      <translation>Nicht gespeichert: Das Dokument wurde geschlossen</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="1909"/>
+      <source>%1 document (*.foamcad)</source>
+      <translation>%1-Dokument (*.foamcad)</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="2874"/>
+      <source>Save part</source>
+      <translation>Bauteil speichern</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="2875"/>
+      <source>'%1' has unsaved changes and is used by '%2'. Save it before closing its tab?
+If you close without saving, '%2' keeps showing the unsaved part until you save or close it.</source>
+      <translation>'%1' hat nicht gespeicherte Änderungen und wird von '%2' verwendet. Vor dem Schließen des Tabs speichern?
+Ohne Speichern zeigt '%2' das nicht gespeicherte Bauteil weiter an, bis '%2' gespeichert oder geschlossen wird.</translation>
+    </message>
+    <message>
+      <location filename="../Document.cpp" line="2878"/>
+      <source>an open assembly</source>
+      <translation>einer offenen Baugruppe</translation>
     </message>
   </context>
   <context>
@@ -10314,6 +10505,11 @@ Das Dokument jetzt speichern?</translation>
       <location filename="../MDIView.cpp" line="288"/>
       <source>PDF file</source>
       <translation>PDF-Datei</translation>
+    </message>
+    <message>
+      <location filename="../MDIView.cpp" line="322"/>
+      <source>Export cancelled: the view was closed</source>
+      <translation>Export abgebrochen: Die Ansicht wurde geschlossen</translation>
     </message>
   </context>
   <context>
@@ -14649,6 +14845,30 @@ Dadurch bleibt das angedockte Fenster jederzeit transparent.</translation>
       <location filename="../StatusBarLabel.cpp" line="84"/>
       <source>Select All</source>
       <translation>Alles auswählen</translation>
+    </message>
+  </context>
+  <context>
+    <name>StdCmdDocumentRecovery</name>
+    <message>
+      <location filename="../CommandDoc.cpp" line="790"/>
+      <source>Document &amp;Recovery...</source>
+      <translation>Dokument-&amp;Wiederherstellung...</translation>
+    </message>
+    <message>
+      <location filename="../CommandDoc.cpp" line="791"/>
+      <source>Reviews documents kept from an earlier session that ended unexpectedly</source>
+      <translation>Zeigt Dokumente, die aus einer unerwartet beendeten früheren Sitzung aufbewahrt wurden</translation>
+    </message>
+  </context>
+  <context>
+    <name>Gui::NumberText</name>
+    <message>
+      <source>'%1' is unclear: type %2 or %3.</source>
+      <translation>'%1' ist nicht eindeutig: Geben Sie %2 oder %3 ein.</translation>
+    </message>
+    <message>
+      <source>'%1' is not a number.</source>
+      <translation>'%1' ist keine Zahl.</translation>
     </message>
   </context>
 </TS>

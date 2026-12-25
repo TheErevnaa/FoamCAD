@@ -55,7 +55,7 @@ CACHE_SIZE = 6
 _cache: list = []
 
 
-def _is_analytic(solid) -> bool:
+def is_analytic(solid) -> bool:
     return all(type(f.Surface).__name__ in ANALYTIC for f in solid.Faces)
 
 
@@ -102,12 +102,13 @@ def winding_number(solid, point, deflection=None) -> float:
     return float(np.arctan2(num, den).sum() / (2.0 * np.pi))
 
 
-def contains(solid, point, tol=1e-6, on_surface=True) -> bool:
-    """True when `point` is inside `solid` (on its surface counts when `on_surface`)."""
+def contains(solid, point, tol=1e-6, on_surface=True, analytic=None) -> bool:
+    """True when `point` is inside `solid` (on its surface counts when `on_surface`). A caller with many points for
+    one solid gives `is_analytic(solid)` as `analytic`, so it is not asked for each."""
     if solid.isInside(point, tol, on_surface):
         return True
     try:
-        if _is_analytic(solid):
+        if is_analytic(solid) if analytic is None else analytic:
             return False
         _, Part = _foamcad()
         floor = _floor(solid)

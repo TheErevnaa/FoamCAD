@@ -356,6 +356,43 @@ class MapRequestTests(unittest.TestCase):
                                       lambda command_id, then=None, **params: None)
         self.assertEqual((request.done, request.outcome), (True, "failed"))
 
+    def sliced(self, other):
+        """A sliced read whose object gets another mesh after its first step; *other*: what `renewed` does then."""
+        old, turns, read = self.site("A"), [], []
+        on_mesh = [True]
+
+        def steps(label):
+            for _step in range(3):
+                read.append(label)
+                yield
+
+        old.steps, old.current, old.renewed = lambda: steps("old"), lambda: on_mesh[0], other
+        new = self.site("B")
+        new.steps, new.current = lambda: steps("new"), lambda: True
+        budget, self.gui.STEP_BUDGET_S = self.gui.STEP_BUDGET_S, 0.0   # one step a turn
+        self.addCleanup(setattr, self.gui, "STEP_BUDGET_S", budget)
+        self.new = new
+        request = self.gui.MapRequest([old], lambda r: None, self.invoke, turns.append)
+        turns.pop()()
+        on_mesh[0] = False
+        while turns:
+            turns.pop()()
+        return request, read
+
+    def test_a_mesh_swapped_between_two_steps_is_read_from_the_start(self):  # BUG-5024
+        request, read = self.sliced(lambda: self.new)
+        self.assertEqual(read, ["old", "new", "new", "new"])
+        self.assertEqual([c[1]["target"] for c in self.calls], ["B"])
+        self.assertFalse(request.failure)
+
+    def test_a_body_deleted_between_two_steps_fails_the_read(self):  # BUG-5024
+        def gone():
+            raise ValueError("A is not in the document")
+
+        request, read = self.sliced(gone)
+        self.assertEqual((read, self.calls), (["old"], []))
+        self.assertEqual((request.outcome, request.detail), ("failed", "A is not in the document"))
+
 
 def _function(tree, name):
     return next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == name)

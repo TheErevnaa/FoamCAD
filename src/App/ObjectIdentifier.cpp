@@ -524,6 +524,28 @@ bool ObjectIdentifier::relabeledDocument(ExpressionVisitor& v,
     return false;
 }
 
+bool ObjectIdentifier::renameDocument(const std::string& name,
+                                      const std::string& label,
+                                      const std::string& newName,
+                                      const std::string& newLabel)
+{
+    const std::string& old = documentName.getString();
+    if (!documentNameSet || old.empty()) {
+        return false;
+    }
+    const bool quoted = documentName.isRealString();
+    // An unquoted word that is no document's name can be a label too, see getDocument()
+    const bool byLabel = old == label
+        && (quoted
+            || (!documentName.isForceIdentifier() && !GetApplication().getDocument(old.c_str())));
+    if (!byLabel && (quoted || old != name)) {
+        return false;
+    }
+    documentName = quoted && !newLabel.empty() ? String(newLabel, true) : String(newName, false, true);
+    _cache.clear();
+    return true;
+}
+
 void ObjectIdentifier::getSubPathStr(std::ostream& s,
                                      const ResolveResults& result,
                                      bool toPython) const
@@ -1296,7 +1318,12 @@ void ObjectIdentifier::setDocumentName(ObjectIdentifier::String&& name, bool for
     _cache.clear();
     if (!name.getString().empty() && _DocumentMap) {
         if (name.isRealString()) {
-            auto iter = _DocumentMap->find(name.toString());
+            auto iter = _DocumentMap->find(name.toString() + "#");
+            if (iter != _DocumentMap->end()) {  // a name in place of a label that other documents have too
+                documentName = String(iter->second, false, true);
+                return;
+            }
+            iter = _DocumentMap->find(name.toString());
             if (iter != _DocumentMap->end()) {
                 documentName = String(iter->second, true);
                 return;

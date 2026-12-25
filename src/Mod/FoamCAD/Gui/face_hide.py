@@ -226,8 +226,10 @@ class FaceHideView:
             return True  # the swap overwrites the nodes; MeshGeneration brings us back once it has happened
         cleared = hidden.reconcile(obj)
         if cleared:
-            self.notify("Hidden faces %s of %s were cleared: its topology changed (faces are never remapped)."
-                        % (", ".join("Face%d" % n for n in cleared), obj.Label))
+            from .i18n import tr  # noqa: PLC0415
+
+            self.notify(tr("Hidden faces {faces} of {name} are shown again: they could not be found after the edit.")
+                        .format(faces=", ".join("Face%d" % n for n in cleared), name=obj.Label))
         faces = hidden.hidden_faces(obj)
         face_sets = _nodes(vobj, "SoBrepFaceSet")
         edge_sets = _nodes(vobj, "SoBrepEdgeSet")
@@ -289,6 +291,20 @@ class _Observer:
 
     def __init__(self, view):
         self.view = view
+        self._drawn = set()
+
+    def _flush(self):
+        """F-10-17: a shape the view provider drew at once, without its mesh job, raises no ``MeshGeneration``."""
+        import FoamApp  # noqa: PLC0415
+
+        drawn, self._drawn = self._drawn, set()
+        for document_name, name in drawn:
+            document = FoamApp.listDocuments().get(document_name)
+            obj = document.getObject(name) if document is not None else None
+            if obj is not None and not mesh_stale(getattr(obj, "ViewObject", None)):  # stale: the job will tell
+                if self._has_state(obj):
+                    self.view.apply(obj)  # BUG-1301: hidden faces before any overlay
+                _mesh_rebuilt(document_name, name)
 
     @staticmethod
     def _inert(obj) -> bool:
@@ -311,6 +327,11 @@ class _Observer:
         if not (prop == "Shape" or prop.startswith("FoamCAD")):
             return
         try:  # an object being deleted (a document closing) can no longer be read
+            if prop == "Shape" and _MESH_LISTENERS and not self._inert(obj):
+                key = (obj.Document.Name, obj.Name)
+                if not self._drawn:
+                    self.view.defer(self._flush)
+                self._drawn.add(key)
             if not self._inert(obj) and self._has_state(obj):
                 self.view.schedule(obj)
         except Exception:
@@ -443,9 +464,9 @@ def _status(text) -> None:  # pragma: no cover - application integration
 
     FoamApp.Console.PrintMessage("[FoamCAD] %s\n" % text)
     try:
-        import FoamGui  # noqa: PLC0415
+        from .statusbar import say  # noqa: PLC0415
 
-        FoamGui.getMainWindow().statusBar().showMessage(text, 8000)
+        say(text, 8000)
     except Exception:
         pass
 

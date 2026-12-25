@@ -49,6 +49,31 @@ class LazyVolumes(unittest.TestCase):
         self.assertEqual(cad_handlers.cut_removed_nothing("CAD.BOOLEAN.CUT", "Part::Cut", _Never(), _Never(),
                                                           _topology(2000, 5000), _topology(2004, 5012)), "")
 
+    def test_a_real_shape_is_counted_by_the_core_not_listed(self):
+        """BUG-5056: `len(shape.Faces)` built a Python object per face, on both shapes, in every commit."""
+        class Real:
+            Volume = 5.0
+
+            def __init__(self, faces, edges):
+                self.counts = {"Face": faces, "Edge": edges}
+
+            def countElement(self, kind):
+                return self.counts[kind]
+
+            @property
+            def Faces(self):
+                raise AssertionError("the face list was built to count it")
+            Edges = Faces
+
+            @property
+            def Solids(self):
+                return [self]
+
+        self.assertEqual(cad_handlers.cut_removed_nothing("CAD.BOOLEAN.CUT", "Part::Cut", _Never(), _Never(),
+                                                          Real(2336, 7000), Real(2353, 7072)), "")
+        self.assertEqual(cad_handlers._solid_volumes(Real(2336, 7000)), [5.0])
+        self.assertFalse(cad_handlers._inverted(Real(2336, 7000)))
+
     def test_a_cut_with_the_same_topology_is_judged_by_volume(self):
         calls = []
 

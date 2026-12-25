@@ -173,8 +173,10 @@ class QualityDock:
         row.addWidget(self.clear_button)
         layout.addLayout(row)
         self.dock.setWidget(body)
-        self.dock.visibilityChanged.connect(lambda visible: None if visible else self.marker.clear())
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, self.dock)
+        from .dock_style import add_right_dock, on_closed  # noqa: PLC0415
+
+        on_closed(self.dock, self.marker.clear)
+        add_right_dock(window, self.dock)
 
     # ---- content -------------------------------------------------------
     def show_report(self, report):

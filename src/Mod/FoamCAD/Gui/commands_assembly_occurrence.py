@@ -21,9 +21,9 @@ except ImportError:  # pragma: no cover - standalone adapter audits
     from assembly_context import display_name, is_occurrence
     import assembly_card_host as card_host
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 PART_ACTIVE = ""  # the combo's data for "follow the part"
 #: BUG-2459: what happened to unmatched joint connectors, whole per action (translated where shown)
@@ -128,7 +128,7 @@ def occurrence_config_card(assembly, picked, on_apply):
         try:
             result = on_apply(params)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Configuration refused: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Configuration refused: {exc}").format(exc=kernel_words(exc)))
             return
         status.setText(tr("Applying…"))
         when_done(result, configured)  # BUG-2421 A2: a routed CONFIGURE returns a pending Receipt
@@ -170,7 +170,7 @@ class AssemblyOccurrenceConfig(_AssemblyCommand):
     icon_key = "asmoccconfig"  # PLAN-035 A3: its own icon
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Configure occurrences in")
+        assembly = resolve_assembly(prompt=tr("Configure occurrences in"))
         if assembly is None:
             return
         picked = [o.Name for o in _owned(_selection(), assembly) if is_occurrence(o)]

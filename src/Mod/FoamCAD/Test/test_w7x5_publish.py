@@ -189,7 +189,7 @@ class PublishOutcomeReachesTheStatusBar(unittest.TestCase):
     def _said(self, text):
         from unittest import mock
         results, messages, warnings = [], [], []
-        state = SimpleNamespace(set_result=lambda ok, t: results.append((ok, t)))
+        state = SimpleNamespace(widget=None, set_result=lambda ok, t: results.append((ok, t)))
         with mock.patch.object(panel_publish.helpers, "user_message", messages.append),                 mock.patch.object(panel_publish.helpers, "user_warning", warnings.append):
             proxy = panel_publish._StatusProxy(state)
             proxy.setText(text)

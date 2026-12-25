@@ -40,6 +40,7 @@ using namespace SpreadsheetGui;
 PropertiesDialog::PropertiesDialog(Sheet* _sheet, const std::vector<Range>& _ranges, QWidget* parent)
     : QDialog(parent)
     , sheet(_sheet)
+    , alive(_sheet)
     , ranges(_ranges)
     , ui(new Ui::PropertiesDialog)
     , alignment(0)
@@ -214,6 +215,9 @@ void PropertiesDialog::styleChanged()
 
 void PropertiesDialog::displayUnitChanged(const QString& text)
 {
+    if (alive.expired()) {
+        return;
+    }
     if (text.isEmpty()) {
         displayUnit = DisplayUnit();
         ui->buttonBox->button(QDialogButtonBox::Ok)->setEnabled(true);
@@ -248,6 +252,9 @@ void PropertiesDialog::displayUnitChanged(const QString& text)
 
 void PropertiesDialog::aliasChanged(const QString& text)
 {
+    if (alive.expired()) {
+        return;
+    }
     QPalette palette = ui->alias->palette();
 
     aliasOk = text.isEmpty() || sheet->isValidAlias(text.toStdString());

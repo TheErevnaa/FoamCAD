@@ -17,7 +17,7 @@ large coordinates lost two digits and a reopened (or replicated) body differed f
                 saveCopy and opened again (the replica); with the prism inside a compound under a rotated, offset
                 location every number above must be == between master and replica (OCCT re-derives a rotation on
                 read, so locations stay at 15 decimals, which read back to the same text);
-  pavilion   -- the same round trip for Pavilion_Shell_vents50.step (2172 faces) when the file is present, else [SKIP];
+  pavilion   -- the same round trip for Pavilion_Shell_vents50.step (2172 faces) when the file is present, else [FAIL];
   old format -- an FCStd whose .brp was rewritten in the old writer's fixed format (a box: no digits to lose) still
                 opens valid with the same volume.
 """
@@ -185,7 +185,7 @@ if os.path.exists(STEP):
     pavilion = Part.read(STEP)
     round_trip("pavilion", pavilion.Solids[0] if len(pavilion.Solids) == 1 else pavilion, exact=True)
 else:
-    print("[SKIP] pavilion (extra case): model file missing: %s" % STEP, flush=True)
+    check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % STEP, False)
 
 # old format: a document whose BREP was written fixed-point still opens
 box = Part.makeBox(100, 80, 60)

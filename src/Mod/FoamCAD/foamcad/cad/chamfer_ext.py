@@ -4,8 +4,8 @@
 * ``vertex``: a corner is cut off by the plane through one point on each edge that
   meets at it, ``distance`` along that edge (``distance2``/``distance3`` give the second
   and third edge, in edge order, for an unequal corner).  The result is a live
-  ``VertexChamferFeature`` that finds its corners again by position, so it survives
-  edits that renumber the base.
+  ``VertexChamferFeature`` that finds its corners again by name and position, so it survives
+  edits that renumber the base or move the corner.
 * ``offset_face``: the adjacent faces are offset inward by ``distance`` and the chamfer
   plane stands square to the bisector through the line where the offset faces meet.
   For two planar faces meeting at the included angle theta the cut is therefore an
@@ -94,6 +94,24 @@ def vertex_chamfer(shape, vertices, distances):
     return result, abs(shape.Volume) - abs(result.Volume)
 
 
+def _corner_names(obj):
+    if "CornerNames" not in obj.PropertiesList:  # Hidden + Output: a record, writing it asks for no recompute
+        obj.addProperty("App::PropertyStringList", "CornerNames", "Chamfer", "Element names of the corners", 4 | 8)
+
+
+def _corner(shape, here, name):
+    """The 1-based number of the corner that was at `here` (world) and was called `name`; 0 when it is gone."""
+    import Part  # noqa: PLC0415
+
+    from .face_follow import find  # noqa: PLC0415
+
+    found = find(name, Part.Vertex(here), shape) if name else []
+    if len(found) == 1:
+        return found[0]
+    number = min(range(1, len(shape.Vertexes) + 1), key=lambda n: (shape.Vertexes[n - 1].Point - here).Length)
+    return number if (shape.Vertexes[number - 1].Point - here).Length <= 1e-4 else 0
+
+
 class VertexChamferFeature:
     """FeaturePython proxy: Base with the corners at ``Corners`` (base-local points) cut at ``Distances``."""
 
@@ -107,6 +125,7 @@ class VertexChamferFeature:
         obj.addProperty("App::PropertyString", "Distances", "Chamfer",
                         "Chamfer distance along each corner edge, as JSON [d1, d2, d3] (last repeats)")
         obj.addProperty("App::PropertyLength", "Distance", "Chamfer", "First (or only) corner distance")
+        _corner_names(obj)
         obj.Base = base
         obj.Corners = list(corners)
         obj.Distances = json.dumps(list(distances))
@@ -121,13 +140,29 @@ class VertexChamferFeature:
         distances = json.loads(obj.Distances)
         distances[0] = float(obj.Distance.Value)
         picked = []
-        for corner in obj.Corners:
-            here = base.Placement.multVec(corner)
-            vertex = min(shape.Vertexes, key=lambda v: (v.Point - here).Length)
-            if (vertex.Point - here).Length > 1e-4:
+        stored = list(getattr(obj, "CornerNames", None) or ())
+        for index, corner in enumerate(obj.Corners):
+            number = _corner(shape, base.Placement.multVec(corner),
+                             stored[index] if len(stored) == len(obj.Corners) else "")
+            if not number or number in picked:
                 raise ChamferExtError(f"corner {corner} of {base.Name} is gone; re-pick the vertex")
-            picked.append(vertex)
-        obj.Shape = vertex_chamfer(shape, picked, distances)[0]
+            picked.append(number)
+        obj.Shape = vertex_chamfer(shape, [shape.Vertexes[n - 1] for n in picked], distances)[0]
+        self.keep(obj, base, picked)
+
+    @staticmethod
+    def keep(obj, base, picked):
+        """Store what the corners are called and where they are now, for the next edit."""
+        from .face_follow import name_of  # noqa: PLC0415
+
+        _corner_names(obj)
+        inverse, shape = base.Placement.inverse(), base.Shape
+        names = [name_of(shape, f"Vertex{n}") for n in picked]
+        corners = [inverse.multVec(shape.Vertexes[n - 1].Point) for n in picked]
+        if names != list(obj.CornerNames):
+            obj.CornerNames = names
+        if any((a - b).Length > 1e-9 for a, b in zip(corners, obj.Corners)):
+            obj.Corners = corners
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self

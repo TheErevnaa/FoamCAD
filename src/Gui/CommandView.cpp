@@ -486,7 +486,7 @@ void StdCmdFreezeViews::onRestoreViews()
                 "Continue?"
             ),
             QMessageBox::Yes | QMessageBox::No,
-            QMessageBox::Yes
+            QMessageBox::No  // FoamCAD F-1-11: Enter keeps the stored views
         );
         if (ret != QMessageBox::Yes) {
             return;
@@ -2928,10 +2928,17 @@ using SelectionMode = enum
     INTERSECT
 };
 
+/// The element types a box takes while the selection filter allows elements only (set by the status bar); else empty.
+static QStringList boxElementTypes()
+{
+    return getMainWindow()->property("foamcadElementFilter").toStringList();
+}
+
 static std::vector<std::string> getBoxSelection(
     ViewProviderDocumentObject* vp,
     SelectionMode mode,
     bool selectElement,
+    const QStringList& elementTypes,
     const Base::ViewProjMethod& proj,
     const Base::Polygon2d& polygon,
     const Base::Matrix4D& mat,
@@ -2957,7 +2964,8 @@ static std::vector<std::string> getBoxSelection(
 
     // check if both two boundary points are inside polygon, only
     // valid since we know the given polygon is a box.
-    if (polygon.Contains(Base::Vector2d(bbox.MinX, bbox.MinY))
+    if (elementTypes.isEmpty()
+        && polygon.Contains(Base::Vector2d(bbox.MinX, bbox.MinY))
         && polygon.Contains(Base::Vector2d(bbox.MaxX, bbox.MaxY))) {
         ret.emplace_back("");
         return ret;
@@ -2988,6 +2996,9 @@ static std::vector<std::string> getBoxSelection(
         }
         auto data = static_cast<Data::ComplexGeoDataPy*>(pyobj)->getComplexGeoDataPtr();
         for (auto type : data->getElementTypes()) {
+            if (!elementTypes.isEmpty() && !elementTypes.contains(QLatin1String(type))) {
+                continue;
+            }
             size_t count = data->countSubElements(type);
             if (!count) {
                 continue;
@@ -3003,6 +3014,23 @@ static std::vector<std::string> getBoxSelection(
                 std::vector<Data::ComplexGeoData::Line> lines;
                 data->getLinesFromSubElement(segment.get(), points, lines);
                 if (lines.empty()) {
+                    if (points.empty() && !elementTypes.isEmpty()) {
+                        // a vertex gives no lines and no points here: take its place from the element itself
+                        PyObject* pyelement = nullptr;
+                        Base::Matrix4D matElement(mat);
+                        obj->getSubObject(element.c_str(), &pyelement, &matElement, transform, depth);
+                        if (pyelement) {
+                            Py::Object owner(pyelement, true);
+                            if (PyObject_TypeCheck(pyelement, &Data::ComplexGeoDataPy::Type)) {
+                                auto box = static_cast<Data::ComplexGeoDataPy*>(pyelement)
+                                               ->getComplexGeoDataPtr()
+                                               ->getBoundBox();
+                                if (box.IsValid()) {
+                                    points.push_back(box.GetCenter());
+                                }
+                            }
+                        }
+                    }
                     if (points.empty()) {
                         continue;
                     }
@@ -3031,7 +3059,9 @@ static std::vector<std::string> getBoxSelection(
                 }
                 ret.push_back(element);
             }
-            break;
+            if (elementTypes.isEmpty()) {
+                break;
+            }
         }
         return ret;
     }
@@ -3063,7 +3093,7 @@ static std::vector<std::string> getBoxSelection(
         }
 
         const auto& sels
-            = getBoxSelection(svp, mode, selectElement, proj, polygon, smat, false, depth + 1);
+            = getBoxSelection(svp, mode, selectElement, elementTypes, proj, polygon, smat, false, depth + 1);
         if (sels.size() == 1 && sels[0].empty()) {
             ++count;
         }
@@ -3112,6 +3142,8 @@ static void doSelect(void* ud, SoEventCallback* cb)
         }
     }
 
+    const QStringList elementTypes = selectElement ? boxElementTypes() : QStringList();
+
     App::Document* doc = App::GetApplication().getActiveDocument();
     if (doc) {
         cb->setHandled();
@@ -3135,7 +3167,15 @@ static void doSelect(void* ud, SoEventCallback* cb)
             }
 
             Base::Matrix4D mat;
-            for (auto& sub : getBoxSelection(vp, selectionMode, selectElement, proj, polygon, mat)) {
+            for (auto& sub : getBoxSelection(
+                     vp,
+                     selectionMode,
+                     selectElement,
+                     elementTypes,
+                     proj,
+                     polygon,
+                     mat
+                 )) {
                 Gui::Selection().addSelection(doc->getName(), obj->getNameInDocument(), sub.c_str());
             }
         }

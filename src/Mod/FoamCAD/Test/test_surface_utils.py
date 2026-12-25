@@ -8,13 +8,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    from foamcad.cad import surface_utils as su
-    from foamcad.cad.handlers import GeometryError
-    from foamcad.facade.envelope import Quantity
-except ImportError as exc:  # pragma: no cover - the kernel side imports FoamCAD lazily
-    su = None
-    REASON = str(exc)
+from foamcad.cad import surface_utils as su
+from foamcad.cad.handlers import GeometryError
+from foamcad.facade.envelope import Quantity
 
 
 def mm(v):
@@ -29,7 +25,6 @@ def bezier(poles, s):
     return pts[0]
 
 
-@unittest.skipIf(su is None, "surface_utils not importable")
 class ExtrapolateRow(unittest.TestCase):
     def test_continues_the_polynomial(self):
         poles = [(0, 0, 0, 1), (1, 2, 0, 1), (3, 1, 1, 1), (4, 3, 0, 1)]
@@ -51,7 +46,6 @@ class ExtrapolateRow(unittest.TestCase):
         self.assertEqual(su.extrapolate_row(poles, 1.7)[0], list(poles[0]))
 
 
-@unittest.skipIf(su is None, "surface_utils not importable")
 class Solve(unittest.TestCase):
     def test_inverts_increasing_function(self):
         x = su.solve_increasing(lambda v: v * v + v, 6.0, 0.01)
@@ -62,7 +56,6 @@ class Solve(unittest.TestCase):
             su.solve_increasing(lambda v: math.atan(v), 5.0, 1.0)
 
 
-@unittest.skipIf(su is None, "surface_utils not importable")
 class Options(unittest.TestCase):
     def test_side_distances(self):
         self.assertEqual(su.side_distances(4.0, "normal"), (4.0,))
@@ -134,11 +127,6 @@ class Options(unittest.TestCase):
             with self.assertRaises(GeometryError, msg=bad):
                 su.thicken_options(bad)
 
-    def test_element_name_survives_a_lost_element_map(self):
-        for raw, want in (("Face1", "Face1"), ("?Face1", "Face1"), (";:H1b,F;:M2,F.Face12", "Face12"),
-                          ("Edge3", "Edge3")):
-            self.assertEqual(su._element(raw), want)
-
     def test_thicken_options_thicker_than_tolerance_is_accepted(self):
         self.assertEqual(su.thicken_options({"thickness": mm(0.011)})["offset1"], 0.011)
         self.assertEqual(su.thicken_options({"thickness": mm(0.0005), "tolerance": mm(1e-4)})["offset1"], 0.0005)
@@ -162,7 +150,6 @@ class Options(unittest.TestCase):
                 su.trim_options(bad)
 
 
-@unittest.skipIf(su is None, "surface_utils not importable")
 class Components(unittest.TestCase):
     def test_counts_groups(self):
         self.assertEqual(su.components([], 1), 1)

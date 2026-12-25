@@ -26,6 +26,7 @@ for _p in (_MODULE, _TEST):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from _module_stubs import patch_modules  # noqa: E402
 from foamcad.replica import sliced_snapshot  # noqa: E402
 from foamcad.replica.sliced_snapshot import (  # noqa: E402
     REPLICA_OMIT, is_replica_copy, register_copy_dir, unregister_copy_dir,
@@ -502,6 +503,11 @@ class SaveDriverSupersedeTests(unittest.TestCase):
         sys.modules["FoamApp"] = app
         self.addCleanup(lambda: sys.modules.__setitem__("FoamApp", saved) if saved is not None
                         else sys.modules.pop("FoamApp", None))
+        gui = types.ModuleType("FoamGui")
+        gui.addDocumentObserver = lambda _observer: None   # install() also watches the closing views (BUG-5022)
+        patched = patch_modules({"FoamGui": gui})
+        patched.start()
+        self.addCleanup(patched.stop)
         self.driver = save_driver.SaveDriver()
         self.driver.install()
         self.observer = app.observers[0]

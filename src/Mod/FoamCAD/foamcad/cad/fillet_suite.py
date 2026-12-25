@@ -51,6 +51,7 @@ import json
 import math
 
 from ..facade.envelope import OperationArtifact
+from .face_links import numbers, unrecorded
 from .handlers import (GeometryError, HandlerContext, _blend_diagnosis, _doc, _edge_indices, _object,
                        _record, _recompute, _report_material_moved)
 from .units import to_mm, to_scalar
@@ -234,6 +235,7 @@ def hold_crossing(edge, hold, fraction: float):
     p, t = edge.valueAt(u), edge.tangentAt(u)
     samples = hold.discretize(Number=801)
     h = [(q - p).dot(t) for q in samples]
+    h = [0.0 if abs(d) < 1e-7 else d for d in h]  # a line as long as the edge ends in this plane, in a turned part too
     best = None
     for i in range(len(h) - 1):
         if h[i] * h[i + 1] > 0.0 or h[i] == h[i + 1]:
@@ -603,10 +605,34 @@ class FilletSuiteFeature:
         obj.Edges = sorted({e for row in spec.get("rows") or () for e in row["edges"]})
         FilletSuiteFeature(obj)
 
+    @staticmethod
+    def spec(obj, source) -> dict:
+        """``Spec`` with the numbers its edges and faces have now (PLAN-038 F-5-1)."""
+        spec = json.loads(obj.Spec)
+        rows, full, face_fillet = spec.get("rows") or [], spec.get("full_round") or {}, spec.get("face_fillet") or {}
+        edges = iter(numbers(obj, source, "SpecEdges", "Edge", [e for row in rows for e in row["edges"]]))
+        for row in rows:
+            row["edges"] = [i for _ in row["edges"] for i in next(edges)]
+        single = [*([full["face"]] if full else []), *full.get("sides", ()), *face_fillet.get("faces", ())]
+        faces = numbers(obj, source, "SpecFaces", "Face", [*single, *spec.get("keep_features", ())], one=len(single))
+        alone = iter([found[0] for found in faces[:len(single)]])
+        if full:
+            full["face"] = next(alone)
+            if "sides" in full:
+                full["sides"] = [next(alone) for _ in full["sides"]]
+        if face_fillet:
+            face_fillet["faces"] = [next(alone) for _ in face_fillet["faces"]]
+        if spec.get("keep_features"):
+            spec["keep_features"] = list(dict.fromkeys(i for found in faces[len(single):] for i in found))
+        if spec != json.loads(obj.Spec):
+            obj.Spec = json.dumps(spec)
+            obj.Edges = sorted({e for row in rows for e in row["edges"]})
+        return spec
+
     def execute(self, obj):
         # On a Body (BUG-1051) the blend follows the Body: BaseFeature is the feature before it.
         source = getattr(obj, "BaseFeature", None) or obj.Base
-        shape, report = build(source.Shape, json.loads(obj.Spec))
+        shape, report = build(source.Shape, self.spec(obj, source))
         info = report.get("full_round")
         obj.FullRoundStrip = float(info["strip_mm"]) if info else 0.0
         if info:
@@ -616,6 +642,9 @@ class FilletSuiteFeature:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        source = getattr(obj, "BaseFeature", None) or obj.Base
+        if unrecorded(obj, "SpecEdges", source) and unrecorded(obj, "SpecFaces", source):
+            self.spec(obj, source)
 
     def __getstate__(self):
         return None

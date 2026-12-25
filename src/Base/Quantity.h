@@ -157,6 +157,8 @@ public:
     std::string getUserString(double& factor, std::string& unitString) const;
     std::string getUserString(UnitsSchema* schema, double& factor, std::string& unitString) const;
     std::string getSafeUserString() const;
+    /// the value in the internal unit with all its digits, for a command: "1.2345 mm"
+    std::string getExactString() const;
 
     static Quantity parse(const std::string& string);
 

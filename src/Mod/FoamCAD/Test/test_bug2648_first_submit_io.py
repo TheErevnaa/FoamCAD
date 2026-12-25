@@ -124,7 +124,7 @@ class FirstSubmitTests(unittest.TestCase):
 class GuiStartTests(unittest.TestCase):
     def test_install_workers_warms_on_an_idle_timer(self):
         tree = ast.parse(_JOB_HOST.read_text(encoding="utf-8"))
-        install = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "install_workers")
+        install = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_start_workers")  # BUG-4908: install_workers queues it
         text = ast.unparse(install)
         self.assertIn("QtCore.QTimer.singleShot(0, _warm_first_submit)", text)
         warm = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_warm_first_submit")

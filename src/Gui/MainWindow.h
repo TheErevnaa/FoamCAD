@@ -257,6 +257,10 @@ public Q_SLOTS:
     /** Pop up a message box asking for saving document
      */
     int confirmSave(App::Document* doc, QWidget* parent = nullptr, bool addCheckBox = false);
+    /** FoamCAD F-1-11: ask whether documents that could not be saved are closed all the same. Enter and Esc keep them
+     * open; the button that closes them says so, and Document Recovery keeps offering their copies.
+     */
+    static bool closeUnsaved(QWidget* parent, const QString& title, const std::vector<App::Document*>& documents);
     /**
      * Activates the next window in the child window chain.
      */

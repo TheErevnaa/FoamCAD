@@ -63,6 +63,12 @@ class KeyboardOnlyValueBoxes(unittest.TestCase):
         self.assertEqual(sketch_values.nudge_point((-5, 20), (200, 100)), (100.0, 50.0))
         self.assertEqual(sketch_values.nudge_point((10, 100), (200, 100)), (100.0, 50.0))
 
+    def test_the_move_goes_where_the_view_last_had_the_pointer(self):
+        """BUG-4743: input sent to the view leaves the system cursor elsewhere."""
+        self.assertEqual(sketch_values.nudge_point((-5, 20), (200, 100), (30.0, 40.0)), (30.0, 40.0))
+        self.assertEqual(sketch_values.nudge_point((10, 20), (200, 100), (30.0, 40.0)), (30.0, 40.0))
+        self.assertEqual(sketch_values.nudge_point((10, 20), (200, 100), (300.0, 40.0)), (100.0, 50.0))
+
     def test_an_empty_mirror_nudges_once(self):
         source = _source("sketch_values.py")
         body = source[source.index("    def sync(self):"):source.index("    def rebuild(")]
@@ -177,6 +183,7 @@ class DraftPlacement(unittest.TestCase):
     def test_which_panels_get_the_group(self):
         self.assertEqual(draft_placement.strip_kind("Line"), "draw")
         self.assertEqual(draft_placement.strip_kind("Rectangle"), "draw")
+        self.assertEqual(draft_placement.strip_kind("Arc_3Points"), "draw")  # BUG-4820
         self.assertEqual(draft_placement.strip_kind("Move"), "modify")
         self.assertEqual(draft_placement.strip_kind("Offset"), "modify")
         self.assertIsNone(draft_placement.strip_kind("Trimex"))

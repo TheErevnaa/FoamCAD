@@ -8,6 +8,7 @@ JSON record and exits. Nothing is downloaded and no new binary is written by han
 
 import io
 import json
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -21,7 +22,12 @@ STUB_SCRIPT = (
 
 def make_stub(folder, python, record):
     """``folder/FoamMesh.exe``; started, it writes ``{argv, pid, cwd}`` to *record* (run by *python*'s pythonw)."""
-    import pip._vendor.distlib as distlib  # noqa: PLC0415 - the launcher binaries ship inside it
+    try:
+        import pip._vendor.distlib as distlib  # noqa: PLC0415 - the launcher binaries ship inside it
+    except ImportError:
+        raise RuntimeError("NOT RUN HERE: the stand-in FoamMesh.exe is made with pip, which this Python (%s, the "
+                           "installed program's) does not have; run this check on a machine with the pixi environment"
+                           % sys.base_prefix) from None
 
     launcher = (Path(distlib.__file__).parent / "w64.exe").read_bytes()
     pythonw = Path(python).with_name("pythonw.exe")

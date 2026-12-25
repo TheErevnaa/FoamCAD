@@ -63,6 +63,13 @@ class PreviousFieldsTests(unittest.TestCase):
         self.assertEqual(workflow._previous_fields(""), {})
         self.assertEqual(workflow._previous_fields("{}"), {})
 
+    def test_until_graph_reads_only_the_fields_before_the_graph(self):
+        from foamcad.agent import workflow
+        text = persistence._dumps(self.PAYLOAD)
+        self.assertEqual(workflow._previous_fields(text, until_graph=True),
+                         {k: self.PAYLOAD[k] for k in ("checkpoint_folder", "document_id", "execution")})
+        self.assertEqual(workflow._previous_fields('{"document_id": "d"}', until_graph=True), {"document_id": "d"})
+
     def test_anything_else_parses_or_fails_as_json_loads_does(self):
         from foamcad.agent import workflow
         import json

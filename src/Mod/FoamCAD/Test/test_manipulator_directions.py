@@ -133,6 +133,7 @@ class TestWhichFieldsGetAHandle(unittest.TestCase):
                   self.field("first_tension", "number", 0.5), self.field("samples", "number"),
                   self.field("tolerance", "length"), self.field("g1_tolerance", "angle"),
                   self.field("search_tolerance", "length"), self.field("deflection", "length"),
+                  self.field("max_deviation", "length"),
                   self.field("depth", "length", enabled=False), self.field("solid", "bool"))
         self.assertEqual([f.name for f in dimensions(fields)], ["distance", "angle", "first_tension"])
 

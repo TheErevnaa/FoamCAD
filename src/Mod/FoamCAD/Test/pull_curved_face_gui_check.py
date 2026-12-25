@@ -31,7 +31,7 @@ from PySide6 import QtCore, QtGui, QtTest, QtWidgets
 _THIS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_THIS))
 sys.path.insert(0, str(_THIS.parent))
-from job_wait import resolve, wait_idle  # noqa: E402
+from job_wait import in_front, resolve, wait_idle  # noqa: E402
 
 V = FoamApp.Vector
 _failures = []
@@ -202,7 +202,7 @@ def freeform(record):
         # tool kept armed on the result (D9 C14) may still hold it after wait_idle, and a key sent earlier is dropped
         undo_ready = until(lambda: any(a.isEnabled() for a in window.findChildren(QtGui.QAction)
                                        if a.objectName() == "Std_Undo"), 10.0)
-        window.activateWindow()
+        in_front(window)
         window.setFocus()
         QtTest.QTest.keyClick(window, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)
         until(lambda: len(doc.Objects) == objects, 5.0)
@@ -302,7 +302,7 @@ def perforated(record):
         # wait_idle); a key sent before that is dropped, so wait for it as the user would see it
         undo_ready = until(lambda: any(a.isEnabled() for a in window.findChildren(QtGui.QAction)
                                        if a.objectName() == "Std_Undo"), 10.0)
-        window.activateWindow()
+        in_front(window)
         window.setFocus()
         QtTest.QTest.keyClick(window, QtCore.Qt.Key_Z, QtCore.Qt.ControlModifier)
         until(lambda: len(doc.Objects) == objects, 5.0)

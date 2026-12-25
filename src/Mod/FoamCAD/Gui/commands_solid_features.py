@@ -81,7 +81,7 @@ class _FeatureTool(_SelectionCommand):
             return preview(self.operation_id, **make_params(values))
 
         return show_options(self.panel_title or self.menu_text, self.menu_text, fields, apply, preview=show,
-                            instructions=instructions or self.instructions,
+                            instructions=instructions or tr(self.instructions),
                             prompt=tr(self.prompt))
 
 
@@ -121,9 +121,12 @@ class BoundaryBoss(_FeatureTool):
         self.open_panel(fields, lambda v: sp.boundary_params(v, sp._names(v.get("sections", ())), target))
 
 
+_MODES = {"boundary": ("sections", "boundaries"), "split": ("project", "intersect", "silhouette"),
+          "wrap": ("emboss", "deboss", "scribe")}
+
+
 def sp_modes(kind):
-    return {"boundary": ("sections", "boundaries"), "split": ("project", "intersect", "silhouette"),
-            "wrap": ("emboss", "deboss", "scribe")}[kind]
+    return _MODES[kind]
 
 
 class Rib(_FeatureTool):
@@ -244,8 +247,9 @@ class Scale(_FeatureTool):
             # D18 (BUG-3723, SolidWorks parity): the fixed point is in view; Centroid keeps the body in place.
             OptionField("about", "Scale about", "choice", "Coordinate system" if frames else sp.SCALE_ABOUT[0],
                         sp.SCALE_ABOUT, remember=False,
-                        help="The point that stays fixed: the centroid of the bodies, the origin, a coordinate "
-                             "system (per-axis factors act along its axes) or an anchor point"),
+                        help="The point that stays fixed: the centroid of the bodies, the centre of their bounding "
+                             "box, the origin, a coordinate system (per-axis factors act along its axes) or an "
+                             "anchor point"),
             OptionField("frame", "Coordinate system", "pick", frames[0] if frames else "", kinds=("Body",), limit=1,
                         takes_unarmed_pick=False, remember=False,
                         help="The datum coordinate system to scale about (pick it in the tree or the view)"),

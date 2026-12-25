@@ -114,10 +114,16 @@ def frame_of(obj):
     return placement if placement is not None else FoamApp.Placement()
 
 
+def is_sketch(obj) -> bool:
+    """A sketch, or the stand-in of a sketch of another part (`bound_inputs.SketchHere`): its placement is its plane."""
+    return (getattr(obj, "TypeId", "").startswith("Sketcher::")
+            or hasattr(obj, "BoundInput") and obj.isDerivedFrom("Part::Part2DObject"))
+
+
 def plane_normal(obj, wires=None):
     """The unit normal of the profile's plane: the sketch's local Z, else the wire's own plane."""
     FoamApp = _foamcad()
-    if getattr(obj, "TypeId", "").startswith("Sketcher::"):
+    if is_sketch(obj):
         return frame_of(obj).Rotation.multVec(FoamApp.Vector(0, 0, 1))
     for wire in wires or ():
         try:

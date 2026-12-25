@@ -54,8 +54,12 @@ public:
 
     void checkGroupOnTop(const SelectionChanges& Reason);
     void clearGroupOnTop();
+    /// Takes what is drawn on top through root away (its object is deleted)
+    void removeRoot(SoNode* root);
 
 private:
+    void removeAnnotation(SoGroup* pcGroup, SoNode* annotation);
+
     SoGroup* pcGroupOnTop;
     SoGroup* pcGroupOnTopSel;
     SoGroup* pcGroupOnTopPreSel;

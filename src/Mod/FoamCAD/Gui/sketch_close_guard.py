@@ -6,12 +6,14 @@ CAD.SKETCH.CONSTRAINT.SET refuses an edit that breaks a downstream feature ("<Sk
 committed by the Sketcher when the sketch is left, outside the facade: on M5 (PLAN-026 R833) Constraint5 60 -> 65
 left "Recompute failed -- Revolution: Wire is not closed." and a stale Body, with the edit kept.
 
-`begin` (the sketch enters edit) notes which objects are already broken and the document's undo depth. `finish`
+`begin` (the sketch enters edit) notes which objects are already broken and starts counting the steps the edit
+commits, undoes and redoes (`SessionSteps`; the undo depth stands still once the list is full, BUG-4837). `finish`
 (the sketch left edit) waits until the closing recompute has been applied -- inline for the task panel's Close, on
 a worker when the broker froze it (Sketcher_LeaveSketch) -- and if a dependent of the sketch is newly broken it
-undoes the steps of the edit session (the same native undo as Ctrl+Z), rebuilds, and says why. Under Hold Rebuild
-nothing is rebuilt, so nothing is found broken. Something else done in the document meanwhile (its undo depth moved)
-leaves the edit alone: an undo then would take the user's newer step.
+undoes the steps of the edit session (the same native undo as Ctrl+Z), rebuilds, and says why; an edit of more steps
+than the undo list keeps cannot be taken back whole and is left. Under Hold Rebuild nothing is rebuilt, so nothing is
+found broken. Something else done in the document meanwhile (another step counted) leaves the edit alone: an undo then
+would take the user's newer step.
 """
 
 from __future__ import annotations
@@ -25,7 +27,46 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 POLL_MS = 100
 POLL_LIMIT = 3000
 
-_STATE: dict = {}  # document name -> {"sketch", "broken", "undo"}
+_STATE: dict = {}  # document name -> {"sketch", "broken", "steps"}
+
+
+class SessionSteps:
+    """Document observer: the undo steps of *document* made since the sketch entered edit (BUG-4837)."""
+
+    def __init__(self, document, pending=False):
+        self.document = document
+        self.pending = bool(pending)  # a step begun before the edit (New Sketch) lands during it: not the edit's own
+        self.own = 0      # steps of the edit on the undo list
+        self.below = 0    # older steps the user undid meanwhile
+        self.changes = 0  # every step counted, so a later one shows
+
+    def slotCommitTransaction(self, document):  # noqa: N802 - FoamCAD API
+        if document.Name == self.document:
+            self.changes += 1
+            if self.pending:
+                self.pending = False
+            else:
+                self.own += 1
+
+    def slotUndoDocument(self, document):  # noqa: N802
+        if document.Name == self.document:
+            self.changes += 1
+            if self.own:
+                self.own -= 1
+            else:
+                self.below += 1
+
+    def slotRedoDocument(self, document):  # noqa: N802
+        if document.Name == self.document:
+            self.changes += 1
+            if self.below:
+                self.below -= 1
+            else:
+                self.own += 1
+
+    def slotAbortTransaction(self, document):  # noqa: N802
+        if document.Name == self.document:
+            self.pending = False
 
 
 def broken_names(objects) -> set:
@@ -58,17 +99,22 @@ def heal_first(broken, lost, healed) -> bool:
     return not healed and any(getattr(obj, "Name", "") in lost for obj in broken)
 
 
-def undo_steps(at_edit, now) -> int:
-    """Undo steps the edit session added (pure)."""
-    return max(0, int(now) - int(at_edit))
+def undo_steps(own, listed) -> int:
+    """How many steps to undo (pure): the edit's *own*, or none when the undo list (*listed* steps) no longer holds
+    them all (BUG-4837)."""
+    return own if own <= listed else 0
 
 
-def refusal_text(sketch_label, details, undone) -> str:
-    """The notice for a refused sketch edit (pure). `details`: one "Label: reason" per broken dependent."""
+def refusal_text(sketch_label, details, undone, lost=0) -> str:
+    """The notice for a refused sketch edit (pure). `details`: one "Label: reason" per broken dependent; `lost`: the
+    edit's steps when they are more than the undo list keeps."""
     text = tr("Not applied: {sketch} broke {count} dependent object(s): {details}.").format(
         sketch=sketch_label, count=len(details), details="; ".join(d.rstrip(". ") for d in details))
     if undone:
         return text + " " + tr("The sketch edit was undone.") + "\n"
+    if lost:
+        return text + " " + tr("The sketch edit could not be undone: its {count} steps are more than the undo list "
+                               "keeps; edit the sketch again.").format(count=lost) + "\n"
     return text + " " + tr("The sketch edit could not be undone (it left no undo step); edit the sketch again or use "
                            "Undo.") + "\n"
 
@@ -89,9 +135,27 @@ def _dependents(sketch):
 
 
 def begin(sketch) -> None:  # pragma: no cover - GUI
+    import FoamApp  # noqa: PLC0415
+
     doc = sketch.Document
-    _STATE[doc.Name] = {"sketch": sketch.Name, "broken": broken_names(_dependents(sketch)),
-                        "undo": int(getattr(doc, "UndoCount", 0) or 0)}
+    _stop_counting(_STATE.pop(doc.Name, None))
+    steps = SessionSteps(doc.Name, doc.HasPendingTransaction)
+    FoamApp.addDocumentObserver(steps)
+    from foamcad.cad.feature_repair import lost_links  # noqa: PLC0415
+    from foamcad.param import handlers as param  # noqa: PLC0415
+
+    dependents = _dependents(sketch)
+    loose = [obj for obj in dependents if obj.TypeId in param._LOOSE_DRESSUPS]  # noqa: SLF001
+    broken, lost = broken_names(dependents), lost_links(doc)
+    _STATE[doc.Name] = {"sketch": sketch.Name, "broken": broken | lost, "at_risk": lost - broken, "steps": steps,
+                        "loose": param._dressup_snapshot(doc, loose)}  # noqa: SLF001
+
+
+def _stop_counting(state) -> None:  # pragma: no cover - GUI
+    import FoamApp  # noqa: PLC0415
+
+    if state is not None:
+        FoamApp.removeDocumentObserver(state["steps"])
 
 
 def finish(sketch) -> None:  # pragma: no cover - GUI
@@ -101,34 +165,45 @@ def finish(sketch) -> None:  # pragma: no cover - GUI
     doc_name = sketch.Document.Name
     state = _STATE.pop(doc_name, None)
     if state is None or state["sketch"] != sketch.Name:
+        _stop_counting(state)
         return
     QtCore.QTimer.singleShot(0, lambda: _check(doc_name, state, None, 0))
 
 
-def _check(doc_name, state, closed_undo, attempt) -> None:  # pragma: no cover - GUI
+def _check(doc_name, state, closed, attempt) -> None:  # pragma: no cover - GUI
+    """Look at the sketch's dependents, now or (while they are still being rebuilt) again later."""
+    if not _checked(doc_name, state, closed, attempt):
+        _stop_counting(state)
+
+
+def _checked(doc_name, state, closed, attempt) -> bool:  # pragma: no cover - GUI
+    """The check itself; True when it will look again."""
     import FoamApp  # noqa: PLC0415
     from PySide import QtCore  # noqa: PLC0415
 
     doc = FoamApp.listDocuments().get(doc_name)
     sketch = doc.getObject(state["sketch"]) if doc is not None else None
     if sketch is None or doc_name in _STATE:  # closed, deleted, or the sketch (or another) is in edit again
-        return
-    depth = int(getattr(doc, "UndoCount", 0) or 0)
-    if closed_undo is None:
-        closed_undo = depth
-    elif depth != closed_undo:  # the user went on meanwhile: an undo would take their newer step
+        return False
+    steps = state["steps"]
+    if closed is None:
+        closed = steps.changes
+    elif steps.changes != closed:  # the user went on meanwhile: an undo would take their newer step
         FoamApp.Console.PrintLog(f"[FoamCAD] sketch close check of {sketch.Label} dropped: the document moved on\n")
-        return
+        return False
     from . import job_host, native_tasks  # noqa: PLC0415
 
     if still_rebuilding(doc_name in native_tasks._pending, job_host.in_flight(doc_name)):  # noqa: SLF001
-        if attempt < POLL_LIMIT:
-            QtCore.QTimer.singleShot(POLL_MS, lambda: _check(doc_name, state, closed_undo, attempt + 1))
-        return
+        if attempt >= POLL_LIMIT:
+            return False
+        QtCore.QTimer.singleShot(POLL_MS, lambda: _check(doc_name, state, closed, attempt + 1))
+        return True
     dependents = _dependents(sketch)
+    _follow_loose(doc, state.pop("loose", {}))
     broken = newly_broken(dependents, state["broken"])
     if not broken:
-        return
+        _say_lost([obj for obj in dependents if obj.Name in state["at_risk"] and not obj.isValid()])
+        return False
     from foamcad.cad.feature_repair import lost_references  # noqa: PLC0415
 
     if heal_first(broken, lost_references(doc), state.get("healed")):
@@ -136,20 +211,43 @@ def _check(doc_name, state, closed_undo, attempt) -> None:  # pragma: no cover -
         # (no undo step), so refuse only what is still broken after that
         state["healed"] = True
         native_tasks.heal_lost_dressups(doc, label="Leave Sketch")
-        QtCore.QTimer.singleShot(POLL_MS, lambda: _check(doc_name, state, closed_undo, attempt + 1))
-        return
+        QtCore.QTimer.singleShot(POLL_MS, lambda: _check(doc_name, state, closed, attempt + 1))
+        return True
     details = [_detail(obj) for obj in broken]
-    steps = undo_steps(state["undo"], closed_undo)
-    for _ in range(steps):
+    own = steps.own
+    undone = undo_steps(own, int(doc.UndoCount))
+    for _ in range(undone):
         doc.undo()
     from .statusbar import user_error  # noqa: PLC0415
 
-    notice = "[FoamCAD] " + refusal_text(sketch.Label, details, bool(steps))
+    notice = "[FoamCAD] " + refusal_text(sketch.Label, details, bool(undone), own)
     report = native_tasks._report("Sketch edit undone", doc)  # noqa: SLF001
-    if steps and native_tasks.recompute_scheduled(doc, then=said_after(report, lambda: user_error(notice)),
-                                                  label="Sketch edit undone") is not None:
-        return  # BUG-4376: said once the rebuild is reported; said before, its "Recompute: done" took the status line
-    user_error(notice)
+    if not undone or native_tasks.recompute_scheduled(doc, then=said_after(report, lambda: user_error(notice)),
+                                                      label="Sketch edit undone") is None:
+        user_error(notice)  # BUG-4376: else said once the rebuild is reported; "Recompute: done" took the status line
+    return False
+
+
+def _follow_loose(doc, snapshot) -> None:  # pragma: no cover - GUI
+    """BUG-5054: a file saved up to 1.1.6 can hold a loose fillet or chamfer whose edge has no readable name: it is
+    lost at the next edit, whatever that is. Put it back as CAD.SKETCH.CONSTRAINT.SET does."""
+    import FoamApp  # noqa: PLC0415
+    from foamcad.param import handlers as param  # noqa: PLC0415
+
+    for name in param._follow_dressup_edges(doc, snapshot):  # noqa: SLF001
+        FoamApp.Console.PrintWarning(f"{name}: its edges were re-attached by geometry after the edit (the same edges, "
+                                     f"found again on the rebuilt shape)\n")
+
+
+def _say_lost(failed) -> None:  # pragma: no cover - GUI
+    """BUG-5054: these do not refuse the edit (their edges have no readable name), but their loss is not silent."""
+    if not failed:
+        return
+    from foamcad.cad.feature_repair import lost_text  # noqa: PLC0415
+    from .i18n import kernel_words  # noqa: PLC0415
+    from .statusbar import user_warning  # noqa: PLC0415
+
+    user_warning("[FoamCAD] " + kernel_words(lost_text(failed)) + "\n")
 
 
 def said_after(report, say):

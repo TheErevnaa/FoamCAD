@@ -3,6 +3,7 @@
 import json
 import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -17,7 +18,8 @@ def main():
     app = QtWidgets.QApplication.instance()
     out = {}
     for key in ("lightweight", "exact"):
-        path = r"C:\Users\kiran\AppData\Local\Temp\foamcad-q20\q20_%s_%s.FCStd" % (os.environ.get("M4PC_N", "10000"), key)
+        path = os.path.join(tempfile.gettempdir(), "foamcad-q20",
+                            "q20_%s_%s.FCStd" % (os.environ.get("M4PC_N", "10000"), key))
         doc = FoamApp.openDocument(path)
         FoamApp.setActiveDocument(doc.Name)
         end = time.perf_counter() + 25

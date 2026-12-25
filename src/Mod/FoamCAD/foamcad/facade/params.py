@@ -168,6 +168,7 @@ DIMENSIONLESS: dict[str, frozenset[str]] = {op: frozenset(keys) for op, keys in 
     "CAD.FILLET": ("rho",),  # a conic round's Rho is a 0..1 ratio
     "SKETCH.IMPORT.DXF": ("scale",),
     "DOC.REIMPORT.DXF": ("scale",),
+    "DOC.REIMPORT.STEP": ("scale",),
     "CAD.SKETCH.SCALE": ("factor",),
     "DRAWING.VIEW.BASE": ("scale",),
     "DRAWING.VIEW.DETAIL": ("magnification",),
@@ -589,12 +590,12 @@ def out_of_range(value, path: str) -> tuple[str, float] | None:
     return None
 
 
-def non_finite(value, path: str) -> str | None:
-    """The path of the first NaN or infinity inside `value`, else None."""
+def non_finite(value, path: str) -> tuple[str, float] | None:
+    """(path, number) of the first NaN or infinity inside `value`, else None."""
     if _is_quantity(value):
         value = value.value
     if isinstance(value, float):
-        return None if isfinite(value) else path
+        return None if isfinite(value) else (path, value)
     if isinstance(value, dict):
         items = value.items()
     elif isinstance(value, (list, tuple)):
@@ -636,10 +637,12 @@ def _qualified_name(command_id: str, key: str, value, document: str):
         f"source_document key take objects from another document (insert the part as a component first)")
 
 
-def _by_label(command_id: str, key: str, value, document: str):
+def _by_label(command_id: str, key: str, value, document: str, forms: str = ""):
     """BUG-2332 (D3): `value` when it is an object's internal Name in `document`, else the Name of the one
     object whose Label it is (CAD.OBJECT.RENAME changes the Label only). A Label several objects share is
-    refused with the candidates; anything else is left for the handler to refuse as before."""
+    refused with the candidates, and a name no object has is refused here for every operation (F-16-5: handlers
+    left it out without a word). "Name.Sub" goes to the handler when an object has the part before the dot.
+    ``forms``: what else the key takes, for the refusal."""
     import sys  # noqa: PLC0415
 
     app = sys.modules.get("FreeCAD")  # never imported here: plain-CPython callers have no document
@@ -656,11 +659,25 @@ def _by_label(command_id: str, key: str, value, document: str):
         raise InvalidParameter(
             f"{command_id}: {key} {value!r} is the label of {len(found)} objects "
             f"({', '.join(sorted(o.Name for o in found))}); name the one meant by its internal name")
-    return found[0].Name if found else value
+    if found:
+        return found[0].Name
+    parts = value.split(".")  # a label may hold dots itself
+    heads = (".".join(parts[:n]) for n in range(1, len(parts)))
+    if value and not any(doc.getObject(head) is not None or doc.getObjectsByLabel(head) for head in heads):
+        raise input_error(InvalidParameter(add_next_action(
+            f"{command_id}: {key}: no object named {value!r} in document {document!r}"
+            + (f"; {key} must be {forms}" if forms else ""))), MISSING_REFERENCE)
+    return value
 
 
 #: BUG-2332: an element reference "Object.Face3" / "Object.Edge2" / "Object.Vertex1" (the object part may hold dots).
 _ELEMENT = re.compile(r"^(.+)\.((?:Face|Edge|Vertex)[0-9]+)$")
+
+
+def _is_object(value_type) -> bool:
+    """A key that takes the bare name of an object of this document."""
+    return value_type is value_types.WHOLE_OBJECT or (
+        isinstance(value_type, value_types.ObjectRef) and not value_type.qualified)
 
 
 def _is_dotted(value_type) -> bool:
@@ -681,17 +698,23 @@ def _resolve_value(command_id: str, key: str, value, value_type, document: str):
         if value_type.qualified:
             return value
         return _by_label(command_id, key, _qualified_name(command_id, key, value, document), document)
+    if value_type is value_types.WHOLE_OBJECT:
+        return _by_label(command_id, key, value, document)
     if _is_dotted(value_type):
         return _dotted_by_label(command_id, key, value, document)
     if isinstance(value_type, value_types.AnyOf) and isinstance(value, str):
         forms = list(_forms(value_type))
         # BUG-2332: a word another form takes as given (an axis, "normal", a category) is never a label.
-        if any(t.accepts(value) for t in forms if not (isinstance(t, value_types.ObjectRef) or _is_dotted(t))):
+        if any(t.accepts(value) for t in forms
+               if not (isinstance(t, value_types.ObjectRef) or _is_object(t) or _is_dotted(t))):
             return value
+        if value.startswith("-") and any(t.accepts("-X") for t in forms if isinstance(t, value_types.Enum)):
+            return "-" + _resolve_value(command_id, key, value[1:], value_type, document)  # "-Body.Face2": reversed
         if _ELEMENT.match(value) and any(_is_dotted(t) for t in forms):
             return _dotted_by_label(command_id, key, value, document)
-        if any(isinstance(t, value_types.ObjectRef) and not t.qualified for t in forms):
-            return _by_label(command_id, key, value, document)
+        if any(_is_object(t) for t in forms):
+            words = any(not (_is_object(t) or _is_dotted(t)) for t in forms)
+            return _by_label(command_id, key, value, document, value_type.text if words else "")
         return value
     if isinstance(value_type, value_types.ListOf) and isinstance(value, (list, tuple)):
         items = [_resolve_value(command_id, key, item, value_type.item, document) for item in value]
@@ -700,6 +723,9 @@ def _resolve_value(command_id: str, key: str, value, value_type, document: str):
         return _resolve_value(command_id, key, value, value_type.item, document)  # one bare item
     if isinstance(value_type, value_types.Mapping) and isinstance(value, dict):
         # BUG-2332: the object / element references inside a mapping ({edge, support}, {condition, face}...).
+        # {object, document, name}: the object is one of the document named beside it.
+        if "document" in value_type.properties and isinstance(value.get("document"), str) and value["document"]:
+            document = value["document"]
         found = {name: _resolve_value(command_id, f"{key}.{name}", value[name], kind, document)
                  for name, kind in value_type.properties.items() if name in value}
         if all(found[name] is value[name] for name in found):
@@ -714,14 +740,24 @@ def _resolve_value(command_id: str, key: str, value, value_type, document: str):
             if name is not value:
                 return _by_label(command_id, key, name, document)
     if isinstance(value_type, value_types.AnyOf) and isinstance(value, (dict, list, tuple)):
-        # BUG-2332: the first form of that shape that holds a reference to resolve.
+        # BUG-2332: the first form of that shape that holds a reference to resolve. A form that finds no such
+        # object refuses only when no other form takes the value.
+        refused = None
         for kind in value_type.types:
             if isinstance(kind, value_types.Mapping) and isinstance(value, dict) and not _fits(kind, value):
                 continue
             if isinstance(kind, (value_types.Mapping, value_types.ListOf, value_types.AnyOf, value_types.Tagged)):
-                new = _resolve_value(command_id, key, value, kind, document)
+                try:
+                    new = _resolve_value(command_id, key, value, kind, document)
+                except InvalidParameter as exc:
+                    refused = refused or exc
+                    continue
                 if new is not value:
                     return new
+                if refused is not None and kind.accepts(value):
+                    return value
+        if refused is not None:
+            raise refused
     return value
 
 
@@ -771,7 +807,8 @@ def resolve_qualified(command_id: str, params, document: str):
                 resolved[companion] = owner
             resolved[key], changed = value["object"], True
             continue
-        new = _resolve_value(command_id, key, value, entry.type, document)
+        owner = params.get(companion) if companion in spec else None  # the object is one of that document
+        new = _resolve_value(command_id, key, value, entry.type, owner if isinstance(owner, str) and owner else document)
         if new is not value:
             resolved[key], changed = new, True
     return resolved if changed else params
@@ -804,7 +841,7 @@ def check(command_id: str, params: dict, deferred: frozenset = frozenset(), draf
         found = non_finite(value, name)
         if found:
             raise InvalidParameter(
-                f"{command_id}: parameter {found} is not a finite number ({value}); "
+                f"{command_id}: parameter {found[0]} is not a finite number ({found[1]}); "
                 f"NaN and infinity are refused -- give a finite value"
             )
         # BUG-228: a finite but absurd length (1e12 mm) built a valid 1e12 mm box.
@@ -883,6 +920,15 @@ def check(command_id: str, params: dict, deferred: frozenset = frozenset(), draf
             raise InvalidParameter(
                 f"{command_id}: {name} {value} is invalid; it must be a positive length"
             )
+
+    if command_id == "CAD.PRIMITIVE.CREATE":  # F-16-4: a cone may end in a point (0); a torus needs both radii
+        torus = str(params.get("kind", "")).lower() == "torus"
+        for name in ("radius1", "radius2"):
+            value = params.get(name)
+            if name in deferred or not _is_quantity(value) or value.value > 0 or (value.value == 0 and not torus):
+                continue
+            raise InvalidParameter(f"{command_id}: {name} {value} is invalid; it must be a positive length" if torus
+                                   else f"{command_id}: {name} must not be negative; got {value}")
 
     if command_id in _BOOLEAN_OPS:
         base = params.get("base")

@@ -442,7 +442,7 @@ class AssemblyLightweight(_AssemblyCommand):
     icon_key = "asmlightweight"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Lightweight display of")
+        assembly = resolve_assembly(prompt=tr("Lightweight display of"))
         if assembly is None:
             return
         selected = _occurrences_in(assembly, _picked_path_objects())
@@ -468,8 +468,8 @@ class AssemblyLightweight(_AssemblyCommand):
 
         show_options("Lightweight", tr("Lightweight: {Label}").format(Label=assembly.Label),
                      lightweight_fields(default, bool(selected)), apply,
-                     instructions=("Done switches the chosen components in one undo step; "
-                                   "Exact shape restores them."),
+                     instructions=(tr("Done switches the chosen components in one undo step; "
+                                   "Exact shape restores them.")),
                      prompt=tr("Choose the components and the display, then Done."))
 
 
@@ -480,7 +480,7 @@ class AssemblySuppressComponent(_AssemblyCommand):
     icon_key = "asmsuppress"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Suppress components of")
+        assembly = resolve_assembly(prompt=tr("Suppress components of"))
         if assembly is None:
             return
         selected = _occurrences_in(assembly, _picked_path_objects())
@@ -510,7 +510,7 @@ class AssemblyLargeMode(_AssemblyCommand):
     icon_key = "asmlargemode"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Large-assembly mode of")
+        assembly = resolve_assembly(prompt=tr("Large-assembly mode of"))
         if assembly is None:
             return
         operation_id = self.operation_id
@@ -528,8 +528,8 @@ class AssemblyLargeMode(_AssemblyCommand):
         count = len(assembly_scale.occurrences(assembly))
         dock = show_options("LargeMode", tr("Large-assembly mode: %s (%d components)") % (assembly.Label, count),
                             large_mode_fields(state), apply,
-                            instructions=("Above the threshold every component is drawn as a bounding box and a "
-                                          "notice is shown. Components added later need this run again."),
+                            instructions=(tr("Above the threshold every component is drawn as a bounding box and a "
+                                          "notice is shown. Components added later need this run again.")),
                             prompt=tr("Set the threshold, then Done."))
         if dock is not None:  # M7 D-B054-7: the tool acts on the whole assembly, named on the Target line
             name_target(dock, tr("the whole assembly %s") % assembly.Label)

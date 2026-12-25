@@ -166,8 +166,10 @@ def main():
         FoamApp.setActiveDocument(empty.Name)
         check("§5.3 with no bodies Invert is inactive and does nothing",
               not display.InvertVisibility().IsActive())
+        fx.settle()
+        before = empty.UndoCount  # PLAN-028 SC19: a new document sets up its scene
         run("FoamCAD_InvertVisibility")
-        check("§5.3 ... and adds no undo step", empty.UndoCount == 0)
+        check("§5.3 ... and adds no undo step", empty.UndoCount == before, "%d -> %d" % (before, empty.UndoCount))
         FoamApp.closeDocument(empty.Name)
         FoamApp.setActiveDocument(doc.Name)
         FoamGui.setActiveDocument(doc.Name)

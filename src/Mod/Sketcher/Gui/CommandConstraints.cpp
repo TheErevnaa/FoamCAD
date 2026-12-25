@@ -29,6 +29,7 @@
 #include <utility>
 
 #include <Precision.hxx>
+#include <QMap>
 #include <QPainter>
 #include <QStringList>
 
@@ -78,6 +79,18 @@ enum ConstraintCreationMode
 }
 
 ConstraintCreationMode constraintCreationMode = Driving;
+
+// FoamCAD BUG-4946: the cursor of a constraint tool. It is painted once and kept, see BitmapFactoryInst::pixmapFromSvg
+static QPixmap iconAtCrosshair(const QPixmap& crosshair, const QPixmap& icon)
+{
+    static QMap<std::pair<qint64, qint64>, QPixmap> painted;
+    QPixmap& cursor = painted[{crosshair.cacheKey(), icon.cacheKey()}];
+    if (cursor.isNull()) {
+        cursor = crosshair;
+        QPainter(&cursor).drawPixmap(16, 16, icon);
+    }
+    return cursor;
+}
 
 bool isCreateConstraintActive(Gui::Document* doc)
 {
@@ -1532,16 +1545,11 @@ private:
 
         constexpr qreal fullIconWidth = 32;
         constexpr qreal iconWidth = 16;
-        QPixmap cursorPixmap =
-                    Gui::BitmapFactory().pixmapFromSvg("Sketcher_Crosshair",
-                                                       QSizeF(fullIconWidth, fullIconWidth),
-                                                       colorMapping),
-                icon = Gui::BitmapFactory().pixmapFromSvg(cmd->getPixmap(),
-                                                          QSizeF(iconWidth, iconWidth));
-        QPainter cursorPainter;
-        cursorPainter.begin(&cursorPixmap);
-        cursorPainter.drawPixmap(16, 16, icon);
-        cursorPainter.end();
+        QPixmap cursorPixmap = iconAtCrosshair(
+            Gui::BitmapFactory().pixmapFromSvg("Sketcher_Crosshair",
+                                               QSizeF(fullIconWidth, fullIconWidth),
+                                               colorMapping),
+            Gui::BitmapFactory().pixmapFromSvg(cmd->getPixmap(), QSizeF(iconWidth, iconWidth)));
         int hotX = 8;
         int hotY = 8;
         // only X11 needs hot point coordinates to be scaled
@@ -1836,12 +1844,9 @@ public:
 
         constexpr qreal fullIconWidth = 32;
         constexpr qreal iconWidth = 16;
-        QPixmap cursorPixmap = Gui::BitmapFactory().pixmapFromSvg("Sketcher_Crosshair", QSizeF(fullIconWidth, fullIconWidth), colorMapping);
-        QPixmap icon = Gui::BitmapFactory().pixmapFromSvg("Constraint_Dimension", QSizeF(iconWidth, iconWidth));
-        QPainter cursorPainter;
-        cursorPainter.begin(&cursorPixmap);
-        cursorPainter.drawPixmap(16, 16, icon);
-        cursorPainter.end();
+        QPixmap cursorPixmap = iconAtCrosshair(
+            Gui::BitmapFactory().pixmapFromSvg("Sketcher_Crosshair", QSizeF(fullIconWidth, fullIconWidth), colorMapping),
+            Gui::BitmapFactory().pixmapFromSvg("Constraint_Dimension", QSizeF(iconWidth, iconWidth)));
         int hotX = 8;
         int hotY = 8;
         // only X11 needs hot point coordinates to be scaled

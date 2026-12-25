@@ -153,7 +153,7 @@ def scenario(live, lane):
     def keys_on_window_facade():
         ok, v = live.ex("CAD.BIM.AXIS", ifc_type="Grid")
         text = json.dumps(v)
-        lane.check(not ok and "IFC class" in text and "AttributeError" not in text and "FeaturePython" not in text,
+        lane.check(not ok and "ifc_type" in text and "AttributeError" not in text and "FeaturePython" not in text,
                    "BUG-3422: CAD.BIM.AXIS ifc_type is refused in words", text[:300])
         ok, v = live.ex("CAD.BIM.AXIS", origin=[live.mm(5), live.mm(200), live.mm(0)], yaw=live.deg(10))
         made = [(c.get("id") or c.get("identifier") or c.get("name")) if isinstance(c, dict) else str(c).split(":")[-1]

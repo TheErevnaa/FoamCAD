@@ -26,8 +26,8 @@ from __future__ import annotations
 import math
 
 from ..facade.envelope import OperationArtifact
-from .feature_common import (TOL_MM, check_solid, cut_refined, face_of, fuse_refined, plane_normal, profile_edges,
-                             publish, refuse, sorted_wires)
+from .feature_common import (TOL_MM, check_solid, cut_refined, face_of, fuse_refined, is_sketch, plane_normal,
+                             profile_edges, publish, refuse, sorted_wires)
 from .handlers import GeometryError, HandlerContext, _foamcad, _require
 from .units import to_deg, to_mm
 from .volume import volume as precise_volume
@@ -133,7 +133,7 @@ def _stretch(mapper, wires):
 
 
 def _origin_of(obj, edges):
-    if getattr(obj, "TypeId", "").startswith("Sketcher::"):
+    if is_sketch(obj):
         return obj.Placement.Base
     return edges[0].Vertexes[0].Point
 
@@ -151,7 +151,7 @@ def _make_map(face, ref, n_s, origin, angle_deg):
                          f"{math.degrees(math.asin(min(1.0, off_axis))):.3g} degrees off perpendicular to the axis; "
                          f"sketch on a plane through or beside the axis")
     side = n_s.dot(origin - centre)
-    r0 = n_s * (1.0 if side >= 0 else -1.0)
+    r0 = n_s * (1.0 if side >= -TOL_MM else -1.0)  # a plane through the axis: its front
     e = axis.cross(r0)
     e.normalize()
     angle = math.radians(angle_deg)

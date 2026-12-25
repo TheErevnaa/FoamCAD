@@ -4,6 +4,10 @@ import types
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+try:
+    from _module_stubs import patch_modules
+except ImportError:
+    from Test._module_stubs import patch_modules
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from Gui.history_observer import HistoryObserver
 from foamcad.observer import DocumentSnapshot, ObjectSnapshot
@@ -17,7 +21,7 @@ class NativeHistoryTests(unittest.TestCase):
         env = patch.dict("os.environ", {"FOAMCAD_NATIVE_TASKS": "0"})
         env.start()
         self.addCleanup(env.stop)
-        self.document = types.SimpleNamespace(value=10, Restoring=False)
+        self.document = types.SimpleNamespace(Name='Doc', value=10, Restoring=False)
         self.facade = types.SimpleNamespace(_graph=RevisionGraph(root_actor='human'),
                                            journal=OperationJournal(), _policy=default_policy())
         def capture(doc):
@@ -179,7 +183,7 @@ class NativeHistoryTests(unittest.TestCase):
         self.assertEqual(len(list(self.facade.journal)), 0)
 
     def test_temporary_preview_documents_are_excluded_and_released(self):
-        temporary = types.SimpleNamespace(value=0, Restoring=False)
+        temporary = types.SimpleNamespace(Name='Temporary', value=0, Restoring=False)
         with self.observer.suspend_all():
             self.observer.slotCreatedDocument(temporary)
             temporary.value = 100
@@ -209,6 +213,34 @@ class FolderShowGuardTests(unittest.TestCase):
     def test_showing_a_folder_queues_one_rehide(self):
         self.guard.slotChangedObject(self.obj(), 'Visibility')
         self.assertEqual(len(self.queued), 1)
+
+    def test_the_rehide_is_part_of_the_show_and_no_step_of_its_own(self):
+        # BUG-5074: a client that asked for the revision between the show and the re-hide was refused as stale
+        from contextlib import contextmanager
+        from unittest import mock
+        log = []
+
+        class Operand:
+            Name = 'Tool'
+            Visibility = True
+
+            def __setattr__(self, name, value):
+                log.append((name, value))
+
+        @contextmanager
+        def suspend(document):
+            log.append('recorded so far')
+            yield
+            log.append('taken as it is')
+        folder, cut, tool = self.obj(), types.SimpleNamespace(Name='Cut', Visibility=True), Operand()
+        self.doc.getObject = lambda name: folder
+        app = types.SimpleNamespace(listDocuments=lambda: {'Doc': self.doc})
+        with patch_modules({'FoamApp': app}), \
+                mock.patch('Gui.history_observer.suspend', suspend), \
+                mock.patch('foamcad.cad.assembly_operations._shown_tree', return_value=[cut]), \
+                mock.patch('foamcad.cad.assembly_operations._consumed_operands', return_value=[tool]):
+            self.guard._rehide('Doc', 'Folder', {('Doc', 'Tool'): tool})
+        self.assertEqual(log, ['recorded so far', ('Visibility', False), 'taken as it is'])
 
     def test_hide_other_properties_bodies_and_governed_commands_are_ignored(self):
         self.guard.slotChangedObject(self.obj(visible=False), 'Visibility')

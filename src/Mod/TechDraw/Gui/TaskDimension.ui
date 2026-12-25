@@ -350,7 +350,7 @@ by negative value of 'Overtolerance'.</string>
          </widget>
         </item>
         <item row="1" column="1">
-         <widget class="QDoubleSpinBox" name="dsbDimAngle">
+         <widget class="Gui::DecimalSpinBox" name="dsbDimAngle">
           <property name="toolTip">
            <string>Angle of dimension line with drawing X axis (degrees)</string>
           </property>
@@ -393,7 +393,7 @@ by negative value of 'Overtolerance'.</string>
          </widget>
         </item>
         <item row="3" column="1">
-         <widget class="QDoubleSpinBox" name="dsbExtAngle">
+         <widget class="Gui::DecimalSpinBox" name="dsbExtAngle">
           <property name="toolTip">
            <string>Angle of extension lines with drawing X axis (degrees)</string>
           </property>
@@ -436,6 +436,11 @@ by negative value of 'Overtolerance'.</string>
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::QuantitySpinBox</class>
    <extends>QWidget</extends>

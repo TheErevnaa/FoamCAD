@@ -344,7 +344,7 @@ def main():
                 return action
 
             def set_double(value):
-                return lambda dialog: dialog.setDoubleValue(value)
+                return lambda dialog: dialog.findChild(QtWidgets.QDoubleSpinBox).setValue(value)
 
             select(doc, "PadA")
             undo = doc.UndoCount

@@ -9,8 +9,11 @@ import sys
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # _module_stubs
+from _module_stubs import patch_modules  # noqa: E402
 from foamcad.facade import history  # noqa: E402
 
 
@@ -270,6 +273,51 @@ class PurgeRuleTests(unittest.TestCase):
         history._recompute_touched(document)
         self.assertNotIn(document.Name, history._STATES)
 
+    def test_as_many_states_are_kept_as_the_document_has_undo_steps(self):
+        """BUG-5090: from the fifth undo in a row on, the state it went back to was no longer known."""
+        document, base, *_ = _cut_document()
+        document.MaxUndoStackSize = 20
+        states = []
+        for step in range(30):
+            base.props["Length"], base.Shape = "%d mm" % step, FShape(step)
+            history.record_consistent_state(document)
+            states.append((base.props["Length"], base.Shape))
+        self.assertEqual(len(history._STATES["Doc"]["Base"]), 21)
+        for length, shape in reversed(states[9:-1]):  # 20 undos
+            base.props["Length"], base.Shape, base.State = length, shape, ["Touched"]
+            self.assertEqual(history.purge_consistent_touched(document)["left"], [])
+
+    def test_a_shape_read_through_a_hidden_link_counts_as_an_input(self):
+        """BUG-5090: the core leaves a hidden link out of OutList."""
+        class Fuse:
+            STATE_IN_PROPERTIES = True
+            HIDDEN_INPUTS = ("Source",)
+
+        document, base, tool, cut = _cut_document()
+        fuse = document.add("Fuse", {"Source": cut}, inputs=[base, tool], proxy=Fuse())
+        document.settle()
+        history.record_consistent_state(document)
+        fuse.State = ["Touched"]
+        self.assertEqual(history.purge_consistent_touched(document)["purged"], ["Fuse"])
+        fuse.State, cut.Shape = ["Touched"], FShape("moved")
+        self.assertEqual(history.purge_consistent_touched(document)["left"], ["Fuse"])
+
+    def test_the_shells_python_features_declare_their_state(self):
+        from foamcad.cad.closed_shell import OperandFuse, ShellOpening
+        self.assertTrue(OperandFuse.STATE_IN_PROPERTIES and ShellOpening.STATE_IN_PROPERTIES)
+        self.assertEqual(OperandFuse.HIDDEN_INPUTS, ("Source",))
+
+    def test_a_feature_in_error_is_not_the_same_state_as_without_the_error(self):
+        """BUG-5090: a failed feature keeps its last shape, so its shape and properties alone do not tell."""
+        document, base, _tool, cut = _cut_document()
+        history.record_consistent_state(document)
+        good = base.props["Length"], base.Shape
+        base.props["Length"], base.Shape, cut.State = "0 mm", FShape("flat"), ["Invalid"]
+        history.record_consistent_state(document)
+        base.props["Length"], base.Shape = good
+        base.State = ["Touched"]
+        self.assertEqual(history.purge_consistent_touched(document)["left"], ["Base"])  # a recompute clears the error
+
     def test_forget_states_drops_a_documents_records(self):
         document, *_ = _cut_document()
         history.record_consistent_state(document)
@@ -319,6 +367,66 @@ class ObserverWiringTests(unittest.TestCase):
         _redo_after_undo(self.document, "Cut")
         self.observer.slotRedoDocument(self.document)
         self.queue.pop()()
+        self.assertEqual(self.document.recomputes, 1)
+
+    def _opened(self):
+        """The document as read from its file, up to date and with no step yet."""
+        self.document.settle()
+        self.observer.states["Doc"]["loading"] = True
+        self.observer.finish_restores()
+
+    def _undo_the_first_edit(self):
+        base = self.document.Objects[0]
+        before = base.props["Length"], base.Shape
+        self.observer.slotOpenTransaction(self.document, "Edit")
+        base.props["Length"], base.Shape = "11 mm", FShape("longer")
+        self.observer.slotCommitTransaction(self.document)
+        base.props["Length"], base.Shape = before
+        base.State = ["Touched"]
+        self.queue.clear()
+        self.observer.slotUndoDocument(self.document)
+        self.queue.pop(0)()
+        self.assertEqual(self.document.recomputes, 0)
+
+    def test_the_undo_of_an_opened_files_first_edit_recomputes_nothing(self):
+        """BUG-5090: nothing had recorded the states the file was opened with."""
+        self._opened()
+        while self.queue:
+            self.queue.pop(0)()
+        self.assertEqual(sorted(history._STATES["Doc"]), ["Base", "Cut", "Tool"])
+        self._undo_the_first_edit()
+
+    def test_an_edit_before_the_idle_slices_records_the_states_first(self):
+        self._opened()
+        self.assertNotIn("Doc", history._STATES)
+        self._undo_the_first_edit()
+
+    def _left_to_rebuild(self, kind, faces):
+        _redo_after_undo(self.document, "Cut")
+        cut = self.document.Objects[-1]
+        cut.InListRecursive = []
+        cut.Shape.countSubElements = lambda _kind: faces
+        cut.Shape.Faces = [types.SimpleNamespace(Surface=types.SimpleNamespace(TypeId=kind))]
+        started = []
+        from Gui import native_tasks
+        app = types.SimpleNamespace(Console=mock.Mock())  # the observer logs what is left; plain Python has no FoamApp
+        with patch_modules({"FoamApp": app}), \
+                mock.patch.object(native_tasks, "recompute_scheduled", lambda doc, then=None: started.append(then)), \
+                mock.patch.object(native_tasks, "enabled", return_value=True):
+            self.observer.slotRedoDocument(self.document)
+            self.queue.pop(0)()
+        return started
+
+    def test_a_long_rebuild_runs_on_a_worker(self):
+        for kind, faces in (("Part::GeomBSplineSurface", 1), ("Part::GeomPlane", 151)):
+            started = self._left_to_rebuild(kind, faces)
+            self.assertEqual((len(started), self.document.recomputes), (1, 0))
+        self.document.settle()  # the worker's result
+        started[0](types.SimpleNamespace(succeeded=True))
+        self.assertIn("Cut", history._STATES["Doc"])
+
+    def test_a_short_rebuild_stays_in_the_window(self):
+        self.assertEqual(self._left_to_rebuild("Part::GeomPlane", 150), [])
         self.assertEqual(self.document.recomputes, 1)
 
     def test_closing_the_document_forgets_its_records(self):

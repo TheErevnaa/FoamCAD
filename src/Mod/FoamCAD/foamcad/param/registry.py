@@ -633,13 +633,20 @@ class ParameterRegistry:
     parameters: dict[SemanticId, Parameter] = field(default_factory=dict)
     #: PM-5 part configurations, in creation order (see param/configs.py): each
     #: {"name", "values": {export_name: value}, "suppressed": [object names],
-    #: "properties": {part_number, description, material}}.
+    #: "properties": {part_number, description, material}, "suppressed_ids": {object name: object id}}.
     configurations: list = field(default_factory=list)
     #: Name of the configuration the model currently shows; "" when none.
     active_configuration: str = ""
+    #: F-12-22: {object name: object id} of the features the configurations suppressed last; None: never recorded (a
+    #: file of an older version, see `configs.adopt`).
+    config_suppressed: dict | None = None
+    #: What `configs.adopt` has to say about such a file; not saved.
+    config_notes: list = field(default_factory=list, repr=False)
     #: BUG-2478: {export_name: value} the model was last built with (PARAM.REGISTER, a design point that rebuilt).
     #: A value that differs is set but not regenerated yet: PARAM.SET without rebuild, or a refused PARAM.REGENERATE.
     built: dict = field(default_factory=dict)
+    #: F-12-4: {object name: id of the object the bindings to that name mean}; see `param/targets.py`.
+    targets: dict = field(default_factory=dict)
     #: Export names whose stored dimension `from_dict` corrected (BUG-602); not saved.
     migrated: list = field(default_factory=list, repr=False)
 
@@ -1078,11 +1085,14 @@ class ParameterRegistry:
             "evaluation_order": self.evaluation_names() if order else None,
             "configurations": [
                 {"name": c["name"], "values": dict(c["values"]),
-                 "suppressed": list(c["suppressed"]), "properties": dict(c["properties"])}
+                 "suppressed": list(c["suppressed"]), "properties": dict(c["properties"]),
+                 **({"suppressed_ids": dict(c["suppressed_ids"])} if c.get("suppressed_ids") else {})}
                 for c in self.configurations
             ],
             "active_configuration": self.active_configuration,
+            **({} if self.config_suppressed is None else {"config_suppressed": dict(self.config_suppressed)}),
             "built": dict(self.built) if built else None,
+            **({"targets": dict(self.targets)} if self.targets else {}),
         }
 
     @classmethod
@@ -1095,11 +1105,15 @@ class ParameterRegistry:
         registry.configurations = [
             {"name": c["name"], "values": dict(c.get("values", {})),
              "suppressed": list(c.get("suppressed", ())),
-             "properties": dict(c.get("properties", {}))}
+             "properties": dict(c.get("properties", {})),
+             **({"suppressed_ids": dict(c["suppressed_ids"])} if c.get("suppressed_ids") else {})}
             for c in data.get("configurations", ())
         ]
         registry.active_configuration = str(data.get("active_configuration", ""))
+        held = data.get("config_suppressed")
+        registry.config_suppressed = None if held is None else dict(held)
         registry.built = dict(data.get("built", {}))
+        registry.targets = {str(k): int(v) for k, v in data.get("targets", {}).items()}
         registry._migrate_dimensions()
         return registry
 

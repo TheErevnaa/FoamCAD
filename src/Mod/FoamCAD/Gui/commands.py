@@ -31,9 +31,9 @@ try:  # status-bar feedback for refusals (TI-B-011)
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from statusbar import user_error, user_message, user_warning, user_warnings  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
 from uuid import uuid4
 
 from foamcad.capability import CapabilityRegistry
@@ -119,10 +119,18 @@ def _watch_property_writes():
         FoamApp.addDocumentObserver(persistence._WATCH[0])
 
 
+def _tell_config_notes(regions):
+    """F-12-22: name what an older file leaves suppressed without a configuration listing it."""
+    from foamcad.param.registry import registry_of
+    from .kernel_texts import translated
+    for note in getattr(registry_of(regions), "config_notes", ()):
+        FoamApp.Console.PrintWarning("FoamCAD: %s\n" % translated(note))
+
+
 def _build_steps(doc, restored_graph, restored_journal):
     """The Facade governing `doc` on its restored history, with every handler family registered: a generator that
     yields between the registrations (BUG-4523)."""
-    from foamcad.revision.persistence import carry_to_head, load_from_document as load_regions
+    from foamcad.revision.persistence import carry_to_head, load_from_document as load_regions, shown_members
     from foamcad.cad import register_all as register_cad
     from foamcad.cfd import register_all as register_cfd
     from foamcad.direct import register_all as register_direct
@@ -139,7 +147,14 @@ def _build_steps(doc, restored_graph, restored_journal):
             occt="bundled",
         ),
     )
-    regions = load_regions(doc)
+    dropped = {}
+    regions = load_regions(doc, dropped)
+    for sem_id, members in dropped.items():  # F-11-22: told in the language of the window
+        FoamApp.Console.PrintWarning("[FoamCAD] %s\n" % tr(
+            "{file}: a named region that is no longer in the file still had entries there ({region}: {members}). They "
+            "were left out; all other names are kept.").format(file=doc.Label, region=sem_id,
+                                                               members=shown_members(members)))
+    _tell_config_notes(regions)
     if restored_graph is None:
         carry_to_head(regions, graph.head)  # FC-5: names stored without their history keep their faces
     facade = Facade(
@@ -415,14 +430,14 @@ def _report(result) -> None:
         # as the panel's does ("<Name>: Not applied: <reason in the user's words>").
         name, line = humanize(named_operation(result)), report_line(result)
         user_error(f"[FoamCAD] {line if line.startswith(name) else name + ': ' + line}\n")
-    user_warnings(f"[FoamCAD]   {warning}\n" for warning in result.warnings)  # BUG-2628: one write for all
+    user_warnings(f"[FoamCAD]   {kernel_words(warning)}\n" for warning in result.warnings)  # BUG-2628: one write for all
     from .ribbon import after_command
     after_command()  # BUG-383: enabled state can depend on what the command changed
 
 
 
-def _decorate_direct_edits(result):
-    """Give any Direct Edit Stack nodes this command created a view provider.
+def _decorate_direct_edits(result, doc):
+    """Give any Direct Edit Stack nodes this command created in *doc* a view provider.
 
     Called from the Gui side after the Facade returns, because Contract 7
     forbids foamcad from importing the Gui -- the dependency points one way, and
@@ -433,10 +448,6 @@ def _decorate_direct_edits(result):
     journalled.
     """
     if result is None or not result.succeeded:
-        return
-
-    doc = FoamApp.ActiveDocument
-    if doc is None:
         return
 
     from foamcad.direct import is_direct_edit
@@ -510,7 +521,8 @@ def invoke(command_id: str, *, mode: "ExecutionMode | None" = None, then=None, p
     runs in a worker and `invoke` returns its pending `foamcad.sched.Receipt` (`pending(value)` tells the two apart),
     so the GUI thread never waits for it. Code that reads the result belongs in `then`, which then runs exactly once
     with a `CommandResult`: the worker's, or a FAILED one naming why there is none (cancelled, crashed; see
-    `receipt_result`). A dry run (`mode` other than EXECUTE) and a macro replay step still run inline. `priority` (a
+    `receipt_result`). A preview (`mode` PREVIEW_ONLY, BUG-4778) goes the same way and changes nothing (a card
+    shows it with `CardPreview`). A dry run and a macro replay step still run inline. `priority` (a
     `foamcad.sched.Priority`, default USER) is the scheduler class; it has no effect in inline mode.
 
     `follow` (BUG-4246) runs an automatic rebuild that follows a change made elsewhere (D17's assembly refresh)
@@ -547,8 +559,13 @@ def invoke(command_id: str, *, mode: "ExecutionMode | None" = None, then=None, p
             params=params,
             **({"mode": mode} if mode is not None else {}),
         )
-        if (mode is None or mode is ExecutionMode.EXECUTE) and not _replaying() and not follow:
+        if mode in (None, ExecutionMode.EXECUTE, ExecutionMode.PREVIEW_ONLY) and not _replaying() and not follow:
             from . import job_host
+            if job_host.mode() == "scheduled" and mode is ExecutionMode.PREVIEW_ONLY:
+                receipt = job_host.host().submit(doc, facade, command)   # nothing to decorate, report or record
+                if then is not None:
+                    when_done(receipt, then)
+                return receipt.result if receipt.done else receipt
             if job_host.mode() == "scheduled":
                 # 2D.2 (BUG-2349): routed whether or not the caller passed `then`; the commit, decoration, report and
                 # macro recording run on this thread when the worker's result is adopted, then the caller's `then`.
@@ -558,7 +575,7 @@ def invoke(command_id: str, *, mode: "ExecutionMode | None" = None, then=None, p
                     command_id, params, _doc, _facade, done, then))
                 return receipt.result if receipt.done else receipt
             from .offload_host import submit_receipt
-            receipt = submit_receipt(doc, facade, command)
+            receipt = submit_receipt(doc, facade, command) if mode is not ExecutionMode.PREVIEW_ONLY else None
             if receipt is not None:
                 # Inline mode only: computed in a supervised worker; the commit, report, decoration and macro
                 # recording (BUG-1093) happen on this thread when it finishes. BUG-2338: the caller gets a pending
@@ -628,7 +645,18 @@ def _routed_done(command_id, params, doc, facade, receipt, then):
 
 def _after_execute(command_id, doc, facade, result):
     """What `invoke` does right after a committed command, inside the history-observer suspension."""
-    _decorate_direct_edits(result)
+    _decorate_direct_edits(result, doc)
+    if result is not None and result.succeeded:
+        from .toolmode import applied
+
+        applied(command_id)  # OD-1: a single click works once
+    if command_id.startswith("DIRECT.PULL.") and result is not None and result.succeeded:
+        from .sketch_surface import ensure_region_display
+
+        for ref in result.created:  # BUG-4736: the areas the Pull left are shown at once
+            region = doc.getObject(ref.identifier)
+            if hasattr(region, "UsedAreas"):
+                ensure_region_display(region)
     if (command_id == "CAD.SKETCH.REGION.SYNC" and result is not None
             and result.succeeded):
         try:
@@ -667,6 +695,11 @@ def _finish_committed(command_id, params, result, record=True):
             _stock_macro_line(command_id, params, result)
     except Exception:  # noqa: BLE001 - recording never blocks the command
         pass
+    if result is not None and result.new_revision:  # F-11-16: an open Named Regions panel follows every tool
+        from PySide import QtCore  # noqa: PLC0415
+        from .panel import _run_followers  # noqa: PLC0415
+
+        QtCore.QTimer.singleShot(0, _run_followers)
     if result is not None and result.succeeded:
         try:
             from .structure import refresh_structure
@@ -1269,13 +1302,14 @@ def sketch_instructions(pick):
     """What the form says above the control."""
     if pick is None:
         return (
-            "Choose the construction plane before creating the sketch. "
-            "Pick a flat face first to sketch on it instead."
+            tr("Choose the construction plane before creating the sketch. "
+            "Pick a flat face first to sketch on it instead.")
         )
     name, index = pick
     return (
-        f"Sketching on {name}.Face{index}. The sketch stays attached to that "
-        f"face and moves with it. Choose a datum plane instead to sketch there."
+        tr("Sketching on {face}. The sketch stays attached to that "
+           "face and moves with it. Choose a datum plane instead to sketch there.").format(
+               face=f"{name}.Face{index}")  # i18n-ok: an element name
     )
 
 
@@ -1284,7 +1318,8 @@ def sketch_prompt(pick):
     if pick is None:
         return tr("Choose the sketch plane, or pick a flat face first.")
     name, index = pick
-    return tr("Sketching on {face}; choose a datum plane to sketch there instead.").format(face=f"{name}.Face{index}")
+    return tr("Sketching on {face}; choose a datum plane to sketch there instead.").format(
+        face=f"{name}.Face{index}")  # i18n-ok: an element name
 
 
 def sketch_face_from_pick(values, pick):
@@ -1530,9 +1565,9 @@ class SketchAtStation(_FoamCADCommand):
 
         dock = show_options(
             "SketchAtStation", self.menu_text, fields, apply, preview=preview,
-            instructions=("The view cuts at the station as you type the offset. Done "
+            instructions=(tr("The view cuts at the station as you type the offset. Done "
                           "creates the sketch there and opens it; a datum line or edge "
-                          "station stays attached and follows the line."),
+                          "station stays attached and follows the line.")),
             prompt=tr("Type the offset along the line; the view cuts there."),
         )
         if dock is None:
@@ -1784,6 +1819,14 @@ class CameraPanel(_FoamCADCommand):
                 "and store it on the document for view_capture")
     icon_key = "camerapanel"
 
+    def IsActive(self):
+        from .commands_views import active_view  # noqa: PLC0415
+
+        return active_view() is not None  # F-13-3: a drawing page has no camera
+
+    def unavailable_reason(self):
+        return "" if self.IsActive() else "open a document with a 3D view first"
+
     def Activated(self):  # pragma: no cover - GUI
         from .camera_panel import camera_panel  # noqa: PLC0415
 
@@ -1810,8 +1853,11 @@ def _stored_cameras(then, allow_none=False):
 def _pick_camera(title, names):
     from PySide import QtWidgets  # noqa: PLC0415
 
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     name, accepted = QtWidgets.QInputDialog.getItem(FoamGui.getMainWindow(), title, tr("Camera:"), names, 0, False)
-    return name if accepted else None
+    return name if accepted and not document_left(before) else None
 
 
 class DeleteCamera(_FoamCADCommand):
@@ -1857,6 +1903,14 @@ class MatchPhotoCamera(_FoamCADCommand):
                 "in the photo, and solve the camera that took it")
     icon_key = "matchphoto"
 
+    def IsActive(self):
+        from .commands_views import active_view  # noqa: PLC0415
+
+        return active_view() is not None  # F-13-3: a drawing page has no camera
+
+    def unavailable_reason(self):
+        return "" if self.IsActive() else "open a document with a 3D view first"
+
     def Activated(self):  # pragma: no cover - GUI
         from .camera_panel import match_photo_panel  # noqa: PLC0415
         from .options_host import file_dialog  # noqa: PLC0415
@@ -1868,7 +1922,7 @@ class MatchPhotoCamera(_FoamCADCommand):
         try:
             match_photo_panel(self, FoamApp.ActiveDocument, path)
         except OSError as exc:
-            user_error(tr("[FoamCAD] Match Photo Camera: %s\n") % exc)
+            user_error(tr("[FoamCAD] Match Photo Camera: %s\n") % kernel_words(exc))
 
 
 class EditUnderlay(_FoamCADCommand):
@@ -2188,7 +2242,8 @@ def revolve_axis_line(profile, values, base=None):
         try:
             edge = obj.getSubObject(sub) if obj is not None and sub else None
             # the edge is in its container's coordinates (a Body's, a Part's): take it to the world
-            frame = obj.getGlobalPlacement().multiply(obj.Placement.inverse()) if edge is not None else None
+            from foamcad.cad.partdesign import container_frame  # noqa: PLC0415 - a component (App::Link) has no getGlobalPlacement
+            frame = container_frame(obj) if edge is not None else None
         except Exception:  # noqa: BLE001 - a stale pick draws no axis
             edge = None
         if edge is None or type(getattr(edge, "Curve", None)).__name__ not in ("Line", "LineSegment"):
@@ -2391,9 +2446,9 @@ class Measure(_FoamCADCommand):
 
         dock = show_options(
             "Measure", "Measure", fields, run,
-            instructions="Pick faces, edges, vertices or bodies (Ctrl+click to add; Alt+click steps to the face "
+            instructions=tr("Pick faces, edges, vertices or bodies (Ctrl+click to add; Alt+click steps to the face "
             "behind, front to back, so a wall needs no hiding): the values show at once above and in the view. "
-            "Done writes the full report to Inspect.",
+            "Done writes the full report to Inspect."),
             follows_selection=True,
             header=lambda body: readings.append(live_reading(body, whole_body)) or readings[-1],
             prompt=tr("Pick one or two items to measure. Ctrl+click adds."),
@@ -2429,7 +2484,7 @@ class _Boolean(_FoamCADCommand):
                                    "sliver stays attached to the result (0 = off)")]
         if self.swappable:
             fields.append(OptionField("swap", "Swap operands", "bool", False,
-                                      help="Cut %s from %s instead" % (first, second)))
+                                      help=tr("Cut %s from %s instead") % (first, second)))
         # IA-A-04: merging Bodies is a PartDesign Boolean inside the first
         # Body; the default follows whether an operand already is one.
         in_body = any(obj.TypeId == "PartDesign::Body" or (
@@ -2463,8 +2518,8 @@ class _Boolean(_FoamCADCommand):
             self.menu_text, self.menu_text, tuple(fields),
             commit,
             preview=show_preview,
-            instructions="%s %s and %s. The operands are kept, hidden, under "
-            "the result." % (tr(self.menu_text), first, second),
+            instructions=tr("%s %s and %s. The operands are kept, hidden, under "
+            "the result.") % (tr(self.menu_text), first, second),
             prompt=tr("%s %s and %s.") % (tr(self.menu_text), first, second),
         )
 
@@ -2548,6 +2603,21 @@ def _end_replaced_tool(command):  # pragma: no cover - GUI
     end_replaced_tool(getattr(command, "_foamcad_command", ""))
 
 
+def without_geometry(objects):
+    """PLAN-038 F-13-4: the first of `objects` that no modelling tool can act on (a spreadsheet, a group), or None."""
+    return next((obj for obj in objects if hasattr(obj, "isDerivedFrom")
+                 and not hasattr(obj, "Shape") and not hasattr(obj, "Placement")), None)
+
+
+def refuse_without_geometry(title, objects) -> bool:
+    """Say what to pick instead when `objects` holds one without geometry; True when the tool must stop."""
+    odd = without_geometry(objects)
+    if odd is not None:
+        user_error(tr("[FoamCAD] %s: %s has no geometry; select a body, sketch, face or edge\n")
+                   % (tr(title), odd.Label))
+    return odd is not None
+
+
 class _SelectionCommand(_FoamCADCommand):
     """A command driven by the current selection.
 
@@ -2590,6 +2660,8 @@ class _SelectionCommand(_FoamCADCommand):
                     tr("[FoamCAD] %s: select exactly %d object(s)\n")
                     % (tr(self.menu_text), self.required_selection)
                 )
+            return None
+        if refuse_without_geometry(self.menu_text, selection):
             return None
         return selection
 
@@ -2683,7 +2755,8 @@ class Revolve(_SelectionCommand):
                 root, _, sub = reference.partition(".")  # BUG-3773: a round face revolves about its axis
                 picked = FoamApp.ActiveDocument.getObject(root)
                 # the face is in its container's coordinates (a Body's): to the world, as revolve_axis_line does
-                frame = picked.getGlobalPlacement().multiply(picked.Placement.inverse())
+                from foamcad.cad.partdesign import container_frame  # noqa: PLC0415 - a component (App::Link) has no getGlobalPlacement
+                frame = container_frame(picked)
                 revolve_face_axis(values, picked.getSubObject(sub), lambda p, d: body_pick(
                     tuple(frame.multVec(FoamApp.Vector(*p))), tuple(frame.Rotation.multVec(FoamApp.Vector(*d)))))
             revolve_axis_choice(values)
@@ -2849,12 +2922,13 @@ def hole_up_to_missing(end):
 
 def hole_points(text):
     """FT-6: the Hole panel's "More hole centres" text, "x,y,z; x,y,z" in mm, as CAD.HOLE `positions`."""
+    from foamcad.cad.number_text import read_list
     points = []
     for item in str(text).split(";"):
         if not item.strip():
             continue
         try:
-            x, y, z = (float(part) for part in item.split(","))
+            x, y, z = read_list(item, 3)
         except ValueError:
             raise ValueError(tr("More hole centres: write each as x,y,z in mm, e.g. 10,5,0; 20,5,0 "
                              "(got %r)") % item.strip()) from None
@@ -2864,15 +2938,16 @@ def hole_points(text):
 
 def hole_series(text):
     """FT-6: the Hole panel's "Stepped stages" text, "dia:depth; dia", as CAD.HOLE `series`."""
+    from foamcad.cad.number_text import list_number
     stages = []
     for item in str(text).split(";"):
         if not item.strip():
             continue
         diameter, _, depth = item.partition(":")
         try:
-            stage = {"diameter": Quantity(float(diameter), "mm")}
+            stage = {"diameter": Quantity(list_number(diameter), "mm")}
             if depth.strip():
-                stage["depth"] = Quantity(float(depth), "mm")
+                stage["depth"] = Quantity(list_number(depth), "mm")
         except ValueError:
             raise ValueError(tr("Stepped stages: write each as diameter:depth, e.g. 6:10; 10 (got %r)")
                              % item.strip()) from None
@@ -3039,6 +3114,11 @@ class Hole(_SelectionCommand):
             if not selection:
                 return
             obj = selection[0]
+        self.open_form(obj, face, picked)
+
+    def open_form(self, obj, face, picked, show=None):  # pragma: no cover
+        """The Hole form on *face* ("FaceN" or None) of *obj*. BUG-4818: a re-edit passes ``show(fields, params)``,
+        which opens the same form on its stored values and returns the dock."""
         from .options_host import NO_REFERENCE_ENDS, OptionField, picked_point, show_options, target_frame
 
         # A2-04: the face, the centre and further centres are pick boxes, re-pickable after the tool opens.
@@ -3169,9 +3249,12 @@ class Hole(_SelectionCommand):
             # slot / pipe-tap types, extra centres, stepped stages and up-to ends use the Part hole.
             body_can = (kind in ("Simple", "Counterbore", "Countersink", "Tapped")
                         and end in ("Through All", "Blind") and not extra and not stages)
+            # BUG-4745: a cut or thread box the type hides, still set from an earlier hole, is not used
+            cut_type = values["cut_type"] if kind in ("Counterbore", "Countersink") else "By type"
+            modelled = values["modelled_thread"] and kind == "Tapped"
             if kind in ("Slot", "Pipe tap"):  # their staged panel hides the standard-hole group
                 size = ""
-            elif (values["body"] and body_can) or size or values["modelled_thread"] or values["cut_type"] != "By type":
+            elif (values["body"] and body_can) or size or modelled or cut_type != "By type":
                 # The PartDesign Hole path (IA-A-14); it needs the picked face.
                 payload["body"] = True
                 if size:
@@ -3179,9 +3262,9 @@ class Hole(_SelectionCommand):
                     payload["standard"] = self.STANDARDS[values["standard"]]
                     if kind != "Tapped" and values["fit"] != "Medium":
                         payload["fit"] = values["fit"]
-                if values["cut_type"] != "By type":
-                    payload["cut_type"] = values["cut_type"]
-                if values["modelled_thread"]:
+                if cut_type != "By type":
+                    payload["cut_type"] = cut_type
+                if modelled:
                     payload["modelled_thread"] = True
             if values.get("start_offset"):  # P29-172: sent only when set, so a default hole's request is unchanged
                 payload["start_offset"] = values["start_offset"]
@@ -3190,14 +3273,14 @@ class Hole(_SelectionCommand):
                 payload["name"] = str(values["name"]).strip()
             return payload
 
-        dock = show_options(
+        dock = show(fields, params) if show is not None else show_options(
             "Hole", "Hole", fields,
             lambda values: invoke(self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
             instructions=(
-                "Pick the face to drill, then click where the hole goes (or type the centre). Pick vertices "
+                tr("Pick the face to drill, then click where the hole goes (or type the centre). Pick vertices "
                 "or sketch points under More centres for several holes; Centre From edges measures the centre "
-                "from two picked edges, so the hole follows them. Done commits one undo step."
+                "from two picked edges, so the hole follows them. Done commits one undo step.")
             ),
             prompt=tr("Pick the face to drill, then click where the hole goes."),
         )
@@ -3253,17 +3336,20 @@ class Hole(_SelectionCommand):
             kind_widget.currentIndexChanged.connect(update_sizes)
             update_centre()
             update_sizes()
+        return dock
 
 
 def shell_face_thickness(text, label="Wall thicknesses"):
     """FT-9: "3:4; 5:1.5" (1-based face : mm) as CAD.SHELL `face_thickness` [{face, thickness}]; blank gives none."""
+    import re
+    from foamcad.cad.number_text import list_number
     rows = []
-    for item in str(text).replace(",", ";").split(";"):
+    for item in re.split(r";|,(?=\s*\d+\s*:)", str(text)):
         if not item.strip():
             continue
         face, _, thick = item.partition(":")
         try:
-            rows.append({"face": int(face), "thickness": Quantity(float(thick), "mm")})
+            rows.append({"face": int(face), "thickness": Quantity(list_number(thick), "mm")})
         except ValueError:
             raise ValueError(tr("%s: write each as face:thickness, e.g. 3:4; 5:1.5 (face number, wall in mm; got %r)")
                              % (label, item.strip())) from None
@@ -3291,17 +3377,14 @@ class Shell(_SelectionCommand):
             (OptionField("thickness", "Thickness", default=least, minimum=min(0.0001, least)),
              OptionField("direction", "Wall", "choice", "Inward", ("Inward", "Outward"), remember=False)),
             lambda values: invoke_each(shell_requests(groups, values, self.operation_id)),
-            instructions="%s are opened together, one undo step. Preview, per-face walls and a closed skin "
-                         "are available for one body." % _object_count_word(groups, "faces").capitalize(),
+            instructions=tr("%s are opened together, one undo step. Preview, per-face walls and a closed skin "
+                         "are available for one body.") % _object_count_word(groups, "faces").capitalize(),
             prompt=tr("%s are opened together. Type the wall thickness.") % _object_count_word(groups, "faces").capitalize(),
         )
 
     def Activated(self):  # pragma: no cover
         if not FoamGui.Selection.getSelectionEx() and _arm_tool(self):
             return  # BUG-3964: nothing picked arms Shell; the face picks then open this form (FORM_OPENING_COMMANDS)
-        from .commands_direct import name_field
-        from .options_host import OptionField, scaled_default, show_options
-
         groups = _selected_faces_by_object()
         if len(groups) > 1:  # BUG-3963: faces on several bodies: every body is shelled, one undo step
             self._activate_many(groups)
@@ -3310,6 +3393,13 @@ class Shell(_SelectionCommand):
         if obj is None or not getattr(getattr(obj, "Shape", None), "Solids", None):
             user_error("[FoamCAD] %s\n" % shell_refusal(obj))
             return
+        self.open_form(obj, faces)
+
+    def open_form(self, obj, faces, show=None):  # pragma: no cover
+        """The Shell form on *faces* (1-based) of *obj*. BUG-4818: a re-edit passes ``show(fields, params)``, which
+        opens the same form on its stored values and returns the dock."""
+        from .commands_direct import name_field
+        from .options_host import OptionField, scaled_default, show_options
 
         base = obj.Name
         thickness = scaled_default(2.0, shortest_edge(obj.Shape), 0.5)
@@ -3354,10 +3444,12 @@ class Shell(_SelectionCommand):
         def params(values):
             return _resolve(values)[1]
 
-        show_options("Shell", "Shell", fields,
-                     lambda values: invoke(operation(values), **params(values)),
-                     preview=lambda values: preview(operation(values), **params(values)),
-                     prompt=tr("Type the wall thickness; the picked faces are opened."))
+        if show is not None:
+            return show(fields, params)
+        return show_options("Shell", "Shell", fields,
+                            lambda values: invoke(operation(values), **params(values)),
+                            preview=lambda values: preview(operation(values), **params(values)),
+                            prompt=tr("Type the wall thickness; the picked faces are opened."))
 
 
 def shell_requests(groups, values, cad_operation="CAD.SHELL") -> list:
@@ -3534,8 +3626,8 @@ class Fillet(_SelectionCommand):
         show_options(
             "Fillet", "Fillet", fields,
             lambda values: invoke_each(requests(values)),
-            instructions="%s are rounded together with one radius, one undo step. Preview and the "
-                         "per-edge tables are available for one body." % _object_count_word(targets, "edges").capitalize(),
+            instructions=tr("%s are rounded together with one radius, one undo step. Preview and the "
+                         "per-edge tables are available for one body.") % _object_count_word(targets, "edges").capitalize(),
             prompt=tr("%s are rounded together. Type the radius.") % _object_count_word(targets, "edges").capitalize(),
         )
 
@@ -3634,7 +3726,7 @@ class Fillet(_SelectionCommand):
                 lambda values: request(invoke, values),
                 preview=lambda values: request(preview, values),
                 header=tables.header,
-                instructions=FILLET_MORE_EDGES_HINT + ("" if faces else " " + fillet_chain_note(shape, edges)).rstrip(),
+                instructions=tr(FILLET_MORE_EDGES_HINT) + ("" if faces else " " + fillet_chain_note(shape, edges)).rstrip(),
                 prompt=tr("Type or drag the radius. Ctrl+click adds edges."),
             )
             if dock is not None:
@@ -3719,8 +3811,8 @@ class Chamfer(_SelectionCommand):
         dock = show_options(
             "Chamfer", "Chamfer", self._fields(distance, modes, "Equal distance"),
             lambda values: invoke_each(requests(values)),
-            instructions="%s are chamfered together with the same settings, one undo step. Preview is "
-                         "available for one body." % _object_count_word(targets, "edges").capitalize(),
+            instructions=tr("%s are chamfered together with the same settings, one undo step. Preview is "
+                         "available for one body.") % _object_count_word(targets, "edges").capitalize(),
             prompt=tr("%s are chamfered together. Type the size.") % _object_count_word(targets, "edges").capitalize(),
         )
         if dock is not None:
@@ -3755,8 +3847,10 @@ class Chamfer(_SelectionCommand):
         distance = scaled_default(1.0, shortest_edge(selection[0].Shape, edges), 0.25)
         modes = tuple(self.MODES) if edges else ("Vertex",)
 
+        from .commands_direct import name_field
+
         def params(values):
-            return self._params(values, base, edges, vertices)
+            return _named({**self._params(values, base, edges, vertices), "name": values.get("name")})
 
         fields = (
             OptionField("mode", "Method", "choice", "Equal distance" if edges else "Vertex", modes,
@@ -3771,6 +3865,7 @@ class Chamfer(_SelectionCommand):
                         help="Angle from the first face for Distance and angle"),
             OptionField("flip", "Flip sides", "bool", False,
                         help="Swap which face takes the distance (Distance and angle)"),
+            name_field(),  # BUG-4789
         )
 
         dock = show_options(
@@ -3923,20 +4018,20 @@ def pattern_requests(operation, bases, params) -> list:
 
 def show_many_patterns(command, title, fields, base, params, axes=()):  # pragma: no cover - GUI
     """With bodies picked whole or by a face beside *base*, open the pattern form on all of them (one pattern per
-    body, one CAD.BATCH, one undo step; preview is for one body, as Offset Face) and return True; else False."""
+    body, one CAD.BATCH, one undo step; preview is for one body, as Offset Face) and return its dock (True when it
+    has none); else False."""
     from .options_host import show_options
 
     bases = pattern_bases(_pick_set(), base, axes)
     if len(bases) == 1:
         return False
-    show_options(
+    return show_options(
         "Pattern", title, fields,
         lambda values: invoke_each(pattern_requests(command.operation_id, bases, params(values))),
-        instructions="%s are patterned together with the same options, one undo step. Preview is available "
-                     "for one body." % ", ".join(bases),
+        instructions=tr("%s are patterned together with the same options, one undo step. Preview is available "
+                     "for one body.") % ", ".join(bases),
         prompt=tr("%s are patterned together. Set the count and spacing.") % ", ".join(bases),
-    )
-    return True
+    ) or True
 
 
 def _base_face_picks(base):
@@ -4186,16 +4281,12 @@ def pattern_seed_spacing(base, faces, axis, feature):  # pragma: no cover - GUI
 
 def pattern_spacings(text, label="Variable spacing"):
     """FT-11: "15; 30" in mm as the `spacings` list; blank gives none."""
-    values = []
-    for item in str(text).replace(",", ";").split(";"):
-        if not item.strip():
-            continue
-        try:
-            values.append(Quantity(float(item), "mm"))
-        except ValueError:
-            raise ValueError(tr("%s: write the distances between instances as numbers, e.g. 15; 30 (got %r)")
-                             % (label, item.strip())) from None
-    return values
+    from foamcad.cad.number_text import read_list
+    try:
+        return [Quantity(value, "mm") for value in read_list(str(text))]
+    except ValueError:
+        raise ValueError(tr("%s: write the distances between instances as numbers, e.g. 15; 30 (got %r)")
+                         % (label, str(text).strip())) from None
 
 
 #: BUG-3418: what the picked faces make, as the patterns' `feature` key (Auto lets the op decide)
@@ -4220,12 +4311,13 @@ def pattern_feature(values, faces_sent):
 
 def pattern_table(text):
     """FT-11: "dx,dy,dz[,rotation]; ..." (mm, degrees) as the `table` rows of a table-driven pattern."""
+    from foamcad.cad.number_text import read_list
     rows = []
     for item in str(text).split(";"):
         if not item.strip():
             continue
         try:
-            nums = [float(part) for part in item.split(",")]
+            nums = read_list(item)
         except ValueError:
             raise ValueError(tr("Table: write each row as dx,dy,dz or dx,dy,dz,rotation, e.g. 30,0,0; 60,0,0,45 "
                              "(got %r)") % item.strip()) from None
@@ -4238,12 +4330,13 @@ def pattern_table(text):
 
 def pattern_points(text):
     """FT-11: "x,y,z; x,y,z" (mm) as the `points` list of a points-driven pattern."""
+    from foamcad.cad.number_text import read_list
     points = []
     for item in str(text).split(";"):
         if not item.strip():
             continue
         try:
-            x, y, z = (float(part) for part in item.split(","))
+            x, y, z = read_list(item, 3)
         except ValueError:
             raise ValueError(tr("Points: write each as x,y,z in mm, e.g. 10,5,0; 20,5,0 (got %r)")
                              % item.strip()) from None
@@ -4311,12 +4404,14 @@ class PatternLinear(_SelectionCommand):
                 if values.pop("pattern_faces", False) and faces:
                     values["faces"] = list(faces)
                 pattern_feature(values, "faces" in values)
-                spacings2 = pattern_spacings(values.pop("spacings2", ""), tr("Variable spacing 2"))
+                spacings2 = values.pop("spacings2", "")
                 if values["axis2"] == "None":
                     for key in ("axis2", "count2", "spacing2"):
                         values.pop(key, None)
-                elif spacings2:
-                    values["spacings2"] = spacings2
+                else:
+                    spacings2 = pattern_spacings(spacings2, tr("Variable spacing 2"))
+                    if spacings2:
+                        values["spacings2"] = spacings2
                 spacings = pattern_spacings(values.pop("spacings", ""))
                 if spacings:
                     values["spacings"] = spacings
@@ -4326,14 +4421,23 @@ class PatternLinear(_SelectionCommand):
                     values.pop("skip", None)
                 return values
 
-            if show_many_patterns(self, "Linear Pattern", fields, base, params):  # i18n-ok: translated title
-                return
-            show_options(
-                "Pattern", "Linear Pattern", fields,
-                lambda values: invoke(self.operation_id, base=base, **params(values)),
-                preview=lambda values: preview(self.operation_id, base=base, **params(values)),
-                prompt=tr("Set the direction, count and spacing."),
-            )
+            dock = show_many_patterns(self, "Linear Pattern", fields, base, params)  # i18n-ok: translated title
+            if not dock:
+                dock = show_options(
+                    "Pattern", "Linear Pattern", fields,
+                    lambda values: invoke(self.operation_id, base=base, **params(values)),
+                    preview=lambda values: preview(self.operation_id, base=base, **params(values)),
+                    prompt=tr("Set the direction, count and spacing."),
+                )
+            if dock is not None and dock is not True:
+                axis2 = dock._foamcad_fields["axis2"][0]
+
+                def update_second_direction(*_):  # BUG-4786: the second direction's fields only when there is one
+                    for key in ("count2", "spacing2", "spacings2"):
+                        dock._foamcad_show_field(key, axis2.currentText() != "None")
+
+                axis2.currentIndexChanged.connect(update_second_direction)
+                update_second_direction()
 
 
 class PatternCircular(_SelectionCommand):
@@ -4696,7 +4800,8 @@ def circular_axis_line(values, base_obj, in_body):  # pragma: no cover - GUI
     else:
         point = element.Vertexes[0].Point
         direction = element.Vertexes[-1].Point - point
-    frame = obj.getGlobalPlacement().multiply(obj.Placement.inverse())
+    from foamcad.cad.partdesign import container_frame  # noqa: PLC0415 - a component (App::Link) has no getGlobalPlacement
+    frame = container_frame(obj)
     return frame.multVec(point), frame.Rotation.multVec(direction).normalize()
 
 
@@ -4894,7 +4999,7 @@ class SurfaceSew(_SelectionCommand):
             "Sew", "Sew", fields,
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
             preview=sew_preview,
-            instructions="Sewing %s into a shell. Orange lines are the free edges left at this tolerance."
+            instructions=tr("Sewing %s into a shell. Orange lines are the free edges left at this tolerance.")
                          % ", ".join(sources),
             prompt=tr("Set the tolerance; orange lines are the free edges left."),
         )
@@ -5204,9 +5309,9 @@ class CreateDatum(_FoamCADCommand):
             "Datum", "Construction datum", fields, apply,
             preview=lambda values: preview(self.operation_id, **params(values)),
             instructions=(
-                "Pick faces, edges, vertices, origin planes or datums first, then choose "
+                tr("Pick faces, edges, vertices, origin planes or datums first, then choose "
                 "Datum: Mode infers the plane from the picks (override it to choose). "
-                "Offset and Angle can be typed or dragged; Done creates it."),
+                "Offset and Angle can be typed or dragged; Done creates it.")),
                 prompt=tr("Pick the references, then choose the datum type."))
         if dock is not None:
             kind_widget = dock._foamcad_fields["kind"][0]
@@ -5290,9 +5395,9 @@ class EditDatum(_FoamCADCommand):
             fields, apply,
             preview=lambda values: preview(self.operation_id, **params(values)),
             instructions=(
-                "Distance moves the datum along its normal; Rotate by turns it about the Hinge. "
+                tr("Distance moves the datum along its normal; Rotate by turns it about the Hinge. "
                 "To hinge on an edge, pick the edge together with the datum before opening this "
-                "tool. Done is one undo step; Cancel leaves the datum unchanged."),
+                "tool. Done is one undo step; Cancel leaves the datum unchanged.")),
                 prompt=tr("Type a distance to move the datum, or an angle to turn it."))
 
 
@@ -5482,7 +5587,7 @@ def _remap_after(operation, **params):
 
 
 def _object_count_word(groups, noun):
-    return "%d %s on %d bodies" % (sum(len(found) for _obj, found in groups), noun, len(groups))
+    return tr("%d %s on %d bodies") % (sum(len(found) for _obj, found in groups), noun, len(groups))
 
 
 class _FaceCommand(_FoamCADCommand):
@@ -5528,7 +5633,7 @@ class _FaceCommand(_FoamCADCommand):
         show_options(
             tool_id, self.menu_text, (field,),
             lambda values: invoke_each(many_requests(targets, values, request)),
-            instructions="%s change together, one undo step. Preview is available for one body." %
+            instructions=tr("%s change together, one undo step. Preview is available for one body.") %
                          _object_count_word(targets, "faces").capitalize(),
             prompt=tr("%s change together. Type the value.") % _object_count_word(targets, "faces").capitalize(),
         )
@@ -5693,7 +5798,7 @@ class Select(_FoamCADCommand):
 
         show_options(
             "Select", "Select", fields, run,
-            instructions="Choose a governed power intent; results reflect into the 3D selection.",
+            instructions=tr("Choose a governed power intent; results reflect into the 3D selection."),
             prompt=tr("Choose what to select, then Done."),
         )
 
@@ -5921,9 +6026,11 @@ def _pull_option_params(values):
 
 def pull_flipped(values):
     """PLAN-021 3A: "Reverse direction" next to the Direction box pulls the other way along it (the sign of the
-    distance), so a picked reference stays associative while the side flips. A copy of ``values``."""
+    distance), so a picked reference stays associative while the side flips. A copy of ``values``. PLAN-037: the box
+    is hidden for Face normal, where the sign of the distance says the side, so it is not used there."""
     values = dict(values)
-    if values.get("direction_flip") and values.get("distance") is not None:
+    if (values.get("direction_flip") and values.get("direction") != "Face normal"
+            and values.get("distance") is not None):
         distance = values["distance"]
         values["distance"] = (type(distance)(-distance.value, distance.unit) if hasattr(distance, "unit")
                               else -float(distance))
@@ -6085,10 +6192,83 @@ def curve_pull_request(obj, edges, values, vector):
     return "CAD.SURFACE.PROFILE", params
 
 
+def curve_pull_fields(directions, best, size="distance"):  # pragma: no cover - GUI
+    """M7 O1, PLAN-037: the height (field ``size``), sides and direction of a Pull into a surface: the card of an open
+    curve, and Action Surface of an edge."""
+    from .options_host import OptionField
+
+    return (
+        OptionField(size, "Distance", default=_sketch_start_length(), minimum=-1e6,
+                    help="Height of the surface swept from the curve; negative pulls the other way"),
+        OptionField("symmetric", "Both sides (distance each way)", "bool", False,
+                    help="Sweep the distance to both sides of the curve"),
+        OptionField("direction", "Direction", "choice", best, tuple(directions), remember=False,
+                    help="Curve normal: the sketch's plane (or the curve's own plane); or a world axis"
+                    if size == "distance" else
+                    "The way the surface leaves the edge: square to a face beside it or to the plane of a curved "
+                    "edge, or a world axis"),
+        OptionField("direction_flip", "Reverse direction", "bool", False,
+                    help="Sweep the other way along the direction"),
+    )
+
+
+def run_curve_pull(obj, edges, values, vector, dispatcher, size="distance"):
+    """M7 O1: sweep ``obj``'s ``edges`` along the world ``vector`` by the field ``size`` through ``dispatcher``."""
+    from foamcad.cad.partdesign import container_frame
+    from foamcad.facade import CommandResult, LifecycleState
+
+    if abs(float(getattr(values[size], "value", values[size]))) < 1e-12:
+        from .preview import clear
+        clear()
+        state = LifecycleState.COMMITTED if dispatcher is invoke else LifecycleState.PLANNED
+        return CommandResult(state, "CAD.SURFACE.PROFILE", message=tr("No change"))
+    # PLAN-037: the operation reads its direction in the frame of the profile's shape, a turned part's its own
+    unit = tuple(container_frame(obj).Rotation.inverted().multVec(vector))
+    operation, payload = curve_pull_request(obj, edges, dict(values, distance=values[size]), unit)
+    return dispatcher(operation, **payload)
+
+
+def wire_curve_pull(dock, vector, size="distance"):  # pragma: no cover - GUI
+    """M7 O1: the arrow of the field ``size`` drags along the way the surface is swept, ``vector(direction, flip)``."""
+    from .manipulator import choice_box
+
+    boxes = dock._foamcad_fields
+    dock._foamcad_pull_size = size
+    dock._foamcad_pull_vector = lambda: vector(choice_box(boxes["direction"][0]).currentText(),
+                                               boxes["direction_flip"][0].isChecked())
+    handle = getattr(dock, '_foamcad_handle', None)
+    if handle is not None:
+        boxes["direction_flip"][0].toggled.connect(lambda *_: handle.rebuild())
+        handle.rebuild()
+
+
+def edge_surface_source(obj, edges, path=None):
+    """PLAN-037: ``(source, shape)`` for a surface pulled out of the picked ``edges`` of ``obj``: the object whose
+    edges have the same numbers and are the ones on screen, and its shape in world coordinates; ``(None, None)``
+    when there is none. ``path`` is the pick as made: ``(object, "Link.Edge3")``.
+
+    A feature of a Body stands for the Body: the surface then sits outside it, where the edge is, and follows the
+    features after it too. A linked copy keeps its own place."""
+    from foamcad.cad.assembly_mates import reference_shape
+    from foamcad.cad.partdesign import container_frame, to_world
+    from .open_part import chain, is_occurrence
+
+    top, sub = path or (obj, "")
+    links = [link for link in chain(top, sub) if is_occurrence(link)]
+    source = links[-1] if links else view_pick_body(obj, True)
+    if source.Document is not top.Document:
+        return None, None
+    shape = source.Shape if container_frame(source).isIdentity() else to_world(source, source.Shape)
+    seen = reference_shape(None, (top, (sub,))) if links else to_world(obj, obj.Shape).Edges[edges[0] - 1]
+    if len(shape.Edges) < max(edges) or (shape.Edges[edges[0] - 1].CenterOfMass - seen.CenterOfMass).Length > 1e-6:
+        return None, None
+    return source, shape
+
+
 def pull_distance_label(edge_mode, round_radius) -> str:
     """The Pull card's size field label. BUG-4264: an edge pick rounds or chamfers by a size above 0 (since
     23329ab67d); the field said the Hole/Fillet "Radius / setback", so a refused -3.7 read as another tool's."""
-    return "Pull size" if edge_mode else "Radius" if round_radius else "Distance"
+    return tr("Pull size") if edge_mode else tr("Radius") if round_radius else tr("Distance")
 
 
 def pull_default_mode(is_sketch, edge_mode, surfaces, is_round=False):
@@ -6167,24 +6347,34 @@ def round_edge_fields(shape, edges):  # pragma: no cover - GUI
         OptionField("method", "Method", "choice", fs.METHODS[0], fs.METHODS, group=group,
                     help="Edge: Part's fillet. Rolling ball: concave edge loops, a constant radius"),
         OptionField("name", "Name", "text", "", group=group, remember=False,
-                    help="Name of the new round (or chamfer); blank keeps the default"),
+                    help="Name of the new round, chamfer or surface; blank keeps the default"),
     )
 
 
+#: PLAN-037: the height of the surface pulled out of an edge; the round keeps its own size in "distance".
+EDGE_SURFACE_SIZE = "surface_distance"
+
+
 def _wire_round_edge(dock):  # pragma: no cover - GUI
-    """3-B (BUG-2764): Round Edge shows the options of the chosen round type; Chamfer shows only Name."""
+    """3-B (BUG-2764): Round Edge shows the options of the chosen round type; Chamfer shows only Name. PLAN-037:
+    Surface shows its own distance, sides and direction."""
     from . import fillet_stations as fs
 
     action = dock._foamcad_fields["mode"][0]
     kind = dock._foamcad_fields["radius_mode"][0]
 
     def update(*_):
-        rounding = action.currentText() != "Chamfer"
+        rounding = action.currentText() == "Edge round"
+        surface = action.currentText() == "Surface"
         shown = set(fs.EDGE_ROUND_FIELDS.get(kind.currentText(), ())) if rounding else set()
         for name in fs.EDGE_ROUND_ALL:
             dock._foamcad_show_field(name, name in shown)
         for name in ("radius_mode", "keep_features", "propagate", "method"):
             dock._foamcad_show_field(name, rounding)
+        for name in ("distance", "promote"):
+            dock._foamcad_show_field(name, not surface)
+        for name in (EDGE_SURFACE_SIZE, "symmetric", "direction", "direction_flip"):
+            dock._foamcad_show_field(name, surface)
 
     action.currentIndexChanged.connect(update)
     kind.currentIndexChanged.connect(update)
@@ -6254,7 +6444,7 @@ class Pull(_FaceCommand):
         default_mode = pull_default_mode(is_sketch, edge_mode, surfaces, round_radius is not None)
         from .options_host import OptionField, show_options
 
-        modes = (("Edge round", "Chamfer") if edge_mode
+        modes = (("Edge round", "Chamfer", "Surface") if edge_mode
                  else ("Round radius", "Offset face") if round_radius and surfaces[0] == "Cone"  # BUG-3630
                  else ("Round radius", "Cylindrical radius") if round_radius else (default_mode,))
         fields = (
@@ -6264,10 +6454,16 @@ class Pull(_FaceCommand):
                         minimum=0.0001 if edge_mode else -1e6,
                         help="Pull on an edge rounds or chamfers it by this size (above 0); to remove material "
                              "from a face, pull the face" if edge_mode else ""),
-            OptionField("mode", "Action", "choice", default_mode, modes),
+            OptionField("mode", "Action", "choice", default_mode, modes,
+                        help="Edge round and Chamfer change the body; Surface sweeps the edges into a separate "
+                             "surface and leaves the body as it is" if edge_mode else ""),
         )
         if edge_mode:  # 3-B (BUG-2764): Round Edge takes every Fillet option an edge pick can
-            fields += round_edge_fields(obj.Shape, edges)
+            surface_of, ways, best = self._edge_surface(obj, edges)
+            fields += curve_pull_fields(ways, best, EDGE_SURFACE_SIZE) + round_edge_fields(obj.Shape, edges)
+
+            def way(choice, flip):
+                return ways[choice] * -1 if flip else ways[choice]
         if default_mode in ("Planar", "Sketch region"):
             targets = pull_targets(obj.Document)
             default_target = _default_pull_target(obj, targets)
@@ -6342,6 +6538,8 @@ class Pull(_FaceCommand):
                 values['result_policy'] = values['result_policy'].lower().replace(' ', '_')
                 if values.pop('no_merge', False) and values['result_policy'] == 'modify':
                     values['result_policy'] = 'new_body'
+                if values['result_policy'] not in ('join', 'cut') and values.get('target_body'):
+                    values['target_body'] = ''  # PLAN-037: the box is hidden, so its last choice is not used
             mode = values["mode"]
             if mode in ("Planar", "Sketch region") and str(values.get("up_to") or "").strip():
                 if mode == "Planar" and not faces:
@@ -6385,6 +6583,13 @@ class Pull(_FaceCommand):
             return edge_round_request(values, base, edges)
 
         def run(values, dispatcher):
+            if values["mode"] == "Surface":
+                if surface_of is None:
+                    raise ValueError(tr("This edge belongs to a copy shown inside another component. Open the part "
+                                        "(Open Part) and pull its edge there"))
+                return run_curve_pull(surface_of, edges, values,
+                                      way(values["direction"], bool(values.get("direction_flip"))), dispatcher,
+                                      EDGE_SURFACE_SIZE)
             operation, payload = params(values)
             if (not edge_mode and not values.get('through_all') and not str(values.get('up_to') or '').strip()
                     and abs(float(values['distance'].value)) < 1e-12):
@@ -6400,7 +6605,8 @@ class Pull(_FaceCommand):
                 return dispatcher(operation, **payload)
 
             def promote(result):  # 2D.2: on the GUI thread once the (possibly routed) command has ended
-                if values.get("promote") and result.succeeded and result.created:
+                if (values.get("promote") and result.succeeded and result.created
+                        and obj.Document is FoamApp.ActiveDocument):  # F-17-1: the command below takes the active one
                     created = result.created[-1].identifier
                     FoamGui.Selection.clearSelection()
                     FoamGui.Selection.addSelection(obj.Document.Name, created)
@@ -6412,12 +6618,14 @@ class Pull(_FaceCommand):
             "Pull", "Pull", fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="Distance is measured from the starting face. Preview is uncommitted. Modify merges; New body stays separate. Done accepts; Cancel discards.",
-            prompt=tr("Drag or type a distance from the face."),
+            instructions=tr("Distance is measured from the edge. Preview is uncommitted. Edge round and Chamfer change the body; Surface stays separate. Done accepts; Cancel discards.")
+            if edge_mode else tr("Distance is measured from the starting face. Preview is uncommitted. Modify merges; New body stays separate. Done accepts; Cancel discards."),
+            prompt=tr("Drag or type a distance from the edge.") if edge_mode else tr("Drag or type a distance from the face."),
         )
         if dock is not None and edge_mode:
             _wire_round_edge(dock)
             mark_edge_pull(dock)
+            wire_curve_pull(dock, way, EDGE_SURFACE_SIZE)
         if dock is not None and 'result_policy' in dock._foamcad_fields:
             choice = dock._foamcad_fields['result_policy'][0]
             def update_target(*_):
@@ -6445,66 +6653,56 @@ class Pull(_FaceCommand):
             up_to.textChanged.connect(update_up_to)
             update_up_to()
 
+    @staticmethod
+    def _edge_surface(obj, edges):  # pragma: no cover - GUI
+        """PLAN-037: ``(source, {direction: world vector}, best direction)`` for Action Surface on ``edges``."""
+        from foamcad.cad.pick_anchor import edge_pull_directions
+
+        entry = FoamGui.Selection.getSelectionEx("", 0)[0]
+        sub = next(name for name in entry.SubElementNames if name.endswith("Edge%d" % edges[0]))
+        source, shape = edge_surface_source(obj, edges, (entry.Object, sub))
+        try:
+            view = FoamGui.ActiveDocument.ActiveView.getViewDirection()
+        except AttributeError:  # no 3D view in front
+            view = None
+        return (source,) + edge_pull_directions(obj.Shape if shape is None else shape, edges, view)
+
     def _open_curve_pull(self, obj, edges):  # pragma: no cover - GUI
         """M7 O1: Pull on an open line, curve or sketch sweeps it into a surface of the Distance (SpaceClaim's pull of
         a line): the arrow drags along the chosen direction, live preview, Esc cancels, Done/Enter is one undo step
         (CAD.SURFACE.PROFILE, kind extrude)."""
-        from foamcad.facade import CommandResult, LifecycleState
+        from foamcad.cad.partdesign import to_world
         from .commands_direct import name_field
         from .options_host import OptionField, show_options
 
-        shape = obj.Shape
+        shape = to_world(obj, obj.Shape)
+        height, *others = curve_pull_fields(CURVE_PULL_DIRECTIONS, CURVE_PULL_DIRECTIONS[0])
         fields = (
-            OptionField("distance", "Distance", default=_sketch_start_length(), minimum=-1e6,
-                        help="Height of the surface swept from the curve; negative pulls the other way"),
+            height,
             OptionField("mode", "Action", "choice", "Surface", ("Surface",),
                         help="An open curve becomes a surface (a closed sketch loop pulls into a solid)"),
-            OptionField("symmetric", "Both sides (distance each way)", "bool", False,
-                        help="Sweep the distance to both sides of the curve"),
-            OptionField("direction", "Direction", "choice", CURVE_PULL_DIRECTIONS[0], CURVE_PULL_DIRECTIONS,
-                        remember=False,
-                        help="Curve normal: the sketch's plane (or the curve's own plane); or a world axis"),
-            OptionField("direction_flip", "Reverse direction", "bool", False,
-                        help="Sweep the other way along the direction"),
-            name_field(noun="surface"),
+            *others,
+            name_field(noun=tr("surface")),
         )
 
-        def vector(values):
-            return tuple(curve_pull_vector(obj, shape, values.get("direction") or CURVE_PULL_DIRECTIONS[0],
-                                           bool(values.get("direction_flip"))))
+        def vector(choice, flip):
+            return curve_pull_vector(obj, shape, choice, flip)
 
         def run(values, dispatcher):
-            operation, payload = curve_pull_request(obj, edges, values, vector(values))
-            if abs(float(getattr(values["distance"], "value", values["distance"]))) < 1e-12:
-                from .preview import clear
-                clear()
-                state = LifecycleState.COMMITTED if dispatcher is invoke else LifecycleState.PLANNED
-                return CommandResult(state, operation, message=tr("No change"))
-            return dispatcher(operation, **payload)
+            return run_curve_pull(obj, edges, values,
+                                  vector(values["direction"], bool(values.get("direction_flip"))), dispatcher)
 
         dock = show_options(
             "Pull", "Pull", fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="An open line, curve or sketch is swept into a surface of the distance. Preview is "
-                         "uncommitted. Done accepts; Cancel discards.",
+            instructions=tr("An open line, curve or sketch is swept into a surface of the distance. Preview is "
+                         "uncommitted. Done accepts; Cancel discards."),
             prompt=tr("Drag or type the height of the surface."),
         )
         if dock is not None:
-            boxes = dock._foamcad_fields
-
-            from .manipulator import choice_box
-
-            def arrow():  # the handle drags along the direction the surface is swept
-                return vector({"direction": choice_box(boxes["direction"][0]).currentText(),
-                               "direction_flip": boxes["direction_flip"][0].isChecked()})
-
-            dock._foamcad_pull_vector = arrow
             dock._foamcad_rearm_after_commit = True  # the next pick is another curve, as an edge Pull (BUG-4091)
-            handle = getattr(dock, '_foamcad_handle', None)
-            if handle is not None:
-                boxes["direction_flip"][0].toggled.connect(lambda *_: handle.rebuild())
-                handle.rebuild()
+            wire_curve_pull(dock, vector)
 
     def _open_many_pull(self, many):  # pragma: no cover - GUI
         """BUG-3951: one Distance for faces on several bodies, run as one CAD.BATCH (one undo step); 0 commits no
@@ -6528,8 +6726,8 @@ class Pull(_FaceCommand):
             "Pull", "Pull", (OptionField("distance", "Distance", default=0.0, minimum=-1e6),),
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="%s are pulled together by the distance, one undo step. Preview is available for one "
-                         "body." % _object_count_word(many, "faces").capitalize(),
+            instructions=tr("%s are pulled together by the distance, one undo step. Preview is available for one "
+                         "body.") % _object_count_word(many, "faces").capitalize(),
             prompt=tr("%s are pulled together. Type the distance.") % _object_count_word(many, "faces").capitalize(),
         )
 
@@ -6570,10 +6768,10 @@ class PullRadius(_FaceCommand):
         # BUG-1801: the handler keeps the inferred relations (coaxial, equal radius) and so resizes every wall
         # they tie to the picked one. Say which walls those are and let the user opt out.
         also = coaxial_walls(obj, faces)
-        help_text = ("Also resize the walls the model ties to the picked ones (coaxial or equal radius) so "
-                     "the relation holds. Untick to resize only the picked faces.")
+        help_text = tr("Also resize the walls the model ties to the picked ones (coaxial or equal radius) so "
+                       "the relation holds. Untick to resize only the picked faces.")
         if also:
-            help_text = "Also resizes %s. " % ", ".join("Face%d" % f for f in also) + help_text
+            help_text = tr("Also resizes %s. ") % ", ".join("Face%d" % f for f in also) + help_text
         from .commands_direct import face_params, grow_fields, name_field, relation_fields
 
         # BUG-3418 / BUG-3329: Grow selection (intent, seed), Name and Relations to keep, as on Pull and Move
@@ -6581,10 +6779,10 @@ class PullRadius(_FaceCommand):
             OptionField("distance", "Radius change", default=1.0),
             OptionField("maintain_relations", "Apply to coaxial faces", "bool", True, help=help_text),
         ) + grow_fields(faces) + (name_field(), relation_fields()[1])
-        instructions = ("Radius change is added to the picked walls. "
-                        + ("%s also resize with them (coaxial / equal radius); untick Apply to coaxial faces "
-                           "to change only the picked ones." % ", ".join("Face%d" % f for f in also)
-                           if also else "No other wall is tied to them."))
+        instructions = (tr("Radius change is added to the picked walls. ")
+                        + (tr("%s also resize with them (coaxial / equal radius); untick Apply to coaxial faces "
+                           "to change only the picked ones.") % ", ".join("Face%d" % f for f in also)
+                           if also else tr("No other wall is tied to them.")))
         show_options(
             "Pull", "Pull Radius", fields,
             lambda values: invoke_scheduled(self.operation_id, **face_params(obj.Name, faces, values, "distance")),
@@ -6687,12 +6885,11 @@ class MoveFace(_FaceCommand):
             OptionField("frame", "Frame", "choice", "Local", ("Local", "World", "Reference"), remember=False),
             OptionField("reference", "Reference object", "choice", "", reference_choices(obj),
                         help="Object origin and axes used by Reference frame", remember=False),
-        ) + tuple(OptionField("anchor_" + key, "Anchor offset " + key.upper(), default=0.0,
+        ) + tuple(OptionField("anchor_" + key, tr("Anchor offset") + " " + key.upper(), default=0.0,
                               help="Target-local pivot offset from its origin")
                   for key in ("x", "y", "z"))
         # 3-A: BUG-2762 (relations) and the key ledger (intent, seed, name) of DIRECT.MOVE.FACE
-        from .commands_direct import (direct_extras, grow_fields, grow_params, name_field, refuse_extras,
-                                      relation_fields)
+        from .commands_direct import direct_extras, grow_fields, grow_params, name_field, relation_fields
         fields += grow_fields(faces) + (name_field(),) + relation_fields()
         # ``extend`` is currently a presentation choice: the certified handler
         # always extends/trims adjacent faces and rejects unknown parameters.
@@ -6712,14 +6909,11 @@ class MoveFace(_FaceCommand):
                                            "distance": values["distance"], **direct_extras(values),
                                            **({"direction": direction} if direction else {})}
             if target == "Feature":
-                if grow_params(values, faces).get("intent"):
-                    raise ValueError(tr("Grow selection: a feature move takes the one picked wall"))
                 return self.operation_id, {
                     "base": base, "faces": faces[:1], "feature": True,
                     "translation": [values["feature_" + key] for key in ("x", "y", "z")],
                     "rotation": values["rotation"], "axis": values["axis"],
                     "copy": bool(values["copy"]), **direct_extras(values)}
-            refuse_extras(values, tr("a body or component move"))
             from .commands_direct import move_base
             position = [values["position_x"], values["position_y"], values["position_z"]]
             payload = {"base": move_base(target, obj, component), "position": position}
@@ -6748,8 +6942,8 @@ class MoveFace(_FaceCommand):
             "Move", "Move Face", fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions=("Face translates by a distance or tilts about an axis (Face motion); "
-                          "Body/Component use an exact absolute placement."),
+            instructions=(tr("Face translates by a distance or tilts about an axis (Face motion); "
+                          "Body/Component use an exact absolute placement.")),
             prompt=tr("Move or tilt a face; place a body or component."),
         )
         if dock is not None:
@@ -6812,7 +7006,7 @@ class OffsetFace(_FaceCommand):
         show_options(
             "Pull", "Offset Face", (OptionField("distance", "Offset", default=2.0),),
             lambda values: invoke_each(requests(values)),
-            instructions="%s are offset together, one undo step. Preview is available for one body." %
+            instructions=tr("%s are offset together, one undo step. Preview is available for one body.") %
                          _object_count_word(targets, "faces").capitalize(),
             prompt=tr("%s are offset together. Type the offset.") % _object_count_word(targets, "faces").capitalize(),
         )
@@ -6912,9 +7106,9 @@ class Fill(_FaceCommand):
             "Fill", "Fill", fields,
             lambda values: run(values, invoke),
             preview=None if many else (lambda values: run(values, preview)),
-            instructions=("Choose the certified fill variant. Preview changes no geometry."
+            instructions=(tr("Choose the certified fill variant. Preview changes no geometry.")
                           if not many else
-                          "%s are filled together, one undo step. Preview is available for one body."
+                          tr("%s are filled together, one undo step. Preview is available for one body.")
                           % _object_count_word(targets, "faces").capitalize()),
             prompt=(tr("Remove the picked faces and close the gap.") if not many else
                     tr("%s are filled together, one undo step.") % _object_count_word(targets, "faces").capitalize()),
@@ -6949,8 +7143,8 @@ class FillHole(_FoamCADCommand):
             "Fill", self.menu_text, (grow_fields(faces, group="") if faces else ()) + (name_field(),),  # BUG-3836
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
-            instructions=("Fills the picked holes" if faces else "Fills every internal cylindrical hole of %s"
-                          % obj.Label) + ". Done fills; Grow selection grows a picked face.",
+            instructions=(tr("Fills the picked holes") if faces else tr("Fills every internal cylindrical hole of %s")
+                          % obj.Label) + tr(". Done fills; Grow selection grows a picked face."),
             auto_apply=True,
             prompt=tr("Fill the picked holes.") if faces else tr("Fill every internal cylindrical hole of %s.") % obj.Label,
         )
@@ -6980,8 +7174,8 @@ class FillRound(_FaceCommand):
             grow_fields(faces, ("Tangent chain", "Picked faces"), "Tangent chain", group="") + (name_field(),),
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
-            instructions="Tangent chain removes the whole round the seed face belongs to; Picked faces only "
-                         "the faces picked. Done removes it.",
+            instructions=tr("Tangent chain removes the whole round the seed face belongs to; Picked faces only "
+                         "the faces picked. Done removes it."),
             auto_apply=True,
             prompt=tr("Remove the picked round: its whole chain, or the picked faces only."),
         )
@@ -7167,7 +7361,7 @@ class PrepAnalyze(_TargetCommand):
 
         show_options(
             "Analyze", self.menu_text, fields, run,
-            instructions="Read-only: choose Done to run the checks with these thresholds.",
+            instructions=tr("Read-only: choose Done to run the checks with these thresholds."),
             prompt=tr("Set the thresholds, then Done runs the checks."),
         )
 
@@ -7195,7 +7389,7 @@ class PrepHeal(_TargetCommand):
             "Heal", self.menu_text, fields,
             lambda values: invoke_scheduled(self.operation_id, target=target, **kp.with_advanced(
                 self.operation_id, {name: values[name] for name in own}, values, own)),
-            instructions="Working tolerance must remain within the declared maximum deviation.",
+            instructions=tr("Working tolerance must remain within the declared maximum deviation."),
             prompt=tr("Set the tolerance, within the declared maximum deviation."),
         )
 
@@ -7239,7 +7433,7 @@ class PrepSew(_TargetCommand):
             "Stitch", "Stitch", fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="Gaps up to the distance are stitched; Preview reports how far anything moves.",
+            instructions=tr("Gaps up to the distance are stitched; Preview reports how far anything moves."),
             prompt=tr("Type the largest gap to stitch."),
         )
 
@@ -7299,8 +7493,8 @@ class PrepRemoveSmall(_TargetCommand):
 
         show_options(
             "SmallFaces", self.menu_text, fields, run,
-            instructions="Faces below the area threshold are removed and their "
-            "neighbours extended, within the maximum deviation.",
+            instructions=tr("Faces below the area threshold are removed and their "
+            "neighbours extended, within the maximum deviation."),
             prompt=tr("Set the area threshold; smaller faces are removed."),
         )
 
@@ -7366,8 +7560,8 @@ class PrepCapOpening(_TargetCommand):
             lambda values: invoke(self.operation_id, **cap_opening_params(values, obj.Name)),
             preview=lambda values: preview(self.operation_id, **cap_opening_params(values, obj.Name)),
             header=header,
-            instructions="Caps every open boundary loop of the body into a new object (the source is "
-            "hidden). Enter applies as one undo step; Esc cancels.",
+            instructions=tr("Caps every open boundary loop of the body into a new object (the source is "
+            "hidden). Enter applies as one undo step; Esc cancels."),
             prompt=tr("Cap every open boundary loop; Enter applies."),
         )
 
@@ -7451,12 +7645,12 @@ class PrepDefeatureHole(_FaceCommand):
         if faces:
             # R4-B4: the picked holes, and optionally every hole like them (same diameter and kind).
             _show_picked_defeature(self, obj.Name, faces, defeature_hole_fields(),
-                                   "Removes the picked hole faces and heals the solid.", run=invoke_scheduled,
+                                   tr("Removes the picked hole faces and heals the solid."), run=invoke_scheduled,
                                    prompt=tr("Remove the picked holes, or every hole like them."))
             return
         _show_size_filter_dock(
-            self, obj.Name, "max_diameter", "Maximum hole diameter", 10.0,
-            "Holes up to this diameter are removed; larger bores are kept.",
+            self, obj.Name, "max_diameter", tr("Maximum hole diameter"), 10.0,
+            tr("Holes up to this diameter are removed; larger bores are kept."),
             prompt=tr("Type the largest hole diameter to remove."),
             extra=(OptionField("hole_type", "Remove", "choice", "any", HOLE_TYPE_CHOICES,
                                help="Blind holes end inside the body; through holes pass right "
@@ -7492,8 +7686,8 @@ class PrepDefeatureFillet(_FaceCommand):
                 prompt=tr("Remove the picked rounds; Enter applies."))
             return
         _show_size_filter_dock(
-            self, obj.Name, "max_radius", "Maximum fillet radius", 5.0,
-            "Cylindrical blends up to this radius are removed.",
+            self, obj.Name, "max_radius", tr("Maximum fillet radius"), 5.0,
+            tr("Cylindrical blends up to this radius are removed."),
             prompt=tr("Type the largest fillet radius to remove."),
             extra=defeature_output_fields("FilletRemoved"),
         )
@@ -7577,9 +7771,10 @@ ENCLOSURE_PADDING_FIELDS = {
 }
 
 
-def enclosure_visible_fields(shape, clearance_mode, sphere_size="Clearance") -> dict:
+def enclosure_visible_fields(shape, clearance_mode, sphere_size="Clearance", tag_flow_ends=False) -> dict:
     """A6-21: which Enclosure fields the shape uses. A sphere takes one clearance ("side"); a cylinder
-    runs along the flow axis with upstream/downstream/radial clearance; a box takes all, or per face."""
+    runs along the flow axis with upstream/downstream/radial clearance; a box takes all, or per face.
+    BUG-4787: per face keeps Flow axis while the inlet and outlet are named on the flow's ends."""
     box = shape == "Box"
     per_face = box and clearance_mode == "Per face"
     shown = {"clearance_mode": box}
@@ -7590,6 +7785,8 @@ def enclosure_visible_fields(shape, clearance_mode, sphere_size="Clearance") -> 
             "Sphere": ("side",)}.get(shape, ())
     for name in ("upstream", "downstream", "side", "top", "bottom", "flow_axis", "up_axis"):
         shown[name] = name in uses and not per_face
+    if per_face and tag_flow_ends:
+        shown["flow_axis"] = True
     by_radius = shape == "Sphere" and sphere_size == "Radius"
     shown["sphere_size"] = shape == "Sphere"
     shown["radius"] = by_radius
@@ -7841,18 +8038,19 @@ class EnclosureBox(_SelectionCommand):
             "Enclosure", "Create Enclosure", fields,
             lambda values: run(values, invoke),
             preview=lambda values: run(values, preview),
-            instructions="Choose the far-field shape and enter exact cushion distances. Sphere uses Sides / clearance; the other shapes use the directional fields. A box can take a clearance per face instead. Defaults are not applied until you choose Done.",
+            instructions=tr("Choose the far-field shape and enter exact cushion distances. Sphere uses Sides / clearance; the other shapes use the directional fields. A box can take a clearance per face instead. Defaults are not applied until you choose Done."),
             prompt=tr("Choose the outer shape and its clearances around the model."),
         )
         if dock is not None and "clearance_mode" in dock._foamcad_fields:
             shape_choice = dock._foamcad_fields["shape"][0]
             mode_choice = dock._foamcad_fields["clearance_mode"][0]
             size_choice = dock._foamcad_fields["sphere_size"][0]
+            flow_ends = dock._foamcad_fields["tag_flow_ends"][0]
 
             def update_clearance(*_):
                 # A6-21: only the fields the chosen shape uses are shown.
                 for name, shown in enclosure_visible_fields(shape_choice.currentText(), mode_choice.currentText(),
-                                                            size_choice.currentText()).items():
+                                                            size_choice.currentText(), flow_ends.isChecked()).items():
                     dock._foamcad_show_field(name, shown)
 
             def start_per_face(*_):
@@ -7869,6 +8067,7 @@ class EnclosureBox(_SelectionCommand):
             mode_choice.currentIndexChanged.connect(start_per_face)
             mode_choice.currentIndexChanged.connect(update_clearance)
             size_choice.currentIndexChanged.connect(update_clearance)
+            flow_ends.toggled.connect(update_clearance)
             update_clearance()
             wire_enclosure_template(dock, flow_length_of)
         if dock is not None:  # M7 D-B029-8: kept open, it reopened on the model with a new default-size preview
@@ -7939,7 +8138,7 @@ class SubtractObstacle(_SelectionCommand):
             "Subtract Obstacle", "Subtract Obstacle", subtract_obstacle_fields(names[0] if names else "", names[1:]),
             lambda values: invoke_scheduled(self.operation_id, **subtract_obstacle_params(values)),
             preview=lambda values: preview(self.operation_id, **subtract_obstacle_params(values)),
-            instructions="Pick the enclosure, then every obstacle to cut out of it; Enter or Done applies.",
+            instructions=tr("Pick the enclosure, then every obstacle to cut out of it; Enter or Done applies."),
             prompt=tr("Pick the enclosure, then every obstacle to cut out of it."),
         )
 
@@ -8033,11 +8232,11 @@ class ExtractInternal(_SelectionCommand):
         show_options(
             "Volume Extract", "Volume Extract", fields, run, preview=preview_run,
             instructions=(
-                "Open ducts require explicit cap construction: surface walls are "
+                tr("Open ducts require explicit cap construction: surface walls are "
                 "capped at their open loops; for a solid duct, Ctrl+pick the end "
                 "face around each opening before starting. Extraction is always "
                 "classified as fluid. Preview shows the complete cap, name and "
-                "extract result. Done commits it as one undo operation."
+                "extract result. Done commits it as one undo operation.")
             ),
             prompt=tr("Cap the open ends, then extract the fluid volume."),
         )
@@ -8110,7 +8309,7 @@ class RotatingRegion(_SelectionCommand):
     def _selected(self):
         # the fluid is the whole-object pick; an object picked only by faces is the shaft the zone follows
         whole = [e.Object for e in FoamGui.Selection.getSelectionEx() if not any(e.SubElementNames)]
-        if len(whole) == 1:
+        if len(whole) == 1 and without_geometry(whole) is None:
             return whole
         return super()._selected()
 
@@ -8168,7 +8367,7 @@ class RotatingRegion(_SelectionCommand):
             fields,
             lambda values: invoke(self.operation_id, fluid=fluid, **params(values)),
             preview=lambda values: preview(self.operation_id, fluid=fluid, **params(values)),
-            instructions="The model-derived values are pre-filled only; inspect and apply the exact zone geometry.",
+            instructions=tr("The model-derived values are pre-filled only; inspect and apply the exact zone geometry."),
             prompt=tr("Check the pre-filled zone size and position, then apply."),
         )
         if dock is not None and "zone" in dock._foamcad_fields:
@@ -8261,7 +8460,7 @@ def _refinement_flow_named(values) -> dict:
         raise FieldError("flow_axis", tr("flow-named margins take an axis, not a picked reference"))
     if flow == "None":
         flow = "+x"
-    if values.get("reverse_flow"):
+    elif values.get("reverse_flow"):  # PLAN-037: the box is hidden for None
         flow = ("+" if flow.startswith("-") else "-") + flow[1:]
     up = values.get("up_axis") or "+z"
     if up[1:] == flow[1:]:
@@ -8358,9 +8557,9 @@ class RefinementVolume(_SelectionCommand):
             lambda values: invoke(self.operation_id, around=around, **refinement_params(values)),
             # ISSUE-26: a live box and an in-canvas margin handle, as Overset has.
             preview=lambda values: preview(self.operation_id, around=around, **refinement_params(values)),
-            instructions="A box around the selection, grown by the margin on every side, or "
+            instructions=tr("A box around the selection, grown by the margin on every side, or "
                          "per side with Uniform off. A flow direction adds an upstream and a "
-                         "downstream (wake) extension. Drag any side's handle in the view.",
+                         "downstream (wake) extension. Drag any side's handle in the view."),
             prompt=tr("Set the margin around the selection, or drag a side's handle."),
         )
         if dock is not None and "uniform" in dock._foamcad_fields:
@@ -8483,7 +8682,7 @@ class OversetRegion(_SelectionCommand):
             "Overset Volume", "Overset Volume", fields,
             lambda values: invoke(self.operation_id, **overset_params(values)),
             preview=lambda values: preview(self.operation_id, **overset_params(values)),
-            instructions="FoamCAD owns the exact region and stable ID. Fringe, donor search, interpolation, and motion remain mesher and solver decisions.",
+            instructions=tr("FoamCAD owns the exact region and stable ID. Fringe, donor search, interpolation, and motion remain mesher and solver decisions."),
             prompt=tr("Set the cushion around the selection."),
         )
         if dock is not None and "cushion" in dock._foamcad_fields:
@@ -8540,7 +8739,7 @@ class ChtSplit(_SelectionCommand):
         show_options(
             "CHT Contact", "CHT Contact", fields,
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
-            instructions="Pick the fluid and the solid; their touching faces are paired.",
+            instructions=tr("Pick the fluid and the solid; their touching faces are paired."),
             prompt=tr("Pick the fluid and the solid; their touching faces are paired."),
         )
 
@@ -8595,7 +8794,7 @@ class ShareTopology(_SelectionCommand):
         show_options(
             "Share Topology", "Share Topology", fields,
             lambda values: invoke_scheduled(self.operation_id, **params(values)),
-            instructions="Overlapping bodies are refused, not merged.",
+            instructions=tr("Overlapping bodies are refused, not merged."),
             prompt=tr("Pick the touching bodies. Overlapping bodies are refused, not merged."),
         )
 
@@ -8638,7 +8837,7 @@ class BaffleDefine(_SelectionCommand):
         show_options(
             "Baffle/Membrane", "Baffle/Membrane", fields,
             lambda values: invoke(self.operation_id, object=obj, **params(values)),
-            instructions="Surface: %s." % obj,
+            instructions=tr("Surface: %s.") % obj,
             prompt=tr("Surface: %s.") % obj,
         )
 
@@ -8743,8 +8942,8 @@ class NameSurface(_FoamCADCommand):
             "Name Surface", "Name Surface", fields,
             lambda values: invoke(self.operation_id, **params(values)),
             # Naming changes no geometry: nothing to preview (TI-E-012).
-            instructions="Pick faces, type the name, press Enter; the tool stays open for the next region. "
-                         "Export names are validated before the semantic region is created.",
+            instructions=tr("Pick faces, type the name, press Enter; double-click the tool to name one region after another. "
+                         "Export names are validated before the semantic region is created."),
             prompt=tr("Pick faces, type the name, press Enter."),
         )
         _install_export_validation(dock)
@@ -8866,7 +9065,7 @@ def _install_export_validation(dock):  # pragma: no cover - GUI
         if violations:
             report_status(
                 dock, tr("Export name refused: {items}").format(
-                          items="; ".join(item.message for item in violations)), invalid=True
+                          items="; ".join(kernel_words(item.message) for item in violations)), invalid=True
             )
             dock._foamcad_apply_button.setEnabled(False)
         else:
@@ -8914,7 +9113,7 @@ class ValidateNames(_FoamCADCommand):
     def Activated(self):  # pragma: no cover
         _check_with_options(self, "ValidateNames", lambda result: _show_check(tr("Named Regions Validation"), result),
                             # D-B035-6: the words follow the Gate set field (publication or authoring)
-                            "Runs the gates of the chosen Gate set on Enter; the findings open as a list.",
+                            tr("Runs the gates of the chosen Gate set on Enter; the findings open as a list."),
                             prompt=tr("Press Enter to run the gates of the chosen Gate set."))
 
 
@@ -8928,7 +9127,7 @@ class ReviewQueue(_FoamCADCommand):
 
     def Activated(self):  # pragma: no cover
         _check_with_options(self, "ReviewQueue", lambda result: _show_check(tr("Review List"), result),
-                            "Lists the regions in the chosen review state on Enter.",
+                            tr("Lists the regions in the chosen review state on Enter."),
                             prompt=tr("Choose the review state, then press Enter."))
 
 
@@ -9362,8 +9561,14 @@ def _finishes_sketch(name, activated, title):
         from .draw_session import finish_then
         from .i18n import tr
         from .native_tasks import run_command
+        from .ribbon_spec import SKETCH_STARTERS
 
-        return finish_then(tr(title), lambda: run_command(name))
+        def start():
+            if name in SKETCH_STARTERS:  # F-13-2: a new sketch, not one on the surfaces the finished one selected
+                FoamGui.Selection.clearSelection()
+            run_command(name)
+
+        return finish_then(tr(title), start)
 
     return run
 
@@ -9397,7 +9602,7 @@ def register() -> list[str]:
     from foamcad.publish import foammesh_handover
     from .foammesh_handover import start_detached
     foammesh_handover.LAUNCHER = start_detached   # PUB.FOAMMESH_HANDOVER starts FoamMesh through Qt
-    from .ribbon_spec import model_tool_commands
+    from .ribbon_spec import SKETCH_STARTERS, model_tool_commands
     model_tools = model_tool_commands()
     everything = dict(COMMANDS)
     everything.update(discover_family_commands())
@@ -9407,7 +9612,7 @@ def register() -> list[str]:
             instance._foamcad_command = name  # PLAN-021 2C.2: `_arm_tool` arms this command's own mode
             if name in RETARGET_COMMANDS or name in FORM_OPENING_COMMANDS:
                 instance.Activated = _records_opening(name, instance.Activated, instance)
-            if name in model_tools:
+            if name in model_tools or name in SKETCH_STARTERS:
                 instance.Activated = _finishes_sketch(name, instance.Activated, instance.menu_text)
                 instance.GetResources = _live_in_edit(instance.GetResources)
             FoamGui.addCommand(name, instance)

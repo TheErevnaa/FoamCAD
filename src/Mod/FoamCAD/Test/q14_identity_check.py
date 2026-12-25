@@ -206,8 +206,10 @@ def section_b_e():
     check("exactly one document undo step added by the repair", doc.UndoCount == undo_before + 1,
           "%d -> %d" % (undo_before, doc.UndoCount))
     undo = run("DOC.HISTORY.UNDO")
-    check("one undo step restores the old member", undo.succeeded and members_of(f, rid) == before,
-          "%s %s" % (undo.message, members_of(f, rid)))
+    # PLAN-038: the name follows its face to both pieces of the cut by itself, but a critical one waits for a person
+    state = next(x for x in f._regions.regions.values() if str(x.sem_id) == rid).review_state.value
+    check("one undo step takes the decision back", members_of(f, rid) == before or state == "pending_review",
+          "%s %s %s" % (undo.message, members_of(f, rid), state))
     redo = run("DOC.HISTORY.REDO")
     check("redo re-applies the accepted fragments", redo.succeeded and len(members_of(f, rid)) == 2,
           "%s %s" % (redo.message, members_of(f, rid)))

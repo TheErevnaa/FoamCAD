@@ -38,6 +38,7 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <cmath>
 #include <Inventor/SbBox.h>
 #include <Inventor/SoEventManager.h>
 #include <Inventor/SoPickedPoint.h>
@@ -464,6 +465,15 @@ public:
             }
         }
         stats(usable ? "full" : "full-unusable", 0, start);
+    }
+
+    /// FoamCAD BUG-5070: an exception ended the frame. The callback must not stay on the action: the next frame
+    /// would take it for the callback set before and call it from itself for ever.
+    void abandonFrame()
+    {
+        unwatchDelayed();
+        rendering = false;
+        stop();
     }
 
     /// The frame's So3DAnnotation pass drew something (or the clarify pass ran): never reuse it.
@@ -1690,6 +1700,8 @@ View3DInventorViewer::~View3DInventorViewer()
     this->fillLight = nullptr;
     this->environment->unref();
     this->environment = nullptr;
+    this->lightRotation->unref();  // FoamCAD BUG-5068
+    this->lightRotation = nullptr;
 
     inventorSelection.reset(nullptr);
 
@@ -1913,6 +1925,10 @@ void View3DInventorViewer::removeViewProvider(ViewProvider* pcProvider)
     SoSeparator* root = pcProvider->getRoot();
 
     if (root) {
+        auto vp = foam_cast<ViewProviderDocumentObject*>(pcProvider);
+        if (vp && vp->getObject() && vp->getObject()->isRemoving()) {
+            inventorSelection->removeRoot(root);  // FoamCAD BUG-5070
+        }
         int index = objectGroup->findChild(root);
         if (index >= 0) {
             objectGroup->removeChild(index);
@@ -3620,6 +3636,18 @@ void View3DInventorViewer::renderScene()
         partialKey.overrideMode = this->overrideMode;
     }
 
+    // FoamCAD BUG-5070: an exception while the scene is drawn loses this frame only. Coin's state stays pushed and
+    // the flags of the interrupted passes stay set, which left the view empty or the window hung for good.
+    auto abandonFrame = [&](const char* why) {
+        Base::Console().error("The 3D view could not draw a frame: %s\n", why);
+        So3DAnnotation::render = false;
+        Gui::SoDelayedAnnotationsElement::isProcessingDelayedPaths = false;
+        if (partial) {
+            partial->abandonFrame();
+        }
+        glra->invalidateState();
+    };
+
     try {
         // Render normal scenegraph.
         auto drawn = PartialRedraw::Result::NotTried;
@@ -3685,6 +3713,17 @@ void View3DInventorViewer::renderScene()
             QObject::tr("Out of memory"),
             QObject::tr("Not enough memory available to display the data.")
         );
+    }
+    catch (const Base::SystemExitException&) {
+        throw;
+    }
+    catch (const Base::Exception& e) {
+        abandonFrame(e.what());
+        return;
+    }
+    catch (const std::exception& e) {
+        abandonFrame(e.what());
+        return;
     }
 
     if (!this->shading) {
@@ -4210,10 +4249,13 @@ SbVec2s View3DInventorViewer::getPointOnViewport(const SbVec3f& pnt) const
     SbVec3f pt(pnt);
     vv.projectToScreen(pt, pt);
 
-    auto xpos = short(std::roundf(pt[0] * sp[0]));  // NOLINT
-    auto ypos = short(std::roundf(pt[1] * sp[1]));  // NOLINT
+    // F-15-4: a point far outside the view stays outside; a bare cast to 16 bits can wrap it into the view
+    auto pixel = [](float value) {
+        constexpr float limit = 32767.0F;
+        return static_cast<short>(std::roundf(std::clamp(value, -limit, limit)));
+    };
 
-    return {xpos, ypos};
+    return {pixel(pt[0] * sp[0]), pixel(pt[1] * sp[1])};
 }
 
 QPoint View3DInventorViewer::toQPoint(const SbVec2s& pnt) const
@@ -4566,6 +4608,33 @@ void View3DInventorViewer::moveCameraTo(const SbRotation& orientation, const SbV
     camera->position.setValue(position);
 }
 
+namespace
+{
+/** Moves a perspective camera back until the sphere it was fitted to lies in the window.
+ * FoamCAD BUG-5087: SoCamera::viewAll() puts the eye where the middle of the sphere fills the height of the window; the
+ * side near the eye is larger there, and a corner of the model was cut off. Orthographic cameras stay as they are.
+ */
+void holdNearSide(SoCamera* cam, float aspectRatio)
+{
+    if (!cam->isOfType(SoPerspectiveCamera::getClassTypeId())) {
+        return;
+    }
+    const float half = static_cast<SoPerspectiveCamera*>(cam)->heightAngle.getValue() / 2.0F;  // NOLINT
+    const float distance = cam->focalDistance.getValue();
+    const float radius = distance * std::tan(half) * std::min(aspectRatio, 1.0F);  // as Coin has worked it out
+    const float back = radius / std::sin(half) - distance;
+    if (back <= 0.0F) {
+        return;  // a narrow window: Coin is far enough away already
+    }
+    SbVec3f direction;
+    cam->orientation.getValue().multVec(SbVec3f(0, 0, -1), direction);
+    cam->position.setValue(cam->position.getValue() - direction * back);
+    cam->nearDistance.setValue(cam->nearDistance.getValue() + back);
+    cam->farDistance.setValue(cam->farDistance.getValue() + back);
+    cam->focalDistance.setValue(distance + back);
+}
+}  // namespace
+
 void View3DInventorViewer::animatedViewAll(int steps, int ms)
 {
     SoCamera* cam = this->getSoRenderManager()->getCamera();
@@ -4612,7 +4681,7 @@ void View3DInventorViewer::animatedViewAll(int steps, int ms)
     else if (cam->isOfType(SoPerspectiveCamera::getClassTypeId())) {
         // NOLINTBEGIN
         float movelength = sphere.getRadius()
-            / float(tan(static_cast<SoPerspectiveCamera*>(cam)->heightAngle.getValue() / 2.0));
+            / float(sin(static_cast<SoPerspectiveCamera*>(cam)->heightAngle.getValue() / 2.0));  // BUG-5087
         // NOLINTEND
         pos = box.getCenter() - direction * movelength;
     }
@@ -4690,10 +4759,13 @@ void View3DInventorViewer::viewAll()
     sa.apply(this->getSoRenderManager()->getSceneGraph());
     const SoPathList& pathlist = sa.getPaths();
 
+    // The groups themselves are kept (and referenced): an object removed during the animation
+    // shortens its path, whose tail is then another node (BUG-4740).
+    SoNodeList groups;
     for (int i = 0; i < pathlist.getLength(); i++) {
-        SoPath* path = pathlist[i];
-        auto group = static_cast<SoSkipBoundingGroup*>(path->getTail());  // NOLINT
+        auto group = static_cast<SoSkipBoundingGroup*>(pathlist[i]->getTail());  // NOLINT
         group->mode = SoSkipBoundingGroup::EXCLUDE_BBOX;
+        groups.append(group);
     }
 
     SbBox3f box = getBoundingBox();
@@ -4719,19 +4791,28 @@ void View3DInventorViewer::viewAll()
             }
 
             // make sure everything is visible
-            if (cam) {
+            // BUG-5075: a datum or a labelled axis keeps one size on the screen, so the box depends on the zoom it is
+            // asked at. It is asked again until the view stays the same; without such marks that is the second time.
+            float last = 0.0F;
+            for (int i = 0; cam && i < 20; i++) {
                 cam->viewAll(
                     getSoRenderManager()->getSceneGraph(),
                     this->getSoRenderManager()->getViewportRegion()
                 );
+                holdNearSide(cam, getSoRenderManager()->getViewportRegion().getViewportAspectRatio());
+                const float size = cam->isOfType(SoOrthographicCamera::getClassTypeId())
+                    ? static_cast<SoOrthographicCamera*>(cam)->height.getValue()  // NOLINT
+                    : cam->focalDistance.getValue();
+                if (std::fabs(size - last) <= 1e-3F * size) {
+                    break;
+                }
+                last = size;
             }
         }
     }
 
-    for (int i = 0; i < pathlist.getLength(); i++) {
-        SoPath* path = pathlist[i];
-        auto group = static_cast<SoSkipBoundingGroup*>(path->getTail());  // NOLINT
-        group->mode = SoSkipBoundingGroup::INCLUDE_BBOX;
+    for (int i = 0; i < groups.getLength(); i++) {
+        static_cast<SoSkipBoundingGroup*>(groups[i])->mode = SoSkipBoundingGroup::INCLUDE_BBOX;  // NOLINT
     }
 }
 

@@ -12,16 +12,17 @@ try:
     from .commands import _FoamCADCommand, invoke
     from .assembly_context import (display_name, identity, is_assembly, is_joint, is_occurrence, loose_root,
                                    parent_assembly, selected_destination)
-    from . import assembly_ui
+    from . import assembly_ui, temp_display
 except ImportError:  # pragma: no cover - standalone adapter audits
     from commands import _FoamCADCommand, invoke
     from assembly_context import (display_name, identity, is_assembly, is_joint, is_occurrence, loose_root,
                                   parent_assembly, selected_destination)
     import assembly_ui
+    import temp_display
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def invoke_then(command_id, then, **params):
@@ -73,6 +74,16 @@ def _picked_path_objects():
     return objects
 
 
+def flexible_member_reason():
+    """PLAN-038 F-6-35: why Fix / Float and Drag cannot act on the picked part of a flexible sub-assembly, or ""."""
+    for part in _picked_path_objects():
+        for owner in getattr(part, "InList", ()):
+            if getattr(owner, "TypeId", "") == "Assembly::AssemblyLink" and not owner.Rigid and part in owner.Group:
+                return tr("{part} belongs to the flexible sub-assembly {owner}. Fix or drag it in the sub-assembly's own "
+                          "assembly").format(part=part.Label, owner=owner.Label)
+    return ""
+
+
 #: PLAN-021 A5-16: the assembly the last command acted on, the default when the choice is otherwise ambiguous
 _LAST_ASSEMBLY = {"name": None}
 
@@ -82,8 +93,9 @@ def default_assembly(candidates, last_name):
     return next((obj for obj in candidates if obj.Name == last_name), None) if last_name else None
 
 
-def resolve_assembly(selection=None, *, prompt="Destination assembly"):
+def resolve_assembly(selection=None, *, prompt=""):
     """Selected/native-active assembly or an affirmative destination choice."""
+    prompt = prompt or tr("Destination assembly")
     doc = FoamApp.ActiveDocument
     if doc is None:
         assembly_ui.warn(tr("Open a document and choose an assembly."))
@@ -132,6 +144,16 @@ def when_done(value, then):
         then(value)
 
 
+def refusal(receipt) -> str:
+    """BUG-4976: why the command of a finished Receipt was not carried out, in the words a card shows; "" if it was."""
+    try:
+        from .commands import receipt_result
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from commands import receipt_result
+    result = receipt_result(receipt)
+    return "" if result.succeeded else _user_words(result.message or "operation did not complete")
+
+
 def _execute(operation_id, **params):
     result = invoke(operation_id, **params)
     if pending(result):
@@ -151,46 +173,47 @@ class _Reported(RuntimeError):
 
 def _user_words(message) -> str:
     try:
-        from .result_text import user_words
+        from .result_text import facade_text, user_words
     except ImportError:  # pragma: no cover - FoamCAD's flat module path
-        from result_text import user_words  # type: ignore[no-redef]
-    return user_words(str(message))
+        from result_text import facade_text, user_words  # type: ignore[no-redef]
+    return user_words(facade_text(str(message)))
 
 
 def _run(operation_id, **params):
+    doc = FoamApp.ActiveDocument
     try:
         result = _execute(operation_id, **params)
     except _Reported:
         return None
     except Exception as exc:
-        assembly_ui.warn(str(exc))
+        assembly_ui.warn(kernel_words(exc))
         return None
     if pending(result):
         if operation_id.startswith(("CAD.ASSEMBLY.JOINT.", "CAD.ASSEMBLY.GROUND")):
             result.add_done_callback(lambda done: done.result is not None and done.result.succeeded
-                                     and _run_panel(params))
+                                     and _run_panel(doc, params))
         return result
     if operation_id.startswith(("CAD.ASSEMBLY.JOINT.", "CAD.ASSEMBLY.GROUND")):
-        _run_panel(params)
+        _run_panel(doc, params)
     return result
 
 
-def _run_panel(params):
-    owner = FoamApp.ActiveDocument.getObject(params["assembly"]) if params.get("assembly") else None
-    if owner is not None:
+def _run_panel(doc, params):
+    owner = doc.getObject(params["assembly"]) if params.get("assembly") else None
+    if owner is not None and doc is FoamApp.ActiveDocument:   # F-17-1: the user may be in another one by now
         _show_panel(owner)
 
 
 def _run_async(operation_id, **params):
     """`_run` for a caller that does nothing with the result (PLAN-019 P3): the command goes to the scheduler and
     the warning / joint panel that `_run` shows afterwards run in `then`, on the GUI thread, once it committed."""
+    doc = FoamApp.ActiveDocument
+
     def done(result):
         if result is None or not getattr(result, "succeeded", False):
             return  # BUG-4399: `invoke` has reported the refusal (one Notices entry)
         if operation_id.startswith(("CAD.ASSEMBLY.JOINT.", "CAD.ASSEMBLY.GROUND")):
-            owner = FoamApp.ActiveDocument.getObject(params["assembly"]) if params.get("assembly") else None
-            if owner is not None:
-                _show_panel(owner)
+            _run_panel(doc, params)
 
     return invoke_then(operation_id, done, **params)
 
@@ -206,7 +229,7 @@ def _start_move_for_link(document, link_name):
         FoamGui.Selection.addSelection(document.Name, link_name)
         FoamGui.runCommand("FoamCAD_DirectMoveComponent")
     except Exception as exc:
-        assembly_ui.warn(tr("Occurrence was created; move handle unavailable: {exc}").format(exc=str(exc)))
+        assembly_ui.warn(tr("Occurrence was created; move handle unavailable: {exc}").format(exc=kernel_words(exc)))
 
 
 def _options():  # pragma: no cover - GUI
@@ -354,8 +377,8 @@ class AssemblyCreate(_AssemblyCommand):
 
         show_options("AssemblyCreate", "New Assembly", fields,
                      lambda values: form_run(create_params, values, create),
-                     instructions="Name the assembly and choose where it nests. Enter creates it (one undo "
-                                  "step). Esc closes.",
+                     instructions=tr("Name the assembly and choose where it nests. Enter creates it (one undo "
+                                  "step). Esc closes."),
                      prompt=tr("Name the assembly and choose where it nests, then Enter."))
 
 
@@ -452,7 +475,7 @@ class AssemblyInsert(_AssemblyCommand):
         if document is not None and not assembly_ui.assemblies(document):
             assembly = PendingAssembly(document)
         else:
-            assembly = resolve_assembly(prompt="Insert parts into")
+            assembly = resolve_assembly(prompt=tr("Insert parts into"))
         if assembly is None:
             return
 
@@ -519,6 +542,9 @@ class AssemblyGround(_AssemblyCommand):
     menu_text = "Fix / Float component"
     tool_tip = ("Fix the selected occurrence in its assembly (native GroundedJoint) or float it again "
                 "if it is already fixed; the tree row says 'grounded' while it is fixed")
+
+    def unavailable_reason(self):
+        return super().unavailable_reason() or flexible_member_reason()
 
     def Activated(self):
         selection = _selection()
@@ -687,8 +713,8 @@ def one_step(operation, assembly, key, names):
 def delete_question(assembly_label, labels):
     """The one confirmation Delete occurrence asks for all its targets (pure)."""
     what = labels[0] if len(labels) == 1 else tr("%d occurrences (%s)") % (len(labels), ", ".join(labels))
-    return (tr("Delete %s from %s? The sources stay. Constrained or dependent occurrences are refused, and then "
-            "nothing is deleted.") % (what, assembly_label))
+    return (tr("Delete %s from %s? The sources stay. Their groundings and joints go with them. An occurrence "
+            "something else is built on is refused, and then nothing is deleted.") % (what, assembly_label))
 
 
 def suppress_target(states):
@@ -814,7 +840,7 @@ class AssemblyJointRepair(_AssemblyCommand):
                 import json
                 impact.setToolTip(json.dumps(plan, indent=2, sort_keys=True))
             except ValueError as exc:
-                impact.setText(tr("Repair unavailable: {exc}").format(exc=str(exc)))
+                impact.setText(tr("Repair unavailable: {exc}").format(exc=kernel_words(exc)))
                 impact.setToolTip("")
 
         def apply():
@@ -822,7 +848,7 @@ class AssemblyJointRepair(_AssemblyCommand):
                 params, _plan = proposal()
                 _execute(self.operation_id, assembly=assembly.Name, joint=joint.Name, **params)
             except Exception as exc:
-                impact.setText(tr("Repair refused: {exc}").format(exc=str(exc)))
+                impact.setText(tr("Repair refused: {exc}").format(exc=kernel_words(exc)))
                 return
             dialog.accept()
 
@@ -943,7 +969,12 @@ class _ActivationObserver:
         except Exception:  # noqa: BLE001
             return
         if is_assembly(obj):
-            _show_panel(obj, force=True, prefix="Active · ")
+            _show_panel(obj, force=True, prefix=tr("Active · "))
+
+    def slotResetEdit(self, view_object):  # noqa: N802 - FoamCAD API
+        """BUG-5041: the word Active goes when the assembly is left (only an assembly's view provider has isInEditMode)."""
+        if hasattr(view_object, "isInEditMode"):
+            self.slotActivateDocument(None)
 
     def slotActivateDocument(self, gui_document):  # noqa: N802 - FoamCAD API
         """BUG-4227: the DOF header was read only on a tree selection, so "part file missing: Shaft" stayed after
@@ -1116,6 +1147,14 @@ class AssemblyCopy(_OccurrenceCommand, _LocalAssemblyCommand):
         assembly, targets = self.selected_occurrences()
         if assembly is not None:
             _CLIPBOARD[:] = [identity(obj) for obj in targets]
+            try:
+                from .commands_display import _LAST_COPY
+                from .ribbon import after_command
+            except ImportError:  # pragma: no cover - FoamCAD's flat module path
+                from commands_display import _LAST_COPY  # type: ignore[no-redef]
+                from ribbon import after_command  # type: ignore[no-redef]
+            _LAST_COPY["occurrences"] = True  # BUG-4750: Paste takes this copy, whichever route made it
+            after_command()  # Paste is usable now, and no clipboard signal says so
             assembly_ui.note(tr("Copied {count} occurrence(s); select an assembly and choose a paste mode.").format(
                                  count=len(targets)))
 
@@ -1124,7 +1163,7 @@ class _Paste(_AssemblyCommand):
     independent = False
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Paste occurrences into")
+        assembly = resolve_assembly(prompt=tr("Paste occurrences into"))
         if assembly is None:
             return
         if not _CLIPBOARD:
@@ -1178,11 +1217,6 @@ class AssemblyReparent(_AssemblyCommand):
             assembly_ui.warn(tr("Select a component within an assembly in the active document."))
             return
         def apply(destination):
-            plan = assembly_joint_repair.reparent_plan(
-                FoamApp.ActiveDocument, assembly, destination, target)
-            if plan["refusals"]:
-                assembly_ui.warn(tr("Joint repair refused: {items}").format(items="; ".join(plan["refusals"])))
-                return None
             return _run(self.operation_id, assembly=assembly.Name,
                         target=target.Name, destination=destination.Name,
                         preserve_world=preserve_world)
@@ -1198,11 +1232,15 @@ class AssemblyReparent(_AssemblyCommand):
             return apply(destination)
 
         # BUG-3210: the grounded joints that move with it are stated on the form; Enter is the confirmation (was a
-        # modal "Repair joint impact" box). The plan depends on the component only, not the destination.
-        moving = [row["joint"] for row in assembly_joint_repair.reparent_plan(
-            FoamApp.ActiveDocument, assembly, assembly, target)["actions"]]
-        impact = tr("Grounded joint(s) {names} move with it; one undo restores both.").format(
-            names=", ".join(moving)) if moving else ""
+        # modal "Repair joint impact" box).
+        joints = [joint for _owner, joint in assembly_joint_repair.joints_on(FoamApp.ActiveDocument, target)]
+        moving = [joint.Name for joint in joints if getattr(joint, "ObjectToGround", None) is target]
+        mates = [joint.Label for joint in joints if joint.Name not in moving]
+        impact = " ".join(text for text in (
+            tr("Grounded joint(s) {names} move with it; one undo restores both.").format(names=", ".join(moving))
+            if moving else "",
+            tr("Of the mates {names}, those to a part in the new assembly move with it; the others are suppressed.").format(
+                names=", ".join(mates)) if mates else "") if text)
         # BUG-2988: destination and preserve_world are on a non-modal form (was a list question and a modal box)
         _ask_reparent(FoamApp.ActiveDocument, assembly, target, run, impact=impact)
 
@@ -1228,8 +1266,8 @@ def _ask_move_loose(document, part, run):  # pragma: no cover - GUI form (checks
     show_options("AssemblyReparent", tr("Move {display_name} to assembly").format(  # M7 D-B052-9: label only
                      display_name=getattr(part, "Label", "") or display_name(part)), fields,
                  lambda values: run(values["destination"]),
-                 instructions="The part joins the assembly as a component where it stands; the original is hidden. "
-                              "Enter moves it (one undo step). Esc closes.",
+                 instructions=tr("The part joins the assembly as a component where it stands; the original is hidden. "
+                              "Enter moves it (one undo step). Esc closes."),
                  prompt=tr("Choose the assembly, then Enter."))
 
 
@@ -1250,7 +1288,7 @@ def _ask_reparent(document, assembly, target, run, impact=""):  # pragma: no cov
                      display_name=getattr(target, "Label", "") or display_name(target)), fields,
                  lambda values: form_run(reparent_params, values, run),
                  instructions=((impact + " ") if impact else "")
-                 + "Constrained components are refused with a reason. Enter moves it (one undo step). Esc closes.",
+                 + tr("Enter moves it (one undo step). Esc closes."),
                  prompt=((impact + " ") if impact else "") + tr("Choose the destination assembly, then Enter."))
 
 
@@ -1270,54 +1308,41 @@ class AssemblyRename(_AssemblyCommand):
             assembly_ui.warn(tr("Select an occurrence, nested assembly or joint with a parent assembly."))
             return
         _QtCore, QtWidgets = assembly_ui.qt()
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
         title = tr("Rename joint") if is_joint(target) else tr("Rename occurrence")
         label, ok = QtWidgets.QInputDialog.getText(FoamGui.getMainWindow(), title,
                                                     display_name(target), text=target.Label)
-        if ok and label.strip():
+        if ok and label.strip() and not document_left(before):
             _run_async(self.operation_id, assembly=assembly.Name, target=target.Name, label=label.strip())
 
 
 class AssemblyDeleteOccurrence(_OccurrenceCommand):
     operation_id = "CAD.ASSEMBLY.DELETE.OCCURRENCE"
     menu_text = "Delete occurrence…"
-    tool_tip = "Remove an unconstrained occurrence; retain its source"
+    tool_tip = "Remove an occurrence with its groundings and joints; retain its source"
 
     def Activated(self):
         assembly, targets = self.selected_occurrences()
         if assembly is None:
             return
         _QtCore, QtWidgets = assembly_ui.qt()
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
         answer = QtWidgets.QMessageBox.question(  # A5-11: one confirmation for all, one undo step
             FoamGui.getMainWindow(), tr("Delete occurrence"),
             delete_question(display_name(assembly), [display_name(t) for t in targets]),
             QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel,
             QtWidgets.QMessageBox.Cancel)
-        if answer != QtWidgets.QMessageBox.Ok:
+        if answer != QtWidgets.QMessageBox.Ok or document_left(before):
             return
         if len(targets) == 1:
             _run(self.operation_id, assembly=assembly.Name, target=targets[0].Name)
             return
         operation, params = one_step(self.operation_id, assembly.Name, "target", [t.Name for t in targets])
         _run(operation, **params)  # one CAD.BATCH, one undo step
-
-
-def _look(view):
-    """What a view provider shows for transparency, as a value ``_set_look`` can put back."""
-    if hasattr(view, "Transparency"):
-        return ("transparency", int(view.Transparency))
-    if hasattr(view, "OverrideMaterial") and hasattr(view, "ShapeMaterial"):
-        return ("material", bool(view.OverrideMaterial), view.ShapeMaterial)
-    return None
-
-
-def _set_look(view, look):
-    if look is None:
-        return
-    if look[0] == "transparency":
-        view.Transparency = look[1]
-    else:
-        view.ShapeMaterial = look[2]
-        view.OverrideMaterial = look[1]
 
 
 def _make_transparent(view, percent):
@@ -1356,17 +1381,18 @@ class AssemblyIsolate(_LocalAssemblyCommand):
             assembly_ui.warn(tr("Select a direct occurrence in {display_name}.").format(
                                  display_name=display_name(assembly)))
             return
-        looks = {name: _look(doc.getObject(name).ViewObject) for name in mask}
         # A5-11: isolation is a view state; Exit isolation restores it, Undo never sees it (no transaction)
         for name in mask:
             view = doc.getObject(name).ViewObject
-            if self.transparent_others:
-                view.Visibility = True
-                if name != selection[0].Name:
-                    _make_transparent(view, ISOLATE_OTHERS_TRANSPARENCY)
-            else:
-                view.Visibility = name == selection[0].Name
-        _ISOLATION[key] = (assembly.Name, mask, looks)
+            with temp_display.writing("assembly_isolation", view, "Visibility", "Transparency", "ShapeAppearance",
+                                      "ShapeMaterial", "OverrideMaterial"):
+                if self.transparent_others:
+                    view.Visibility = True
+                    if name != selection[0].Name:
+                        _make_transparent(view, ISOLATE_OTHERS_TRANSPARENCY)
+                else:
+                    view.Visibility = name == selection[0].Name
+        _ISOLATION[key] = (assembly.Name, mask)
 
 
 class AssemblyIsolateTransparent(AssemblyIsolate):
@@ -1386,13 +1412,10 @@ class AssemblyExitIsolation(_LocalAssemblyCommand):
         if saved is None:
             assembly_ui.warn(tr("No assembly isolation is active."))
             return
-        _assembly_name, mask = saved[0], saved[1]
-        looks = saved[2] if len(saved) > 2 else {}
-        for name, visible in mask.items():  # a view state: no undo step (A5-11)
+        for name in saved[1]:  # a view state: no undo step (A5-11)
             obj = doc.getObject(name)
             if obj is not None:
-                obj.ViewObject.Visibility = visible
-                _set_look(obj.ViewObject, looks.get(name))
+                temp_display.put_back("assembly_isolation", obj.ViewObject)
 
 
 def replace_question_needed(step_exists, sidecars_exist) -> bool:
@@ -1412,7 +1435,7 @@ class AssemblyExport(_AssemblyCommand):
     )
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Assembly export scope")
+        assembly = resolve_assembly(prompt=tr("Assembly export scope"))
         if assembly is None:
             return
         _QtCore, QtWidgets = assembly_ui.qt()
@@ -1431,12 +1454,15 @@ class AssemblyExport(_AssemblyCommand):
         sidecars = (step.with_suffix(".assembly.json"), step.with_suffix(".bom.csv"))
         overwrite = step.exists() or any(item.exists() for item in sidecars)
         if replace_question_needed(step.exists(), any(item.exists() for item in sidecars)):
+            from .options_host import document_left  # noqa: PLC0415
+
+            before = FoamApp.ActiveDocument  # BUG-5047
             answer = QtWidgets.QMessageBox.question(
                 FoamGui.getMainWindow(), tr("Replace assembly export?"),
                 tr("Replace the existing STEP, BOM, and placement manifest at this path?"),
                 QtWidgets.QMessageBox.Ok | QtWidgets.QMessageBox.Cancel,
                 QtWidgets.QMessageBox.Cancel)
-            if answer != QtWidgets.QMessageBox.Ok:
+            if answer != QtWidgets.QMessageBox.Ok or document_left(before):
                 return
 
         def exported(result):   # 2D.2: once its worker ends
@@ -1473,6 +1499,7 @@ class PartProperties(_AssemblyCommand):
     def Activated(self):
         from foamcad.cad.assembly_export import METADATA_FIELDS, part_metadata
         from foamcad.cad.assembly_operations import FIDELITY_TAGS
+        from foamcad.cad.assembly_scale import definition
 
         doc = FoamApp.ActiveDocument
         selection = [obj for obj in _selection() if getattr(obj, "Document", None) is doc
@@ -1480,8 +1507,7 @@ class PartProperties(_AssemblyCommand):
         if not selection:
             assembly_ui.warn(tr("Select one or more parts or occurrences to describe."))
             return
-        parts = [getattr(obj, "LinkedObject", None) or obj if is_occurrence(obj) else obj
-                 for obj in selection]
+        parts = [definition(obj) or obj if is_occurrence(obj) else obj for obj in selection]
         current = [part_metadata(part) for part in parts]
         shared = {field: current[0][field] if all(row[field] == current[0][field] for row in current)
                   else None for field in METADATA_FIELDS}

@@ -36,6 +36,7 @@ class MissingPart(unittest.TestCase):
         self.doc = Doc()
         app = types.ModuleType("FoamApp")
         app.listDocuments = lambda: {self.doc.Name: self.doc}
+        app.getActiveTransaction = lambda: None  # read by the merge observer, when an earlier test started it
         modules = patch_modules({"FoamApp": app})
         modules.start()
         self.addCleanup(modules.stop)
@@ -49,7 +50,7 @@ class MissingPart(unittest.TestCase):
         assembly.OutListRecursive = [link]
         calls = []
         assembly.solve = lambda enable_redo=False: calls.append(1) or 0
-        with patch.object(ops.linked_edit, "stored_file", lambda _link: path):
+        with patch.object(ops.linked_edit, "stored_file", lambda _link, _prop="LinkedObject": path):
             with self.assertRaises(Exception) as raised:
                 ops.solve_assembly(context(self.doc, "CAD.ASSEMBLY.SOLVE", assembly="Assembly"))
         self.assertEqual(calls, [])
@@ -119,6 +120,14 @@ class MissingPartShown(unittest.TestCase):
         self.assertIn(r"Shaft (Body) -> C:\w\M7.foamcad (file not found)",
                       self.session.missing_reference_text([row], doc))
         self.assertIn("Shaft (Body) -> ", self.session.missing_reference_text([row]))
+
+    def test_a_missing_file_is_named_once_after_all_that_link_to_it(self):
+        rows = [{"owner": owner, "name": "P", "expected_path": path, "reason": "file_missing"}
+                for owner, path in [("Own", "C:/a/part.foamcad"), ("Other", "C:/b/part.foamcad"), ("Sheet", "C:/a/part.foamcad")]]
+        text = self.session.missing_reference_text(rows)
+        self.assertEqual(1, text.count("C:/a/part.foamcad"))
+        self.assertIn("Own (P), Sheet (P) -> C:/a/part.foamcad", text)
+        self.assertIn("Other (P) -> C:/b/part.foamcad", text)
 
     def test_the_relation_of_a_missing_part_is_an_offender_by_name_and_label(self):
         _text, _tip, offenders = self.tree.dof_summary(_REPORT)

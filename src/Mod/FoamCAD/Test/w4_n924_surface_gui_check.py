@@ -122,14 +122,8 @@ def main():
     install_history().reconcile(doc, 'W4 N9-24')
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits('QOpenGLWidget'):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits('Gui::View3DInventorViewer'):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return Gui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def dock():
         found = window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions')
@@ -816,7 +810,7 @@ def main():
                        '1 solid, volume within 0.5 pct, ADVANCED_FACE == face count', 'pass' if ok and adv == faces_in else 'fail',
                        'file %s, ADVANCED_FACE %d, reread %s' % (step.name, adv, line))
             else:
-                record('11 Export STEP', 'GUI real input', 'file written and re-read', 'fail', 'file not written (dialog handled=%s)' % handled['done'])
+                record('11 Export STEP', 'GUI real input', 'file written and re-read', 'fail', 'file not written (export status: %s)' % facts.get('export_status'))
         else:
             record('11 Export STEP', 'not done', 'file written', 'not done', 'no solid')
     except Exception:  # noqa: BLE001

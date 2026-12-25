@@ -79,8 +79,8 @@ class HarnessTests(unittest.TestCase):
         # BUG-074: the property text splices each row's cached JSON instead of
         # dumping the whole history per step; it must be byte-identical.
         class Document:
-            def addProperty(self, *_args):
-                pass
+            def addProperty(self, _type, name, *_args):
+                setattr(self, name, "")
 
             def setPropertyStatus(self, *_args):
                 pass
@@ -121,8 +121,8 @@ class HarnessTests(unittest.TestCase):
 
     def test_remap_signature_survives_workflow_document_reload(self):
         class Document:
-            def addProperty(self, *_args):
-                pass
+            def addProperty(self, _type, name, *_args):
+                setattr(self, name, "")
 
             def setPropertyStatus(self, *_args):
                 pass

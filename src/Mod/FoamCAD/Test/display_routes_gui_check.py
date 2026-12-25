@@ -259,16 +259,16 @@ def main():
               % (stored, wall.ViewObject.Transparency),
               stored == (1.0, 0.502, 0.0) and wall.ViewObject.Transparency == 55)
 
-        # -- Make Component button ------------------------------------------------
+        # -- Make Component, in New Assembly's drop-down (PLAN-035 A1) ------------------------------------------------
         display_label = display._ask_label
         display._ask_label = lambda default: "Fan unit"
         try:
             select(wall)
-            click("FoamCAD_MakeComponent")
+            menu_entry("FoamCAD_MakeComponent")
         finally:
             display._ask_label = display_label
         parts = [o for o in doc.Objects if o.TypeId == "App::Part" and o.Label == "Fan unit"]
-        check("Make Component button filed the Cut and its operands in 'Fan unit'",
+        check("Make Component (menu) filed the Cut and its operands in 'Fan unit'",
               len(parts) == 1 and {wall, outer, inner} <= set(parts[0].Group))
 
         # -- the model tree's real right-click menu --------------------------------

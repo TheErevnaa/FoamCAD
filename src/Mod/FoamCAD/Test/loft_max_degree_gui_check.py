@@ -149,11 +149,8 @@ def main():
         QtTest.QTest.keyClick(degree, QtCore.Qt.Key_Return)
         wait_for(lambda: bool(lofts_now()), 60)
         settle(1.0)
-        # BUG-3531: D9 (owner 2026-11-19) - "Keep tool open" starts ticked, so Enter commits one undo step and the
-        # dock stays open for the next loft; Esc (above) is what closes it.
-        open_dock = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
-        keep = bool(open_dock is not None and getattr(open_dock, "_foamcad_keep_open", lambda: False)())
-        check("Enter keeps the dock open (Keep tool open ticked: %s, D9)" % keep, keep and dock_open())
+        # OD-1 (owner 2026-12-19): a single click starts the tool for one use, so Enter commits and closes the dock
+        check("Enter closes the dock of a tool started by a single click (OD-1)", not dock_open())
         lofts = lofts_now()
         loft = lofts[-1] if lofts else None
         v_degree = loft.Shape.Faces[0].Surface.VDegree if loft is not None else None

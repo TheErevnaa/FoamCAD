@@ -171,12 +171,12 @@ def main():
 
             def answer():
                 dialog = next((w for w in _qt_live.top_level_widgets()
-                               if isinstance(w, QtWidgets.QInputDialog) and w.isVisible()), None)
+                               if w.windowTitle() == "Edit dimension" and w.isVisible()), None)
                 if dialog is None:
                     QtCore.QTimer.singleShot(100, answer)
                     return
-                seen["label"] = dialog.labelText()
-                dialog.setDoubleValue(-3.5)
+                seen["label"] = dialog.findChild(QtWidgets.QLabel).text()  # number_box.ask_number
+                dialog.findChild(QtWidgets.QAbstractSpinBox).setValue(-3.5)
                 dialog.accept()
 
             QtCore.QTimer.singleShot(100, answer)

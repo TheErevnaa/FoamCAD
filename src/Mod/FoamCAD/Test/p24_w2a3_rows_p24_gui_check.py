@@ -3,12 +3,13 @@
 
 (surface) BUG-3028 / 3029 / 3099: the D9 table on the surface and repair panels. Fill and Fix Inexact Edges take
           their pick from a Structure row and Return then commits one undo step (the tree has the keyboard,
-          BUG-3028); a click on empty canvas commits one undo step and the tool stays open (BUG-3029, also Boundary
-          and Offset Curve); Esc closes in one press; Offset Curve refuses "abc" beside its field and an Enter on
+          BUG-3028); a click on empty canvas commits one undo step (BUG-3029, also Boundary and Offset Curve) and
+          the tool, started by one click, ends after that one use (OD-1, BUG-4738; the double click's side is
+          click_use_gui_check); Esc closes in one press; Offset Curve refuses "abc" beside its field and an Enter on
           it commits nothing (BUG-3099).
 (enter)   BUG-3031: Return in the 3D view after four Boundary edge clicks commits one undo step, three times over.
 (fillet)  BUG-3089: the Draft Fillet card commits at the typed radius on a click on empty canvas (one undo step, the
-          tool stays open) and refuses "abc" (and 0) on Done with a reason, committing nothing.
+          tool ends, OD-1) and refuses "abc" (and 0) on Done with a reason, committing nothing.
 (undo)    BUG-3092: the ribbon Undo and Redo buttons are reachable by name in the 3D view and undo/redo one step.
 (tiles)   BUG-3077 / 3082: a click at the centre of a large ribbon menu tile (Isolate) runs its primary command and
           opens no menu; the 3-Point Rectangle entry of the Create Rectangle drop-down is reached every time.
@@ -95,6 +96,14 @@ def field_note(field):
     return on_gui(read)
 
 
+def _panel_words():
+    """Every text the options dock shows in a label."""
+    import FoamGui
+    from PySide6 import QtWidgets
+    dock = FoamGui.getMainWindow().findChild(QtWidgets.QDockWidget, "FoamCADOptions")
+    return " | ".join(lab.text() for lab in dock.findChildren(QtWidgets.QLabel) if lab.isVisible()) if dock else ""
+
+
 def wait_ready(run, seconds=20.0):
     end = time.monotonic() + seconds
     while time.monotonic() < end and run.state()["can_commit"] is False:
@@ -161,7 +170,7 @@ def surface_contract(run, lane, label, setup, *, tree=False, value=False, typed=
     rows["esc"] = [presses, run.state()["undo"] - u0]
     lane.check(presses == 1 and run.state()["undo"] == u0, "%s: Esc closes in one press, 0 undo steps (D9)" % label,
                rows["esc"])
-    # empty canvas click: one undo step, the tool stays open (BUG-3029)
+    # empty canvas click: one undo step (BUG-3029), then the tool ends: it was started by one click (OD-1)
     setup(run)
     if typed:
         run.live.set_field(typed[0], typed[1], then="Tab")
@@ -178,8 +187,8 @@ def surface_contract(run, lane, label, setup, *, tree=False, value=False, typed=
         tool = (run.c.tool("ui_state")[0].get("active_tool") or {})
         rows["canvas"] = {"undo": st2["undo"] - u0, "open": st2["open"], "tool": tool.get("options_tool"),
                           "trace": on_gui(_canvas_trace), "activated": out.get("activated_window")}
-        lane.check(st2["undo"] - u0 == 1 and (st2["open"] or bool(tool.get("options_tool"))),
-                   "BUG-3029 %s: a click on empty canvas commits one undo step and the tool stays open" % label,
+        lane.check(st2["undo"] - u0 == 1 and not st2["open"] and not tool.get("options_tool"),
+                   "BUG-3029 %s: a click on empty canvas commits one undo step and the tool ends (OD-1)" % label,
                    rows["canvas"])
         if route and st2["undo"] - u0 == 1:  # the canvas commit makes what the same facade call over MCP makes
             commits = w1c.RECORDER.commits(mark)
@@ -192,6 +201,14 @@ def surface_contract(run, lane, label, setup, *, tree=False, value=False, typed=
     setup(run)
     wait_ready(run)
     u0 = run.state()["undo"]
+    if typed:  # it opens with its target and nothing typed: the first Return only asks for a value (D5, BUG-4221)
+        for _ in range(2):  # a second press only when the first one went into activating the window
+            sent = run.c.tool("input_keys", keys=["Return"], wait_ms=1500)[0] or {}
+            asked = on_gui(_panel_words)
+            if "press Enter again" in asked or not sent.get("activated_window"):
+                break
+        lane.check("press Enter again" in asked and run.state()["undo"] == u0,
+                   "%s: the first Return with nothing typed asks once, 0 undo steps (D5)" % label, asked[-300:])
     sent = run.c.tool("input_keys", keys=["Return"], wait_ms=1500)[0] or {}
     st2 = run.wait_undo(u0, 10.0)
     receiver = (sent.get("receiver") or {}).get("class")
@@ -349,7 +366,7 @@ def fillet(live, lane):
     t = live.active()
     lane.check(u1[0] - u0[0] == 1, "BUG-3089: a click on empty canvas commits the Fillet at the box value, one undo "
                "step", "before=%s after=%s active=%s press=%s" % (u0, u1, t, str(out)[:200]))
-    lane.check(bool(t.get("options_tool")), "BUG-3089: the Fillet tool stays open after the canvas commit", t)
+    lane.check(not t.get("options_tool"), "BUG-3089: the Fillet tool ends after its one use (OD-1)", t)
     live.esc_to_idle()
 
     _fillet_card(live, 2)
@@ -384,7 +401,7 @@ def undo(live, lane):
     ok, _v = live.ex("CAD.PRIMITIVE.CREATE", kind="box", name="UBox", length=live.mm(5), width=live.mm(5),
                      height=live.mm(5))
     lane.check(ok, "fixture: a box over MCP")
-    live.c.tool("view_set", camera="isometric", fit="all")
+    live.c.tool("view_set", camera="iso", fit="all")
     counts = lambda: live.gui(lambda d: (d.UndoCount, d.RedoCount, d.getObject("UBox") is not None))  # noqa: E731
     c0 = counts()
     for name, want in (("FoamCADRibbon_Std_Undo", (c0[0] - 1, c0[1] + 1, False)),
@@ -402,7 +419,7 @@ def undo(live, lane):
                                                                                             "geometry")},
                     "reply": str(out)[:300]})
     for chord, want in (("Ctrl+Z", (c0[0] - 1, c0[1] + 1, False)), ("Ctrl+Shift+Z", (c0[0], c0[1], True))):
-        live.c.tool("view_set", camera="isometric")
+        live.c.tool("view_set", camera="iso")
         live.keys(chord, wait_ms=1500)
         time.sleep(0.6)
         lane.check(counts() == want, "BUG-3092: %s does one step" % chord, {"counts": counts(), "want": want})
@@ -419,7 +436,7 @@ def tiles(live, lane):
     for name in ("TA", "TB"):
         live.ex("CAD.PRIMITIVE.CREATE", kind="box", name=name, length=live.mm(5), width=live.mm(5),
                 height=live.mm(5), position=[live.mm(0 if name == "TA" else 20), live.mm(0), live.mm(0)])
-    live.c.tool("view_set", camera="isometric", fit="all")
+    live.c.tool("view_set", camera="iso", fit="all")
     action = "FoamCAD_IsolateSelection"
     for attempt in range(3):
         live.select("TA")
@@ -480,7 +497,7 @@ def _menu_rect(name):
 def views(live, lane):
     live.esc_to_idle()
     live.ex("CAD.PRIMITIVE.CREATE", kind="box", name="VBox", length=live.mm(5), width=live.mm(5), height=live.mm(5))
-    live.c.tool("view_set", camera="isometric", fit="all")
+    live.c.tool("view_set", camera="iso", fit="all")
 
     def saved(doc):
         from Gui import commands_views  # 4-FQ: the views live in the camera store (BUG-2855/3070), not in Meta
@@ -498,7 +515,7 @@ def views(live, lane):
     u1 = live.undo()
     lane.check("ViewA" in after and u1 == (u0 or 0) + 1, "BUG-3078: Save View stores ViewA as one undo step",
                {"views": [before, after], "undo": [u0, u1], "open": str(out)[:200]})
-    live.c.tool("view_set", camera="isometric")
+    live.c.tool("view_set", camera="iso")
     live.keys("Ctrl+Z", wait_ms=1500)
     time.sleep(0.6)
     lane.check("ViewA" not in live.gui(saved), "BUG-3078: Ctrl+Z takes the saved view away",

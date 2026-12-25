@@ -33,6 +33,7 @@ def main():
     src = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(src))
     from Gui import preview as preview_module
+    from foamcad.scene.model import is_scene_object
 
     V = FoamApp.Vector
     passed = failed = 0
@@ -100,6 +101,10 @@ def main():
         obj = doc.addObject("Part::Feature", name)
         obj.Shape = shape
         return obj
+
+    def model_objects(doc):
+        """The objects but the scene, lights and grid a new document gets by itself (PLAN-028 PF01)."""
+        return [o.Name for o in doc.Objects if not is_scene_object(o)]
 
     def polygon(half, z, centre=(0.0, 0.0)):
         c = [V(centre[0] + x, centre[1] + y, z) for x, y in ((-half, -half), (half, -half), (half, half), (-half, half))]
@@ -202,10 +207,10 @@ def main():
         undo_before = len(doc.UndoNames)
         result = preview_result(dock)
         check("Fillet: the Variable preview plans", result is not None and str(result.status.value) == "PLANNED")
-        check("Fillet: preview commits nothing", len(doc.Objects) == 1 and abs(block.Shape.Volume - base) < 1e-9)
+        check("Fillet: preview commits nothing (%s)" % model_objects(doc), len(model_objects(doc)) == 1 and abs(block.Shape.Volume - base) < 1e-9)
         check("Fillet: Esc closes the tool", esc_closes(dock, fields["radius_start"][0]))
         check("Fillet: Esc leaves the model and undo stack alone",
-              len(doc.Objects) == 1 and len(doc.UndoNames) == undo_before)
+              len(model_objects(doc)) == 1 and len(doc.UndoNames) == undo_before)
 
         select(doc, ("Block", "Edge%d" % verticals[0]))
         dock = open_tool("Fillet")
@@ -303,8 +308,11 @@ def main():
         select(doc, ("Plate", "Face%d" % top), ("Plate", "Face%d" % left), ("Plate", "Face%d" % right))
         dock = open_tool("Fillet")
         fields = dock._foamcad_fields
-        check("Fillet: a face selection opens on Full round (%s)" % fields["radius_mode"][0].currentText(),
-              fields["radius_mode"][0].currentText() == "Full round")
+        # BUG-3614: picked faces open at Constant (their edges at one radius); Full round is a choice they go with
+        check("Fillet: three picked faces open on Constant (%s)" % fields["radius_mode"][0].currentText(),
+              fields["radius_mode"][0].currentText() == "Constant")
+        fields["radius_mode"][0].setCurrentText("Full round")
+        settle(0.3)
         undo_before = len(doc.UndoNames)
         result = resolve(dock._foamcad_apply())
         settle(0.6)
@@ -349,10 +357,10 @@ def main():
         undo_before = len(doc.UndoNames)
         dock._foamcad_request_preview()
         check("Sweep: the guided preview draws", wait_for(lambda: preview_module._OVERLAY[0] is not None, 60))
-        check("Sweep: preview creates nothing", len(doc.Objects) == 3)
+        check("Sweep: preview creates nothing (%s)" % model_objects(doc), len(model_objects(doc)) == 3)
         check("Sweep: Esc closes the tool", esc_closes(dock, fields["tolerance"][0]))
         check("Sweep: Esc leaves the model and undo stack alone",
-              len(doc.Objects) == 3 and len(doc.UndoNames) == undo_before and preview_module._OVERLAY[0] is None)
+              len(model_objects(doc)) == 3 and len(doc.UndoNames) == undo_before and preview_module._OVERLAY[0] is None)
         select(doc, "Profile", "Path")
         dock = open_tool("Sweep")
         dock._foamcad_picks[0].add_to("guide", "Guide")
@@ -416,7 +424,7 @@ def main():
         undo_before = len(doc.UndoNames)
         check("Loft: Esc closes the tool", esc_closes(dock, fields["fit_tolerance"][0]))
         check("Loft: Esc leaves the model and undo stack alone",
-              len(doc.Objects) == 3 and len(doc.UndoNames) == undo_before and preview_module._OVERLAY[0] is None)
+              len(model_objects(doc)) == 3 and len(doc.UndoNames) == undo_before and preview_module._OVERLAY[0] is None)
         select(doc, "S1", "S2", "S3")
         dock = open_tool("Loft")
         dock._foamcad_picks[0].rows["sections"][1]["interior"] = "Normal"

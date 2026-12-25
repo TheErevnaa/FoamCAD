@@ -101,6 +101,13 @@ try {
     $env:PYTHONPATH = $foamBin
     $env:PYTHONNOUSERSITE = '1'
     $foamArguments = @($foamEntry)
+    # BUG-4804: name an argument the chosen route does not use (stderr: stdout belongs to the MCP protocol)
+    if ($Gui -and $Checkpoints) {
+        [Console]::Error.WriteLine('[FoamCAD MCP] -Checkpoints is not used with -Gui: the FoamCAD window keeps its own checkpoints')
+    }
+    if ($ProcessId -and -not $Gui) {
+        [Console]::Error.WriteLine('[FoamCAD MCP] -ProcessId is only used with -Gui: add -Gui to attach to that window; this server works without one')
+    }
     if ($Gui -and -not $Resolve) {
         # BUG-2727: nothing may run before the server that answers the MCP handshake (a client gives it
         # 30 s; on a cold machine the window chooser and the FoamCAD start below used it up). The server
@@ -149,7 +156,8 @@ try {
             [Console]::Error.WriteLine("[FoamCAD MCP] attaching to live session $foamSession")
             $foamArguments += @('--session', $foamSession)
         }
-        ConvertTo-Json -Compress @($foamArguments | Select-Object -Skip 1 | ForEach-Object { [string]$_ })
+        # PLAN-038 F-15-1: letters beyond ASCII as JSON escapes, whatever the code page of the console
+        [regex]::Replace((ConvertTo-Json -Compress @($foamArguments | Select-Object -Skip 1 | ForEach-Object { [string]$_ })), '[^\x00-\x7F]', { '\u{0:x4}' -f [int][char]$args[0].Value })
         exit 0
     } else {
         if ($Document) {

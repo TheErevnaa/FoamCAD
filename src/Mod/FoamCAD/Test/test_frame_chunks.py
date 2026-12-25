@@ -16,7 +16,7 @@ _GUI = Path(__file__).resolve().parents[1] / 'Gui'
 
 def _load():
     stubs = {'FoamApp': types.ModuleType('FoamApp'), 'FoamGui': types.ModuleType('FoamGui')}
-    stubs['i18n'] = types.SimpleNamespace(tr=lambda text, context='FoamCAD': text)  # BUG-2459
+    stubs['i18n'] = types.SimpleNamespace(tr=lambda text, context='FoamCAD': text, kernel_words=str)  # BUG-2459
     with patch_modules(stubs):
         spec = importlib.util.spec_from_file_location('_under_test_statusbar_chunks', _GUI / 'statusbar.py')
         module = importlib.util.module_from_spec(spec)

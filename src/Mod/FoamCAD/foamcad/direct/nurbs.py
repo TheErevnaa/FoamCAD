@@ -322,7 +322,7 @@ def replace_face(shape, index: int, replacement):
 # ------------------------------------------------------------ document node
 
 
-class NurbsReplaceFace:
+class NurbsReplaceFace(stack.FollowsOriginal):
     """Proxy for a NURBS face replacement (3.9, ADR-RG1-001, ADR-RG7-001).
 
     FoamCAD serialises this class's module and name, so it must remain
@@ -392,6 +392,7 @@ class NurbsReplaceFace:
             "Release class from the Capability Assurance Matrix",
         )
         self._add_bound_properties(obj)
+        stack._add_frame_property(obj)
 
         obj.ReplacementFace = 1
         obj.Samples = DEFAULT_SAMPLES
@@ -434,6 +435,15 @@ class NurbsReplaceFace:
             "release_class": obj.ReleaseClass,
         }
 
+    @staticmethod
+    def _follow(obj):
+        """F-24-9: the face taken from the replacement is found again when an edit gave it another number."""
+        from ..cad.face_links import numbers  # noqa: PLC0415
+
+        face = numbers(obj, obj.Replacement, "ReplacementFace", "Face", [obj.ReplacementFace], one=1)[0][0]
+        if face != obj.ReplacementFace:
+            obj.ReplacementFace = face
+
     def execute(self, obj):
         """Recompute the replaced shape and re-derive its deviation bound."""
         base = getattr(obj, "Base", None)
@@ -460,14 +470,13 @@ class NurbsReplaceFace:
                 f"face; {len(targets)} were stored"
             )
 
-        signatures = list(getattr(obj, "TargetSignatures", []) or [])
         try:
-            resolved = stack._resolve_faces(base_shape, targets, signatures)
+            original = stack._relink(obj, base_shape)[0]  # F-24-7: follows a base body that was moved
         except stack.DirectEditError as exc:
             raise GeometryError(f"{obj.Name}: {exc}") from exc
 
-        original = resolved[0]
-        index = stack._face_index(targets[0])
+        index = stack._face_index(obj.Targets[0])
+        self._follow(obj)
 
         replacement_shape = replacement.Shape
         rf = int(obj.ReplacementFace)
@@ -493,6 +502,14 @@ class NurbsReplaceFace:
     def onDocumentRestored(self, obj):
         obj.Proxy = self
         self._add_bound_properties(obj)
+        if "BaseFrame" not in obj.PropertiesList:
+            stack._add_frame_property(obj)
+            obj.BaseFrame = stack._frame_now(obj)
+        if obj.Replacement and "ReplacementFaceSeen" not in obj.PropertiesList:
+            try:
+                self._follow(obj)
+            except ValueError:  # the next rebuild says it
+                pass
 
     def __getstate__(self):
         return None
@@ -531,6 +548,7 @@ def create(
     obj.TargetSignatures = [
         FaceSignature.of(faces[index - 1]).encode() if 1 <= index <= len(faces) else ""
     ]
+    obj.BaseFrame = stack._frame_now(obj)
 
     obj.ReplacementFace = int(replacement_face)
     obj.BoundaryTolerance = float(boundary_tolerance_mm)

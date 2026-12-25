@@ -22,18 +22,23 @@ import os
 import re
 import subprocess
 import sys
+import types
 import unittest
 import warnings
 from pathlib import Path
 
 TEST = Path(__file__).resolve().parent
+sys.path.insert(0, str(TEST))
+from _module_stubs import patch_modules  # noqa: E402
 MARKER = "test-hygiene-ok:"
 MUTATORS = {"setdefault", "update", "pop", "popitem", "clear", "__setitem__", "__delitem__"}
 # Loads every test module as `unittest discover` does; prints the stand-in modules (no import spec, no file) and
 # the environment variables that loading left behind.
 _LOAD = """
 import json, os, sys, unittest
-for name in ("PySide6.QtWidgets", "pivy.coin"):  # third-party libraries: what they set as they load is theirs
+# What these set as they load is theirs, not a test module's: third-party libraries, and the program itself when this
+# Python is the build's own (its start-up puts bin on PATH and makes the module Image).
+for name in ("PySide6.QtWidgets", "pivy.coin", "FoamApp"):
     try:
         __import__(name)
     except ImportError:
@@ -615,6 +620,38 @@ def build_literals(path):
 
 
 class ModuleStubsRestore(unittest.TestCase):
+    def test_a_module_bound_to_a_copy_of_an_earlier_with_is_dropped_too(self):
+        """A module imported in a `with` while setUpModule's install holds, bound to a class of a module of the first
+        `with` (solid_options, the FieldError of options_host), stayed in sys.modules, and test_lane3a_tools met two
+        FieldError classes."""
+        import types
+        sys.path.insert(0, str(TEST))
+        try:
+            import _module_stubs
+        finally:
+            sys.path.remove(str(TEST))
+        first, second = types.ModuleType("_p37_host"), types.ModuleType("_p37_options")
+        for module in (first, second):
+            module.__file__ = os.path.join(_module_stubs._ROOT, "Gui", module.__name__ + ".py")
+        stubs = _module_stubs.ModuleStubs({"_p37_stub": types.ModuleType("_p37_stub")})
+        try:
+            with stubs:
+                first.stub = sys.modules["_p37_stub"]
+                first.FieldError = type("FieldError", (ValueError,), {"__module__": "_p37_host"})
+                sys.modules["_p37_host"] = first
+            stubs.install()         # setUpModule
+            with stubs:             # a test's setUp
+                self.assertIs(sys.modules["_p37_host"], first)
+                second.FieldError = first.FieldError
+                sys.modules["_p37_options"] = second
+            self.assertNotIn("_p37_host", sys.modules)
+            self.assertNotIn("_p37_options", sys.modules, "left behind, bound to a module that is gone")
+            with stubs:
+                self.assertIs(sys.modules["_p37_options"], second)
+        finally:
+            for key in ("_p37_host", "_p37_options", "_p37_stub"):
+                sys.modules.pop(key, None)
+
     def test_a_swapped_in_package_does_not_leave_its_submodule_on_the_other_package(self):
         """BUG-4514: ModuleStubs drops a product package (Gui) bound to its stubs, puts it back in sys.modules while
         its tests run and the other package back afterwards. The restore of the package's attributes looked the
@@ -759,6 +796,20 @@ def cwd_output_defaults(path):
               and not os.path.isabs(first.value)):
             found.append("%s:%d %s saves %r in the working directory" % (path.name, node.lineno, name, first.value))
     return found
+
+
+class PatchModulesKeepsQtResources(unittest.TestCase):
+    """BUG-4958: test_draft_helpers_install imported the real Draft_rc inside a patch_modules, which dropped it again.
+    Qt reads its bytes through plain pointers, so a later test's first Qt resource ended the whole run."""
+
+    def test_a_resource_module_first_imported_meanwhile_stays(self):
+        resource, plain = types.ModuleType("zz_probe_rc"), types.ModuleType("zz_probe_plain")
+        resource.qt_resource_data = b"icons"
+        self.addCleanup(sys.modules.pop, "zz_probe_rc", None)
+        with patch_modules({}):
+            sys.modules["zz_probe_rc"], sys.modules["zz_probe_plain"] = resource, plain
+        self.assertIs(sys.modules.get("zz_probe_rc"), resource)
+        self.assertNotIn("zz_probe_plain", sys.modules)
 
 
 if __name__ == "__main__":

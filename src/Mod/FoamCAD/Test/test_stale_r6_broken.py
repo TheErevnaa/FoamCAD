@@ -154,15 +154,17 @@ class CopySelectAllTests(unittest.TestCase):
     def test_select_all_reports_the_count(self):
         objs = [_Obj("A"), _Obj("B"), _Obj("C")]
         dropped = []
-        with _Env(everything=objs) as env,                 patch("Gui.selection_tools.drop_datums_from_selection", lambda: dropped.append(1)):
+        with _Env(everything=objs) as env,                 patch("Gui.selection_tools.drop_datums_from_selection", lambda: dropped.append("datums")), \
+                patch("Gui.selection_tools.drop_unmodelled_from_selection", lambda: dropped.append("scene")):
             display.SelectAll().Activated()
         self.assertEqual(env.ran, [("Std_SelectAll", 0)])
         self.assertTrue(any("Selected 3 object(s)" in m for m in env.messages), env.messages)
-        self.assertEqual(dropped, [1])  # BUG-2892: datums leave the select-all
+        self.assertEqual(dropped, ["datums", "scene"])  # BUG-2892, BUG-5039: they leave the select-all
 
     def test_select_all_in_sketch_edit_keeps_the_sketcher_selection(self):
         dropped = []
-        with _Env(everything=[_Obj("A")]) as env,                 patch("Gui.selection_tools.drop_datums_from_selection", lambda: dropped.append(1)):
+        with _Env(everything=[_Obj("A")]) as env,                 patch("Gui.selection_tools.drop_datums_from_selection", lambda: dropped.append("datums")), \
+                patch("Gui.selection_tools.drop_unmodelled_from_selection", lambda: dropped.append("scene")):
             env.in_edit = object()
             display.SelectAll().Activated()
         self.assertEqual(env.ran, [("Std_SelectAll", 0)])

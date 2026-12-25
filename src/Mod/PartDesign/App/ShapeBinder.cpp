@@ -594,6 +594,7 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
     Part::TopoShape result;
     std::vector<Part::TopoShape> shapes;
     std::vector<std::pair<int, int>> shapeOwners;
+    std::vector<bool> isExternal;  // the shape is one of another document
     std::vector<const Base::Matrix4D*> shapeMats;
 
     bool forced = (Shape.getValue().IsNull() || (options & UpdateForced)) ? true : false;
@@ -796,6 +797,7 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
                 if (!shape.isNull()) {
                     shapes.push_back(shape);
                     shapeOwners.emplace_back(sidx, subidx);
+                    isExternal.push_back(obj->getDocument() != getDocument());
                     shapeMats.push_back(&res.first->second);
                 }
             }
@@ -858,8 +860,9 @@ void SubShapeBinder::update(SubShapeBinder::UpdateOption options)
         int idx = -1;
         for (auto& shape : shapes) {
             ++idx;
-            if (shape.Hasher && shape.getElementMapSize()
-                && shape.Hasher != getDocument()->getStringHasher()) {
+            // FoamCAD BUG-5054: ask for the document, not for the table of strings; a shape of this document that
+            // came with a change set has a table of its own, and its names must not change for that
+            if (shape.Hasher && shape.getElementMapSize() && isExternal[idx]) {
                 ss.str("");
                 ss << Data::POSTFIX_EXTERNAL_TAG << Data::ComplexGeoData::elementMapPrefix()
                    << Part::OpCodes::Shapebinder << ':' << shapeOwners[idx].first << ':'

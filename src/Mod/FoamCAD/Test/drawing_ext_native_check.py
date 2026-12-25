@@ -440,8 +440,13 @@ def case_section_kinds():
     al = ok("aligned section", run(facade, "DRAWING.VIEW.SECTION", base="Top", kind="aligned", side="+", name="Aligned",
                                     points=[[MM(0), MM(25), MM(0)], [MM(50), MM(25), MM(0)], [MM(80), MM(40), MM(0)]]))
     check("aligned uses the aligned strategy", doc.getObject("Aligned").ProjectionStrategy == "Aligned")
-    check("headless: the aligned section's thread result is announced as pending (the GUI check proves the geometry)",
-          any("worker thread" in str(w) for w in al.warnings) or artifact(al, "drawing_view")["edges"] > 0, str(al.warnings)[:200])
+    aligned = doc.getObject("Aligned")
+    w, h = view_box(aligned)
+    check("BUG-4832: headless, the aligned section is drawn, with no warning that it is not",
+          not [w for w in al.warnings if "scale reduced" not in str(w)]
+          and artifact(al, "drawing_view")["edges"] == len(aligned.getVisibleEdges()) > 0, str(al.warnings)[:200])
+    check("its pieces are unfolded side by side at the plate's height", abs(h - 20 * aligned.Scale) < 1.0
+          and w > 80 * aligned.Scale, "%s x %s scale %s" % (w, h, aligned.Scale))
     check("a failed section leaves no cutting line behind", doc.getObject("BadPath") is None and doc.getObject("Bad2Path") is None)
 
 

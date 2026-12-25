@@ -15,8 +15,10 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 
 
 def _number_list(text, count, label):
+    from foamcad.cad.number_text import read_list  # noqa: PLC0415
+
     try:
-        numbers = [float(part) for part in str(text).replace(";", ",").split(",") if part.strip()]
+        numbers = read_list(str(text), count)
     except ValueError:
         raise ValueError(tr("%s: write numbers separated by commas (got %r)") % (label, str(text))) from None
     if len(numbers) != count:
@@ -95,7 +97,7 @@ def scale_params(values, targets):
 
 
 #: D18 (SolidWorks parity): the Scale panel's "Scale about" choices; Centroid is the default.
-SCALE_ABOUT = ("Centroid", "Origin", "Coordinate system", "Anchor point")
+SCALE_ABOUT = ("Centroid", "Bounding box centre", "Origin", "Coordinate system", "Anchor point")
 
 
 def scale_about(values):
@@ -103,6 +105,8 @@ def scale_about(values):
     choice = str(values.get("about") or SCALE_ABOUT[0])
     if choice == "Centroid":
         return "centre_of_mass"  # i18n-ok: CAD.SCALE about value
+    if choice == "Bounding box centre":  # BUG-4789
+        return "bounding_box_centre"  # i18n-ok: CAD.SCALE about value
     if choice == "Origin":
         return "origin"  # i18n-ok: CAD.SCALE about value
     if choice == "Coordinate system":

@@ -16,9 +16,9 @@ except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
     from drafting_panels import (  # type: ignore[no-redef]
         DIRECTIONS, bridge_fields, bridge_params, stretch_request, trim_request)
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def select_drafting_tab():  # pragma: no cover - GUI
@@ -49,8 +49,10 @@ def install_draft_helpers():  # pragma: no cover - GUI
     and Split (BUG-990/991) and typed points in every point prompt (PLAN-021 A3-19). To run before any Draft_*
     command starts."""
     from .draft_coords import install_coordinate_entry  # noqa: PLC0415
+    from . import draft_placement  # noqa: PLC0415
     from .draft_route import route_draw_tools  # noqa: PLC0415 - M7 OD-4
 
+    draft_placement.install()  # BUG-4769: before the routes, whose fallback is the commit they find
     route_draw_tools()
 
     route_draft_tools_through_facade()
@@ -527,6 +529,12 @@ def take_typed_point(bar, which):  # pragma: no cover - GUI
     draft_coords'). Returns whether the key was handled."""
     if which != "yValue" or not (bar.sourceCmd or bar.pointcallback) or not bar.labelx.isVisible():
         return False
+    import FoamApp  # noqa: PLC0415
+
+    from .draft_coords import value_problem  # noqa: PLC0415
+
+    if value_problem(bar.yValue.text(), FoamApp.Units.Quantity, bar.yValue, False):
+        return False  # draft_coords' own check comes next and refuses it; the point was taken with the Y before
     bar.validatePoint()
     return True
 
@@ -720,10 +728,11 @@ class _ModelessUi:
         dialog = self._gui.PySideUic.loadUi(*args, **kwargs)
         add_make_current(dialog)
         decorate = add_layer_lock(dialog)
+        fold_buttons(dialog)
         modeless(dialog)
         if decorate is not None:  # the rows exist only once the stock code filled them, just before exec_
             host = dialog.exec_
-            dialog.exec_ = lambda: (quietly(decorate), host())[1]
+            dialog.exec_ = lambda: (quietly(decorate), show_whole(host()))[1]
         return dialog
 
 
@@ -762,6 +771,49 @@ def quietly(cleanup):
     except (RuntimeError, ReferenceError):
         return False
     return True
+
+
+def fold_buttons(dialog):  # pragma: no cover - GUI
+    """PLAN-038 F-19-6: the stock form has all its buttons in one row, wider than the panel that shows it, so Cancel
+    and OK lay outside. Two in a row, those two last."""
+    try:
+        from PySide import QtWidgets  # noqa: PLC0415
+    except ImportError:  # headless: no dialog
+        return
+    if not isinstance(dialog, getattr(QtWidgets, "QWidget", ())):
+        return
+    row = dialog.findChild(QtWidgets.QHBoxLayout, "horizontalLayout")
+    buttons = []
+    while row.count():
+        widget = row.takeAt(0).widget()
+        if widget is not None:
+            buttons.append(widget)
+    last = [dialog.buttonCancel, dialog.buttonOK]
+    grid = QtWidgets.QGridLayout()
+    actions = [button for button in buttons if button not in last]
+    for index, button in enumerate(actions + [None] * (len(actions) % 2) + last):
+        if button is not None:
+            grid.addWidget(button, index // 2, index % 2)
+    row.addLayout(grid)
+    dialog.tree.setMinimumHeight(130)  # the button rows must not press the list down to one layer
+
+
+def show_whole(dock):  # pragma: no cover - GUI
+    """PLAN-038 F-19-6: the panel opens as high as the form needs, so Cancel and OK show without scrolling."""
+    if dock is not None:
+        import FoamGui  # noqa: PLC0415
+        from PySide import QtCore, QtWidgets  # noqa: PLC0415
+
+        def fit():  # the scroll range is what does not show; it is right only once the dock is laid out
+            hidden = dock.widget().verticalScrollBar().maximum()
+            window = FoamGui.getMainWindow()
+            above = window.findChild(QtWidgets.QDockWidget, "FoamCADStructure")
+            if hidden and above is not None:
+                window.resizeDocks([above, dock], [above.height() - hidden, dock.height() + hidden],
+                                   QtCore.Qt.Vertical)
+
+        QtCore.QTimer.singleShot(100, lambda: quietly(fit))
+    return dock
 
 
 def make_layer_manager_modeless():  # pragma: no cover - GUI
@@ -860,7 +912,7 @@ def add_layer_lock(dialog):  # pragma: no cover - GUI
 
         def done(result):
             if result is None or not result.succeeded:
-                user_error(tr("[FoamCAD] Lock: %s\n") % (getattr(result, "message", "") or tr("refused")))
+                user_error(tr("[FoamCAD] Lock: %s\n") % (kernel_words(getattr(result, "message", "")) or tr("refused")))
                 return
             apply_layer_locks(doc)
             quietly(decorate)  # the Layer Manager may have closed meanwhile
@@ -934,14 +986,15 @@ def open_new_layer():  # pragma: no cover - GUI
 
         def made(result):
             if result is None or not result.succeeded:
-                user_error(tr("[FoamCAD] New Layer: %s\n") % (getattr(result, "message", "") or tr("refused")))
+                user_error(tr("[FoamCAD] New Layer: %s\n") % (
+                    kernel_words(getattr(result, "message", "")) or tr("refused")))
             elif values.get("current") and result.created and hasattr(FoamGui, "draftToolBar"):
                 FoamGui.draftToolBar.setAutoGroup(result.created[-1].identifier)
 
         return call(invoke, "DRAFT.LAYER", made, **params)
 
     return show_options("Draft_Layer", "New Layer", fields, apply,
-                        instructions="Type the layer name; Done creates it (one undo step), Esc cancels.",
+                        instructions=tr("Type the layer name; Done creates it (one undo step), Esc cancels."),
                         prompt=tr("Type the layer name, then Done."))
 
 
@@ -987,8 +1040,8 @@ def install_draft_furniture():  # pragma: no cover - GUI
 def install_quick_trim():  # pragma: no cover - GUI
     """PLAN-021 A3-23: Trim/Extend started with nothing selected works in quick mode: the click on a line or
     open wire carries its nearer end to the nearest crossing with any other visible object (trim or extend,
-    ``DRAFT.MODIFY trim_extend`` with that boundary: one undo step), and the tool stays armed for the next
-    click; Esc ends it. Where no crossing exists, or with a selection made first, the stock drag runs.
+    ``DRAFT.MODIFY trim_extend`` with that boundary: one undo step), and a double-clicked tool stays armed for the
+    next click (OD-1); Esc ends it. Where no crossing exists, or with a selection made first, the stock drag runs.
     Idempotent; returns whether it is installed."""
     try:
         from draftguitools import gui_trimex  # noqa: PLC0415
@@ -1075,11 +1128,15 @@ def quick_trim(tool):  # pragma: no cover - GUI
 
     def done(final):
         if final is None or not final.succeeded:
-            user_error(tr("[FoamCAD] Trim/Extend: %s\n") % (getattr(final, "message", "") or tr("refused")))
+            user_error(tr("[FoamCAD] Trim/Extend: %s\n") % (
+                kernel_words(getattr(final, "message", "")) or tr("refused")))
             return
         from PySide import QtCore  # noqa: PLC0415
 
-        QtCore.QTimer.singleShot(0, _rearm_trim)
+        from .options_host import stays_open  # noqa: PLC0415
+
+        if stays_open():  # OD-1: a single click trims once
+            QtCore.QTimer.singleShot(0, _rearm_trim)
 
     when_done(result, done)  # 2D.2: re-armed when its worker ends, on the trimmed geometry
     return True
@@ -1128,6 +1185,7 @@ def open_fillet():  # pragma: no cover - GUI
     from foamcad.facade import Quantity  # noqa: PLC0415
 
     from .commands import invoke  # noqa: PLC0415
+    from .draft_route import current_layer  # noqa: PLC0415
     from .drafting_panels import fillet_params, fillet_picks, scaled_radius  # noqa: PLC0415
     from .options_host import OptionField, show_options  # noqa: PLC0415
     from .sketch_tools import _clear_ghost_with, clear_ghost, show_polylines  # noqa: PLC0415
@@ -1233,11 +1291,12 @@ def open_fillet():  # pragma: no cover - GUI
             pass
         preferences.SetBool("DraftFilletReplaces", bool(values.get("delete", False)))
         return invoke("DRAFT.MODIFY", action="fillet", objects=[o.Name for o in objects],  # BUG-2604: names
-                      radius=Quantity(params["radius"], "mm"), chamfer=params["chamfer"], delete=params["delete"])
+                      radius=Quantity(params["radius"], "mm"), chamfer=params["chamfer"], delete=params["delete"],
+                      **current_layer())  # BUG-4790
 
     dock = show_options("Draft_Fillet", "Fillet", fields, apply, preview=ghost,
-                        instructions="Pick two edges that meet at a corner, type the radius; Done applies "
-                                     "(one undo step), Esc cancels.",
+                        instructions=tr("Pick two edges that meet at a corner, type the radius; Done applies "
+                                     "(one undo step), Esc cancels."),
                         prompt=tr("Pick two edges that meet at a corner, then type the radius."))
     if dock is not None:
         holder.append(dock)
@@ -1260,7 +1319,7 @@ def route_path_array_to_options():  # pragma: no cover - GUI
     tool = gui_patharray.PathArray
     if getattr(tool, "_foamcad_routed", False):
         return True
-    tool.Activated = lambda self, name="Path array": open_path_array()
+    tool.Activated = lambda self, name="Path array": open_path_array(link=self.use_link)  # BUG-4805: Path Link Array
     tool._foamcad_routed = True
     return True
 
@@ -1270,16 +1329,18 @@ PATH_ALIGN_CHOICES = {"Off (keep the base's orientation)": "off", "Original": "o
                       "Tangent": "tangent"}
 
 
-def path_array_params(values, base, path):
-    """M7 OD-7: the Path Array card's values as ``DRAFT.MODIFY`` array_path parameters (pure)."""
+def path_array_params(values, base, path, edges=()):
+    """M7 OD-7: the Path Array card's values as ``DRAFT.MODIFY`` array_path parameters (pure); *edges*: the edges of
+    the path that were picked (BUG-4791), none for the whole path."""
     count = int(values.get("count") or 0)
     if count < 2:
         raise ValueError(tr("a path array needs at least 2 copies"))
     return {"action": "array_path", "objects": [base], "path": path, "count": count,
-            "align": PATH_ALIGN_CHOICES.get(values.get("align"), "off"), "link": bool(values.get("link", False))}
+            "align": PATH_ALIGN_CHOICES.get(values.get("align"), "off"), "link": bool(values.get("link", False)),
+            **({"path_edges": list(edges)} if edges else {})}
 
 
-def open_path_array():  # pragma: no cover - GUI
+def open_path_array(link=False):  # pragma: no cover - GUI
     from types import SimpleNamespace  # noqa: PLC0415
 
     import FoamApp  # noqa: PLC0415
@@ -1288,21 +1349,24 @@ def open_path_array():  # pragma: no cover - GUI
     from foamcad.cad.draft_2d import path_array_outlines  # noqa: PLC0415
 
     from .commands import invoke  # noqa: PLC0415
+    from .draft_route import current_layer  # noqa: PLC0415
     from .options_host import OptionField, show_options  # noqa: PLC0415
     from .sketch_tools import _clear_ghost_with, clear_ghost, show_polylines  # noqa: PLC0415
     from .statusbar import user_error  # noqa: PLC0415
 
-    selection = [sel.Object for sel in FoamGui.Selection.getSelectionEx("", 0)]
+    picked = FoamGui.Selection.getSelectionEx("", 0)
+    selection = [sel.Object for sel in picked]
     if len(selection) != 2 or not getattr(getattr(selection[1], "Shape", None), "Edges", None):
         user_error(tr("[FoamCAD] Path Array: select the object to repeat, then the path (a wire or curve)\n"))
         return None
     base, path = selection[0].Name, selection[1].Name
+    edges = [name for name in picked[1].SubElementNames if name.startswith("Edge")]
     fields = (
         OptionField("count", "Copies", "int", 4, minimum=2, maximum=1000,
                     help="Copies along the path, the first at its start and the last at its end."),
         OptionField("align", "Alignment", "choice", next(iter(PATH_ALIGN_CHOICES)), tuple(PATH_ALIGN_CHOICES),
                     help="Off keeps each copy turned as the base; the others turn it with the path (Draft AlignMode)."),
-        OptionField("link", "Link array", "bool", False,
+        OptionField("link", "Link array", "bool", link,
                     help="Copies are links to the base (lighter; they follow it) instead of one fused shape."),
     )
 
@@ -1312,11 +1376,12 @@ def open_path_array():  # pragma: no cover - GUI
 
     def ghost(values):
         try:
-            params = path_array_params(values, base, path)
+            params = path_array_params(values, base, path, edges)
         except ValueError as exc:
             return refused(str(exc))
         try:
-            lines = path_array_outlines(FoamApp.ActiveDocument, base, path, params["count"], params["align"])
+            lines = path_array_outlines(FoamApp.ActiveDocument, base, path, params["count"], params["align"],
+                                        edges=edges)
         except Exception:  # noqa: BLE001 - no ghost for this path; Done still reports the real result
             lines = []
         clear_ghost()
@@ -1330,14 +1395,14 @@ def open_path_array():  # pragma: no cover - GUI
     def apply(values):
         clear_ghost()
         try:
-            params = path_array_params(values, base, path)
+            params = path_array_params(values, base, path, edges)
         except ValueError as exc:
             return refused(str(exc))
-        return invoke("DRAFT.MODIFY", **params)
+        return invoke("DRAFT.MODIFY", **params, **current_layer())  # BUG-4790
 
     dock = show_options("Draft_PathArray", "Path Array", fields, apply, preview=ghost,
-                        instructions="Copies of {base} along {path}. Done makes the array (one undo step), "
-                                     "Esc cancels.".format(base=selection[0].Label, path=selection[1].Label),
+                        instructions=tr("Copies of {base} along {path}. Done makes the array (one undo step), "
+                                        "Esc cancels.").format(base=selection[0].Label, path=selection[1].Label),
                         prompt=tr("Set the copies and alignment, then Done."))
     _clear_ghost_with(dock)
     return dock
@@ -1467,7 +1532,7 @@ def open_bridge(direction):  # pragma: no cover - GUI
         return call(invoke, "DRAFT.SKETCH.BRIDGE", converted, **params)
 
     return show_options("Draft_" + direction, title, bridge_fields(direction, selection, layers), apply,
-                        instructions="Done converts and adds one undo step, Esc cancels.",  # M7 D-B084-2
+                        instructions=tr("Done converts and adds one undo step, Esc cancels."),  # M7 D-B084-2
                         prompt=tr("Set the options, then Done."))
 
 
@@ -1565,7 +1630,8 @@ def route_draft_tools_through_facade():  # pragma: no cover - GUI
                 return stock_stretch(self)
             region, delta = stretch_request(picked, tuple(self.displacement))
             result = invoke("DRAFT.MODIFY", action="stretch", objects=[o[0].Name for o in ops],  # BUG-2604: names
-                            region=[[mm(c) for c in corner] for corner in region], delta=[mm(c) for c in delta])
+                            region=[[mm(c) for c in corner] for corner in region], delta=[mm(c) for c in delta],
+                            picked=[[mm(c) for c in p] for p in picked])  # BUG-4746: the region has no height
             when_done(result, lambda final: final is not None and not final.succeeded and user_error(
                 tr("[FoamCAD] Stretch: %s\n") % (final.message or tr("refused"))))  # 2D.2: reported when it ends
             self.finish()

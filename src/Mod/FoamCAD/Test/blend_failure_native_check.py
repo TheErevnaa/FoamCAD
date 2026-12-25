@@ -4,7 +4,7 @@ r"""BUG-2263 / BUG-2274 / BUG-2275 native check: a blend OCCT cannot make, throu
 Run: python Distribution/gui_evidence.py --script Test/blend_failure_native_check.py   (live GUI, offload on)
 
 Fixture: Pusher_Drone.foamcad (N:\FoamCAD\Pusher_Drone.foamcad) Airframe edges 13, 14, 18-21 at r 3-5 mm, the
-wing-to-boom junction OCCT cannot blend. FOAMCAD_BLEND_FIXTURE overrides the path; absent = the check is skipped
+wing-to-boom junction OCCT cannot blend. FOAMCAD_BLEND_FIXTURE overrides the path; absent = [FAIL], nothing was measured
 and says so. Asserted: the GUI process survives both modes, each call returns a failed (not planned/committed)
 result with a diagnosis, the call is bounded (default 120 s), the document is unchanged, and CAD.DISPLAY.SET
 still commits afterwards (BUG-2275).
@@ -57,13 +57,13 @@ def _offloaded_outcome(doc):
 
 def main():
     if not os.path.isfile(FIXTURE):
-        print("[SKIP] fixture %s not present" % FIXTURE, flush=True)
-        return
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % FIXTURE, False)
+        raise RuntimeError("blend_failure_native_check failed")
     doc = FoamApp.openDocument(FIXTURE)
     base = "Airframe"
     if doc.getObject(base) is None:
-        print("[SKIP] the fixture has no %s object" % base, flush=True)
-        return
+        check("the model %s has the object %s, nothing was measured (BUG-4452)" % (FIXTURE, base), False)
+        raise RuntimeError("blend_failure_native_check failed")
     objects = len(doc.Objects)
     pid = os.getpid()
     for mode in (ExecutionMode.DRY_RUN, ExecutionMode.EXECUTE):

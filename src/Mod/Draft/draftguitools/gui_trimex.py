@@ -87,6 +87,7 @@ class Trimex(gui_base_original.Modifier):
         """Execute when the command is called."""
         super().Activated(name="Trimex")
         self.edges = []
+        self.face = None
         self.placement = None
         self.ghost = []
         self.linetrack = None
@@ -130,18 +131,22 @@ class Trimex(gui_base_original.Modifier):
                 # simple extrude mode, the object itself is extruded
                 pass
             elif len(sel.SubObjects) == 1 and sel.SubObjects[0].ShapeType == "Face":
-                # face extrude mode, a new object is created
-                self.obj = self.doc.addObject("Part::Feature", "Face")
-                self.obj.Shape = sel.SubObjects[0]
+                # face extrude mode, a new object is created with the extrusion
+                # (trimObject), so that Esc leaves the model as it was
+                self.face = sel.SubObjects[0]
             else:
                 self.obj = None
                 self.finish()
                 _err(translate("draft", "Only a single face can be extruded"))
                 return
             self.extrudeMode = True
-            self.normal = self.obj.Shape.Faces[0].normalAt(0.5, 0.5)
-            self.ghost = [trackers.ghostTracker([self.obj]), trackers.lineTracker(dotted=True)]
-            self.ghost += [trackers.lineTracker() for _ in self.obj.Shape.Vertexes]
+            self.shape = self.obj.Shape if self.face is None else self.face
+            self.normal = self.shape.Faces[0].normalAt(0.5, 0.5)
+            self.ghost = [
+                trackers.ghostTracker([self.obj if self.face is None else self.face]),
+                trackers.lineTracker(dotted=True),
+            ]
+            self.ghost += [trackers.lineTracker() for _ in self.shape.Vertexes]
         else:
             # normal wire trimex mode
             self.color = self.obj.ViewObject.LineColor
@@ -253,7 +258,7 @@ class Trimex(gui_base_original.Modifier):
 
     def extrude(self, shift=False, real=False):
         """Redraw the ghost in extrude mode."""
-        self.newpoint = self.obj.Shape.Faces[0].CenterOfMass
+        self.newpoint = self.shape.Faces[0].CenterOfMass
         dvec = self.point.sub(self.newpoint)
         if not shift:
             delta = DraftVecUtils.project(dvec, self.normal)
@@ -273,7 +278,7 @@ class Trimex(gui_base_original.Modifier):
         self.ghost[1].p2(self.newpoint + dvec)
         # Update the vertex lineTrackers:
         for i in range(2, len(self.ghost)):
-            base = self.obj.Shape.Vertexes[i - 2].Point
+            base = self.shape.Vertexes[i - 2].Point
             self.ghost[i].p1(base)
             self.ghost[i].p2(base + delta)
         return delta.Length
@@ -432,6 +437,9 @@ class Trimex(gui_base_original.Modifier):
             # print("delta", delta)
             self.doc.openTransaction("Extrude")
             Gui.addModule("Draft")
+            if self.face is not None:
+                self.obj = self.doc.addObject("Part::Feature", "Face")
+                self.obj.Shape = self.face
             obj = Draft.extrude(self.obj, delta, solid=True)
             self.doc.commitTransaction()
             self.obj = obj

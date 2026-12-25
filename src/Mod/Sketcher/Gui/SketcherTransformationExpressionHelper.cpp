@@ -23,6 +23,7 @@
 
 #include "SketcherTransformationExpressionHelper.h"
 
+#include <Base/Tools.h>
 #include <Gui/Command.h>
 #include <Mod/Sketcher/App/SketchObject.h>
 
@@ -162,7 +163,7 @@ bool SketcherTransformationExpressionHelper::tryApplyExpressionToConstraint(
                     "%s.setExpression('Constraints[%d]', '%s')",
                     sketchObj.c_str(),
                     static_cast<int>(constraintIndex),
-                    expression->toString().c_str()
+                    Base::Tools::escapeEncodeString(expression->toString()).c_str()
                 );
                 return true;
             }

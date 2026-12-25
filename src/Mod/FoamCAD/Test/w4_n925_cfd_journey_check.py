@@ -316,21 +316,14 @@ def _journey_external(s, out_root):
     note("after the edit: publishable=%s blocking=%s" % (payload and payload["publishable"], block[:4]))
     out2 = out_root / "ext_publish_after_edit"
     r = s.run("PUB.PUBLISH_PACKAGE", output_dir=str(out2))
-    check(not r.succeeded and not (out2 / "manifest.json").exists() and bool(block),
-          "revalidate: edit leaves regions pending review -> publish refused, findings named, nothing written",
-          (r.message, block[:3]))
+    # PLAN-038 F-11-28: each face is known by what it comes from, so the names follow the edit; the areas below prove it
+    check(landed(r) and not block, "revalidate: the names follow the edit and nothing waits for a review", (r.message, block[:3]))
     queue = (art(s.run("SEM.REVIEW.LIST"), "review_queue") or {})
     entries = queue.get("entries") or queue.get("regions") or []
-    names = sorted(e["display_name"] for e in entries)
-    note("review queue after the edit: %s" % names)
-    check(bool(entries), "review: the queue lists the regions whose mapping moved", queue and list(queue))
-    for e in entries:
-        rr = s.run("SEM.REVIEW.RESOLVE", region=e["sem_id"], decision="accept")
-        check(landed(rr), "review: %s accepted by the reviewer" % e["display_name"], rr.message)
+    check(not entries, "review: the queue is empty", [e["display_name"] for e in entries])
     r, payload = s.validation()
     block = [(b["id"], b.get("entity")) for b in (payload or {}).get("blocking", [])]
-    check(payload is not None and payload["publishable"], "revalidate: publishable after the review", block[:4])
-    r = s.run("PUB.PUBLISH_PACKAGE", output_dir=str(out2))
+    check(payload is not None and payload["publishable"], "revalidate: publishable", block[:4])
     check(landed(r) and (out2 / "manifest.json").exists(), "revalidate: package written", r.message)
     man2 = read_package(out2, "revalidate")
     check_areas(man2, 200.0, "revalidate")
@@ -449,9 +442,10 @@ def _journey_internal(s, out_root):
     check(landed(r), "regions: Manifold wall named (6 faces)", r.message)
     r = s.run("SEM.RENAME.DISPLAY", region=cav, name="Air")
     check(landed(r) and cav, "regions: the extraction's own fluid volume region renamed Air", r.message)
-    hface = [i for i, f in enumerate(s.doc.getObject("Heater").Shape.Faces, 1)]
+    contact = {c["solid_face"] for c in cht["solid_faces"]}  # F-11-19: CHT Contact names it as a side of the interface
+    hface = [i for i, f in enumerate(s.doc.getObject("Heater").Shape.Faces, 1) if "Face%d" % i not in contact]
     r = s.run("SEM.SURFACE.CREATE", name="Heater skin", role="wall", members=["Heater.Face%d" % i for i in hface])
-    check(landed(r), "regions: heater skin named (all %d faces)" % len(hface), r.message)
+    check(landed(r), "regions: heater skin named (the other %d faces)" % len(hface), r.message)
     r = s.run("SEM.VOLUME.CREATE", name="Heater solid", role="solid_volume", members=["Heater"])
     check(landed(r), "regions: heater solid volume named", r.message)
     # BUG-1863: extraction names the openings but never classifies them; SEM.SURFACE.CLASSIFY is the step
@@ -537,6 +531,10 @@ def _journey_internal(s, out_root):
             r = s.run("SEM.SURFACE.CREATE", name="R18 wall", role="wall", members=open_faces)
             note("R18 wall over the %d faces the replacement could not carry: %s %s" % (
                 len(open_faces), r.status, str(r.message)[:120]))
+        # F-11-19: the interface lost its side on the replaced fluid; CHT Contact again pairs the contact faces
+        r = s.run("CFD.CHT_SPLIT", fluid=new_fluid, solid="Heater")
+        check(landed(r) and sum(1 for x in s.regions.regions.values() if x.pair is not None) == 1,
+              "recover: CHT Contact again replaces the interface that lost its side", r.message)
     r, payload = s.validation(require_fluid_volume=True)
     rows = [(b["id"], b.get("entity"), b.get("why", "")[:90]) for b in (payload or {}).get("blocking", [])]
     note("after naming the faces the replacement could not carry: publishable=%s blocking=%s" % (

@@ -19,7 +19,7 @@ import time
 import traceback
 from pathlib import Path
 
-FIXTURE = r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\sessions\w4-draft-b\M7.foamcad"
+FIXTURE = Path(__file__).resolve().parent / "fixtures" / "bug4092_m7.foamcad"
 VOLUME = 73177.141838
 CHAIN = ("Revolution", "PullRadius", "PullRadius001", "PullRadius002", "PullRadius003", "Chamfer", "Body")
 

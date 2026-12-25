@@ -38,6 +38,7 @@
 #include <App/Application.h>
 #include <App/Document.h>
 #include <App/Expression.h>
+#include <Base/Tools.h>
 #include <Gui/Application.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/CommandT.h>
@@ -681,11 +682,11 @@ void ConstraintView::swapNamedOfSelectedItems()
         return;
 
     ConstraintItem* item1 = static_cast<ConstraintItem*>(items[0]);
-    std::string escapedstr1 = Base::Tools::escapedUnicodeFromUtf8(
-        item1->sketch->Constraints[item1->ConstraintNbr]->Name.c_str());
+    std::string escapedstr1 = Base::Tools::escapeEncodeString(
+        item1->sketch->Constraints[item1->ConstraintNbr]->Name);
     ConstraintItem* item2 = static_cast<ConstraintItem*>(items[1]);
-    std::string escapedstr2 = Base::Tools::escapedUnicodeFromUtf8(
-        item2->sketch->Constraints[item2->ConstraintNbr]->Name.c_str());
+    std::string escapedstr2 = Base::Tools::escapeEncodeString(
+        item2->sketch->Constraints[item2->ConstraintNbr]->Name);
 
     // In commit 67800ec8c (21 Jul 2015) the implementation of
     // on_listWidgetConstraints_itemChanged() has changed ensuring that a name of a constraint
@@ -1220,7 +1221,10 @@ void TaskSketcherConstraints::onListWidgetConstraintsItemChanged(QListWidgetItem
         Gui::Command::openCommand(QT_TRANSLATE_NOOP("Command", "Rename sketch constraint"));
         try {
             Gui::cmdAppObjectArgs(
-                sketch, "renameConstraint(%d, u'%s')", it->ConstraintNbr, newName.c_str());
+                sketch,
+                "renameConstraint(%d, u'%s')",
+                it->ConstraintNbr,
+                Base::Tools::escapeEncodeString(newName));
             Gui::Command::commitCommand();
         }
         catch (const Base::Exception& e) {

@@ -59,6 +59,12 @@ def open_dxf(path):
     return dock
 
 
+def model_count(doc):
+    """The objects of the model; the scene (lights, grid) joins a new document on its own (PLAN-028 SC19)."""
+    from foamcad.scene.model import is_scene_object
+    return len([o for o in doc.Objects if not is_scene_object(o)])
+
+
 def extrusion_volume(doc):
     return sum(o.Shape.Volume for o in doc.Objects if o.TypeId == "Part::Extrusion")
 
@@ -78,14 +84,14 @@ def main():
 
     # A1/A2/A3: nested loops, bulges, inch units, extrude, one undo, ribbon undo
     def a1():
-        n_obj, undo0 = len(doc.Objects), doc.UndoCount
+        n_obj, undo0 = model_count(doc), doc.UndoCount
         dock = open_dxf(files["inch"])
         text = summary()
         regions = L.window.findChild(QtWidgets.QListWidget, "FoamCADDxfRegions")
         record("A1 inch DXF preview", GUI, '"2 closed regions, 0 open chains (3 holes)", 2 listed regions',
                text == "2 closed regions, 0 open chains (3 holes)" and regions is not None and regions.count() == 2,
                "summary %r, region rows %s, objects/undo unchanged %s" % (
-                   text, regions.count() if regions else None, len(doc.Objects) == n_obj and doc.UndoCount == undo0))
+                   text, regions.count() if regions else None, model_count(doc) == n_obj and doc.UndoCount == undo0))
         L.tick(L.field(dock, "extrude"), True)
         L.type_number(L.field(dock, "distance"), T)
         n = L.commit(doc)
@@ -99,13 +105,13 @@ def main():
         L.close_tool()
         QtTest_click_undo()
         record("A3 ribbon Undo removes the import", GUI + " (Std_Undo ribbon button)",
-               "object count back to %d" % n_obj, len(doc.Objects) == n_obj,
-               "objects %d (was %d)" % (len(doc.Objects), n_obj))
+               "object count back to %d" % n_obj, model_count(doc) == n_obj,
+               "objects %d (was %d)" % (model_count(doc), n_obj))
 
     run_step("A1-A3", a1)
 
     def a4():
-        n_obj = len(doc.Objects)
+        n_obj = model_count(doc)
         dock = open_dxf(files["mm"])
         text = summary()
         L.tick(L.field(dock, "extrude"), True)
@@ -122,13 +128,13 @@ def main():
     run_step("A4", a4)
 
     def a5():
-        n_obj, undo0 = len(doc.Objects), doc.UndoCount
+        n_obj, undo0 = model_count(doc), doc.UndoCount
         dock = open_dxf(files["unitless"])
         text = summary()
         L.tick(L.field(dock, "extrude"), True)
         L.click_done(dock)
         wait(500)
-        changed = len(doc.Objects) != n_obj or doc.UndoCount != undo0
+        changed = model_count(doc) != n_obj or doc.UndoCount != undo0
         record("A5a unitless file, units auto", GUI, "summary asks for a unit; Done changes nothing",
                ("unit" in text.lower()) and not changed, "summary %r, document changed %s" % (text[:100], changed))
         dock = L.options_dock() or dock
@@ -141,7 +147,7 @@ def main():
     run_step("A5", a5)
 
     def a6():
-        n_obj = len(doc.Objects)
+        n_obj = model_count(doc)
         dock = open_dxf(files["gap"])
         before = summary()
         for group in (getattr(dock, "_foamcad_groups", {}) or {}).values():

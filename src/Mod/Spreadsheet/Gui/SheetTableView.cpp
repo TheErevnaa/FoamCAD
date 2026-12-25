@@ -36,12 +36,14 @@
 #include <App/Application.h>
 #include <App/AutoTransaction.h>
 #include <App/Document.h>
+#include <App/DocumentObserver.h>
 #include <App/Range.h>
 #include <Base/Reader.h>
 #include <Base/Stream.h>
 #include <Base/Writer.h>
 #include <Gui/Application.h>
 #include <Gui/CommandT.h>
+#include <Gui/FileDialog.h>
 #include <Gui/MainWindow.h>
 #include <Mod/Spreadsheet/App/Cell.h>
 
@@ -266,8 +268,13 @@ void SheetTableView::onConfSetup()
 void SheetTableView::cellProperties()
 {
     PropertiesDialog dialog {sheet, selectedRanges()};
+    const App::DocumentObjectWeakPtrT alive(sheet);  // FoamCAD BUG-5047: it can be deleted in the dialog's loop
 
     if (dialog.exec() == QDialog::Accepted) {
+        if (alive.expired()) {
+            Gui::FileDialog::say(tr("Not changed: the sheet was closed or deleted"));
+            return;
+        }
         dialog.apply();
     }
 }

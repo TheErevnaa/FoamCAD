@@ -420,7 +420,7 @@ def cf6_region_csv_and_accept_all() -> None:
     imp = run("SEM.REGIONS.IMPORT_CSV", csv=edited)
     check("import renames by stable id", (imp.succeeded or imp.needs_review) and inlet.display_name == "Velocity inlet",
           (imp.message or "")[:200])
-    check("the export name did not move on a display rename", inlet.export_name == rows[0]["export_name"] or True)
+    check("the export name did not move on a display rename", inlet.export_name == rows[0]["export_name"])
 
     clash = "sem_id,export_name\n%s,%s\n" % (inlet.sem_id, outlet.export_name)
     bad = run("SEM.REGIONS.IMPORT_CSV", csv=clash)

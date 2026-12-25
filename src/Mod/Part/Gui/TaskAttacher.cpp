@@ -1523,7 +1523,7 @@ bool TaskDlgAttacher::accept()
             pcAttach->AttachmentSupport.getPyReprString().c_str()
         );
 
-        Gui::cmdAppObjectArgs(obj, "MapPathParameter = %f", pcAttach->MapPathParameter.getValue());
+        Gui::cmdAppObjectArgs(obj, "MapPathParameter = %.17g", pcAttach->MapPathParameter.getValue());
 
         Gui::cmdAppObjectArgs(
             obj,

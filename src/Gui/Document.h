@@ -335,6 +335,12 @@ public:
     void undo(int iSteps);
     /// Will REDO one or more steps
     void redo(int iSteps);
+    /** FoamCAD PLAN-038 F-35-1: one undo or redo of the user, asked for in @p view (key, button, list, menu). While
+     *  a command of the document still computes in a worker, undo takes that one back first and redo waits. */
+    void requestUndo(MDIView* view);
+    void requestRedo(MDIView* view);
+    /// The names of the commands still in a worker that requestUndo() takes back first, newest first
+    std::vector<std::string> getUndoVectorInFlight() const;
     /** Check if the document is performing undo/redo transaction
      *
      * Unlike App::Document::isPerformingTransaction(), Gui::Document will

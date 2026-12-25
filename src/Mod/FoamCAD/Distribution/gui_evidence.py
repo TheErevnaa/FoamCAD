@@ -463,6 +463,41 @@ class ForeignKeys:
 """
 
 
+#: BUG-5106: a check drags with events it sends itself; no real button is down, so a move of the desktop's pointer over
+#: the view says "button up", and FoamCAD rightly ends the drag (BUG-2264). While a check holds a button it sent (from
+#: that press to its release, at most HOLD_S), such real moves are dropped and counted, and nothing else is. A check
+#: about those moves declares ``GUI_EVIDENCE_REAL_MOVES = True`` on a module line. A QTest press is not covered: Qt marks
+#: it as real. Pure Python, so Test/test_gui_evidence_pointer.py runs it; the key guard's event filter asks it.
+_POINTER_GUARD = r"""
+class HeldPointer:
+    HOLD_S = 30.0  # a check that never sends the release (it tests a lost one) keeps real moves away no longer
+
+    def __init__(self):
+        self.start("")
+
+    def start(self, source):
+        # A new check (or, with "", none): nothing is held, nothing was dropped.
+        self.real_moves = bool(_re.search(r"^GUI_EVIDENCE_REAL_MOVES\s*=\s*True\b", source or "", _re.M))
+        self.held = {}  # button: when the check pressed it
+        self.dropped = 0
+
+    def decide(self, kind, spontaneous, button, buttons, now):
+        # True when the event must be dropped. *kind* is press / release / move.
+        if kind == "move":
+            if (not self.held or not spontaneous or buttons or self.real_moves
+                    or now - max(self.held.values()) > self.HOLD_S):
+                return False
+            self.dropped += 1
+            return True
+        if not spontaneous:
+            if kind == "press":
+                self.held[button] = now
+            else:
+                self.held.pop(button, None)
+        return False
+"""
+
+
 #: BUG-3040: QTest's key and mouse functions end the whole process when their target is None and no window is
 #: active (QTEST_ASSERT -> qFatal -> abort: exit 0xC0000409 and no session record; the W0 dumps show
 #: QtTest -> qt_assert -> abort). A check that sends keys to QApplication.focusWidget() gets None whenever FoamCAD is
@@ -605,6 +640,8 @@ def _foamcad_gui_evidence_driver():
     # @KEY_GUARD@
     _GUARD = ForeignKeys(os.environ.get("FOAMCAD_GUI_REAL_KEYS", "") == "1")
     _GUARD_STATE = {"mode": "", "error": "not installed"}
+    # @POINTER_GUARD@
+    _POINTER = HeldPointer()
 
     def _install_key_guard():
         """BUG-2553 round 9: an application event filter that records and drops operating-system key events no
@@ -614,6 +651,8 @@ def _foamcad_gui_evidence_driver():
             application = QtWidgets.QApplication.instance()
             kinds = ((QtCore.QEvent.KeyPress, "press"), (QtCore.QEvent.KeyRelease, "release"),
                      (QtCore.QEvent.ShortcutOverride, "override"))
+            pointer = {QtCore.QEvent.MouseMove: "move", QtCore.QEvent.MouseButtonPress: "press",
+                       QtCore.QEvent.MouseButtonDblClick: "press", QtCore.QEvent.MouseButtonRelease: "release"}
             started = time.monotonic()
 
             def _name(widget):
@@ -628,6 +667,12 @@ def _foamcad_gui_evidence_driver():
                 def eventFilter(self, watched, event):  # noqa: N802 - Qt API
                     try:
                         etype = event.type()
+                        if etype in pointer:  # BUG-5106
+                            gestures = sys.modules.get("Gui.gestures")
+                            if gestures is not None and getattr(gestures._FILTER[0], "replaying", False):
+                                return False  # FoamCAD's own release (Esc in a drag): the check still holds the button
+                            return _POINTER.decide(pointer[etype], event.spontaneous(), event.button(),
+                                                   event.buttons().value, time.monotonic())
                         kind = next((name for value, name in kinds if etype == value), None)
                         if kind is None:
                             return False
@@ -683,6 +728,7 @@ def _foamcad_gui_evidence_driver():
                 sys.path.insert(0, directory)
             source = open(path, "r", encoding="utf-8").read()
             _GUARD.start(os.path.basename(path), source)
+            _POINTER.start(source)
             # `__name__` is the script's own stem, which is the convention every
             # check in Test/ is written against:
             #
@@ -707,6 +753,8 @@ def _foamcad_gui_evidence_driver():
             record["error"] = traceback.format_exc()
         finally:
             _GUARD.stop()
+            record["real_moves_dropped"] = _POINTER.dropped  # BUG-5106
+            _POINTER.start("")
             sys.stdout, sys.stderr = stdout, stderr
             sys.path[:] = saved_path
             text = buffer.getvalue()
@@ -900,6 +948,7 @@ def _foamcad_gui_evidence_driver():
 
     _READY_WAITS = [0]
     _SHOWN_WAITS = [0]
+    _USABLE_WAITS = [0]
 
     def _main():
         # BUG-4459: the start-up widgets install one per event turn and the ribbon builds its other tabs after
@@ -919,6 +968,15 @@ def _foamcad_gui_evidence_driver():
                 _SHOWN_WAITS[0] += 1
                 QtCore.QTimer.singleShot(100, _main)
                 return
+            # BUG-4908: the workers, the hang watcher and the warm-ups start once the window can be used (at most
+            # 5 s after it is shown); a check starts after them, as it did when they started with the window.
+            from Gui import startup_turns
+            if not getattr(startup_turns, "USABLE", True) and _USABLE_WAITS[0] < 200:
+                _USABLE_WAITS[0] += 1
+                QtCore.QTimer.singleShot(100, _main)
+                return
+            if hasattr(startup_turns, "finish"):
+                startup_turns.finish()
             from Gui import ribbon
             ribbon.ensure_pages()
         except Exception:
@@ -968,6 +1026,7 @@ _foamcad_gui_evidence_driver()
 
 
 _DRIVER = _DRIVER.replace("    # @KEY_GUARD@\n", textwrap.indent(_KEY_GUARD, "    "), 1)
+_DRIVER = _DRIVER.replace("    # @POINTER_GUARD@\n", textwrap.indent(_POINTER_GUARD, "    "), 1)
 _DRIVER = _DRIVER.replace("    # @QTEST_GUARD@\n", textwrap.indent(_QTEST_GUARD, "    "), 1)
 
 
@@ -1453,6 +1512,8 @@ def main(argv: "Sequence[str] | None" = None) -> int:
         status = "PASS" if record.get("ok") else "FAIL"
         print(f"  [{status}] {record.get('script')}: "
               f"{record.get('passes')} pass / {record.get('failures')} fail")
+        if record.get("real_moves_dropped"):
+            print(f"         real pointer moves dropped during the check's own drags: {record['real_moves_dropped']}")
     keys = result.session.get("os_keys") or {}
     if keys.get("foreign_count") or keys.get("expected"):
         print(f"  operating-system keys: {keys.get('foreign_count', 0)} unexpected (dropped), "

@@ -118,9 +118,10 @@ def path_normal(points, base_direction, side="+"):
 def half_section_path(box, base_direction, base_xdirection, normal, origin, half="right"):
     """Cutting line of a half section: along the cut plane for one half of the part, then out towards the viewer.
 
-    The cut plane passes ``origin``; ``normal`` is where the viewer stands.  Returns three model points.  The
-    section view's screen-x axis must lie in the base view's plane, i.e. the base view shows the cut line (cut a
-    front-facing half section from the top view).
+    The cut plane passes ``origin``; ``normal`` is where the viewer stands.  Returns three model points.  The line
+    bends along the axis that lies in the cut plane and in the base view's plane (F-8-10): the section view's screen-x
+    axis, or, where that one points along the base view's direction, the right-hand side of the viewer with the base
+    view on top.
     """
     from . import bom as BOM  # noqa: PLC0415
 
@@ -132,9 +133,7 @@ def half_section_path(box, base_direction, base_xdirection, normal, origin, half
                              "shows (the normal must not be the base view's own direction)")
     _dir, xs = BOM.section_frame(base_direction, base_xdirection, normal)
     if abs(_dot(d, xs)) > 1e-6:
-        raise M.DrawingError("this half section would have to bend out of the base view's plane; make it from a view "
-                             "whose plane contains both the cut line and the section's horizontal axis (for a "
-                             "front-facing half section, use the top view)")
+        xs = _cross(d, _unit(normal))
     reach = 2.0 * _norm((box[3] - box[0], box[4] - box[1], box[5] - box[2])) + 10.0
     sign = 1.0 if half == "right" else -1.0
     n = _unit(normal)

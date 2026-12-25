@@ -710,6 +710,10 @@ class SketchObject(Part2DObject):
     def addSymmetric(self) -> None:
         """
         Add symmetric geometric objects to the sketch with respect to a reference point or line
+
+        addSymmetric(geoIds, refGeoId, refPosId=0, addSymmetryConstraints=False): with
+        addSymmetryConstraints the copies are tied to the originals by Symmetric and Equal
+        constraints instead of getting copies of their constraints.
         """
         ...
 

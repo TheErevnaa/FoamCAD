@@ -39,7 +39,7 @@ class _Sketch3DTool(_SurfaceTool):
     _session = None
     #: M7 D-B038-1 / D-B041-3: the facade has no preview for 3D sketches; the session draws the points itself
     facade_preview = False
-    #: The panel field a click writes to; "points" appends, "to" replaces.
+    #: The panel field a click writes to; "points" appends, "to" replaces, None: a click places no point.
     click_field = "points"
 
     def element_fields(self):
@@ -89,6 +89,7 @@ class _Sketch3DTool(_SurfaceTool):
             field = fields[self.click_field][0]
             old = field.text().strip()
             field.setText(text if self.click_field != "points" or not old else f"{old}; {text}")
+            dock._foamcad_note_edit(self.click_field)
             show()
             dock._foamcad_request_preview()
 
@@ -101,13 +102,18 @@ class _Sketch3DTool(_SurfaceTool):
         session = s3.Sketch3DSession(view, clicked, status=say)
         self._session = pe.attach(dock, session)
         session.dock = dock
-        dock._foamcad_places_clicks = lambda: session.filter is not None and session.enabled
+        dock._foamcad_places_clicks = lambda: session.filter is not None and fields["place"][0].isChecked()
 
         def show(*_args):
-            session.set_points(self.positions(fields[self.click_field][0].text()))
+            field = self.click_field
+            session.set_points(self.positions(fields[field][0].text()) if field else [])
+            session.show(bool(field) and fields["place"][0].isChecked())
 
-        fields[self.click_field][0].textEdited.connect(show)
-        fields["place"][0].toggled.connect(session.show)
+        for name in ("points", "to", "action"):  # BUG-4838: whichever of them the action shows
+            if name in fields:
+                widget = fields[name][0]
+                (widget.currentIndexChanged if name == "action" else widget.textEdited).connect(show)
+        fields["place"][0].toggled.connect(show)
 
         def plane(label):
             session.plane = s3.PLANE_LABELS[label]
@@ -176,13 +182,14 @@ class Sketch3DEdit(_Sketch3DTool):
     def opened(self, dock, picks):  # pragma: no cover - GUI
         every = tuple(n for names in s3.EDIT_FIELDS.values() for n in names)
         _toggle(dock, "action", lambda label: (s3.EDIT_FIELDS[s3.EDIT_LABELS[label]], every))
-        self.start_session(dock)
-
-        def retarget(label):
-            self.click_field = "to" if s3.EDIT_LABELS[label] == "move_point" else "points"
-
         action = dock._foamcad_fields["action"][0]
-        action.currentIndexChanged.connect(lambda *_: retarget(action.currentText()))  # BUG-2459: the value
+
+        def retarget(*_args):  # BUG-4861: the other actions' picks are no points; BUG-2459: the value
+            self.click_field = {"add": "points", "move_point": "to"}.get(s3.EDIT_LABELS[action.currentText()])
+
+        action.currentIndexChanged.connect(retarget)
+        retarget()  # BUG-4838: the command outlives its panel, which opens on its own action
+        self.start_session(dock)
         if picks:
             _SketchPicks(dock, picks[0][0]).attach()
 
@@ -215,14 +222,20 @@ class _SketchPicks:  # pragma: no cover - GUI
         return solved_points(doc, doc.getObject(self.target))
 
     def addSelection(self, _doc, obj, sub, point=None):  # noqa: N802 - FoamCAD API
+        # a pick on the edited sketch, or a click that places a point, is no new target: the form opened again on it
+        # and dropped the numbers just picked
+        session = getattr(self.dock, "_foamcad_pole_session", None)
+        self.dock._foamcad_own_target = obj == self.target or bool(session is not None and session.enabled)
         if obj != self.target or not sub.startswith(("Vertex", "Edge")):
             return
         try:
             fields = self.dock._foamcad_fields
             action = s3.EDIT_LABELS[fields["action"][0].currentText()]
-            shape = FoamApp.ActiveDocument.getObject(obj).Shape
+            sketch = FoamApp.ActiveDocument.getObject(obj)
             if sub.startswith("Vertex"):
-                p = shape.getElement(sub).Point
+                from foamcad.cad.partdesign import container_frame  # noqa: PLC0415
+
+                p = container_frame(sketch).multVec(sketch.Shape.getElement(sub).Point)
                 at = (p.x, p.y, p.z)
             elif point is not None:
                 at = tuple(point)

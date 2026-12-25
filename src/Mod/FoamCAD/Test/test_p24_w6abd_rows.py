@@ -119,7 +119,7 @@ class CornerTrimMessage(unittest.TestCase):
         fillet = types.ModuleType("Gui.sketch_fillet")
         fillet.sketch_in_edit = lambda: object()
         tools = types.ModuleType("Gui.sketch_tools")
-        tools.corner_trim = lambda _sketch: (result, text)
+        tools.corner_trim = lambda _sketch, then: then(result, text)
         with patch_modules({"Gui.commands": commands_mod, "Gui.statusbar": statusbar, "Gui.sketch_fillet": fillet,
                             "Gui.sketch_tools": tools}):
             sys.modules.pop("Gui.commands_sketch", None)
@@ -196,7 +196,9 @@ class RibbonReasons(unittest.TestCase):
             self.assertIsNone(ribbon._snap_reason("Draft_Snap_Endpoint"))
 
     def test_bug2845_2864_commands_say_why(self):
-        for name in ("FoamCAD_ExportDxf", "FoamCAD_AssemblyMate", "FoamCAD_DrawingExportPdf"):
+        for name in ("FoamCAD_ExportDxf", "FoamCAD_AssemblyMate", "FoamCAD_DrawingExportPdf",
+                     "FoamCAD_DynamicGrid", "FoamCAD_TurntableLive", "FoamCAD_PairsPanel",  # BUG-4783
+                     "FoamCAD_CfdDataPanel"):
             self.assertIsNotNone(ribbon._own_command(name), name)
 
 
@@ -216,7 +218,7 @@ class Gating(unittest.TestCase):
             self.assertEqual(commands_assembly.AssemblyCreate().unavailable_reason(), "")
             self.assertEqual(commands_assembly.PartProperties().unavailable_reason(), "")
         with mock.patch.object(commands_assembly.FoamApp, "ActiveDocument", _Doc("Assembly::AssemblyObject"),
-                               create=True):
+                               create=True), mock.patch.object(commands_assembly, "_picked_path_objects", lambda: []):
             self.assertEqual(mate.unavailable_reason(), "")
 
     def test_bug2864_drawing_commands_need_a_sheet(self):

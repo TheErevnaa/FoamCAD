@@ -381,8 +381,11 @@ def main():
                           all(abs(c - e) < 1e-6 for c, e in zip((d.x, d.y, d.z), direction)))
                     check("Deform lattice: %s moved to %.3f" % (axis, value or 0.0), value is not None and value > 4.9)
                 values = dock._foamcad_values()
-                handles_text = values.get("handles")
-                check("Deform lattice: the dragged shift feeds the Handles text (%r)" % (handles_text,), True)
+                from Gui import surface_params
+                sent = surface_params.surface_deform([("Strip", "Face1", None)], values)["handles"]
+                offsets = [[v.value for v in h["offset"]] for h in sent]
+                check("Deform lattice: the dragged shifts are sent as one lattice handle (%s)" % offsets,
+                      len(offsets) == 1 and all(float(v) > 4.9 for v in offsets[0]))
                 planned = preview_result(dock)  # BUG-3037: the preview is scheduled; its outcome arrives later
                 settle(1.0)
                 check("Deform lattice: Preview plans a lattice moved by the dragged point (%s)" % (

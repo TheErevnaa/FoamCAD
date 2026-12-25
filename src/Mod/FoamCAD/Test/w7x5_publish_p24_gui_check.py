@@ -200,6 +200,14 @@ def scenario(live, lane):
         lane.check(bool(err) and isinstance(v, dict) and "semantic ID" in str(v),
                    "W7-R-H-001: a bad revision is refused with the reason", str(v)[:300])
 
+    def closes_as_owner_ruled(label, command):
+        """OD-1 (owner 2026-12-19): a panel opened by a single click closes with its Done; one Esc closes an open one."""
+        still = live.wait_closed()  # the file is there before the job that wrote it has ended
+        lane.check(still is None, "%s: opened by a single click, the panel closes with its Done (OD-1)" % label, still)
+        live.open_tool(command, wait_ms=2500)
+        presses = live.esc_to_idle()
+        lane.check(presses == 1, "%s: one Esc closes the panel" % label, presses)
+
     # ---- W7-R-H-004: the three export panels ---------------------------------------------------------------------
     def cfd():
         live.open_tool("FoamCAD_PublishCfdGeometry", wait_ms=2000)
@@ -219,8 +227,7 @@ def scenario(live, lane):
         lane.check(_wait_file(os.path.join(folder, "cfd_geometry.json")),
                    "W7-R-H-004: CFD Geometry Done writes the set",
                    sorted(os.listdir(folder)) if os.path.isdir(folder) else wait_said(mark, "")[1][-3:])
-        presses = live.esc_to_idle()
-        lane.check(presses == 1, "CFD Geometry: one Esc closes the panel", presses)
+        closes_as_owner_ruled("CFD Geometry", "FoamCAD_PublishCfdGeometry")
 
     def solver():
         live.open_tool("FoamCAD_ExportForSolver", wait_ms=2000)
@@ -238,8 +245,7 @@ def scenario(live, lane):
         lane.check(_wait_file(os.path.join(folder, "export_for_solver.json")),
                    "W7-R-H-004: Export for Solver Done writes the export (fluid volume not required)",
                    sorted(os.listdir(folder)) if os.path.isdir(folder) else "no folder")
-        presses = live.esc_to_idle()
-        lane.check(presses == 1, "Export for Solver: one Esc closes the panel", presses)
+        closes_as_owner_ruled("Export for Solver", "FoamCAD_ExportForSolver")
         ok, v = live.ex("PUB.EXPORT_FOR_SOLVER", output_dir=os.path.join(out, "solver_mcp"),
                         require_fluid_volume=False)
         lane.check(ok, "W7-R-H-005: PUB.EXPORT_FOR_SOLVER honours require_fluid_volume=false", str(v)[:300])
@@ -258,8 +264,7 @@ def scenario(live, lane):
         type_into("FoamCADIfcPath", path)
         live.commit("Done", wait_ms=3000)
         lane.check(_wait_file(path), "W7-R-H-004: IFC Export Done writes the file", path)
-        presses = live.esc_to_idle()
-        lane.check(presses == 1, "IFC Export: one Esc closes the panel", presses)
+        closes_as_owner_ruled("IFC Export", "FoamCAD_PublishIfc")
 
     # ---- W7-R-H-007: IFC Elements, schema spelling -----------------------------------------------------------------
     def ifc_elements():

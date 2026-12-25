@@ -250,7 +250,7 @@ def trace_discard():
 
 
 def sketch_close(live, lane):
-    live.gui(lambda doc: trace_discard())
+    L.on_gui(trace_discard)  # the document of the part before is closed: no live.gui here
     use_doc(live, "GC2Sk")
     box(live, "A")
     live.esc_to_idle()

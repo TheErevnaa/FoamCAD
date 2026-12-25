@@ -47,6 +47,7 @@ class LiveAgentSession:
         self.service.offload_submitter = self._offload_submit
         self.service.offload_canceller = self._offload_cancel
         self.service.keep_modified = _keeping_modified  # BUG-4466: the base checkpoint is not an edit
+        self.service.refuse_beside_dialog = refuse_beside_dialog  # F-29-1
         self._execute_unguarded = self.service._execute_internal
         self.service._execute_internal = self._execute_guarded
         self.server = SessionServer(self.service)
@@ -66,6 +67,9 @@ class LiveAgentSession:
         if self.started:
             self.server.stop()
             self.started = False
+            from .input_tools import end_hold
+
+            end_hold()  # BUG-5065
         self.service.close()
 
     def _live_document(self) -> Any:
@@ -197,7 +201,7 @@ class LiveAgentSession:
         was refused once. Off the owner thread nothing touches FoamCAD: every
         IPC read is dispatched, and _dispatch reconciles first.
         """
-        if self._dispatcher.on_owner_thread():
+        if self._dispatcher.on_owner_thread() and not open_dialog():
             from .history_observer import install as install_history
 
             install_history().reconcile(self.facade.document, "Native changes before agent command")
@@ -217,6 +221,10 @@ class LiveAgentSession:
             document = self.facade.document
             if document is not None:
                 document = self._live_document()
+            if open_dialog():
+                # F-29-1: what the user's dialog has changed so far is no step until OK: no revision for it (Cancel
+                # would make a second one, and the agent's next request would be stale), nothing written beside it
+                return callback()
             install_history().reconcile(document, "Native changes before agent command")
             with suspend(document):
                 result = callback()
@@ -387,6 +395,27 @@ def open_tool_panel() -> str:  # pragma: no cover - GUI host
         return str(dock.windowTitle() or getattr(dock, "_foamcad_tool_id", "") or "tool")
     except Exception:  # noqa: BLE001 - no GUI: nothing is open
         return ""
+
+
+def open_dialog() -> str:
+    """F-29-1: the title of the user's dialog that holds an open transaction (`job_host.open_dialog`), else ''."""
+    try:
+        from . import job_host
+    except ImportError:  # no GUI: nothing is open
+        return ""
+    return job_host.open_dialog()
+
+
+def refuse_beside_dialog() -> None:
+    """F-29-1: refuse an agent's change, undo, redo, save or close while the user's dialog holds a transaction. It is
+    one for the whole application, so any of them would commit it: OK would be two steps, Cancel would undo nothing."""
+    dialog = open_dialog()
+    if dialog:
+        from foamcad.agent.errors import CadApiError, ErrorCode
+
+        raise CadApiError(ErrorCode.BUSY_DOCUMENT,
+                          f"a dialog is open in the GUI ({dialog}); finish or cancel it, then retry",
+                          retryable=True, details={"reason": "dialog_open", "dialog": dialog})
 
 
 #: The GUI module object, kept so a request can put it back into ``sys.modules`` (BUG-2275).
@@ -855,56 +884,79 @@ def _restore_transparency(saved: list[tuple[Any, int, Any]]) -> None:  # pragma:
             pass
 
 
-def capture_subwindow(area: Any) -> Any:
-    """BUG-3553: the MDI subwindow whose GL widget a window grab repaints. ``activeSubWindow()`` is None whenever
-    FoamCAD is not the active application (an agent or harness driving it from another window), and the grab then
-    kept the GL widget's garbage read-back (rainbow speckle); the current subwindow is set also while inactive."""
-    if area is None:
-        return None
-    return area.activeSubWindow() or area.currentSubWindow()
-
-
-def _grab_window(view: Any) -> Any:  # pragma: no cover - GUI host
-    """Grab the main window, then paint *view*'s own render over its GL widget.
-
-    ``QWidget.grab()`` reads a QOpenGLWidget back as garbage on this stack, so
-    the 3D area is redrawn from ``saveImage`` (the path target="view" uses).
-    """
-    import os
-    import tempfile
+def _shown_views(root: Any) -> list[tuple[Any, Any, Any]]:  # pragma: no cover - GUI host
+    """BUG-5073: ``(view, its GL widget, the part of it that is seen)`` of every 3D view of every document inside the
+    widget *root*, the part in *root*'s coordinates: a view behind another tab or window has none and is left out."""
+    import FoamApp
     import FoamGui
     from PySide import QtCore, QtGui, QtWidgets
 
-    window = FoamGui.getMainWindow()
-    image = window.grab()
-    area = window.findChild(QtWidgets.QMdiArea)
-    sub = capture_subwindow(area)
-    gls = [w for w in (sub.widget().findChildren(QtWidgets.QWidget) if sub is not None else [])
-           if w.inherits("QOpenGLWidget") and w.isVisible() and w.width() > 0 and w.height() > 0]
-    if not gls:
-        return image
-    gl = max(gls, key=lambda w: w.width() * w.height())
+    def region(widget):
+        return QtGui.QRegion(QtCore.QRect(widget.mapTo(root, QtCore.QPoint(0, 0)), widget.size()))
+
+    area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
+    order = area.subWindowList(QtWidgets.QMdiArea.StackingOrder) if area is not None else []  # the top one last
+    found = []
+    for name in FoamApp.listDocuments():
+        document = FoamGui.getDocument(name)
+        for view in document.mdiViewsOfType("Gui::View3DInventor") if document is not None else ():
+            gl = view.graphicsView().viewport()
+            if not gl.isVisible() or not (gl is root or root.isAncestorOf(gl)):
+                continue
+            seen = region(gl) & QtGui.QRegion(root.rect())
+            sub = next((s for s in order if s.isAncestorOf(gl)), None)
+            if sub is not None and root.isAncestorOf(sub):
+                seen &= region(sub.parentWidget())  # the tabbed area cuts off what sticks out of it
+                for above in order[order.index(sub) + 1:]:
+                    if above.isVisible():
+                        seen -= region(above)
+            if not seen.isEmpty():
+                found.append((view, gl, seen))
+    return found
+
+
+def grab_widget(widget: Any) -> Any:  # pragma: no cover - GUI host
+    """A picture of *widget* (the main window, a dialog, a panel) with each 3D view in it as its own render.
+
+    ``QWidget.grab()`` reads a QOpenGLWidget back as garbage on this stack, so every 3D view that is seen
+    (BUG-5073: not only the one in front) is drawn from ``saveImage`` (the path target="view" uses). Refused while
+    the window is minimised: nothing is drawn then, and the read-back is garbage.
+    """
+    import os
+    import tempfile
+    from PySide import QtCore, QtGui, QtWidgets
+
+    from foamcad.agent.errors import CadApiError, ErrorCode
+
+    views = _shown_views(widget)
+    if widget.isMinimized() or (views and widget.window().isMinimized()):
+        raise CadApiError(ErrorCode.UNSUPPORTED_OPERATION,
+                          "The FoamCAD window is minimised, so no picture of it can be taken; restore the window "
+                          "and take it again", retryable=True)  # i18n-ok: MCP client error, not GUI text
+    image = widget.grab()
     ratio = image.devicePixelRatio()
-    handle, temp = tempfile.mkstemp(suffix=".png")
-    os.close(handle)
-    try:
-        from .commands_views import ensure_safe_save_picture
+    for view, gl, seen in views:
+        from .commands_views import ensure_safe_save_picture, scene_capture
         ensure_safe_save_picture()  # BUG-1471: an unsafe renderer breaks rubber-band selection
-        from .commands_views import scene_capture
-        scene_capture().grab(view, temp, round(gl.width() * ratio), round(gl.height() * ratio), "Current")
-        render = QtGui.QImage(temp)
-    finally:
-        os.remove(temp)
-    if render.isNull():
-        return image
-    painter = QtGui.QPainter(image)
-    painter.drawImage(QtCore.QRect(gl.mapTo(window, QtCore.QPoint(0, 0)), gl.size()), render)
-    for child in view_overlays(gl):  # BUG-3544: the render covered the tool's pill and labels over the view
-        # D-B063-6: rendered onto the picture, so a see-through overlay (the Match Photo picture) blends with the
-        # render as it does on screen; a grab() of it came out over black
-        child.render(painter, child.mapTo(window, QtCore.QPoint(0, 0)), QtGui.QRegion(),
-                     QtWidgets.QWidget.RenderFlag.DrawChildren)
-    painter.end()
+        handle, temp = tempfile.mkstemp(suffix=".png")
+        os.close(handle)
+        try:
+            scene_capture().grab(view, temp, round(gl.width() * ratio), round(gl.height() * ratio), "Current")
+            render = QtGui.QImage(temp)
+        finally:
+            os.remove(temp)
+        if render.isNull():
+            raise CadApiError(ErrorCode.INTERNAL_FAILURE,
+                              "A 3D view could not be drawn, so there is no picture of the window")
+        painter = QtGui.QPainter(image)
+        painter.setClipRegion(seen)
+        painter.drawImage(QtCore.QRect(gl.mapTo(widget, QtCore.QPoint(0, 0)), gl.size()), render)
+        for child in view_overlays(gl):  # BUG-3544: the render covered the tool's pill and labels over the view
+            # D-B063-6: rendered onto the picture, so a see-through overlay (the Match Photo picture) blends with the
+            # render as it does on screen; a grab() of it came out over black
+            child.render(painter, child.mapTo(widget, QtCore.QPoint(0, 0)), QtGui.QRegion(),
+                         QtWidgets.QWidget.RenderFlag.DrawChildren)
+        painter.end()
     return image
 
 
@@ -960,6 +1012,16 @@ def prepare_capture(document: Any, args: dict[str, Any]) -> CaptureWaiter | None
     return CaptureWaiter(curvature_map.MapRequest(missing, lambda _request: None))
 
 
+def require_folder(path: str) -> None:
+    """F-15-5: a picture for a folder that does not exist is a wrong argument, not a failed write."""
+    import os
+    from foamcad.agent.errors import CadApiError, ErrorCode
+
+    folder = os.path.dirname(path)
+    if folder and not os.path.isdir(folder):
+        raise CadApiError(ErrorCode.INVALID_INPUT, f"directory {folder!r} is not an existing folder")
+
+
 def capture_view(document: Any, args: dict[str, Any]) -> dict[str, Any]:  # pragma: no cover - GUI host
     """Save a PNG of *document*'s 3D view (BUG-006); runs on the GUI thread.
 
@@ -989,6 +1051,7 @@ def capture_view(document: Any, args: dict[str, Any]) -> dict[str, Any]:  # prag
     if target not in ("view", "window"):
         raise CadApiError(ErrorCode.INVALID_INPUT, "target must be 'view' or 'window'")
     validate_view_capture(args)
+    require_folder(args["path"])
     from foamcad.cad import camera_ops
 
     definition, recalled = _camera_definition(document.Name, args, target,
@@ -1075,7 +1138,7 @@ def capture_view(document: Any, args: dict[str, Any]) -> dict[str, Any]:  # prag
         viewport = view.graphicsView().viewport()  # BUG-3623: the pixels input_pointer takes
         if target == "window":
             FoamGui.updateGui()
-            image = _grab_window(view)
+            image = grab_widget(FoamGui.getMainWindow())
             from .input_tools import paint_overlays
             paint_overlays(image, FoamGui.getMainWindow())  # BUG-4442: open menus, popups and dialogs too
             left_out = []
@@ -1172,11 +1235,15 @@ def _keeping_active_document(function: Callable[..., Any], *args: Any) -> Any:  
 
     The view tools bring the session document's view to the front to run the stock view commands on it (and
     `view_capture target="window"` to grab it); an agent reading or styling its own document must not switch
-    the person, or another session, to it.
+    the person, or another session, to it. BUG-4927: the call draws with its own document in front, which serves
+    events; counted as a command, so an open tool of the person's document does not take that for a switch and end.
     """
     import FoamApp
     import FoamGui
     from PySide import QtWidgets
+
+    from . import native_tasks
+    from .input_context import current_tab
 
     def name(document: Any) -> str | None:
         return getattr(document, "Name", None) if document is not None else None
@@ -1185,12 +1252,14 @@ def _keeping_active_document(function: Callable[..., Any], *args: Any) -> Any:  
     gui_document = FoamGui.ActiveDocument
     gui_before = name(getattr(gui_document, "Document", None))
     area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
-    window = area.currentSubWindow() if area is not None else None  # current also while FoamCAD is inactive
+    window = current_tab(area) if area is not None else None  # also while FoamCAD is inactive
+    native_tasks._IN_COMMAND[0] += 1
     try:
         return function(*args)
     finally:
+        native_tasks._IN_COMMAND[0] -= 1  # nothing below serves events
         try:
-            if window is not None and area.currentSubWindow() is not window:
+            if window is not None and current_tab(area) is not window:
                 area.setActiveSubWindow(window)
         except RuntimeError:  # that window closed meanwhile
             pass
@@ -1346,6 +1415,12 @@ class _GuiAppHost:
 
         document = FoamApp.getDocument(name)
         if path:
+            from foamcad.support import open_files
+
+            refused = open_files.refusal(path, document)
+            if refused:
+                from foamcad.agent.errors import CadApiError, ErrorCode
+                raise CadApiError(ErrorCode.INVALID_INPUT, refused)
             previous = (document.FileName, document.Label)
             try:
                 save_retrying(lambda: document.saveAs(path), path)  # BUG-4333: Save As over a held file too
@@ -1358,6 +1433,12 @@ class _GuiAppHost:
 
             add_recent_file(document.FileName)
         else:
+            from foamcad.facade.history import _own_name
+
+            refused = _own_name(document)  # F-1-4
+            if refused:
+                from foamcad.agent.errors import CadApiError, ErrorCode
+                raise CadApiError(ErrorCode.INVALID_INPUT, refused)
             save_retrying(document.save, str(document.FileName or ""))
         # BUG-1926: a save through the App document leaves the window's "modified" mark set; clear it so a saved,
         # unchanged document reads as saved (and close needs no flag)
@@ -1375,6 +1456,9 @@ class _GuiAppHost:
         live = _LIVE.get(name)
         return live.service.revision if live is not None and live.started else ""
 
+    def refuse_beside_dialog(self) -> None:
+        refuse_beside_dialog()
+
     def close_document(self, name: str) -> None:
         """Close with no Save prompt; slotDeletedDocument stops its agent session.
 
@@ -1388,8 +1472,18 @@ class _GuiAppHost:
             # file again, hidden (no tab), as closing the part's tab keeps it loaded: the assembly shows the file.
             FoamApp.openDocument(path, True)
 
+    @staticmethod
+    def _refuse_elsewhere(path: str) -> None:
+        """BUG-4907: a file open in another tab of Erevnaa.AI is not opened here as well."""
+        from foamcad.support import open_files
+        if not open_files.take(path):
+            from foamcad.agent.errors import CadApiError, ErrorCode
+            from .open_session import elsewhere_text
+            raise CadApiError(ErrorCode.INVALID_INPUT, elsewhere_text(path))
+
     def open_document(self, path: str) -> str:
         import FoamApp
+        self._refuse_elsewhere(path)
         name = FoamApp.openDocument(path).Name
         from .save_driver import add_recent_file  # BUG-3860: an MCP open is on File > Recent as a menu open is
 
@@ -1401,6 +1495,7 @@ class _GuiAppHost:
         file loads; None when stepping is off or another stepped open is running (the blocking open is used)."""
         from . import open_session
 
+        self._refuse_elsewhere(path)
         if not open_session.enabled():
             return None
         try:
@@ -1487,6 +1582,16 @@ class _AgentAccessObserver:
         stop_live_agent_session(document.Name)
 
 
+def _publish_later(server) -> None:
+    """BUG-5111: write the endpoint's record as soon as Windows lets it; until then no agent finds this window."""
+    from PySide import QtCore
+
+    def again():
+        if _ENDPOINT[0] is server and not server.publish(attempts=1):
+            _publish_later(server)
+    QtCore.QTimer.singleShot(5000, again)
+
+
 def apply_agent_access() -> None:
     """Match what is published to the setting (startup and Preferences save)."""
     import FoamApp
@@ -1496,6 +1601,10 @@ def apply_agent_access() -> None:
             server = AppEndpointServer(AppEndpoint(_GuiAppHost(), _QtOwnerDispatcher().call))
             server.start()
             _ENDPOINT[0] = server
+            if not server.published:
+                FoamApp.Console.PrintWarning("[FoamCAD] Windows refuses the record that agents find this window by; "
+                                             "it is tried again every 5 s\n")
+                _publish_later(server)
         for name in list(FoamApp.listDocuments()):
             _auto_start(name, now=False)
     else:
@@ -1515,8 +1624,10 @@ def _start_requested(session_id: str, path: str, attempt: int = 0) -> None:
         document = None
         if path:
             wanted = os.path.normcase(os.path.abspath(path))
-            document = next((d for d in FoamApp.listDocuments().values()
-                             if d.FileName and os.path.normcase(os.path.abspath(d.FileName)) == wanted), None)
+            from .onboarding import SAMPLE_OF  # F-1-13: a shipped sample is open without its file name
+            files = [(d, d.FileName or SAMPLE_OF.get(d.Name, "")) for d in FoamApp.listDocuments().values()]
+            document = next((d for d, file in files
+                             if file and os.path.normcase(os.path.abspath(file)) == wanted), None)
             # FoamCAD opens command-line files after startup, in time slices (BUG-2252); a second,
             # blocking open of the same file while that runs is BUG-2347's unpublished session.
             from . import open_session
@@ -1619,7 +1730,12 @@ def _install_agent_access(requested: str) -> None:  # pragma: no cover - GUI sta
     from .import_warmup import warm_agent_path
     # BUG-114: on the first event turn, not inside the first agent command. Not
     # behind _after_delayed_startup: a session can serve before the main loop runs.
-    QtCore.QTimer.singleShot(0, warm_agent_path)
+    # BUG-4908: only a requested session does; otherwise once the window can be used.
+    from .startup_turns import when_usable
+    if requested:
+        QtCore.QTimer.singleShot(0, warm_agent_path)
+    else:
+        when_usable(warm_agent_path)
     if requested:
         count = int(FoamApp.ConfigGet("OpenFileCount") or 0)
         files = [FoamApp.ConfigGet(f"OpenFile{i}") for i in range(count)]

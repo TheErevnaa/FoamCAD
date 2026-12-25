@@ -17,9 +17,11 @@ import json
 import os
 import re
 import shutil
+import sys
 import tempfile
 import zipfile
 from dataclasses import asdict, dataclass
+from dataclasses import replace as dataclass_replace
 from pathlib import Path
 
 from . import ribbon
@@ -41,6 +43,9 @@ DISABLED_GROUP = "User parameter:BaseApp/Preferences/Mod/FoamCAD/Extensions"
 DISABLED_KEY = "Disabled"
 PENDING_NAME = "addons-pending.json"
 TRASH_NAME = "AddonTrash"
+#: Beside the Mod folder: updates that wait for the next start, and replaced folders that held changed files.
+UPDATES_NAME = "AddonUpdates"
+KEPT_NAME = "AddonsReplaced"
 
 _ID = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
 
@@ -76,6 +81,9 @@ class AddonState:
     pending_removal: bool
     problems: tuple[str, ...]
     path: str
+    failed: bool = False  # it was there and enabled when this FoamCAD started, and has registered nothing
+    pending_update: str = ""  # the version that replaces it at the next start
+    kept: str = ""  # after `install`: where the replaced folder is, when it was more than the package as installed
 
     def to_dict(self) -> dict:
         return asdict(self) | {"tabs": list(self.tabs), "problems": list(self.problems)}
@@ -253,21 +261,35 @@ def _pending_path(mod_dir) -> Path:
     return Path(mod_dir).parent / PENDING_NAME
 
 
-def pending_removals(mod_dir) -> tuple[str, ...]:
-    """Folder names whose removal waits for the next start."""
+def _read_pending(mod_dir) -> dict:
+    """`{"remove": [folder names], "update": {extension_id: [folder names it replaces]}}`"""
     try:
         data = json.loads(_pending_path(mod_dir).read_text(encoding="utf-8"))
-        return tuple(str(name) for name in data["remove"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return ()
+        return {"remove": [str(name) for name in data["remove"]],
+                "update": {str(key): [str(name) for name in names] for key, names in data.get("update", {}).items()}}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"remove": [], "update": {}}
 
 
-def _write_pending(mod_dir, names) -> None:
+def pending_removals(mod_dir) -> tuple[str, ...]:
+    """Folder names whose removal waits for the next start."""
+    return tuple(_read_pending(mod_dir)["remove"])
+
+
+def _write_pending(mod_dir, remove, update) -> None:
     path = _pending_path(mod_dir)
-    if names:
-        path.write_text(json.dumps({"remove": sorted(set(names))}), encoding="utf-8")
+    if remove or update:
+        path.write_text(json.dumps({"remove": sorted(set(remove)), "update": update}), encoding="utf-8")
     elif path.exists():
         path.unlink()
+
+
+def _drop_update(mod_dir: Path, extension_id: str) -> None:
+    """Forget the update that waits for this add-on."""
+    pending = _read_pending(mod_dir)
+    if pending["update"].pop(extension_id, None) is not None:
+        _write_pending(mod_dir, pending["remove"], pending["update"])
+    shutil.rmtree(mod_dir.parent / UPDATES_NAME / extension_id, ignore_errors=True)
 
 
 # -- listing ----------------------------------------------------------------------------------------
@@ -290,12 +312,68 @@ def installed_manifests(mod_dir) -> dict:
     return found
 
 
-def list_installed(mod_dir, *, params=None, approvals=None, reserved_labels=()) -> list[AddonState]:
+_CONTENTS: dict = {}
+
+
+def _content(folder: Path, manifest: Manifest) -> str:
+    """The digest an approval is for: that of the manifest, which holds the digests of the files; "" when a file is not
+    as the manifest says. The files are read again only when one changed."""
+    names = [MANIFEST_NAME, *(path for path, _digest in manifest.definition.files if path != MANIFEST_NAME)]
+    try:
+        stamp = tuple((name, info.st_size, info.st_mtime_ns, info.st_ino)
+                      for name, info in ((name, os.stat(folder / name)) for name in names))
+        if _CONTENTS.get(str(folder), (None,))[0] != stamp:
+            whole = all(digest_file(folder / path) == digest for path, digest in manifest.definition.files
+                        if path != MANIFEST_NAME)
+            _CONTENTS[str(folder)] = (stamp, digest_file(folder / MANIFEST_NAME) if whole else "")
+    except OSError:
+        return ""
+    return _CONTENTS[str(folder)][1]
+
+
+def contents(mod_dir, wanted) -> dict[str, str]:
+    """`{extension_id: digest of its files}` for the user Mod folder, as `ribbon.holds` wants it; the files are read for
+    the ids in `wanted` only, the others have ""."""
+    found = {folder.name.lower(): "" for folder in _folders(Path(mod_dir))}
+    for name, manifest in installed_manifests(mod_dir).items():
+        found[manifest.extension_id] = _content(Path(mod_dir) / name, manifest) \
+            if manifest.extension_id in wanted else ""
+    return found
+
+
+#: `{folder name: digest of its manifest}` of the enabled add-ons at the start of this FoamCAD (`note_start`).
+_AT_START: dict = {}
+
+
+def _manifest_digest(folder: Path) -> str:
+    try:
+        return digest_file(folder / MANIFEST_NAME)
+    except OSError:
+        return ""
+
+
+def note_start(mod_dir, loading, disabled=()) -> None:
+    """At start (`Init.py`): remember which add-ons this FoamCAD is going to load (the folders `loading` without the
+    names in `disabled`), so that one that registers nothing is known as failed (F-19-12)."""
+    loading = {os.path.basename(path).lower() for path in loading} - {name.lower() for name in disabled}
+    _AT_START.clear()
+    _AT_START.update({folder.name: _manifest_digest(folder) for folder in _folders(Path(mod_dir))
+                      if folder.name.lower() in loading})
+
+
+def list_installed(mod_dir, *, params=None, approvals_path=None, reserved_labels=()) -> list[AddonState]:
     """One `AddonState` per folder of the user Mod folder, then per contribution registered from elsewhere."""
     mod_dir = Path(mod_dir)
     disabled = disabled_names(params)
-    approvals = ribbon.read_approvals() if approvals is None else approvals
-    pending = {name.lower() for name in pending_removals(mod_dir)}
+    approvals, approved = ribbon.read_approvals(approvals_path), ribbon.approved_contents(approvals_path)
+    waiting = _read_pending(mod_dir)
+    pending = {name.lower() for name in waiting["remove"]}
+    updates = {}
+    for extension_id in waiting["update"]:
+        try:
+            updates[extension_id] = read_manifest(mod_dir.parent / UPDATES_NAME / extension_id).definition.version
+        except AddonError:
+            continue
     live = {contribution.extension_id: contribution for contribution in ribbon.contributions()}
     manifests = installed_manifests(mod_dir)
     states, seen = [], set()
@@ -317,12 +395,16 @@ def list_installed(mod_dir, *, params=None, approvals=None, reserved_labels=()) 
             name, publisher = folder.name, ""
             version = contribution.version if contribution else ""
             tabs = tuple(tab.label for tab in contribution.tabs) if contribution else ()
+        trusted = version and approvals.get(extension_id) == version and manifest is not None \
+            and ribbon.holds(extension_id, {extension_id: _content(folder, manifest)}, approved)
+        enabled = not ({folder.name.lower(), extension_id} & disabled)
         states.append(AddonState(
             folder=folder.name, extension_id=extension_id, name=name, version=version, publisher=publisher,
-            tabs=tabs, trust="approved" if version and approvals.get(extension_id) == version else "unverified",
-            enabled=not ({folder.name.lower(), extension_id} & disabled), loaded=contribution is not None,
-            has_manifest=manifest is not None, pending_removal=folder.name.lower() in pending,
-            problems=tuple(problems), path=str(folder)))
+            tabs=tabs, trust="approved" if trusted else "unverified", enabled=enabled,
+            loaded=contribution is not None, has_manifest=manifest is not None,
+            pending_removal=folder.name.lower() in pending, problems=tuple(problems), path=str(folder),
+            failed=enabled and contribution is None and _AT_START.get(folder.name) == _manifest_digest(folder),
+            pending_update=updates.get(extension_id, "")))
     for extension_id, contribution in live.items():
         if extension_id not in seen:
             states.append(AddonState(
@@ -337,8 +419,8 @@ def list_installed(mod_dir, *, params=None, approvals=None, reserved_labels=()) 
 def report(mod_dir, params=None) -> list[dict]:
     """The installed add-ons and their state as plain data (the MCP `capabilities` tool; read only).
 
-    Without ``loaded``: the process that answers is not always the window that loaded the add-ons."""
-    return [{key: value for key, value in state.to_dict().items() if key != "loaded"}
+    Without ``loaded`` and ``failed``: the process that answers is not always the window that loaded the add-ons."""
+    return [{key: value for key, value in state.to_dict().items() if key not in ("loaded", "failed", "kept")}
             for state in list_installed(mod_dir, params=params)]
 
 
@@ -351,12 +433,133 @@ def _state(name: str, mod_dir, **kwargs) -> AddonState:
 
 # -- install, remove, approve -----------------------------------------------------------------------
 
+def _is_link(path) -> bool:
+    return os.path.islink(path) or os.path.isjunction(path)
+
+
+def _within(path: Path, folder: Path) -> bool:
+    """Whether `path` is `folder` or lies in it, whatever links or drive letters name them."""
+    path = Path(os.path.realpath(path))
+    try:
+        return any(parent.exists() and os.path.samefile(parent, folder) for parent in (path, *path.parents))
+    except OSError:
+        return False
+
+
+def _leave_out(folder: Path, manifest: Manifest):
+    """`shutil.copytree`'s ``ignore``: the compiled files Python left in a source folder, unless the package lists them.
+    """
+    listed = {path for path, _digest in manifest.definition.files}
+
+    def ignore(where, names):
+        inside = Path(where).relative_to(folder).as_posix() + "/"
+        inside = "" if inside == "./" else inside
+        return [name for name in names if name == "__pycache__"
+                and not any(path.startswith(f"{inside}{name}/") for path in listed)]
+    return ignore
+
+
+def _carry_over(old: Path, new: Path, copied: list) -> bool:
+    """Copy into `new` the files of the replaced folder `old` that are not of its package (a licence key, settings).
+    False when `old` then still holds something `new` does not: a file changed in place, one whose name the new package
+    uses, a link."""
+    try:
+        package = dict(read_manifest(old).definition.files)
+    except AddonError:
+        package = {}
+    package.pop(MANIFEST_NAME, None)
+    all_there = True
+    for where, folders, names in os.walk(old):
+        for name in list(folders):
+            if name == "__pycache__" or _is_link(os.path.join(where, name)):
+                folders.remove(name)
+                all_there = all_there and name == "__pycache__"
+        for name in names:
+            path = Path(where, name)
+            rel = path.relative_to(old).as_posix()
+            if rel == MANIFEST_NAME:
+                continue
+            target = new / rel
+            if rel in package:
+                all_there = all_there and digest_file(path) == package[rel]
+            elif target.exists():
+                all_there = all_there and target.is_file() and digest_file(path) == digest_file(target)
+            else:
+                target.parent.mkdir(parents=True, exist_ok=True)
+                copied.append(target)
+                shutil.copy2(path, target)
+    return all_there
+
+
+class _InUse(OSError):
+    """A folder to be replaced could not be moved: one of its files is in use. Nothing has changed."""
+
+
+def _swap(mod_dir: Path, staged: Path, extension_id: str, olds) -> str:
+    """Put `staged` in the Mod folder as ``<id>`` in the place of the folders `olds`. Returns the path of a replaced
+    folder that is kept, else "". On a failure (`OSError`) everything is as it was."""
+    aside, copied, kept = [], [], []
+    mod_dir.mkdir(parents=True, exist_ok=True)
+    shelf = Path(tempfile.mkdtemp(prefix=extension_id + "-", dir=_made(mod_dir.parent / KEPT_NAME)))
+    try:
+        for index, name in enumerate(olds):
+            place = shelf / (name if index == 0 else f"{name}-{index}")
+            try:
+                os.rename(mod_dir / name, place)
+            except OSError as exc:
+                raise _InUse(str(exc)) from None
+            aside.append((place, mod_dir / name))
+        for place, old in aside:
+            if _is_link(place):  # a working folder that was linked into Mod: only the link goes
+                kept.append(os.path.realpath(place))
+            elif not _carry_over(place, staged, copied) or old.name.lower() != extension_id:  # or a working copy
+                kept.append(str(place))
+        os.rename(staged, mod_dir / extension_id)
+    except (OSError, ReleaseDataError) as exc:
+        for path in copied:
+            path.unlink(missing_ok=True)
+        stuck = []
+        for place, old in reversed(aside):
+            try:
+                os.rename(place, old)
+            except OSError:
+                stuck.append(str(place))
+        if stuck:
+            raise AddonError(f"cannot replace the add-on: {exc}. Its folder could not be put back; it is "
+                             f"{', '.join(stuck)}") from None
+        _remove_if_empty(shelf, shelf.parent)
+        raise
+    for place, _old in aside:
+        if _is_link(place):
+            (os.unlink if os.path.islink(place) else os.rmdir)(place)
+        elif str(place) not in kept:
+            shutil.rmtree(place, ignore_errors=True)
+    _remove_if_empty(shelf, shelf.parent)
+    return ", ".join(kept)
+
+
+def _made(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _remove_if_empty(*folders) -> None:
+    for folder in folders:
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass
+
+
 def install(source, mod_dir, *, params=None, reserved_labels=(), replace=False) -> AddonState:
     """Install the package `source` (a ``.zip`` or a folder) as ``<mod_dir>/<id>``.
 
-    The package is checked first and refused with the reasons (`AddonError`) when it fails; nothing is
-    copied then. `replace` updates an installed add-on of the same id: the files its old manifest lists are
-    replaced, files it wrote for itself (a licence key, its settings) stay. No add-on code is run.
+    The package is copied beside the Mod folder, checked there and refused with the reasons (`AddonError`) when it fails;
+    then it takes its place in one move. `replace` updates an installed add-on of the same id, in whatever folder: the
+    files it wrote for itself (a licence key, its settings) go along. A folder whose package files were changed, or that
+    has another name than the id (an author's copy), is kept (`AddonState.kept`). When its files are in use, the update
+    waits for the next start (`pending_update`). The source is only read, and refused when it is the installed add-on
+    itself. No add-on code is run.
     """
     mod_dir = Path(mod_dir)
     source = Path(source)
@@ -368,35 +571,50 @@ def install(source, mod_dir, *, params=None, reserved_labels=(), replace=False) 
         else:
             raise AddonError(f"no such package: {source}")
         manifest = read_manifest(folder)
+        extension_id = manifest.extension_id
         installed = installed_manifests(mod_dir)
-        target = mod_dir / manifest.extension_id
-        exists = target.exists() or any(other.extension_id == manifest.extension_id
-                                        for other in installed.values())
+        olds = [child.name for child in _folders(mod_dir) if child.name.lower() == extension_id
+                or child.name in installed and installed[child.name].extension_id == extension_id]
+        if source.is_dir() and (_within(mod_dir, source) or any(
+                _within(source, mod_dir / name) or _within(mod_dir / name, source) for name in olds)):
+            raise AddonError("the chosen folder is the installed add-on itself; choose a copy outside the Mod folder")
         others = [other for name, other in installed.items()
-                  if not (replace and other.extension_id == manifest.extension_id)]
-        findings = check_package(folder, reserved_labels=reserved_labels, others=others)
-        if exists and not replace and not any("already installed" in item for item in findings):
-            findings.append(f"add-on {manifest.extension_id!r} is already installed")
-        if findings:
-            raise AddonError("; ".join(findings))
-        if exists:
-            for name, other in installed.items():
-                if other.extension_id == manifest.extension_id:
-                    for path, _digest in other.definition.files:
-                        try:
-                            (mod_dir / name / path).unlink()
-                        except OSError:
-                            pass
+                  if not (replace and other.extension_id == extension_id)]
+        # Beside Mod, so on its drive: it takes its place by a rename
+        updates = _made(mod_dir.parent / UPDATES_NAME)
+        stage = Path(tempfile.mkdtemp(prefix="new-", dir=updates))
+        staged = stage / extension_id
         try:
-            mod_dir.mkdir(parents=True, exist_ok=True)
-            shutil.copytree(folder, target, dirs_exist_ok=exists)
-        except OSError as exc:
-            if not exists:
-                shutil.rmtree(target, ignore_errors=True)
-            raise AddonError(f"cannot copy the add-on to {target}: {exc}") from None
-    _write_pending(mod_dir, [name for name in pending_removals(mod_dir)
-                             if name.lower() != manifest.extension_id])
-    return _state(manifest.extension_id, mod_dir, params=params, reserved_labels=reserved_labels)
+            try:
+                shutil.copytree(folder, staged, symlinks=True, ignore=_leave_out(folder, manifest))
+            except OSError as exc:
+                raise AddonError(f"cannot copy the add-on to {staged}: {exc}") from None
+            findings = check_package(staged, reserved_labels=reserved_labels, others=others)
+            if olds and not replace and not any("already installed" in item for item in findings):
+                findings.append(f"add-on {extension_id!r} is already installed")
+            if findings:
+                raise AddonError("; ".join(findings))
+            kept = ""
+            pending = _read_pending(mod_dir)
+            remove = [name for name in pending["remove"] if name not in olds and name.lower() != extension_id]
+            try:
+                kept = _swap(mod_dir, staged, extension_id, olds)
+            except _InUse:
+                _drop_update(mod_dir, extension_id)
+                try:
+                    os.rename(staged, updates / extension_id)
+                except OSError as exc:
+                    raise AddonError(f"cannot copy the add-on to {updates}: {exc}") from None
+                _write_pending(mod_dir, remove, _read_pending(mod_dir)["update"] | {extension_id: olds})
+            except OSError as exc:
+                raise AddonError(f"cannot copy the add-on to {mod_dir / extension_id}: {exc}") from None
+            else:
+                _write_pending(mod_dir, remove, pending["update"])
+                _drop_update(mod_dir, extension_id)
+        finally:
+            shutil.rmtree(stage, ignore_errors=True)
+            _remove_if_empty(updates)
+    return dataclass_replace(_state(extension_id, mod_dir, params=params, reserved_labels=reserved_labels), kept=kept)
 
 
 def _delete(mod_dir: Path, name: str) -> bool:
@@ -414,55 +632,78 @@ def _delete(mod_dir: Path, name: str) -> bool:
     return True
 
 
-def remove(name: str, mod_dir) -> str:
-    """Remove an installed add-on's folder. ``"removed"``, or ``"scheduled"`` when its files are in use:
-    it is then removed at the next start, before its GUI loads (`apply_pending`)."""
+def remove(name: str, mod_dir, *, approvals_path=None) -> str:
+    """Remove an installed add-on's folder and take its approval back. ``"removed"``, or ``"scheduled"`` when its files
+    are in use: it is then removed at the next start, before its GUI loads (`apply_pending`)."""
     mod_dir = Path(mod_dir)
     folder = next((child.name for child in _folders(mod_dir) if child.name.lower() == str(name).lower()), "")
     if not folder:
         raise AddonError(f"add-on {name!r} is not installed")
-    if _delete(mod_dir, folder):
-        _write_pending(mod_dir, [item for item in pending_removals(mod_dir) if item != folder])
-        return "removed"
-    _write_pending(mod_dir, [*pending_removals(mod_dir), folder])
-    return "scheduled"
+    manifest = installed_manifests(mod_dir).get(folder)
+    extension_id = manifest.extension_id if manifest else folder.lower()
+    gone = _delete(mod_dir, folder)
+    _drop_update(mod_dir, extension_id)
+    pending = _read_pending(mod_dir)
+    _write_pending(mod_dir, [item for item in pending["remove"] if item != folder] + ([] if gone else [folder]),
+                   pending["update"])
+    ribbon.withdraw(extension_id, approvals_path)
+    return "removed" if gone else "scheduled"
 
 
 def apply_pending(mod_dir) -> tuple[str, ...]:
-    """At start (`Init.py`): remove the add-ons scheduled for removal. Returns the folder names that are
-    still in use; the caller keeps their GUI from loading, and they stay scheduled."""
+    """At start (`Init.py`): remove the add-ons scheduled for removal and put the waiting updates in place. Returns the
+    folder names to be removed that are still in use; the caller keeps their GUI from loading, and they stay scheduled.
+    An add-on whose update cannot be done yet stays as it is."""
     mod_dir = Path(mod_dir)
-    names = pending_removals(mod_dir)
-    if not names:
+    pending = _read_pending(mod_dir)
+    if not pending["remove"] and not pending["update"]:
         return ()
-    left = tuple(name for name in names if not _delete(mod_dir, name))
-    _write_pending(mod_dir, left)
+    left = tuple(name for name in pending["remove"] if not _delete(mod_dir, name))
+    waiting = {}
+    updates = mod_dir.parent / UPDATES_NAME
+    for extension_id, olds in pending["update"].items():
+        staged = updates / extension_id
+        try:
+            if read_manifest(staged).extension_id != extension_id:
+                continue
+            _swap(mod_dir, staged, extension_id, [name for name in olds if (mod_dir / name).exists()])
+        except AddonError as exc:  # the staged package is gone or damaged, or the old folder could not be put back
+            print(f"FoamCAD add-ons: the update of {extension_id} was not done: {exc}", file=sys.stderr)
+        except OSError:
+            waiting[extension_id] = olds
+    _write_pending(mod_dir, left, waiting)
+    _remove_if_empty(updates)
     return left
 
 
+def refresh_trust(mod_dir) -> None:
+    """Give the ribbon the approvals that hold for the files that are in the user Mod folder now (F-19-2)."""
+    ribbon.refresh_approvals(installed=contents(mod_dir, ribbon.approved_contents()))
+
+
 def approve(name: str, mod_dir, *, params=None, approvals_path=None, reserved_labels=()) -> AddonState:
-    """Approve the installed version of an add-on in the signed approvals file (`foamcad.ribbon.approve`).
+    """Approve the installed version of an add-on, with the files it has, in the signed approvals file
+    (`foamcad.ribbon.approve`).
 
     Refused for an add-on with findings (changed files, a label clash) or with no known version.
     """
-    kwargs = {"params": params, "reserved_labels": reserved_labels,
-              "approvals": ribbon.read_approvals(approvals_path) if approvals_path else None}
+    kwargs = {"params": params, "reserved_labels": reserved_labels, "approvals_path": approvals_path}
     state = _state(name, mod_dir, **kwargs)
     if state.problems:
         raise AddonError("; ".join(state.problems))
     if not state.version:
         raise AddonError(f"add-on {state.name!r} has no manifest and is not loaded, so its version is unknown")
     try:
-        ribbon.approve(state.extension_id, state.version, approvals_path)
+        ribbon.approve(state.extension_id, state.version, approvals_path,
+                       contents(mod_dir, (state.extension_id,)).get(state.extension_id, ""))
     except ribbon.RibbonExtensionError as exc:
         raise AddonError(str(exc)) from None
-    kwargs["approvals"] = ribbon.read_approvals(approvals_path) if approvals_path else None
     return _state(name, mod_dir, **kwargs)
 
 
 __all__ = [
     "ALLOWED_PERMISSIONS", "ENTRY_POINTS", "FORBIDDEN_PERMISSIONS", "MANIFEST_NAME", "AddonError",
     "AddonState", "Manifest", "apply_pending", "approve", "check_package", "disabled_names", "install",
-    "installed_manifests", "list_installed", "pack", "pending_removals", "read_manifest", "remove", "report",
-    "set_enabled",
+    "contents", "installed_manifests", "list_installed", "note_start", "pack", "pending_removals", "read_manifest",
+    "refresh_trust", "remove", "report", "set_enabled",
 ]

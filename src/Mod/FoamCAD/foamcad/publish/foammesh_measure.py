@@ -15,11 +15,14 @@ The pure functions (no kernel) are at the top and are tested in plain CPython; `
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import re
+from types import SimpleNamespace
 from typing import Any, Iterable, Sequence
 
 from ..cad.inside import contains
+from ..cad.partdesign import world_shape
 
 SETUP_VERSION = 1
 
@@ -389,7 +392,7 @@ def _faces_of(doc, regions, region, rev) -> list:
         if obj is None or not str(ref.subelement).startswith("Face"):
             continue
         try:
-            faces.append(obj.Shape.getElement(ref.subelement))
+            faces.append(world_shape(obj).getElement(ref.subelement))
         except Exception:  # noqa: BLE001 - a stale member: measured from the faces that are there
             continue
     return faces
@@ -400,9 +403,9 @@ def _solids_of(doc, regions, region, rev) -> list:
     solids = []
     for ref in getattr(membership, "members", ()) or ():
         obj = doc.getObject(ref.object_name) if doc is not None else None
-        shape = getattr(obj, "Shape", None)
-        if shape is None or shape.isNull():
+        if getattr(obj, "Shape", None) is None or obj.Shape.isNull():
             continue
+        shape = world_shape(obj)
         if not ref.subelement:
             solids.extend(shape.Solids)
         elif str(ref.subelement).startswith("Solid"):
@@ -421,6 +424,114 @@ def _objects_of(doc, regions, region, rev) -> list:
         if obj is not None and obj not in out:
             out.append(obj)
     return out
+
+
+#: What a volume region says about a body, in words; a role that is not here says nothing about it.
+BODY_ROLES = {"fluid_volume": "fluid region", "stationary_volume": "stationary region", "enclosure": "enclosure region",
+              "porous_volume": "porous region", "rotating_volume": "rotating region", "overset_volume": "overset region",
+              "solid_volume": "solid region", "exclusion_volume": "excluded region"}
+
+
+def one_body_per_solid(doc, regions, rev, volumes):
+    """The volume regions as FoamMesh reads them: each solid belongs to one body (F-11-21).
+
+    The named volume stays the body; a cell-zone intent (or a later volume) gives it a role only when it is a plain
+    fluid, and takes the solids over when it covers only some of the body's. The regions themselves stay as they are.
+    Returns ``bodies`` (regions, by export name), ``refinements`` (the refinement volumes, bodies or not),
+    ``memberships`` (as `regions.memberships`, each solid in one of the bodies), ``body_id`` ({sem_id of a region that
+    is no body of its own: sem_id of its body}) and ``findings`` (roles that contradict each other).
+    """
+    held: dict[str, list[tuple[str, str]]] = {}    # region -> its solids
+    claims: dict[tuple[str, str], list] = {}       # solid -> the regions on it
+    order = sorted(volumes, key=lambda r: (_role(r) not in BODY_ROLES,
+                                           getattr(getattr(r, "intent", None), "value", None) == "publish_as_mesh_intent", str(r.sem_id)))
+    for region in order:
+        membership = regions.memberships.get((region.sem_id, rev))
+        for ref in getattr(membership, "members", ()) or ():
+            shape = getattr(doc.getObject(ref.object_name), "Shape", None) if doc is not None else None
+            count = len(shape.Solids) if shape is not None and not shape.isNull() else 0
+            subs = [ref.subelement] if ref.subelement else [f"Solid{i}" for i in range(1, count + 1)] or [""]
+            for solid in ((ref.object_name, sub) for sub in subs):
+                held.setdefault(str(region.sem_id), []).append(solid)
+                if region not in claims.setdefault(solid, []):
+                    claims[solid].append(region)
+
+    by_id = {str(r.sem_id): r for r in volumes}
+    giver: dict[tuple[str, str], Any] = {}         # solid -> the region whose role it gets
+    clashes: dict[tuple[str, str], Any] = {}       # two regions -> their first common solid
+    for solid, rows in claims.items():
+        says = {}
+        for region in rows:
+            if _role(region) in BODY_ROLES:
+                says.setdefault(_role(region), region)
+        if len(says) > 1 and not {"solid_volume", "exclusion_volume"} & says.keys():
+            says.pop("fluid_volume", None)         # a plain fluid is refined by any other fluid role
+        giver[solid] = next(iter(says.values()), rows[0])
+        if len(says) > 1:
+            first, second = list(says.values())[:2]
+            giver[solid] = rows[0]
+            clashes.setdefault((str(first.sem_id), str(second.sem_id)), rows[0])
+
+    owned: dict[str, list[tuple[str, str]]] = {}
+    roles: dict[str, Any] = {}
+    for region in order:
+        rid = str(region.sem_id)
+        mine = [s for s in held.get(rid, ()) if claims[s][0] is region]
+        givers = {str(giver[s].sem_id) for s in mine}
+        if len(givers) > 1:                        # an intent on some of its solids only: they are a body of their own
+            for solid in mine:
+                other = giver[solid]
+                if other is not region and _role(other) != _role(region):
+                    owned.setdefault(str(other.sem_id), []).append(solid)
+                    roles[str(other.sem_id)] = other
+            mine = [s for s in mine if giver[s] is region or _role(giver[s]) == _role(region)]
+        elif givers:
+            roles[rid] = by_id[givers.pop()]
+        if mine or rid not in held:
+            owned.setdefault(rid, []).extend(mine)
+
+    bodies, memberships, body_id = [], dict(getattr(regions, "memberships", {})), {}
+    for region in sorted(volumes, key=lambda r: r.export_name):
+        rid = str(region.sem_id)
+        if rid not in owned:
+            body_id[rid] = next(b for b, solids in owned.items() if held[rid][0] in solids)
+            continue
+        source = roles.get(rid, region)
+        if source is not region and _role(source) != _role(region):
+            region = dataclasses.replace(region, role=source.role, origin=source.origin or region.origin,
+                                         axis=source.axis or region.axis, cad=source.cad or region.cad)
+        bodies.append(region)
+        if set(owned[rid]) != set(held.get(rid, ())):
+            refs = regions.memberships[(region.sem_id, rev)].members
+            whole = {ref.object_name: ref for ref in refs if not ref.subelement}
+            members = []
+            for name, sub in owned[rid]:
+                every = [s for s in claims if s[0] == name]
+                ref = whole.get(name) if all(s in owned[rid] for s in every) else None
+                ref = ref or SimpleNamespace(object_name=name, subelement=sub)
+                if ref not in members:
+                    members.append(ref)
+            memberships[(region.sem_id, rev)] = SimpleNamespace(members=members)
+    findings = []
+    for (a, b), body in sorted(clashes.items()):
+        first, second = by_id[a], by_id[b]
+        findings.append(_finding(
+            "BODY_ROLES_CONFLICT", "blocking",
+            f"{shown_name(body)!r} has contradicting roles: {shown_name(first)!r} says {BODY_ROLES[_role(first)]}, "
+            f"{shown_name(second)!r} says {BODY_ROLES[_role(second)]}; keep one of them", [first, second]))
+    for rid, body in body_id.items():
+        if _role(by_id[rid]) != "refinement_volume":   # that one goes over as a refinement volume
+            findings.append(_finding(
+                "BODY_NAMED_TWICE", "warning",
+                f"{shown_name(by_id[rid])!r} names the same solid as {shown_name(by_id[body])!r}: it is handed over once, "
+                f"as {shown_name(by_id[body])!r}", [by_id[rid], by_id[body]]))
+    return SimpleNamespace(bodies=bodies, memberships=memberships, body_id=body_id, findings=findings,
+                           refinements=[r for r in volumes if _role(r) == "refinement_volume"])
+
+
+def shown_name(region) -> str:
+    """The name the Regions panel shows."""
+    return getattr(region, "display_name", "") or region.export_name
 
 
 def _face_normal(face) -> list[float] | None:
@@ -574,7 +685,23 @@ def inside_point(shape, tolerance: float) -> list[float] | None:
         if best is not None and depth > tolerance:
             return _vec(best)
         candidates = []
+        if n == 5:
+            candidates = _under_faces(shape)
     return None
+
+
+def _under_faces(shape) -> list:
+    """Points at several depths under the largest faces: a thin body (a window frame) lies between the grid points."""
+    points, size = [], shape.BoundBox.DiagonalLength
+    for face in sorted(shape.Faces, key=lambda f: -f.Area)[:8]:
+        corners, triangles = face.tessellate(size / 100.0)
+        a, b, c = max(([corners[i] for i in t] for t in triangles),
+                      key=lambda t: (t[1] - t[0]).cross(t[2] - t[0]).Length)
+        normal = (b - a).cross(c - a)
+        if normal.Length > 0.0:
+            normal.normalize()
+            points += [(a + b + c) / 3.0 + normal * (sign * size / 2.0 ** k) for k in range(3, 11) for sign in (-1, 1)]
+    return points
 
 
 def _depth(shape, point) -> float:
@@ -639,11 +766,19 @@ def _refinement_boxes(doc) -> list[dict]:
             continue
         if "Refinement" not in groups:
             continue
-        box = obj.Shape.BoundBox
+        box = world_shape(obj).BoundBox
         level = getattr(obj, "RefinementLevel", None)
         out.append({"name": str(obj.Label), "shape": "box", "min": [box.XMin, box.YMin, box.ZMin],
                     "max": [box.XMax, box.YMax, box.ZMax], "level": int(level) if level is not None else None})
     return out
+
+
+def document_facts(doc, objects) -> list:
+    """What `measure_setup` reads that is neither a shape nor a region; cheap, for the key of the stored measurement."""
+    fluid = _domain_fluid(doc)
+    return [[_datum_record(o) for o in getattr(doc, "Objects", ()) or () if _is_datum(o)], _refinement_boxes(doc),
+            fluid and [fluid.id, fluid.name, fluid.density_kg_m3],
+            [[o.Name, _material([o]), _zone_record([o])] for o in objects]]
 
 
 def measure_setup(doc, regions, rev, *, deviation_mm: float | None = None, pairs: dict | None = None) -> tuple[dict, list]:
@@ -657,12 +792,17 @@ def measure_setup(doc, regions, rev, *, deviation_mm: float | None = None, pairs
     findings: list[dict] = []
     surfaces = [r for r in regions.regions_for_revision(rev)
                 if r.sem_id.kind.value == "surfreg" and _role(r) != "analysis_group"]
-    volumes = [r for r in regions.regions_for_revision(rev) if r.sem_id.kind.value == "volreg"]
+    table = regions
+    bodies = one_body_per_solid(doc, regions, rev,
+                                [r for r in regions.regions_for_revision(rev) if r.sem_id.kind.value == "volreg"])
+    volumes = bodies.bodies
     faces_by = {str(r.sem_id): _faces_of(doc, regions, r, rev) for r in surfaces}
     by_role: dict[str, list] = {}
     for r in surfaces:
         by_role.setdefault(_role(r), []).append(r)
     setup: dict[str, Any] = {"version": SETUP_VERSION}
+
+    regions = SimpleNamespace(memberships=bodies.memberships)   # from here on each solid is in one body
 
     # ---- F18 surfaces
     geometry: dict[str, dict] = {}
@@ -822,17 +962,19 @@ def measure_setup(doc, regions, rev, *, deviation_mm: float | None = None, pairs
     if thickness:
         meshing["wallThickness"] = thickness
     boxes = _refinement_boxes(doc)
-    for v in volumes:
-        if _role(v) == "refinement_volume":
-            solids = _solids_of(doc, regions, v, rev)
-            if solids:
-                b = _bbox_union([s.BoundBox for s in solids])
-                boxes.append({"name": v.export_name, "shape": "box", "min": b["min"], "max": b["max"],
-                              "level": tag_value(v.tags, "level:")})
+    for v in bodies.refinements:
+        solids = _solids_of(doc, table, v, rev)
+        if solids:
+            b = _bbox_union([s.BoundBox for s in solids])
+            boxes.append({"name": v.export_name, "shape": "box", "min": b["min"], "max": b["max"],
+                          "level": tag_value(v.tags, "level:")})
     if boxes:
         meshing["refinementVolumes"] = boxes
     meshing["health"] = _health(doc, regions, rev, surfaces, faces_by, volumes)
+    findings.extend(_unpaired_contacts(doc, regions, rev, volumes, faces_by, pairs or {}))
+    findings.extend(_baffles_outside(doc, regions, rev, volumes, by_role.get("baffle", ()), faces_by))
     setup["meshing"] = meshing
+    findings.extend(domain_fluid_findings(doc))
     return setup, findings
 
 
@@ -898,10 +1040,17 @@ def _material(objects) -> dict:
 
 def _domain_fluid(doc):
     """The library entry of the document's domain fluid (CAD.MATERIAL.FLUID.SET), or None."""
-    from ..cad import material_library  # noqa: PLC0415
-    from ..cad.material_names import domain_fluid  # noqa: PLC0415
+    from ..cad.material_names import domain_fluid_entry  # noqa: PLC0415
 
-    return material_library.library().get(domain_fluid(doc))
+    return domain_fluid_entry(doc)[0]
+
+
+def domain_fluid_findings(doc) -> list[dict]:
+    """F-10-11: a warning when the document has a domain fluid that this computer's library does not have as such."""
+    from ..cad.material_names import domain_fluid_entry  # noqa: PLC0415
+
+    reason = domain_fluid_entry(doc)[1]
+    return [_finding("DOMAIN_FLUID_UNKNOWN", "warning", reason)] if reason else []
 
 
 def wall_thickness(solids) -> float | None:
@@ -941,8 +1090,9 @@ def _health(doc, regions, rev, surfaces, faces_by, volumes) -> dict:
     if not shapes:
         for r in surfaces:
             for obj in _objects_of(doc, regions, r, rev):
-                if obj.Shape not in shapes:
-                    shapes.append(obj.Shape)
+                shape = world_shape(obj)
+                if shape not in shapes:
+                    shapes.append(shape)
     watertight = bool(shapes) and all(shell.isClosed() for s in shapes for shell in s.Shells) and all(
         s.Shells for s in shapes)
     tolerance = 0.0
@@ -958,6 +1108,40 @@ def _health(doc, regions, rev, surfaces, faces_by, volumes) -> dict:
         if tiny:
             small.append({"surface": str(r.sem_id), "count": len(tiny), "area": min(tiny)})
     return {"watertight": watertight, "tolerance": tolerance, "smallFaces": small}
+
+
+def _unpaired_contacts(doc, regions, rev, volumes, faces_by, pairs) -> list[dict]:
+    """F-11-19: a fluid and a solid that share faces no pair names: FoamMesh would read those faces as outer walls."""
+    def key(face):
+        return (round(float(face.Area), 4), *(round(v, 4) for v in _vec(face.CenterOfMass)))
+
+    paired = {key(f) for pair in pairs.values() for side in ("sideA", "sideB") for f in faces_by.get(pair.get(side), ())}
+    kinds: dict[str | None, list] = {}
+    for v in volumes:
+        faces = {key(f) for s in _solids_of(doc, regions, v, rev) for f in s.Faces}
+        kinds.setdefault(_region_type(v), []).append((v, faces))
+    findings = []
+    for fluid, wet in kinds.get("fluid", ()):
+        for solid, skin in kinds.get("solid", ()):
+            count = len((wet & skin) - paired)
+            if count:
+                findings.append(_finding(
+                    "CONTACT_NOT_PAIRED", "warning",
+                    f"{shown_name(fluid)!r} and {shown_name(solid)!r} touch at faces that are not paired ({count}): "
+                    "FoamMesh gets them as outer walls. Pair them with CHT Contact or Interface Pair", [fluid, solid]))
+    return findings
+
+
+def _baffles_outside(doc, regions, rev, volumes, baffles, faces_by) -> list[dict]:
+    """F-11-20: a baffle that is not wholly inside the fluid volumes, for one that was moved after it was made."""
+    from ..cfd.handlers import _face_samples  # noqa: PLC0415
+
+    fluids = [s for v in volumes if _region_type(v) == "fluid" for s in _solids_of(doc, regions, v, rev)]
+    return [_finding("BAFFLE_OUTSIDE_FLUID", "warning",
+                     f"the baffle {shown_name(r)!r} is not wholly inside a fluid volume: the part outside has no effect "
+                     "on the flow. Move it into the fluid", [r])
+            for r in baffles if fluids and any(not any(contains(s, p, 1e-6, True) for s in fluids)
+                                               for f in faces_by[str(r.sem_id)] for p in _face_samples(f))]
 
 
 def _slice(surfaces, geometry) -> dict | None:

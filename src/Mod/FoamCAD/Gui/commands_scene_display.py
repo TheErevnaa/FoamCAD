@@ -362,9 +362,12 @@ def grid_panel(command, doc, target=None):  # pragma: no cover - GUI (Test/p28_p
         return holder
 
     title = tr("Dynamic Grid") if target or not others else tr("Dynamic Grid (new)")
+    from .sketch_fillet import anything_in_edit  # noqa: PLC0415
+
     dock = show_options(command.__class__.__name__, title, fields, apply, preview=show, header=header,
-                        instructions="Edits show in the view at once. Done stores the grid with the document "
-                                     "(one undo step); Esc or closing puts the view back.",
+                        allow_edit=anything_in_edit(),
+                        instructions=tr("Edits show in the view at once. Done stores the grid with the document "
+                                     "(one undo step); Esc or closing puts the view back."),
                         prompt=tr("Edit the grid; Done stores it, Esc puts the view back."))
     if dock is None:
         return None

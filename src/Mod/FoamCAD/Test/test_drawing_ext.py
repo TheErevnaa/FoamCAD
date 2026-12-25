@@ -173,6 +173,34 @@ class RenderTests(unittest.TestCase):
         flat = [(0, 0), (5, 0), (9, 0)]
         self.assertEqual(R.face_loops([small, flat, outline, mid]), [outline, mid, small])
 
+    def test_a_line_is_cut_at_the_text(self):  # BUG-4881
+        from foamcad.drawing.text_size import cut, text_mm
+
+        box = (7.0, 5.0, 3.0, 5.0)  # left, right, down, up
+        self.assertEqual(cut((20.0, 0.0), box), (13.0, 0.0))
+        self.assertEqual(cut((-20.0, 0.0), box), (-15.0, 0.0))
+        self.assertEqual(cut((0.0, 20.0), box), (0.0, 17.0))
+        self.assertEqual(cut((0.0, -20.0), box), (0.0, -15.0))
+        self.assertEqual(cut((2.0, 1.0), box), (2.0, 1.0))  # the arrow is under the text: left as it is
+        one, two = (text_mm('<p style="font-size:14pt;">%s</p>' % t) for t in ("abc &amp; d", "abc &amp; d<br/>abc"))
+        self.assertAlmostEqual(one[0], two[0])
+        self.assertGreater(two[1], 1.8 * one[1])
+
+    def test_a_hatch_follows_its_area(self):  # BUG-4858
+        from foamcad.drawing.notes import follow_area
+
+        old = [[60, 30, 7200], [20, 30, 314], [100, 30, 78.5]]
+        added = [[60, 30, 7200], [20, 30, 314], [60, 30, 154], [100, 30, 78.5]]
+        self.assertEqual(follow_area(old, 2, added), 3)
+        self.assertEqual(follow_area(old, 0, [[70, 30, 8400]]), 0)  # the outline stays the outline
+        self.assertEqual(follow_area(old, 2, [[60, 30, 7200], [20, 30, 314], [100, 30, 113]]), 2)  # another size
+        self.assertEqual(follow_area(old, 2, [[60, 30, 7200], [20, 30, 314], [90, 40, 78.5]]), 2)  # moved
+        self.assertIsNone(follow_area(old, 2, [[60, 30, 7200], [20, 30, 314], [60, 30, 154]]))  # gone
+        twins = [[60, 30, 7200], [20, 30, 78.5], [100, 30, 78.5]]
+        self.assertIsNone(follow_area(twins, 2, twins[:2]))  # its twin was there before: it is not the lost one
+        centred = [[60, 30, 7200], [60, 30, 314]]
+        self.assertIsNone(follow_area(centred, 1, centred[:1]))  # nor is the outline a hole at its centre
+
     def test_svg_primitives_flip_y_to_up(self):
         svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">'
                '<path d="M 0 0 L 10 0" stroke="#000" stroke-width="1" fill="none"/>'
@@ -314,6 +342,37 @@ class PanelBuilderTests(unittest.TestCase):
         params = self.P.build_params("print", {"sheet": "S", "path": "D:/out/plan", "paper": "A4", "scale": "fit"})
         self.assertEqual(params["path"], "D:/out/plan.pdf")
 
+    def test_a_typed_zero_is_sent(self):  # BUG-4795
+        for key, name, values in (("print", "margin", {"sheet": "S", "path": "p.pdf"}),
+                                  ("broken", "gap", {"base": "V", "start": 30.0, "end": 70.0}),
+                                  ("auxiliary", "gap", {"base": "V", "edge": "B.Edge1"})):
+            self.assertEqual(self.P.build_params(key, dict(values, **{name: self.Q(0, "mm")}))[name].value, 0.0)
+            self.assertNotIn(name, self.P.build_params(key, values))
+        resolve = {"dimension": "D", "edge": "B.Edge1"}
+        self.assertEqual(self.P.build_params("resolve", dict(resolve, reference=0))["reference"], 0)
+        self.assertNotIn("reference", self.P.build_params("resolve", resolve))
+        # "0 = ..." on the label keeps its meaning
+        self.assertNotIn("spacing", self.P.build_params("series", {"view": "V", "points": "O.Vertex1, O.Vertex2",
+                                                                   "spacing": self.Q(0, "mm")}))
+
+    def test_the_hatch_panel_shows_the_hatch(self):  # BUG-4759
+        from types import SimpleNamespace  # noqa: PLC0415
+        hatch = SimpleNamespace(Source=(None, ["Face2"]), NamePattern="Square", ScalePattern=2.0, PatternRotation=30.0)
+        self.assertEqual(self.P.hatch_values(hatch),
+                         {"face": "Face2", "pattern": "square", "scale": (2.0, None), "rotation": (30.0, "deg")})
+        hatch.Source = (None, ["Face9999"])  # its area is gone
+        self.assertEqual(self.P.hatch_values(hatch)["face"], "")
+        params = self.P.build_params("hatch", {"action": "edit", "hatch": "H", "face": "", "rotation": self.Q(0, "deg")})
+        self.assertNotIn("face", params)
+        self.assertEqual(params["rotation"].value, 0.0)
+
+    def test_every_annotation_kind_has_its_button(self):  # BUG-4792
+        from Gui import ribbon_spec  # noqa: PLC0415
+        text = Path(ribbon_spec.__file__).read_text(encoding="utf-8")
+        self.assertEqual(set(self.P.KIND_COMMANDS), set(self.P.X.ANNOTATION_KINDS))
+        for command in self.P.KIND_COMMANDS.values():
+            self.assertIn('"%s"' % command, text)
+
     def test_tolerance_entry(self):
         out = self.P.dimension_tolerance({"tol_plus": self.Q(0.1, "mm"), "tol_minus": self.Q(0.05, "mm")})
         self.assertEqual(out["tol_plus"].value, 0.1)
@@ -375,6 +434,11 @@ class TestW3FPlacementAndNames(unittest.TestCase):
         self.assertEqual([[c.value for c in p] for p in params["points"]], [[0.0, 20.0, 15.0], [50.0, 30.0, 15.0]])
         with self.assertRaises(ValueError):
             D.section_params({"axis": "x", "side": "+", "kind": "offset", "points": "a:b:c, 1:2:3"}, "View")
+        for text in ("10.5:0:5, 10.5:30:5", "10,5:0:5; 10,5:30:5"):  # the decimal comma, once semicolons separate
+            params = D.section_params({"axis": "x", "side": "+", "kind": "offset", "points": text}, "View")
+            self.assertEqual([[c.value for c in p] for p in params["points"]], [[10.5, 0.0, 5.0], [10.5, 30.0, 5.0]])
+        with self.assertRaises(ValueError):
+            D.section_params({"axis": "x", "side": "+", "kind": "offset", "points": "10,5:0:5, 10,5:30:5"}, "View")
 
     def test_callout_takes_a_sheet_position_and_a_click_places_it(self):
         from Gui import drawing_panels_ext as E  # noqa: PLC0415

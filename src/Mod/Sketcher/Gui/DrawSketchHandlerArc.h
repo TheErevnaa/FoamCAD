@@ -855,7 +855,7 @@ void DSHArcController::addConstraints()
     auto constraintp3radius = [&]() {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
             firstCurve,
             fabs(p3)
         );
@@ -864,7 +864,7 @@ void DSHArcController::addConstraints()
     auto constraintp5angle = [&]() {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Angle',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Angle',%d,%.17g)) ",
             firstCurve,
             fabs(handler->arcAngle)
         );

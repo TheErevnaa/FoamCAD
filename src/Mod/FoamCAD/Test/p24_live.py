@@ -366,7 +366,7 @@ class Live:
     FOOTER = ("Keep tool open", "Done", "Cancel")
     #: Classes of a focused editor: typing goes only to one of these (BUG-3072).
     EDITORS = ("QLineEdit", "QSpinBox", "QDoubleSpinBox", "ExpressionSpinBox", "QuantitySpinBox", "QAbstractSpinBox",
-               "QTextEdit", "QPlainTextEdit", "QComboBox")
+               "QTextEdit", "QPlainTextEdit", "QComboBox", "NumberSpinBox")
 
     @staticmethod
     def band(panel, height):
@@ -422,9 +422,21 @@ class Live:
                 break
             self.ptr(action="scroll", widget=name, point=[max(geo.get("width", 200) - 6, 10), (top + bottom) // 2],
                      delta=-3 if y + h > bottom else 3, wait_ms=200)
+            p, f = self.at_rest(key, f)
+        return name, f
+
+    def at_rest(self, key, f):
+        """(panel, field *key*) once two readings show the field in the same place: a wheel turn may still be on its
+        way when the call returns, and a click at the old place hits the field that came there."""
+        rect = None
+        for _read in range(10):
             p = self.panel()
             f = self.field(key, p) or f
-        return name, f
+            if f["rect"] == rect:
+                break
+            rect = f["rect"]
+            time.sleep(0.15)
+        return p, f
 
     @staticmethod
     def inside(f, width, dx=30):
@@ -481,6 +493,7 @@ class Live:
                     self.__dict__.setdefault("retries", []).append(
                         "click at %s for field %s (rect %s) focused %s (%s)" % (at, key, f.get("rect"), holder, focus))
                 self.nudge(name, f)  # the click hit something over the field (a header, the footer, another box)
+                self.at_rest(key, f)
             else:
                 missed.append(key)
                 return {"error": "field %s took no focus (%r); nothing typed" % (key, focus)}, True
@@ -731,20 +744,37 @@ def run(scenario, name, timeout=800):
     FoamGui.activateWorkbench("FoamCADModel")
     if agent_session._ENDPOINT[0] is None:
         agent_session.apply_agent_access()
+    before = set(App.listDocuments())
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
     end = time.monotonic() + timeout
-    while thread.is_alive() and time.monotonic() < end:
+
+    def serve():
         try:
             fn, done = jobs.get_nowait()
-            try:
-                done.put((True, fn()))
-            except BaseException as exc:  # noqa: BLE001
-                done.put((False, exc))
         except queue.Empty:
-            pass
+            return
+        try:
+            done.put((True, fn()))
+        except BaseException as exc:  # noqa: BLE001
+            done.put((False, exc))
+
+    # An open menu keeps pump() in its own event loop: without this on_gui waits until something closes the menu.
+    # Only then: in any other nested loop a command may still be at work, and on_gui is to wait for its end.
+    from PySide6 import QtCore, QtWidgets
+
+    menu_timer = QtCore.QTimer()
+    menu_timer.timeout.connect(lambda: serve() if QtWidgets.QApplication.activePopupWidget() else None)
+    menu_timer.start(50)
+    while thread.is_alive() and time.monotonic() < end:
+        serve()
         pump(20)  # P24-W1B-001: qWait kept the GIL while a C++ nested loop ran in it
+    menu_timer.stop()
     if thread.is_alive():
         print("[FAIL] %s: the scenario did not finish within %d s" % (name, timeout), flush=True)
         print("SUMMARY %s: timed out" % name, flush=True)
+    else:
+        for left in set(App.listDocuments()) - before:  # its open sheet would be taken for that of the next script
+            if left in App.listDocuments():
+                App.closeDocument(left)
     return lane

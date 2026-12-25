@@ -6222,6 +6222,11 @@ Schnell, aber das Ergebnis ist eine Sammlung von kurzen geraden Linien.</transla
   <context>
     <name>TechDrawGui::MDIViewPage</name>
     <message>
+      <location filename="../../MDIViewPage.cpp"/>
+      <source>Export cancelled: the view was closed</source>
+      <translation>Export abgebrochen: Die Ansicht wurde geschlossen</translation>
+    </message>
+    <message>
       <location filename="../../MDIViewPage.cpp" line="90"/>
       <source>Toggle &amp;Keep Updated</source>
       <translation>Automatisches Aktualisieren umschalten</translation>
@@ -6278,6 +6283,18 @@ Do you want to continue?</source>
       <location filename="../../MDIViewPage.cpp" line="1094"/>
       <source>Selected:</source>
       <translation>Ausgewählt:</translation>
+    </message>
+    <message>
+      <location filename="../../MDIViewPage.cpp" line="342"/>
+      <source>No template</source>
+      <translation>Keine Vorlage</translation>
+    </message>
+    <message>
+      <location filename="../../MDIViewPage.cpp" line="343"/>
+      <source>The sheet &quot;%1&quot; has no template, so its paper size is not known.
+Set its Template property, then print or export it.</source>
+      <translation>Das Blatt &quot;%1&quot; hat keine Vorlage, daher ist seine Papiergröße nicht bekannt.
+Die Eigenschaft Vorlage (Template) setzen, dann drucken oder exportieren.</translation>
     </message>
   </context>
   <context>

@@ -90,11 +90,13 @@ def main():
         assert repair_model.element_signature(doc.getObject(x), "Face1") == original_signature
         doc.getObject(x).Placement = original_pose
         print("[PASS] connector geometry identity ignores occurrence translation/rotation")
-        refused = run("CAD.ASSEMBLY.REPARENT", succeeds=False,
-                      assembly=a, target=x, destination=b)
-        assert joint_name in refused.message and doc.getObject(x) in doc.getObject(a).Group
-        assert doc.getObject(joint_name) is joint
-        print("[PASS] paired joint impact refuses reparent before native mutation")
+        crossed = run("CAD.ASSEMBLY.REPARENT", assembly=a, target=x, destination=b)  # PLAN-038 F-6-24
+        assert doc.getObject(x) in doc.getObject(b).Group and joint.Suppressed
+        assert any(joint.Label in text and "suppressed" in text for text in crossed.warnings), crossed.warnings
+        doc.undo()
+        joint = doc.getObject(joint_name)
+        assert doc.getObject(x) in doc.getObject(a).Group and not joint.Suppressed
+        print("[PASS] a joint that would cross the border is suppressed and named; undo restores it")
 
         joint.Reference1 = None
         repaired = run("CAD.ASSEMBLY.JOINT.REPAIR", assembly=a, joint=joint_name)

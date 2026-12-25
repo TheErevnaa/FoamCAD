@@ -8,7 +8,8 @@ tolerances and classifications are unit-testable in plain CPython.
 from __future__ import annotations
 
 import math
-import re
+
+from .number_text import list_number, split_list
 
 #: A plane fit needs points that actually span a plane (relative to their extent).
 _COLLINEAR = 1e-9
@@ -86,12 +87,11 @@ def fit_plane(points) -> dict:
 
 # -------------------------------------------------------------- XYZ files
 
-_SPLIT = re.compile(r"[,;\t ]+")
-
 
 def parse_xyz(text: str, scale: float = 1.0) -> list:
     """[(x, y, z)] from a points file: one point per line, columns separated by
-    comma, semicolon, tab or space; blank lines and `#`/`//` comments skipped;
+    comma, semicolon, tab or space (beside the last three a comma is the decimal
+    sign, `number_text.split_list`); blank lines and `#`/`//` comments skipped;
     one non-numeric header line before the first point is allowed. Extra
     columns beyond the third are ignored. Raises ValueError naming the line.
     """
@@ -100,9 +100,12 @@ def parse_xyz(text: str, scale: float = 1.0) -> list:
         line = raw.split("#", 1)[0].split("//", 1)[0].strip().lstrip("﻿")
         if not line:
             continue
-        cells = [c for c in _SPLIT.split(line) if c]
         try:
-            values = [float(c) for c in cells[:3]]
+            cells = split_list(line, 3)
+        except ValueError as why:
+            raise ValueError("line %d: %s" % (number, why)) from None
+        try:
+            values = [float(c) if c.strip("+-").isalpha() else list_number(c) for c in cells[:3]]  # nan: refused below
         except ValueError:
             if not points and not header_seen:
                 header_seen = True

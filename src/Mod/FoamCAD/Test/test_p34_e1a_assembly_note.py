@@ -36,7 +36,8 @@ class Obj:
         self.TypeId = type_id
         self.Group, self.InList, self.InListRecursive, self.State, self.OutList = [], [], [], [], []
         self.LinkedObject = None
-        self.Shape = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True)
+        self.Shape = types.SimpleNamespace(isNull=lambda: False, isValid=lambda: True,
+                                           isPartner=lambda other: True)
         self.Visibility = True
         self.Document = document
         self.parent = None
@@ -100,6 +101,7 @@ class _FoamAppCase(unittest.TestCase):
         self.doc = Doc()
         app = types.ModuleType("FoamApp")
         app.listDocuments = lambda: {self.doc.Name: self.doc}
+        app.getActiveTransaction = lambda: None  # read by the merge observer, when an earlier test started it
         modules = patch_modules({"FoamApp": app})
         modules.start()
         self.addCleanup(modules.stop)
@@ -449,7 +451,8 @@ class NoteTextStyleTests(unittest.TestCase):
         return ctx, made
 
     def test_note_gets_font_and_size_and_keeps_them(self):
-        note = types.SimpleNamespace(AnnoText="", PropertiesList=["FcFont", "FcTextSize"], FcFont="", FcTextSize="")
+        note = types.SimpleNamespace(AnnoText="", PropertiesList=["FcFont", "FcTextSize"], FcFont="", FcTextSize="",
+                                     FcLeader="")
         ctx, made = self._run({"object": "Note", "kind": "note", "text": "Deburr"}, note,
                               kind="note", text="Deburr", font="Arial", text_height=Quantity(7.0, "mm"))
         self.assertEqual(note.AnnoText, self.D.rich_html("Deburr", 7.0, "Arial"))

@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
 
 from foamcad.cad import linked_edit  # noqa: E402
+from foamcad.cad.assembly_scale import PART_PROPERTY, box_of, definition  # noqa: E402
 from foamcad.facade.result_names import BODY_LABEL  # noqa: E402
 
 #: Test hook: called with (message) instead of the message box; True opens the part.
@@ -42,8 +43,16 @@ def external(link) -> bool:
     """Whether a component's part is stored in another file (its file may be missing)."""
     if not is_occurrence(link):
         return False
-    part = getattr(link, "LinkedObject", None)
-    return part.Document is not link.Document if part is not None else bool(linked_edit.stored_file(link))
+    part = definition(link, load=False)
+    return part.Document is not link.Document if part is not None else bool(_file_of(link))
+
+
+def _file_of(link) -> str:
+    """The file the part of `link` is stored in, also while the component is lightweight."""
+    box = box_of(link)
+    if box is None:
+        return linked_edit.stored_file(link)
+    return linked_edit.stored_file(box, PART_PROPERTY) if hasattr(box, PART_PROPERTY) else ""
 
 
 def chain(obj, subname) -> list:
@@ -152,9 +161,9 @@ def open_component(link) -> bool:
     if not external(link):
         _warn(tr("{name} is stored in this document: double-click it to edit it in context.").format(name=link.Label))
         return False
-    part = link.LinkedObject
+    part = definition(link, load=False)
     document = part.Document if part is not None else None
-    path = document.FileName if document is not None else linked_edit.stored_file(link)
+    path = document.FileName if document is not None else _file_of(link)
     if document is None or document.Partial:  # only what the assembly shows is loaded: load the whole file
         if not os.path.isfile(path):
             _warn(tr("{name}: the file of its part is missing: {path}. Put the file back, or choose another part with "
@@ -180,8 +189,11 @@ def offer(link, message) -> bool:
         box.setText(message)
         button = box.addButton(tr("Open Part"), QtWidgets.QMessageBox.AcceptRole)
         box.addButton(QtWidgets.QMessageBox.Cancel)
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
         box.exec()
-        go = box.clickedButton() is button
+        go = box.clickedButton() is button and not document_left(before)
     return open_component(link) if go else False
 
 

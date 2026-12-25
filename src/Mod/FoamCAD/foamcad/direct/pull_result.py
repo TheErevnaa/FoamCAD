@@ -152,8 +152,8 @@ def _document_box(source, keep=()):
 def _world_box(obj):
     """`world_shape(obj).BoundBox` without copying the shape when the object has no parent frame (BUG-4360: the
     copy of the 2176-face pavilion shell cost about 0.6 s, twice per Through all)."""
-    parent = obj.getGlobalPlacement().multiply(obj.Placement.inverse())
-    return obj.Shape.BoundBox if parent.isIdentity() else world_shape(obj).BoundBox
+    from ..cad.partdesign import container_frame  # noqa: PLC0415
+    return obj.Shape.BoundBox if container_frame(obj).isIdentity() else world_shape(obj).BoundBox
 
 
 def _thin_profile(face, thickness):
@@ -171,10 +171,20 @@ def _thin_profile(face, thickness):
 
 
 def world_shape(obj):
+    from ..cad.partdesign import container_frame  # noqa: PLC0415
     shape = obj.Shape.copy()
-    parent = obj.getGlobalPlacement().multiply(obj.Placement.inverse())
-    shape.transformShape(parent.toMatrix())
+    shape.transformShape(container_frame(obj).toMatrix())
     return shape
+
+
+def _is_sketch(obj):
+    """A sketch, or the stand-in of one in another part (F-21-1)."""
+    return 'Sketch' in obj.TypeId or hasattr(obj, 'BoundInput') and 'Sketch' in obj.BoundInput.TypeId
+
+
+def _source_sketch(source):
+    """The sketch a surface was made from, also when a stand-in shows that surface, or None."""
+    return getattr(getattr(source, 'BoundInput', source), 'SourceSketch', None)
 
 
 def _sketch_normal(source):
@@ -184,8 +194,8 @@ def _sketch_normal(source):
     which the user never chose. Positive must mean the sketch's +Z.
     """
     import FoamApp
-    sketch = source if 'Sketch' in source.TypeId else getattr(source, 'SourceSketch', None)
-    if sketch is None or 'Sketch' not in sketch.TypeId:
+    sketch = source if _is_sketch(source) else _source_sketch(source)
+    if sketch is None or not _is_sketch(sketch):
         return None
     if len(getattr(source.Shape, 'Solids', ())):
         return None  # an imprint: its faces have a real outside
@@ -199,7 +209,7 @@ def _sketch_regions(source, targets, signatures):
     resized (140x90) no face matches it, and the PullResult kept its old shape and went invalid. As a Pull on an
     imprint does (TI-C-003), the region its loop bounds at the same place is followed.
     """
-    sketch = getattr(source, 'SourceSketch', None)
+    sketch = _source_sketch(source)
     if sketch is None or not signatures or len(getattr(source.Shape, 'Solids', ())):
         return None
     indices = stack._relink_sketch_regions(source, source.Shape, list(targets), list(signatures), sketch=sketch)
@@ -224,7 +234,7 @@ def _placed_faces(source, targets, signatures):
             copy = face.copy()
             copy.transformShape(transform.toMatrix())
             faces.append(copy)
-    elif 'Sketch' in source.TypeId:
+    elif _is_sketch(source):
         shape = world_shape(source)
         if not shape.Wires or any(not wire.isClosed() for wire in shape.Wires):
             raise ValueError('Select a closed sketch region')
@@ -429,16 +439,23 @@ def _solid_bodies(document, exclude=()):
 
     An operand of another solid feature (the box under its imprint) is not a
     body any more; a sketch or datum that merely references it does not count.
+    Nor does what only shows it: a component of it, the assembly it is in (F-24-8).
     """
+    def kind(obj, *names):
+        return any(getattr(obj, 'isDerivedFrom', lambda _name: False)(name) for name in names)
+
     bodies = []
     for obj in getattr(document, 'Objects', []):
-        if obj.Name in exclude:
+        if obj.Name in exclude or kind(obj, 'App::Part') or hasattr(obj, 'BoundInput'):
             continue
         shape = getattr(obj, 'Shape', None)
         if shape is None or shape.isNull() or len(shape.Solids) != 1:
             continue
-        if any(len(getattr(getattr(user, 'Shape', None), 'Solids', ()) or ()) for user in obj.InList):
+        if any(len(getattr(getattr(user, 'Shape', None), 'Solids', ()) or ()) for user in obj.InList
+               if not kind(user, 'App::Link', 'App::Part')):
             continue
+        if not getattr(obj, 'Visibility', True) and any(kind(user, 'App::Link') for user in obj.InList):
+            continue  # the hidden part behind a component: nothing is seen where it stands
         bodies.append(obj)
     return bodies
 
@@ -564,6 +581,9 @@ def compute(source, targets, signatures, distance, policy, target=None, options=
         result = stack.keep_imprints(base, refined(result))
     else:
         result = tool.removeSplitter()
+    if policy == 'new_body' and len(result.Solids) > 1 and not source.Shape.Solids:  # F-2-6: there is no body to grow
+        raise ValueError(f'the sketch would make {len(result.Solids)} separate bodies, and one pull makes one; pick '
+                         f'one closed outline of the sketch and pull them one at a time')
     if policy == 'new_body' and len(result.Solids) > 1:  # BUG-3665: two wing tips make two bodies
         raise ValueError(f'the picked faces would make {len(result.Solids)} separate new bodies; pull them one at a '
                          f'time, or choose Result Modify to grow the body they are on')
@@ -614,6 +634,28 @@ def frame_now(obj):
     return obj.getGlobalPlacement()
 
 
+def _baked(shape, place):
+    """`shape` standing at `place`, by its geometry and not by a placement of its own; itself when that moves nothing."""
+    import FoamApp
+    still = FoamApp.Placement()
+    if place.isSame(still, 1e-12) and shape.Placement.isSame(still, 1e-12):
+        return shape
+    shape = shape.copy()
+    shape.Placement = still
+    shape.transformShape(place.toMatrix(), True)
+    return shape
+
+
+def container_now(obj):
+    """F-21-1: the frame a result outside any Body is written in: that of the App::Parts holding the body it came
+    from (its target, else its source) as they stand now, without that body's own Body. Not the result's own
+    containers: a component the user puts the result in and moves would be brought back to the source."""
+    from ..cad.partdesign import container_frame  # noqa: PLC0415
+    held = obj.TargetBody or obj.Source
+    outer = held.getParentGeoFeatureGroup()
+    return container_frame(outer if outer is not None and outer.isDerivedFrom('PartDesign::Body') else held)
+
+
 class PullResult:
     #: execute reads only the properties and the linked shapes (history purge, BUG-3632)
     STATE_IN_PROPERTIES = True
@@ -637,6 +679,8 @@ class PullResult:
                            ('App::PropertyString', 'UpToFace')):
             obj.addProperty(kind, name, 'Pull')
         obj.ResultPolicy = list(POLICIES)
+        stack._add_frame_property(obj)
+        stack._add_names_property(obj)
 
     @staticmethod
     def options(obj):
@@ -648,10 +692,15 @@ class PullResult:
         """
         direction = getattr(obj, 'Direction', None)
         link = getattr(obj, 'DirectionLink', None)
+        # F-2-14: read inside the part the result stands in, so it turns with that part
+        turn = container_now(obj).Rotation if getattr(obj, 'InContainerFrame', False) else None
         if link:
             direction = reference_direction(link[0], list(link[1]))
-            if (obj.Direction - direction).Length > 1e-12:
-                obj.Direction = direction
+            stored = turn.inverted().multVec(direction) if turn is not None else direction
+            if (obj.Direction - stored).Length > 1e-12:
+                obj.Direction = stored
+        elif turn is not None:
+            direction = turn.multVec(direction)
         return {
             'symmetric': bool(getattr(obj, 'Symmetric', False)),
             'through_all': bool(getattr(obj, 'ThroughAll', False)),
@@ -662,6 +711,12 @@ class PullResult:
         }
 
     def execute(self, obj):
+        if obj.Targets:
+            try:  # F-2-4, F-11-27: follow a moved or resized source, as the edits of a stack do
+                stack._relink(obj, obj.Source.Shape)
+            except stack.DirectEditError:
+                if _sketch_regions(obj.Source, list(obj.Targets), list(obj.TargetSignatures)) is None:
+                    raise
         result = compute(obj.Source, list(obj.Targets), list(obj.TargetSignatures),
                          obj.Distance.Value, str(obj.ResultPolicy), obj.TargetBody,
                          self.options(obj))
@@ -673,9 +728,56 @@ class PullResult:
         # BUG-3876: inside a Body the shape is Body-local, so the world result is brought back through the Body's
         # frame as it is now. Through the authoring frame, every later Body move was baked into the feature (the
         # Body moved twice) and the next feature's faces no longer matched: each Move Body rolled back.
-        frame = frame_now(obj) if in_body else obj.AuthoringFrame
-        result.transformShape(frame.inverse().toMatrix(), in_body)
+        # F-21-1: outside a Body the frame was kept as the shape's placement as well, which this object's own
+        # Placement replaces: in a moved App::Part the result stood at the wrong place. Results made since then
+        # carry the mark and are baked in; an older one keeps the shape it was saved with.
+        local = getattr(obj, 'InContainerFrame', False)
+        frame = frame_now(obj) if in_body else container_now(obj) if local else obj.AuthoringFrame
+        if local:
+            result = _baked(result, frame.inverse().multiply(result.Placement))
+        else:
+            result.transformShape(frame.inverse().toMatrix(), in_body)
         obj.Shape = result
+
+    def onDocumentRestored(self, obj):
+        obj.Proxy = self
+        if 'BaseFrame' not in obj.PropertiesList:  # saved before F-2-4: the file holds the pull as it fitted
+            stack._add_frame_property(obj)
+            obj.BaseFrame = stack._frame_now(obj)
+        stack.restore_names(obj)
+
+    def __getstate__(self):
+        return None
+
+    def __setstate__(self, state):
+        pass
+
+
+class RemainingAreas:
+    """BUG-4736: the areas of a surface no Pull has used yet.
+
+    A sketch's areas are the faces of one surface object. A Join or Cut hid that whole object, so pulling one area
+    took every other area of the sketch away. The surface keeps its faces (the Pull and other features name them);
+    this feature shows the ones left, and follows the surface when its sketch is edited.
+    """
+    STATE_IN_PROPERTIES = True
+
+    def __init__(self, obj):
+        obj.Proxy = self
+        for kind, name in (('App::PropertyLinkGlobal', 'Regions'), ('App::PropertyLinkGlobal', 'SourceSketch'),
+                           ('App::PropertyStringList', 'UsedAreas'), ('App::PropertyStringList', 'UsedSignatures')):
+            obj.addProperty(kind, name, 'Pull')
+
+    def execute(self, obj):
+        import Part
+        source, used = obj.Regions, list(obj.UsedAreas)
+        try:
+            faces = stack._resolve_faces(source.Shape, used, signatures=list(obj.UsedSignatures))
+        except stack.DirectEditError:
+            faces = _sketch_regions(source, used, list(obj.UsedSignatures))
+            if faces is None:
+                return  # the used area cannot be found in the edited sketch; the Pull says so, keep what is shown
+        obj.Shape = Part.Compound([f for f in source.Shape.Faces if not any(f.isSame(u) for u in faces)])
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
@@ -685,6 +787,28 @@ class PullResult:
 
     def __setstate__(self, state):
         pass
+
+
+def _keep_remaining(ctx, doc, source, targets, signatures):
+    """Show the areas of `source` this Pull did not use in a `RemainingAreas` feature, if any are left."""
+    from ..cad.handlers import _record, _recompute
+    from ..facade.result_names import next_label
+    source = getattr(source, 'BoundInput', source)
+    if not targets or len(set(targets)) >= len(source.Shape.Faces):
+        return
+    label = next_label(doc, source.Label)
+    rest = doc.addObject('Part::FeaturePython', source.Name)
+    RemainingAreas(rest)
+    rest.Label = label
+    rest.Regions = source
+    rest.SourceSketch = getattr(source, 'SourceSketch', None)
+    rest.UsedAreas = targets
+    rest.UsedSignatures = signatures
+    home = source.getParentGeoFeatureGroup()
+    if home is not None:
+        home.addObject(rest)
+    _recompute(ctx, rest)
+    _record(ctx, rest)
 
 
 def _picked(ctx, targets):
@@ -806,13 +930,20 @@ def _create(ctx, targets, distance, options, reference, up_to=None):
     obj.TargetBody = target if policy in ('join', 'cut') else None
     obj.Targets = targets
     obj.TargetSignatures = signatures
+    obj.BaseFrame = stack._frame_now(obj)
+    stack._record_names(obj, source.Shape)
     obj.Distance = distance
+    if not in_body:
+        obj.addProperty('App::PropertyBool', 'InContainerFrame', 'Pull')
+        obj.InContainerFrame = True
+        obj.setPropertyStatus('InContainerFrame', 'Hidden')
     obj.ResultPolicy = policy
     obj.Symmetric = options['symmetric']
     obj.ThroughAll = options['through_all']
     obj.Thickness = options['thickness']
     if options['direction'] is not None:
-        obj.Direction = options['direction']
+        obj.Direction = (options['direction'] if in_body
+                         else container_now(obj).Rotation.inverted().multVec(options['direction']))
     if reference is not None:
         obj.DirectionLink = reference
     obj.Taper = options['taper']
@@ -856,8 +987,9 @@ def _create(ctx, targets, distance, options, reference, up_to=None):
         # A solid source joined into or cut from another body stays in the
         # model (ISSUE-26); a sheet or sketch source is used up.
         if source is not None and source is not obj and not source.Shape.Solids:
+            _keep_remaining(ctx, doc, source, targets, signatures)
             source.Visibility = False
-    if 'Sketch' in source.TypeId:
+    if _is_sketch(source):
         source.Visibility = False
     _record(ctx, obj)
     ctx.artifacts.append(OperationArtifact(kind='direct-pull-result', payload={

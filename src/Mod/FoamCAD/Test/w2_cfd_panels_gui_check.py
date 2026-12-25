@@ -213,6 +213,9 @@ def main():
             settle(0.2)
             QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
             settle(3.0)
+            if len(doc.Objects) == len(before):  # D5 (BUG-3589): on an untouched form the first Enter only asks
+                QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
+                settle(3.0)
             added = [o for o in doc.Objects if o.Name not in before and hasattr(o, "Shape")
                      and o.Shape.Solids]
             rows_dock = dock_now()
@@ -240,19 +243,56 @@ def main():
         def nothing(_dock):
             pass
 
+        def region_offered(dock):
+            lst = dock.findChild(QtWidgets.QListWidget, "FoamCADAutoPrepRegions")
+            rows = [(r["display_name"], r["members"]) for r in panel_regions_mod.region_rows(kind="surfreg")]
+            check("a region with a face on this body is offered with its face count (%s; regions %s)" % (
+                [lst.item(i).text() for i in range(lst.count())], rows),
+                any("Passage" in lst.item(i).text() and "1 face" in lst.item(i).text() for i in range(lst.count())))
+
+        def region_box(dock):
+            """The Passage row of the list and the place of its box, or None when the region is not offered."""
+            lst = dock.findChild(QtWidgets.QListWidget, "FoamCADAutoPrepRegions")
+            for i in range(lst.count()):
+                if "Passage" in lst.item(i).text():
+                    rect = lst.visualItemRect(lst.item(i))
+                    return lst, lst.item(i), QtCore.QPoint(rect.left() + 10, rect.center().y())
+            return None
+
+        def protect_offered(dock):
+            region_offered(dock)
+            found = region_box(dock)
+            if found is not None:
+                QtTest.QTest.mouseClick(found[0].viewport(), QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, found[2])
+                settle(0.2)
+
+        import Gui.panel_regions as panel_regions_mod
+        # BUG-4913: the region just named on the body, ticked in the first run, comes out untouched
+        from foamcad.prep import protect as protect_mod
+        bore = protect_mod.signature(dirty.Shape.Faces[passage - 1])
+        kept, _ = run_autoprep(protect_offered)
+        check("BUG-4913: the bore of the ticked region is the same face after Auto-Prep, the other hole is gone (%s)" % (
+            solids_geometry(kept.Shape)[0] if kept else None),
+            kept is not None and protect_mod.locate(kept.Shape, [bore])[0] is not None
+            and 0.6 not in solids_geometry(kept.Shape)[0])
+        if kept is not None:
+            FoamGui.runCommand("Std_Undo")
+            settle(1.0)
+        check("BUG-4913: one Undo takes the prepared body and the protection away",
+              [o.Name for o in doc.Objects if o.Name.startswith("Simplified")] == [] and not protect_mod.read(dirty))
         control, _ = run_autoprep(nothing)
         check("control run (nothing protected) produced a body", control is not None)
         c_radii, c_tiny = solids_geometry(control.Shape) if control else (None, None)
         check("control: the 0.8 and 1.2 mm holes are removed (%s -> %s)" % (radii0, c_radii),
               control is not None and 0.4 not in c_radii and 0.6 not in c_radii)
 
-        import Gui.panel_regions as panel_regions_mod
         print("  [info] surface regions before the protect run: %s" % [
             (r["display_name"], r["kind"], r["members"], r["membership_status"])
             for r in panel_regions_mod.region_rows()], flush=True)
 
         def pick_region(dock):
             lst = dock.findChild(QtWidgets.QListWidget, "FoamCADAutoPrepRegions")
+
             check("Auto-Prep lists the named regions to protect (checklist)", lst is not None)
             check("the checklist is a real list of region names (%s)" %
                   ([lst.item(i).text() for i in range(lst.count())] if lst else None),

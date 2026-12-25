@@ -329,6 +329,12 @@ void EditableDatumLabel::setSpinboxValue(double val, const Base::Unit& unit)
 
     QSignalBlocker block(spinBox);
     spinBox->setValue(Base::Quantity(val, unit));
+    // Enter takes the number that is shown, not the exact position of the mouse
+    QString text = spinBox->text();
+    int pos = 0;
+    if (spinBox->validate(text, pos) == QValidator::Acceptable) {
+        spinBox->setValue(spinBox->valueFromText(text));
+    }
     value = val;
     positionSpinbox();
 

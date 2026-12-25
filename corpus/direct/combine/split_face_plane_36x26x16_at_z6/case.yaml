@@ -19,11 +19,10 @@ tolerance_basis:
 expect:
   status: COMMITTED
   faces_before: 6
-  faces_after: 11
-  solids: 2
-  piece_volumes: [5616.0, 9360.0]
+  faces_after: 10
+  solids: 1
   total_volume: { value: 14976.0, unit: mm^3, tol_rel: 1e-09 }
-  total_area: { value: 5728.0, unit: mm^2, tol_rel: 1e-09 }
+  total_area: { value: 3856.0, unit: mm^2, tol_rel: 1e-09 }
 determinism:
   repeat: 3
   identical: true

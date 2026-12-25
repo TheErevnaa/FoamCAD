@@ -6,7 +6,7 @@ slices; the canonical forms must be equal, volumes equal to 1e-9, element-name m
 abort mid-way, linked documents, the external-save pair, the GUI-only sidecar and the save hook.
 
 Fixtures: ``data/examples/*.FCStd``, an in-session 2000-body "asm2000" built like the P0 heavy driver
-(or FOAMCAD_OPEN_ASM_N bodies), and N:\\FoamCAD\\Pavilion_Shell.FCStd when present (absent = skipped).
+(or FOAMCAD_OPEN_ASM_N bodies), and N:\\FoamCAD\\Pavilion_Shell.FCStd (absent = [FAIL]).
 FOAMCAD_OPEN_TRACE=1 makes the C++ side log per-stage times.
 """
 import os
@@ -125,7 +125,7 @@ def main():
     if pav.exists():
         parity("pavilion", pav)
     else:
-        print("SKIPPED pavilion (absent)")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % pav)
 
     small = OUT / "small.FCStd"
     small_doc(small)

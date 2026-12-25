@@ -23,6 +23,7 @@ def main():
     from PySide6 import QtCore, QtTest, QtWidgets
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from Gui import i18n
     from Gui.commands import invoke, session
     from Gui.history_observer import install as install_history
     from foamcad.facade import Quantity
@@ -49,16 +50,9 @@ def main():
     def dock():
         return window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
 
-    def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
-
+    # BUG-5002: a sketch edited before leaves the Sketch tab in front; Pull is on Design
+    ribbon = window.findChild(QtWidgets.QTabWidget, "FoamCADRibbonTabs")
+    ribbon.setCurrentIndex(next(i for i in range(ribbon.count()) if i18n.tab_key(ribbon, i) == "Design"))
     doc = FoamApp.newDocument("armed_pull_typing")
     try:
         FoamApp.setActiveDocument(doc.Name)
@@ -73,7 +67,7 @@ def main():
         body = doc.getObject(name)
         view.fitAll()
         settle(800)
-        canvas = canvas_widget()
+        canvas = view.graphicsView().viewport()  # BUG-5002: not the view of a document left open
         top = next(i for i, f in enumerate(body.Shape.Faces, 1) if f.normalAt(0, 0).z > 0.9)
         cx, cy = view.getPointOnScreen(body.Shape.Faces[top - 1].CenterOfMass)
         ratio = canvas.devicePixelRatioF()

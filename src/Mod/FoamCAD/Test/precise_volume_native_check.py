@@ -115,7 +115,7 @@ def main():
         FoamApp.closeDocument(doc.Name)
 
     if not BENCHMARK.exists():
-        print("[SKIP] 911 benchmark not found at %s" % BENCHMARK, flush=True)
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % BENCHMARK, False)
     else:
         copy = Path(tempfile.mkdtemp()) / "P911_precise_volume.FCStd"
         shutil.copy(BENCHMARK, copy)
@@ -131,7 +131,7 @@ def main():
             shutil.rmtree(copy.parent, ignore_errors=True)
 
     if not AIRLINER.exists():
-        print("[SKIP] airliner benchmark not found at %s" % AIRLINER, flush=True)
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % AIRLINER, False)
     else:
         copy = Path(tempfile.mkdtemp()) / "airliner_precise_volume.FCStd"
         shutil.copy(AIRLINER, copy)

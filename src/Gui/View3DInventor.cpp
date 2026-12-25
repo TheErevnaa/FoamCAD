@@ -673,11 +673,11 @@ bool View3DInventor::onMsg(const char* pMsg, const char** ppReturn)
         return true;
     }
     else if (strcmp("Undo", pMsg) == 0) {
-        getGuiDocument()->undo(1);
+        getGuiDocument()->requestUndo(this);
         return true;
     }
     else if (strcmp("Redo", pMsg) == 0) {
-        getGuiDocument()->redo(1);
+        getGuiDocument()->requestRedo(this);
         return true;
     }
     else if (strcmp("Save", pMsg) == 0) {
@@ -726,7 +726,7 @@ bool View3DInventor::onHasMsg(const char* pMsg) const
     }
     else if (strcmp("Undo", pMsg) == 0) {
         App::Document* doc = getAppDocument();
-        return doc && doc->getAvailableUndos() > 0;
+        return doc && (doc->getAvailableUndos() > 0 || !getGuiDocument()->getUndoVectorInFlight().empty());
     }
     else if (strcmp("Redo", pMsg) == 0) {
         App::Document* doc = getAppDocument();

@@ -77,6 +77,10 @@ def main():
         fields["mode"][0].setCurrentText("Binormal")
         settle(0.3)
         fields["binormal"][0].setCurrentText("Y")
+        for toggle, content, _form in dock._foamcad_groups.values():  # BUG-3607: the law fields open on demand
+            if content.isAncestorOf(fields["scale_law"][0]) and content.isHidden():
+                toggle.click()
+                settle(0.3)
         fields["scale_law"][0].setText(TABLE)
         settle(0.5)
         return dock, fields

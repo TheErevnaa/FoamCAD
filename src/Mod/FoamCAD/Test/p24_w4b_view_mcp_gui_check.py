@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import p24_live as L  # noqa: E402
+from foamcad.scene.model import is_scene_object  # noqa: E402
 
 ROWS = {}
 
@@ -213,7 +214,10 @@ def scenario(live, lane):
         reply, err = live.c.tool("view_select", select="visible")
         mcp = live.gui(selection_now)
         ROWS["select_visible"] = {"gui": gui, "mcp": mcp, "reply": reply, "err": err}
-        lane.check(gui == ["SBox"], "BUG-2858 GUI Select Visible selects the shown body only", gui)
+        # PLAN-028 SC19: a new document has a scene (lights, grid); Select Visible takes it too, Hide then leaves it out
+        scene = live.gui(lambda d: [o.Name for o in d.Objects if is_scene_object(o)])
+        lane.check([n for n in gui if n not in scene] == ["SBox"],
+                   "BUG-2858 GUI Select Visible selects the shown body, no hidden one", gui)
         lane.check(not err and mcp == gui, "BUG-2858 view_select visible equals Select Visible", (err, reply, mcp))
         live.ex("CAD.VISIBILITY.SET", objects=["TBox"], visible=True)
         live.select()

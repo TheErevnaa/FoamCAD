@@ -71,6 +71,9 @@ def main():
         FoamGui.activateWorkbench("AssemblyWorkbench")
         settle()
         asm = doc.getObject(_settled(invoke("CAD.ASSEMBLY.CREATE", name="Host")).created[0].identifier)
+        # BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+        # calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+        os.environ.pop("FOAMCAD_MCP_INPUT", None)
         QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (step, ""))
 
         def picker():
@@ -110,8 +113,6 @@ def main():
                 next(b for b in dialog.findChildren(QtWidgets.QPushButton) if "Place" in (b.text(), b.toolTip())).click()
                 wait(lambda: len(asm.Group) > count)
                 settle()
-                seen["status"] = next(l for l in dialog.findChildren(QtWidgets.QLabel)
-                                      if l.wordWrap()).text()
 
             FoamGui.Selection.clearSelection()
             FoamGui.Selection.addSelection(asm)
@@ -120,7 +121,8 @@ def main():
             dialog = picker()
             if dialog is not None:  # the card is found by its objectName, not through a patched exec
                 run(dialog)
-                dialog.close()
+                if picker() is not None:  # BUG-4915: a single click inserts once and closes the card (BUG-4737)
+                    picker().close()
                 settle()
             return seen
 

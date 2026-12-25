@@ -11,6 +11,7 @@ import os
 import sys
 import time
 import traceback
+from pathlib import Path
 
 # BUG-3038: this check drives the offload worker service, which invoke uses only in the inline execution mode;
 # the default scheduled route runs a command on the GUI process's own pool (job_host.mode reads this per call)
@@ -33,7 +34,8 @@ def main():
         print("[%s] %s" % ("PASS" if condition else "FAIL", label), flush=True)
 
     app = QtWidgets.QApplication.instance()
-    fixture = os.environ.get("FOAMCAD_OFFLOAD_FIXTURE", "N:/FoamCAD/scratch/responsive_fixtures/pavilion")
+    fixture = os.environ.get("FOAMCAD_OFFLOAD_FIXTURE",  # beside the tree the check runs from
+                             str(Path(__file__).resolve().parents[5] / "scratch" / "responsive_fixtures" / "pavilion"))
 
     def pump(done, timeout):
         """Returns (finished, worst loop gap before the last turn, the last turn)."""

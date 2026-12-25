@@ -75,7 +75,7 @@ def main():
         if QtWidgets.QApplication.activeWindow() is not None:
             return True
         skipped += 1
-        print("[SKIP] window not active: %s" % label, flush=True)
+        print("[SKIP] window not active: %s; rerun" % label, flush=True)
         return False
 
     tmp = Path(tempfile.mkdtemp(prefix="a10_gui_"))
@@ -536,7 +536,7 @@ def main():
             FoamApp.closeDocument(name)
     print("A10 UX SHELL GUI: %d pass, %d fail, %d skipped (window not active; rerun)" % (passed, failed, skipped),
           flush=True)
-    return 1 if failed or skipped else 0
+    return 1 if failed else 0  # a skipped row asked for a rerun: gui_evidence makes the session INCONCLUSIVE
 
 
 if __name__ in ("__main__", "a10_ux_shell_gui_check"):

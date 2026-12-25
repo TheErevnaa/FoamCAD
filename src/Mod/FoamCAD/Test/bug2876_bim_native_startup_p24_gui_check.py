@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import p24_live as L  # noqa: E402
 
 import FoamGui as Gui  # noqa: E402
+from Gui import tool_guidance  # noqa: E402
 
 NATIVE = ("BIM_Views", "Arch_Axis", "Arch_AxisSystem", "BIM_Classification", "BIM_IfcProperties", "BIM_IfcElements")
 GENERIC = "not available in the current context"
@@ -69,8 +70,10 @@ def scenario(live, lane):
         own = tips.get(name) or ""
         lane.note("%s: enabled=%s tip=%r" % (name, widget.get("enabled"), tip[:160]))
         lane.check(GENERIC not in tip, "%s: the tooltip is not the generic 'not available' text" % name, tip[:200])
-        lane.check(bool(own) and html.escape(own) in tip, "%s: the tooltip carries the command's own text" % name,
-                   "own %r" % own[:120])
+        # PLAN-034 E0: a ribbon tip gives FoamCAD's own line on the tool where one is written, else the command's
+        line = tool_guidance.purpose(name) or own
+        lane.check(bool(own and line) and html.escape(line) in tip, "%s: the tooltip says what this tool does" % name,
+                   "line %r, own %r" % (line[:120], own[:120]))
 
     before = live.gui(lambda doc: (len(doc.Objects), doc.UndoCount))
     live.open_tool("Arch_Axis", wait_ms=2000)

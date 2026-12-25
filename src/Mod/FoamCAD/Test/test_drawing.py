@@ -434,8 +434,9 @@ class PanelParamTests(unittest.TestCase):
         self.assertEqual(self.P.pdf_params({"path": "out", "overwrite": True}, "D"),
                          {"sheet": "D", "path": "out.pdf", "overwrite": True})
 
-    def test_projected_gap_only_when_positive(self):
-        self.assertNotIn("gap", self.P.projected_params({"direction": "right", "gap": 0}, "V"))
+    def test_projected_gap(self):  # BUG-4795: a typed 0 is a gap of 0, not the default gap
+        self.assertEqual(self.P.projected_params({"direction": "right", "gap": 0}, "V")["gap"].value, 0.0)
+        self.assertNotIn("gap", self.P.projected_params({"direction": "right"}, "V"))
         gap = self.P.projected_params({"direction": "top", "gap": 30}, "V")["gap"]
         self.assertEqual((gap.value, gap.unit), (30.0, "mm"))
 

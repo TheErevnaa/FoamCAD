@@ -113,10 +113,12 @@ from foamcad.param import check_constraints, check_formula, row_errors  # noqa: 
 from foamcad.param.slider import NONE as _NO_SLIDER, PREVIEW_STEPS, control_for, ranged  # noqa: E402
 from foamcad.param import equations as _equations  # noqa: E402
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import inline, kernel_words, tr
+    from .number_box import number_spin_box
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import inline, kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 try:  # PLAN-028 PS-1: parameter sliders and the range preview
@@ -506,7 +508,8 @@ def _refresh_now():  # pragma: no cover - requires a GUI session
             row.get("formula", ""),
             binding_summary(row),
             "may change topology" if row.get("may_change_topology") else "",
-            "; ".join(t for t in (errors.get(row.get("export_name", ""), ""), pending_note(row)) if t),
+            "; ".join(t for t in (errors.get(row.get("export_name", ""), ""), pending_note(row),
+                       kernel_words(row.get("binding_problem", ""))) if t),
             row.get("group", "") or "",
         )
         for column, value in enumerate(values):
@@ -612,9 +615,9 @@ def _value_edited(item):  # pragma: no cover - requires a GUI session
         dock._foamcad_pending_doc = FoamApp.ActiveDocument
         dock._foamcad_pending[name] = cell_value(row, item.text())
     except ValueError as exc:
-        refusal = str(exc)
+        refusal = kernel_words(exc)
         dock._foamcad_pending.pop(name, None)
-        _status("%s: %s" % (row.get("display_name", ""), exc))
+        _status("%s: %s" % (row.get("display_name", ""), kernel_words(exc)))
     # Updated in place: re-rendering the table would delete this item while
     # its own itemChanged signal is still being delivered.
     typed = dock._foamcad_pending.get(name)
@@ -815,7 +818,7 @@ def register_batch_text(text=None):  # pragma: no cover - requires a GUI session
     try:
         entries = batch_entries(text)
     except ValueError as exc:
-        _status(tr("Register several: %s") % exc)
+        _status(tr("Register several: %s") % kernel_words(exc))
         return None
 
     def done(result):
@@ -883,6 +886,11 @@ def _render_sliders(dock, rows):  # pragma: no cover - requires a GUI session
     table.setVisible(not only)
     compact.setVisible(only)
     owner = _SliderOwner(dock)
+    # F-12-9: the cells are made anew; the control the arrow keys go to keeps them
+    focused = dock.window().focusWidget()
+    focused = focused.objectName() if focused is not None and dock.isAncestorOf(focused) else ""
+    if focused.startswith("FoamCADParamSlider_") and focused.endswith("_control"):
+        QtCore.QTimer.singleShot(0, lambda: _focus_slider(dock, focused))
     if not only:
         compact.setRowCount(0)
         for index, row in enumerate(rows):
@@ -907,6 +915,17 @@ def _render_sliders(dock, rows):  # pragma: no cover - requires a GUI session
             compact.setItem(index, column, item)
         compact.setCellWidget(index, 2, _sliders.SliderCell(row, compact, owner).widget)
     compact.resizeColumnsToContents()
+
+
+def _focus_slider(dock, name):  # pragma: no cover - requires a GUI session
+    _, QtGui = _qt()
+    compact = dock._foamcad_sliders_view.isChecked()
+    table = dock._foamcad_sliders if compact else dock._foamcad_table
+    for row in range(table.rowCount()):  # not findChildren: the replaced cells live on until Qt deletes them
+        cell = table.cellWidget(row, 2 if compact else _SLIDER_COLUMN)
+        control = cell.findChild(QtGui.QWidget, name) if cell is not None else None
+        if control is not None:
+            control.setFocus()
 
 
 def _value_item(dock, export):  # pragma: no cover - requires a GUI session
@@ -1108,13 +1127,21 @@ def discard_pending():  # pragma: no cover - requires a GUI session
 
 
 def edit_values():  # pragma: no cover - requires a GUI session
-    """Set Value / Generate Variant: open the panel on the first editable value."""
+    """Set Value / Generate Variant: open the panel on the selected parameter's value, else the first editable one."""
     dock = show_parameters_panel()
     table = dock._foamcad_table
-    for index in range(table.rowCount()):
+    selected = table.currentRow()
+    row = _row_at(table, selected) if selected >= 0 else None
+    if row is not None and not editability(row)[0]:
+        dock.raise_()
+        _status(tr("{parameter} is calculated by the formula {formula}. Change the formula instead.").format(
+            parameter=row.get("display_name", ""), formula=row.get("formula", "")))
+        return dock
+    for index in (selected,) if row is not None else range(table.rowCount()):
         row = _row_at(table, index)
         if row is not None and editability(row)[0]:
             dock.raise_()
+            _status(tr("Type the new value of {parameter}").format(parameter=row.get("display_name", "")))
             table.setCurrentCell(index, _VALUE_COLUMN)
             table.setFocus()
             table.editItem(table.item(index, _VALUE_COLUMN))
@@ -1183,7 +1210,7 @@ def _ok_cancel(dialog, layout, ok_text="OK"):  # pragma: no cover
 
 def _spin(parent, value=0.0):  # pragma: no cover - requires a GUI session
     _, QtGui = _qt()
-    spin = QtGui.QDoubleSpinBox(parent)
+    spin = number_spin_box(parent)
     # Wide range, six decimals: §6.3 wants exact entry, and a spin box that
     # clamps or rounds is not exact.
     spin.setDecimals(6)
@@ -1234,7 +1261,7 @@ def show_inline(dialog, apply):  # pragma: no cover - requires a GUI session
         try:
             refusal = apply()
         except ValueError as exc:
-            refusal = str(exc)
+            refusal = kernel_words(exc)
         if refusal is PENDING:
             return
         if refusal:
@@ -1329,10 +1356,13 @@ def _choose_parameter(rows, title):  # pragma: no cover - requires a GUI session
         "%s (%s)" % (row.get("display_name", ""), row.get("export_name", ""))
         for row in rows
     ]
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     chosen, accepted = QtGui.QInputDialog.getItem(
         _window(), title, tr("Parameter:"), labels, 0, False
     )
-    if not accepted:
+    if not accepted or document_left(before):
         return None
     return rows[labels.index(chosen)]
 
@@ -1748,7 +1778,8 @@ def build_replace_dialog(row):  # pragma: no cover - requires a GUI session
                       if line.strip())
         if "\n".join(lines) != old_constraints:
             params["constraints"] = lines
-        typed = dict(row, choices=entries)  # a new default may be a new choice
+        # a new default may be a new choice; BUG-4753: the units are those of the dimension chosen here
+        typed = dict(row, choices=entries, dimension=str(dimension.currentText()))
         text = default.text().strip()
         if text != ("" if old_default is None else str(old_default)):
             params["default"] = cell_value(typed, text)[0] if text else None
@@ -1757,7 +1788,7 @@ def build_replace_dialog(row):  # pragma: no cover - requires a GUI session
             old = row.get(key)
             if text == ("" if old is None else str(old)):
                 continue
-            params[key] = cell_value(row, text)[0] if text else None
+            params[key] = cell_value(typed, text)[0] if text else None
         if description.text() != str(row.get("description", "") or ""):
             params["description"] = description.text()
         if group.text().strip() != str(row.get("group", "") or ""):
@@ -1795,9 +1826,20 @@ def replace_parameter():  # pragma: no cover - requires a GUI session
 
 def build_unregister_form(row):  # pragma: no cover - requires a GUI session
     """The Unregister confirmation as a panel form (A6-12): what goes, what stays, Remove / Cancel."""
-    dialog, layout, _form = _dialog(tr("Unregister parameter"))
+    dialog, layout, form = _dialog(tr("Unregister parameter"))
     _disclose(dialog, layout, tr("Remove %s and its binding? The value it drove stays in the model.")
               % row.get("display_name", ""))
+    bindings = [b for b in (row.get("binding"), *(row.get("extra_bindings") or ()))
+                if b and b.get("kind", "none") != "none"]
+    if bindings:  # PLAN-038: PARAM.UNBIND, also for a binding whose object was deleted
+        _, QtGui = _qt()
+        what = dialog._foamcad_what = QtGui.QComboBox(dialog)
+        what.setObjectName("FoamCADParamUnregister_what")
+        what.addItem(tr("The parameter and its bindings"), None)
+        for b in bindings:
+            what.addItem(tr("Only the binding to {target}").format(target="%s.%s" % (b["object_name"], b["target"])),
+                         (b["object_name"], b["target"]))
+        form.addRow(tr("Remove"), what)
     _ok_cancel(dialog, layout, tr("Remove"))
     dialog._foamcad_keeps_verb = True  # D-B059-6: the removal is named on its button
     return dialog
@@ -1817,10 +1859,21 @@ def unregister_parameter():  # pragma: no cover - requires a GUI session
             else:
                 _status(tr("PARAM.UNREGISTER %s: %s") % (row.get("export_name", ""), outcome_text(result)))
 
+        what = getattr(form, "_foamcad_what", None)
+        binding = what.currentData() if what is not None else None
+        if binding:
+            def unbound(result):
+                refresh()
+                _status(tr("PARAM.UNBIND %s: %s") % (row.get("export_name", ""), outcome_text(result)))
+
+            call(invoke, "PARAM.UNBIND", unbound, parameter=row.get("export_name", ""), object=binding[0],
+                 target=binding[1])
+            return None
         call(invoke, "PARAM.UNREGISTER", done, parameter=row.get("export_name", ""))
         return None
 
-    return show_inline(build_unregister_form(row), apply)
+    form = build_unregister_form(row)
+    return show_inline(form, apply)
 
 
 # ------------------------------------------------------------ PARAM.BIND.*
@@ -1960,7 +2013,7 @@ def build_bind_dialog(kind, row, objects, rows=None):  # pragma: no cover - need
     target_label = tr(_BINDINGS[kind][2])
 
     dialog, layout, form = _dialog(
-        tr("Bind a parameter to %s") % target_label.lower()
+        tr("Bind a parameter to %s") % inline(_BINDINGS[kind][2])
     )
 
     rows = list(rows) if rows else [row]
@@ -2029,7 +2082,7 @@ def build_bind_dialog(kind, row, objects, rows=None):  # pragma: no cover - need
             try:
                 found = bind_target_from_pick(kind, ref, FoamApp.ActiveDocument.getObject)
             except ValueError as exc:
-                kindness.setText(str(exc))
+                kindness.setText(kernel_words(exc))
                 return
             if found is not None and found[0] in names:
                 combo.setCurrentIndex(names.index(found[0]))
@@ -2156,7 +2209,7 @@ def _bind(kind):  # pragma: no cover - requires a GUI session
     def apply():
         params = dialog._foamcad_params()
         if not params.get(target_param):
-            return tr("Name the %s to drive.") % target_label.lower()
+            return tr("Name the %s to drive.") % inline(_BINDINGS[kind][2])
         if not params.get("parameter"):
             return tr("Choose the parameter to bind.")
 
@@ -2558,9 +2611,12 @@ def _config_target(name=None, title="Configuration"):  # pragma: no cover - requ
         _status(tr("no configurations yet: use Add to name the current values"))
         return ""
     _, QtGui = _qt()
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     chosen, accepted = QtGui.QInputDialog.getItem(
         _window(), title, tr("Configuration:"), [c["name"] for c in configs], 0, False)
-    return chosen if accepted else ""
+    return chosen if accepted and not document_left(before) else ""
 
 
 def _report_config(result, what):  # pragma: no cover - requires a GUI session
@@ -2778,7 +2834,10 @@ def config_import_table(table=None):  # pragma: no cover - requires a GUI sessio
                                   "('length [mm]') or the cell. Existing names are updated, new ones added; "
                                   "one bad row changes nothing."))
         _ok_cancel(dialog, layout, tr("Create configurations"))
-        if not dialog.exec():
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
+        if not dialog.exec() or document_left(before):
             return None
         table = edit.toPlainText()
     return _config_call("PARAM.CONFIG.FROM_TABLE", tr("Design table"), table=table)
@@ -2914,7 +2973,7 @@ def _build_equations_group(body, layout, dock):  # pragma: no cover - requires a
     box = QtGui.QVBoxLayout(group)
     table = QtGui.QTableWidget(0, len(_EQ_COLUMNS), group)
     table.setObjectName("FoamCADParamEq_table")
-    table.setHorizontalHeaderLabels([tr(c) for c in _EQ_COLUMNS])
+    table.setHorizontalHeaderLabels([tr("Name", disambiguation="table column")] + [tr(c) for c in _EQ_COLUMNS[1:]])
     table.verticalHeader().setVisible(False)
     table.setSelectionBehavior(QtGui.QAbstractItemView.SelectRows)
     table.setSelectionMode(QtGui.QAbstractItemView.SingleSelection)
@@ -3007,9 +3066,8 @@ def add_equation(name=None, formula=None):  # pragma: no cover - requires a GUI 
     _, QtGui = _qt()
     rows = parameter_rows()
     if name is None or formula is None:
-        dialog = _dialog(tr("Add equation"))
+        dialog, layout, form = _dialog(tr("Add equation"))
         dialog.setObjectName("FoamCADParamAddEquation")
-        form = QtGui.QFormLayout(dialog)
         field = QtGui.QLineEdit(dialog)
         field.setObjectName("FoamCADParamAddEq_name")
         expression = QtGui.QLineEdit(dialog)
@@ -3028,14 +3086,17 @@ def add_equation(name=None, formula=None):  # pragma: no cover - requires a GUI 
         form.addRow(tr("Name"), field)
         form.addRow(tr("Formula"), expression)
         form.addRow(tr("Evaluates to"), result)
-        _ok_cancel(dialog, form)
-        if dialog.exec() != QtGui.QDialog.Accepted:
+        _ok_cancel(dialog, layout)
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
+        if dialog.exec() != QtGui.QDialog.Accepted or document_left(before):
             return None
         name, formula = field.text(), expression.text()
     try:
         params = _equations.new_equation(rows, name, formula)
     except ValueError as exc:
-        _tell_inline(tr("Equation not added"), str(exc), icon="warning")
+        _tell_inline(tr("Equation not added"), kernel_words(exc), icon="warning")
         return None
     unit = _equations._SHOWN_UNIT.get(params["dimension"], "")
     from foamcad.facade import Quantity  # noqa: PLC0415
@@ -3072,7 +3133,7 @@ def link_value(target=None, source=None):  # pragma: no cover - requires a GUI s
     try:
         formula = _equations.link_formula(rows, target, source)
     except ValueError as exc:
-        _tell_inline(tr("Not linked"), str(exc), icon="warning")
+        _tell_inline(tr("Not linked"), kernel_words(exc), icon="warning")
         return None
     def done(result):
         refresh()
@@ -3128,7 +3189,7 @@ def _build_study_group(body, layout, dock):  # pragma: no cover - requires a GUI
         check.setChecked(ticked)
         measure_boxes[key] = check
         row.addWidget(check)
-    density = QtGui.QDoubleSpinBox(group)
+    density = number_spin_box(group)
     density.setObjectName("FoamCADParamStudy_density")
     density.setDecimals(9)
     density.setRange(0.0, 1.0)
@@ -3144,7 +3205,7 @@ def _build_study_group(body, layout, dock):  # pragma: no cover - requires a GUI
     max_points.setObjectName("FoamCADParamStudy_max_points")
     max_points.setRange(1, 5000)
     max_points.setValue(500)
-    max_points.setPrefix("Max points ")
+    max_points.setPrefix(tr("Max points") + " ")
     max_points.setToolTip(tr("Most design points (points x configurations) one run may hold; at most 5000"))
     row.addWidget(max_points)
     box.addLayout(row)
@@ -3381,7 +3442,7 @@ def study_run(axes=None, all_configs=None):  # pragma: no cover - requires a GUI
             points = None
             grid = study_request(_axes_from_table(dock), parameter_rows())
     except ValueError as exc:
-        _status(tr("study: %s") % exc)
+        _status(tr("study: %s") % kernel_words(exc))
         return None
     params = {"grid": grid} if grid is not None else {"points": points}
     chosen_objects = name_list(dock._foamcad_study_objects.text()) if hasattr(dock, "_foamcad_study_objects") \
@@ -3453,11 +3514,17 @@ def study_run(axes=None, all_configs=None):  # pragma: no cover - requires a GUI
         dock._foamcad_study_result = payload
         _render_study(dock, payload)
         refresh()
-        if payload is None:
-            _status(tr("study: %s") % outcome_text(result))
-        if note:
+        refused = ""
+        if payload is None or (result is not None and not result.succeeded and not result.needs_review):
+            # F-12-24: a chunked study always has a table, an empty one for a refused study; it hid the reason
+            refused = tr("study: %s") % outcome_text(result)
+            _status(refused)
+        elif payload.get("export_error"):
+            refused = tr("The results could not be written to %s") % payload["export_error"]
+            _status(refused)
+        if note or refused:
             summary = dock._foamcad_study_summary
-            summary.setText("\n".join(t for t in (summary.text(), note) if t))
+            summary.setText("\n".join(t for t in (summary.text(), refused, note) if t))
 
     if _study_scheduled():
         # BUG-2212: scheduled, the study runs as chunks of design points; Cancel keeps the finished chunks and
@@ -3472,7 +3539,7 @@ def study_run(axes=None, all_configs=None):  # pragma: no cover - requires a GUI
             settled[0] = True
             dialog.close()
             dialog.deleteLater()
-            _status(tr("study: %s") % exc)
+            _status(tr("study: %s") % kernel_words(exc))
             return None
         dialog.setRange(0, chunked.total)
         dialog.setValue(0)

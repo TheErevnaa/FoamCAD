@@ -6,7 +6,8 @@ face extends the target instead of committing the first face's form.
   open, the Distance is still 5 and both faces are selected. Enter then commits one undo step.
 - Control: the same with a plain click on the low face still commits the typed value on the first face (BUG-2416 /
   2B.2 next pick, one undo step).
-- A Ctrl+click whose larger target the tool refuses (a face of another body): no undo step, the view shows the form's
+- A Ctrl+click whose larger target the tool refuses (an edge of another body; since BUG-3951 Pull takes faces of
+  several bodies): no undo step, the view shows the form's
   own target again and Enter commits it.
 Run: python Distribution/gui_evidence.py --script Test/p24_ctrl_extend_gui_check.py
 """
@@ -34,7 +35,7 @@ def fx_box(doc):
 
 
 def fx_two(doc):
-    """Two separate blocks: Pull does not take faces of two bodies at once."""
+    """Two separate blocks: Pull does not take edges of two bodies at once."""
     import Part
     R._feature(doc, "Base", Part.makeBox(20, 20, 10, App.Vector(100, 0, 0)))
     R._feature(doc, "Other", Part.makeBox(20, 20, 10, App.Vector(140, 0, 0)))
@@ -45,6 +46,14 @@ def up_face(doc, z):
     faces = doc.getObject("Base").Shape.Faces
     return next("Face%d" % i for i, f in enumerate(faces, 1)
                 if f.normalAt(0, 0).z > 0.9 and abs(f.CenterOfMass.z - z) < 1e-6)
+
+
+def top_edge(doc, name):
+    """The name and the middle of the upper front edge (lowest y) of block *name*."""
+    edges = doc.getObject(name).Shape.Edges
+    index = min((i for i, e in enumerate(edges, 1) if abs(e.CenterOfMass.z - 10) < 1e-6),
+                key=lambda i: edges[i - 1].CenterOfMass.y)
+    return "Edge%d" % index, list(edges[index - 1].CenterOfMass)
 
 
 TOP = (lambda doc: ("Base", up_face(doc, 10)))  # the high face
@@ -71,20 +80,21 @@ class Run(R.Run):
         """A Ctrl+click whose larger target the tool refuses (two bodies): the form stays on its own target, the
         view shows that target again, and Enter commits it (one undo step)."""
         label = "refused extension"
-        if not self.open(label, fx_two, [("Base", "Face6")], "FoamCAD_Pull"):
+        if not self.open(label, fx_two, [lambda doc: ("Base", top_edge(doc, "Base")[0])], "FoamCAD_Pull"):
             return
-        self.live.set_field("distance", "5", then="Tab")
+        self.live.set_field("distance", "2", then="Tab")
         self.settle()
         undo0 = self.undo()
         doc = self.doc
-        point = on_gui(lambda: list(App.getDocument(doc).getObject("Other").Shape.getElement("Face6").CenterOfMass))
+        own = on_gui(lambda: "Base." + top_edge(App.getDocument(doc), "Base")[0])
+        point = on_gui(lambda: top_edge(App.getDocument(doc), "Other")[1])
         self.live.ptr(action="click", point=point, wait_ms=1500, modifiers=["ctrl"])
         time.sleep(3.0)
         self.settle()
         picked = self.picked()
         self.lane.check(self.undo() == undo0 and bool(self.live.active().get("options_tool")),
                         "%s: no undo step, the panel stays open" % label, [undo0, self.undo()])
-        self.lane.check(picked == ["Base.Face6"], "%s: the view shows the form's own target again" % label, picked)
+        self.lane.check(picked == [own], "%s: the view shows the form's own target again" % label, picked)
         self.live.keys("Return", wait_ms=1500)
         undo1 = self.wait_undo(undo0)
         self.lane.check(undo1 - undo0 == 1, "%s: Enter commits on the form's target" % label,

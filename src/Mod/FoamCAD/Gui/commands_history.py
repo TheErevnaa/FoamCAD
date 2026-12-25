@@ -24,9 +24,11 @@ try:
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from statusbar import user_error, user_message, user_warning  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import ask_number
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import ask_number  # type: ignore[no-redef]
 
 
 def _model():
@@ -231,36 +233,36 @@ def _report_fix(result, name: str) -> None:
 
 
 def _ask(parent, name: str, title: str, text: str, items=None, value=None):  # pragma: no cover - GUI
-    """A modal QInputDialog named ``name`` (its input ``name + '_value'``), so the MCP input tools can answer it.
+    """A modal dialog named ``name`` (its input ``name + '_value'``), so the MCP input tools can answer it.
 
     Returns ``(answer, accepted)``: the chosen item of ``items``, or the number when ``value`` is given.
     """
     from PySide import QtGui  # noqa: PLC0415
 
-    dialog = QtGui.QInputDialog(parent if parent is not None else FoamGui.getMainWindow())
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
+    parent = parent if parent is not None else FoamGui.getMainWindow()
+    if items is None:
+        answer, accepted = ask_number(parent, title, text, value, name)
+        return answer, accepted and not document_left(before)
+    dialog = QtGui.QInputDialog(parent)
     dialog.setObjectName(name)
     dialog.setWindowTitle(title)
     dialog.setLabelText(text)
-    if items is not None:
-        dialog.setComboBoxItems(list(items))
-        dialog.setComboBoxEditable(False)
-        kind = QtGui.QComboBox
-    else:
-        dialog.setDoubleDecimals(6)
-        dialog.setDoubleRange(-1.0e9, 1.0e9)
-        dialog.setDoubleValue(float(value))
-        kind = QtGui.QDoubleSpinBox
-    for child in dialog.findChildren(kind):
+    dialog.setComboBoxItems(list(items))
+    dialog.setComboBoxEditable(False)
+    for child in dialog.findChildren(QtGui.QComboBox):
         child.setObjectName(name + "_value")
-    accepted = bool(dialog.exec())
-    answer = dialog.textValue() if items is not None else dialog.doubleValue()
+    accepted = bool(dialog.exec()) and not document_left(before)
+    answer = dialog.textValue()
     dialog.deleteLater()
     return answer, accepted
 
 
 def fix_feature(parent, name: str, invoke=None) -> bool:  # pragma: no cover - requires a GUI session
     """The repair dialog: pick the parameter (or a reference) to change, then run CAD.FEATURE.EDIT."""
-    from foamcad.cad.browser import BLEND_PARAMETERS  # noqa: PLC0415
+    from foamcad.cad.browser import blend_sizes  # noqa: PLC0415
     from foamcad.facade import Quantity  # noqa: PLC0415
 
     # PLAN-019 P3: the real path reports in `then`, when the scheduler commits; an injected `invoke` (a check)
@@ -277,11 +279,11 @@ def fix_feature(parent, name: str, invoke=None) -> bool:  # pragma: no cover - r
     from .tree_state import repairable_parameters  # noqa: PLC0415
 
     choices = {}
-    blend = BLEND_PARAMETERS.get(node.type_id)
-    if blend and obj is not None and getattr(obj, "Edges", None):
-        choices[f"{blend}  (now {float(obj.Edges[0][1]):g} mm)"] = (blend, "mm", float(obj.Edges[0][1]))
+    sizes = dict(blend_sizes(obj))
+    for size_name, size in sizes.items():
+        choices[f"{size_name}  (now {size:g} mm)"] = (size_name, "mm", size)
     for parameter in repairable_parameters(node):
-        if parameter.name == blend:
+        if parameter.name in sizes:
             continue
         unit = "deg" if "Angle" in parameter.name else "mm"  # i18n-ok: unit
         try:
@@ -409,7 +411,7 @@ def insert_params(text: str, operation: str = "", after: str = "") -> dict:
         try:
             params_contract.check(operation, dict(inner, base=after or "base"))
         except ValueError as exc:
-            raise ValueError(str(exc)) from None
+            raise ValueError(kernel_words(exc)) from None
     return inner
 
 
@@ -499,7 +501,7 @@ def insert_feature(parent, invoke=None) -> bool:  # pragma: no cover - requires 
         try:
             parsed["inner"] = insert_params(params.text(), operation.currentText(), after.currentText())
         except ValueError as exc:
-            problem.setText(str(exc))
+            problem.setText(kernel_words(exc))
             problem.show()
             dialog.adjustSize()  # the reason gets its full height, not clipped by the help line
             params.setFocus()
@@ -510,7 +512,10 @@ def insert_feature(parent, invoke=None) -> bool:  # pragma: no cover - requires 
     buttons.accepted.connect(accept)
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
-    if not dialog.exec():
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
+    if not dialog.exec() or document_left(before):
         return False
     inner = parsed["inner"]
     set_on_failure(on_failure.currentData())
@@ -638,7 +643,10 @@ class RenameObject(_HistoryCommand):
         if not name:
             return
         dialog, read = build_rename_dialog(FoamApp.ActiveDocument.getObject(name))
-        if not dialog.exec():
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
+        if not dialog.exec() or document_left(before):
             return
         params = read()
         if params:

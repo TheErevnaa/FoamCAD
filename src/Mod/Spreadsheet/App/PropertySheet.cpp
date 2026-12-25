@@ -831,7 +831,11 @@ void PropertySheet::clearAlias(CellAddress address)
     // Remove alias if it exists
     std::map<CellAddress, std::string>::iterator j = aliasProp.find(address);
     if (j != aliasProp.end()) {
-        revAliasProp.erase(j->second);
+        // The name may belong to another cell already (undo gives it back before the left-over cell is cleared)
+        auto r = revAliasProp.find(j->second);
+        if (r != revAliasProp.end() && r->second == address) {
+            revAliasProp.erase(r);
+        }
         aliasProp.erase(j);
     }
 }
@@ -1565,6 +1569,29 @@ void PropertySheet::onRemoveDep(App::DocumentObject* obj)
     depConnections.erase(obj);
 }
 
+
+void PropertySheet::visitExpressions(App::ExpressionVisitor& visitor)
+{
+    for (auto& c : data) {
+        c.second->visit(visitor);
+    }
+}
+
+void PropertySheet::onDocumentBack()
+{
+    // The cells find the objects by the name of the document, and those that failed are computed again
+    for (auto& c : data) {
+        if (!c.second->getExpression()) {
+            continue;
+        }
+        const bool failed = c.second->hasException();
+        removeDependencies(c.first);
+        addDependencies(c.first);
+        if (failed) {
+            setDirty(c.first);
+        }
+    }
+}
 
 void PropertySheet::onRelabeledDocument(const App::Document& doc)
 {

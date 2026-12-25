@@ -36,6 +36,7 @@ Environment overrides (all optional; discovery is the default):
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -613,15 +614,39 @@ finally:
 # were covered only by whoever remembered to run them under FoamCADCmd. The
 # runner runs them there and gates on the count: every loaded test must run,
 # none may fail, and a module whose every test skipped means the native runtime
-# was not really there -- a failure, not a pass. Named modules beyond the
-# *_native.py convention guard native tests without that suffix.
+# was not really there -- a failure, not a pass.
+# BUG-5080: the runner finds the modules itself: every *_native.py, and every other test file that uses the
+# program core (uses_core). A list by hand was always behind, and what it missed was skipped in both runners.
 # corpus_24_qualification (once test_24_corpus_qualification) is not a test module: a standalone qualification
 # runner (run it as a script) with no unittest cases (BUG-255).
-NATIVE_EXTRA = (
-    "test_cad_api_contracts", "test_geometry_preview",
-    "test_gp7", "test_prep_ib", "test_prep_noop", "test_preview_scale", "test_recording",
-    "test_sketch_surface",
-)
+#: Modules that only the program core brings. Not FoamGui: FoamCADCmd has no window, so tests of it use a stand-in.
+CORE_MODULES = frozenset((
+    "FoamApp", "Part", "PartDesign", "Sketcher", "Import", "Mesh", "MeshPart", "Points", "Surface", "TechDraw",
+    "Spreadsheet", "Materials", "Measure", "Assembly", "AssemblyApp", "Draft", "Arch",
+))
+
+
+def uses_core(path: Path) -> bool:
+    """Whether a test file imports the core or asks for it, wherever in the file: such a file needs FoamCADCmd."""
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except (OSError, SyntaxError, ValueError):
+        return False  # a file that does not load is red in the unit stage
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level:
+            names = [node.module or ""]
+            if names[0].endswith("_native") and any(a.name == "native_foamcad" for a in node.names):
+                return True
+        elif isinstance(node, ast.Call) and ast.unparse(node.func).endswith(("find_spec", "import_module")):
+            names = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+        else:
+            continue
+        if any(name.split(".")[0] in CORE_MODULES for name in names):
+            return True
+    return False
+
 
 _NATIVE_SUITE_WRAPPER = """\
 import json
@@ -813,9 +838,7 @@ def run_tree(argv: list, env: dict, timeout: int, done=None, grace: float = 120.
 
 
 def native_modules(test_dir: Path) -> list:
-    names = {p.stem for p in test_dir.glob("test_*_native.py")}
-    names.update(name for name in NATIVE_EXTRA if (test_dir / f"{name}.py").exists())
-    return sorted(names)
+    return sorted(p.stem for p in test_dir.glob("test_*.py") if p.stem.endswith("_native") or uses_core(p))
 
 
 def select_native(modules: list, needle: "str | None") -> list:
@@ -1427,6 +1450,8 @@ def main(argv=None) -> int:
         for problem in n["problems"]:
             print(f"    {problem}")
         for r in n["modules"].values():
+            for test_id, why in r.get("skips", []):
+                print(f"    skipped {test_id}: {why}")
             for test_id, trace in r.get("failed", []):
                 print(f"    FAILED {test_id}")
                 for line in trace.splitlines()[-6:]:

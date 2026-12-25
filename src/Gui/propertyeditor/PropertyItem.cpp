@@ -838,7 +838,7 @@ QVariant PropertyStringItem::value(const App::Property* prop) const
 void PropertyStringItem::setValue(const QVariant& value)
 {
     if (!hasExpression() && value.canConvert<QString>()) {
-        std::string val = Base::InterpreterSingleton::strToPython(value.toString().toStdString());
+        std::string val = Base::Tools::escapeEncodeString(value.toString().toStdString());
         setPropertyValue(Base::Tools::quoted(val));
     }
 }
@@ -889,7 +889,7 @@ QVariant PropertyFontItem::value(const App::Property* prop) const
 void PropertyFontItem::setValue(const QVariant& value)
 {
     if (!hasExpression() && value.canConvert<QString>()) {
-        setPropertyValue(Base::Tools::quoted(value.toString().toStdString()));
+        setPropertyValue(Base::Tools::quoted(Base::Tools::escapeEncodeString(value.toString().toStdString())));
     }
 }
 
@@ -3040,18 +3040,14 @@ void PropertyEnumItem::setValue(const QVariant& value)
         QStringList values = value.toStringList();
         ss << "[";
         for (const auto& it : values) {
-            QString text(it);
-            text.replace(QStringLiteral("'"), QStringLiteral("\\'"));
-
-            std::string str = Base::Tools::escapedUnicodeFromUtf8(text.toUtf8());
-            str = Base::InterpreterSingleton::strToPython(str);
+            std::string str = Base::Tools::escapeEncodeString(it.toStdString());
             ss << "u\"" << str << "\", ";
         }
         ss << "]";
         setPropertyValue(ss.str());
     }
     else if (value.canConvert<QString>()) {
-        std::string str = Base::Tools::escapedUnicodeFromUtf8(value.toString().toUtf8());
+        std::string str = Base::Tools::escapeEncodeString(value.toString().toStdString());
         ss << "u\"" << str << "\"";
         setPropertyValue(ss.str());
     }
@@ -4424,7 +4420,7 @@ QVariant PropertyFileItem::value(const App::Property* prop) const
 void PropertyFileItem::setValue(const QVariant& value)
 {
     if (!hasExpression() && value.canConvert<QString>()) {
-        setPropertyValue(Base::Tools::quoted(value.toString().toStdString()));
+        setPropertyValue(Base::Tools::quoted(Base::Tools::escapeEncodeString(value.toString().toStdString())));
     }
 }
 
@@ -4478,7 +4474,7 @@ QVariant PropertyPathItem::value(const App::Property* prop) const
 void PropertyPathItem::setValue(const QVariant& value)
 {
     if (!hasExpression() && value.canConvert<QString>()) {
-        setPropertyValue(Base::Tools::quoted(value.toString().toStdString()));
+        setPropertyValue(Base::Tools::quoted(Base::Tools::escapeEncodeString(value.toString().toStdString())));
     }
 }
 
@@ -4526,7 +4522,7 @@ QVariant PropertyTransientFileItem::value(const App::Property* prop) const
 void PropertyTransientFileItem::setValue(const QVariant& value)
 {
     if (!hasExpression() && value.canConvert<QString>()) {
-        setPropertyValue(Base::Tools::quoted(value.toString().toStdString()));
+        setPropertyValue(Base::Tools::quoted(Base::Tools::escapeEncodeString(value.toString().toStdString())));
     }
 }
 

@@ -78,9 +78,9 @@ def main():
             command = Command('DIRECT.PULL.PLANAR', Actor.USER, Source.GUI, model.head, tag, params)
             return model.execute(command) if execute else P.geometry_preview(model, command)
 
+        node = battery
         for step, distance in (('a', 10), ('b', 40)):
-            base = battery if step == 'a' else node
-            done = pull(base, distance, 'p27y-3546-' + step, True)
+            done = pull(node, distance, 'p27y-3546-' + step, True)
             assert done.succeeded, done.message
             node = doc.getObject(done.created[-1].identifier) if done.created else node
         doc.recompute()

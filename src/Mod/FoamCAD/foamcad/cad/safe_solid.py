@@ -108,3 +108,40 @@ def validate_result(shape, what: str, *, solids=None, min_solids: int = 0, requi
     if inside_out:
         raise InvalidResultError(f"{what}: the result is inside out (negative volume)")
     return shape
+
+
+def result_problem(before, after, *, same_solids: bool = False, reach_mm=None) -> str:
+    """What is wrong with `after` as the edited `before`, in words that follow "would be", or "" (PLAN-038 F-5-2).
+
+    ``isValid`` calls an empty compound and a flattened body valid. This compares the two shapes instead: faces are
+    left; a closed body is still closed and still has a solid; its volume is positive and fits into its own box.
+    ``same_solids``: every solid must be left (an edit that merges or drops solids on purpose leaves this out).
+    ``reach_mm``: how far the result may stand out of the box of `before` (None: not asked).
+    """
+    if after is None or after.isNull() or not after.Faces:
+        return "without any faces"
+    shells, solids = before.Shells, after.Solids
+    if shells and all(shell.isClosed() for shell in shells):
+        if before.Solids and not solids:
+            return "without a solid"
+        if not all(shell.isClosed() for shell in after.Shells):
+            return "no longer closed"
+    if same_solids and len(solids) < len(before.Solids):
+        return "without some of its solids"
+    if solids:
+        total = 0.0
+        for solid in solids:
+            volume, box, gap = abs(solid.Volume), solid.BoundBox, 2.0 * solid.getTolerance(1)  # a sewn gap may stand out
+            if volume > (box.XLength + gap) * (box.YLength + gap) * (box.ZLength + gap) * (1 + 1e-6):
+                return "without a sound volume"
+            total += volume
+        if total <= 1e-12 * after.Area ** 1.5:
+            return "without a sound volume"
+    if reach_mm is not None:
+        box = before.BoundBox
+        box.enlarge(max(reach_mm, 0.0) + 1e-6)
+        # the box of a trimmed spline can be far too wide, so one that stands out is judged by points of the faces
+        if not box.isInside(after.BoundBox) and not all(
+                box.isInside(point) for point in after.copy().tessellate(0.01 * before.BoundBox.DiagonalLength)[0]):
+            return "far larger than before"
+    return ""

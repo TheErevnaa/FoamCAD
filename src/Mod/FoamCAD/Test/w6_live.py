@@ -31,10 +31,10 @@ on_gui = L.on_gui
 TOOLS_ENV = "FOAMCAD_W6_TOOLS"
 
 
-def tools_wanted():
+def tools_wanted(default=""):
     from Gui import ribbon_spec
     rows = list(ribbon_spec.iter_buttons())
-    return R.select_shard(R.value_tools(rows), os.environ.get(TOOLS_ENV, "")), R.not_covered(rows)
+    return R.select_shard(R.value_tools(rows), os.environ.get(TOOLS_ENV) or default), R.not_covered(rows)
 
 
 def evidence_folder(name):
@@ -203,7 +203,9 @@ def element_points(live, sub):
         part = shape.getElement(el) if el else shape
         if el:
             pts = [tuple(v.Point) for v in part.Vertexes]
-            if len(pts) < 2:  # a closed circle edge or a cylinder face: its bounding-box corners
+            # a closed circle edge or a curved face (the two corners of a cylinder's wall both lie on its seam): its
+            # bounding-box corners
+            if len(pts) < 2 or (part.ShapeType == "Face" and type(part.Surface).__name__ != "Plane"):
                 b = part.BoundBox
                 pts = [(x, y, z) for x in (b.XMin, b.XMax) for y in (b.YMin, b.YMax) for z in (b.ZMin, b.ZMax)]
         else:

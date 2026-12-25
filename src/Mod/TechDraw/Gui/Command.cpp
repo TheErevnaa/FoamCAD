@@ -29,6 +29,7 @@
 
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/DocumentObserver.h>
 #include <App/Link.h>
 
 #include <Base/Console.h>
@@ -177,12 +178,14 @@ void CmdTechDrawPageTemplate::activated(int iMsg)
     Q_UNUSED(iMsg);
     QString work_dir = Gui::FileDialog::getWorkingDirectory();
     QString templateDir = Preferences::defaultTemplateDir();
+    // FoamCAD BUG-5047: the document can be closed in the dialog's loop
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());
     QString templateFileName = Gui::FileDialog::getOpenFileName(
         Gui::getMainWindow(), QString::fromUtf8(QT_TR_NOOP("Select a template file")), templateDir,
         QString::fromUtf8(QT_TR_NOOP("Template (*.svg)")));
     Gui::FileDialog::setWorkingDirectory(work_dir);// Don't overwrite WD with templateDir
 
-    if (templateFileName.isEmpty()) {
+    if (templateFileName.isEmpty() || Gui::FileDialog::documentLeft(before)) {
         return;
     }
 
@@ -420,6 +423,7 @@ void CmdTechDrawView::activated(int iMsg)
     if (shapes.empty() && xShapes.empty()) {
         if (!viewCreated) {
             // If nothing was selected, then we offer to insert SVG or Images files.
+            const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
             bool dontShowAgain = hGrp->GetBool("DontShowInsertFileMessage", false);
             if (!dontShowAgain) {
                 auto msgText = QObject::tr("To insert a view from existing objects, "
@@ -446,7 +450,7 @@ void CmdTechDrawView::activated(int iMsg)
                 QStringLiteral("%1 (*.svg *.svgz *.jpg *.jpeg *.png *.bmp);;%2 (*.*)")
                 .arg(QObject::tr("SVG or Image files"), QObject::tr("All Files")));
 
-            if (!filename.isEmpty()) {
+            if (!filename.isEmpty() && !Gui::FileDialog::documentLeft(before)) {
                 if (filename.endsWith(QStringLiteral(".svg"), Qt::CaseInsensitive)
                     || filename.endsWith(QStringLiteral(".svgz"), Qt::CaseInsensitive)) {
                     std::string FeatName = getUniqueObjectName("Symbol");
@@ -1546,6 +1550,7 @@ void CmdTechDrawSymbol::activated(int iMsg)
     }
     std::string PageName = page->getNameInDocument();
 
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     // Reading an image
     QString filename = Gui::FileDialog::getOpenFileName(
         Gui::getMainWindow(), QObject::tr("Choose an SVG file to open"),
@@ -1553,7 +1558,7 @@ void CmdTechDrawSymbol::activated(int iMsg)
         QStringLiteral("%1 (*.svg *.svgz);;%2 (*.*)")
             .arg(QObject::tr("Scalable vector graphic"), QObject::tr("All files")));
 
-    if (!filename.isEmpty()) {
+    if (!filename.isEmpty() && !Gui::FileDialog::documentLeft(before)) {
         std::string FeatName = getUniqueObjectName("Symbol");
         filename = Base::Tools::escapeEncodeFilename(filename);
         auto filespec = DU::cleanFilespecBackslash(filename.toStdString());
@@ -1863,6 +1868,8 @@ void CmdTechDrawExportPageDXF::activated(int iMsg)
         return;
     }
 
+    // FoamCAD BUG-5047: the page can be deleted, and its document closed, in the dialogs' loops
+    const App::DocumentObjectWeakPtrT exported(page);
     std::vector<App::DocumentObject*> views = page->getViews();
     for (auto& v : views) {
         if (v->isDerivedFrom<TechDraw::DrawViewArch>()) {
@@ -1888,14 +1895,18 @@ void CmdTechDrawExportPageDXF::activated(int iMsg)
     if (fileName.isEmpty()) {
         return;
     }
+    if (exported.expired()) {
+        Gui::FileDialog::say(QObject::tr("Not exported: the object was closed or deleted"));
+        return;
+    }
 
     std::string PageName = page->getNameInDocument();
     openCommand(QT_TRANSLATE_NOOP("Command", "Save page to DXF"));
     doCommand(Doc, "import TechDraw");
     fileName = Base::Tools::escapeEncodeFilename(fileName);
     auto filespec = DU::cleanFilespecBackslash(fileName.toStdString());
-    doCommand(Doc, "TechDraw.writeDXFPage(App.activeDocument().%s, u\"%s\")", PageName.c_str(),
-              filespec.c_str());
+    doCommand(Doc, "TechDraw.writeDXFPage(App.getDocument('%s').%s, u\"%s\")",
+              page->getDocument()->getName(), PageName.c_str(), filespec.c_str());
     commitCommand();
 }
 

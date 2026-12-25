@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from dataclasses import replace
 
 from .region import SurfaceType
 from .validate import (
@@ -427,18 +428,37 @@ def pair_rule_failures(table, revision) -> dict:
     return failures
 
 
-def _signatures(table, side_id, revision):
+def placed(sig, frame):
+    """`sig` moved by `frame`, a (point, direction) pair of maps into the world; None leaves it as it is."""
+    if frame is None:
+        return sig
+    point, direction = frame
+    return replace(sig, centroid=point(sig.centroid), bbox=None,
+                   normal=None if sig.normal is None else direction(sig.normal))
+
+
+def side_signatures(table, side_id, revision, frames=None) -> list:
+    """The signatures of a side's faces, in the world. They are stored in the frame of each face's body; `frames`
+    (`cad.partdesign.member_frames`) gives the frame by object name, None when every body stands in the world.
+
+    F-11-11: `frames.live` gives the face as it is now; an Undo or a formula moves it without a command that stores it."""
     membership = table.memberships.get((side_id, revision))
-    return list(membership.signatures.values()) if membership else []
+    if not membership:
+        return []
+    if frames is None:
+        return list(membership.signatures.values())
+    live = getattr(frames, "live", {}.get)
+    return [placed(live(str(key)) or sig, frames(str(key).split("#", 1)[-1].rsplit(".", 1)[0]))
+            for key, sig in membership.signatures.items()]
 
 
-def fingerprint(table, region, revision) -> str:
+def fingerprint(table, region, revision, frames=None) -> str:
     """What a check depends on: the sides' signatures, the kind, transform, tolerance and zone axis."""
     pair = region.pair
     sides = []
     for side_id in pair.sides:
         sides.append(sorted((s.surface_type.value, round(s.area, 6), [round(c, 6) for c in s.centroid])
-                            for s in _signatures(table, side_id, revision)))
+                            for s in side_signatures(table, side_id, revision, frames)))
     zone = table.regions.get(pair.zone) if pair.zone else None
     blob = json.dumps({"sides": sides, "kind": pair.kind, "transform": pair.transform,
                        "tolerance": pair.match_tolerance,
@@ -446,12 +466,13 @@ def fingerprint(table, region, revision) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:16]
 
 
-def check_interface(table, region, revision, rule_failures=None) -> tuple[dict, dict | None]:
+def check_interface(table, region, revision, rule_failures=None, frames=None) -> tuple[dict, dict | None]:
     """F5 for one interface region of `table`: (check to store on the pair, transform to store)."""
     pair = region.pair
     zone = table.regions.get(pair.zone) if pair.zone else None
     result, transform = check_pair(
-        pair.kind, _signatures(table, pair.side_a, revision), _signatures(table, pair.side_b, revision),
+        pair.kind, side_signatures(table, pair.side_a, revision, frames),
+        side_signatures(table, pair.side_b, revision, frames),
         transform=pair.transform, tolerance=pair.match_tolerance,
         zone_axis=zone.axis if zone is not None else None, parents=(pair.parent_a, pair.parent_b))
     rules = (rule_failures if rule_failures is not None else pair_rule_failures(table, revision)).get(region.sem_id)
@@ -462,30 +483,30 @@ def check_interface(table, region, revision, rule_failures=None) -> tuple[dict, 
     return result, transform
 
 
-def check_status(table, region, revision) -> str | None:
+def check_status(table, region, revision, frames=None) -> str | None:
     """The pair's check state now: "passed", "failed", "stale" (the sides or settings changed), or None."""
     pair = region.pair
     if pair is None or not pair.check:
         return None
-    if pair.check.get("fingerprint") != fingerprint(table, region, revision):
+    if pair.check.get("fingerprint") != fingerprint(table, region, revision, frames):
         return "stale"
     return pair.check.get("status")
 
 
-def refresh_check(table, region, revision, rule_failures=None) -> dict:
+def refresh_check(table, region, revision, rule_failures=None, frames=None) -> dict:
     """Run F5 on an interface region and store the result on its pair, with the transform it found and,
     for a rotational periodic pair, its sector count (F21). Returns the stored check."""
     import dataclasses  # noqa: PLC0415
 
     from .foammesh_defaults import canonical_kind  # noqa: PLC0415
 
-    result, transform = check_interface(table, region, revision, rule_failures)
+    result, transform = check_interface(table, region, revision, rule_failures, frames)
     pair = region.pair
     if transform is not None:
         pair = dataclasses.replace(pair, transform=transform)
     if canonical_kind(pair.kind) in ("cyclic", "cyclicNonConformal"):
         pair = dataclasses.replace(pair, sector_count=sector_count(pair.transform) or pair.sector_count)
     region.pair = pair
-    result["fingerprint"] = fingerprint(table, region, revision)
+    result["fingerprint"] = fingerprint(table, region, revision, frames)
     region.pair = dataclasses.replace(pair, check=result)
     return result

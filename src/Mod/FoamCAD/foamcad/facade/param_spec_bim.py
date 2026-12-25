@@ -8,7 +8,7 @@ Kept in its own module so the 7000-line table is not edited for ten operations a
 from __future__ import annotations
 
 from .param_spec import P
-from .value_types import ANGLE, BOOLEAN, INTEGER, LENGTH, NAME, NEW_NAME, OBJECT, OBJECTS, POSITIVE_LENGTH, STRING, Enum, ListOf, Vector, AnyRequired, OnlyWith
+from .value_types import ANGLE, BOOLEAN, INTEGER, LENGTH, NAME, NEW_NAME, OBJECT, OBJECTS, POSITIVE_LENGTH, STRING, Enum, Integer, ListOf, Vector, AnyRequired, OnlyWith
 
 _POINT = Vector(LENGTH, 3)
 _LABEL = P(NEW_NAME, 'Label of the created element.', default='the BIM default for the element')
@@ -98,14 +98,13 @@ BIM_SPEC = {
         'length': P(POSITIVE_LENGTH, 'Run of the flight in plan.', default='3000 mm'),
         'level': _LEVEL,
         'origin': P(_POINT, 'Foot of the flight [x, y, z].', default='[0, 0, 0]'),
-        'steps': P(INTEGER, 'Number of risers (at least 2).', default='17'),
+        'steps': P(Integer(2, 2000), 'Number of risers (2 to 2000).', default='17'),
         'width': P(POSITIVE_LENGTH, 'Flight width.', default='1000 mm'),
         'yaw': P(ANGLE, 'Direction of the run, turned about Z from +X.', default='0 deg'),
     },
     'CAD.BIM.SECTION_PLANE': {
         'axis': P(Enum(source='cad.bim_ops:SECTION_AXES', case_insensitive=True),
                   'Normal of the cutting plane: Y gives a front elevation, X a side, Z a plan.', default="'Y'"),
-        'ifc_type': _IFC,
         'label': _LABEL,
         'objects': P(OBJECTS, 'Objects the section plane cuts.', default='None (everything)'),
         'origin': P(_POINT, 'Point the plane passes through.', default='[0, 0, 0]'),
@@ -121,7 +120,6 @@ BIM_SPEC = {
                      default='None'),
     },
     'CAD.BIM.GRID': {
-        'ifc_type': _IFC,
         'label': _LABEL,
         'level': _LEVEL,
         'origin': P(_POINT, 'Grid origin [x, y, z].', default='[0, 0, 0]'),

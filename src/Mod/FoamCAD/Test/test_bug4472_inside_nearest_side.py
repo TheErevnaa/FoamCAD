@@ -40,7 +40,7 @@ class Vec:
         return math.sqrt(self.dot(self))
 
 
-class BSplineSurface:  # the name makes the face freeform for inside._is_analytic
+class BSplineSurface:  # the name makes the face freeform for inside.is_analytic
     def parameter(self, point):
         return (0.0, 0.0)
 

@@ -28,6 +28,7 @@ import zipfile
 from typing import Any
 from xml.sax.saxutils import quoteattr
 
+from ..support import file_stamps, open_files
 from . import params as params_contract
 from .envelope import CommandResult, EntityRef, ExecutionMode, LifecycleState, OperationArtifact
 
@@ -113,6 +114,16 @@ def restore_active_document(name: "str | None") -> None:
         pass
 
 
+#: BUG-5057: tests of a transaction's name; one that answers True says its owner closes it by its id, which
+#: `resume_transaction` cannot give back, so it is left open and joined. The GUI adds the property editor's.
+HELD_BY_ID: list = []
+
+
+def _held(app) -> bool:
+    active = app.getActiveTransaction()
+    return bool(active) and any(test(str(active[0])) for test in HELD_BY_ID)
+
+
 def suspend_idle_transaction() -> "str | None":
     """Close the application's active transaction while no open document holds a change in it; return its name.
 
@@ -131,7 +142,7 @@ def suspend_idle_transaction() -> "str | None":
         return None
     try:
         active = getter()
-        if not active:
+        if not active or _held(app):
             return None
         documents = getattr(app, "listDocuments", lambda: {})() or {}
         if any(getattr(d, "HasPendingTransaction", True) for d in documents.values()):
@@ -147,7 +158,8 @@ def suspend_idle_transaction() -> "str | None":
 
 
 def edit_in_progress() -> bool:
-    """True while an open document holds a change in a transaction nobody has committed yet (a GUI tool's edit).
+    """True while an open document holds a change in a transaction nobody has committed yet (a GUI tool's edit), or
+    the active one is `HELD_BY_ID`.
 
     Any new transaction name commits it (`Application::setActiveTransaction`), so a read must not open one then."""
     import sys  # noqa: PLC0415
@@ -155,7 +167,7 @@ def edit_in_progress() -> bool:
     app = sys.modules.get("FoamApp")
     try:
         documents = getattr(app, "listDocuments", lambda: {})() or {}
-        return any(getattr(d, "HasPendingTransaction", False) for d in documents.values())
+        return any(getattr(d, "HasPendingTransaction", False) for d in documents.values()) or _held(app)
     except Exception:  # noqa: BLE001 - bookkeeping must never fail the command
         return False
 
@@ -190,9 +202,9 @@ def outside_undo():
 #: `params` a digest of its input properties, `inputs` the ``(name, shape)`` of every object it is built from. An
 #: undo or redo restores properties and leaves the object Touched (TI-B-019); if what it now holds is exactly one of
 #: these states, its shape is the one computed from them and recomputing would only rebuild it (51-64 s on the
-#: pavilion). The entries pin shapes, so they are few per object and dropped with the document.
+#: pavilion). The entries pin shapes, so they are bounded per object (`_states_kept`) and dropped with the document.
 _STATES: dict = {}
-_STATES_PER_OBJECT = 4
+_STATES_PER_OBJECT = 4  # of a document that does not say how deep its undo goes
 _STATES_NAMES = 4000
 _STATES_DOCUMENTS = 8
 
@@ -252,7 +264,8 @@ def _params(obj: Any) -> Any:
     try:
         if not _state_in_properties(obj):
             return None  # a Python feature's state is not in its properties
-        rows = []
+        # BUG-5090: a feature in error keeps its last good shape; without its error it is not the same state
+        rows = [("Invalid", "Invalid" in obj.State)]
         for name in obj.PropertiesList:
             if name in _SKIP_NAMES or name.startswith("FoamCAD"):
                 continue
@@ -267,12 +280,26 @@ def _params(obj: Any) -> Any:
         return None
 
 
+def _reads(obj: Any) -> list:
+    """The objects `obj` is built from: its OutList, and what its proxy class says it reads through a hidden link
+    (``HIDDEN_INPUTS``, property names; the core leaves those links out of OutList, BUG-5090)."""
+    hidden = getattr(type(getattr(obj, "Proxy", None)), "HIDDEN_INPUTS", ())
+    return [*getattr(obj, "OutList", ()), *(o for o in (getattr(obj, name, None) for name in hidden) if o is not None)]
+
+
 def _inputs(obj: Any) -> tuple:
-    return tuple((str(o.Name), _shape_of(o)) for o in getattr(obj, "OutList", ()))
+    return tuple((str(o.Name), _shape_of(o)) for o in _reads(obj))
 
 
 def _touched(obj: Any) -> bool:
     return "Touched" in obj.State
+
+
+def _states_kept(document: Any) -> int:
+    """States kept per object: one more than the undo steps, so every step still finds the state it goes back to
+    (BUG-5090: from the fifth undo in a row on, everything was computed again). The undo stack holds those shapes."""
+    depth = getattr(document, "MaxUndoStackSize", None)
+    return int(depth) + 1 if depth else _STATES_PER_OBJECT
 
 
 def _name(document: Any) -> str:
@@ -294,12 +321,13 @@ def record_consistent_state(document: Any, names: Any = None) -> int:
     """
     held = _STATES.pop(_name(document), None)
     held = {} if held is None else held
+    kept = _states_kept(document)
     added = 0
     try:
         objects = list(document.Objects) if names is None else [
             o for o in (document.getObject(n) for n in names) if o is not None]
         for obj in objects:
-            if _touched(obj) or any(_touched(o) for o in getattr(obj, "OutList", ())):
+            if _touched(obj) or any(_touched(o) for o in _reads(obj)):
                 continue
             shape, inputs = _shape_of(obj), _inputs(obj)
             rows = held.get(obj.Name)
@@ -313,7 +341,7 @@ def record_consistent_state(document: Any, names: Any = None) -> int:
             if any(_same_shape(r[0], shape) and r[1] == params and _same_inputs(r[2], inputs) for r in rows):
                 continue
             rows.append((shape, params, inputs))
-            del rows[:-_STATES_PER_OBJECT]
+            del rows[:-kept]
             added += 1
         while len(held) > _STATES_NAMES:  # insertion-ordered: the oldest names go first
             held.pop(next(iter(held)))
@@ -364,7 +392,7 @@ def purge_consistent_touched(document: Any) -> dict:
     while changed:
         changed = False
         for name, obj in list(eligible.items()):
-            blocked = any(_touched(i) and i.Name not in eligible for i in getattr(obj, "OutList", ())) or any(
+            blocked = any(_touched(i) and i.Name not in eligible for i in _reads(obj)) or any(
                 d.Name not in touched and not _holds_recorded_state(d, held) for d in getattr(obj, "InList", ()))
             if blocked:
                 del eligible[name]
@@ -454,6 +482,31 @@ def undo_target(facade: Any, head: Any = None) -> Any:
     return head
 
 
+#: PLAN-038 F-35-1: True while FoamCAD's own code takes back a step of its own (`own_step`).
+OWN_STEP = [False]
+
+
+@contextlib.contextmanager
+def own_step():
+    """F-35-1: ``document.undo()`` and ``redo()`` are refused while a command of the document computes in a worker,
+    since they would take back the step before it. Code that has just made the newest step itself takes it back in
+    this block."""
+    before, OWN_STEP[0] = OWN_STEP[0], True
+    try:
+        yield
+    finally:
+        OWN_STEP[0] = before
+
+
+def _refuse_beside_running(facade: Any, command: Any) -> None:
+    """F-35-1: the queue runs an undo or redo when nothing else runs; one sent past it is refused instead."""
+    running = [t for t in getattr(getattr(facade, "scheduler", None), "_running", ()) if t.kind != "preview"
+               and t.command.idempotency_key != command.idempotency_key]
+    if running:
+        raise _Refused(f"{command.command_id} refused: {running[0].command.command_id} is still running in this "
+                       "document; retry when it has finished")
+
+
 def _undo(facade: Any, command: Any) -> tuple[Any, str, list]:
     document, graph = facade.document, facade._graph
     head = undo_target(facade)
@@ -474,7 +527,9 @@ def _undo(facade: Any, command: Any) -> tuple[Any, str, list]:
     parent = graph.get(head).parent
     if command.mode is ExecutionMode.DRY_RUN:
         return parent, f"dry run: would undo {label!r} and move the head to {parent}", []
-    document.undo()
+    _refuse_beside_running(facade, command)
+    with own_step():
+        document.undo()
     _recompute_touched(document)
     while graph.head != parent:  # down through the checkpoints `undo_target` saw through, then the step
         graph.move_head(graph.get(graph.head).parent)
@@ -499,7 +554,9 @@ def _redo(facade: Any, command: Any) -> tuple[Any, str, list]:
                        "a native undo or redo changed the stack (ADR-MCP-002)")
     if command.mode is ExecutionMode.DRY_RUN:
         return revision, f"dry run: would redo {label!r} and move the head to {revision}", []
-    document.redo()
+    _refuse_beside_running(facade, command)
+    with own_step():
+        document.redo()
     _recompute_touched(document)
     graph.move_head(revision)
     facade.sync_semantics_from_document()
@@ -580,7 +637,17 @@ def write_view_state(document: Any, path: str) -> bool:
     xml = ("<?xml version='1.0' encoding='utf-8'?>\n<Document SchemaVersion=\"1\">"
            f'<ViewProviderData Count="{len(rows)}">{"".join(rows)}</ViewProviderData><Camera settings=""/></Document>\n')
     append_to_document(path, {"GuiDocument.xml": xml.encode("utf-8")})
+    if open_files.same_file(path, getattr(document, "FileName", "")):
+        file_stamps.written(document)  # F-1-4: our own change of the file, not somebody else's
     return True
+
+
+def _own_name(document: Any) -> str:
+    """F-1-4: a model that was never saved and whose name somebody else took meanwhile gets the next free one; an
+    opened file that somebody else wrote since is not saved over: why, or ""."""
+    if file_stamps.changed(document) and file_stamps.never_had_file(document):
+        file_stamps.take_free_name(document)
+    return file_stamps.refusal(document)
 
 
 def _save(facade: Any, command: Any) -> tuple[Any, str, list]:
@@ -591,6 +658,9 @@ def _save(facade: Any, command: Any) -> tuple[Any, str, list]:
                        params_contract.INVALID_INPUT)
     if command.mode is ExecutionMode.DRY_RUN:
         return facade.head, f"dry run: would save {path}", []
+    refused = _own_name(document)
+    if refused:
+        raise _Refused(f"DOC.SAVE: {refused}", params_contract.INVALID_INPUT)
     _persist(facade)
     with _without_live_execution(document):
         document.save()
@@ -606,6 +676,9 @@ def _save_as(facade: Any, command: Any) -> tuple[Any, str, list]:
     if not os.path.isdir(os.path.dirname(path)):
         raise _Refused(f"DOC.SAVE_AS: folder {os.path.dirname(path)!r} does not exist",
                        params_contract.INVALID_INPUT)
+    refused = open_files.refusal(path, document)
+    if refused:
+        raise _Refused(f"DOC.SAVE_AS: {refused}", params_contract.INVALID_INPUT)
     if os.path.exists(path) and command.params.get("overwrite") is not True:
         raise _Refused(f"DOC.SAVE_AS: {path!r} exists; pass overwrite=true to replace it",
                        params_contract.INVALID_INPUT)

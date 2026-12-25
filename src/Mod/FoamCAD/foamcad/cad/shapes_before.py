@@ -23,6 +23,7 @@ class ShapesBefore:
         self.document, self.shapes, self.created, self.new = document, {}, set(), set()
         self._name, self._app, self._complete = getattr(document, "Name", None), None, False
         self.watched = False
+        self.gone: dict = {}  # F-12-4: {name: id} of the objects the command deleted
         try:
             import FoamApp  # noqa: PLC0415 - only inside a FoamCAD runtime (adapter package)
             watched = self._name is not None and FoamApp.getDocument(self._name) is not None
@@ -83,6 +84,9 @@ class ShapesBefore:
         self._take(obj)
 
     def slotDeletedObject(self, obj):  # noqa: N802 - FoamCAD observer slot name
+        name = self._ours(obj)
+        if name is not None and name not in self.new:
+            self.gone.setdefault(name, obj.ID)
         self._take(obj)
 
 

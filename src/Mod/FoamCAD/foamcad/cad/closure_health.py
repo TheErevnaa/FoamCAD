@@ -99,7 +99,8 @@ def _same_body(shape, copy, count, valid=True):
     # BUG-3762: the volumes, the areas and the validity release the GIL and run side by side (11.4 s one after
     # another on VentSmall); the longest first
     checked = same and valid  # BUG-3762 (lane D run 7): beside the validity test of ``copy``, on a copy (`apart`)
-    calls = [lambda: float((apart(copy) if checked else copy).Volume)]
+    copied_volume = recall_volume(copy)  # BUG-5098: measured by `_checked_and_healed` already
+    calls = [lambda: float((apart(copy) if checked else copy).Volume) if copied_volume is None else copied_volume]
     if known is None:
         calls.append(lambda: float(shape.Volume))
     if checked:

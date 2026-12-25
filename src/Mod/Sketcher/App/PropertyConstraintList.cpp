@@ -72,16 +72,21 @@ App::ObjectIdentifier PropertyConstraintList::makeArrayPath(int idx)
     return App::ObjectIdentifier(*this, idx);
 }
 
+// A name such as "Hole's width", "mm" or "h" cannot be written in a formula: such a constraint goes by its number, as
+// one without a name does.
+static bool hasFormulaName(const Constraint* c)
+{
+    return !c->Name.empty() && ExpressionParser::isTokenAnIndentifier(c->Name);
+}
+
 App::ObjectIdentifier PropertyConstraintList::makeSimplePath(const Constraint* c)
 {
-    return App::ObjectIdentifier(*this) << App::ObjectIdentifier::SimpleComponent(
-               App::ObjectIdentifier::String(c->Name, !ExpressionParser::isTokenAnIndentifier(c->Name))
-           );
+    return App::ObjectIdentifier(*this) << App::ObjectIdentifier::SimpleComponent(c->Name);
 }
 
 App::ObjectIdentifier PropertyConstraintList::makePath(int idx, const Constraint* c)
 {
-    return c->Name.empty() ? makeArrayPath(idx) : makeSimplePath(c);
+    return hasFormulaName(c) ? makeSimplePath(c) : makeArrayPath(idx);
 }
 
 void PropertyConstraintList::setSize(int newSize)
@@ -204,6 +209,7 @@ void PropertyConstraintList::applyValues(std::vector<Constraint*>&& lValue)
     std::map<App::ObjectIdentifier, App::ObjectIdentifier> renamed;
     std::set<App::ObjectIdentifier> removed;
     boost::unordered_map<boost::uuids::uuid, std::size_t> newValueMap;
+    std::vector<bool> kept(lValue.size(), false);
 
     /* Check for renames */
     for (unsigned int i = 0; i < lValue.size(); i++) {
@@ -218,6 +224,7 @@ void PropertyConstraintList::applyValues(std::vector<Constraint*>&& lValue)
                 renamed[old_oid] = new_oid;
             }
             valueMap.erase(j);
+            kept[i] = true;
         }
 
         newValueMap[lValue[i]->tag] = i;
@@ -228,7 +235,16 @@ void PropertyConstraintList::applyValues(std::vector<Constraint*>&& lValue)
 
     /* Collect info about removed elements */
     for (auto& v : valueMap) {
-        removed.insert(makePath(v.second, _lValueList[v.second]));
+        const auto path = makePath(v.second, _lValueList[v.second]);
+        removed.insert(path);
+        // Another constraint moves up to this number: a formula that used the removed one by number must not take its
+        // value. The name of the removed one stands there instead.
+        if (v.second < lValue.size() && kept[v.second]) {
+            renamed[path] = hasFormulaName(_lValueList[v.second])
+                ? path
+                : App::ObjectIdentifier(*this)
+                    << App::ObjectIdentifier::SimpleComponent("DeletedConstraint");
+        }
     }
 
     /* Update value map with new tags from new array */
@@ -625,7 +641,7 @@ ObjectIdentifier PropertyConstraintList::canonicalPath(const ObjectIdentifier& p
 
     if (c1.isArray()) {
         size_t idx = c1.getIndex();
-        if (idx < _lValueList.size() && !_lValueList[idx]->Name.empty()) {
+        if (idx < _lValueList.size() && hasFormulaName(_lValueList[idx])) {
             return ObjectIdentifier(*this)
                 << ObjectIdentifier::SimpleComponent(_lValueList[idx]->Name);
         }
@@ -641,7 +657,7 @@ void PropertyConstraintList::getPaths(std::vector<ObjectIdentifier>& paths) cons
 {
     for (std::vector<Constraint*>::const_iterator it = _lValueList.begin(); it != _lValueList.end();
          ++it) {
-        if (!(*it)->Name.empty()) {
+        if (hasFormulaName(*it)) {
             paths.push_back(ObjectIdentifier(*this) << ObjectIdentifier::SimpleComponent((*it)->Name));
         }
     }

@@ -175,6 +175,7 @@ def main():
             check("the source region defaults to the one that owns the picked faces (%s)" % source_box.currentText(),
                   source_box.currentText().startswith("Walls"))
             key(name_edit, QtCore.Qt.Key_Return)
+            key(name_edit, QtCore.Qt.Key_Return)  # D5 (owner 2026-11-24): on untouched values the first Enter asks
             check("an empty name is refused and the form stays open", dock_now() is not None and len(rows()) == n_regions)
             check("the refusal is explained beside the form (%r)" % dock._foamcad_status.text(),
                   "name" in dock._foamcad_status.text())
@@ -272,9 +273,9 @@ def main():
             check("the region checklist lists every region and nothing is ticked",
                   listing is not None and listing.count() >= 3 and not any(
                       listing.item(i).checkState() == QtCore.Qt.Checked for i in range(listing.count())))
-            choose(operation, "find_replace")
+            choose(operation, "Find and replace")
             check("find_replace is the chosen operation (%s)" % operation.currentText(),
-                  operation.currentText() == "find_replace")
+                  operation.currentText() == "find_replace")  # typed as shown (M7 D-B034-8), kept as the engine's name
             check("only the rows find_replace uses are shown (find/replace/match yes, prefix/template no)",
                   dock._foamcad_fields["find"][0].isVisible() and dock._foamcad_fields["match"][0].isVisible()
                   and not dock._foamcad_fields["prefix"][0].isVisible()
@@ -303,7 +304,10 @@ def main():
         dock = start("FoamCAD_BulkRename")
         if dock is not None:
             operation = dock._foamcad_fields["operation"][0]
-            choose(operation, "interface_pairs")
+            choose(operation, "Name")  # M7 D-B034-8: readable names; a space would open the list, so Down goes on
+            for _ in range(2):
+                QtTest.QTest.keyClick(operation, QtCore.Qt.Key_Down)
+            settle(0.2)
             listing = dock.findChild(QtWidgets.QListWidget, "FoamCADBulkRenameRegions")
             check("interface_pairs hides the checklist and the parameter rows",
                   operation.currentText() == "interface_pairs" and not listing.isVisible()

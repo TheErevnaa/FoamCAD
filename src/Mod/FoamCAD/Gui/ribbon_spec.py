@@ -1253,6 +1253,10 @@ _MODEL_TOOL_GROUPS = {"Design": ("Edit", "Intersect & Adjust", "Create", "Dress-
                       "Surface": ("Curves", "Surfaces", "Edit")}
 
 
+#: PLAN-038 F-13-2: these start a sketch of their own: chosen while one is open they finish it first too.
+SKETCH_STARTERS = ("FoamCAD_CreateSketch", "FoamCAD_SketchAtStation")
+
+
 def model_tool_commands():
     """The commands of those groups: chosen while a sketch is open they finish the sketch first (D2). The Select
     tools stay out, a sketch is selected in too."""

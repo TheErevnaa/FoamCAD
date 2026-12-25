@@ -50,12 +50,14 @@ def scenario(live, lane):
             lane.check(number is not None and abs(float(number.group(0).replace(",", ".")) - 10.0) < 1e-6,
                        "Pull Sketch Region opens at Distance 10 mm (not 0)", field.get("value"))
             undo0 = run.undo()
+            live.keys("Return", wait_ms=500)  # D5 (owner 2026-11-24): the first Enter asks once about untouched values
             live.keys("Return", wait_ms=1500)
             undo1 = run.wait_undo(undo0)
             made = live.gui(solids)
-            lane.check(undo1 - undo0 == 1, "Enter right after opening commits one undo step", [undo0, undo1])
+            lane.check(undo1 - undo0 == 1, "Enter, Enter right after opening commits one undo step", [undo0, undo1])
             lane.check(any(abs(z - 10.0) < 1e-3 for _n, z in made), "the solid is 10 mm tall", made)
-            lane.check(bool(live.active().get("options_tool")), "the tool stays armed after Enter", live.active())
+            lane.check(not live.active().get("options_tool"), "OD-1: opened by a single click, it ends after Enter",
+                       live.active())
             live.esc_to_idle()
         if run.open("Sketch pull Esc", fx_sketch, [SKETCH], ACTION):
             run.settle()

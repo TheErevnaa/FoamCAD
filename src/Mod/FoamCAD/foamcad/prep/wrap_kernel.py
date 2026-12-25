@@ -137,8 +137,27 @@ def _ball_offsets(radius: float) -> np.ndarray:
     return grid[(grid ** 2).sum(1) <= radius * radius + 1e-9].astype(np.int64)
 
 
+def _dilate_by_distance(coords: np.ndarray, shape: tuple, limit: int, reach: int, out: np.ndarray) -> None:
+    """The same nodes as `_dilate_sparse`: those whose squared distance to a node of `coords` is at most `limit`,
+    found exactly, in whole numbers, one axis after the other."""
+    near = np.full(shape, 1 << 30, np.int32)
+    near[coords[:, 0], coords[:, 1], coords[:, 2]] = 0
+    for axis in range(3):
+        line = np.moveaxis(near, axis, 0)
+        before = line.copy()
+        for step in range(1, min(reach, len(line) - 1) + 1):
+            np.minimum(line[step:], before[:-step] + step * step, out=line[step:])
+            np.minimum(line[:-step], before[step:] + step * step, out=line[:-step])
+    out |= near <= limit
+
+
 def _dilate_sparse(coords: np.ndarray, shape: tuple, offsets: np.ndarray, out: np.ndarray) -> None:
     """OR the ball `offsets` around every (M, 3) node of `coords` into `out` (clipped)."""
+    reach = int(np.abs(offsets).max())
+    if 2 * len(coords) * len(offsets) > 3 * reach * math.prod(shape):
+        # F-16-13: a wide ball around every node took minutes; its cost here grows with the reach, not its cube
+        _dilate_by_distance(coords, shape, int((offsets ** 2).sum(1).max()), reach, out)
+        return
     chunk = max(1, 4_000_000 // len(offsets))
     hi = np.array(shape) - 1
     for start in range(0, len(coords), chunk):

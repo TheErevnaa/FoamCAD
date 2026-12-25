@@ -812,6 +812,7 @@ public:
     {
         handle = App::GetApplication().GetParameterGroupByPath(path);
         handle->Attach(this);
+        savedCount = handle->GetInt("RecentFiles", savedCount);
     }
 
     ~Private() override
@@ -828,14 +829,58 @@ public:
         }
     }
 
+    static bool savesUserParameter()
+    {
+        return App::GetApplication()
+            .GetParameterGroupByPath("User parameter:BaseApp/Preferences/General")
+            ->GetBool("SaveUserParameter", true);
+    }
+
     void trySaveUserParameter()
     {
         // update the XML structure and save the user parameter to disk (#0001989)
-        bool saveParameter = App::GetApplication()
-                                 .GetParameterGroupByPath("User parameter:BaseApp/Preferences/General")
-                                 ->GetBool("SaveUserParameter", true);
-        if (saveParameter) {
+        if (savesUserParameter()) {
             saveUserParameter();
+        }
+    }
+
+    /// FoamCAD BUG-4930: the list in user.cfg, which every window saves at each change, newest first;
+    /// \a own (the list of this window) when the file has none
+    QStringList storedFiles(const QStringList& own)
+    {
+        const std::string path = App::Application::Config()["UserParameter"];
+        if (!savesUserParameter() || !QFileInfo::exists(QString::fromStdString(path))) {
+            return own;
+        }
+        try {
+            auto stored = ParameterManager::Create();
+            if (stored->LoadDocument(path.c_str()) != 1) {
+                return own;
+            }
+            auto group = stored->GetGroup("BaseApp/Preferences/RecentFiles");
+            const long count = group->GetInt("RecentFiles", -1);  // written with every list
+            if (count < 0) {
+                return own;
+            }
+            if (count != savedCount && handle->GetInt("RecentFiles", savedCount) == savedCount) {
+                // the number of files was changed in another window
+                Base::StateLocker guard(updating);
+                handle->SetInt("RecentFiles", count);
+                savedCount = count;
+                master->resizeList(static_cast<int>(count));
+            }
+            QStringList files;
+            for (long i = 0; i < count; i++) {
+                const std::string key = "MRU" + std::to_string(i);
+                const QString file = QString::fromStdString(group->GetASCII(key.c_str(), ""));
+                if (!file.isEmpty()) {
+                    files.append(file);
+                }
+            }
+            return files;
+        }
+        catch (...) {  // an unreadable file: the next save writes it anew
+            return own;
         }
     }
 
@@ -848,6 +893,7 @@ public:
 public:
     RecentFilesAction* master;
     ParameterGrp::handle handle;
+    long savedCount = -1;  // the number of files as last read from or written to user.cfg
     bool updating = false;
 };
 
@@ -879,6 +925,7 @@ RecentFilesAction::RecentFilesAction(Command* pcCmd, QObject* parent)
             hGrp->SetASCII(key.data(), "");
         }
         restore();
+        _pimpl->trySaveUserParameter();  // BUG-4930: the next file is added to the list on disk
         clearRecentFilesListAction.setEnabled(false);
     };
 
@@ -900,8 +947,8 @@ RecentFilesAction::~RecentFilesAction()
 /** Adds the new item to the recent files. */
 void RecentFilesAction::appendFile(const QString& filename)
 {
-    // restore the list of recent files
-    QStringList files = this->files();
+    // restore the list of recent files, with those of the other windows (BUG-4930)
+    QStringList files = _pimpl->storedFiles(this->files());
 
     // if already inside remove and prepend it
     files.removeAll(filename);
@@ -997,9 +1044,11 @@ void RecentFilesAction::activateFile(int id)
 
     QString filename = files[id];
     if (!ModuleIO::verifyFile(filename)) {
+        files = _pimpl->storedFiles(files);
         files.removeAll(filename);
         setFiles(files);
         save();
+        _pimpl->trySaveUserParameter();
     }
     else {
         ModuleIO::openFile(filename);
@@ -1045,7 +1094,8 @@ void RecentFilesAction::save()
 {
     ParameterGrp::handle hGrp = _pimpl->handle;
     int count = hGrp->GetInt("RecentFiles", this->visibleItems);  // save number of files
-    hGrp->Clear();
+    auto list = ParameterManager::Create();
+    list->CreateDocument();
 
     // count all set items
     QList<QAction*> recentFiles = groupAction()->actions();
@@ -1056,11 +1106,15 @@ void RecentFilesAction::save()
         if (value.isEmpty()) {
             break;
         }
-        hGrp->SetASCII(key.toLatin1(), value.toUtf8());
+        list->SetASCII(key.toLatin1(), value.toUtf8());
     }
 
+    list->SetInt("RecentFiles", count);  // restore
+
+    // copyTo, because the whole list replaces the one in user.cfg (BUG-4930)
     Base::StateLocker guard(_pimpl->updating);
-    hGrp->SetInt("RecentFiles", count);  // restore
+    list->copyTo(hGrp);
+    _pimpl->savedCount = count;
 }
 
 // --------------------------------------------------------------------

@@ -49,6 +49,7 @@ class DocumentObject;
 class DocumentObjectExecReturn;
 class ObjectIdentifier;
 class Expression;
+class ExpressionVisitor;
 using ExpressionPtr = std::unique_ptr<Expression>;
 
 class AppExport PropertyExpressionContainer: public App::PropertyXLinkContainer
@@ -62,12 +63,26 @@ public:
     virtual std::map<App::ObjectIdentifier, const App::Expression*> getExpressions() const = 0;
     virtual void setExpressions(std::map<App::ObjectIdentifier, App::ExpressionPtr>&& exprs) = 0;
 
+    /// The formulas call the document by its name again (FoamCAD F-26-5)
+    static void slotOpenedDocument(const App::Document& doc);
+
 protected:
+    bool namesDocument(const std::string& name, const std::string& label) const override;
     virtual void onRelabeledDocument(const App::Document& doc) = 0;
+    virtual void visitExpressions(App::ExpressionVisitor& visitor) = 0;
+    /// The formulas name an opened document again (FoamCAD F-26-5)
+    virtual void onDocumentBack()
+    {}
     virtual void onRenameDynamicProperty(const App::Property& prop, const char* oldName) = 0;
 
 private:
     static void slotRelabelDocument(const App::Document& doc);
+    static void slotDeleteDocument(const App::Document& doc);
+    static void nameSharedLabel(const App::Document& doc);
+    bool renameDocument(const std::string& name,
+                        const std::string& label,
+                        const std::string& newName,
+                        const std::string& newLabel);
     static void slotRenameDynamicProperty(const App::Property& prop, const char* oldName);
 };
 
@@ -124,6 +139,7 @@ public:
     std::map<App::ObjectIdentifier, const App::Expression*> getExpressions() const override;
     void setExpressions(std::map<App::ObjectIdentifier, App::ExpressionPtr>&& exprs) override;
     void onRelabeledDocument(const App::Document& doc) override;
+    void visitExpressions(App::ExpressionVisitor& visitor) override;
     void onRenameDynamicProperty(const App::Property& prop, const char* oldName) override;
 
     void setValue()

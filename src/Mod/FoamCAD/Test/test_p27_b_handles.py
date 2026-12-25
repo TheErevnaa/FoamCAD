@@ -87,7 +87,7 @@ class TriadDragsStep(unittest.TestCase):
     def test_the_triad_applies_it_unless_ctrl_is_held(self):
         source = Path(manipulator.__file__).read_text(encoding='utf-8')
         body = source[source.index('    def _move(self, dragger):'):source.index('    def _finish(self, dragger):')]
-        self.assertRegex(body, r"if not _ctrl_held\(\):[\s\S]+increment_value\(val, unit, drag_increment\(kind\)")
+        self.assertRegex(body, r"if not still and not _ctrl_held\(\):[\s\S]+increment_value\(val, unit, drag_increment\(kind\)")
 
 
 if __name__ == '__main__':

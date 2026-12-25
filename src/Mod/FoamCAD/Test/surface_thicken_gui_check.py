@@ -410,9 +410,9 @@ def screen_len(view, vp, a, b):
     return ((pa.x() - pb.x()) ** 2 + (pa.y() - pb.y()) ** 2) ** 0.5
 
 
-#: Where one press takes a skin handle: on its shaft, this far from the drawn arrow's start to its tip. BUG-4631
-#: draws the arrow ARROW_GAP handle lengths out from the face, so a press 0.75 lengths from the face is in the gap.
-GRAB_FACTOR = 0.25
+#: Where one press takes a skin handle: on its head, this far from the drawn arrow's start to its tip, where ui_state
+#: sends an agent too (manipulator.LINEAR_GRABS). The shaft is covered by bug5063_handle_shaft_half_typed_gui_check.
+GRAB_FACTOR = 0.65
 
 
 def _ray_hits(view, vp, pos, limit=4):
@@ -437,7 +437,7 @@ def _ray_hits(view, vp, pos, limit=4):
 
 
 def grab_handle(h, vp, view):
-    """One press on the handle's shaft once the camera stands still; returns (pos, world) or None.
+    """One press on the handle's head once the camera stands still; returns (pos, world) or None.
 
     BUG-2608: a handle is picked over the model (SHAPE_ON_TOP), so the first press takes it. No retries: a press
     that misses lands on the model as a click and changes the selection, so a miss is reported, not hidden."""
@@ -935,10 +935,13 @@ def scenario_t2(doc):
     set_val(dock, 'offset2', 0.0)
     wait_until(lambda: overlay() is None)  # a refusal may come back from the preview child
     check(overlay() is None, 'no preview shown at offsets 0 (refused): the model is visible')
-    main = dock._foamcad_handle
+    # the handle by the field it drags: the main one follows the field last edited (here the Second Offset, whose
+    # handle points into the plate and cannot be pressed from above)
+    wait_until(lambda: bool(dock._foamcad_handle.companions), timeout=10.0)
+    first = next((h for h in (dock._foamcad_handle, *dock._foamcad_handle.companions) if h.name == 'offset1'), None)
     Gui.Selection.clearSelection()
     settle()
-    grabbed = grab_handle(main, vp, view)
+    grabbed = grab_handle(first, vp, view) if first is not None else None
     if grabbed is not None:
         pos, _w = grabbed
         ratio = vp.devicePixelRatioF()
@@ -1331,6 +1334,45 @@ def scenario_selection_cleared_in_flight(doc):
         close_dock(dock)
 
 
+def scenario_selection_changes_twice_in_flight(doc):
+    """BUG-4735: the panel puts the target back within 200 ms of the click that cleared it (BUG-3720), so one click
+    changes the selection twice. A result landing between the two was asked for again under the empty selection, the
+    second one was stale as well, and nothing asked a third time: the panel stayed at "Calculating" with the old
+    value's preview. Here the first result is held until the selection is gone, the second until it is back."""
+    from Gui import job_host
+    ribbon = Ribbon(doc)
+    dock = ribbon.open([('Plate', 'Face1')])
+    check(dock is not None, 'BUG-4735: Thicken opens on the plate')
+    if dock is None:
+        return
+    host, held = job_host.host(), []
+    submit = host.submit_preview
+
+    def holding(document, facade, command_id, params, then):
+        return submit(document, facade, command_id, params, lambda *result: held.append((then, result)))
+    try:
+        box, _ = wait_preview(dock)
+        check(zis(box, 0, 1), 'BUG-4735: the preview is on screen first')
+        host.submit_preview = holding
+        set_val(dock, 'offset1', 3.25)  # a value no earlier preview used
+        check(wait_until(lambda: held, timeout=60, step=20), 'BUG-4735: the first result is ready')
+        Gui.Selection.clearSelection()
+        then, result = held.pop(0)
+        then(*result)  # lands before the panel's 200 ms check has put the target back
+        check(wait_until(lambda: Gui.Selection.getSelectionEx(), timeout=30, step=20),
+              'BUG-4735: the panel puts its target back in the view')
+        check(wait_until(lambda: held, timeout=60, step=20), 'BUG-4735: the value was asked for again')
+        host.submit_preview = submit
+        for then, result in held:
+            then(*result)
+        landed = wait_until(lambda: overlay_bbox() is not None and near(overlay_bbox()[5], 3.25, 1e-2), timeout=20)
+        check(landed, 'BUG-4735: the selection changed twice while the worker computed: the new value still lands (z %s; %s)'
+              % (overlay_bbox() and overlay_bbox()[5], dock._foamcad_status.text()[:80]))
+    finally:
+        host.submit_preview = submit
+        close_dock(dock)
+
+
 def _lane_telemetry(dock):
     """F-2: the preview lane and the panel's commit state, for a commit that made nothing."""
     out = {}
@@ -1461,6 +1503,7 @@ def run():
             scenario_strip_background(doc)
             scenario_save_during_preview(doc)
             scenario_selection_cleared_in_flight(doc)
+            scenario_selection_changes_twice_in_flight(doc)
             MODE[0] = ''
             threshold.SetInt('BackgroundFaceThreshold', saved_threshold)
         if main_only:

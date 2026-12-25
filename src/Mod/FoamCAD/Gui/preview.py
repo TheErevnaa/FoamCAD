@@ -134,6 +134,12 @@ def _remove_overlay():
                 pass
 
 
+def _shows_body(obj, unchanged) -> bool:
+    """PLAN-037: whether `obj` is a feature of a PartDesign Body the preview leaves as it is (`unchanged`: names)."""
+    owner = getattr(obj, 'getParentGeoFeatureGroup', lambda: None)()
+    return owner is not None and owner.TypeId == 'PartDesign::Body' and owner.Name in unchanged
+
+
 def _keeps_members(obj, keep) -> bool:
     """BUG-4277: whether `obj` is a group (PartDesign Body, App::Part) holding a member the preview keeps on screen
     or draws itself (`keep`: names). A group draws its members' views under its own root, so hiding it hides them
@@ -370,6 +376,8 @@ def display(document, result, scope=None):
                         continue
                     if _keeps_members(obj, kept) and obj.Name not in drawn:
                         continue  # BUG-4277: hiding the group would hide its kept members with it
+                    if unchanged and _shows_body(obj, unchanged):
+                        continue  # PLAN-037: a kept Body is drawn by its features: hiding its Tip hid the Body
                     view = getattr(obj, 'ViewObject', None)
                     switch = getattr(view, 'SwitchNode', None)
                     if switch is None or switch.whichChild.getValue() < 0:
@@ -590,12 +598,14 @@ class PreviewLane:
             self.state.stale += 1
             # G-THICKEN-FULL: with no newer value queued nothing would ask again and the tool stayed "calculating"
             # (the Thicken arrow's click re-selects what lies behind it, BUG-297, after asking the flip preview).
-            # Ask the same value once more against what is current now.
-            if self._recontext is not None and self.state.queued is None and seq not in self._reasked:
-                retry = self.state.request((document, facade, command_id, params, completed,
-                                            self._recontext(document, facade)))
-                self._reasked.add(retry)
-                self._asked[retry] = self._clock()
+            # Ask the same value once more against what is current now. BUG-4735: and again when that changed under the
+            # second asking too: an empty click clears the selection and the panel puts its target back within 200 ms.
+            if self._recontext is not None and self.state.queued is None:
+                current = self._recontext(document, facade)
+                if seq not in self._reasked or current != context:
+                    retry = self.state.request((document, facade, command_id, params, completed, current))
+                    self._reasked.add(retry)
+                    self._asked[retry] = self._clock()
         elif action == "display":
             began = self._clock()
             try:
@@ -728,7 +738,12 @@ def backend_for(document, facade):
     except ImportError:
         return None
     host = job_host.host()
-    return host if hasattr(host, 'submit_preview') else None
+    if not hasattr(host, 'submit_preview'):
+        return None
+    try:  # BUG-4781: a worker copy with broken links refused or missed a preview whose OK works
+        return host if job_host.links_ready(document) else None
+    except Exception:  # noqa: BLE001 - links that cannot be followed
+        return None
 
 
 def _context(document, facade):

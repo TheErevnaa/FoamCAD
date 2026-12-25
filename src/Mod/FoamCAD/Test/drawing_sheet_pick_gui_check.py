@@ -85,6 +85,8 @@ def main():
 
         FoamGui.Selection.clearSelection()
         FoamGui.Selection.addSelection(doc.Name, view, "Edge0")  # the page's own pick of a drawn edge
+        from Gui import options_host as _od1
+        _od1.launched(True)  # OD-1: as started by a double click, to go on
         dock = drawing_panels.open_dimension()
         pump(200)
         values = dock._foamcad_values() if dock is not None else {}
@@ -127,8 +129,8 @@ def main():
                      if getattr(d, "_foamcad_tool_id", "") == "DrawingDimension" and d.isVisible()), None)
         check("the tool stays armed with the edge cleared", dock is not None
               and not dock._foamcad_values().get("edge"))
-        # BUG-3123: with Keep tool open off the commit closes the panel; a sheet click still leaves the tool armed,
-        # and the edge it just dimensioned (still selected on the sheet) is not its next edge
+        # OD-1 (owner 2026-12-21, over BUG-3123): with Keep tool open off a sheet click places one dimension and
+        # ends the tool
         close_dock(dock)  # a fresh panel: the first commit's re-arm has finished with it
         _idle()
         FoamGui.Selection.clearSelection()
@@ -146,15 +148,14 @@ def main():
         pump(200)
         again = next((d for d in window.findChildren(QtWidgets.QDockWidget)
                       if getattr(d, "_foamcad_tool_id", "") == "DrawingDimension" and d.isVisible()), None)
-        check("BUG-3123: Keep tool open off: one more dimension, and the tool is armed again with no edge",
-              keep is not None and len(dims()) == before + 1 and again is not None
-              and not again._foamcad_values().get("edge"),
+        check("OD-1: Keep tool open off: one more dimension, and the tool ended",
+              keep is not None and len(dims()) == before + 1 and again is None,
               "keep box %s; %d -> %d; values %s; status %r" % (
                   keep is not None, before, len(dims()), again._foamcad_values() if again is not None else None,
                   again._foamcad_status.text() if again is not None else None) + "; selection %s" % [
                   (r.ObjectName, tuple(r.SubElementNames)) for r in FoamGui.Selection.getSelectionEx("", 0)])
-        close_dock(again)
-        close_dock(dock)
+        if again is not None:
+            close_dock(again)
 
         # A5-22: the extended drawing panels take their references as picks too (here a sheet edge).
         from Gui import drawing_panels_ext

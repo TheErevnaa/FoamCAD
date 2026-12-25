@@ -92,8 +92,11 @@ class EnclosureFieldsByShapeTests(unittest.TestCase):
     def test_box_per_face_swaps_to_the_padding_fields(self):
         shown = commands.enclosure_visible_fields("Box", "Per face")
         self.assertTrue(all(shown[name] for name in commands.ENCLOSURE_PADDING_FIELDS))
-        self.assertFalse(shown["upstream"])
+        self.assertFalse(shown["upstream"] or shown["flow_axis"])
         self.assertTrue(commands.enclosure_visible_fields("Box", "Uniform")["up_axis"])
+        # BUG-4787: naming the flow's ends uses the flow axis per face too
+        self.assertTrue(commands.enclosure_visible_fields("Box", "Per face", tag_flow_ends=True)["flow_axis"])
+        self.assertFalse(commands.enclosure_visible_fields("Sphere", "Per face", tag_flow_ends=True)["flow_axis"])
 
 
 class VolumeExtractAcceptAllTests(unittest.TestCase):

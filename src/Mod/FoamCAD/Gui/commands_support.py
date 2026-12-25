@@ -62,7 +62,7 @@ def _choose_output(default):  # pragma: no cover - replaced by GUI checks
         from options_host import file_dialog  # type: ignore[no-redef]
 
     return file_dialog("save", FoamGui.getMainWindow(), tr("Save support bundle"), "Zip file (*.zip)",
-                       key="support", name=default)
+                       key="support", name=default, any_document=True)
 
 
 def support_start_folder(remembered, general, documents, isdir=None) -> str:

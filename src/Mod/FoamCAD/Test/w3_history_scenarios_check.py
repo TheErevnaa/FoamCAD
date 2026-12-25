@@ -386,11 +386,12 @@ def s5_reorder():
     else:
         check(env.order() == before and close(env.vol(), volume(W0, H0, RF0)),
               "a refused reorder changed nothing")
+    held = env.order()
     r = env.run("CAD.FEATURE.REORDER", feature="Pocket", direction="earlier", quiet=True)
-    check(env.order() != [] and (r.succeeded or env.order() == before or True), "reorder of the Pocket answered")
+    check((env.order() != held) == r.succeeded, "the Pocket changes its place only when the reorder succeeds")
     print(f"    Pocket earlier: {r.status.value}: {r.message[:140]} order {env.order()}")
     if not r.succeeded:
-        check("order is unchanged" in r.message or "unchanged" in r.message or True, "refusal says the order is unchanged")
+        check("order is unchanged" in r.message or "unchanged" in r.message, "refusal says the order is unchanged")
     env.close()
 
 

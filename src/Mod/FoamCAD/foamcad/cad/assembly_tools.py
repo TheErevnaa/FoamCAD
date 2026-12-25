@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 import time
 from itertools import combinations
 from pathlib import Path
@@ -29,6 +30,7 @@ from typing import Any
 
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
+from ..facade.result_names import next_label
 from . import joint_data
 
 
@@ -246,67 +248,53 @@ BOM_COLUMNS = ("item", "level", "type", "source_label", "source_object", "source
 
 # ===================================================================== occurrences
 
-def leaf_occurrences(assembly) -> list[dict]:
-    """Every leaf part occurrence below ``assembly`` with its world shape.
+def leaf_occurrences(assembly, action="compare", stand_ins=False, suppressed=None) -> list[dict]:
+    """Every leaf part occurrence below ``assembly`` with its world shape; what the user suppressed is left out (its
+    Names go into the list *suppressed*, when given).
 
     ``chain`` lists the Names of the links from the assembly down to the part, so
-    callers can match a component or a sub-assembly anywhere along the path.
+    callers can match a component or a sub-assembly anywhere along the path (``names`` has those of the
+    definitions of flexible sub-assemblies too).
+
+    A component that shows a box, or whose part is gone, has no answer for *action*: refused. With *stand_ins* the
+    box is given and marked ``lightweight``, and a part that is gone is passed over; the caller says so.
     """
     import Part
     from . import assembly_export as export
-    from . import assembly_scale
 
+    GeometryError = _helpers()[0]
+    if not stand_ins:
+        text = export.not_exact([assembly], action)
+        if text:
+            raise GeometryError(text)
     out: list[dict] = []
-    seen_defs: set = set()
-
-    def walk(owner, world, chain):
-        for child in export._members(owner):
-            occurrence = export.is_occurrence(child)
-            sub = export.is_assembly(child)
-            direct = (not occurrence and not sub and hasattr(child, "Shape")
-                      and not child.Shape.isNull())
-            if not (occurrence or sub or direct):
-                continue
-            source = (getattr(child, "LinkedObject", None) if occurrence else child)
-            if source is None:
-                continue
-            if occurrence and assembly_scale.is_lightweight(child):
-                # BUG-1672: a lightweight occurrence links a bounding-box stand-in; geometry questions on it
-                # (interference, clearance, drag collisions) would report boxes, not parts.
-                raise _helpers()[0](
-                    "%s is lightweight (a bounding-box stand-in); restore the exact shape (Lightweight, "
-                    "Show as Exact shape) before comparing geometry" % child.Label)
-            here = chain + [child.Name]
-            child_world = world * child.Placement
-            if export.is_assembly(source):
-                key = (source.Document.Name, source.Name)
-                if key in seen_defs:
-                    continue
-                seen_defs.add(key)
-                try:
-                    walk(source, child_world, here)
-                finally:
-                    seen_defs.discard(key)
-                continue
-            try:
-                shape = Part.getShape(child, "", transform=True)
-            except Exception:  # noqa: BLE001
-                shape = None
-            if shape is None or shape.isNull():
-                continue
-            shape = shape.copy()
-            shape.transformShape(world.toMatrix())
-            out.append({"name": child.Name, "label": str(child.Label), "chain": here,
-                        "path": "/".join(here), "object": child, "shape": shape,
-                        "source": getattr(source, "Name", ""),
-                        "group": here[1] if len(here) > 2 else None})
-
-    walk(assembly, export._assembly_world(assembly), [assembly.Name])
+    for item in export.occurrence_walk(assembly):
+        child, source = item["object"], item["source"]
+        if item["suppressed"]:
+            if suppressed is not None:
+                suppressed.append(child.Name)
+            continue
+        if source is None or export.is_assembly(source):
+            continue
+        try:
+            shape = Part.getShape(child, "", transform=True)
+        except Exception:  # noqa: BLE001
+            shape = None
+        if shape is None or shape.isNull():
+            continue
+        shape = shape.copy()
+        matrix = item["owner_matrix"]
+        shape.transformShape(item["owner_world"].toMatrix() if matrix is None else matrix, False, True)
+        here = item["path"]
+        out.append({"name": child.Name, "label": str(item["component"].Label), "chain": here, "names": item["names"],
+                    "path": "/".join(here), "object": child, "shape": shape, "part": source,
+                    "source": getattr(source, "Name", ""), "lightweight": item["lightweight"],
+                    "group": here[1] if len(here) > 2 else None})
     return out
 
 
 def _matches(entry, names) -> bool:
-    return any(name in entry["chain"][1:] for name in names)
+    return not entry["names"].isdisjoint(names)
 
 
 # ================================================================== interference
@@ -407,7 +395,7 @@ def best_hole_matches(rows: list[dict]) -> list[dict]:
 def interference(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.INTERFERENCE: assembly-scoped interference with a bbox broadphase."""
     from ..prep.policy import DEFAULT_TOLERANCE_MM
-    from . import handlers as geometry
+    from .overlap import pair_row
     from .units import to_mm3
 
     GeometryError = _helpers()[0]
@@ -435,7 +423,7 @@ def interference(ctx: HandlerContext) -> None:
 
     started = time.perf_counter()
     entries = leaf_occurrences(assembly)
-    known = {name for entry in entries for name in entry["chain"][1:]}
+    known = {name for entry in entries for name in entry["names"]}
     unknown = sorted({n for n in exclude + [x for p in ignore for x in p] if n not in known})
     if unknown:
         raise GeometryError("CAD.ASSEMBLY.INTERFERENCE: no component named "
@@ -462,28 +450,10 @@ def interference(ctx: HandlerContext) -> None:
         if not boxes[i].intersect(boxes[j]):
             continue
         candidates += 1
-        try:
-            common = left["shape"].common(right["shape"])
-        except Exception as exc:  # noqa: BLE001
-            raise GeometryError(f"CAD.ASSEMBLY.INTERFERENCE: could not compare {left['name']} "
-                                f"and {right['name']}: {exc}") from exc
-        volume = abs(float(getattr(common, "Volume", 0.0)))
-        area = float(getattr(common, "Area", 0.0))
-        if volume <= 1.0e-9:
-            area = geometry._contact_area(left["shape"], right["shape"])
-        threshold = geometry.interference_threshold(area, tolerance, min_volume)
-        interferes = volume > threshold
         rows.append({
             "left": left["name"], "right": right["name"],
             "left_path": left["path"], "right_path": right["path"],
-            "interferes": interferes, "common_volume_mm3": round(volume, 9),
-            "common_area_mm2": round(area, 9),
-            # M7 D-B054-5: an overlap only a larger Smallest volume lets through is not a contact
-            "contact_only": (not interferes and area > 1.0e-9
-                             and volume <= geometry.interference_threshold(area, tolerance)),
-            "threshold_mm3": round(threshold, 12),
-            "penetration_mm": round(2.0 * volume / area, 9) if area > 1.0e-9 else 0.0,
-            "below_threshold": 1.0e-9 < volume <= threshold,
+            **pair_row(left["shape"], right["shape"], tolerance, min_volume),
         })
     if params.get("hole_alignment"):
         for (i, left), (j, right) in combinations(list(enumerate(kept)), 2):
@@ -498,9 +468,10 @@ def interference(ctx: HandlerContext) -> None:
     elapsed = round((time.perf_counter() - started) * 1000, 3)
     ctx.artifacts.append(OperationArtifact(kind="interference_report", payload={
         "pairs": rows,
-        "interference_count": sum(r["interferes"] for r in rows),
+        "interference_count": sum(bool(r["interferes"]) for r in rows),
         "contact_count": sum(r["contact_only"] for r in rows),
         "noise_count": sum(r["below_threshold"] for r in rows),
+        "failed_count": sum(bool(r["comparison_failed"]) for r in rows),
         "tolerance_mm": tolerance, "min_volume_mm3": min_volume,
         "assembly": assembly.Name, "parts": len(kept), "excluded_parts": excluded,
         "pairs_total": total, "pairs_bbox_candidates": candidates,
@@ -522,6 +493,8 @@ def _plane_frame(ctx, assembly, plane, offset):
     """(origin, unit normal) of a mirror plane given as XY/YZ/XZ or an 'Occurrence.FaceN' pick."""
     import FoamApp
     AO = _AO()
+    if isinstance(plane, tuple):  # CAD.MIRROR of a component: (origin, unit normal) in the assembly's frame
+        return plane
     if isinstance(plane, str) and plane.upper() in ("XY", "YZ", "XZ", "ZX", "ZY", "YX"):
         letters = "".join(sorted(plane.upper()))
         normal = {"XY": (0, 0, 1), "XZ": (0, 1, 0), "YZ": (1, 0, 0)}[letters]
@@ -539,11 +512,60 @@ def _plane_frame(ctx, assembly, plane, offset):
 
 
 def _new_link(assembly, original, name):
+    from .assembly_scale import link_same
+
     link = assembly.newObject(original.TypeId, name)
-    link.LinkedObject = original.LinkedObject
+    link_same(link, original)
     if hasattr(original, "Rigid") and hasattr(link, "Rigid"):
         link.Rigid = original.Rigid
+    if tuple(getattr(original, "ScaleVector", (1, 1, 1))) != (1, 1, 1):  # BUG-4884: a mirrored component stays mirrored
+        link.LinkTransform, link.ScaleVector = False, original.ScaleVector
     return link
+
+
+def copy_components(ctx, assembly, rows) -> list:
+    """Components that show what the *rows* ``(original, name, placement, label or None)`` show, at their placements
+    in *assembly*. A flexible sub-assembly's parts stand in its copy as they do in the original (F-7-8)."""
+    made = []
+    for original, name, placement, label in rows:
+        link = _new_link(assembly, original, name)
+        link.Label = label or next_label(assembly.Document, original.Label)
+        link.Placement = placement
+        made.append(link)
+    _helpers()[4](ctx, assembly)
+    flexible = [(row[0], link, row[2]) for row, link in zip(rows, made) if _is_flexible(row[0])]
+    for original, link, placement in flexible:
+        _place_members(original, link, placement)
+    if flexible:
+        _helpers()[4](ctx, assembly)
+    return made
+
+
+def _is_flexible(obj) -> bool:
+    from .assembly_export import _flexible
+    return _flexible(obj)
+
+
+def _place_members(original, copy, placement) -> None:
+    """A flexible instance stands at the origin and its members carry their places."""
+    import FoamApp
+    copy.Placement = FoamApp.Placement()
+    left = list(copy.Group)
+    for member in original.Group:
+        if not hasattr(member, "LinkedObject"):
+            continue
+        twin = next((o for o in left if getattr(o, "LinkedObject", None) is member.LinkedObject
+                     and o.TypeId == member.TypeId), None)
+        if twin is None:
+            continue
+        left.remove(twin)
+        if _is_flexible(member):
+            _place_members(member, twin, placement * member.Placement)
+        elif getattr(member, "ElementCount", 0):  # a link group: its elements carry the places
+            for element, other in zip(member.ElementList, twin.ElementList):
+                other.Placement = placement * element.Placement
+        else:
+            twin.Placement = placement * member.Placement
 
 
 def _new_plain_link(assembly, original, name):
@@ -557,6 +579,7 @@ def pattern(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.PATTERN: linear / circular / mirror copies of occurrences (shared definitions)."""
     import FoamApp
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
+    from .assembly_scale import definition, part_file_text
     AO = _AO()
     params = ctx.command.params
     assembly = AO._assembly(ctx)
@@ -567,8 +590,10 @@ def pattern(ctx: HandlerContext) -> None:
     for seed in seeds:
         if AO._parent_assembly(ctx, seed) is not assembly:
             raise _fail(ctx, f"{seed.Name} is not a direct occurrence of {assembly.Name}")
-        if getattr(seed, "LinkedObject", None) is None:
-            raise _fail(ctx, f"{seed.Name} has no resolved source")
+        if definition(seed) is None:
+            raise _fail(ctx, part_file_text(seed))
+        if kind == "mirror" and _is_flexible(seed):
+            raise _fail(ctx, f"{seed.Label} is a flexible sub-assembly and cannot be mirrored; make it rigid first")
     # OD-10: the defaults the Component Pattern card opens with (linear 3 at 20 mm, circular 4)
     count = int(params["count"]) if params.get("count") is not None else PATTERN_COUNT_DEFAULTS.get(kind, 2)
     if kind != "mirror" and count < 2:
@@ -603,29 +628,30 @@ def pattern(ctx: HandlerContext) -> None:
     except ValueError as exc:
         raise GeometryError(f"CAD.ASSEMBLY.PATTERN: {exc}") from exc
 
+    copies = []
     for seed in seeds:
         base = seed.Placement
         # BUG-883: a sub-assembly mirrors as one rigid App::Link to its definition (an
         # AssemblyLink cannot carry a negative ScaleVector); its parts keep one shared source
         sub_mirror = kind == "mirror" and getattr(seed, "TypeId", "") == "Assembly::AssemblyLink"
         for row in rows:
-            link = (_new_plain_link(assembly, seed, f"{seed.Name}_{kind[:3]}{row['index']}")
-                    if sub_mirror else
-                    _new_link(assembly, seed, f"{seed.Name}_{kind[:3]}{row['index']}"))
-            link.Label = f"{seed.Label} {kind} {row['index']}"
+            name, label = f"{seed.Name}_{kind[:3]}{row['index']}", f"{seed.Label} {kind} {row['index']}"
             if kind == "linear":
                 shift = FoamApp.Placement(_vec(row["translation"]), FoamApp.Rotation())
-                link.Placement = shift.multiply(base)
+                copies.append((seed, name, shift.multiply(base), label))
             elif kind == "circular":
                 rot = FoamApp.Placement(FoamApp.Vector(), FoamApp.Rotation(_vec(axis), row["angle_deg"]),
                                         centre)
-                link.Placement = rot.multiply(base)
+                copies.append((seed, name, rot.multiply(base), label))
             else:
+                link = (_new_plain_link if sub_mirror else _new_link)(assembly, seed, name)
+                link.Label = f"{label} (rigid)" if sub_mirror else label
                 _mirror_link(link, base, getattr(seed, "ScaleVector", None), origin, normal)
-                if sub_mirror:
-                    link.Label = f"{seed.Label} mirror {row['index']} (rigid)"
-            made.append((seed, link))
-    _recompute(ctx, assembly)
+                made.append((seed, link))
+    if copies:
+        made = list(zip([row[0] for row in copies], copy_components(ctx, assembly, copies)))
+    else:
+        _recompute(ctx, assembly)
     for seed, link in made:
         _record(ctx, link)
     _emit(ctx, "pattern", assembly=assembly.Name, kind=kind,
@@ -678,29 +704,34 @@ def _connector_signature(assembly, ref):
 
 
 def replace(ctx: HandlerContext) -> None:
-    """CAD.ASSEMBLY.REPLACE: swap an occurrence's definition, keeping joints whose faces map."""
+    """CAD.ASSEMBLY.REPLACE: swap an occurrence's definition, keeping joints whose faces map. A lightweight component
+    comes back exact, so that its joints are read from the part and not from the box (F-6-5)."""
     from . import assembly_joint_repair as joint_repair
     from . import assembly_mates as mates
+    from .assembly_scale import box_of, definition, forget_box, restore_exact
+    from .occurrence_config import _keep_transaction
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     AO = _AO()
     params = ctx.command.params
     assembly = AO._assembly(ctx)
     target = AO._component(ctx, assembly, _require(ctx, "target"))
-    if getattr(target, "LinkedObject", None) is None:
-        raise GeometryError(f"CAD.ASSEMBLY.REPLACE: {target.Name} has no resolved source")
+    old_source = definition(target)  # None: its file is gone, and a new part is the way out (F-6-3)
     source = AO._source(ctx, {"object": _require(ctx, "source"),
                               "document": params.get("source_document")})
-    if source is target.LinkedObject:
+    if source is old_source:
         raise GeometryError("CAD.ASSEMBLY.REPLACE: the new source is the one already linked")
-    if AO._is_assembly(source) != AO._is_assembly(target.LinkedObject):
+    if AO._is_assembly(source) != (target.TypeId == "Assembly::AssemblyLink" if old_source is None
+                                   else AO._is_assembly(old_source)):
         raise GeometryError("CAD.ASSEMBLY.REPLACE: replace a part with a part and a "
                             "sub-assembly with a sub-assembly")
     on_unmapped = params.get("unmapped", "suspend")
     if on_unmapped not in ("suspend", "remove", "refuse"):
         raise GeometryError("CAD.ASSEMBLY.REPLACE: unmapped must be suspend, remove or refuse")
     tolerance = _mm(params["tolerance"]) if params.get("tolerance") is not None else 0.01
-    work, local_before = _gather_connectors(assembly, [target], mates)
-    old_source = target.LinkedObject
+    _keep_transaction(_doc(ctx), ctx.command.command_id)  # the part's file may have been opened for it
+    gone = restore_exact(ctx, assembly, [target]) or old_source is None
+    box = box_of(target)
+    work, local_before = _gather_connectors(assembly, [target], mates, [target] if gone else ())
     held = hold_joints(work)
     target.LinkedObject = source
     _recompute(ctx, assembly)
@@ -710,12 +741,14 @@ def replace(ctx: HandlerContext) -> None:
     release_joints(held, doomed)
     if doomed:
         if on_unmapped == "refuse":
-            target.LinkedObject = old_source
+            target.LinkedObject = box if gone else old_source
             raise GeometryError(
                 "CAD.ASSEMBLY.REPLACE: these joints have no matching face on the new part: "
                 + ", ".join(doomed) + "; use unmapped='suspend' to keep them suppressed, or "
                 "'remove' to delete them")
         apply_unmapped_joints(ctx, doomed, on_unmapped)
+    if gone:
+        forget_box(ctx, target, box, doomed)
     _recompute(ctx, assembly)
     _record(ctx, target, created=False)
     if unmapped:
@@ -723,7 +756,7 @@ def replace(ctx: HandlerContext) -> None:
                             + ("removed" if on_unmapped == "remove"
                                else "suppressed. Edit the joint and pick a face of the new part"))
     _emit(ctx, "replace", assembly=assembly.Name, target=target.Name,
-          old_source=old_source.Name, new_source=source.Name, kept=kept, remapped=remapped,
+          old_source=old_source.Name if old_source is not None else "", new_source=source.Name, kept=kept, remapped=remapped,
           unmapped=unmapped, ambiguous=ambiguous, unmapped_action=on_unmapped if unmapped else None)
 
 
@@ -745,9 +778,10 @@ def release_joints(held, doomed) -> None:
             joint.Detach1, joint.Detach2 = detach1, detach2
 
 
-def _gather_connectors(assembly, occurrences, mates):
+def _gather_connectors(assembly, occurrences, mates, gone=()):
     """Connectors of the assembly's joints that touch any of ``occurrences``, with their geometry in
-    the occurrence's own frame. Taken BEFORE the part changes (replace and reimport share this)."""
+    the occurrence's own frame. Taken BEFORE the part changes (replace and reimport share this). Those on one of
+    ``gone``, whose part no longer exists, have no geometry and find no face on the new part."""
     from . import assembly_operations as AO
     group = AO._existing_joint_group(assembly)
     work = []
@@ -761,11 +795,11 @@ def _gather_connectors(assembly, occurrences, mates):
             if not first or first.endswith("."):
                 work.append((joint, number, ref, None, first))
                 continue
-            sig = _connector_signature(assembly, ref)
+            sig = {"kind": "lost part"} if any(ref[0] is occ for occ in gone) else _connector_signature(assembly, ref)
             work.append((joint, number, ref, sig, first))
     local_before = {}
     for joint, number, ref, sig, first in work:
-        local_before[(joint.Name, number)] = _localise(sig, ref[0].Placement.inverse())
+        local_before[(joint.Name, number)] = _localise(sig if sig and "origin" in sig else None, ref[0].Placement.inverse())
     return work, local_before
 
 
@@ -785,8 +819,8 @@ def _remap_connectors(ctx, assembly, work, local_before, old_source, tolerance, 
                 joint_data.rebind(joint, number, ref)
             kept.append({"joint": joint.Name, "connector": number, "element": first})
             continue
-        matches = _matching_elements(assembly, target, element, local_before[(joint.Name, number)],
-                                     tolerance, mates)
+        before_local = local_before[(joint.Name, number)]
+        matches = _matching_elements(assembly, target, element, before_local, tolerance, mates) if before_local else []
         new_name = matches[0][0] if len(matches) == 1 else None
         if len(matches) > 1:
             # N9-17 / C3-identity: several faces fit (a split, a symmetric pair). Take one only when the
@@ -800,6 +834,9 @@ def _remap_connectors(ctx, assembly, work, local_before, old_source, tolerance, 
                 unmapped.append(row)
                 ambiguous.append(row)
                 continue
+        if not matches:
+            before = old_source[target.Name] if isinstance(old_source, dict) else old_source
+            new_name = _moved_element(target, before, element, tolerance, mates)  # the parts go along with it
         if new_name is None:
             unmapped.append({"joint": joint.Name, "connector": number, "element": element,
                              "kind": sig["kind"]})
@@ -807,7 +844,7 @@ def _remap_connectors(ctx, assembly, work, local_before, old_source, tolerance, 
         prefix = first[: len(first) - len(element)]
         mine = [target, [prefix + new_name, prefix + new_name]]
         # BUG-3692: the native connect snaps the parts together again and turned or moved the replaced part
-        joint_data.rebind(joint, number, mine)
+        joint_data.rebind(joint, number, mine, keep=bool(matches))
         joint_data.refresh_ref(joint, number)
         if new_name == element:
             kept.append({"joint": joint.Name, "connector": number, "element": element})
@@ -839,6 +876,32 @@ def _localise(sig, inverse):
     if sig["dir"] is not None:
         out["dir"] = tuple(inverse.Rotation.multVec(FoamApp.Vector(*sig["dir"])))
     return out
+
+
+def _moved_element(target, old_source, element, tolerance, mates):
+    """F-6-26: the same face at another place (a higher box). Taken only when the old part and the new one each have
+    just one element of its kind, direction and radius; else None (never a guess)."""
+    import Part
+    prefix = element.rstrip("0123456789")
+    live = getattr(target, "LinkedObject", None) or target
+    try:
+        shapes = [old_source[0] if isinstance(old_source, tuple) else Part.getShape(old_source, "", transform=False),
+                  Part.getShape(live, "", transform=False)]
+        was = mates.classify_shape(shapes[0].getElement(element))
+    except Exception:  # noqa: BLE001 - nothing to compare with
+        return None
+    if was["dir"] is None:
+        return None
+
+    def alike(item):
+        now = mates.classify_shape(item)
+        return (now["kind"] == was["kind"] and now["dir"] is not None and now.get("concave") == was.get("concave")
+                and mates.angle_between(now["dir"], was["dir"], directed=was["kind"] == "plane") <= 1e-3
+                and abs((now.get("radius") or 0.0) - (was.get("radius") or 0.0)) <= tolerance)
+
+    found = [[f"{prefix}{number}" for number, item in enumerate(getattr(shape, {"Face": "Faces", "Edge": "Edges"}.get(
+        prefix, "Vertexes")), 1) if alike(item)] for shape in shapes]
+    return found[1][0] if [len(names) for names in found] == [1, 1] else None
 
 
 def _matching_elements(assembly, target, old_name, old_local, tolerance, mates):
@@ -985,12 +1048,10 @@ def _config_row(ctx, assembly, name):
     return data, row
 
 
-def row_steps(data, row) -> tuple[dict, list]:
+def row_steps(assembly, row) -> tuple[dict, list]:
     """(assembled placements, steps) of a stored exploded configuration."""
-    base = data.get("assembled") or {}
+    base = _cfg().assembled_pose(assembly)  # F-7-6: never the row's own positions, which are exploded already
     placements = row["placements"]
-    if not base:
-        base = placements
     steps = row.get("steps")
     if not steps:  # stored before steps: one step, the whole displacement
         offsets = {}
@@ -1012,9 +1073,7 @@ def step_placements(assembly, name, progress):
     row = cfg._find(data, name)
     if row is None or not row.get("placements"):
         raise ValueError(f"no exploded configuration {name!r}")
-    base, steps = row_steps(data, row)
-    if data.get("assembled"):
-        base = data["assembled"]
+    base, steps = row_steps(assembly, row)
     return progress_placements(base, steps, progress), steps
 
 
@@ -1027,7 +1086,7 @@ def explode_step(ctx: HandlerContext) -> None:
     assembly = AO._assembly(ctx)
     name = str(_helpers()[5](ctx, "name"))
     data, row = _config_row(ctx, assembly, name)
-    base, steps = row_steps(data, row)
+    _base, steps = row_steps(assembly, row)
     if not steps:
         raise GeometryError(f"CAD.ASSEMBLY.EXPLODE.STEP: {name!r} moves nothing")
     if params.get("step") is not None and params.get("progress") is not None:
@@ -1043,16 +1102,15 @@ def explode_step(ctx: HandlerContext) -> None:
         if not 0.0 <= progress <= 1.0:
             raise GeometryError("CAD.ASSEMBLY.EXPLODE.STEP: progress must be between 0 and 1")
     pending = cfg._touched(assembly)
-    assembled = data.get("assembled") or cfg._capture_placements(assembly)
+    assembled = cfg._kept_pose(assembly, data)
     target = progress_placements(assembled, steps, progress)
     moved = []
     if progress <= 0.0 and data.get("assembled"):
         moved = cfg._apply_placements(assembly, assembled)
-        data["assembled"] = data["exploded"] = data["active"] = None
+        cfg._forget(data)
+        data["active"] = None
     elif target:
-        data["assembled"] = assembled
-        data["exploded"] = {**assembled, **target}
-        data["active"] = name
+        data.update(assembled=assembled, exploded={**assembled, **target}, active=name, solved=True)
         moved = cfg._apply_placements(assembly, data["exploded"])
     cfg._write(assembly, data)
     if not pending:
@@ -1063,6 +1121,40 @@ def explode_step(ctx: HandlerContext) -> None:
     record(ctx, assembly, created=False)
     _emit(ctx, "explode_step", assembly=assembly.Name, name=name, progress=progress,
           steps=len(steps), moved=[o.Name for o in moved])
+
+
+def _line_objects(document, assembly, name) -> list:
+    """The explode lines of view *name* of *assembly* and their folder. Before F-7-12 neither carried the assembly and
+    the folder not the view either: those are told by the member a line is named after and by the folder's label."""
+    members = tuple(f"ExplodeLine_{obj.Name}" for obj in _cfg().movable(assembly))
+
+    def owned(obj):
+        owner = getattr(obj, "FoamCADExplodeAssembly", "")
+        if owner:
+            return owner == assembly.Name and obj.FoamCADExplodeLines == name
+        if obj.Name.startswith("ExplodeLine_"):
+            return getattr(obj, "FoamCADExplodeLines", "") == name and obj.Name.startswith(members)
+        return obj.Name.startswith("ExplodeLines_") and obj.Label == f"ExplodeLines_{name}" \
+            and all(owned(line) for line in obj.Group)
+
+    found = [obj for obj in document.Objects if obj.Name.startswith(("ExplodeLine_", "ExplodeLines_"))]
+    return [obj for obj in found if owned(obj)]
+
+
+def remove_lines(ctx: HandlerContext, assembly, name) -> int:
+    """Delete the explode lines of a view with their folder; how many objects went."""
+    names = [obj.Name for obj in _line_objects(ctx.document, assembly, name)]
+    for obj_name in names:
+        ctx.deleted.append(EntityRef("object", obj_name))
+        ctx.document.removeObject(obj_name)
+    return len(names)
+
+
+def _mark_lines(obj, assembly, name) -> None:
+    obj.addProperty("App::PropertyString", "FoamCADExplodeLines", "FoamCAD", "Explode configuration")
+    obj.addProperty("App::PropertyString", "FoamCADExplodeAssembly", "FoamCAD", "Assembly of the explode configuration")
+    obj.FoamCADExplodeLines = name
+    obj.FoamCADExplodeAssembly = assembly.Name
 
 
 def explode_lines(ctx: HandlerContext) -> None:
@@ -1077,17 +1169,12 @@ def explode_lines(ctx: HandlerContext) -> None:
     assembly = AO._assembly(ctx)
     name = str(_require(ctx, "name"))
     doc = _doc(ctx)
-    group_name = f"ExplodeLines_{name}"
-    old = [o for o in doc.Objects if o.Name == group_name or
-           (o.Name.startswith("ExplodeLine_") and getattr(o, "FoamCADExplodeLines", "") == name)]
     if params.get("clear"):
-        for obj in list(old):
-            ctx.deleted.append(EntityRef("object", obj.Name))
-            doc.removeObject(obj.Name)
-        _emit(ctx, "explode_lines", assembly=assembly.Name, name=name, cleared=len(old), created=[])
+        cleared = remove_lines(ctx, assembly, name)
+        _emit(ctx, "explode_lines", assembly=assembly.Name, name=name, cleared=cleared, created=[])
         return
-    data, row = _config_row(ctx, assembly, name)
-    base, steps = row_steps(data, row)
+    _data, row = _config_row(ctx, assembly, name)
+    base, steps = row_steps(assembly, row)
     if not steps:
         raise GeometryError(f"CAD.ASSEMBLY.EXPLODE.LINES: {name!r} moves nothing")
     members = {obj.Name: obj for obj in cfg.movable(assembly)}
@@ -1109,10 +1196,9 @@ def explode_lines(ctx: HandlerContext) -> None:
                 point = cfg.unpack(packed).multVec(local)
                 if (point - paths[name_][-1]).Length > 1e-9:
                     paths[name_].append(point)
-    for obj in list(old):
-        ctx.deleted.append(EntityRef("object", obj.Name))
-        doc.removeObject(obj.Name)
-    folder = doc.addObject("App::DocumentObjectGroup", group_name)
+    cleared = remove_lines(ctx, assembly, name)
+    folder = doc.addObject("App::DocumentObjectGroup", f"ExplodeLines_{name}")
+    _mark_lines(folder, assembly, name)
     created = []
     for name_, pts in sorted(paths.items()):
         if len(pts) < 2:
@@ -1120,8 +1206,7 @@ def explode_lines(ctx: HandlerContext) -> None:
         line = doc.addObject("Part::Feature", f"ExplodeLine_{name_}")
         line.Shape = Part.makePolygon(pts)
         line.Placement = world
-        line.addProperty("App::PropertyString", "FoamCADExplodeLines", "FoamCAD", "Explode configuration")
-        line.FoamCADExplodeLines = name
+        _mark_lines(line, assembly, name)
         line.Label = f"Explode line {members[name_].Label}"
         folder.addObject(line)
         view = getattr(line, "ViewObject", None)
@@ -1141,7 +1226,7 @@ def explode_lines(ctx: HandlerContext) -> None:
     for line_name in created:
         _record(ctx, doc.getObject(line_name))
     _emit(ctx, "explode_lines", assembly=assembly.Name, name=name, group=folder.Name,
-          created=created, cleared=len(old))
+          created=created, cleared=cleared)
 
 
 # ======================================================================== motion
@@ -1254,6 +1339,71 @@ def frame_moves(poses):
              if any(abs(a - b) > 1e-9 for a, b in zip(row, first.get(name, ())))} for frame in poses]
 
 
+#: The driver's angle (deg) shown after the last run, with its full turns, which the pose does not show.
+SHOWN = "FoamCADShown"
+#: The native run follows a driver in steps of 45 deg and lands beside it from 90 on.
+START_STEP_DEG = 30.0
+
+
+def driver_values(motions, last) -> dict:
+    """{motion name: where its joint stands (deg or mm)}; an angle with the full turns that bring it nearest to ``last``."""
+    from . import assembly_couplings as couplings
+    out = {}
+    for motion in motions:
+        joint = motion.Joint[0] if isinstance(motion.Joint, tuple) else motion.Joint
+        if joint is None:
+            continue
+        found = couplings.connector_values(joint)
+        out[motion.Name] = found["length"] if motion.MotionType == "Linear" else \
+            couplings.near(found["angle"], last.get(motion.Name, found["angle"]))
+    return out
+
+
+def go_to_start(assembly, sim, motions) -> dict:
+    """PLAN-038 F-6-25: bring the driven joints from the pose on screen to their formulas' values at the start time; the run
+    itself takes them there in one jump. The native run keeps the couplings, so it is used for this too, with every value
+    reached evenly from the present one. Returns the drivers' values at the start."""
+    from . import assembly_couplings as couplings
+    now = driver_values(motions, {})
+    for motion in motions:
+        shown = getattr(motion, SHOWN, None)
+        if shown is not None and motion.Name in now and motion.MotionType == "Angular" \
+                and abs(couplings.near(now[motion.Name], shown) - shown) < 0.01:
+            now[motion.Name] = shown
+    lead = max([0.0, *(abs(s["k"][0] / s["k"][1]) for s in couplings.states(assembly).values() if s["units"][0] == "mm")])
+    turns = {motion.Name: lead if motion.MotionType == "Linear" else 1.0 for motion in motions}  # deg for a deg or a mm
+    times = sim.aTimeStart, sim.bTimeEnd, sim.cTimeStepOutput
+    formulas = [(motion, motion.Formula) for motion in motions if motion.Name in now]
+    place = _cfg()._capture_placements(assembly)
+    try:
+        for motion, formula in formulas:
+            here = now[motion.Name] if motion.MotionType == "Linear" else math.radians(now[motion.Name])
+            aim = re.sub(r"\btime\b", f"({float(times[0])!r})", formula)
+            motion.Formula = f"({here!r})+time*(({aim})-({here!r}))"
+        for count in (4, 16, 64, 256):
+            _cfg()._apply_placements(assembly, place)
+            sim.aTimeStart, sim.bTimeEnd, sim.cTimeStepOutput = 0.0, 1.0, 1.0 / count
+            if int(assembly.generateSimulation(sim)) or int(assembly.numberOfFrames()) < 2:
+                continue
+            seen = [now]
+            for index in range(1, int(assembly.numberOfFrames())):
+                assembly.updateForFrame(index)
+                seen.append(driver_values(motions, seen[-1]))
+            ways = {name: [b[name] - a[name] for a, b in zip(seen[1:], seen[2:])] for name in now}
+            if all(max(way) - min(way) < 0.01 and max(map(abs, way)) * turns[name] <= START_STEP_DEG
+                   for name, way in ways.items() if way):
+                return seen[-1]
+        _cfg()._apply_placements(assembly, place)
+        raise _helpers()[0]("CAD.ASSEMBLY.MOTION.RUN: the native solver produced no frames "
+                            "(check the joint is connected to a grounded part and the formula)")
+    finally:
+        for motion, formula in formulas:
+            motion.Formula = formula
+        sim.aTimeStart, sim.bTimeEnd, sim.cTimeStepOutput = times
+        for obj in (sim, *motions):  # as they were: a recompute would solve the assembly, and the frames would be gone
+            obj.purgeTouched()
+
+
 def motion_run(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.MOTION.RUN: run the native simulation; return the driver-vs-time series."""
     GeometryError = _helpers()[0]
@@ -1267,10 +1417,19 @@ def motion_run(ctx: HandlerContext) -> None:
                             "with CAD.ASSEMBLY.MOTION.CREATE (Assembly > Motion)")
     if not hasattr(assembly, "generateSimulation"):
         raise GeometryError("CAD.ASSEMBLY.MOTION.RUN: the native simulation API is unavailable")
+    driven = [m.Joint[0] if isinstance(m.Joint, tuple) else m.Joint for m in motions]
+    if any(joint is not None and AO._loose(assembly, [joint]) for joint in driven):
+        raise GeometryError("CAD.ASSEMBLY.MOTION.RUN: nothing fixes the parts of the driven joint, so nothing would move. "
+                            "Fix one component first")
+    from . import assembly_couplings as couplings
+    held = AO.relation_errors(assembly)
+    bounds, crossed = couplings.limits(assembly), {}
     started = time.perf_counter()
-    assembly.generateSimulation(sim)
+    values = go_to_start(assembly, sim, motions)
+    turned, shown = {}, []
+    code = int(assembly.generateSimulation(sim))
     frames = int(assembly.numberOfFrames())
-    if frames < 2:
+    if code or frames < 2:
         raise GeometryError("CAD.ASSEMBLY.MOTION.RUN: the native solver produced no frames "
                             "(check the joint is connected to a grounded part and the formula)")
     # the driven component of the first motion: the joint's moving side
@@ -1286,6 +1445,19 @@ def motion_run(ctx: HandlerContext) -> None:
     poses = [] if len(members) * frames <= MOTION_POSE_LIMIT else None
     for index in range(frames):
         assembly.updateForFrame(index)
+        values = driver_values(motions, values)
+        shown.append(values)
+        for row in couplings.past_limits(assembly, bounds, turned) if bounds else ():
+            first = crossed.setdefault((row["joint"], row["kind"]), [index, row])
+            if abs(row["value"] - row["limit"]) > abs(first[1]["value"] - first[1]["limit"]):
+                first[1] = row
+        if index % max(1, frames // 8) == 0 or index == frames - 1:
+            # the native solver drops a relation the motion runs against, as its solve does (BUG-5005)
+            lost = [assembly.Document.getObject(name).Label for name, error in AO.relation_errors(assembly).items()
+                    if error > held.get(name, 0.0) + 1.0e-3]
+            if lost:
+                raise GeometryError(f"CAD.ASSEMBLY.MOTION.RUN: the motion cannot run, because it breaks "
+                                    f"{', '.join(lost)}. Suppress what stands against it, or drive another joint")
         if poses is not None:
             poses.append({obj.Name: _cfg().pack(obj.Placement) for obj in members})
         if moving is None:
@@ -1295,7 +1467,7 @@ def motion_run(ctx: HandlerContext) -> None:
         series.append({"frame": index, "position": list(place.Base),
                        "rotation_deg": math.degrees(place.Rotation.Angle),
                        "axis": list(place.Rotation.Axis)})
-    # frame 0 is the pre-simulation pose (reported apart as initial_pose); native frames
+    # frame 0 is the start of the motion (reported apart as initial_pose); native frames
     # 1..n are the simulated times start, start + step, ... and give one sample each (BUG-883)
     samples, initial_pose = [], None
     if series:
@@ -1311,7 +1483,17 @@ def motion_run(ctx: HandlerContext) -> None:
                             "travel_mm": round(travel, 6)})
     final = int(params["frame"]) if params.get("frame") is not None else 0
     final = max(0, min(frames - 1, final))
+    for index, row in crossed.values():  # the native run leaves limits out
+        ctx.warnings.append(f"CAD.ASSEMBLY.MOTION.RUN: the motion takes {row['label']} to {couplings.limit_text(row, 'value')}, "
+                            f"outside its limit of {couplings.limit_text(row)}, from {start + max(0, index - 1) * step:.4g} s on. "
+                            "Change the formula or the end time, or give the joint another limit")
     assembly.updateForFrame(final)
+    for motion in motions:
+        if motion.Name in shown[final] and motion.MotionType == "Angular":
+            if SHOWN not in motion.PropertiesList:
+                motion.addProperty("App::PropertyFloat", SHOWN, "FoamCAD", "The angle shown after the last run (deg)", 4 | 8)
+            setattr(motion, SHOWN, shown[final][motion.Name])
+            motion.purgeTouched()
     _helpers()[4](ctx, assembly)
     for component in getattr(assembly, "Group", ()):
         if hasattr(component, "Placement") and component.TypeId != "Assembly::JointGroup":

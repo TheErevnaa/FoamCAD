@@ -53,7 +53,9 @@ def part_of(definition):
 
 def configuration_of(occurrence) -> str:
     """The configuration an occurrence pins, '' when it follows its part's active one."""
-    definition = getattr(occurrence, "LinkedObject", None)
+    from .assembly_scale import definition as shown  # noqa: PLC0415 - imports this module
+
+    definition = shown(occurrence, load=False)
     if is_variant(definition):
         return str(getattr(definition, CONFIG_PROPERTY, "") or "")
     return ""
@@ -207,11 +209,13 @@ def _mark(occurrence, configuration: str) -> None:
 
 def _drop_unused(ctx, document, variants) -> list[str]:
     """Remove variants no occurrence links any more."""
+    from .assembly_scale import definition  # noqa: PLC0415 - imports this module
+
     gone = []
     for variant in variants:
         if variant is None or document.getObject(variant.Name) is None:
             continue
-        if not any(getattr(o, "LinkedObject", None) is variant for o in document.Objects
+        if not any(definition(o, load=False) is variant for o in document.Objects  # a box stands for it too
                    if getattr(o, "TypeId", "") in ("App::Link", "Assembly::AssemblyLink")):
             gone.append(variant.Name)
             document.removeObject(variant.Name)
@@ -236,6 +240,7 @@ def configure(ctx: HandlerContext) -> None:
     from . import assembly_joint_repair as joint_repair
     from . import assembly_mates as mates
     from . import assembly_operations as AO
+    from .assembly_scale import definition as shown, part_file_text, restore_exact
     from .assembly_tools import (_gather_connectors, _remap_connectors, apply_unmapped_joints, hold_joints,
                                  release_joints)
 
@@ -254,9 +259,9 @@ def configure(ctx: HandlerContext) -> None:
 
     plan = []
     for occ in targets:
-        definition = getattr(occ, "LinkedObject", None)
+        definition = shown(occ)
         if definition is None:
-            raise GeometryError(f"{OPERATION_ID}: {occ.Name} has no resolved source")
+            raise GeometryError(f"{OPERATION_ID}: {part_file_text(occ)}")
         if AO._is_assembly(definition):
             raise GeometryError(f"{OPERATION_ID}: {occ.Name} is a sub-assembly; configurations belong to parts "
                                 f"(configure the occurrences inside it)")
@@ -278,6 +283,7 @@ def configure(ctx: HandlerContext) -> None:
                 raise GeometryError(f"{OPERATION_ID}: {exc}") from None
 
     _keep_transaction(document, ctx.command.command_id)
+    restore_exact(ctx, assembly, [o for o, _d, _p in plan])
     tolerance = 0.01
     work, local_before = _gather_connectors(assembly, [o for o, _d, _p in plan], mates)
     rows, old_variants, kept, remapped, unmapped, ambiguous = [], [], [], [], [], []
@@ -337,12 +343,13 @@ def configure(ctx: HandlerContext) -> None:
 def configurations_report(assembly) -> list[dict]:
     """Read model for the card: each occurrence, its part, the configuration it pins and the choices."""
     from . import assembly_operations as AO
+    from .assembly_scale import definition as shown
 
     out = []
     for occ in getattr(assembly, "Group", ()):
         if getattr(occ, "TypeId", "") not in ("App::Link", "Assembly::AssemblyLink"):
             continue
-        definition = getattr(occ, "LinkedObject", None)
+        definition = shown(occ)
         if definition is None or AO._is_assembly(definition):
             continue
         part = part_of(definition)

@@ -175,7 +175,9 @@ def _helpers():
 
 def _part(obj):
     """The part that carries the references: a link's definition, else the object itself."""
-    return getattr(obj, "LinkedObject", None) or obj
+    from .assembly_scale import definition  # noqa: PLC0415 - imports the operations
+
+    return definition(obj) or obj
 
 
 def stored(part) -> dict:
@@ -211,6 +213,29 @@ def resolve_all(part) -> dict:
         result = resolve(record, candidates_of(part, record["element"]))
         out[name] = {**result, "record": record}
     return out
+
+
+def follow_body(ctx: HandlerContext, change) -> None:
+    """The references of a body go to the one that replaced it, each on its element there (PLAN-038 F-6-22). One whose
+    element is gone stays behind and is named; ``change``: a ``facade.succession.Succession``."""
+    from .joint_data import element_now  # noqa: PLC0415
+
+    source, obj = change.source, change.result
+    records = stored(source) if obj is not None else {}
+    if not records:
+        return
+    found, gone = {}, []
+    for name, info in resolve_all(source).items():
+        element = element_now(info["element"] or "", source.Shape, obj.Shape)
+        if element:
+            found[name] = {**records[name], "element": element, "descriptor": pack(describe_element(obj, element))}
+        else:
+            gone.append(name)
+    _store(obj, {**stored(obj), **found})  # a body that comes back still has its own
+    lost = [name for name in gone if name not in stored(obj)]
+    if lost:
+        ctx.warnings.append(f"{obj.Label}: the face or edge of the mate reference {', '.join(lost)} is not there any "
+                            "more after this step. Set the mate reference again")
 
 
 def _sub_command(ctx: HandlerContext, operation: str, params: dict) -> HandlerContext:
@@ -298,6 +323,9 @@ def set_reference(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.MATEREF.SET: name a face, edge or vertex of a part as a mate reference."""
     GeometryError, _doc, _object, _record, _recompute = _helpers()
     params = ctx.command.params
+    from .assembly_scale import refuse_lightweight  # noqa: PLC0415 - imports the operations
+
+    refuse_lightweight(ctx, [_object(ctx, str(params.get("part")))] if params.get("part") else [], "refer")
     part = _target_part(ctx)
     try:
         name = check_name(params.get("name"))

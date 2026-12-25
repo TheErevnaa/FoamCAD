@@ -452,7 +452,12 @@ def case_chamfer_angle(live, lane):
 
 # ------------------------------------------------------------------ sketch tools through their dialogs
 def dialog(live, lane, label, steps):
-    """Answer the open modal dialog: *steps* are ('widget', name) clicks or ('item', text) button clicks."""
+    """Answer the modal dialog the tool opens: *steps* are ('widget', name) clicks or ('item', text) button clicks.
+
+    Polygon asks only when the double-click time has passed (the click rule, BUG-4737), so the dialog is awaited."""
+    end = time.monotonic() + 10
+    while steps and not live.ui().get("modal") and time.monotonic() < end:
+        time.sleep(0.2)
     for kind, what in steps:
         if kind == "keys":
             out, err = live.keys(what, wait_ms=600)

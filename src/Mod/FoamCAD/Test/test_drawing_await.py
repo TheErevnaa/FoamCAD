@@ -233,6 +233,25 @@ class ObserverSkip(unittest.TestCase):
         self.assertEqual(self._run(False), [1])
 
 
+class OlderDrawingsSkip(unittest.TestCase):
+    """BUG-4897: a file is looked at once, when it is first activated after it was read, and never inside a change set."""
+
+    def test_only_a_file_just_read_and_not_a_change_set(self):
+        doc = SimpleNamespace(Name="Old", Objects=[object()], Restoring=True, ApplyingChangeSet=False)
+        observer = READY.OlderDrawings()
+        with patch.object(READY, "show_as_printed") as shown:
+            observer.slotActivateDocument(doc)  # not created in this session
+            observer.slotCreatedDocument(doc)
+            observer.slotActivateDocument(doc)  # still being read
+            doc.Restoring, doc.ApplyingChangeSet = False, True
+            observer.slotActivateDocument(doc)
+            shown.assert_not_called()
+            doc.ApplyingChangeSet = False
+            observer.slotActivateDocument(doc)
+            observer.slotActivateDocument(doc)
+            shown.assert_called_once_with(doc)
+
+
 class CensusOverride(unittest.TestCase):
     def test_regenerated_census_keeps_auxiliary_non_instant(self):
         census = _load("op_census_under_test", "Distribution/op_census.py")

@@ -208,7 +208,8 @@ class TestSpecTable(unittest.TestCase):
         # which needs FoamCAD to import).
         inline = sorted((op, key) for op, keys in params.SPEC.items() for key, p in keys.items()
                         for enum in _enums(p.type) if not enum.sources)
-        self.assertEqual(inline, [("CAD.ASSEMBLY.JOINT.CREATE", "joint_type"), ("CAD.ASSEMBLY.JOINT.EDIT", "joint_type")])
+        self.assertEqual(inline, [("CAD.ASSEMBLY.JOINT.CREATE", "joint_type"), ("CAD.ASSEMBLY.JOINT.EDIT", "joint_type"),
+                                  ("CAD.POCKET", "scope")])  # the one word "all" beside body names
 
     def test_the_free_strings_that_were_unbounded_have_a_bound(self):
         # BUG-265: the name-like strings a 10k-character value used to pass

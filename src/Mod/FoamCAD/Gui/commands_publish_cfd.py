@@ -28,9 +28,9 @@ except ImportError:  # pragma: no cover
     from commands import _FoamCADCommand, invoke  # type: ignore[no-redef]
     from statusbar import user_error, user_message  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
 
 OP = "PUB.CFD_GEOMETRY"
 TOOL_ID = "PublishCfdGeometry"
@@ -224,7 +224,7 @@ def show_cfd_geometry_panel(directory=""):  # pragma: no cover - requires a GUI 
             if result is None:
                 return
             if not result.succeeded:
-                user_error(tr("[FoamCAD] CFD Geometry refused: %s\n") % (result.message or result.status))
+                user_error(tr("[FoamCAD] CFD Geometry refused: %s\n") % kernel_words(result.message or result.status))
                 return
             for artifact in result.artifacts:
                 if artifact.kind == "cfd_geometry":
@@ -238,8 +238,8 @@ def show_cfd_geometry_panel(directory=""):  # pragma: no cover - requires a GUI 
 
     dock = show_options(
         TOOL_ID, "CFD Geometry", fields, apply, header=header,
-        instructions=("Writes one STL per region, a combined file and cfd_geometry.json in one step. "
-                      "Untick a region to leave it out. Enter writes; Esc cancels and writes nothing."),
+        instructions=(tr("Writes one STL per region, a combined file and cfd_geometry.json in one step. "
+                      "Untick a region to leave it out. Enter writes; Esc cancels and writes nothing.")),
         prompt=tr("Tick the regions to write, choose the folder, then Enter."))
     if dock is not None:
         dock._foamcad_cfd_state = state

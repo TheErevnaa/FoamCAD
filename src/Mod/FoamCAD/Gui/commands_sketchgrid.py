@@ -140,7 +140,7 @@ class SketchGridSpacing(_SketchGridCommand):
             return _invoke("CAD.DISPLAY.SET", **params)
 
         show_options("SketchGridSpacing", "Grid Spacing", fields, apply, allow_edit=True,
-                     instructions="Type the grid spacing, press Enter. Esc cancels.",
+                     instructions=tr("Type the grid spacing, press Enter. Esc cancels."),
                      prompt=tr("Type the grid spacing, press Enter. Esc cancels."))
 
 

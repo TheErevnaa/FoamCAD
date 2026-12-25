@@ -489,6 +489,10 @@ def main():
         doc = FoamApp.newDocument("A3Pack")
         box = doc.addObject("Part::Box", "Blk")
         doc.recompute()
+        for _turn in range(20):  # a new document gets its scene a moment later, an edit of its own: before the save
+            if doc.getObject("FoamCADScene") is not None:
+                break
+            settle(0.25)
         doc.saveAs(str(root / "A3Pack.FCStd"))
         FoamApp.setActiveDocument(doc.Name)
         try:

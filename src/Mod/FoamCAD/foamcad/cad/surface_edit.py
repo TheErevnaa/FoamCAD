@@ -34,6 +34,7 @@ import json
 
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
+from .face_links import followed, remember
 from .handlers import GeometryError, HandlerContext, _doc, _object, _recompute, _record
 from .units import UnitError, to_mm, to_scalar
 
@@ -394,6 +395,7 @@ class SurfaceEditFeature:
         replay(s, [json.loads(t) for t in obj.Steps])
         return source, s, reversed_
 
+    @followed("Source")
     def execute(self, obj):
         source, s, reversed_ = self.surface(obj)
         obj.Shape = as_face(s, reversed_)
@@ -401,6 +403,7 @@ class SurfaceEditFeature:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None

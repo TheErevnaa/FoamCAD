@@ -27,6 +27,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -223,6 +224,16 @@ def summary_text(report: dict) -> str:
 # ----------------------------------------------------------------------------- verification
 
 
+def _global_box(element):
+    """The box of *element* in the model: ``(low corner, high corner)``."""
+    frame = element.frame
+    (xx, xy, xz), (zx, zy, zz) = frame.x_axis, frame.z_axis
+    y_axis = (zy * xz - zz * xy, zz * xx - zx * xz, zx * xy - zy * xx)
+    points = [[frame.origin[i] + v[0] * frame.x_axis[i] + v[1] * y_axis[i] + v[2] * frame.z_axis[i] for i in range(3)]
+              for v in element.mesh.vertices]
+    return [min(p[i] for p in points) for i in range(3)], [max(p[i] for p in points) for i in range(3)]
+
+
 def verify_readback(spec: ModelSpec, result: dict, expected_shift_mm=None) -> list[str]:
     """Differences between the model meant to be written and what the independent reader found."""
     bad: list[str] = list(result.get("problems", []))
@@ -279,6 +290,11 @@ def verify_readback(spec: ModelSpec, result: dict, expected_shift_mm=None) -> li
         if any(abs(got["z_axis"][i] - e.frame.z_axis[i]) > 1e-9 or abs(got["x_axis"][i] - e.frame.x_axis[i]) > 1e-9
                for i in range(3)):
             bad.append(f"{tag}: orientation does not read back")
+        if got.get("bbox_min_global_mm") is not None and e.mesh.vertices:
+            low, high = _global_box(e)
+            read_box = (*got["bbox_min_global_mm"], *got["bbox_max_global_mm"])
+            if any(abs(a - b) > 1e-3 + 1e-9 * abs(b) for a, b in zip(read_box, (*low, *high))):
+                bad.append(f"{tag}: stands at {read_box}, expected {(*low, *high)}")
         if got["triangles"] != len(e.mesh.triangles):
             bad.append(f"{tag}: {got['triangles']} triangles read, {len(e.mesh.triangles)} written")
         expected_volume = mesh_volume(e.mesh)
@@ -387,8 +403,7 @@ def _restore_host(shape, cutters):
     """
     restored = shape
     note = None
-    for cutter in cutters:
-        cs = cutter.Shape
+    for cs in cutters:
         if cs is None or cs.isNull() or not cs.Solids or not shape.Solids:
             continue
         volume = abs(cs.Volume)
@@ -425,22 +440,18 @@ def _has_faces(obj) -> bool:
 
 def candidate_rows(document) -> list[dict]:
     """The top-level shapes an export would write, with the class and storey each already resolves to."""
-    from . import handlers as H  # noqa: PLC0415
-
-    def has_faces(obj) -> bool:
-        return (_has_faces(obj) and H._shared_topology(obj) is None and not H._is_datum(obj)
-                and not H._is_container(obj))
+    from .model_bodies import bim_type, model_objects  # noqa: PLC0415
 
     rows = []
-    for obj in document.Objects:
-        if not has_faces(obj) or any(has_faces(parent) for parent in obj.InList):
-            continue
+    for obj in model_objects(document, flatten=True, spaces=True):
         stored = infer_class(_get(obj, PROP_CLASS))
         stock = infer_class(_get(obj, "IfcType"))
         if stored:
             ifc_class, mapping = stored, "stored (IfcClass property)"
         elif stock:
             ifc_class, mapping = stock, "stock BIM IfcType property"
+        elif bim_type(obj) == "Space":
+            ifc_class, mapping = "", "BIM space: IfcSpace"
         else:
             ifc_class, mapping = "", "no BIM class: proxy"
         rows.append({"name": obj.Name, "label": obj.Label, "ifc_class": ifc_class, "mapping": mapping,
@@ -448,12 +459,73 @@ def candidate_rows(document) -> list[dict]:
     return rows
 
 
+def _property_type(kind: str, text: str):
+    """The value *text* of an IFC Properties entry as the writer takes it: typed, or plain text when it is no *kind*."""
+    try:
+        if kind in ("IfcBoolean", "IfcLogical"):
+            return {"type": kind, "value": {"true": True, "1": True, "false": False, "0": False}[text.strip().lower()]}
+        if kind in ("IfcInteger", "IfcCountMeasure"):
+            return {"type": kind, "value": int(text)}
+        if kind == "IfcReal" or (kind.endswith("Measure") and kind != "IfcDescriptiveMeasure"):
+            return {"type": kind, "value": float(text)}
+    except (KeyError, ValueError):
+        return text
+    return {"type": kind, "value": text} if kind in ("IfcText", "IfcIdentifier") else text
+
+
+def stock_attributes(obj) -> dict:
+    """The IFC Properties and the Classification of a BIM element as `IfcAttributes` hold them (F-9-18)."""
+    psets: dict = {}
+    entries = _get(obj, "IfcProperties")
+    for name, entry in (entries.items() if isinstance(entries, dict) else ()):
+        name, _sep, pset = str(name).partition(";;")
+        kind, sep, text = str(entry).partition(";;")
+        psets.setdefault(pset or "Properties", {})[name] = _property_type(kind, text) if sep else str(entry)
+    code = str(_get(obj, "StandardCode") or _get(obj, "Classification") or "").strip()
+    # the dialog can put the name of the system in front: "Uniclass Ss_25_10", not "03 30 00"
+    system, _sep, reference = code.partition(" ")
+    if not reference or not re.match(r"[A-Za-z]{4}", system):
+        system, reference = "Classification", code
+    return {"psets": psets, "classifications": [{"system": system, "reference": reference}] if code else []}
+
+
+def bim_parent(obj, ifc_type: str):
+    """The level or building (by *ifc_type*) that holds *obj*, directly, through what holds it or through its host."""
+    from .model_bodies import is_container  # noqa: PLC0415
+
+    seen: set = set()
+    row = [obj]
+    while row:
+        found = row.pop(0)
+        if found.Name in seen:
+            continue
+        seen.add(found.Name)
+        holders = [p for p in found.InList if is_container(p) and found in p.Group]
+        for holder in holders:
+            if str(_get(holder, "IfcType", "") or "") == ifc_type:
+                return holder
+        row += holders + list(_get(found, "Hosts") or ())
+    return None
+
+
+def level_names(levels) -> dict:
+    """{level object name: storey name}: its label, made unique when two levels share one."""
+    labels = [level.Label for level in levels]
+    return {level.Name: level.Label if labels.count(level.Label) == 1 else f"{level.Label} ({level.Name})"
+            for level in levels}
+
+
 def _excluded(ctx: HandlerContext, exported: set[str]) -> list[tuple[str, str]]:
+    from ..facade.dispatch import _consumes  # noqa: PLC0415
     from . import handlers as H  # noqa: PLC0415
+    from ..scene.model import is_scene_object  # noqa: PLC0415
+    from .model_bodies import is_container, left_out  # noqa: PLC0415
 
     out = []
     for obj in ctx.document.Objects:
-        if obj.Name in exported:
+        if obj.Name in exported or hasattr(obj, "BoundInput"):  # F-21-1: a stand-in shows a part listed itself
+            continue
+        if is_scene_object(obj):  # lights and view settings are no part of the model
             continue
         if _get(obj, PROP_OPENING_OF):
             host = _get(obj, PROP_OPENING_OF)
@@ -461,7 +533,7 @@ def _excluded(ctx: HandlerContext, exported: set[str]) -> list[tuple[str, str]]:
                         else f"void solid of {host}, which is not exported"))
             continue
         shape = getattr(obj, "Shape", None)
-        if H._is_container(obj):
+        if is_container(obj):
             out.append((obj.Name, "container; the spatial structure comes from the storey mode"))
             continue
         if shape is None or shape.isNull():
@@ -473,8 +545,9 @@ def _excluded(ctx: HandlerContext, exported: set[str]) -> list[tuple[str, str]]:
         elif not shape.Faces:
             out.append((obj.Name, "no faces (curve, sketch or point geometry)"))
         else:
-            parent = next((p for p in obj.InList if _has_faces(p)), None)
-            out.append((obj.Name, f"consumed by {parent.Name}" if parent is not None else "not selected"))
+            parent = next((p for p in obj.InList if _consumes(p, obj) and _has_faces(p)), None)
+            out.append((obj.Name, f"consumed by {parent.Name}" if parent is not None
+                        else left_out(obj, spaces=True) or "not selected"))
     return out
 
 
@@ -547,7 +620,10 @@ def _tessellate(local_shape, deviation: float, face_colours=None) -> Mesh:
 def ifc_export(ctx: HandlerContext) -> None:
     """PUB.IFC_EXPORT: write the declared IFC building subset and its mapping / loss report."""
     import FoamApp  # noqa: PLC0415
+    from ..cad.bim_ops import STOREY  # noqa: PLC0415
+    from ..cad.partdesign import world_shape  # noqa: PLC0415
     from . import handlers as H  # noqa: PLC0415
+    from .model_bodies import bim_type, export_shape, is_container, say_left_out  # noqa: PLC0415
 
     params = ctx.command.params
     if "path" not in params:
@@ -570,7 +646,7 @@ def ifc_export(ctx: HandlerContext) -> None:
         raise _fail(ctx, "needs an open document to read the solids from")
     doc = ctx.document
 
-    objects = H._export_objects(ctx, flatten_containers=True)
+    objects = H._export_objects(ctx, flatten_containers=True, spaces=True)
     # void solids made by IFC import are not elements: each becomes an IfcOpeningElement of its host (BUG-1000),
     # also when only the host is named in ``objects``
     void_objects = [o for o in doc.Objects if _get(o, PROP_OPENING_OF)]
@@ -586,13 +662,15 @@ def ifc_export(ctx: HandlerContext) -> None:
     if not params.get("objects"):
         taken = {o.Name for o in objects} | {v.Name for v in void_objects}
         objects += [o for o in doc.Objects if o.Name not in taken and _get(o, PROP_GUID) and _is_placeholder(o)
-                    and not H._is_container(o) and not H._is_datum(o)]
+                    and not is_container(o) and not H._is_datum(o)]
     names = {o.Name for o in objects}
     unknown = [n for n in assignments if n not in names]
     if unknown:
         raise _fail(ctx, f"assignments name {', '.join(map(repr, unknown))}, which is not among the exported "
                     f"objects ({', '.join(sorted(names))})")
     deviation = H._deviation_mm(ctx, objects)
+    levels = {o.Name: bim_parent(o, STOREY) for o in objects}
+    storey_names = level_names({lv.Name: lv for lv in levels.values() if lv is not None}.values())
 
     # --- per object: class, frame, local mesh
     records = []
@@ -602,6 +680,7 @@ def ifc_export(ctx: HandlerContext) -> None:
             attrs = json.loads(stored_json) if stored_json else {}
         except ValueError:
             attrs = {}
+        stock = stock_attributes(obj)
         given = assignments.get(obj.Name, {}) or {}
         if not isinstance(given, dict):
             raise input_error(_fail(ctx, f"assignment for {obj.Name} must be an object"))
@@ -639,11 +718,15 @@ def ifc_export(ctx: HandlerContext) -> None:
             ifc_class, mapping = infer_class(_get(obj, "IfcType")), "stock BIM IfcType property"
         elif attrs.get("ifc_class") == SPACE:
             ifc_class, mapping = SPACE, "imported IfcSpace"
+        elif bim_type(obj) == "Space":
+            ifc_class, mapping = SPACE, "BIM space"
         else:
             ifc_class, mapping = PROXY, "no BIM class: proxy"
-        storey = given.get("storey") or _get(obj, PROP_STOREY) or None
+        # BUG-4760: an empty storey given here takes the stored one away
+        storey = (given["storey"] if "storey" in given else _get(obj, PROP_STOREY)) or None
+        level = levels[obj.Name]
 
-        shape = obj.Shape
+        whole = shape = export_shape(obj)
         bodyless = shape.isNull() or not shape.Faces
         notes = []
         if attrs.get("ifc_class") and attrs["ifc_class"] != ifc_class and ifc_class == PROXY:
@@ -652,7 +735,8 @@ def ifc_export(ctx: HandlerContext) -> None:
             base_pl = obj.Placement
             records.append({
                 "obj": obj, "name": obj.Name, "label": obj.Label, "class": ifc_class, "mapping": mapping,
-                "storey_given": storey, "attrs": attrs, "mesh": Mesh([], [], False),
+                "storey_given": storey, "level": storey_names[level.Name] if level is not None else None,
+                "attrs": attrs, "stock": stock, "mesh": Mesh([], [], False),
                 "notes": notes + ["no body: written without a representation, keeping its id, properties and relations"],
                 "frame": Frame((base_pl.Base.x, base_pl.Base.y, base_pl.Base.z), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0)),
                 "zmin": base_pl.Base.z, "group": None,
@@ -663,10 +747,10 @@ def ifc_export(ctx: HandlerContext) -> None:
             continue
         cutters = [doc.getObject(str(e.get("object", ""))) for e in (given.get("openings") or [])
                    if isinstance(e, dict)]
-        shape, restore_note = _restore_host(shape, [c for c in cutters if c is not None])
+        shape, restore_note = _restore_host(shape, [world_shape(c) for c in cutters if c is not None])
         if restore_note:
             notes.append(restore_note)
-        elif shape is not obj.Shape:
+        elif shape is not whole:
             notes.append("holes filled back into the host body; the openings are written as IfcOpeningElements")
         placement = shape.Placement
         if _identity(placement):
@@ -690,17 +774,20 @@ def ifc_export(ctx: HandlerContext) -> None:
         group = group or (obj.getParentGroup() if hasattr(obj, "getParentGroup") else None)
         records.append({
             "obj": obj, "name": obj.Name, "label": obj.Label, "class": ifc_class, "mapping": mapping,
-            "storey_given": storey, "attrs": attrs, "mesh": mesh, "notes": notes,
+            "storey_given": storey, "level": storey_names[level.Name] if level is not None else None,
+            "attrs": attrs, "stock": stock, "mesh": mesh, "notes": notes,
             "frame": Frame((base.x, base.y, base.z), (z_axis.x, z_axis.y, z_axis.z), (x_axis.x, x_axis.y, x_axis.z)),
             "zmin": shape.BoundBox.ZMin, "group": group.Label if group is not None else None,
             "bbox": (shape.BoundBox.XMin, shape.BoundBox.YMin, shape.BoundBox.ZMin,
                      shape.BoundBox.XMax, shape.BoundBox.YMax, shape.BoundBox.ZMax),
             "volume": abs(sum(s.Volume for s in shape.Solids)) or abs(shape.Volume),
             "area": abs(shape.Area), "height": shape.BoundBox.ZLength,
-            # Colour and material are the type's too: elements share geometry only when they agree.
+            # Colour and material are the type's too: elements share geometry only when they agree. So is the place
+            # of the mesh in the element's own frame: a body drawn in place and its moved twin differ there (F-9-7).
             "style": element_style(obj, attrs),
-            "key": "%s|%r|%r|%r" % (shape_key(mesh.vertices, mesh.triangles), element_style(obj, attrs),
-                                    mesh.face_colours, element_finish(attrs)[2:]),
+            "key": "%s|%r|%r|%r|%r" % (
+                shape_key(mesh.vertices, mesh.triangles), element_style(obj, attrs), mesh.face_colours,
+                element_finish(attrs)[2:], [round(min(v[i] for v in mesh.vertices), 3) + 0.0 for i in range(3)]),
             "given": given, "frame_placement": frame_placement, "bodyless": False,
         })
 
@@ -717,8 +804,8 @@ def ifc_export(ctx: HandlerContext) -> None:
             cutter = doc.getObject(str(entry.get("object", ""))) if isinstance(entry, dict) else None
             if cutter is None or not getattr(cutter, "Shape", None) or cutter.Shape.isNull():
                 raise input_error(_fail(ctx, f"{r['name']}: opening {entry!r} names no document object with a shape"))
-            local_cutter = cutter.Shape.copy()
-            local_cutter.Placement = inverse.multiply(cutter.Shape.Placement)
+            local_cutter = world_shape(cutter).copy()
+            local_cutter.Placement = inverse.multiply(local_cutter.Placement)
             cutter_mesh = _tessellate(local_cutter, deviation)
             if not cutter_mesh.triangles:
                 raise _fail(ctx, f"{r['name']}: opening object {cutter.Name} produced no triangles")
@@ -739,10 +826,12 @@ def ifc_export(ctx: HandlerContext) -> None:
     stored_names = spatial.get("names") if isinstance(spatial.get("names"), dict) else {}
     elevations = {str(k): float(v) for k, v in (spatial.get("elevations") or {}).items()
                   if isinstance(v, (int, float))}
+    elevations.update({storey_names[lv.Name]: float(lv.Placement.Base.z) for lv in levels.values() if lv is not None})
     elevations.update({str(k): _mm(v, f"storey_elevations[{k}]", ctx)
                        for k, v in (params.get("storey_elevations") or {}).items()})
     storeys, assignment = plan_storeys(
-        [{"name": r["name"], "zmin": r["zmin"], "group": r["group"], "storey": r["storey_given"]} for r in records],
+        [{"name": r["name"], "zmin": r["zmin"], "group": r["group"], "storey": r["storey_given"] or r["level"]}
+         for r in records],
         storey_mode, height_mm, elevations)
 
     # --- large coordinates
@@ -803,14 +892,16 @@ def ifc_export(ctx: HandlerContext) -> None:
     elements = []
     for r in records:
         attrs = r["attrs"]
-        psets = {str(k): dict(v) for k, v in (attrs.get("psets") or {}).items()}
+        psets = {str(k): dict(v) for k, v in r["stock"]["psets"].items()}
+        for name, props in (attrs.get("psets") or {}).items():
+            psets.setdefault(str(name), {}).update(props)
         volume_mesh = mesh_volume(r["mesh"])
         psets["Pset_FoamCADSource"] = {
             "SourceObject": r["name"], "SourceLabel": r["label"],
             "SolidVolume_mm3": r["volume"], "MeshVolume_mm3": volume_mesh, "DeviationMax_mm": deviation,
         }
         classifications = [Classification(str(c["system"]), str(c["reference"]), str(c.get("name", "")))
-                           for c in (attrs.get("classifications") or [])]
+                           for c in (attrs.get("classifications") or r["stock"]["classifications"])]
         layers, profile, texture_url, texture_scale = element_finish(attrs)
         r["spec"] = ElementSpec(
             guid=r["guid"], name=str(attrs.get("name") or r["label"]), ifc_class=r["class"], frame=r["frame"],
@@ -826,12 +917,17 @@ def ifc_export(ctx: HandlerContext) -> None:
         elements.append(r["spec"])
     import time  # noqa: PLC0415
 
+    buildings = {b.Name: b for b in (bim_parent(o, "Building") for o in objects) if b is not None}
+    if len(buildings) > 1:
+        ctx.warnings.append("The file holds one building; the levels of %s are all in it."
+                            % ", ".join(b.Label for b in buildings.values()))
+    drawn_name = next(iter(buildings.values())).Label if len(buildings) == 1 else ""
     version = ".".join(str(v) for v in FoamApp.Version()[:3])
     spec = ModelSpec(
         schema=schema, unit=unit, project_name=str(params.get("project_name") or stored_names.get("project") or document_label(doc)
                          or "FoamCAD project"),
         site_name=str(params.get("site_name") or stored_names.get("site") or "Site"),
-        building_name=str(params.get("building_name") or stored_names.get("building") or "Building"),
+        building_name=str(params.get("building_name") or stored_names.get("building") or drawn_name or "Building"),
         project_guid=project_guid, site_guid=site_guid, building_guid=building_guid, storeys=storey_specs,
         elements=elements, site_offset_mm=offset, offset_mode=effective_mode,
         crs_name=str(params.get("crs_name") or "FoamCAD:local"), file_name=os.path.basename(path),
@@ -900,20 +996,20 @@ def ifc_export(ctx: HandlerContext) -> None:
     out = os.path.dirname(path)
     os.makedirs(out, exist_ok=True)
     report_path = path + ".report.json"
-    staged = [(path + ".pending", path), (report_path + ".pending", report_path)]
+    staged = {path: path + ".pending", report_path: report_path + ".pending"}
     try:
-        with open(staged[0][0], "w", encoding="utf-8", newline="\n") as handle:
+        with open(staged[path], "w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
-        with open(staged[1][0], "w", encoding="utf-8", newline="\n") as handle:
+        with open(staged[report_path], "w", encoding="utf-8", newline="\n") as handle:
             json.dump(report, handle, indent=2, sort_keys=True)
             handle.write("\n")
-        for pending, final in staged:
-            os.replace(pending, final)
+        H.put_in_place(staged)
     except BaseException:
-        for pending, _final in staged:
+        for pending in staged.values():
             if os.path.exists(pending):
                 os.remove(pending)
         raise
+    say_left_out(ctx, objects, spaces=True)
 
     # --- remember ids and assignments on the objects (the only model change)
     if persist:
@@ -924,6 +1020,8 @@ def ifc_export(ctx: HandlerContext) -> None:
                 changed |= _set_prop(obj, PROP_CLASS, r["class"], "IFC class written for this object")
             if r["storey_given"]:
                 changed |= _set_prop(obj, PROP_STOREY, str(r["storey_given"]), "IFC storey this object is placed in")
+            elif _get(obj, PROP_STOREY):
+                changed |= _set_prop(obj, PROP_STOREY, "", "")
             if r["attrs"]:
                 changed |= _set_prop(obj, PROP_ATTRIBUTES, json.dumps(r["attrs"], sort_keys=True),
                                      "IFC names, properties and classifications (JSON)")

@@ -34,7 +34,8 @@ def columns() -> tuple[tuple[str, str], ...]:
         (tr("Version"), tr("The installed version")),
         (tr("Publisher"), tr("Who published the add-on, as its manifest says")),
         (tr("Ribbon tabs"), tr("The ribbon tabs the add-on adds")),
-        (tr("Trust"), tr("Approved: you approved this version. Unverified: its tab carries \"(unverified)\"")),
+        (tr("Trust"), tr("Approved: you approved this version with the files it has. Unverified: its tab carries "
+                         "\"(unverified)\"")),
         (tr("Status"), tr("Why the add-on is not shown, or what happens at the next start")),
     )
 
@@ -47,12 +48,16 @@ def status_text(state, refusal: str = "") -> str:
     """The Status cell: the first thing the user has to know about this add-on."""
     if state.pending_removal:
         return i18n.tr("Removed at the next start")
+    if state.pending_update:
+        return i18n.tr("Updated to {version} at the next start").format(version=state.pending_update)
     if state.problems:
         return "; ".join(state.problems)
     if not state.enabled:
         return i18n.tr("Disabled") if not state.loaded else i18n.tr("Disabled; unloaded at the next start")
     if refusal:
         return refusal
+    if state.failed:
+        return i18n.tr("Failed to load; see the Report view")
     if not state.loaded:
         return i18n.tr("Loads at the next start")
     return ""
@@ -229,7 +234,7 @@ class AddonsPage:
         box = QtWidgets.QMessageBox
         if box.question(self.form, i18n.tr("Install an add-on"),
                         i18n.tr("Install this add-on? Its code runs inside FoamCAD from the next start.")
-                        + "\n\n" + path) != box.Yes:
+                        + "\n\n" + path, box.Yes | box.No, box.Yes) != box.Yes:  # nothing is overwritten here
             return
         try:
             try:
@@ -237,14 +242,19 @@ class AddonsPage:
             except addons.AddonError as exc:
                 if "already installed" not in str(exc) or box.question(
                         self.form, i18n.tr("Install an add-on"),
-                        str(exc) + "\n\n" + i18n.tr("Replace the installed version?")) != box.Yes:
+                        str(exc) + "\n\n" + i18n.tr("Replace the installed version?"),
+                        box.Yes | box.No, box.No) != box.Yes:
                     raise
                 state = self.install_path(path, replace=True)
         except addons.AddonError as exc:
-            box.warning(self.form, i18n.tr("Add-on not installed"), str(exc))
+            box.warning(self.form, i18n.tr("Add-on not installed"), i18n.kernel_words(exc))
             return
-        box.information(self.form, i18n.tr("Install an add-on"),
-                        i18n.tr("Installed. It loads when FoamCAD starts again.") + f"\n\n{state.name} {state.version}")
+        said = (i18n.tr("Its files are in use. It is updated when FoamCAD starts again.") if state.pending_update
+                else i18n.tr("Installed. It loads when FoamCAD starts again."))
+        said += f"\n\n{state.name} {state.pending_update or state.version}"
+        if state.kept:
+            said += "\n\n" + i18n.tr("The earlier folder was kept: {path}").format(path=state.kept)
+        box.information(self.form, i18n.tr("Install an add-on"), said)
 
     def _approve_clicked(self):  # pragma: no cover - GUI
         from PySide import QtWidgets
@@ -252,7 +262,7 @@ class AddonsPage:
         try:
             self.approve_selected()
         except addons.AddonError as exc:
-            QtWidgets.QMessageBox.warning(self.form, i18n.tr("Add-on not approved"), str(exc))
+            QtWidgets.QMessageBox.warning(self.form, i18n.tr("Add-on not approved"), i18n.kernel_words(exc))
 
     def _remove_clicked(self):  # pragma: no cover - GUI
         from PySide import QtWidgets
@@ -262,12 +272,12 @@ class AddonsPage:
         if state is None or box.question(
                 self.form, i18n.tr("Remove an add-on"),
                 i18n.tr("Remove this add-on and delete its folder? This cannot be undone.")
-                + f"\n\n{state.name} {state.version}\n{state.path}") != box.Yes:
+                + f"\n\n{state.name} {state.version}\n{state.path}", box.Yes | box.No, box.No) != box.Yes:
             return
         try:
             outcome = self.remove_selected()
         except addons.AddonError as exc:
-            box.warning(self.form, i18n.tr("Remove an add-on"), str(exc))
+            box.warning(self.form, i18n.tr("Remove an add-on"), i18n.kernel_words(exc))
             return
         if outcome == "scheduled":
             box.information(self.form, i18n.tr("Remove an add-on"),

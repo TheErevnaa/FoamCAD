@@ -371,6 +371,11 @@ def dragging() -> bool:
     return any(cell.drag is not None for cell in _ESCAPE.cells.values())
 
 
+def _active_name():  # pragma: no cover - requires a GUI session
+    import FoamApp  # noqa: PLC0415
+    return getattr(FoamApp.ActiveDocument, "Name", None)
+
+
 class RangePreview:  # pragma: no cover - requires a GUI session
     """Step each row from Minimum to Maximum in `steps` steps through the preview lane, frame after frame, then
     remove the overlay (the model never changed: it is back at its start value; no undo step)."""
@@ -402,8 +407,20 @@ class RangePreview:  # pragma: no cover - requires a GUI session
             return self
         _ESCAPE.running = self
         _dispatch().install(QtCore.QCoreApplication.instance(), _ESCAPE.filter(), (QtCore.QEvent.KeyPress,))
+        self.document = _active_name()
+        self._watch()
         self._next()
         return self
+
+    def _watch(self):
+        """F-12-8: the frames of a document that is no longer the active one never come; end instead of waiting."""
+        if self.done:
+            return
+        if _active_name() != self.document:
+            self.stop(tr("Range preview stopped: another document is active. The model is at its start values"))
+            return
+        QtCore, _ = _qt()
+        QtCore.QTimer.singleShot(300, self._watch)
 
     def _next(self):
         if self.done:

@@ -11,7 +11,7 @@ Assembly workbench and judged by CAD.ASSEMBLY.DOF / CAD.ASSEMBLY.SOLVE:
   * an extra identical Fixed joint: reported redundant (over_constrained_redundant), the
     solve still succeeds;
   * two Distance joints with different values on the same faces: inconsistent, both named,
-    and SOLVE fails naming them although the native solver itself returns 0;
+    and SOLVE fails naming them; the native solver itself refuses too (-7, BUG-5031);
   * per-type single-joint DOF against the native solver (the relation model is checked
     against what the native solver does with the same joint);
   * Slider limit mate listed with its state; the nested assembly scope;
@@ -204,8 +204,13 @@ def scenario_conflict():
           and report["pose_satisfied"],
           "one plane-plane Distance leaves 3 DOF and is satisfied after the native solve",
           "dof=%s pose_satisfied=%s" % (report["dof"], report["pose_satisfied"]))
+    refused = s.run("CAD.ASSEMBLY.JOINT.CREATE", ok=False, assembly=asm, name="D2", joint_type="Distance",
+                    reference1=L["X"] + ".Face6", reference2=L["Y"] + ".Face5", distance=Quantity(20, "mm"))
+    check("D2 cannot hold together with D1" in refused.message, "BUG-4991: creating the conflict is refused", refused.message)
+    # a file from before that rule, or the native commands, can still hold one
     s.run("CAD.ASSEMBLY.JOINT.CREATE", assembly=asm, name="D2", joint_type="Distance",
-          reference1=L["X"] + ".Face6", reference2=L["Y"] + ".Face5", distance=Quantity(20, "mm"))
+          reference1=L["X"] + ".Face6", reference2=L["Y"] + ".Face5", distance=Quantity(10, "mm"))
+    s.doc.getObjectsByLabel("D2")[0].Distance = 20
     report = s.dof(asm)
     check(report["classification"] == "inconsistent", "conflicting Distance is inconsistent",
           report["classification"])
@@ -215,9 +220,9 @@ def scenario_conflict():
           report["message"])
     failed = s.run("CAD.ASSEMBLY.SOLVE", ok=False, assembly=asm)
     check("D1" in failed.message and "D2" in failed.message,
-          "SOLVE failure names the conflicting mates (native code is 0)", failed.message)
+          "SOLVE failure names the conflicting mates", failed.message)
     native = next(a.payload for a in failed.artifacts if a.kind == "assembly_operation")
-    check(native["code"] == 0, "the native solver itself reported success (0): the drop was silent",
+    check(native["code"] == -7, "the native solver itself says that a joint is not held (-7)",
           str(native["code"]))
     s.close()
 

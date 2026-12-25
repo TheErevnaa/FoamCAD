@@ -23,9 +23,9 @@ except ImportError:  # pragma: no cover - standalone adapter audits
     from options_host import FieldError, OptionField, show_options
     import assembly_ui
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 ASSEMBLED = "Assembled (restore solved positions)"
 SHOWN_NOW = "Everything as it is shown now"
@@ -94,7 +94,7 @@ def _ask_save(assembly, names, saved):  # pragma: no cover - GUI form
 
     show_options("AssemblyConfigSave", tr("Save configuration — {Label}").format(
                                            Label=assembly.Label), save_fields(names), apply,
-                 instructions="Captures what is shown and hidden in the assembly now. Done saves; Esc cancels.",
+                 instructions=tr("Captures what is shown and hidden in the assembly now. Done saves; Esc cancels."),
                  prompt=tr("Name the configuration, then Done."))
     return None
 
@@ -103,21 +103,26 @@ def _ask_overwrite(name):  # pragma: no cover - GUI dialog
     _, QtWidgets = assembly_ui.qt()
     import FoamGui
 
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     answer = QtWidgets.QMessageBox.question(
         FoamGui.getMainWindow(), tr("Save configuration"),
-        tr("A configuration named '%s' already exists. Replace it?") % name)
-    return answer == QtWidgets.QMessageBox.Yes
+        tr("A configuration named '%s' already exists. Replace it?") % name,
+        QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)  # F-1-11
+    return answer == QtWidgets.QMessageBox.Yes and not document_left(before)
 
 
 def _ask_choice(title, label, items, chosen):  # pragma: no cover - GUI form
     """A5-10: the configurations as a list form; Done calls `chosen(item)`. Returns None (the choice comes
     later); a live check replaces this seam with one that returns the choice at once."""
     items = tuple(items)
-    show_options("AssemblyConfig" + title.split()[0], title,
+    applying = title == tr("Apply configuration")
+    show_options("AssemblyConfigApply" if applying else "AssemblyConfigDelete", title,
                  (OptionField("name", "Configuration", "choice", items[0], items, help=label, remember=False),),
                  lambda values: chosen(str(values["name"])),
-                 instructions="Done %s the chosen configuration; Esc cancels."
-                 % ("applies" if title.startswith("Apply") else "deletes"),
+                 instructions=(tr("Done applies the chosen configuration; Esc cancels.") if applying
+                               else tr("Done deletes the chosen configuration; Esc cancels.")),
                  prompt=tr("Choose a configuration, then Done."))
 
 
@@ -128,7 +133,7 @@ class AssemblyConfigSave(_AssemblyCommand):
     icon_key = "asmcfgsave"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Save a configuration of")
+        assembly = resolve_assembly(prompt=tr("Save a configuration of"))
         if assembly is None:
             return
         names = assembly_configs.configuration_names(assembly)
@@ -177,7 +182,7 @@ class AssemblyConfigApply(_AssemblyCommand):
     icon_key = "asmcfgapply"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Apply a configuration of")
+        assembly = resolve_assembly(prompt=tr("Apply a configuration of"))
         if assembly is None:
             return
         def listed(data):
@@ -194,7 +199,7 @@ class AssemblyConfigApply(_AssemblyCommand):
                 params = {} if choice == ASSEMBLED else {"name": choice}
                 return _run_async(self.operation_id, assembly=assembly.Name, **params)
 
-            choice = _ask_choice(tr("Apply configuration"), "Configuration of " + assembly.Label, items, apply)
+            choice = _ask_choice(tr("Apply configuration"), tr("Configuration of ") + assembly.Label, items, apply)
             if choice is not None:
                 apply(choice)
 
@@ -208,7 +213,7 @@ class AssemblyConfigDelete(_AssemblyCommand):
     icon_key = "asmcfgdelete"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Delete a configuration of")
+        assembly = resolve_assembly(prompt=tr("Delete a configuration of"))
         if assembly is None:
             return
         def listed(data):
@@ -219,7 +224,7 @@ class AssemblyConfigDelete(_AssemblyCommand):
             def delete(choice):
                 return _run_async(self.operation_id, assembly=assembly.Name, name=choice) if choice else None
 
-            choice = _ask_choice(tr("Delete configuration"), "Configuration of " + assembly.Label, items, delete)
+            choice = _ask_choice(tr("Delete configuration"), tr("Configuration of ") + assembly.Label, items, delete)
             if choice is not None:
                 delete(choice)
 
@@ -300,7 +305,7 @@ class AssemblyExplode(_AssemblyCommand):
     icon_key = "asmexplode"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Explode")
+        assembly = resolve_assembly(prompt=tr("Explode"))
         if assembly is None:
             return
         selected = [obj.Name for obj in _owned(_selection(), assembly)
@@ -341,13 +346,13 @@ class AssemblyExplode(_AssemblyCommand):
         try:  # BUG-348: a form whose first preview cannot run is not opened at all
             explode_result(defaults, placements_only=True)
         except Exception as exc:  # noqa: BLE001 - report, do not leave a dead dock
-            assembly_ui.warn(tr("Explode: {exc}").format(exc=str(exc)))
+            assembly_ui.warn(tr("Explode: {exc}").format(exc=kernel_words(exc)))
             return
         dock = show_options(
             "Explode", tr("Explode: {Label}").format(Label=assembly.Label), explode_fields(bool(selected)), apply,
             preview=preview,
-            instructions=("Cyan shows the exploded positions. Done saves the configuration; "
-                          "Apply configuration… → Assembled goes back."),
+            instructions=(tr("Cyan shows the exploded positions. Done saves the configuration; "
+                          "Apply configuration… → Assembled goes back.")),
             prompt=tr("Set the spread, then Done saves it as a configuration."),
         )
         if dock is not None:
@@ -391,9 +396,9 @@ class _ExplodeEditGuard:
     def _announce(assembly):
         """BUG-354: Assembly > Activate (or a double-click) changes no pixels; say so."""
         try:
-            import FoamGui
+            from .statusbar import say  # noqa: PLC0415
 
-            FoamGui.getMainWindow().statusBar().showMessage(
+            say(
                 tr("Assembly {Label} is active: the Joints tools now apply to it. Close its edit to leave it.").format(
                     Label=assembly.Label), 8000)
         except Exception:  # noqa: BLE001 - status furniture is supplementary

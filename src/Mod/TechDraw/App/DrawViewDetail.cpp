@@ -52,6 +52,7 @@
 #include <App/Document.h>
 #include <Base/Console.h>
 #include <Base/Parameter.h>
+#include <Base/Tools.h>
 
 #include "DrawComplexSection.h"
 #include "DrawUtil.h"
@@ -190,6 +191,7 @@ App::DocumentObjectExecReturn* DrawViewDetail::execute()
 void DrawViewDetail::detailExec(TopoDS_Shape& shape, DrawViewPart* dvp, DrawViewSection* dvs)
 {
     if (waitingForHlr() || waitingForDetail()) {
+        updateMissed();
         return;
     }
 
@@ -509,9 +511,27 @@ Base::Vector3d DrawViewDetail::mapPoint3dToDetail(const Base::Vector3d& inPoint)
         throw Base::RuntimeError("Detail has no BaseView");
     }
     auto pointOnBase = baseDvp->projectPoint(inPoint, false);
+    const double baseRotation = Base::toRadians(baseDvp->Rotation.getValue());
+    if (baseRotation != 0.0) {
+        // the detail is cut from the turned shape of the base view (BUG-4879)
+        pointOnBase.RotateZ(baseRotation);
+        pointOnBase += turnedBaseShift();
+    }
     auto detailCenter = AnchorPoint.getValue();
     auto pointOnDetail = DU::invertY(pointOnBase - detailCenter);
     return pointOnDetail;
+}
+
+Base::Vector3d DrawViewDetail::turnedBaseShift() const
+{
+    auto baseDvp = foam_cast<DrawViewPart*>(BaseView.getValue());
+    if (!baseDvp || baseDvp->Rotation.getValue() == 0.0 || baseDvp->isDerivedFrom<DrawViewSection>()) {
+        return Base::Vector3d();
+    }
+    auto turnedCenter = baseDvp->projectPoint(getCurrentCentroid(), false);
+    turnedCenter.RotateZ(Base::toRadians(baseDvp->Rotation.getValue()));
+    auto shapeCenter = ShapeUtils::findCentroidVec(baseDvp->getShapeForDetail(), baseDvp->Direction.getValue());
+    return turnedCenter - baseDvp->projectPoint(shapeCenter, false);
 }
 
 //we don't want to paint detail highlights on top of detail views,

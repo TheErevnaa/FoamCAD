@@ -172,10 +172,11 @@ def main():
         notice = assembly_scale.large_mode_notice(asm)
         check("the notice names the mode and the count (%s)" % notice[:60],
               bool(notice) and "120" in notice)
-        banner = None
-        view = FoamGui.getMainWindow().centralWidget().activeSubWindow()
-        if view is not None:
-            banner = view.widget().findChild(QtWidgets.QLabel, "FoamCADLargeModeBanner")
+        view = FoamGui.ActiveDocument.ActiveView.graphicsView()
+        banner = view.findChild(QtWidgets.QLabel, "FoamCADLargeModeBanner")
+        print("[INFO] window active", FoamGui.getMainWindow().isActiveWindow(), "active sub window",
+              FoamGui.getMainWindow().centralWidget().activeSubWindow() is not None, "current sub window",
+              FoamGui.getMainWindow().centralWidget().currentSubWindow() is not None, flush=True)
         check("the notice is pinned over the 3D view", banner is not None and banner.isVisible())
         check("the notice does not take mouse input (never blocks picking)", banner is not None
               and banner.testAttribute(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.WA_TransparentForMouseEvents))
@@ -205,12 +206,15 @@ def main():
         frames = int(os.environ.get("FOAMCAD_Q20_ORBIT_FRAMES", "48"))
         directory = Path(os.environ.get("FOAMCAD_Q20_DIR", str(fixture.default_dir())))
         for total in sizes:
+            if not fixture.fixture_path(total, "lightweight", directory).is_file():  # as BUG-3042
+                fixture.write_fixtures(total, directory)
             for mode in ("exact", "lightweight"):
                 path = fixture.fixture_path(total, mode, directory)
                 case = {"total": total, "mode": mode}
                 cases.append(case)
                 if not path.is_file():
                     case["error"] = "fixture not found, not measured"
+                    check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % path, False)
                     save_results()
                     continue
                 started = time.perf_counter()

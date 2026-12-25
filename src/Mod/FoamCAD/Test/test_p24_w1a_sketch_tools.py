@@ -174,9 +174,10 @@ class CommandsSketch(unittest.TestCase):
         # BUG-2770: not inside the command's own transaction guard
         self.assertIn("QtCore.QTimer.singleShot(0, leave_and_pull)", body)
 
-    def test_copies_preset_uses_the_stock_label_and_confirms_the_value(self):
+    def test_copies_preset_uses_the_running_tool_and_confirms_the_value(self):
         body = _segment("Gui/commands_sketch.py", "preset_copies")
-        self.assertIn('findChild(QtWidgets.QLabel, "label")', body)  # SketcherToolDefaultWidget.ui
+        self.assertIn('("DSH_Translate", "DSH_Rotate")', body)  # BUG-4842: the box's label is translated
+        self.assertNotIn("QLabel", body)
         self.assertNotIn('"labelParameterOne"', body)
         self.assertIn("editingFinished.emit()", body)  # setValue alone emits no valueChanged
 

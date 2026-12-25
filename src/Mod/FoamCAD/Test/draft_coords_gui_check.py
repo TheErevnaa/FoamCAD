@@ -12,6 +12,7 @@ A3-20: the profile's Draft snapModes is the r14 seed and the snapper's active sn
 import FoamApp
 import FoamGui
 from PySide6 import QtCore, QtTest, QtWidgets
+from job_wait import wait_idle
 
 _failures = []
 
@@ -97,7 +98,9 @@ def main():
         check(len(getattr(toolbar.sourceCmd, "node", []) or []) == nodes, "a malformed entry adds no point")
         type_point(toolbar, "@10<90")
         toolbar.finish()
-        wait(600)
+        wait(300)      # Draft hands the finished wire on in a later turn, then DRAFT.DRAW runs on a worker
+        wait_idle()
+        wait(300)
         new = [o for o in doc.Objects if o.Name not in before]
         record["new"] = [(o.Name, [tuple(round(c, 6) for c in p) for p in getattr(o, "Points", [])]) for o in new]
         wires = [o for o in new if hasattr(o, "Points")]

@@ -51,7 +51,7 @@ class TestAgentRegionDisplay(unittest.TestCase):
     def test_agent_step_is_reconciled_then_suspended_like_a_gui_command(self):
         # A live agent step recorded once (plan 2.2): without this the
         # facade's own transaction commit was journaled again as a native edit.
-        document = types.SimpleNamespace(Name="Doc")  # a live document has a Name (BUG-4358)
+        document = types.SimpleNamespace(Name="Doc", HasPendingTransaction=False)  # a live document has a Name (BUG-4358)
         bridge = types.ModuleType("Gui.sketch_surface")
         bridge.ensure_document_region_displays = lambda doc: self.history.append(("view", doc))
         with patch_modules({"Gui.sketch_surface": bridge}):
@@ -71,7 +71,7 @@ class TestAgentRegionDisplay(unittest.TestCase):
     def test_revision_read_reconciles_native_edits_on_the_owner_thread_only(self):
         # BUG-105: the revision an agent read after a native edit predated the
         # edit's reconcile, so its next request was refused once as stale.
-        document = types.SimpleNamespace(Name="Doc")  # a live document has a Name (BUG-4358)
+        document = types.SimpleNamespace(Name="Doc", HasPendingTransaction=False)  # a live document has a Name (BUG-4358)
         agent = self.make_agent(document)
         agent._dispatcher.on_owner_thread = lambda: True
         agent._reconcile_native()
@@ -81,7 +81,7 @@ class TestAgentRegionDisplay(unittest.TestCase):
         self.assertEqual(len(self.history), 1)
 
     def test_region_view_initializes_before_response(self):
-        document = types.SimpleNamespace(Name="Doc")  # a live document has a Name (BUG-4358)
+        document = types.SimpleNamespace(Name="Doc", HasPendingTransaction=False)  # a live document has a Name (BUG-4358)
         events = []
         bridge = types.ModuleType("Gui.sketch_surface")
         bridge.ensure_document_region_displays = lambda doc: events.append(("view", doc))

@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections import Counter
 
+from .face_links import followed
 from .handlers import GeometryError, HandlerContext, _doc
 from .safe_solid import solid_from_shell
 from .shapefix_reuse import fix_small_faces
@@ -333,6 +334,7 @@ class SewFeature(_Feature):
         obj.Source, obj.Tolerance, obj.Solid, obj.Heal = source, tolerance, solid, heal
         SewFeature(obj)
 
+    @followed()
     def execute(self, obj):
         out, _ = sew(_faces_of(obj.Source), _refs(obj.Source), float(obj.Tolerance),
                      bool(obj.Solid), bool(obj.Heal))

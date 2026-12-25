@@ -114,6 +114,8 @@ def main():
         view.fitAll()
         select(asm)
         count = len(joints())
+        from Gui import options_host
+        options_host.launched(True)  # OD-1: as started by a double click, for the two mates below (BUG-4953)
         FoamGui.runCommand("FoamCAD_AssemblyMate")
         wait(lambda: card() is not None)
         dialog = card()
@@ -202,6 +204,7 @@ def main():
               len(joints()) == count + 2 and "created" in status.text(), status.text())
         QtTest.QTest.keyClick(dialog, Q.Key_Escape)
         wait(lambda: card() is None)
+        options_host.launched(False)
 
         # ---- BUG-4708 (3): Move to assembly accepts a loose body
         select(c)

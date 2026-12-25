@@ -36,6 +36,9 @@ obj.Shape = Part.makeBox(7, 8, 9)
 doc.recompute()
 Gui.activeDocument().activeView().fitAll()
 old_save = QtWidgets.QFileDialog.getSaveFileName
+# BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+# calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+os.environ.pop("FOAMCAD_MCP_INPUT", None)
 QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (str(path), ''))
 try:
     session = commands.session(doc)
@@ -48,14 +51,11 @@ try:
     window.activateWindow()
     button = L.ribbon_button('FoamCAD_Export')
     QtTest.QTest.mouseClick(button, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, QtCore.QPoint(5, button.height() // 2))
-    check('real ribbon click opens export options', L.wait_for(lambda: L.options_dock() is not None, 5))
-    dock = L.options_dock()
-    if dock is None:
-        raise RuntimeError('Export options did not open')
-    L.click_done(dock)
-    check('real Done click writes STEP and receipt', L.wait_for(lambda: path.is_file() and Path(str(path) + '.json').is_file(), 10))
+    # BUG-4915: since PLAN-021 A6-23 Save in the file dialog writes at once; Export with Options... has the panel
+    check('real ribbon click writes STEP and receipt', L.wait_for(lambda: path.is_file() and Path(str(path) + '.json').is_file(), 10))
     check('GUI export adds no invisible undo step', doc.UndoCount == undo)
     check('GUI export keeps the authoring revision', str(session.head) == head)
+    check('Export opens no options panel', L.options_dock() is None)
     receipt = json.loads(Path(str(path) + '.json').read_text(encoding='utf-8'))
     check('GUI export receipt names the retained revision', receipt['revision'] == head)
     L.close_tool()

@@ -25,7 +25,7 @@ with fixture._STUBS:
     from Gui.options_host import OptionField, show_options, show_context_summary, _dispose_existing
 setUpModule, tearDownModule = fixture.start, fixture.stop
 
-PULL_PROMPT = "Pull — pick faces to offset along their normal, or edges to round"
+PULL_PROMPT = "Pull — pick faces to offset along their normal, or edges to round or pull into a surface"
 
 
 class View3DInventorViewer(QtWidgets.QGraphicsView):
@@ -85,7 +85,7 @@ class ValueKeysWhileAToolIsOpen(unittest.TestCase):
         self.assertTrue(self.hints, "no status hint for the digits typed before the pick")
         tool, text, hint = self.hints[-1]
         self.assertEqual((tool, hint), ("Pull", True))
-        self.assertEqual(text, "Pull: pick faces to offset along their normal, or edges to round, then type the value")
+        self.assertEqual(text, "Pull: pick faces to offset along their normal, or edges to round or pull into a surface, then type the value")
 
     def test_a_form_with_a_value_field_still_takes_the_digits(self):
         toolmode._ARMED[0] = types.SimpleNamespace(tool_id="Box", prompt="Box — pick", command="FoamCAD_Box")

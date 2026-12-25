@@ -385,7 +385,8 @@ def run():
 
     def invoke(*args, **kwargs):  # scheduled commands return a pending Receipt: settle it (pumping Qt) before reading
         return resolve(commands.invoke(*args, **kwargs))
-    artifacts = Path(os.environ.get('FOAMCAD_PLAN_ARTIFACTS', r'N:\FoamCAD\Plan\artifacts'))
+    root = 'N:' if os.path.isdir('N:/FoamCAD') else 'C:/N'  # C:/N is the copy of N: on the test machines
+    artifacts = Path(os.environ.get('FOAMCAD_PLAN_ARTIFACTS') or root + '/FoamCAD/Plan/artifacts')
     fixtures = {
         'airliner': artifacts / 'airliner-benchmark-20260930' / 'output' / 'FoamCAD_Airliner_Benchmark.FCStd',
         'porsche': artifacts / 'porsche911-benchmark-20260930' / 'output' / 'P911_normalized.FCStd',

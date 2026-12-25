@@ -103,7 +103,12 @@ def run():
           'options: plane, units, extrude, distance, add/cut, direction, both sides, tolerance, scale, anchor, '
           'open chains (%s)' % sorted(dock._foamcad_fields))
 
-    # 3. Extrude + Done: one undo step, closed-form volume.
+    # 3. Extrude + Done: one undo step, closed-form volume. OD-1 (owner 2026-12-19, replaces D9 C14's ticked default):
+    # one start is one use, so Keep tool open is ticked by hand first.
+    keep = next((box for box in dock.findChildren(QtWidgets.QCheckBox) if box.text() == 'Keep tool open'), None)
+    check(keep is not None and not keep.isChecked(), 'Keep tool open is unticked when the tool opens (OD-1)')
+    if keep is not None:
+        keep.click()
     widget(dock, 'extrude').setChecked(True)
     spin = widget(dock, 'distance')
     units = dock._foamcad_fields['distance'][1]
@@ -134,19 +139,22 @@ def run():
         state = panel_state()
         return state is not None and any('background' in text for text in state[2])
 
-    # BUG-3213, D9 C14: with "Keep tool open" (every tool starts ticked) the panel stays open once the commit's done
-    # callback ran (a later event-loop turn than the undo step, 2D.2) and no longer says it is working
+    # BUG-3213: with "Keep tool open" (ticked above) the panel stays open once the commit's done callback ran (a later
+    # event-loop turn than the undo step, 2D.2) and no longer says it is working
     check(wait_until(lambda: not busy(), 5000) and panel_state() is not None,
           'Done with Keep tool open: the panel stays open and is no longer working in the background (%s)'
           % (panel_state(),))
     keep = next((box for box in dock.findChildren(QtWidgets.QCheckBox) if box.text() == 'Keep tool open'), None)
-    check(keep is not None and keep.isChecked(), 'Keep tool open is ticked by default (D9 C14)')
+    check(keep is not None and keep.isChecked(), 'the reopened panel keeps Keep tool open ticked')
     if keep is not None and panel_state() is not None:
         keep.setChecked(False)
         settle()
         dock._foamcad_apply_button.click()
-        check(wait_until(lambda: panel_state() is None, 30000) and doc.UndoCount == undo + 2,
-              'Done with Keep tool open unticked: one more undo step and the panel closes (%s, undo %d)'
+        # BUG-4197: nothing was edited since the last import, so Done closes the tool instead of importing it again
+        closed = wait_until(lambda: panel_state() is None, 30000)
+        QtTest.QTest.qWait(2000)  # an import that ran after all would have landed by now
+        check(closed and doc.UndoCount == undo + 1,
+              'Done with Keep tool open unticked and nothing edited: the panel closes, no second import (%s, undo %d)'
               % (panel_state(), doc.UndoCount))
     while doc.UndoCount > undo:
         results = []

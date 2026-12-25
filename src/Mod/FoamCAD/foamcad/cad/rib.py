@@ -25,8 +25,8 @@ from __future__ import annotations
 import math
 
 from ..facade.envelope import OperationArtifact
-from .feature_common import (TOL_MM, base_object, check_solid, diagonal_mm, fuse_refined, plane_normal, profile_edges,
-                             publish, refuse, sorted_wires)
+from .feature_common import (TOL_MM, base_object, check_solid, diagonal_mm, fuse_refined, is_sketch, plane_normal,
+                             profile_edges, publish, refuse, sorted_wires)
 from .handlers import GeometryError, HandlerContext, _foamcad, _require
 from .safe_solid import solid_from_shell
 from .units import to_deg, to_mm
@@ -207,7 +207,7 @@ def _profile_normal(owner, wire, base_shape):
     chord = points[-1] - points[0]
     straight = chord.Length > TOL_MM and all(
         (p - points[0]).cross(chord).Length <= TOL_MM * chord.Length for p in points)
-    if not straight or getattr(owner, "TypeId", "").startswith("Sketcher::"):
+    if not straight or is_sketch(owner):
         return plane_normal(owner, [wire])
     mid = (points[0] + points[-1]) * 0.5
     toward = base_shape.distToShape(Part.Vertex(mid))[1][0][0] - mid

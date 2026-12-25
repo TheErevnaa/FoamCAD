@@ -29,6 +29,7 @@
 #include <sstream>
 
 
+#include <App/DocumentObserver.h>
 #include <Gui/Application.h>
 #include <Gui/BitmapFactory.h>
 #include <Gui/CommandT.h>
@@ -103,6 +104,7 @@ void ViewProviderSheet::showSheetMdi()
 void ViewProviderSheet::exportAsFile()
 {
     auto* sheet = getObject<Spreadsheet::Sheet>();
+    const App::DocumentObjectWeakPtrT alive(sheet);  // FoamCAD BUG-5047: it can be deleted in the dialog's loop
     QString selectedFilter;
     QString formatList = QObject::tr("CSV (*.csv *.CSV);;All (*)");
     QString fileName = Gui::FileDialog::getSaveFileName(
@@ -112,6 +114,10 @@ void ViewProviderSheet::exportAsFile()
         formatList,
         &selectedFilter
     );
+    if (!fileName.isEmpty() && alive.expired()) {
+        Gui::FileDialog::say(QObject::tr("Not exported: the object was closed or deleted"));
+        return;
+    }
     if (!fileName.isEmpty()) {
         if (sheet) {
             char delim = '\0';

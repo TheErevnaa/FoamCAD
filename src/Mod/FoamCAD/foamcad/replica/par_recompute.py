@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Parallel recompute of independent branches (PLAN-019 P6-HIST H3-H4, design P6 section 4).
 
+Not delivered in the application: only the tests call this module and `task_recompute`; every recompute there is
+serial (BUG-4815).
+
 `Document.recompute` is serial over the whole dependency list. Most of a large model's recompute set splits into
 branches that do not read each other (24 bodies, each Box + Cylinder + Cut). This module
 

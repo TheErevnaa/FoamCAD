@@ -1,21 +1,16 @@
 {
   "analytic": {
     "base_volume_mm3": 10080.0,
-    "fragment_volumes_mm3": [
-      600.0,
-      600.0,
-      9480.0
-    ],
-    "intersection_volume_mm3": 600.0,
-    "rule": "inclusion-exclusion: V = Vb + Vt - Vint; with the tool footprint inside the base footprint the fragments are B\\T, B^T and one piece of T per end that protrudes, so solids = 2 + protruding ends",
-    "solids": 3,
-    "tool_volume_mm3": 1200.0,
-    "total_volume_mm3": 10680.0
+    "edges_after": 16,
+    "faces_after": 7,
+    "rule": "the base keeps its solid and its volume; each end of the tool that protrudes leaves one rectangle on the top or bottom face, one face and four edges more",
+    "solids": 1,
+    "total_volume_mm3": 10080.0
   },
   "case_id": "direct.combine.imprint_blind_28x24x15_by_10x6",
   "expect": {
     "edges_increase": true,
-    "solids": 3
+    "solids": 1
   },
   "operands": {
     "base": {

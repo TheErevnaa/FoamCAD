@@ -836,7 +836,7 @@ void SketcherGui::ConstraintToAttachment(
         if (attachment == Sketcher::GeoElementId::VAxis) {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('DistanceX',%d,%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('DistanceX',%d,%d,%.17g)) ",
                 element.GeoId,
                 element.posIdAsInt(),
                 distance
@@ -845,7 +845,7 @@ void SketcherGui::ConstraintToAttachment(
         else if (attachment == Sketcher::GeoElementId::HAxis) {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('DistanceY',%d,%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('DistanceY',%d,%d,%.17g)) ",
                 element.GeoId,
                 element.posIdAsInt(),
                 distance
@@ -867,7 +867,7 @@ void SketcherGui::ConstraintLineByAngle(int geoId, double angle, App::DocumentOb
     else {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Angle',%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Angle',%d,%d,%.17g)) ",
             Sketcher::GeoEnum::HAxis,
             geoId,
             angle
@@ -895,7 +895,7 @@ void SketcherGui::Constraint2LinesByAngle(int geoId1, int geoId2, double angle, 
     else {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Angle',%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Angle',%d,%d,%.17g)) ",
             geoId1,
             geoId2,
             angle

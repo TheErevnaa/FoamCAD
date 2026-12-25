@@ -30,6 +30,7 @@ import re
 
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
+from .face_links import followed, remember
 from .handlers import (
     GeometryError,
     HandlerContext,
@@ -358,6 +359,7 @@ class _Proxy:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None
@@ -489,6 +491,7 @@ class CurveFeature(_Proxy):
         obj.Direction, obj.Parameter = direction, float(parameter)
         CurveFeature(obj)
 
+    @followed("Face")
     def execute(self, obj):
         face = None
         if obj.Kind == "iso":
@@ -954,6 +957,7 @@ class ProjectedCurveFeature(_Proxy):
             obj.Frame = "world"
         ProjectedCurveFeature(obj)
 
+    @followed("Source")
     def execute(self, obj):
         if obj.Source is None:
             return
@@ -973,9 +977,9 @@ class ProjectedCurveFeature(_Proxy):
             raise ValueError(f"{src_obj.Name} misses every target face")
         out = Part.makeCompound(edges)
         if world:
-            from .partdesign import from_world  # noqa: PLC0415
+            from .partdesign import result_from_world  # noqa: PLC0415
 
-            out = from_world(obj, out)
+            out = result_from_world(obj, out)
         obj.Shape = out
 
 
@@ -1077,6 +1081,7 @@ class IntersectionFeature(_Proxy):
         obj.A, obj.B = a, b
         IntersectionFeature(obj)
 
+    @followed("A", "B")
     def execute(self, obj):
         if obj.A is None or obj.B is None:
             return

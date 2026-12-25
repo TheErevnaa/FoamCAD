@@ -51,6 +51,7 @@ class BitmapFactoryInstP
 {
 public:
     QMap<std::string, QPixmap> xpmCache;
+    QMap<QString, QPixmap> svgCache;
 
     bool useIconTheme;
 };
@@ -298,6 +299,8 @@ QPixmap BitmapFactoryInst::pixmapFromSvg(
     QPixmap icon;
     QString iconPath;
     QString fn = QString::fromUtf8(name);
+    // a file of the user may change, an icon of the program does not
+    const bool userFile = QFile(fn).exists() && !fn.startsWith(QLatin1Char(':'));
     if (QFile(fn).exists()) {
         iconPath = fn;
     }
@@ -318,6 +321,19 @@ QPixmap BitmapFactoryInst::pixmapFromSvg(
         }
     }
 
+    // FoamCAD BUG-4946: the same icon is the same pixmap. Qt keeps the Windows cursor of a pixmap by its key, so a
+    // new pixmap at every start of a tool left a new cursor behind each time.
+    QString cacheKey;
+    if (!iconPath.isEmpty() && !userFile) {
+        cacheKey = QStringLiteral("%1|%2x%3").arg(iconPath).arg(size.width()).arg(size.height());
+        for (const auto& [from, to] : colorMapping) {
+            cacheKey += QStringLiteral("|%1-%2").arg(from, 0, 16).arg(to, 0, 16);
+        }
+        if (const auto it = d->svgCache.constFind(cacheKey); it != d->svgCache.constEnd()) {
+            return it.value();
+        }
+    }
+
     if (!iconPath.isEmpty()) {
         QFile file(iconPath);
         if (file.open(QFile::ReadOnly | QFile::Text)) {
@@ -328,6 +344,9 @@ QPixmap BitmapFactoryInst::pixmapFromSvg(
 
     if (!icon.isNull()) {
         icon.setDevicePixelRatio(dpr);
+        if (!cacheKey.isEmpty()) {
+            d->svgCache.insert(cacheKey, icon);
+        }
     }
 
     return icon;

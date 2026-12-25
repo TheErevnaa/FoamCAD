@@ -14,6 +14,7 @@
 51  the Mode & History button reads Feature Browser and opens its dock; Model Workflow is on the arrow (A2-31)
 53  Pocket and Split Face with one object selected say what to select
 """
+import contextlib
 import shutil
 import sys
 import tempfile
@@ -38,6 +39,15 @@ def main():
         failed += int(not condition)
         print("[%s] %s" % ("PASS" if condition else "FAIL", label), flush=True)
 
+    @contextlib.contextmanager
+    def section(label):
+        """A row whose code raises is a red row; the rows after it still run."""
+        try:
+            yield
+        except Exception:
+            traceback.print_exc()
+            check("%s runs to its end without an exception" % label, False)
+
     app = QtWidgets.QApplication.instance()
     window = FoamGui.getMainWindow()
 
@@ -55,7 +65,7 @@ def main():
         if QtWidgets.QApplication.activeWindow() is not None:
             return True
         skipped += 1
-        print("[SKIP] window not active: %s" % label, flush=True)
+        print("[SKIP] window not active: %s; rerun" % label, flush=True)
         return False
 
     def settle(seconds=0.6):
@@ -184,56 +194,59 @@ def main():
                              ("FoamCAD_DirectSplitBody", "the body to split, then the tool body (1 selected)"),
                              ("FoamCAD_DirectImprint", "the body to imprint, then the tool body (1 selected)"),
                              ("FoamCAD_DirectCombineMerge", "the base body, then the tool body (1 selected)")):
-            widget = button(action)
-            if widget is None:  # dropdown entries have no button of their own
-                menu_action = window.findChild(QtGui.QAction, "FoamCADRibbonMenu_" + action)
-                before = len(report_text())
-                if menu_action is not None and menu_action.isEnabled():
-                    menu_action.trigger()
-                settle(0.8)
-                text = report_text()[before:]
-            else:
-                _, text = click(action)
-            if action == "FoamCAD_DirectCombineMerge":
-                check("%s with one object says '%s'" % (action, hint), hint in text)
-                continue
-            # A2-06 (PLAN-021 2A): one picked body opens the form with the body filled and the cutter box to pick.
-            form = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
-            base = form.findChild(QtWidgets.QLineEdit, "FoamCADPickBox_base") if form is not None else None
-            check("%s with one object opens its form with the body filled (%r)" % (
-                action, base.text() if base is not None else None),
-                form is not None and form.isVisible() and base is not None and base.text() == "Box")
-            for _layer in range(4):
-                if form is None or not form.isVisible():
-                    break
-                QtTest.QTest.keyClick(form, QtCore.Qt.Key_Escape)
-                settle(0.3)
-            FoamGui.Selection.clearSelection()
-            FoamGui.Selection.addSelection(box)
-            settle(0.4)
+            with section("row 53, %s" % action):
+                widget = button(action)
+                if widget is None:  # dropdown entries have no button of their own
+                    menu_action = window.findChild(QtGui.QAction, "FoamCADRibbonMenu_" + action)
+                    before = len(report_text())
+                    if menu_action is not None and menu_action.isEnabled():
+                        menu_action.trigger()
+                    settle(0.8)
+                    text = report_text()[before:]
+                else:
+                    _, text = click(action)
+                if action == "FoamCAD_DirectCombineMerge":
+                    check("%s with one object says '%s'" % (action, hint), hint in text)
+                    continue
+                # A2-06 (PLAN-021 2A): one picked body opens the form with the body filled and the cutter box to pick.
+                form = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
+                base = form.findChild(QtWidgets.QLineEdit, "FoamCADPickBox_base") if form is not None else None
+                check("%s with one object opens its form with the body filled (%r)" % (
+                    action, base.text() if base is not None else None),
+                    form is not None and form.isVisible() and base is not None and base.text() == "Box")
+                for _layer in range(4):
+                    form = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")  # Esc may have deleted it
+                    if form is None or not form.isVisible():
+                        break
+                    QtTest.QTest.keyClick(form, QtCore.Qt.Key_Escape)
+                    settle(0.3)
+                FoamGui.Selection.clearSelection()
+                FoamGui.Selection.addSelection(box)
+                settle(0.4)
 
         # ---- row 6: Copy / Select All ----------------------------------------
-        if active("row 6 Copy / Select All"):
-            tab("Design")
-            FoamGui.Selection.clearSelection()
-            settle(0.4)
-            _, text = click("FoamCAD_Copy")
-            check("Copy with nothing selected warns 'select what to copy first'",
-                  "select what to copy first" in text)
-            FoamGui.Selection.addSelection(box)
-            settle(0.4)
-            count_before = len(doc.Objects)
-            _, text = click("FoamCAD_Copy")
-            check("Copy reports 'Copied 1 object(s)'", "Copied 1 object(s)" in text)
-            FoamGui.runCommand("Std_Paste")
-            settle(0.8)
-            check("Copy then Paste still duplicates the object (%d -> %d objects)"
-                  % (count_before, len(doc.Objects)), len(doc.Objects) > count_before)
-            _, text = click("FoamCAD_SelectAll")
-            total = len(FoamGui.Selection.getSelection())
-            print("  Select All report: %r (selection now %d)" % (text.strip()[-120:], total), flush=True)
-            check("Select All reports 'Selected %d object(s)'" % total,
-                  total > 0 and ("Selected %d object(s)" % total) in text)
+        with section("row 6"):
+            if active("row 6 Copy / Select All"):
+                tab("Design")
+                FoamGui.Selection.clearSelection()
+                settle(0.4)
+                _, text = click("FoamCAD_Copy")
+                check("Copy with nothing selected warns 'select what to copy first'",
+                      "select what to copy first" in text)
+                FoamGui.Selection.addSelection(box)
+                settle(0.4)
+                count_before = len(doc.Objects)
+                _, text = click("FoamCAD_Copy")
+                check("Copy reports 'Copied 1 object(s)'", "Copied 1 object(s)" in text)
+                FoamGui.runCommand("Std_Paste")
+                settle(0.8)
+                check("Copy then Paste still duplicates the object (%d -> %d objects)"
+                      % (count_before, len(doc.Objects)), len(doc.Objects) > count_before)
+                _, text = click("FoamCAD_SelectAll")
+                total = len(FoamGui.Selection.getSelection())
+                print("  Select All report: %r (selection now %d)" % (text.strip()[-120:], total), flush=True)
+                check("Select All reports 'Selected %d object(s)'" % total,
+                      total > 0 and ("Selected %d object(s)" % total) in text)
 
         # ---- row 6b (BUG-2596): Select All is the user's intent, an open tool keeps it ----------
         def edit_select_all():
@@ -290,24 +303,8 @@ def main():
             except RuntimeError:  # deleted with its form
                 return None
 
-        def ribbon_select_all():
-            widget, text = click("FoamCAD_SelectAll")
-            return widget is not None, text
-
-        for route, run_route, reports in (("the ribbon", ribbon_select_all, True),
-                                          ("Edit > Select All", edit_select_all, False),
-                                          ("Ctrl+A in the 3D view", view_ctrl_a, True),
-                                          ("Ctrl+A in the model tree", tree_ctrl_a, True)):
-            if not active("row 6b Select All (%s) with a tool open" % route):
-                continue
-            tab("Design")
-            if len([o for o in doc.Objects if o.isDerivedFrom("Part::Feature")]) < 2:
-                other = doc.addObject("Part::Box", "Box6b")  # a body that is not the tool's target
-                other.Placement.Base = FoamApp.Vector(40, 0, 0)
-                doc.recompute()
-            FoamGui.Selection.clearSelection()
-            FoamGui.Selection.addSelection(box)
-            settle(0.4)
+        def open_split():
+            """Split Body started on what is selected: (its form, its cutter pick box)."""
             menu_action = window.findChild(QtGui.QAction, "FoamCADRibbonMenu_FoamCAD_DirectSplitBody")
             if button("FoamCAD_DirectSplitBody") is not None:
                 click("FoamCAD_DirectSplitBody")
@@ -315,60 +312,111 @@ def main():
                 menu_action.trigger()
                 settle(0.8)
             form = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
-            cutter = form.findChild(QtWidgets.QLineEdit, "FoamCADPickBox_tool") if form is not None else None
-            check("6b %s: fixture: Split Body is open on the box with its cutter empty" % route,
-                  form_open(form) and cutter_text(cutter) == "")
-            bodies = sorted(o.Name for o in doc.Objects if o.isDerivedFrom("Part::Feature"))
-            reached, text = run_route()
-            settle(1.0)  # the form checks the selection every 200 ms
-            chosen = sorted({e.ObjectName for e in FoamGui.Selection.getSelectionEx()})
-            print("  6b %s: reached %s, bodies %r, selected %r, cutter %r, report %r" % (
-                route, reached, bodies, chosen, cutter_text(cutter),
-                text.strip()[-120:]), flush=True)
-            check("6b %s: the route is there" % route, bool(reached))
-            check("6b %s with Split open leaves every body selected (%d of %d)" % (
-                route, len(set(bodies) & set(chosen)), len(bodies)),
-                len(bodies) >= 2 and set(bodies) <= set(chosen))
-            if reports:
-                check("6b %s: the selection is still what Select All reported (%d)" % (route, len(chosen)),
-                      ("Selected %d object(s)" % len(chosen)) in text)
-            check("6b %s: the open form does not take Select All as a cutter pick" % route,
-                  cutter_text(cutter) == "")
+            return form, form.findChild(QtWidgets.QLineEdit, "FoamCADPickBox_tool") if form is not None else None
+
+        def close_split(form):
             for _layer in range(4):
                 if not form_open(form):
                     break
                 QtTest.QTest.keyClick(form, QtCore.Qt.Key_Escape)
                 settle(0.3)
-            check("6b %s: Esc closes the Split form" % route, not form_open(form))
+
+        def ribbon_select_all():
+            widget, text = click("FoamCAD_SelectAll")
+            return widget is not None, text
+
+        routes = (("the ribbon", ribbon_select_all, True), ("Edit > Select All", edit_select_all, False),
+                  ("Ctrl+A in the 3D view", view_ctrl_a, True), ("Ctrl+A in the model tree", tree_ctrl_a, True))
+        for route, run_route, reports in routes:
+            with section("row 6b, %s" % route):
+                if not active("row 6b Select All (%s) with a tool open" % route):
+                    continue
+                tab("Design")
+                if len([o for o in doc.Objects if o.isDerivedFrom("Part::Feature")]) < 2:
+                    other = doc.addObject("Part::Box", "Box6b")  # a body that is not the tool's target
+                    other.Placement.Base = FoamApp.Vector(40, 0, 0)
+                    doc.recompute()
+                FoamGui.Selection.clearSelection()
+                FoamGui.Selection.addSelection(box)
+                settle(0.4)
+                form, cutter = open_split()
+                check("6b %s: fixture: Split Body is open on the box with its cutter empty" % route,
+                      form_open(form) and cutter_text(cutter) == "")
+                bodies = sorted(o.Name for o in doc.Objects if o.isDerivedFrom("Part::Feature"))
+                reached, text = run_route()
+                settle(1.0)  # the form checks the selection every 200 ms
+                chosen = sorted({e.ObjectName for e in FoamGui.Selection.getSelectionEx()})
+                # opened again for the larger selection
+                form = window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
+                cutter = form.findChild(QtWidgets.QLineEdit, "FoamCADPickBox_tool") if form is not None else None
+                print("  6b %s: reached %s, bodies %r, selected %r, cutter %r, report %r" % (
+                    route, reached, bodies, chosen, cutter_text(cutter),
+                    text.strip()[-120:]), flush=True)
+                check("6b %s: the route is there" % route, bool(reached))
+                check("6b %s with Split open leaves every body selected (%d of %d)" % (
+                    route, len(set(bodies) & set(chosen)), len(bodies)),
+                    len(bodies) >= 2 and set(bodies) <= set(chosen))
+                if reports:
+                    check("6b %s: the selection is still what Select All reported (%d)" % (route, len(chosen)),
+                          ("Selected %d object(s)" % len(chosen)) in text)
+                held = cutter_text(cutter)
+                close_split(form)
+                check("6b %s: Esc closes the Split form" % route, not form_open(form))
+                # Owner 2026-11-22: a larger selection opens the tool again on all of it. So the form reads as Split
+                # started on these bodies does; until then this row asked for an empty cutter (BUG-2596, 2026-11-16).
+                FoamGui.Selection.clearSelection()
+                for name in bodies:
+                    FoamGui.Selection.addSelection(doc.Name, name)
+                settle(0.4)
+                form, cutter = open_split()
+                started = cutter_text(cutter)
+                close_split(form)
+                check("6b %s: the form opens on the selected bodies, as Split started on them (cutter %r, %r)" % (
+                    route, held, started), bool(started) and held == started)
+
+        # BUG-5039: with no tool open every route selects the model, not the scene nor the record of the region names
+        for route, run_route, _reports in routes:
+            with section("Select All, %s" % route):
+                if not active("Select All (%s)" % route):
+                    continue
+                FoamGui.Selection.clearSelection()
+                settle(0.4)
+                run_route()
+                bodies = {o.Name for o in doc.Objects if o.isDerivedFrom("Part::Feature")}
+                chosen = {e.ObjectName for e in FoamGui.Selection.getSelectionEx()}
+                check("Select All, %s: the bodies and nothing else are selected (%s, of %s)" % (
+                    route, sorted(chosen), sorted(o.Name for o in doc.Objects)), len(bodies) >= 2 and chosen == bodies)
 
         # 6b sketch edit: the spec is the Sketcher's own select-all (Std_SelectAll -> the sketch's selectAll)
-        if active("row 6b Ctrl+A in sketch edit"):
-            import Part
-            sketch = doc.addObject("Sketcher::SketchObject", "Sketch6b")
-            sketch.addGeometry(Part.LineSegment(FoamApp.Vector(0, 0, 0), FoamApp.Vector(10, 0, 0)), False)
-            sketch.addGeometry(Part.LineSegment(FoamApp.Vector(10, 0, 0), FoamApp.Vector(10, 10, 0)), False)
-            doc.recompute()
-            FoamGui.Selection.clearSelection()
-            FoamGui.ActiveDocument.setEdit(sketch.Name)
-            settle(1.5)
-            editing = FoamGui.ActiveDocument.getInEdit() is not None
-            reached, text = view_ctrl_a()
-            settle(0.5)
-            subs = sorted(sub.split(".")[-1] for sel in FoamGui.Selection.getSelectionEx()
-                          for sub in sel.SubElementNames)
-            print("  6b sketch edit: editing %s, reached %s, selected %r, report %r" % (
-                editing, reached, subs, text.strip()[-120:]), flush=True)
-            check("6b sketch edit: fixture: the sketch is in edit and the 3D view is there", editing and bool(reached))
-            check("6b Ctrl+A in sketch edit selects every element of the sketch (Edge1, Edge2 and their vertices)",
-                  {"Edge1", "Edge2"} <= set(subs) and len([n for n in subs if n.startswith("Vertex")]) >= 3)
-            check("6b Ctrl+A in sketch edit is the Sketcher's select-all, not FoamCAD's (no body selected whole)",
-                  "Selected" not in text and all(sel.SubElementNames for sel in FoamGui.Selection.getSelectionEx()))
-            FoamGui.ActiveDocument.resetEdit()
-            settle(0.8)
-            FoamGui.Selection.clearSelection()
-            doc.removeObject(sketch.Name)
-            doc.recompute()
-            settle(0.4)
+        with section("row 6b, sketch edit"):
+            if active("row 6b Ctrl+A in sketch edit"):
+                import Part
+                sketch = doc.addObject("Sketcher::SketchObject", "Sketch6b")
+                sketch.addGeometry(Part.LineSegment(FoamApp.Vector(0, 0, 0), FoamApp.Vector(10, 0, 0)), False)
+                sketch.addGeometry(Part.LineSegment(FoamApp.Vector(10, 0, 0), FoamApp.Vector(10, 10, 0)), False)
+                doc.recompute()
+                FoamGui.Selection.clearSelection()
+                FoamGui.ActiveDocument.setEdit(sketch.Name)
+                settle(1.5)
+                editing = FoamGui.ActiveDocument.getInEdit() is not None
+                reached, text = view_ctrl_a()
+                settle(0.5)
+                subs = sorted(sub.split(".")[-1] for sel in FoamGui.Selection.getSelectionEx()
+                              for sub in sel.SubElementNames)
+                print("  6b sketch edit: editing %s, reached %s, selected %r, report %r" % (
+                    editing, reached, subs, text.strip()[-120:]), flush=True)
+                check("6b sketch edit: fixture: the sketch is in edit and the 3D view is there",
+                      editing and bool(reached))
+                check("6b Ctrl+A in sketch edit selects every element of the sketch (Edge1, Edge2 and their vertices)",
+                      {"Edge1", "Edge2"} <= set(subs) and len([n for n in subs if n.startswith("Vertex")]) >= 3)
+                check("6b Ctrl+A in sketch edit is the Sketcher's select-all, not FoamCAD's (no body selected whole)",
+                      "Selected" not in text and all(sel.SubElementNames for sel in FoamGui.Selection.getSelectionEx()))
+                FoamGui.ActiveDocument.resetEdit()
+                settle(0.8)
+                FoamGui.Selection.clearSelection()
+                doc.removeObject(sketch.Name)
+                doc.recompute()
+                settle(0.4)
 
         # ---- row 13: Bounding Box -------------------------------------------------
         tab("Display")
@@ -498,7 +546,7 @@ def main():
         FoamApp.closeDocument(doc.Name)
     print("STALE R6 BROKEN GUI: %d pass, %d fail, %d skipped (window not active; rerun)" % (passed, failed, skipped),
           flush=True)
-    return 1 if failed or skipped else 0
+    return 1 if failed else 0  # a skipped row asked for a rerun: gui_evidence makes the session INCONCLUSIVE
 
 
 if __name__ in ("__main__", "stale_r6_broken_gui_check"):

@@ -18,9 +18,8 @@ import FoamApp
 import FoamGui
 
 try:
-    from .commands import _FoamCADCommand, _arm_tool, invoke, preview, show_result_in_inspect
-    from .options_host import (OptionField, is_point_field, name_target, shared_frame_of, show_options, target_frame,
-                               with_frame, _event_filter)
+    from .commands import _FoamCADCommand, _arm_tool, invoke, preview, refuse_without_geometry, show_result_in_inspect
+    from .options_host import (OptionField, name_target, shared_frame_of, show_options, _event_filter)
     from .statusbar import user_error
     from . import pick_list as pl
     from . import manipulator as mp
@@ -30,10 +29,11 @@ try:
     from . import surface_keys_params as kp
     from . import surface_readout as ro
     from . import deviation_map as dm
+    from . import follow_model
+    from . import temp_display
 except ImportError:  # pragma: no cover - FoamCAD flat import path
-    from commands import _FoamCADCommand, _arm_tool, invoke, preview, show_result_in_inspect  # type: ignore
-    from options_host import (OptionField, is_point_field, name_target, shared_frame_of, show_options,  # type: ignore
-                              target_frame, with_frame, _event_filter)
+    from commands import _FoamCADCommand, _arm_tool, invoke, preview, refuse_without_geometry, show_result_in_inspect  # type: ignore
+    from options_host import (OptionField, name_target, shared_frame_of, show_options, _event_filter)  # type: ignore
     from statusbar import user_error  # type: ignore
     import pick_list as pl  # type: ignore
     import manipulator as mp  # type: ignore
@@ -43,10 +43,12 @@ except ImportError:  # pragma: no cover - FoamCAD flat import path
     import surface_keys_params as kp  # type: ignore
     import surface_readout as ro  # type: ignore
     import deviation_map as dm  # type: ignore
+    import follow_model  # type: ignore
+    import temp_display  # type: ignore
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def invoke_then(command_id, then, **params):
@@ -62,13 +64,9 @@ def invoke_then(command_id, then, **params):
 
 
 
-def _world_pick(point, direction, values=None):
-    """A ``pick_frame`` that keeps a view pick in the world, for a field the payload turns (`framed_payload`)."""
-    return point, direction
-
-
 def framed_payload(payload, names, points=(), vectors=(), directions=()):  # pragma: no cover - GUI (sp.in_target_frame is unit tested)
-    """BUG-2494 / BUG-2495: `sp.in_target_frame` against the named targets' one frame in the active document."""
+    """BUG-2494 / BUG-2495: `sp.in_target_frame` against the named targets' one frame in the active document.
+    F-21-1: every number and every pick in a form of this module is the model's; the payload turns it here."""
     from foamcad.cad.partdesign import into_frame  # noqa: PLC0415
 
     shared = shared_frame_of(names)
@@ -156,6 +154,8 @@ class _SurfaceTool(_FoamCADCommand):
 
     #: False: the tool also works with nothing picked (Spline, Helix).
     needs_picks = True
+    #: PLAN-038 F-13-4: True: the pick is a record in the tree, which has no geometry (Delete Relation).
+    picks_record = False
     #: M7 D-B038-5: fewer picks than this arm the tool (its panel asks for the rest) instead of refusing
     min_picks = 0
     #: The op only reports; Done shows the result in Inspect.
@@ -184,13 +184,6 @@ class _SurfaceTool(_FoamCADCommand):
         frame): every pick, or every role slot's pick."""
         return [pick[0] for pick in (sp.role_picks(self.roles, values) if self.roles else picks)]
 
-    def framed(self, fields, picks):
-        """The point and direction fields, each with a ``pick_frame`` into the frame of `targets`."""
-        frame = target_frame(lambda values: self.targets(picks, values))
-        return tuple(dataclasses.replace(field, pick_frame=frame)
-                     if (field.kind == "direction" or is_point_field(field)) and field.pick_frame is None else field
-                     for field in fields)
-
     def payload(self, picks, values):
         raise NotImplementedError
 
@@ -210,8 +203,11 @@ class _SurfaceTool(_FoamCADCommand):
             if not _arm_keeping_picks(self):
                 user_error("[FoamCAD] %s: %s\n" % (tr(self.menu_text), tr(self.pick_hint)))
             return None
+        if self.needs_picks and not self.picks_record and refuse_without_geometry(
+                self.menu_text, FoamGui.Selection.getSelection()):
+            return None
         try:
-            fields = self.framed(self.role_fields(picks) + tuple(self.fields(picks)), picks)
+            fields = self.role_fields(picks) + tuple(self.fields(picks))
         except ValueError as exc:
             user_error("[FoamCAD] %s: %s\n" % (tr(self.menu_text), exc))
             return None
@@ -239,7 +235,8 @@ class _SurfaceTool(_FoamCADCommand):
                         return   # open-190 G-N7: its document closed while it ran; no Inspect for nothing open
                     show_result_in_inspect(self.menu_text, result, self.tool_tip)
 
-                return invoke_then(op, done, **params(values))
+                self.asked = params(values)
+                return invoke_then(op, done, **self.asked)
             check = None
         else:
             def apply(values):
@@ -253,7 +250,7 @@ class _SurfaceTool(_FoamCADCommand):
             if not self.facade_preview:
                 check = None
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply, preview=check,
-                            instructions=self.instructions,
+                            instructions=tr(self.instructions),
                             prompt=tr(self.prompt))
         if dock is not None:
             if check is not None:  # BUG-1211: a background preview's result reaches previewed too
@@ -317,7 +314,7 @@ def _live_reading(dock, apply):  # pragma: no cover - GUI
         try:
             apply(values())
         except ValueError as exc:
-            dock._foamcad_status.setText(str(exc))
+            dock._foamcad_status.setText(kernel_words(exc))
 
     timer.timeout.connect(read)
     for widget, units in dock._foamcad_fields.values():
@@ -520,7 +517,7 @@ class CurveProject(_SurfaceTool):
             doc = FoamApp.ActiveDocument
             sp.refuse_extra_sketches(picks, lambda name: getattr(doc.getObject(name), "TypeId", "") if doc else "")
         payload = p5.project_curve(picks, values) if values["mode"] == "Curve" else sp.project(picks, values)
-        return with_frame(payload, [pick[0] for pick in picks])
+        return framed_payload(payload, self.targets(picks, values), directions=("direction", "target_direction"))
 
     def opened(self, dock, picks):  # pragma: no cover - GUI
         every = ("direction", "target_direction")
@@ -700,7 +697,7 @@ class _ListTool(_SurfaceTool):
             try:
                 params = lists(values)
             except ValueError as exc:
-                return pl.Waiting(str(exc))
+                return pl.Waiting(kernel_words(exc))
             return preview(op, **params)
 
         def header(body):
@@ -747,7 +744,7 @@ class _ListTool(_SurfaceTool):
             changed("rows")
 
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply,
-                            preview=check, instructions=self.instructions, follows_selection=True,
+                            preview=check, instructions=tr(self.instructions), follows_selection=True,
                             header=header,
                             prompt=tr(self.prompt))
         if dock is None:
@@ -773,6 +770,12 @@ class _ListTool(_SurfaceTool):
                     state["chips"].close()
             return False
 
+        def followed(text):
+            """F-14-2: the lists hold the picks by their new names; `text` says what is missing."""
+            state["say"] = text
+            changed("rows")
+
+        dock._foamcad_picks_followed = followed
         dock._foamcad_picks = (model, _event_filter(cleanup, dock))  # BUG-215
         dock.installEventFilter(dock._foamcad_picks[1])
         update()
@@ -794,7 +797,7 @@ def _post_fields(what):  # pragma: no cover - GUI
                          "of its travel direction for a one-sided wall (seen from the positive "
                          "side of the section plane)", remember=False),
         OptionField("merge_faces", "Merge faces", "bool", False, group="Advanced",
-                    help="Join coplanar or co-surface faces the %s leaves split" % what),
+                    help=tr("Join coplanar or co-surface faces the %s leaves split") % what),
     )
 
 
@@ -880,7 +883,7 @@ class Loft(_ListTool):
                         help="Centreline loft: rotation of the sections about the curve from start to end"),
             OptionField("twist_turns", "Twist (turns)", "number", 0.0, minimum=-50.0, maximum=50.0,
                         help="The same twist in whole and part turns (1 = 360 deg); use one of the two"),
-            *_post_fields("loft"),
+            *_post_fields(tr("loft")),
         )
 
     def lists(self, rows, values):
@@ -984,7 +987,7 @@ class Sweep(_ListTool):
             OptionField("orientation", "Profile placement", "choice", sp.ORIENTATIONS[0], sp.ORIENTATIONS,
                         help="As drawn sweeps each section where it lies; Normal to path turns it so "
                              "its plane is square to the path (start / end tangency)"),
-            *_post_fields("sweep"),
+            *_post_fields(tr("sweep")),
         )
 
     def lists(self, rows, values):
@@ -1282,7 +1285,7 @@ class _PoleTool(_SurfaceTool):
             try:
                 keys = pe.parse_poles(text, self.surface)
             except ValueError as exc:
-                report_status(dock, str(exc), invalid=True)  # C2-host: explained beside the form, Done blocked
+                report_status(dock, kernel_words(exc), invalid=True)  # C2-host: explained beside the form, Done blocked
                 return
             outside = [k for k in keys if k not in session.base]
             if outside:
@@ -1476,7 +1479,7 @@ class EditSurface(_PoleTool):
             try:
                 parsed = se.parse_locks(sp.surface_locks(dock._foamcad_values()))
             except Exception as exc:  # noqa: BLE001 - the op refuses it too
-                dock._foamcad_status.setText(str(exc))
+                dock._foamcad_status.setText(kernel_words(exc))
                 return
             session.set_locks(se.locked_rows(parsed, *session.shape))
 
@@ -1543,7 +1546,7 @@ class SurfaceExtend(_SurfaceTool):
         return [refs[0].partition(".")[0]] if refs else []
 
     def payload(self, picks, values):
-        return sp.extend(picks, values)
+        return framed_payload(sp.extend(picks, values), self.targets(picks, values), points=("to_point",))
 
 
 class SurfaceTrim(_SurfaceTool):
@@ -1588,15 +1591,9 @@ class SurfaceTrim(_SurfaceTool):
 
     def payload(self, picks, values):
         values = dict(values, direction=values["direction"] if values.get("project") else "Normal")
-        # BUG-2491: Keep / Discard take the picked points (world); in the targets' one frame they are mapped
-        # into it like a typed point field, in different frames they stay world ones with frame="world"
-        shared = shared_frame_of([pick[0] for pick in picks])
-        if shared is not None:
-            from foamcad.cad.partdesign import into_frame  # noqa: PLC0415
-
-            picks = [(name, sub, into_frame(shared, point)[0] if point is not None else None)
-                     for name, sub, point in picks]
-        return with_frame(sp.trim(picks, values), [pick[0] for pick in picks])
+        # BUG-2491 / F-21-1: Keep / Discard take the picked and the typed points, all of them the model's
+        return framed_payload(sp.trim(picks, values), self.targets(picks, values), points=("keep", "discard"),
+                              directions=("direction",))
 
 
 def _picks_of(rows, key):
@@ -2145,6 +2142,8 @@ class SurfaceThicken(_SurfaceTool):
 
         self.dock = dock
         dock._foamcad_preview_done = self.previewed  # a background preview's result arrives here too
+        if self.edit is None:  # BUG-4942: Done after the model changed opens the form again and applies it (BUG-4705)
+            dock._foamcad_reread = "FoamCAD_SurfaceThicken"
         combo = self.preset_combo = dock._foamcad_fields["preset"][0]
         box = self.reverse_box = dock._foamcad_fields["reverse"][0]
         parent = box.parentWidget()
@@ -2338,6 +2337,8 @@ class SurfaceThicken(_SurfaceTool):
                 self.face_cells.pop(ref, None)
             else:
                 self.face_cells[ref] = pair
+            if self.edit is None:  # BUG-4942: the new form would not have these offsets, so Done says to open again
+                dock._foamcad_reread = "" if self.face_cells else "FoamCAD_SurfaceThicken"
             request = getattr(dock, "_foamcad_request_preview", None)
             if request is not None:
                 request()
@@ -2552,7 +2553,7 @@ class SurfaceThicken(_SurfaceTool):
         _show_feature(shown, False)  # the preview stands in for the committed solid while editing
         dock = show_options(self.__class__.__name__, tr("Edit {Label}").format(Label=obj.Label), fields,
                             lambda values: self.edit_apply(dict(values)), preview=check,
-                            instructions=self.instructions,
+                            instructions=tr(self.instructions),
                             prompt=tr(self.prompt))
         if dock is None:
             _show_feature(shown, True)
@@ -2569,11 +2570,10 @@ def edit_fields(fields):
 
 
 def _show_feature(obj, visible):  # pragma: no cover - GUI
-    """Show or hide a feature in the 3D view only (no document change)."""
+    """Show or hide a feature in the 3D view only (no document change); a file gets a hidden one as it was (F-20-3)."""
     try:
-        view = obj.ViewObject
-        if view is not None and bool(view.Visibility) != visible:
-            view.Visibility = visible
+        if obj.ViewObject is not None:
+            temp_display.show("feature_edit", obj.ViewObject, visible, temporary=not visible)
     except Exception:  # noqa: BLE001 - the object may be gone
         pass
 
@@ -2671,7 +2671,7 @@ class SurfaceMatch(_SurfaceTool):
             pass
 
     def fields(self, picks):
-        locks = tuple(OptionField("lock_" + s, "Lock " + s, "bool", False, group="Locked sides")
+        locks = tuple(OptionField("lock_" + s, tr("Lock %s") % s, "bool", False, group="Locked sides")
                       for s in sp.MATCH_SIDES)
         return (OptionField("side", "Side", "choice", "auto", ("auto",) + sp.MATCH_SIDES,
                             help="The target's seam side; auto finds the one on the reference", remember=False),
@@ -2718,7 +2718,7 @@ class SurfaceSymmetric(_SurfaceTool):
     pick_hint = "select the faces or bodies of the half model"
 
     def fields(self, picks):
-        locks = tuple(OptionField("lock_" + s, "Lock " + s, "choice", "none", ("none",) + sp.CONTINUITY,
+        locks = tuple(OptionField("lock_" + s, tr("Lock %s") % s, "choice", "none", ("none",) + sp.CONTINUITY,
                                   group="Locked sides") for s in sp.MATCH_SIDES)
         return (OptionField("plane", "Mirror plane", "choice", "XZ", sp.SYMMETRY_PLANES, remember=False),
                 OptionField("plane2", "Second plane", "choice", "none", ("none",) + sp.SYMMETRY_PLANES,
@@ -2753,7 +2753,7 @@ class SurfaceTransform(_SurfaceTool):
                 OptionField("dy", "Move Y", default=0.0, axis="Y"),
                 OptionField("dz", "Move Z", default=0.0, axis="Z"),
                 OptionField("angle", "Angle", "angle", 45.0, minimum=-360.0, maximum=360.0),
-                OptionField("axis", "Axis", kind="direction", default="+Z", pick_frame=_world_pick,
+                OptionField("axis", "Axis", kind="direction", default="+Z",
                             help="An axis, or pick an edge (its tangent) or a face (its normal)"),
                 OptionField("factor", "Scale", "number", 1.0, minimum=1e-6, maximum=1000.0),
                 OptionField("copy", "Copy", "bool", False, help="Keep the source and add a transformed copy"),
@@ -2777,9 +2777,9 @@ class SurfaceTransform(_SurfaceTool):
     def payload(self, picks, values):
         # BUG-2495: Move X / Y / Z drag along the world axes the view shows, so the move is turned into the
         # targets' one frame (a moved, rotated App::Part); targets in different frames get frame="world".
-        # A Rotate axis ("+Z", or an edge / face picked in the view) is a world one too: turned the same way.
-        return framed_payload(sp.surface_transform(picks, values), [pick[0] for pick in picks], vectors=("offset",),
-                              directions=("axis",))
+        # A Rotate axis ("+Z", or an edge / face picked in the view) and the centre are the model's too.
+        return framed_payload(sp.surface_transform(picks, values), self.targets(picks, values), points=("center",),
+                              vectors=("offset",), directions=("axis",))
 
 
 class SurfaceFair(_SurfaceTool):
@@ -2856,10 +2856,15 @@ class SurfaceDeform(_SurfaceTool):
 
     def _lattice_frames(self, dock, picks):  # pragma: no cover - GUI
         """D7 (BUG-944): the Shift handles sit on the active control point of the lattice, one per axis."""
-        box = None
+        from foamcad.cad.partdesign import into_frame, world_shape  # noqa: PLC0415
+
+        # F-21-1: the lattice stands along the axes of the targets' one frame, or of the model
+        shared, box = shared_frame_of([pick[0] for pick in picks]), None
         for name, sub, _point in picks:
             try:
-                shape = _shape(name + "." + sub) if sub else FoamApp.ActiveDocument.getObject(name).Shape
+                obj = FoamApp.ActiveDocument.getObject(name)
+                shape = obj.Shape if shared is not None else world_shape(obj)
+                shape = shape.getElement(sub) if sub else shape
                 box = shape.BoundBox if box is None else box.add(shape.BoundBox) or box
             except Exception:  # noqa: BLE001 - a pick without a shape adds nothing to the box
                 continue
@@ -2877,6 +2882,8 @@ class SurfaceDeform(_SurfaceTool):
                 counts = [int(round(c)) for c in sp.numbers(fields["lattice"][0].text(), tr("Lattice"))]
                 index = [fields[k][0].value() for k in ("point_i", "point_j", "point_k")]
                 base = sp.lattice_point(low, size, counts if len(counts) == 3 else (3, 3, 3), index)
+                if shared is not None:
+                    base = into_frame(shared.inverse(), base)[0]
             except Exception:  # noqa: BLE001 - a half-typed count keeps the last place
                 return None
             others = [fields[k][0].value() * (0.0 if k == name else 1.0) for k in axes]
@@ -2900,7 +2907,8 @@ class SurfaceDeform(_SurfaceTool):
         handle.rebuild()
 
     def payload(self, picks, values):
-        return with_frame(sp.surface_deform(picks, values), [pick[0] for pick in picks])
+        return framed_payload(sp.surface_deform(picks, values), self.targets(picks, values), points=("center",),
+                              vectors=("handles",), directions=("axis", "direction"))
 
 
 class SurfaceFlatten(_SurfaceTool):
@@ -3012,7 +3020,13 @@ class SurfaceDeviation(_SurfaceTool):
 
     def payload(self, picks, values):
         self._show_map = bool(values.get("show_map", True))
-        return sp.deviation(picks, values)
+        out = sp.deviation(picks, values)
+        self._read = follow_model.state(FoamApp.ActiveDocument.Name, self._bodies(out))
+        return out
+
+    @staticmethod
+    def _bodies(asked):
+        return [asked[role].partition(".")[0] for role in ("target", "reference")]
 
     def opened(self, dock, picks):  # pragma: no cover - GUI
         """A4-07: the legend under the status. M7 D-B044-7: as Curvature Map, Zebra and Draft Analysis, the map
@@ -3054,7 +3068,9 @@ class SurfaceDeviation(_SurfaceTool):
         report = art.payload
         text = data.legend_text(data.legend(report))
         if getattr(self, "_show_map", True):
-            if not dm.show(doc, report) and data.evidence(report) != "not measured":
+            if dm.show(doc, report):
+                self._follow(doc)
+            elif data.evidence(report) != "not measured":
                 text += tr("\nThe map could not be drawn on %s (no display mesh).") % report.get("target")
         else:
             dm.clear(doc.Name)
@@ -3065,6 +3081,33 @@ class SurfaceDeviation(_SurfaceTool):
             if not getattr(self, "_kept", [False])[0]:
                 dm.clear(doc.Name)
         (report.get("colour_map") or {}).pop("samples", None)  # drawn; Inspect lists the numbers only
+
+    def _follow(self, doc):  # pragma: no cover - GUI
+        """F-10-14: after an edit the map is that of the new shapes, or gone."""
+        asked = self.asked
+
+        def clear():
+            dm.clear(doc.Name)
+            try:
+                self._legend.setText(follow_model.out_of_date_text())
+            except RuntimeError:  # the panel is closed
+                pass
+
+        def again(wanted):
+            read = follow_model.state(doc.Name, self._bodies(asked))
+
+            def landed(result):
+                if not wanted():
+                    return
+                self._doc, self.asked, self._read = doc.Name, asked, read
+                self.committed(result)
+                if not dm.shown(doc.Name):
+                    follow_model.out_of_date(self.menu_text)
+
+            invoke_then(self.operation_id, landed, **asked)
+
+        follow_model.follow(("deviation_map", doc.Name), self.menu_text, doc.Name, self._bodies(asked), clear, again,
+                            self._read)
 
 
 COMMANDS = {
@@ -3352,14 +3395,15 @@ def open_surface_edit(obj, stored=None):  # pragma: no cover - GUI
         from . import feature_edit as fe  # noqa: PLC0415
     except ImportError:  # pragma: no cover - flat path
         import feature_edit as fe  # type: ignore
+    from foamcad.cad.partdesign import into_frame  # noqa: PLC0415
     from foamcad.facade import params as declared  # noqa: PLC0415
 
     operation, raw = fe.creating_record(obj)
     record = {key: fe.decode_stored(value) for key, value in raw.items()}
-    plan = sp.edit_plan(record, sp.reference_params(declared.SPEC.get(operation, {})))
+    references = sp.reference_params(declared.SPEC.get(operation, {}))
     # BUG-2487 item 3: the points and directions are read against the op's references (Extend: its edge or
     # face only), in their Shapes' frame; a Helix has none: the world
-    against = [name for name, kind, _default, _limit in plan if kind == "pick"
+    against = [name for name, kind, _default, _limit in sp.edit_plan(record, references) if kind == "pick"
                and (operation != "CAD.SURFACE.EXTEND" or name in ("edge", "face"))]
 
     def targets(values):
@@ -3370,13 +3414,12 @@ def open_surface_edit(obj, stored=None):  # pragma: no cover - GUI
                 for ref in ((values[name],) if isinstance(values[name], str) else tuple(values[name] or ()))]
         return [str(ref).partition(".")[0] for ref in refs if ref]
 
-    shared = target_frame(targets)
-
-    def frame(point, direction, values=None):
-        """BUG-2491: a ``frame="world"`` record reads its numbers in the world, so its picks stay world ones."""
-        if str((values or {}).get("frame", record.get("frame", "target"))).strip().lower() == "world":
-            return point, direction
-        return shared(point, direction, values)
+    # F-21-1: the form shows and takes the model's numbers. None: the record is read in the world already
+    # (BUG-2491), or its targets stand in different frames and it has no one frame to turn out of
+    opened = None if str(record.get("frame", "target")).strip().lower() == "world" else shared_frame_of(targets(None))
+    shown = record if opened is None else sp.edit_in_model(
+        record, lambda point, direction: into_frame(opened.inverse(), point, direction))
+    plan = sp.edit_plan(shown, references)
 
     fields = []
     for name, kind, default, limit in plan:
@@ -3384,16 +3427,21 @@ def open_surface_edit(obj, stored=None):  # pragma: no cover - GUI
         if kind == "pick":
             fields.append(OptionField(name, label, "pick", default, limit=limit))
         elif kind == "point":
-            fields.append(OptionField(name, label, "pick", default, kinds=("Point",), pick_frame=frame))
-        elif kind == "direction":
-            fields.append(OptionField(name, label, kind, default, pick_frame=frame))
+            fields.append(OptionField(name, label, "pick", default, kinds=("Point",)))
         elif kind in ("int", "number", "length", "angle"):
             fields.append(OptionField(name, label, kind, default, minimum=-1.0e6, maximum=1.0e6))
         else:
             fields.append(OptionField(name, label, kind, default))
 
     def request(values):
-        return fe.rerun_request(obj, operation, record, sp.edit_params(plan, record, dict(values)))
+        params = sp.edit_params(plan, shown, dict(values))
+        if opened is not None:
+            now = shared_frame_of(targets(values))
+            into = None if now is None else (lambda point, direction: into_frame(now, point, direction))
+            params = sp.edit_out_of_model(plan, record, params, into, now is not None and now.isSame(opened, 1e-9))
+            if "frame" not in declared.DECLARED[operation]:
+                params.pop("frame", None)
+        return fe.rerun_request(obj, operation, record, params)
 
     return fe.open_rerun_form(obj, operation, tuple(fields), request)
 

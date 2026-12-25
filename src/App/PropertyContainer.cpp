@@ -32,6 +32,7 @@
 #include "Property.h"
 #include "PropertyContainer.h"
 #include "Document.h"
+#include "SavedValues.h"
 
 
 FC_LOG_LEVEL_INIT("App",true,true)
@@ -48,7 +49,10 @@ PropertyContainer::PropertyContainer()
     propertyData.parentPropertyData = nullptr;
 }
 
-PropertyContainer::~PropertyContainer() = default;
+PropertyContainer::~PropertyContainer()
+{
+    SavedValues::forget(this);  // FoamCAD (F-20-3)
+}
 
 unsigned int PropertyContainer::getMemSize () const
 {
@@ -290,7 +294,13 @@ void PropertyContainer::SaveOmitting(Base::Writer &writer, const std::set<std::s
             // We must make sure to handle all exceptions accordingly so that
             // the project file doesn't get invalidated. In the error case this
             // means to proceed instead of aborting the write operation.
-            it.second->Save(writer);
+            // FoamCAD (F-20-3): the user's value while a temporary display changes what the property shows
+            const Property* written = it.second;
+            if (auto* own = SavedValues::of(*it.second)) {
+                own->myName = it.second->myName;  // a list names its file after the property
+                written = own;
+            }
+            written->Save(writer);
         }
         catch (const Base::Exception &e) {
             Base::Console().error("%s\n", e.what());
@@ -353,7 +363,13 @@ void PropertyContainer::SaveSubset(Base::Writer &writer, const std::set<std::str
 
         writer.incInd(); // indentation for the actual property
         try {
-            it.second->Save(writer);
+            // FoamCAD (F-20-3): the user's value while a temporary display changes what the property shows
+            const Property* written = it.second;
+            if (auto* own = SavedValues::of(*it.second)) {
+                own->myName = it.second->myName;  // a list names its file after the property
+                written = own;
+            }
+            written->Save(writer);
         }
         catch (const Base::Exception &e) {
             Base::Console().error("%s\n", e.what());

@@ -31,10 +31,8 @@ PENDING_OTHER_LANES = {  # 2A converted commands_gp7.py; 2B guarded options_host
 #: (`Resources/instant-ops.json`). (file, function, command as the scan names it) -> the op. When an op is
 #: re-measured as routed, `test_instant_readers_are_instant` names the caller to convert.
 INSTANT_READERS = {
-    ("sketch_tools.py", "corner_trim", "CAD.SKETCH.CORNER_TRIM"): "CAD.SKETCH.CORNER_TRIM",
     ("panel_param.py", "study_contract", "PARAM.STUDY_CONTRACT"): "PARAM.STUDY_CONTRACT",
     ("commands_assembly_mates.py", "run", "CAD.ASSEMBLY.BOM"): "CAD.ASSEMBLY.BOM",
-    ("commands_assembly_review.py", "run", "CAD.ASSEMBLY.MASS"): "CAD.ASSEMBLY.MASS",
 }
 
 

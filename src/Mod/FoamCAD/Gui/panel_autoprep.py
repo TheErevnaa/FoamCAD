@@ -172,7 +172,7 @@ class AutoPrepPanel:  # pragma: no cover - requires a GUI session
         on_body = re.compile(r"(?:^|#)%s\.Face\d+$" % re.escape(self._target))
         for row in rows:
             members = row.get("members", ())
-            count = sum(1 for member in members if on_body.match(str(member)))
+            count = sum(1 for member in members if on_body.search(str(member)))  # "Doc#Body.FaceN"
             if members and not count:
                 continue  # the region lies on other bodies only
             name = row["display_name"]

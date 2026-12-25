@@ -30,6 +30,7 @@ unit-tested.
 
 from __future__ import annotations
 
+from .face_links import followed
 from .handlers import GeometryError, HandlerContext, _doc
 from .match import CONTINUITIES, MatchError, SEARCH_MM, judge, met, order_of, seam_samples, surface_of
 from . import surface_edit
@@ -361,6 +362,7 @@ class SymmetricFeature(_Feature):
             obj.setEditorMode(prop, 1)
         SymmetricFeature(obj)
 
+    @followed()
     def execute(self, obj):
         shape, report = symmetrize(_faces_of(obj.Half), _refs(obj.Half), obj.Plane, obj.Continuity,
                                    locks_from_text(obj.Locks), float(obj.Tolerance), bool(obj.Solid),

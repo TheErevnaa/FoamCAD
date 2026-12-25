@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from foamcad.publish import handlers  # noqa: E402
 from foamcad.publish.handlers import HANDLERS, PublishError  # noqa: E402
 from foamcad.publish.patches import (  # noqa: E402
+    distinct_patch_names,
     facet_normal,
     patch_name,
     write_edges_obj,
@@ -105,6 +106,9 @@ class _FacedShape:
         self.calls.append((tolerance, bool(clean)))
         points = [_Vec(*p) for f in self.Faces for p in f._tri]
         return points, [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(self.Faces))]
+
+    def countElement(self, kind):
+        return len(getattr(self, kind + "s"))
 
     def isNull(self):
         return False
@@ -270,6 +274,27 @@ class TestInterferenceGate(_ContextFixture):
         self.assertEqual(sorted(blocked), ["Cut", "Loft"])
         self.assertIs(blocked["Cut"].severity, Severity.BLOCKING)
         self.assertEqual(blocked["Cut"].evidence, {"loft": "Loft", "code": "LOFT_SECTION_DEGENERATE", "station": 1})
+
+
+class DistinctPatchNamesTest(unittest.TestCase):
+    """F-32-1: two bodies with different names never share one patch; a name that is alone stays as it was."""
+
+    def test_names_that_work_today_stay(self):
+        raws = ["Öl", "Part 1", "Wing", "2nd"]
+        self.assertEqual(distinct_patch_names(raws), ({r: patch_name(r) for r in raws}, []))
+
+    def test_second_name_gets_a_number(self):
+        self.assertEqual(distinct_patch_names(["Öl", "Äl", "Ül"]),
+                         ({"Öl": "_l", "Äl": "_l_2", "Ül": "_l_3"}, [("Öl", "Äl"), ("Öl", "Ül")]))
+
+    def test_exact_name_goes_first_and_a_used_number_is_skipped(self):
+        names, met = distinct_patch_names(["A B", "A_B", "A_B_2"])
+        self.assertEqual(names, {"A_B": "A_B", "A_B_2": "A_B_2", "A B": "A_B_3"})
+        self.assertEqual(met, [("A_B", "A B")])
+
+    def test_a_region_keeps_its_name(self):
+        self.assertEqual(distinct_patch_names(["in let", "wall"], {"in_let", "wall"}),
+                         ({"in let": "in_let_2", "wall": "wall"}, [("in_let", "in let")]))
 
 
 if __name__ == "__main__":

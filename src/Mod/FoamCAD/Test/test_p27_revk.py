@@ -93,7 +93,7 @@ class MoveUpToAlone(unittest.TestCase):
             (handlers, "_object"): lookup, (features, "_object"): lookup,
             (handlers, "_feature_body"): lambda obj: None,
             (handlers, "_foamcad"): lambda: SimpleNamespace(Placement=lambda p: p),
-            (handlers, "_move_up_to"): lambda ctx, obj: self.calls.append(("up_to", obj.Name)),
+            (handlers, "_move_up_to"): lambda ctx, obj, *_: self.calls.append(("up_to", obj.Name)),
             (handlers, "_record"): lambda ctx, obj, created=True: self.calls.append(("record", obj.Name, created)),
         }
         for (module, name), value in patches.items():

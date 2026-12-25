@@ -66,14 +66,8 @@ def main():
             time.sleep(0.003)
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def rounded(vec):
         return tuple(round(float(c), 3) for c in vec)

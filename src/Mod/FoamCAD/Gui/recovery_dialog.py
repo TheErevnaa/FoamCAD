@@ -11,11 +11,13 @@ from pathlib import Path
 import FoamApp
 import FoamGui
 
+from foamcad.release.recovery_store import document_key
+
 from .native_calls import fit_active as _fit_active
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 _DIALOG = [None]
 _WATCHER = [None]
@@ -210,7 +212,7 @@ def _dialog_class():
                     )
                 )
                 item.setData(0, QtCore.Qt.UserRole, index)
-                key = record.source_path or ('unsaved:' + record.document)
+                key = document_key(record)  # F-1-2: two unsaved models of one label are two rows
                 if key in groups:
                     groups[key].addChild(item)
                 else:
@@ -253,7 +255,8 @@ def _dialog_class():
             from .options_host import file_dialog  # noqa: PLC0415
 
             target = file_dialog("save", self, tr("Restore FoamCAD checkpoint as a new document"),
-                                 "FoamCAD documents (*.foamcad)", key="document", name=_suggested_name(record))
+                                 "FoamCAD documents (*.foamcad)", key="document", name=_suggested_name(record),
+                                 any_document=True)
             if not target:
                 return
             try:
@@ -270,7 +273,7 @@ def _dialog_class():
                 )
                 self.accept()
             except Exception as exc:
-                QtWidgets.QMessageBox.critical(self, tr("Recovery failed"), str(exc))
+                QtWidgets.QMessageBox.critical(self, tr("Recovery failed"), kernel_words(exc))
 
     return RecoveryDialog
 

@@ -25,10 +25,12 @@ try:
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from icon_map import icon_path  # type: ignore[no-redef]
 try:
-    from . import native_tasks
+    from . import cut_regions, native_tasks, temp_display
     from .native_tasks import run_command
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
+    import cut_regions  # type: ignore[no-redef]
     import native_tasks  # type: ignore[no-redef]
+    import temp_display  # type: ignore[no-redef]
     from native_tasks import run_command  # type: ignore[no-redef]
 try:
     from .statusbar import user_message, user_warning
@@ -39,9 +41,11 @@ try:
 except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
     from commands import _FoamCADCommand  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr, trn
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 def _invoke(command_id, **params):
@@ -185,8 +189,11 @@ def confirm_remove_from_drawings(drawn):
                               "them are flagged). One Undo brings everything back."))
     go = box.addButton(tr("Delete and remove from views"), QtWidgets.QMessageBox.AcceptRole)
     box.addButton(QtWidgets.QMessageBox.Cancel)
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
     box.exec()
-    return box.clickedButton() is go
+    return box.clickedButton() is go and not document_left(before)
 
 
 def _delete_native(native):
@@ -211,15 +218,14 @@ def scene_delete_steps(objects):
 
 def occurrence_delete_steps(objects):
     """``([(operation, params)], rest, refusal)`` for Delete. BUG-4729: the occurrences of *objects* that sit
-    directly in an assembly go through CAD.ASSEMBLY.DELETE.OCCURRENCE, not Std_Delete (App removeObject). As
-    Std_Delete did, an occurrence goes with its own joints in that assembly: each one first (CAD.ASSEMBLY.JOINT.REMOVE;
-    its ground joint CAD.ASSEMBLY.GROUND float), so a mated or grounded part is deleted too. Several steps are one
-    CAD.BATCH, one undo step. *rest* is what is left for the other paths. Anything else built on an occurrence
-    (*refusal*, a whole sentence for the status bar) stops the whole Delete: no steps, nothing deleted."""
+    directly in an assembly go through CAD.ASSEMBLY.DELETE.OCCURRENCE, not Std_Delete (App removeObject); it takes
+    their own joints in that assembly along (BUG-5008). Several are one CAD.BATCH, one undo step. *rest* is what is left
+    for the other paths. Anything else built on an occurrence (*refusal*, a whole sentence for the status bar) stops
+    the whole Delete: no steps, nothing deleted."""
     from foamcad.cad.assembly_export import is_assembly, is_occurrence
     from foamcad.cad.assembly_joint_repair import joints_referencing
 
-    joints, deletes, rest, planned = [], [], [], set()
+    items, rest = [], []
     for obj in objects:
         parents = [p for p in getattr(obj, "InList", ()) if is_assembly(p) and obj in getattr(p, "Group", ())]
         if not (is_occurrence(obj) and len(parents) == 1):
@@ -231,16 +237,7 @@ def occurrence_delete_steps(objects):
         if others:
             return [], list(objects), tr("[FoamCAD] Delete: {part} was not deleted; {other} is built on it. "
                                          "Nothing was deleted.\n").format(part=obj.Label, other=others[0].Label)
-        for joint in own:
-            if joint.Name in planned:
-                continue
-            planned.add(joint.Name)
-            if getattr(joint, "ObjectToGround", None) is obj:
-                joints.append(("CAD.ASSEMBLY.GROUND", {"assembly": assembly.Name, "target": obj.Name, "mode": "float"}))
-            else:
-                joints.append(("CAD.ASSEMBLY.JOINT.REMOVE", {"assembly": assembly.Name, "joint": joint.Name}))
-        deletes.append(("CAD.ASSEMBLY.DELETE.OCCURRENCE", {"assembly": assembly.Name, "target": obj.Name}))
-    items = joints + deletes
+        items.append(("CAD.ASSEMBLY.DELETE.OCCURRENCE", {"assembly": assembly.Name, "target": obj.Name}))
     if len(items) > 1:
         items = [("CAD.BATCH", {"steps": [{"id": "s%d" % number, "operation": op, "params": params}  # i18n-ok: op ids
                                           for number, (op, params) in enumerate(items, 1)]})]
@@ -296,6 +293,14 @@ class Delete(_DisplayCommand):
         self._delete(objects)
 
     def _delete(self, objects):
+        from foamcad.cad.assembly_operations import refuse_locked  # noqa: PLC0415
+        from foamcad.cad.handlers import GeometryError  # noqa: PLC0415
+
+        try:  # F-8-11: also what goes to Std_Delete, as a layer or a text
+            refuse_locked(objects)
+        except GeometryError as exc:
+            user_warning("[FoamCAD] %s\n" % kernel_words(exc))
+            return
         steps, objects = scene_delete_steps(objects)
         if steps:  # BUG-4581/4588: lights and grids through CAD.SCENE.*, then the rest as below
             rest = objects
@@ -372,6 +377,7 @@ class Cut(Delete):
     tool_tip = "Copy the selected bodies to the clipboard and delete them"
     icon_key = "cutc"
     needs = "select the bodies to cut first"
+    operands = True  # F-2-7: the copy holds what a body was built from, so the originals must not stay behind and show
 
     def _reason_in_document(self):
         if _in_edit():
@@ -398,7 +404,7 @@ class Cut(Delete):
             return
         # The clipboard must be filled while the selection still exists. If CAD.DELETE then
         # refuses, the copy stays on the clipboard and the model is unchanged.
-        copy_with_dependencies()
+        cut_regions.remember(copy_with_dependencies())
         super().Activated()
 
 
@@ -432,6 +438,7 @@ def copy_with_dependencies():
     those objects are selected for the copy only, then the selection is put back. PLAN-027 INT2: in an edit (a
     sketch's geometry picked) the selection is the edit's own and is left alone, as Cut leaves edit mode alone; the
     stock copy runs on it as before."""
+    cut_regions.forget()
     _LAST_COPY["occurrences"] = False  # PLAN-035 A1: Ctrl+V pastes this copy, not occurrences copied before
     doc = FoamApp.ActiveDocument
     picked = [] if _in_edit() else selected_objects()
@@ -447,9 +454,11 @@ def copy_with_dependencies():
     finally:
         for obj in extra:
             FoamGui.Selection.removeSelection(obj)
+    return picked + extra
 
 
-#: PLAN-035 A1: whether the last Ctrl+C copied assembly occurrences (Ctrl+V then pastes them linked).
+#: PLAN-035 A1: whether the last copy (Ctrl+C, the ribbon or the tree's Copy occurrences) took assembly occurrences:
+#: every Paste then pastes them linked.
 _LAST_COPY = {"occurrences": False}
 
 #: PERF r7 (BUG-2597): Pastes asked for while commands of their document were still running, oldest first.
@@ -517,7 +526,21 @@ def _paste_into(doc, snapshot):
     before = {obj.Name for obj in getattr(doc, "Objects", ())}
     form_before = options_host._find()  # BUG-3282: a Move form opened from here on is the paste's
     _paste_clipboard(snapshot)
+    cut_regions.give_back(doc, [obj for obj in getattr(doc, "Objects", ()) if obj.Name not in before])
     _later(lambda: _show_pasted(doc.Name, before, form_before))
+
+
+#: What the next run of the Paste command does instead of asking for a Paste (`_in_a_command`).
+_TURN: list = []
+
+
+def _in_a_command(fn):
+    """Run `fn` inside a command, as a Paste that did not have to wait runs: what a command does until it ends is one
+    undo step, so the names that come with the paste are in the paste's step (F-11-22)."""
+    _TURN.append(fn)
+    FoamGui.runCommand("FoamCAD_Paste")
+    while _TURN:  # the command is not available now
+        _TURN.pop()()
 
 
 def _overlapped(body, others) -> list:
@@ -728,7 +751,7 @@ def _drain_pastes():
             user_warning(tr("[FoamCAD] Paste: %s is no longer the active document, so nothing was pasted\n")
                          % head["doc"])
             continue
-        _paste_into(doc, head["clip"])
+        _in_a_command(lambda doc=doc, clip=head["clip"]: _paste_into(doc, clip))
 
 
 def request_paste(doc_name):
@@ -768,12 +791,20 @@ class Paste(_DisplayCommand):
         return resources
 
     def IsActive(self):  # noqa: N802 - FoamCAD API
-        return FoamApp.ActiveDocument is not None and (_stock_paste_enabled() or bool(_PASTES))
+        return FoamApp.ActiveDocument is not None and (_LAST_COPY["occurrences"] or _stock_paste_enabled()
+                                                       or bool(_PASTES or _TURN))
 
     def Activated(self):  # noqa: N802 - FoamCAD API
+        if _TURN:
+            _TURN.pop()()
+            return
         doc = FoamApp.ActiveDocument
-        if doc is not None:
-            request_paste(doc.Name)
+        if doc is None:
+            return
+        if _LAST_COPY["occurrences"]:  # PLAN-035 A1 / BUG-4750: every Paste, not only Ctrl+V, pastes them linked
+            FoamGui.runCommand("FoamCAD_AssemblyPasteLinked")
+            return
+        request_paste(doc.Name)
 
 
 class SelectAll(_DisplayCommand):
@@ -793,8 +824,9 @@ class SelectAll(_DisplayCommand):
             FoamGui.runCommand("Std_SelectAll")
             doc = FoamGui.activeDocument()
             if doc is None or doc.getInEdit() is None:  # sketch edit keeps the Sketcher's own select-all
-                from .selection_tools import drop_datums_from_selection
+                from .selection_tools import drop_datums_from_selection, drop_unmodelled_from_selection
                 drop_datums_from_selection()  # BUG-2892: no origin axes, planes or datums
+                drop_unmodelled_from_selection()  # BUG-5039: nor the scene, nor the record of the names
         user_message(tr("[FoamCAD] Selected %d object(s)\n") % len(selected_objects()))
 
 
@@ -1221,7 +1253,10 @@ def _ask_hidden(items):  # pragma: no cover - replaced by GUI checks
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
-    if dialog.exec() != QtWidgets.QDialog.Accepted:
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument  # BUG-5047
+    if dialog.exec() != QtWidgets.QDialog.Accepted or document_left(before):
         return None
     return [item.data(QtCore.Qt.UserRole) for item in listing.selectedItems()]
 
@@ -1317,14 +1352,14 @@ def _texture_rows(dialog, form, refresh):  # pragma: no cover - replaced by GUI 
     combo.setToolTip(tr("A picture laid on the bodies with a box projection, in real millimetres"))
     picked = QtWidgets.QLabel("", dialog)
     picked.setObjectName("FoamCADAppearanceTextureFile")
-    tile = QtWidgets.QDoubleSpinBox(dialog)
+    tile = number_spin_box(dialog)
     tile.setObjectName("FoamCADAppearanceTextureTile")
     tile.setRange(0.01, 1.0e6)
     tile.setDecimals(2)
     tile.setSuffix(" mm")
     tile.setValue(start_tile)
     tile.setToolTip(tr("Size of one repetition of the picture"))
-    rotation = QtWidgets.QDoubleSpinBox(dialog)
+    rotation = number_spin_box(dialog)
     rotation.setObjectName("FoamCADAppearanceTextureRotation")
     rotation.setRange(-360.0, 360.0)
     rotation.setDecimals(1)
@@ -1412,6 +1447,7 @@ def _texture_rows(dialog, form, refresh):  # pragma: no cover - replaced by GUI 
         colour = getattr(dialog, "_foamcad_color", None)
         if colour is not None:
             colour[0] = QtGui.QColor.fromRgbF(*_default_shape_color())
+            dialog._foamcad_touched.update(("color", "transparency"))
         amount = dialog.findChild(QtWidgets.QSpinBox, "FoamCADAppearanceTransparency")
         if amount is not None:
             amount.blockSignals(True)
@@ -1579,12 +1615,15 @@ def texture_preview(bodies):
     from foamcad.scene import model as scene_model
     from foamcad.scene import textures as tx
 
+    from .commands_selecttools import _deleted
     from .scene_fx import offthread, texture_view
 
     key = ("appearance-gallery",)
 
     def show(path, tile, rotation):
         for body in bodies:
+            if _deleted(body):  # BUG-5119: while the worker drew the picture
+                continue
             own = str(getattr(body, scene_model.TEXTURE_IMAGE, "") or "") if path is None else path
             texture_view.preview(body, own, tile, rotation)
 
@@ -1601,10 +1640,6 @@ def texture_preview(bodies):
 
 
 # PLAN-028 PB (AP01, AP03-AP10) ----------------------------------------------------------------------------
-#: (view, {view property: value}) the open form previews on, put back when it closes (OK makes the change)
-_VIEW_BEFORE = []
-
-
 def view_style_start(vobj) -> dict:
     """{CAD.APPEARANCE.SET view-style key: value} the form starts at, read off the first body's view (pure)."""
     from foamcad.cad import appearance_style as style
@@ -1636,16 +1671,6 @@ def view_style_changes(start: dict, now: dict) -> dict:
     return out
 
 
-def _restore_view_style():  # pragma: no cover - GUI
-    while _VIEW_BEFORE:
-        view, values = _VIEW_BEFORE.pop()
-        for prop, value in values.items():
-            try:
-                setattr(view, prop, value)
-            except Exception:  # noqa: BLE001 - a deleted view
-                pass
-
-
 def _swatches(dialog, colours, name, picked):  # pragma: no cover - GUI
     """A row of stock tool buttons, one per preset colour; `picked(hex)` runs on a click."""
     from PySide6 import QtWidgets
@@ -1673,7 +1698,7 @@ def _view_style_rows(dialog, form, views, edge_pick):  # pragma: no cover - repl
 
     first = views[0] if views else None
     start = view_style_start(first) if first is not None else {}
-    shine = QtWidgets.QDoubleSpinBox(dialog)
+    shine = number_spin_box(dialog)
     shine.setObjectName("FoamCADAppearanceShininess")
     shine.setRange(0.0, 1.0)
     shine.setSingleStep(0.05)
@@ -1720,7 +1745,7 @@ def _view_style_rows(dialog, form, views, edge_pick):  # pragma: no cover - repl
     point = [start.get("point_color")]
     point_button = QtWidgets.QPushButton(point[0] or tr("unchanged"), section)
     point_button.setObjectName("FoamCADAppearancePointColor")
-    size = QtWidgets.QDoubleSpinBox(section)
+    size = number_spin_box(section)
     size.setObjectName("FoamCADAppearancePointSize")
     size.setRange(1.0, 12.0)
     size.setSingleStep(1.0)
@@ -1735,33 +1760,31 @@ def _view_style_rows(dialog, form, views, edge_pick):  # pragma: no cover - repl
             out["point_color"] = point[0]
         return out
 
-    def show(*_args):  # display only, put back by _restore_view_style
-        now = view_style_changes(start, values())
-        for view in views:
-            saved = next((v for w, v in _VIEW_BEFORE if w is view), None)
-            if saved is None:
-                saved = {}
-                _VIEW_BEFORE.append((view, saved))
-            for key, value in now.items():
-                prop = "ShapeAppearance" if key == "shininess" else style.VIEW_PROPERTIES.get(key, "PointColor")
-                if not hasattr(view, prop):
+    def show(*_args):  # display only, put back when the form closes
+        for view in _living(views):
+            with temp_display.writing(_PREVIEW, view, *_PREVIEWED):
+                show_on(view)
+
+    def show_on(view):
+        for key, value in view_style_changes(start, values()).items():
+            prop = "ShapeAppearance" if key == "shininess" else style.VIEW_PROPERTIES.get(key, "PointColor")
+            if not hasattr(view, prop):
+                continue
+            try:
+                if key == "shininess":
+                    materials = list(view.ShapeAppearance)
+                    for material in materials:
+                        material.Shininess = value
+                    view.ShapeAppearance = materials
+                elif key == "point_color":
+                    view.PointColor = tuple(int(value[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+                elif key in ("display_mode", "lighting", "draw_style") and \
+                        value not in (view.getEnumerationsOfProperty(prop) or ()):
                     continue
-                saved.setdefault(prop, getattr(view, prop))
-                try:
-                    if key == "shininess":
-                        materials = list(view.ShapeAppearance)
-                        for material in materials:
-                            material.Shininess = value
-                        view.ShapeAppearance = materials
-                    elif key == "point_color":
-                        view.PointColor = tuple(int(value[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
-                    elif key in ("display_mode", "lighting", "draw_style") and \
-                            value not in (view.getEnumerationsOfProperty(prop) or ()):
-                        continue
-                    else:
-                        setattr(view, prop, value)
-                except Exception:  # noqa: BLE001 - a view that refuses keeps its look
-                    continue
+                else:
+                    setattr(view, prop, value)
+            except Exception:  # noqa: BLE001 - a view that refuses keeps its look
+                continue
 
     def set_point(colour):
         point[0] = colour
@@ -1832,7 +1855,7 @@ def _extra_rows(dialog, form, refresh):  # pragma: no cover - replaced by GUI ch
 
     edge_button.clicked.connect(lambda _c=False: pick_edge())
     form.addRow(tr("Edge colour"), edge_button)
-    width = QtWidgets.QDoubleSpinBox(dialog)
+    width = number_spin_box(dialog)
     width.setObjectName("FoamCADAppearanceLineWidth")
     width.setRange(0.0, 10.0)
     width.setSingleStep(0.5)
@@ -1878,6 +1901,7 @@ def _extra_rows(dialog, form, refresh):  # pragma: no cover - replaced by GUI ch
 
 def _ask_appearance(color, transparency, preview=None, then=None):  # pragma: no cover - replaced by GUI checks
     """A colour and transparency from a small form: ``then(answer)``, or ``then(None)`` if cancelled.
+    BUG-4755: in the answer and the preview each is None while the user has not set it: bodies keep their own.
 
     Both options CAD.APPEARANCE.SET takes are on show: a colour swatch that
     opens QColorDialog, and Transparency in percent (QColorDialog's own alpha
@@ -1901,15 +1925,24 @@ def _ask_appearance(color, transparency, preview=None, then=None):  # pragma: no
         swatch.setText(chosen[0].name())
         swatch.setStyleSheet("background-color: %s" % chosen[0].name())
 
+    touched = set()  # BUG-4755: what the user set, though it may equal the first body's value
+    opened = (chosen[0].name(), int(transparency))
+
+    def answer():
+        name, percent = chosen[0].name(), int(amount.value())
+        return (name if "color" in touched or name != opened[0] else None,
+                percent if "transparency" in touched or percent != opened[1] else None)
+
     def refresh(*_):
         paint()
         if preview is not None:
-            preview(chosen[0].name(), int(amount.value()))
+            preview(*answer())
 
     def pick():
         picked = QtWidgets.QColorDialog.getColor(chosen[0], dialog, "Color")
         if picked.isValid():
             chosen[0] = picked
+            touched.add("color")
             refresh()
 
     swatch.clicked.connect(pick)
@@ -1919,12 +1952,13 @@ def _ask_appearance(color, transparency, preview=None, then=None):  # pragma: no
     amount.setRange(0, 100)
     amount.setSuffix(" %")
     amount.setValue(int(transparency))
-    amount.valueChanged.connect(refresh)
+    amount.valueChanged.connect(lambda _value: (touched.add("transparency"), refresh()))
     form.addRow(tr("Color"), swatch)
     from foamcad.cad.appearance_style import SHAPE_COLORS  # PLAN-028 PB (AP01): the reference's presets
 
     def preset(colour):
         chosen[0] = QtGui.QColor(colour)
+        touched.add("color")
         refresh()
 
     form.addRow("", _swatches(dialog, SHAPE_COLORS, "FoamCADAppearanceSwatch", preset))
@@ -1933,23 +1967,29 @@ def _ask_appearance(color, transparency, preview=None, then=None):  # pragma: no
     buttons = QtWidgets.QDialogButtonBox(
         QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel, dialog)
     buttons.setObjectName("FoamCADAppearanceButtons")  # BUG-3414: addressable by the input tools
-    buttons.accepted.connect(dialog.accept)
+    from .doc_scoped import belong  # noqa: PLC0415
+
+    left = belong(dialog, dialog.reject)  # F-12-16
+    buttons.accepted.connect(lambda: None if left() else dialog.accept())
     buttons.rejected.connect(dialog.reject)
     form.addRow(buttons)
     dialog._foamcad_color = chosen  # GUI checks set the colour without the picker
     dialog._foamcad_refresh = refresh  # ... and then show it, as the picker does
+    dialog._foamcad_touched = touched  # Default look sets both
 
     def finished(result):
+        _FORM[0] = None
         accepted = result == QtWidgets.QDialog.Accepted
-        answer = (chosen[0].name(), int(amount.value()))
+        said = answer()
         if accepted:
             _EXTRAS.update(dialog._foamcad_extras())
         dialog.deleteLater()
         if then is not None:
-            then(answer if accepted else None)
+            then(said if accepted else None)
 
     dialog.finished.connect(finished)
     dialog.setModal(False)
+    _FORM[0] = dialog
     dialog.show()
     return None
 
@@ -1957,6 +1997,36 @@ def _ask_appearance(color, transparency, preview=None, then=None):  # pragma: no
 def _open_document(name):
     """The open App document called *name*, or None (BUG-4614)."""
     return FoamApp.listDocuments().get(name)
+
+
+#: The owner's name of the Appearance form's preview in temp_display, and the view properties it may write.
+_PREVIEW = "appearance"
+_PREVIEWED = ("Transparency", "ShapeColor", "ShapeAppearance", "DisplayMode", "Lighting", "DrawStyle", "PointSize",
+              "PointMaterial", "PointColor")
+
+
+def _living(views) -> list:
+    """The *views* whose object was not deleted under the open form (F-10-13)."""
+    out = []
+    for view in views:
+        try:
+            getattr(view, "Object", None)
+        except ReferenceError:
+            continue
+        out.append(view)
+    return out
+
+
+def _in_document(obj) -> bool:
+    """Whether *obj* was not deleted under the open form (F-10-13)."""
+    try:
+        return getattr(obj, "isAttachedToDocument", lambda: True)()
+    except ReferenceError:
+        return False
+
+
+#: The Appearance form while it is open (F-10-12: once at most).
+_FORM = [None]
 
 
 def _preview_views(objects) -> list:
@@ -1975,13 +2045,16 @@ def _preview_views(objects) -> list:
 
 
 def preview_faces(view, face_count, faces, rgb, transparency) -> None:
-    """Live preview of the picked *faces* of one body: they show *rgb* at *transparency* %, the rest as they are."""
+    """Live preview of the picked *faces* of one body: they show *rgb* at *transparency* % (None: their own), the rest
+    as they are."""
     from foamcad.cad import appearance_style as style
 
     shown = style.face_appearance(view, face_count)
     for number in faces:
         if 1 <= number <= face_count:
-            shown[number - 1] = (tuple(rgb), int(transparency))
+            own = shown[number - 1]
+            shown[number - 1] = (own[0] if rgb is None else tuple(rgb),
+                                 own[1] if transparency is None else int(transparency))
     style.apply_face_colours(view, [c for c, _t in shown], [t for _c, t in shown])
 
 
@@ -2006,15 +2079,17 @@ class Appearance(_DisplayCommand):
     needs = "select a body first"
 
     def Activated(self):  # noqa: N802 - FoamCAD API
+        if _FORM[0] is not None:  # F-10-12: a second form took the first one's preview for the bodies' own look
+            _FORM[0].raise_()
+            _FORM[0].activateWindow()
+            user_message(tr("[FoamCAD] Appearance: the form is open already. Close it to start with other bodies.\n"))
+            return
         objects = selected_objects()
         if not objects:
             return
         vobj = getattr(objects[0], "ViewObject", None)
         color = tuple(tuple(getattr(vobj, "ShapeColor", (0.8, 0.8, 0.8)))[:3])
         views = _preview_views(objects)
-        # ShapeAppearance too: a ShapeColor write flattens per-face colours.
-        before = [(view, view.ShapeColor, view.Transparency, getattr(view, "ShapeAppearance", None))
-                  for view in views]
         document = getattr(objects[0], "Document", None)
         document_name = getattr(document, "Name", None)
         get_gui = getattr(FoamGui, "getDocument", None)  # absent from the unit tests' stand-in
@@ -2034,20 +2109,26 @@ class Appearance(_DisplayCommand):
         def preview(name, transparency):
             if gone():
                 return
-            rgb = tuple(int(name[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+            rgb = None if name is None else tuple(int(name[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
             if _PICKED_FACES and _FACES_ONLY[0] and len(views) == 1:  # BUG-3648: only the picked faces change
-                for view, _color, _transparency, appearance in before:
-                    if appearance is not None:
-                        view.ShapeAppearance = appearance
-                    preview_faces(view, len(objects[0].Shape.Faces), _PICKED_FACES, rgb, transparency)
+                for view in _living(views):
+                    with temp_display.writing(_PREVIEW, view, *_PREVIEWED) as own:
+                        if own.get("ShapeAppearance") is not None:
+                            view.ShapeAppearance = own["ShapeAppearance"]
+                        preview_faces(view, len(objects[0].Shape.Faces), _PICKED_FACES, rgb, transparency)
                 unmodified()
                 return
-            for view in views:
-                view.ShapeColor, view.Transparency = rgb, transparency
-                count = len(getattr(view, "ShapeAppearance", None) or ())
-                if count > 1:  # per-face materials: Transparency follows Face1 only
-                    from foamcad.cad import appearance_style as style
-                    style.apply_face_colours(view, style.face_colours(view), [transparency] * count)
+            for view in _living(views):
+                with temp_display.writing(_PREVIEW, view, *_PREVIEWED):
+                    if rgb is not None:
+                        view.ShapeColor = rgb
+                    if transparency is None:
+                        continue
+                    view.Transparency = transparency
+                    count = len(getattr(view, "ShapeAppearance", None) or ())
+                    if count > 1:  # per-face materials: Transparency follows Face1 only
+                        from foamcad.cad import appearance_style as style
+                        style.apply_face_colours(view, style.face_colours(view), [transparency] * count)
             unmodified()
 
         _EXTRAS.clear()
@@ -2061,7 +2142,6 @@ class Appearance(_DisplayCommand):
             color, shown = style.face_appearance(views[0], len(objects[0].Shape.Faces))[_PICKED_FACES[0] - 1]
 
         def restore():  # the preview is display only: CAD.APPEARANCE.SET makes the change
-            _restore_view_style()
             _TEXTURE_PREVIEW[0] = None
             if gone():  # BUG-4614: nothing to put back; the views went with the document
                 return
@@ -2069,10 +2149,8 @@ class Appearance(_DisplayCommand):
                 from .scene_fx import texture_view
 
                 texture_view.end_preview(list(_TEXTURE_BODIES))
-            for view, shape_color, transparency, appearance in before:
-                view.ShapeColor, view.Transparency = shape_color, transparency
-                if appearance is not None:
-                    view.ShapeAppearance = appearance
+            for view in _living(views):
+                temp_display.put_back(_PREVIEW, view)
             unmodified()
 
         def finish(answer):  # A4-15: the form is modeless; its answer arrives here when it closes
@@ -2082,7 +2160,13 @@ class Appearance(_DisplayCommand):
                 user_warning(tr("[FoamCAD] Appearance: the document was closed while the form was open; nothing "
                                 "was applied\n"))
             elif answer is not None:
-                self._apply(objects, vobj, color, answer)
+                left = [obj for obj in objects if _in_document(obj)]
+                if len(left) < len(objects):  # F-10-13
+                    count = len(objects) - len(left)
+                    user_warning(trn("[FoamCAD] Appearance: {n} deleted body was left out.\n",
+                                     "[FoamCAD] Appearance: {n} deleted bodies were left out.\n", count).format(n=count))
+                if left:
+                    self._apply(left, left[0].ViewObject, color, answer)
 
         try:
             _ask_appearance(color, shown, preview=preview, then=finish)
@@ -2092,17 +2176,29 @@ class Appearance(_DisplayCommand):
 
     def _apply(self, objects, vobj, color, answer):  # noqa: D401 - the form's answer, sent
         extras = dict(_EXTRAS)
-        send = {"color": answer[0], "transparency": int(answer[1])}
+        # BUG-4755: only what the user set; each body keeps the rest
+        send = {key: value for key, value in zip(("color", "transparency"), answer) if value is not None}
         if extras.get("default_look"):  # PLAN-028: the default colour and transparency come with it
-            send = {}
-            extras.pop("faces", None)
+            from foamcad.cad.assembly_operations import _default_shape_color
+
+            default = {"color": "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in _default_shape_color()[:3]),
+                       "transparency": 0}
+            after = {key: value for key, value in send.items() if value != default[key]}  # BUG-4794: set after it
+            if after and "faces" in extras:  # for the picked faces; the default look is for whole bodies
+                del extras["default_look"]
+            else:
+                send = after
+                extras.pop("faces", None)
         if "material" in extras:  # the library supplies what the form left as it was
             start = "#%02x%02x%02x" % tuple(int(round(c * 255)) for c in color)
-            if answer[0].lower() == start:
+            if send.get("color", "").lower() == start:
                 send.pop("color")
-            if send["transparency"] == int(getattr(vobj, "Transparency", 0) or 0):
+            if send.get("transparency") == int(getattr(vobj, "Transparency", 0) or 0):
                 send.pop("transparency")
-        _invoke("CAD.APPEARANCE.SET", objects=[obj.Name for obj in objects], **send, **extras)
+        elif not send:
+            extras.pop("faces", None)  # the picked faces take a colour, transparency or material only
+        if send or extras:
+            _invoke("CAD.APPEARANCE.SET", objects=[obj.Name for obj in objects], **send, **extras)
 
 
 _COMPONENT_FORM = object()  # BUG-2988: _ask_label's answer "open the Make Component form"
@@ -2168,7 +2264,7 @@ def _component_form(default, objects, assembly=None):  # pragma: no cover - GUI 
               OptionField("name", "Internal name", "text", "", remember=False, group="Advanced",
                           help="Empty: Component, Component001, ..."))
     show_options("MakeComponent", "Make Component", fields, apply,
-                 instructions="Enter files the selection in a new component (one undo step). Esc closes.",
+                 instructions=tr("Enter files the selection in a new component (one undo step). Esc closes."),
                  prompt=tr("Name the component, then Enter."))
 
 
@@ -2245,7 +2341,7 @@ def _material_form(objects, current):  # pragma: no cover - GUI form
     fields = (OptionField("material", "Material", "choice", default, choices=tuple(choices), remember=False,
                           help="The material card set as the ShapeMaterial of the selected objects"),)
     show_options("SetMaterial", "Material", fields, apply,
-                 instructions="Done sets the material on the selected objects (one undo step). Esc closes.",
+                 instructions=tr("Done sets the material on the selected objects (one undo step). Esc closes."),
                  prompt=tr("Choose the material, then Done."))
 
 
@@ -2308,8 +2404,10 @@ class PointSize(_DisplayCommand):
 
         fields = (OptionField("point_size", "Point size (px)", "int", min(max(current, low), high), minimum=low,
                               maximum=high, remember=False, help="Screen pixels of each vertex dot"),)
-        show_options("PointSize", "Point Size", fields, apply,
-                     instructions="Done sets the dot size on every shown body (one undo step). Esc closes.",
+        from .sketch_fillet import anything_in_edit  # noqa: PLC0415
+
+        show_options("PointSize", "Point Size", fields, apply, allow_edit=anything_in_edit(),
+                     instructions=tr("Done sets the dot size on every shown body (one undo step). Esc closes."),
                      prompt=tr("Choose the dot size, then Done."))
 
 
@@ -2696,12 +2794,9 @@ def claim_cut_shortcut():
 def _paste_from_shortcut():
     """Ctrl+V: FoamCAD Paste (text fields keep their own). PLAN-035 A1: after Ctrl+C on assembly occurrences, a
     linked paste of them into the assembly the selection names (Paste linked of the tree menu)."""
-    doc = FoamApp.ActiveDocument
-    if doc is not None and _LAST_COPY["occurrences"]:
-        FoamGui.runCommand("FoamCAD_AssemblyPasteLinked")
-        return
-    if doc is not None and (_stock_paste_enabled() or _PASTES):
-        request_paste(doc.Name)
+    paste = Paste()
+    if paste.IsActive():
+        paste.Activated()
 
 
 def _toggle_visibility_from_shortcut():

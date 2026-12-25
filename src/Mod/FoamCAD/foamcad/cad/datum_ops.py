@@ -412,6 +412,8 @@ def edit_datum(ctx: HandlerContext) -> None:
     result a half turn about its own X. The result is written back into `AttachmentOffset`
     (the datum stays attached) or `Placement` (a free datum).
     """
+    from .drivers import set_pose  # noqa: PLC0415 - F-12-1
+
     params = ctx.command.params
     doc = _doc(ctx)
     FoamApp = _foamcad()
@@ -442,10 +444,10 @@ def edit_datum(ctx: HandlerContext) -> None:
 
     if _attached(obj):
         base = current.multiply(obj.AttachmentOffset.inverse())
-        obj.AttachmentOffset = base.inverse().multiply(new_world)
+        set_pose(obj, base.inverse().multiply(new_world), "AttachmentOffset")
     else:
         parent = current.multiply(obj.Placement.inverse())
-        obj.Placement = parent.inverse().multiply(new_world)
+        set_pose(obj, parent.inverse().multiply(new_world))
     _recompute(ctx, obj)
     _record(ctx, obj, created=False)
     result = datum_frame(obj)

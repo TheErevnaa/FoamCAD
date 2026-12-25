@@ -14,8 +14,10 @@ Qt is imported lazily so the module imports under plain CPython.
 from __future__ import annotations
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 PREFIX = "FoamCADPartX_"
 
@@ -81,7 +83,7 @@ def add_sections(dialog, form, parts, material_editor):  # pragma: no cover - ne
     widgets["library"] = library
     form.addRow(tr("Material library"), library)
 
-    density = QtWidgets.QDoubleSpinBox(dialog)
+    density = number_spin_box(dialog)
     density.setObjectName(PREFIX + "density")
     density.setRange(0.0, 30000.0)
     density.setDecimals(3)

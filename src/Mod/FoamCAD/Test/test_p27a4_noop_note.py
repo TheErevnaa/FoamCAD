@@ -108,7 +108,7 @@ class GuiNote(unittest.TestCase):
         self.assertNotIn("DIRECT.MOVE.BODY", line)
         self.assertNotIn("done", line)
         source = (Path(__file__).resolve().parents[1] / "Gui" / "options_host.py").read_text(encoding="utf-8")
-        self.assertIn("no_change_line(result) or message", source)
+        self.assertIn("no_change_line(result) or kernel_words(message)", source)
 
     def test_other_results_unchanged(self):
         result = SimpleNamespace(status=LifecycleState.COMMITTED, command_id="DIRECT.MOVE.BODY", message="",

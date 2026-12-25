@@ -17,6 +17,7 @@ import os
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.params import input_error
+from ..support.open_files import model_refusal
 from .handlers import GeometryError, _doc, _object, _record, _recompute, _require
 
 #: The stock preference's named delimiters (Sheet::getCharsFromPrefs); any other single character works too.
@@ -109,6 +110,9 @@ def import_sheet(ctx: HandlerContext) -> None:
         sheet.importFile(path, delimiter, quote, escape)
     except Exception as exc:  # noqa: BLE001 - the Sheet's reason is the message
         raise GeometryError(f"CAD.SPREADSHEET.IMPORT: {path} could not be read: {exc}") from None
+    first = sheet.getContents("A1").lstrip("'")
+    if first.startswith("\ufeff"):  # F-12-19: the mark at the start of Excel's "CSV UTF-8" is no text
+        sheet.set("A1", first[1:])
     _recompute(ctx, sheet)
     used = list(sheet.getUsedCells())
     if not used:
@@ -139,6 +143,9 @@ def export_sheet(ctx: HandlerContext) -> None:
     """CAD.SPREADSHEET.EXPORT: ``sheet`` written to the delimited text file ``path``; the model is unchanged."""
     sheet = _sheet(ctx)
     path = os.fspath(_require(ctx, "path"))
+    refused = model_refusal(path)
+    if refused:
+        raise input_error(GeometryError(f"CAD.SPREADSHEET.EXPORT: {refused}"))
     if os.path.exists(path) and not ctx.command.params.get("overwrite", False):
         raise input_error(GeometryError(f"CAD.SPREADSHEET.EXPORT: {path} exists; pass overwrite=true to replace it"))
     delimiter, quote, escape = _chars(ctx)

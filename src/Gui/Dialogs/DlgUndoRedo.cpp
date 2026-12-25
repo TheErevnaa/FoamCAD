@@ -70,11 +70,20 @@ void UndoDialog::onSelected()
 {
     auto a = static_cast<QAction*>(sender());
     QList<QAction*> acts = this->actions();
-    for (QList<QAction*>::Iterator it = acts.begin(); it != acts.end(); ++it) {
+    // FoamCAD PLAN-038 F-35-1: a command listed while it still computed may have failed since: no step for it
+    QStringList shown;
+    for (QAction* act : acts) {
+        shown << act->text();
+    }
+    MDIView* mdi = getMainWindow()->activeWindow();
+    const QStringList now = mdi ? mdi->undoActions() : shown;
+    const qsizetype gone = shown.size() - now.size();
+    int steps = acts.indexOf(a) + 1;
+    if (gone > 0 && now == shown.mid(gone)) {
+        steps -= int(gone);
+    }
+    for (int i = 0; i < steps; ++i) {
         Gui::Application::Instance->sendMsgToActiveView("Undo");
-        if (*it == a) {
-            break;
-        }
     }
 }
 

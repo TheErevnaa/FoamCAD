@@ -57,6 +57,13 @@ def same_bytes(left, right):
         return False
 
 
+def runtime_bin_of(prefix, exe_dir, is_dir=os.path.isdir):
+    """The folder of the runtime's own DLLs: Library/bin of the pixi environment. The installed program has none: its
+    Python, _hashlib and OpenSSL lie in the executable's folder, and that one is meant then."""
+    library = os.path.join(prefix, "Library", "bin")
+    return library if is_dir(library) or not exe_dir else exe_dir
+
+
 def foreign(paths, runtime_bin, exe_dir=None, same=same_bytes):
     """The OpenSSL modules that are not the runtime's own: loaded from outside its Library/bin and not a
     byte-identical copy of the runtime's file staged in the executable's folder (BUG-4450)."""
@@ -74,11 +81,11 @@ def foreign(paths, runtime_bin, exe_dir=None, same=same_bytes):
 
 
 def main():
-    runtime_bin = os.path.join(sys.base_prefix, "Library", "bin")
     paths = loaded_modules()
+    runtime_bin = runtime_bin_of(sys.base_prefix, os.path.dirname(paths[0]) if paths else None)
     print("CRYPTO modules in the GUI process: %s (executable folder: %s)" % (
         crypto_modules(paths), os.path.dirname(paths[0]) if paths else None), flush=True)
-    print("CRYPTO runtime Library/bin: %s; PATH head: %s" % (
+    print("CRYPTO the runtime's own folder: %s; PATH head: %s" % (
         runtime_bin, os.environ.get("PATH", "").split(os.pathsep)[:8]), flush=True)
     error = None
     try:
@@ -90,7 +97,7 @@ def main():
     check("hashlib uses OpenSSL (pbkdf2_hmac present)", hasattr(hashlib, "pbkdf2_hmac"))
     exe_dir = os.path.dirname(paths[0]) if paths else None  # EnumProcessModules lists the executable first
     strays = foreign(paths, runtime_bin, exe_dir)
-    check("every libcrypto/libssl is the runtime's own (its Library/bin or an identical copy beside the exe)",
+    check("every libcrypto/libssl is the runtime's own (from %s, or an identical copy beside the exe)" % runtime_bin,
           not strays, strays)
 
 

@@ -46,6 +46,16 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(check.foreign([staged], runtime, exe_dir, same=lambda a, b: False), [staged])
         self.assertEqual(check.foreign([staged], runtime, None, same=lambda a, b: True), [staged])
 
+    def test_the_installed_program_keeps_its_runtime_beside_the_exe(self):
+        check = _load()
+        prefix, exe_dir = r"C:\FoamCAD", r"C:\FoamCAD\bin"
+        self.assertEqual(check.runtime_bin_of(prefix, exe_dir, is_dir=lambda _p: False), exe_dir)
+        self.assertEqual(check.foreign([exe_dir + r"\libcrypto-3-x64.dll"], exe_dir, exe_dir), [])
+        system = r"C:\WINDOWS\SYSTEM32\libcrypto-3-x64.dll"
+        self.assertEqual(check.foreign([system], exe_dir, exe_dir), [system])
+        library = os.path.join(prefix, "Library", "bin")   # a build tree: the pixi environment has one
+        self.assertEqual(check.runtime_bin_of(prefix, exe_dir, is_dir=lambda _p: True), library)
+
     @unittest.skipUnless(sys.platform == "win32", "Windows module list")
     def test_the_module_list_reads_this_process(self):
         names = [os.path.basename(p).lower() for p in _load().loaded_modules()]

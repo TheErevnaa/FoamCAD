@@ -207,6 +207,7 @@ def main():
 
         # -- BUG-2666: a worker save with a replica copy and a recovery checkpoint finishing mid-flight -------------
         from Gui import save_driver
+        from foamcad.publish import foammesh_container
         driver = save_driver.driver()
         if driver.observer is None:
             save_driver.install()
@@ -238,7 +239,8 @@ def main():
             check("BUG-2666: the worker save finished, not dropped or superseded (state %s, reason %r)"
                   % (job.state, job.reason), job.state == "finished" and not job.superseded)
             try:
-                with zipfile.ZipFile(saved.FileName) as archive:
+                # a .foamcad file is a container around the zip (the encrypted hand-off format)
+                with foammesh_container.open_document_zip(saved.FileName) as archive:
                     xml = archive.read("Document.xml")
                 written = ('name="WorkerSave2666_%d"' % attempt).encode() in xml
             except Exception as exc:  # noqa: BLE001

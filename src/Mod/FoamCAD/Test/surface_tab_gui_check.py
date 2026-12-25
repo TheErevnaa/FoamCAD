@@ -17,6 +17,8 @@ previews, and presses Done:
 - fields that do not apply are hidden (Project's direction in Normal mode,
   Network's per-list fields, Edit Curve's per-action fields).
 """
+import time
+
 import FoamApp as App
 import FoamGui as Gui
 import Part
@@ -183,8 +185,12 @@ def run():
         if not read_only and dock._foamcad_preview is not None:
             preview_result(dock)
             settle(150)
+            end = time.monotonic() + 30
+            while 'running' in dock._foamcad_status.text().lower() and time.monotonic() < end:
+                settle(100)
             text = dock._foamcad_status.text()
-            check('review' in text and 'refused' not in text and 'CANCELLED' not in text and 'FAILED' not in text,
+            check('review' in text and not any(word in text.lower() for word in (
+                      'running', 'refused', 'cancelled', 'failed', 'not applied')),
                   '%s: preview shown (%r)' % (label, text))
         label_widget = dock._foamcad_status
         dock._foamcad_apply_button.click()

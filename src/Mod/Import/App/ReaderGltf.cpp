@@ -77,6 +77,10 @@ void ReaderGltf::processDocument(Handle(TDocStd_Document) hDoc)
     aShapeTool->GetShapes(shapeLabels);
     for (Standard_Integer i = 1; i <= shapeLabels.Length(); i++) {
         auto topLevelshape = shapeLabels.Value(i);
+        // FoamCAD F-9-22: an assembly (one per node and group) only places shapes that have their own labels
+        if (XCAFDoc_ShapeTool::IsAssembly(topLevelshape)) {
+            continue;
+        }
         TopoDS_Shape shape = aShapeTool->GetShape(topLevelshape);
         if (!shape.IsNull()) {
             TDF_LabelSequence subShapeLabels;
@@ -85,10 +89,12 @@ void ReaderGltf::processDocument(Handle(TDocStd_Document) hDoc)
                 aShapeTool->SetShape(topLevelshape, compound);
             }
             else {
-                aShapeTool->SetShape(topLevelshape, fixShape(shape));
+                // FoamCAD F-9-20: a mesh with one primitive has no sub-shapes, its material is on this label
+                fixLabel(hDoc, topLevelshape);
             }
         }
     }
+    aShapeTool->UpdateAssemblies();
 }
 
 // NOLINTNEXTLINE
@@ -98,37 +104,34 @@ TopoDS_Shape ReaderGltf::processSubShapes(
 )
 {
     TopoDS_Compound compound;
-    Handle(XCAFDoc_ShapeTool) aShapeTool = XCAFDoc_DocumentTool::ShapeTool(hDoc->Main());
-    Handle(XCAFDoc_ColorTool) aColorTool = XCAFDoc_DocumentTool::ColorTool(hDoc->Main());
-    Handle(XCAFDoc_VisMaterialTool) aVisTool = XCAFDoc_DocumentTool::VisMaterialTool(hDoc->Main());
 
     BRep_Builder builder;
     builder.MakeCompound(compound);
     for (Standard_Integer i = 1; i <= subShapeLabels.Length(); i++) {
-        auto faceLabel = subShapeLabels.Value(i);
-
-        // OCCT handles colors of a glTF with material labels but the ImportOCAF(2) class
-        // expects color labels. Thus, the material labels are converted into color labels.
-        Handle(XCAFDoc_VisMaterial) aVisMat = aVisTool->GetShapeMaterial(faceLabel);
-
-        Quantity_ColorRGBA rgba;
-        bool hasVisMat {false};
-        if (!aVisMat.IsNull()) {
-            rgba = aVisMat->BaseColor();
-            hasVisMat = true;
-        }
-
-        TopoDS_Shape face = aShapeTool->GetShape(faceLabel);
-        TopoDS_Shape fixed = fixShape(face);
-        builder.Add(compound, fixed);
-        aShapeTool->SetShape(faceLabel, fixed);
-
-        if (hasVisMat) {
-            aColorTool->SetColor(faceLabel, rgba, XCAFDoc_ColorSurf);
-        }
+        builder.Add(compound, fixLabel(hDoc, subShapeLabels.Value(i)));
     }
 
     return {std::move(compound)};
+}
+
+// NOLINTNEXTLINE
+TopoDS_Shape ReaderGltf::fixLabel(Handle(TDocStd_Document) hDoc, const TDF_Label& label)
+{
+    Handle(XCAFDoc_ShapeTool) aShapeTool = XCAFDoc_DocumentTool::ShapeTool(hDoc->Main());
+    Handle(XCAFDoc_ColorTool) aColorTool = XCAFDoc_DocumentTool::ColorTool(hDoc->Main());
+
+    // OCCT handles colors of a glTF with material labels but the ImportOCAF(2) class
+    // expects color labels. Thus, the material labels are converted into color labels.
+    Handle(XCAFDoc_VisMaterial) aVisMat = XCAFDoc_VisMaterialTool::GetShapeMaterial(label);
+
+    TopoDS_Shape fixed = fixShape(aShapeTool->GetShape(label));
+    aShapeTool->SetShape(label, fixed);
+
+    if (!aVisMat.IsNull()) {
+        aColorTool->SetColor(label, aVisMat->BaseColor(), XCAFDoc_ColorSurf);
+    }
+
+    return fixed;
 }
 
 bool ReaderGltf::cleanup() const

@@ -29,6 +29,10 @@ try:
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from icon_map import icon_path  # type: ignore[no-redef]
 try:
+    from .input_context import current_tab
+except ImportError:  # pragma: no cover - FoamCAD's flat module path
+    from input_context import current_tab  # type: ignore[no-redef]
+try:
     from .statusbar import user_message, user_warning
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from statusbar import user_message, user_warning  # type: ignore[no-redef]
@@ -37,9 +41,9 @@ try:
 except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
     from commands import _FoamCADCommand, invoke  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 PREF_PATH = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
 SAVE_PICTURE_PATH = "User parameter:BaseApp/Preferences/View"
@@ -169,13 +173,8 @@ def save_image(path: str, size, background: str, view=None) -> str:
     if size is None:
         widget_size = (1280, 720)
         try:
-            from PySide import QtWidgets
-
-            main = FoamGui.getMainWindow()
-            mdi = main.findChild(QtWidgets.QMdiArea)
-            sub = mdi.activeSubWindow() if mdi is not None else None
-            if sub is not None:
-                widget_size = (sub.widget().width(), sub.widget().height())
+            widget = view.graphicsView()  # BUG-4920: this view's own, also while no window is active
+            widget_size = (widget.width(), widget.height())
         except Exception:  # noqa: BLE001 - fall back to HD
             pass
         size = widget_size
@@ -543,7 +542,8 @@ def write_window_pdf(kind: str, view, widget, output: str) -> None:  # pragma: n
 
 
 def _active_window():  # pragma: no cover - GUI host
-    """(MDI view object, its widget) of the main window's current window; (None, None) when none is open."""
+    """(MDI view object, its widget) of the window in front; (None, None) when none is open. BUG-5114: no widget when the
+    tab shown is not that view's own (an undocked window)."""
     try:
         view = FoamGui.activeView()
     except Exception:  # noqa: BLE001 - no document open
@@ -551,9 +551,10 @@ def _active_window():  # pragma: no cover - GUI host
     try:
         from PySide6 import QtWidgets  # noqa: PLC0415
 
-        area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
-        sub = area.currentSubWindow() if area is not None else None
-        widget = sub.widget() if sub is not None else None
+        window = FoamGui.getMainWindow()
+        area = window.findChild(QtWidgets.QMdiArea)
+        tab = current_tab(area)
+        widget = tab.widget() if window.getWindows()[area.subWindowList().index(tab)] is view else None
     except Exception:  # noqa: BLE001
         widget = None
     return view, widget
@@ -568,7 +569,7 @@ def pdf_dialog():  # pragma: no cover - GUI host
         return pdf_form(lambda output: write_view_pdf(view, output), tr("the 3D view"))
     window, widget = _active_window()
     kind = pdf_kind(window)
-    if not kind or (kind == "widget" and widget is None):
+    if not kind or (kind != "page" and widget is None):
         return FoamGui.runCommand("Std_PrintPdf")
     what = {"page": tr("the drawing page"), "sheet": tr("the spreadsheet")}.get(kind, tr("the window"))
     return pdf_form(lambda output: write_window_pdf(kind, window, widget, output), what)
@@ -703,10 +704,12 @@ def build_views_dialog(window=None):  # pragma: no cover - GUI host
             restore_view(name)
             note.setText(tr("Restored {name}.").format(name=name))
         except ValueError as exc:
-            note.setText(str(exc))
+            note.setText(kernel_words(exc))
 
     def rename_to(new):
         name = current()
+        if left():
+            return
         if name is None:
             raise ValueError(tr("Pick a view first."))
         new = named_views.clean_name(new, existing=[n for n in view_names(doc()) if n != name])
@@ -717,15 +720,20 @@ def build_views_dialog(window=None):  # pragma: no cover - GUI host
         if name is None:
             note.setText(tr("Pick a view first."))
             return
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
         new, ok = QtWidgets.QInputDialog.getText(dialog, tr("Rename view"), tr("New name:"), text=name)
-        if ok:
+        if ok and not document_left(before):
             try:
                 rename_to(new)
             except ValueError as exc:
-                note.setText(str(exc))
+                note.setText(kernel_words(exc))
 
     def delete_current():
         name = current()
+        if left():
+            return
         if name is None:
             raise ValueError(tr("Pick a view first."))
         invoke("CAD.CAMERA.DELETE", then=refill, name=name)  # BUG-2855: one undo step
@@ -734,7 +742,7 @@ def build_views_dialog(window=None):  # pragma: no cover - GUI host
         try:
             delete_current()
         except ValueError as exc:
-            note.setText(str(exc))
+            note.setText(kernel_words(exc))
 
     listing.itemDoubleClicked.connect(on_restore)
     buttons["Restore"].clicked.connect(on_restore)
@@ -742,6 +750,9 @@ def build_views_dialog(window=None):  # pragma: no cover - GUI host
     buttons["Delete"].clicked.connect(on_delete)
     close.clicked.connect(dialog.accept)
     opened_on = doc()
+    from .doc_scoped import belong  # noqa: PLC0415
+
+    left = belong(dialog, dialog.reject)  # F-12-16
 
     def follow():
         """BUG-3217: views saved, renamed or deleted elsewhere (Save View, Structure, MCP, Undo) show while open."""
@@ -781,6 +792,13 @@ class NamedViews(_ViewsCommand):
 _OPEN: list = []
 
 
+def free_view_name(existing) -> str:
+    """The first "View N" not in *existing* (BUG-4793: the count + 1 could name a saved view)."""
+    used = {str(name).casefold() for name in existing}
+    return next(name for name in (tr("View {number}").format(number=n) for n in range(1, len(used) + 2))
+                if name.casefold() not in used)
+
+
 class SaveNamedView(_ViewsCommand):
     menu_text = "Save View"
     tool_tip = "Save the current camera (angle, zoom, perspective or orthographic) under a name"
@@ -789,11 +807,13 @@ class SaveNamedView(_ViewsCommand):
     def Activated(self):  # noqa: N802 - FoamCAD API
         from PySide import QtWidgets
 
+        from .options_host import document_left  # noqa: PLC0415
+
         doc = FoamApp.ActiveDocument
         existing = view_names(doc)
         name, ok = QtWidgets.QInputDialog.getText(FoamGui.getMainWindow(), tr("Save view"), tr("View name:"),
-                                                  text=tr("View {number}").format(number=len(existing) + 1))
-        if not ok:
+                                                  text=free_view_name(existing))
+        if not ok or document_left(doc):  # BUG-5047
             return
 
         def saved(result):
@@ -803,9 +823,18 @@ class SaveNamedView(_ViewsCommand):
 
         try:
             name = named_views.clean_name(name, existing=[])
+            used = next((view for view in existing if view.casefold() == name.casefold()), None)
+            if used is not None:  # BUG-4793: the saved view was replaced without a word
+                answer = QtWidgets.QMessageBox.question(
+                    FoamGui.getMainWindow(), tr("Save view"),
+                    tr("A view named {name!r} already exists. Replace it?").format(name=used),
+                    QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+                if answer != QtWidgets.QMessageBox.Yes or document_left(doc):
+                    return
+                name = used
             save_view(name, then=saved)
         except ValueError as exc:
-            user_warning(tr("[FoamCAD] Save View: {exc}\n").format(exc=exc))
+            user_warning(tr("[FoamCAD] Save View: {exc}\n").format(exc=kernel_words(exc)))
 
 
 def build_capture_dialog(window=None, turntable: bool = False):  # pragma: no cover - GUI host
@@ -950,7 +979,7 @@ def build_capture_dialog(window=None, turntable: bool = False):  # pragma: no co
             dialog.result_paths = done if turntable else [target]
             dialog.accept()
         except (ValueError, OSError) as exc:
-            message.setText(str(exc))
+            message.setText(kernel_words(exc))
 
     size.currentIndexChanged.connect(on_size)
     browse.clicked.connect(on_browse)
@@ -1036,7 +1065,7 @@ class AlignToSelection(_ViewsCommand):
         try:
             _point, _normal, rotation = _plane(doc, reference)
         except Exception as exc:  # noqa: BLE001 - CadApiError: not planar, not a face; said, not raised
-            user_warning(tr("[FoamCAD] Align to Selection: %s\n") % exc)
+            user_warning(tr("[FoamCAD] Align to Selection: %s\n") % kernel_words(exc))
             return
         view.setCameraOrientation(rotation)
 

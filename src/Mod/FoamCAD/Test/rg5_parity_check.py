@@ -512,7 +512,7 @@ def _cover_promoted_and_queries(outcomes: list, counter: list) -> None:
     # divergence this gate exists to find, so it must be comparable, and that
     # means it must be recorded in the shape the comparison already reads.
     try:
-        from foamcad.query import query_facade  # noqa: PLC0415
+        from foamcad.query import Query, query_facade  # noqa: PLC0415
 
         queries = query_facade(facade)
         for query_id in sorted(queries.query_ids()):

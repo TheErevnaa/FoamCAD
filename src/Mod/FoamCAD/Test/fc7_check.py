@@ -210,18 +210,24 @@ def main() -> int:
     # ------------------------------------------------------------------
     print("\n[5] Names survive an edit; doubt blocks until a human resolves it")
     #
-    # Exit criterion 4, through the front door. A native resize breaks the
-    # box's symmetry information the way FC8's parameter sweep does: the
-    # inlet's face is untouched (exact evidence, rung 5), the wall group's
-    # congruent faces are ambiguous (12.15 refuses to guess). The doubted
-    # variant must not publish until the reviewer answers -- that is the FC7
-    # hardening -- and must publish once they do.
+    # Exit criterion 4, through the front door. A native resize keeps every
+    # name on its own face (PLAN-038). A slot through the inlet leaves it on
+    # two faces: a critical name must not go on over a split unseen. The
+    # doubted variant must not publish until the reviewer answers -- that is
+    # the FC7 hardening -- and must publish once they do.
 
     inlet = next(r for r in regions.regions.values() if r.role.value == "inlet")
     inlet_sem_id = str(inlet.sem_id)
 
     box.Length = 150.0
     doc.recompute()
+    slot = doc.addObject("Part::Box", "Slot")
+    slot.Length, slot.Width, slot.Height = 20.0, 10.0, 60.0
+    slot.Placement.Base = FoamApp.Vector(-10.0, 25.0, -10.0)
+    cut = doc.addObject("Part::Cut", "Slotted")
+    cut.Base, cut.Tool = box, slot
+    doc.recompute()
+    facade.follow_names()  # what the window does after every native change
     # Any semantically active command reconciles the change (Contract A.2).
     result = run("SEM.VOLUME.CLASSIFY", region=next(
         str(r.sem_id) for r in regions.regions.values() if r.sem_id.kind.value == "volreg"
@@ -261,8 +267,15 @@ def main() -> int:
             f"reviewer accepts {region.display_name!r}",
         )
 
+    held = {str(m).rsplit("#", 1)[-1] for (_sem, revision), table in regions.memberships.items()
+            if revision == graph.head for m in table.members}
+    free = [f for f in (f"Slotted.Face{i}" for i in range(1, len(cut.Shape.Faces) + 1)) if f not in held]
+    check(len(free) == 3, f"only the slot's own three faces have no name ({free}; named {sorted(held)})")
+    result = run("SEM.SURFACE.CREATE", name="Slot walls", role="wall", members=free)
+    check(result.succeeded, f"the slot's own faces are named ({result.message})")
+
     report = publishable()
-    check(report["publishable"], "resolved, the package validates")
+    check(report["publishable"], f"resolved, the package validates {report['blocking']}")
 
     result = run("PUB.PUBLISH_PACKAGE", output_dir=str(out))
     check(result.succeeded, f"and publishes ({result.status.value})")

@@ -596,6 +596,36 @@ class TestSessionService(unittest.TestCase):
             self.assertNotIn("request-b", reopened.inflight)
             reopened.close()
 
+    def test_beside_a_dialog_only_what_runs_at_once_is_refused(self):
+        """PLAN-038 F-29-1: a command for the queue waits there, a read is free, a copy's commands are refused too."""
+        def dialog():
+            raise CadApiError(ErrorCode.BUSY_DOCUMENT, "a dialog is open in the GUI (Pad)", retryable=True)
+
+        def run(operation, kind=None, mode="execute"):
+            facade = _Facade()
+            service = SessionService(facade)
+            service.refuse_beside_dialog = dialog
+            if kind is not None:
+                facade.scheduler = SimpleNamespace(classify=lambda command: kind)
+                facade.submit = lambda command: SimpleNamespace(done=True, result=facade.execute(command))
+            response = service.execute_command(ApiRequest(operation, {}, mode=mode))
+            return facade.calls, response.errors[0]["code"] if response.errors else ""
+
+        refused = (0, "BUSY_DOCUMENT")
+        with patch.dict("os.environ", {"FOAMCAD_EXECUTION": ""}):
+            self.assertEqual(run("CAD.OBJECT.RENAME"), refused)
+            self.assertEqual(run("CAD.OBJECT.RENAME", "instant"), refused)
+            self.assertEqual(run("DOC.HISTORY.UNDO", "pinned"), refused)
+            self.assertEqual(run("DOC.SAVE", "pinned"), refused)
+            self.assertEqual(run("CAD.PRIMITIVE.CREATE", "routed"), (1, ""))
+            self.assertEqual(run("CAD.CAMERA.GET", "instant"), (1, ""))
+        service = SessionService(_Facade())
+        service.refuse_beside_dialog = dialog
+        with self.assertRaises(CadApiError):
+            service.workflow_call("put", {})
+        with self.assertRaises(CadApiError):
+            service.render_outline({"values": {"a": 1}})
+
     def test_live_gui_without_dispatcher_refuses_mutation(self):
         facade = _Facade()
         service = SessionService(facade, owner_mode="live_gui")

@@ -173,6 +173,7 @@ class TestPanelParsers(unittest.TestCase):
                                                          {"diameter": (10.0, "mm")}])
         with self.assertRaises(ValueError):
             GUI["hole_series"]("six")
+        self.assertEqual(GUI["hole_series"]("6,5:10,25"), [{"diameter": (6.5, "mm"), "depth": (10.25, "mm")}])
 
     def test_pattern_spacings_and_points(self):
         self.assertEqual(GUI["pattern_spacings"]("15; 30"), [(15.0, "mm"), (30.0, "mm")])

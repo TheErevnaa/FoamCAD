@@ -490,6 +490,16 @@ Document::RestoreState Document::stepRestore(double budgetMs)
         s.stage = Stage::Gui;
     };
 
+    auto linksPending = [&app]() {
+        return !app._pendingDocs.empty() || !app._pendingDocsReopen.empty();
+    };
+    // linked documents: opened by the synchronous path, which handles the chain
+    auto handOver = [&]() {
+        d->lastRestoreReason = "the file links other documents";
+        finish(false);
+        return RestoreState::Linked;
+    };
+
     RestoreState result = RestoreState::Running;
     s.clock.reset();
     try {
@@ -539,6 +549,11 @@ Document::RestoreState Document::stepRestore(double budgetMs)
                 case Stage::Objects:
                     try {
                         if (readObjectsStep(*s.reader, s.objects, timeUp)) {
+                            // BUG-4772: the links are known now; hand over before the data files
+                            // (shapes) are read, which the synchronous open reads again
+                            if (linksPending()) {
+                                return handOver();
+                            }
                             s.stage = Stage::Tail;
                         }
                     }
@@ -581,11 +596,8 @@ Document::RestoreState Document::stepRestore(double budgetMs)
                             "modified or not recovered at all. Look above for more specific "
                             "information about the objects involved.\n");
                     }
-                    if (!app._pendingDocs.empty() || !app._pendingDocsReopen.empty()) {
-                        // linked documents: opened by the synchronous path, which handles the chain
-                        d->lastRestoreReason = "the file links other documents";
-                        finish(false);
-                        return RestoreState::Linked;
+                    if (linksPending()) {  // a link in a data file, or an unreadable Document.xml
+                        return handOver();
                     }
                     // Notify PropertyXLink to attach newly opened documents and restore links
                     PropertyXLink::restoreDocument(*this);

@@ -17,6 +17,7 @@ in the build; without it this check fails by design.
 Run: python <gui_slot.py> <token> --runtime j --script Test/sketchgrid_snap_p24_gui_check.py --json <out>
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -109,6 +110,8 @@ def scenario(live, lane):
         lane.note("camera height %s mm: %.3f px/mm, device pixel ratio %s" % (height, scale["px_per_mm"],
                                                                               scale["dpr"]))
         live.open_tool("Sketcher_CreatePoint", wait_ms=1000)
+        live.gui(lambda _doc: __import__("Gui.ribbon", fromlist=["x"])._launch("Sketcher_CreatePoint", True))
+        time.sleep(1.0)  # OD-1 (owner 2026-12-19): as a double click starts it, for one point after another
         for (nx, ny), d in zip(nodes, CAPTURED + FREE):
             off = d / scale["px_per_mm"]
             at = [nx + off, ny + off, 0]

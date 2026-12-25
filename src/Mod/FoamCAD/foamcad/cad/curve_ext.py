@@ -30,6 +30,7 @@ from .curves import (
     _resolve,
     _t,
 )
+from .face_links import followed
 from .handlers import GeometryError, _doc, _foamcad, _object, _recompute, _record, _require
 from .units import UnitError, to_mm, to_scalar
 
@@ -520,8 +521,36 @@ def _mesh_of(obj):
     return Mesh.Mesh(shape.tessellate(max(shape.BoundBox.DiagonalLength * 1e-3, 1e-3)))
 
 
+def _mesh_print(obj) -> str:
+    """What tells one mesh from another, of the mesh a section is cut from ("" when it is not cut from a mesh)."""
+    mesh = getattr(obj.Source[0], "Mesh", None) if obj.Kind == "mesh_section" and obj.Source else None
+    if mesh is None:
+        return ""
+    box = mesh.BoundBox
+    return " ".join(f"{v:.9g}" for v in (mesh.CountPoints, mesh.CountFacets, mesh.Area, box.XMin, box.YMin, box.ZMin,
+                                         box.XMax, box.YMax, box.ZMax))
+
+
 class CurveToolFeature(_Proxy):
     """FeaturePython of the D5 curve tools: Kind, linked sources and the JSON parameters."""
+
+    def onDocumentRestored(self, obj):
+        super().onDocumentRestored(obj)
+        if "MeshRead" not in obj.PropertiesList:
+            self._note_mesh(obj)
+
+    @staticmethod
+    def _note_mesh(obj):
+        read = _mesh_print(obj)
+        if read and "MeshRead" not in obj.PropertiesList:
+            obj.addProperty("App::PropertyString", "MeshRead", "CurveTool", "The mesh the section was cut from")
+            obj.setEditorMode("MeshRead", 2)
+        if read and obj.MeshRead != read:
+            obj.MeshRead = read
+
+    def mustExecute(self, obj):
+        """F-5-7: a mesh put in the place of another does not mark what is made from it (it is an output of its object)."""
+        return "MeshRead" in obj.PropertiesList and obj.MeshRead != _mesh_print(obj)
 
     @staticmethod
     def setup(obj, kind, source, face=None, boundary=None, data=None):
@@ -574,17 +603,17 @@ class CurveToolFeature(_Proxy):
             other = other.Edges[0] if len(other.Edges) == 1 else _single_edge(other, bsrc)
             world = data.get("frame") == "world"  # BUG-2491: both curves in the world, the result back in obj's frame
             if world:
-                from .partdesign import from_world, to_world  # noqa: PLC0415
+                from .partdesign import result_from_world, to_world  # noqa: PLC0415
 
                 edge, other = to_world(src, edge), to_world(bsrc, other)
             shape, report = project_curves(edge, FoamApp.Vector(*data["direction"]), other,
                                            FoamApp.Vector(*data["target_direction"]))
-            return (from_world(obj, shape) if world else shape), report
+            return (result_from_world(obj, shape) if world else shape), report
         # BUG-2494: frame "world" reads the normal / point in the world: every linked shape goes there, the
         # result comes back into obj's frame. No key (every older feature): the sources' own frame.
         world = data.get("frame") == "world"
         if world:
-            from .partdesign import from_world, to_world  # noqa: PLC0415
+            from .partdesign import result_from_world, to_world  # noqa: PLC0415
 
             edge = to_world(src, edge)
         if kind == "offset":
@@ -595,24 +624,26 @@ class CurveToolFeature(_Proxy):
             normal = FoamApp.Vector(*data["normal"]) if data.get("normal") else None
             if chain:
                 shape, report = offset_chain(edge, data["distance"], normal)
-                return (from_world(obj, shape) if world else shape), report
+                return (result_from_world(obj, shape) if world else shape), report
             shape, report = offset_curve(edge, data["distance"], face, normal)
-            return (from_world(obj, shape) if world else shape), report
+            return (result_from_world(obj, shape) if world else shape), report
         if kind == "trim":
             bsrc, bsubs = obj.Boundary
             boundary = _element(bsrc, bsubs[0] if bsubs and bsubs[0] else "")
             boundary = to_world(bsrc, boundary) if world else boundary
             point = FoamApp.Vector(*data["point"]) if data.get("point") else None
             shape, report = trim_curve(edge, boundary, data["keep"], point, data.get("tolerance", 0.01))
-            return (from_world(obj, shape) if world else shape), report
+            return (result_from_world(obj, shape) if world else shape), report
         raise GeometryError(f"unknown curve tool kind {kind!r}")
 
+    @followed("Source", "Face", "Boundary")
     def execute(self, obj):
         if obj.Source is None:
             return
         shape, report = self.build(obj)
         obj.Shape = shape
         obj.Report = json.dumps(report, sort_keys=True)
+        self._note_mesh(obj)
 
 
 def _single_edge(shape, src):

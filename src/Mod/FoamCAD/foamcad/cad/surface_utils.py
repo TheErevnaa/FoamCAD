@@ -31,10 +31,10 @@ from __future__ import annotations
 
 import json
 import math
-import re
 
 from ..facade.envelope import OperationArtifact
 from ..facade.params import input_error
+from .face_links import followed, keyed, remember
 from .handlers import GeometryError, HandlerContext, _doc, _object, _recompute, _record
 from .thicken_result import RESULTS, _combine_with_target, _replaced, _result_target, result_options  # noqa: F401 - RESULTS: the spec enum source
 from .thicken_faces import face_offsets_option, resolve_face_offsets, thicken_per_face, varies
@@ -1578,22 +1578,13 @@ def cut_lines(pieces, limit=64, per_edge=24) -> list:
 # ------------------------------------------------------------------ features
 
 
-_ELEMENT = re.compile(r"(Face|Edge|Vertex)\d+$")
-
-
-def _element(sub):
-    """The indexed element name of a link sub-name; a link whose element map was lost reads '?Face1'."""
-    m = _ELEMENT.search(sub)
-    return m.group(0) if m else sub
-
-
 def _faces_of(links, world=False):
     """The linked faces; `world`: each in world coordinates (BUG-2491 ``frame="world"``)."""
     faces = []
     for obj, subs in links:
         subs = [s for s in (subs or []) if s]
         shape = _in_world(obj) if world else obj.Shape
-        faces.extend([shape.getElement(_element(s)) for s in subs] if subs else shape.Faces)
+        faces.extend([shape.getElement(s) for s in subs] if subs else shape.Faces)
     return faces
 
 
@@ -1616,12 +1607,12 @@ def _is_world(obj) -> bool:
 
 
 def _placed(obj, shape):
-    """The built shape in `obj`'s own frame: a world-frame build goes back through `from_world`."""
+    """The built shape in `obj`'s own frame: a world-frame build goes back through `result_from_world`."""
     if not _is_world(obj):
         return shape
-    from .partdesign import from_world  # noqa: PLC0415
+    from .partdesign import result_from_world  # noqa: PLC0415
 
-    return from_world(obj, shape)
+    return result_from_world(obj, shape)
 
 
 def _face_refs(links):
@@ -1630,7 +1621,7 @@ def _face_refs(links):
     for obj, subs in links:
         subs = [s for s in (subs or []) if s]
         if subs:
-            refs.extend(f"{obj.Name}.{_element(s)}" for s in subs)
+            refs.extend(f"{obj.Name}.{s}" for s in subs)
         else:
             refs.extend(f"{obj.Name}.Face{k + 1}" for k in range(len(obj.Shape.Faces)))
     return refs
@@ -1646,6 +1637,7 @@ def _per_face(links, mapping, default):
 class _Feature:
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj, *(prop for prop in ("FaceDistances", "FaceOffsets") if prop in obj.PropertiesList))
 
     def __getstate__(self):
         return None
@@ -1671,6 +1663,7 @@ class SurfaceExtendFeature(_Feature):
         obj.Edge, obj.Face, obj.Length, obj.Mode, obj.WholeBoundary = edge_link, face_link, length, mode, whole
         SurfaceExtendFeature(obj)
 
+    @followed("Edge", "Face")
     def execute(self, obj):
         (fo, (fs,)) = obj.Face
         face = fo.Shape.getElement(fs)
@@ -1682,13 +1675,45 @@ class SurfaceExtendFeature(_Feature):
         obj.Shape = out
 
 
-ANCHOR_VERSION = 2
+ANCHOR_VERSION = 3
+#: The parameters of a surface that measure no length or angle: a pick keeps its share of the face's range there. On any
+#: other kind of surface (a spline) both.
+_SHARED = {"Plane": "", "Cylinder": "", "Cone": "", "Sphere": "", "Toroid": "", "SurfaceOfExtrusion": "u",
+           "SurfaceOfRevolution": "v"}
 
 
-def _anchors(faces, points, tool_faces=()):
-    """Anchors v2 (BUG-1840): per pick point {"s": "source"|"tool", "i": face index, "u", "v"} (u, v normalized
-    to the face's parameter range) on the nearest of the source faces and, for a mutual trim, the tool faces;
-    None when no face is within PICK_MM (the point is then used as given)."""
+def _anchor_at(face, u, v):
+    """{"u", "v"} of an anchor v3 for the surface parameters (u, v) of `face`."""
+    u0, u1, v0, v1 = face.ParameterRange
+    shared = _SHARED.get(type(face.Surface).__name__, "uv")
+    return {"u": (u - u0) / (u1 - u0) if "u" in shared else u, "v": (v - v0) / (v1 - v0) if "v" in shared else v}
+
+
+def _anchor_point(face, anchor):
+    """The point an anchor v3 marks on `face`; a pick the face no longer reaches goes to its nearest end."""
+    shared = _SHARED.get(type(face.Surface).__name__, "uv")
+    u0, u1, v0, v1 = face.ParameterRange
+
+    def at(key, low, high, period):
+        value = anchor[key]
+        if key in shared:
+            return low + value * (high - low)
+        if period:  # the same place, counted in the turn this face uses
+            value += math.ceil((low - value) / period - 1e-9) * period
+            if value > high:
+                value = high if value - high < low + period - value else low
+        return min(max(value, low), high)
+
+    surface = face.Surface
+    return face.valueAt(at("u", u0, u1, surface.UPeriod() if surface.isUPeriodic() else 0.0),
+                        at("v", v0, v1, surface.VPeriod() if surface.isVPeriodic() else 0.0))
+
+
+def _anchors(faces, points, tool_faces=(), near=PICK_MM):
+    """Anchors v3: per pick point {"s": "source"|"tool", "i": face index, "u", "v"} on the nearest of the source faces
+    and, for a mutual trim, the tool faces (BUG-1840); None when no face is within `near` (the point is then used as
+    given). u and v are the surface's own parameters, so a face made longer leaves the pick where it is; v2 kept them
+    as a share of the face, and the pick crossed the cut (PLAN-038 F-5-4)."""
     FoamApp, Part = _foamcad()
     pool = [("source", i, f) for i, f in enumerate(faces)] + [("tool", i, f) for i, f in enumerate(tool_faces)]
     out = []
@@ -1696,23 +1721,26 @@ def _anchors(faces, points, tool_faces=()):
         try:
             vertex = Part.Vertex(FoamApp.Vector(*p))
             side, i, face = min(pool, key=lambda e: e[2].distToShape(vertex)[0])
-            if face.distToShape(vertex)[0] > PICK_MM:
+            gap, pairs, _infos = face.distToShape(vertex)
+            if gap > near:
                 out.append(None)
                 continue
-            u0, u1, v0, v1 = face.ParameterRange
-            u, v = face.Surface.parameter(vertex.Point)
-            out.append({"s": side, "i": i, "u": (u - u0) / (u1 - u0), "v": (v - v0) / (v1 - v0)})
+            at = vertex.Point if near == PICK_MM else pairs[0][0]
+            out.append({"s": side, "i": i, **_anchor_at(face, *face.Surface.parameter(at))})
         except Exception:  # noqa: BLE001 - keep the fixed point
             out.append(None)
     return out
 
 
-def _anchor_doc(entries):
-    return json.dumps({"version": ANCHOR_VERSION, "points": entries})
+def _anchor_doc(entries, faces=(), tool_faces=(), at=()):
+    """`at`: where the points were with these faces. The anchors name a face by its place in the list, which changes
+    when a face is cut in several (PLAN-038 F-5-1)."""
+    return json.dumps({"version": ANCHOR_VERSION, "points": entries, "counts": [len(faces), len(tool_faces)],
+                       "at": [list(p) for p in at]})
 
 
 def _anchor_entries(raw):
-    """(version, entries) from the stored text: the v2 object, the v1 list ([face, u, v] on source faces) or empty."""
+    """(version, entries) from the stored text: the object of v2 and v3, the v1 list ([face, u, v] on source faces) or empty."""
     try:
         data = json.loads(raw) if raw else []
     except ValueError:
@@ -1732,8 +1760,7 @@ def _anchored(faces, points, anchors, tool_faces=()):
         pool = tool_faces if a and a.get("s") == "tool" else faces
         if a and a["i"] < len(pool):
             try:
-                u0, u1, v0, v1 = pool[a["i"]].ParameterRange
-                q = pool[a["i"]].valueAt(u0 + a["u"] * (u1 - u0), v0 + a["v"] * (v1 - v0))
+                q = _anchor_point(pool[a["i"]], a)
                 out.append((q.x, q.y, q.z))
                 continue
             except Exception:  # noqa: BLE001
@@ -1768,7 +1795,8 @@ class SurfaceTrimFeature(_Feature):
         obj.addProperty("App::PropertyString", "AnchorNote", "Trim",
                         "What the last recompute did with the pick points (migration, a point that landed on a cut)")
         tool_faces = _faces_of(tool, world) if mutual and _tool_has_faces(tool) else ()
-        obj.Anchors = _anchor_doc(_anchors(_faces_of(source, world), points, tool_faces))
+        faces = _faces_of(source, world)
+        obj.Anchors = _anchor_doc(_anchors(faces, points, tool_faces), faces, tool_faces, points)
         obj.Project = direction is not None
         if direction is not None:
             obj.Direction = direction
@@ -1781,7 +1809,8 @@ class SurfaceTrimFeature(_Feature):
 
     def _migrate(self, obj, faces, tool_faces):
         """A document saved before BUG-1840 has no Anchors (or v1 anchors without tool-side picks): derive them
-        once from the stored points on the current faces and record that it happened."""
+        once from the stored points on the current faces and record that it happened. The shares of v1 and v2 become
+        parameters of the surface (F-5-4), read on the face as it was saved: that is where the pick lay."""
         had = "Anchors" in obj.PropertiesList
         if not had:
             obj.addProperty("App::PropertyString", "Anchors", "Trim", "JSON: pick points as (face, u, v) (BUG-1840)")
@@ -1791,12 +1820,22 @@ class SurfaceTrimFeature(_Feature):
         if version >= ANCHOR_VERSION and len(entries) == len(obj.Points):
             return
         fresh = _anchors(faces, [tuple(p) for p in obj.Points], tool_faces)
-        if version == 1:
-            fresh = [e if e is not None else f for e, f in zip(entries + [None] * len(fresh), fresh)]
-        obj.Anchors = _anchor_doc(fresh)
+        if version:
+            entries += [None] * (len(fresh) - len(entries))
+            for k, e in enumerate(entries[:len(fresh)]):
+                pool = tool_faces if e and e.get("s") == "tool" else faces
+                if e and e["i"] < len(pool):
+                    u0, u1, v0, v1 = pool[e["i"]].ParameterRange
+                    fresh[k] = {**e, **_anchor_at(pool[e["i"]], u0 + e["u"] * (u1 - u0), v0 + e["v"] * (v1 - v0))}
+                elif version == 2:
+                    fresh[k] = e  # no face within reach at the pick: the fixed point stays
+        obj.Anchors = _anchor_doc(fresh, faces, tool_faces, _anchored(faces, obj.Points, _anchor_doc(fresh), tool_faces))
+        if version == 2 and len(entries) == len(fresh):
+            return
         obj.AnchorNote = ("migrated: anchors derived on load from the stored pick points (document saved before "
-                          "BUG-1840)" if not had else "migrated: anchors upgraded to v2 (tool-side picks anchored)")
+                          "BUG-1840)" if not had else "migrated: anchors upgraded to v3 (tool-side picks anchored)")
 
+    @followed()
     def execute(self, obj):
         _, Part = _foamcad()
         world = _is_world(obj)
@@ -1806,7 +1845,13 @@ class SurfaceTrimFeature(_Feature):
         tool_faces = self._tool_faces(obj)
         self._migrate(obj, faces, tool_faces)
         stored = [tuple(p) for p in obj.Points]
-        points = _anchored(faces, stored, obj.Anchors, tool_faces)
+        data = json.loads(obj.Anchors)
+        if data.get("counts", [len(faces), len(tool_faces)]) != [len(faces), len(tool_faces)]:
+            data["points"] = _anchors(faces, data["at"], tool_faces, near=math.inf)
+        points = _anchored(faces, stored, json.dumps(data), tool_faces)
+        now = _anchor_doc(data["points"], faces, tool_faces, points)
+        if now != obj.Anchors:
+            obj.Anchors = now
         out, report = trim(faces, tool, obj.Mode, points,
                            tuple(obj.Direction) if obj.Project else None, bool(getattr(obj, "Mutual", False)),
                            on_cut="nearest", prefer=stored)
@@ -1820,7 +1865,7 @@ class SurfaceTrimFeature(_Feature):
         obj.Shape = _placed(obj, out)
 
     def onDocumentRestored(self, obj):
-        obj.Proxy = self
+        super().onDocumentRestored(obj)
         try:  # a pre-BUG-1840 document: derive the anchors now when the linked faces are readable, else on recompute
             self._migrate(obj, _faces_of(obj.Source, _is_world(obj)), self._tool_faces(obj))
         except Exception:  # noqa: BLE001 - execute() migrates
@@ -1861,8 +1906,9 @@ class SurfaceOffsetFeature(_Feature):
         obj.setEditorMode("Method", 1)
         SurfaceOffsetFeature(obj)
 
+    @followed()
     def execute(self, obj):
-        mapping = json.loads(getattr(obj, "FaceDistances", "") or "{}")
+        mapping = keyed(obj, "FaceDistances")
         if mapping:
             dists = _per_face(obj.Source, {k: (v, v) for k, v in mapping.items()},
                               (float(obj.Distance), float(obj.Distance)))
@@ -1937,9 +1983,11 @@ class SurfaceThickenFeature(_Feature):
         """Hand over the solid the handler already verified, so the first recompute need not repeat it."""
         self._seed = (self.key(faces, values), solid)
 
+    @followed()
     def execute(self, obj):
         walls = self.walls_of(obj)
         faces, values = _faces_of(obj.Source), (*self.values(obj), *walls)
+        keyed(obj, "FaceOffsets")
         mapping = self.face_offsets_of(obj)
         seed, self._seed = getattr(self, "_seed", None), None
         if seed is not None and seed[0] == self.key(faces, (*values, tuple(sorted(mapping.items())))):

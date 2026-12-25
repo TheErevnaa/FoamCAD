@@ -165,7 +165,8 @@ def main():
         report = [a.payload for a in getattr(result, "artifacts", ()) if a.kind == "clearance_report"]
         minimum = report[0]["minimum_clearance_mm"] if report else None
         check(bool(getattr(result, "succeeded", False)) and minimum is not None and abs(minimum - 20.0) < 1e-6,
-              "%s: Clearance gives a reading of 20 mm" % case, "%s; %s" % (minimum, said[:300]))
+              "%s: Clearance gives a reading of 20 mm" % case, "%s; %s; %r; %s" % (
+                  minimum, said[:300], result, getattr(dock, "_foamcad_status", None) and dock._foamcad_status.text()))
         check("no object named" not in said, "%s: no unresolved reference" % case)
         close_tool()
 

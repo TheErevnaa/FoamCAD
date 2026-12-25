@@ -336,8 +336,10 @@ def _magnitude(value):
 
 
 def _numbers(text, label):
+    from foamcad.cad.number_text import read_list  # noqa: PLC0415
+
     try:
-        return [float(part) for part in str(text).replace(";", ",").split(",") if part.strip()]
+        return read_list(str(text))
     except ValueError:
         raise ValueError(tr("%s: numbers separated by commas") % tr(label)) from None
 

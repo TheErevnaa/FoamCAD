@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from .handlers import GeometryError
+from .handlers import GeometryError, input_error
 
 #: An edge shorter than this share of its section's size (or 1e-6 mm) is a zero-length edge.
 ZERO_EDGE_REL = 1.0e-6
@@ -515,16 +515,31 @@ def is_guided(obj) -> bool:
             and type(getattr(obj, "Proxy", None)).__name__ == GUIDED_PROXY)
 
 
+#: `fault` codes of what the kernel built wrong and reports valid (PLAN-038 F-3-11): a solid without a volume, and
+#: a sweep whose profile no longer fits round a bend of its path (CAD.SWEEP refuses that one when it is made).
+NO_VOLUME, SWEEP_FOLDS = "NO_VOLUME", "SWEEP_FOLDS"
+
+
+#: PartDesign's sweeps: a stock command makes them, FoamCAD's commands edit them and what they are built from.
+PIPE_TYPES = ("PartDesign::AdditivePipe", "PartDesign::SubtractivePipe")
+
+
+def is_sweep(obj) -> bool:
+    return getattr(obj, "TypeId", "") in ("Part::Sweep", *PIPE_TYPES) or (
+        getattr(obj, "TypeId", "") == "Part::FeaturePython"
+        and type(getattr(obj, "Proxy", None)).__name__ == "SweepFeature")
+
+
 def is_loft(obj) -> bool:
-    """Whether `obj` is a feature `fault` judges: a loft over sections, or a guided loft."""
-    return getattr(obj, "TypeId", "") in LOFT_TYPES or is_guided(obj)
+    """Whether `obj` is a feature `fault` judges: a loft over sections, a guided loft, or a sweep."""
+    return getattr(obj, "TypeId", "") in LOFT_TYPES or is_guided(obj) or is_sweep(obj)
 
 
 def features(doc) -> list:
     """The loft features of the document `doc` (`is_loft`), found by type."""
     from .handlers import objects_of_types  # noqa: PLC0415
 
-    return [o for o in objects_of_types(doc, (*LOFT_TYPES, "Part::FeaturePython")) if is_loft(o)]
+    return [o for o in objects_of_types(doc, (*LOFT_TYPES, *PIPE_TYPES, "Part::Sweep", "Part::FeaturePython")) if is_loft(o)]
 
 
 class _SubSection:
@@ -599,7 +614,26 @@ def _loft_failure(obj, links):
     if len(links) < 2:
         return None
     sections = [describe(target if sub is None else _SubSection(target, sub)) for target, sub in links]
-    return analyse(sections, bool(getattr(obj, "Closed", False)))[1] or built_fold(obj, sections)
+    closed = bool(getattr(obj, "Closed", False))
+    hint = "Turn Closed off, or give sections that form a ring." if closed else ""
+    return analyse(sections, closed)[1] or built_fold(obj, sections) or _no_volume(obj, hint)
+
+
+def _no_volume(obj, hint=""):
+    """The failure of a feature whose solid the kernel built without a sound volume, or None."""
+    from .safe_solid import result_problem  # noqa: PLC0415
+
+    shape = _built(obj)
+    if shape is None or not shape.Solids or not result_problem(shape, shape):
+        return None
+    return NO_VOLUME, "the result has no sound volume", hint, None
+
+
+def _sweep_failure(obj):
+    from .features import sweep_fault  # noqa: PLC0415
+
+    text = sweep_fault(obj)
+    return (SWEEP_FOLDS, text, "", None) if text else _no_volume(obj)
 
 
 def _guided_failure(obj):
@@ -646,6 +680,15 @@ def fault(obj):
         signature = ("guided", *(tuple((target.Name, subs) for target, subs in family) for family in curves))
         owners = [target for family in curves for target, _ in family]
         compute = lambda: _guided_failure(obj)  # noqa: E731
+    elif is_sweep(obj):
+        try:
+            path, subs = obj.Spine
+            links = _links(obj)
+            signature = ("sweep", path.Name, tuple(subs or ()), tuple((target.Name, sub) for target, sub in links))
+            owners = [*(target for target, _ in links), path, obj]  # every option of a sweep is in its own shape
+        except Exception:  # noqa: BLE001 - not the feature this reader knows
+            return None
+        compute = lambda: _sweep_failure(obj)  # noqa: E731
     else:
         return None
     try:
@@ -700,8 +743,16 @@ def blamed(obj, found: dict):
     return None
 
 
-def feature_error(obj, failure, operation: str) -> LoftPrecheckError:
+def feature_error(obj, failure, operation: str) -> GeometryError:
     """The refusal of a command that would leave the loft feature `obj` with the fault `failure`."""
+    if failure["code"] == NO_VOLUME:
+        reason = "the result has no sound volume. Nothing was changed."
+        if failure["hint"]:
+            reason = ("the result has no sound volume. Nothing was changed. Turn Closed off, or give sections that form "
+                      "a ring.")
+        return input_error(GeometryError(f"{obj.Label}: {reason}"))
+    if failure["code"] == SWEEP_FOLDS:
+        return input_error(GeometryError(f"{obj.Label}: {failure['message']}"))
     error = LoftPrecheckError(failure["code"], f"{operation}: loft {obj.Name}: {failure['message']}; OpenCascade "
                               f"builds such a loft as a wrong shape it reports valid, so the command was refused",
                               failure["hint"], {"station": failure["station"]})

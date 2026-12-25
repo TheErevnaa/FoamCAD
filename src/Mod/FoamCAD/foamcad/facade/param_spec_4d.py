@@ -126,7 +126,6 @@ SPEC_4D = {
         'distances': P(ListOf(LENGTH, min_items=1), 'Distance of each axis from the previous one (the first is '
                                                      'usually 0); overrides count and spacing.',
                        default='count axes spacing apart'),
-        'ifc_type': _IFC,
         'label': _LABEL,
         'length': P(LENGTH, 'Length of the axes.', default='3000 mm'),
         'level': _LEVEL,
@@ -136,7 +135,6 @@ SPEC_4D = {
     },
     'CAD.BIM.AXIS_SYSTEM': {
         'axes': P(OBJECTS, 'Arch axis sets the system combines.', required=True),
-        'ifc_type': _IFC,
         'label': _LABEL,
         'level': _LEVEL,
     },
@@ -181,9 +179,11 @@ SPEC_4D = {
                           default='none (left out)'),
         'density': P(Number(0, exclusive_min=True), "Density in kg/m³; a fluid's at 20 °C and 1 atm.",
                      required=True),
+        'id': P(STRING, 'The id of the user material to change; name may then be a new name for it.',
+                default='none (by name)'),
         'kind': P(Enum(source='cad.material_library:KINDS'), "A solid or a fluid.", default="'solid'"),
-        'name': P(STRING, "The material's name. Its id is user.<name>, so it never replaces a library "
-                          "material; the same name again changes that user material.", required=True),
+        'name': P(STRING, "The material's name. Its id starts with user. and is made from the name; it never replaces "
+                          "another material. The same name again changes that user material.", required=True),
         'source': P(STRING, 'Where the values come from (a data sheet, a standard, a measurement); shown with '
                             'the material everywhere.', default="'typed by the user, no source given'"),
         'specific_heat': P(Number(0, exclusive_min=True), "A fluid's specific heat in J/(kg·K).",

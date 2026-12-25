@@ -8,6 +8,8 @@
 3. New Project makes the next model (Design_01) at once, also saving into the design folder.
 4. Opening a file while the started model is untouched closes it: no stray Design tab is left.
 5. Without a project a new model has no file: it stays temporary until Save As names it.
+6. BUG-5117: New Project gives the same scene, lights and grid in a project as without one, once and with no
+   changed mark; an opened file gets none, also one with the name of a model just made.
 """
 import os as _os_bug4533  # BUG-4533: GUI checks walk top-level widgets / item-view models via _qt_live
 import sys as _sys_bug4533
@@ -53,16 +55,22 @@ def main():
             settle(0.1)
         return bool(cond())
 
+    def contents(doc):
+        return sorted((o.TypeId, o.Name) for o in doc.Objects) if doc is not None else None
+
     def front_tab():
         tabs = FoamGui.getMainWindow().findChild(QtWidgets.QTabWidget, "FoamCADRibbonTabs")
         return i18n.tab_key(tabs, tabs.currentIndex()) if tabs is not None else None
 
     params = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD")
     stored = params.GetBool("StartWithDesign", True)
+    scene_params = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/FoamCAD/Scene")
+    auto_scene = ("AutoScene" in scene_params.GetBools(), scene_params.GetBool("AutoScene", True))
     root = tempfile.mkdtemp(prefix="p32start-")
     old_env = os.environ.get(project_files.PROJECT_ENV)
     try:
         params.SetBool("StartWithDesign", True)
+        scene_params.SetBool("AutoScene", True)
         design = project_files.set_project(root)
         file_tab.project_changed()
         until(lambda: FoamGui.getMainWindow().isVisible(), 30.0)
@@ -176,6 +184,9 @@ def main():
               and os.path.normcase(new.FileName) == os.path.normcase(expected),
               "3 New Project makes a model saving into the design folder at once: %r %r" % (
                   getattr(new, "Label", None), getattr(new, "FileName", None)))
+        in_project = contents(new)
+        check(new is not None and not FoamGui.getDocument(new.Name).Modified,
+              "6 New Project in a project is not marked as changed")
 
         # 2 Save writes there with no dialog
         new.addObject("Part::Box", "Box")
@@ -209,11 +220,39 @@ def main():
         loose = FoamApp.ActiveDocument
         check(loose is not None and not loose.FileName,
               "5 without a project a new model has no file until Save As: %r" % getattr(loose, "FileName", None))
+        settle(1.0)
+        check(contents(loose) and in_project == contents(loose),
+              "6 New Project has the same scene in a project as without one: %s / %s" % (in_project, contents(loose)))
+        FoamApp.closeDocument(loose.Name)
+
+        # 6 a file with the name of the model just made, opened in the same turn as that one is closed
+        project_files.set_project(root)
+        os.remove(expected)
+        plain = FoamApp.newDocument("Design_00")
+        plain.addObject("Part::Box", "Box")
+        plain.recompute()
+        plain.saveAs(expected)
+        FoamApp.closeDocument(plain.Name)
+        kept = expected + ".kept"
+        os.replace(expected, kept)  # so that the next New Project takes this name
+        FoamGui.runCommand(cmd)
+        made = FoamApp.ActiveDocument
+        same = os.path.normcase(made.FileName) == os.path.normcase(expected)
+        FoamApp.closeDocument(made.Name)
+        os.replace(kept, expected)
+        opened = FoamApp.openDocument(expected)
+        settle(1.5)
+        check(same and opened.Name == "Design_00" and contents(opened) == [("Part::Box", "Box")],
+              "6 an opened file gets no scene: %s %s" % (same, contents(opened)))
     except Exception:
         traceback.print_exc()
         check(False, "the check completes without exception")
     finally:
         params.SetBool("StartWithDesign", stored)
+        if auto_scene[0]:
+            scene_params.SetBool("AutoScene", auto_scene[1])
+        else:
+            scene_params.RemBool("AutoScene")
         if old_env is None:
             os.environ.pop(project_files.PROJECT_ENV, None)
         else:

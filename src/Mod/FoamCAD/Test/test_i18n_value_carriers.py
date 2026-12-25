@@ -105,7 +105,7 @@ class ValueCarrierTests(unittest.TestCase):
             shown = result_text.plain_message(warning)
             self.assertEqual(result_text.facade_text("cancelled while running"), "«cancelled while running»")
             self.assertEqual(result_text.facade_text("a worker said something new"), "a worker said something new")
-        self.assertTrue(shown.startswith("Pull planar: «Body's tolerances were repaired: max 3.618 mm -> 0.0244"),
+        self.assertTrue(shown.startswith("«Pull planar»: «Body's tolerances were repaired: max 3.618 mm -> 0.0244"),
                         shown)
         self.assertIn("4 vertex(es)", shown)
         self.assertEqual(result_text.plain_message(warning), warning.replace("DIRECT.PULL.PLANAR", "Pull planar"))
@@ -136,8 +136,7 @@ class ValueCarrierTests(unittest.TestCase):
         """A region role (SemanticRole code): the row and the facade request keep the code; the region table, the
         Classify menu, the readouts and the merge refusal draw ``role_text(code)``. Every code has a word, and the
         words (and the joined Keep-structure help, looked up whole) are in the catalogue."""
-        with _STUBS:  # panel imports FoamApp / FoamGui
-            from Gui import i18n_extract, panel, result_text  # noqa: PLC0415
+        from Gui import i18n_extract, panel, result_text  # noqa: PLC0415
         from foamcad.semantic.region import SemanticRole  # noqa: PLC0415
         self.assertEqual(set(result_text.ROLE_WORDS) - {"unassigned face"}, {role.value for role in SemanticRole})
         wall = {"sem_id": "surfreg_1", "role": "wall"}
@@ -172,8 +171,9 @@ class ChoiceFieldTests(unittest.TestCase):
 
     def setUp(self):
         self.QtWidgets = _qt()
-        with _STUBS:
-            from Gui import options_host, solid_options
+        # BUG-4911: not in a second `with _STUBS`: setUpModule holds them, and leaving the inner one took them out for
+        # the rest of the module, so a later import made a second options_host next to a solid_options that stayed.
+        from Gui import options_host, solid_options
         self.host, self.solid = options_host, solid_options
         patcher = patch_modules({"PySide": _pyside(self.QtWidgets)})
         patcher.start()

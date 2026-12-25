@@ -201,6 +201,15 @@ def inside(point, box, slack=0.0):
     return box[0] - slack <= point[0] <= box[2] + slack and box[1] - slack <= point[1] <= box[3] + slack
 
 
+def zero_point(handle, value):
+    """Where a linear *handle* of a ui_state row stood at value 0: it is drawn at its pick plus *value* mm (BUG-3555:
+    the handle follows the value, the default included), so its start is that far back along ``increase``."""
+    centre, step, scale = handle.get("centre"), handle.get("increase"), handle.get("pixels_per_mm")
+    if not centre or not step or not scale or not value:
+        return centre
+    return [centre[0] - step[0] * value * scale, centre[1] - step[1] * value * scale]
+
+
 def follows(before, after, delta_value, pixels_per_mm, rel=0.35, floor=4.0, pixels_per_mm_after=None):
     """Did a handle drawn at *before* move to *after* (view pixels) as its value changed by *delta_value* mm?
     Expected travel is |delta| * pixels_per_mm (the mean of the scale at both ends when *pixels_per_mm_after* is

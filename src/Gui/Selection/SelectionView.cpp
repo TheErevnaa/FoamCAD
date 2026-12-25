@@ -197,6 +197,9 @@ void SelectionView::onSelectionChanged(const SelectionChanges& Reason)
         list << QString::fromUtf8(Reason.pObjectName);
         App::Document* doc = App::GetApplication().getDocument(Reason.pDocName);
         App::DocumentObject* obj = doc->getObject(Reason.pObjectName);
+        if (!obj) {
+            return;  // FoamCAD (BUG-5070): deleted by another observer of this message
+        }
         getSelectionName(str, Reason.pDocName, Reason.pObjectName, Reason.pSubName, obj);
 
         // insert the selection as item
@@ -222,11 +225,21 @@ void SelectionView::onSelectionChanged(const SelectionChanges& Reason)
     else if (Reason.Type == SelectionChanges::RmvSelection) {
         App::Document* doc = App::GetApplication().getDocument(Reason.pDocName);
         App::DocumentObject* obj = doc->getObject(Reason.pObjectName);
-        getSelectionName(str, Reason.pDocName, Reason.pObjectName, Reason.pSubName, obj);
-        // remove all items
-        QList<QListWidgetItem*> l = selectionView->findItems(selObject, Qt::MatchStartsWith);
-        if (l.size() == 1) {
-            delete l[0];
+        if (obj) {
+            getSelectionName(str, Reason.pDocName, Reason.pObjectName, Reason.pSubName, obj);
+            // remove all items
+            QList<QListWidgetItem*> l = selectionView->findItems(selObject, Qt::MatchStartsWith);
+            if (l.size() == 1) {
+                delete l[0];
+            }
+        }
+        else {  // FoamCAD (BUG-5070): the object is deleted by now, its items go by its name
+            const QStringList gone {QString::fromUtf8(Reason.pDocName), QString::fromUtf8(Reason.pObjectName)};
+            for (int i = selectionView->count() - 1; i >= 0; --i) {
+                if (selectionView->item(i)->data(Qt::UserRole).toStringList().mid(0, 2) == gone) {
+                    delete selectionView->item(i);
+                }
+            }
         }
     }
     else if (Reason.Type == SelectionChanges::SetSelection) {
@@ -242,6 +255,9 @@ void SelectionView::onSelectionChanged(const SelectionChanges& Reason)
 
             App::Document* doc = App::GetApplication().getDocument(it.DocName);
             App::DocumentObject* obj = doc->getObject(it.FeatName);
+            if (!obj) {
+                continue;
+            }
             getSelectionName(str, it.DocName, it.FeatName, it.SubName, obj);
             QListWidgetItem* item = new QListWidgetItem(selObject, selectionView);
             item->setData(Qt::UserRole, list);

@@ -69,6 +69,10 @@ class EscStopsARunningCommit3769(unittest.TestCase):
         close = text[text.index("    def close_options("):]
         self.assertRegex(close[:close.index("\n    def ", 10)], r"not detached\[0\][\s\S]*waiting\.cancel\(\)")
 
+    def test_the_cancel_button_says_that_the_apply_goes_on(self):
+        """BUG-5121: the panel closed and the job ran on without a word. Shown live in bug5121_shell_limit_gui_check."""
+        self.assertIn("Shell: Done was pressed, so it is still being applied", options_host.still_applying_text("Shell"))
+
 
 # -- BUG-4126 ------------------------------------------------------------------------------------------------
 
@@ -277,12 +281,14 @@ class ReadsLeaveTheShownTab4128(unittest.TestCase):
 
     def test_every_read_passes_front_false(self):
         text = _source("Gui/input_tools.py")
-        for name in ("_probe", "_handles", "_pill", "_view_state", "_screenshot"):
+        for name in ("_probe", "_handles", "_pill", "_view_state"):
             body = text[text.index("\ndef %s(" % name):]
             body = body[:body.index("\ndef ", 5)]
             calls = re.findall(r"_view_widgets\(document[^)]*\)", body)
             self.assertTrue(calls, name)
             self.assertTrue(all("front=False" in c for c in calls), (name, calls))
+        body = text[text.index("\ndef _screenshot("):]  # BUG-5073: grabs the tabs as they are, asks for no view
+        self.assertNotIn("_view_widgets(", body[:body.index("\ndef ", 5)])
 
     def test_a_view_click_says_which_document_it_hit(self):
         body = _source("Gui/input_tools.py")

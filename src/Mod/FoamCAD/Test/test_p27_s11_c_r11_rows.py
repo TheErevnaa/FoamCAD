@@ -141,7 +141,7 @@ class TestBug4440DialogStartFolder(unittest.TestCase):
             self.assertNotEqual(self.default("", documents, ""), cwd)
 
     def test_file_dialog_falls_back_to_the_default_folder(self):
-        self.assertRegex(body("Gui/options_host.py", "file_dialog"),
+        self.assertRegex(body("Gui/options_host.py", "_file_dialog"),
                          re.escape("start = dialog_folder(key) or default_dialog_folder()"))
 
 
@@ -181,7 +181,7 @@ class TestBug4442PopupsInScreenshots(unittest.TestCase):
     def test_ui_state_and_view_capture_window_paint_the_same_overlays(self):
         self.assertIn("paint_overlays(image, window)", body("Gui/input_tools.py", "_screenshot"))
         capture = body("Gui/agent_session.py", "capture_view")
-        window_branch = capture[capture.index("image = _grab_window(view)"):]
+        window_branch = capture[capture.index("image = grab_widget("):]
         self.assertLess(window_branch.index("paint_overlays(image"), window_branch.index('image.save(args["path"]'))
 
     def test_the_scene_only_reply_says_what_it_left_out(self):

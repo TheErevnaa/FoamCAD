@@ -217,7 +217,7 @@ class TestEveryFieldSurvives(unittest.TestCase):
             surface_type=SurfaceType.CYLINDER, area=12.5, centroid=(1.0, -2.0, 3.5), normal=(0.0, 1.0, 0.0),
             radius=4.25, loop_count=3, edge_count=7, edge_lengths=(1.0, 2.0), parent_body="Body9",
             parent_volume=fluid, neighbor_hashes=("h1", "h2"), bbox=(0.0, 0.0, 0.0, 1.0, 2.0, 3.0),
-            mapped_name=";g1;SKT", peers=(("a", 1.0), ("b", 2.0)))
+            mapped_name=";g1;SKT", peers=(("a", 1.0), ("b", 2.0)), origins=("Face4;1f", "^Face2;1f"), alone=True)
         ref = TopologicalEntityRef("Body9", "Face4", "DocA")
         region = SemanticRegion(
             sem_id=new_interface_id(), names=NameTriple.from_display("Cyclic Pair"), role=SemanticRole.INLET,
@@ -237,6 +237,8 @@ class TestEveryFieldSurvives(unittest.TestCase):
         membership = table.membership(region.sem_id, rev)
         membership.add(ref, sig)
         membership.status = RegionStatus.STALE
+        membership.lost = [sig]
+        membership.review_before = ReviewState.REVIEWED_OK
         defaults = {SemanticRegion: SemanticRegion(sem_id=new_interface_id(), names=NameTriple.from_display("x")),
                     InterfacePair: InterfacePair(side_a=new_surface_region_id(), side_b=new_surface_region_id()),
                     TopologicalEntityRef: TopologicalEntityRef("", ""),
@@ -264,6 +266,7 @@ class TestEveryFieldSurvives(unittest.TestCase):
             self.assertEqual(getattr(back.pair, f.name), getattr(region.pair, f.name), "InterfacePair." + f.name)
         m = restored.membership(region.sem_id, rev)
         self.assertEqual(m.status, membership.status)
+        self.assertEqual((m.lost, m.review_before), (membership.lost, membership.review_before))
         (got_ref,) = m.members
         for f in fields(TopologicalEntityRef):
             self.assertEqual(getattr(got_ref, f.name), getattr(ref, f.name), "TopologicalEntityRef." + f.name)
@@ -341,12 +344,16 @@ class TestCorruptionHandling(_Fixture):
         with self.assertRaises(PersistenceError):
             from_json("{not json")
 
-    def test_dangling_membership_raises(self):
+    def test_dangling_membership_costs_no_other_name(self):
+        """F-11-22: the row without its region is left out and reported; it used to refuse every name."""
         payload = encode(self.table)
-        payload["regions"] = []  # memberships now reference nothing
-        with self.assertRaises(PersistenceError) as ctx:
-            decode(payload)
-        self.assertIn("inconsistent", str(ctx.exception))
+        lost = str(new_surface_region_id())
+        row = {**payload["memberships"][0], "sem_id": lost}
+        payload["memberships"].append(row)
+        dropped = {}
+        self.assertEqual(encode(decode(payload, dropped)), encode(self.table))
+        self.assertEqual(list(dropped), [lost])
+        self.assertEqual(len(dropped[lost]), len(row["members"]))
 
     def test_unknown_profile_raises(self):
         payload = encode(self.table)

@@ -44,8 +44,8 @@ def listen():
         if m is None or getattr(m, "_l_wrapped", False):
             continue
         real = m.notify
-        m.notify = lambda text, level="message", real=real: (SAID.append((level, str(text).strip())),
-                                                              real(text, level))[1]
+        m.notify = lambda text, level="message", *rest, real=real: (SAID.append((level, str(text).strip())),
+                                                                     real(text, level, *rest))[1]
         m._l_wrapped = True
     return True
 

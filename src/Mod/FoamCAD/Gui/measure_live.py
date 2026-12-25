@@ -21,22 +21,24 @@ import FoamApp
 import FoamGui
 
 try:
-    from . import gestures, measure_overlay, measure_zone
+    from . import follow_model, gestures, measure_overlay, measure_zone, placed_picks
 except ImportError:  # pragma: no cover - flat import path
+    import follow_model  # type: ignore[no-redef]
     import gestures  # type: ignore[no-redef]
     import measure_overlay  # type: ignore[no-redef]
     import measure_zone  # type: ignore[no-redef]
+    import placed_picks  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def selection_picks(whole_body=False):  # pragma: no cover - GUI
-    """(refs, shapes) of the selection: picked sub-elements, else whole objects.
+    """(refs, shapes) of the selection: picked sub-elements, else whole objects, where the view shows them.
     ``whole_body`` (BUG-4250): every pick reads as the whole object it is on, once per object."""
     refs, shapes = [], []
-    for item in FoamGui.Selection.getSelectionEx():
+    for item in placed_picks.placed_items(FoamGui.Selection.getSelectionEx()):
         names = tuple(item.SubElementNames or ())
         if whole_body:
             names = ()
@@ -47,7 +49,7 @@ def selection_picks(whole_body=False):  # pragma: no cover - GUI
                 refs.append("%s.%s" % (item.ObjectName, name))
                 shapes.append(sub)
         else:
-            shape = getattr(item.Object, "Shape", None)
+            shape = getattr(item, "PlacedShape", None) or getattr(item.Object, "Shape", None)
             if shape is not None and not shape.isNull():
                 refs.append(item.ObjectName)
                 shapes.append(shape)
@@ -200,7 +202,9 @@ def select_behind(view, at=None):  # pragma: no cover - GUI
         _highlight_face(document, obj, sub)
     except Exception as exc:  # noqa: BLE001 - the pick stands; the highlight is a view aid
         FoamApp.Console.PrintLog("[FoamCAD] Select behind highlight: %s\n" % exc)
-    FoamGui.getMainWindow().statusBar().showMessage(text, 8000)
+    from .statusbar import say  # noqa: PLC0415
+
+    say(text, 8000)
     return True
 
 
@@ -237,14 +241,17 @@ def panel(body, whole_body=None):  # pragma: no cover - GUI
     hint.setWordWrap(True)
     form.addWidget(hint, 0, 0, 1, 3)
     rows = []  # widgets of the current rows
-    state = {"key": None, "document": None}
+    state = {"key": None, "document": None, "edits": 0}
     timer = QtCore.QTimer(box)
     timer.setSingleShot(True)
     timer.setInterval(0)
+    watched = ("measure_live", id(box))
 
     def copy(text):
         QtGui.QApplication.clipboard().setText(text)
-        FoamGui.getMainWindow().statusBar().showMessage(tr("Copied %s") % text, 2000)
+        from .statusbar import say  # noqa: PLC0415
+
+        say(tr("Copied %s") % text, 2000)
 
     def show_rows(pairs):
         for widget in rows:
@@ -305,7 +312,7 @@ def panel(body, whole_body=None):  # pragma: no cover - GUI
             refs, shapes = selection_picks(bool(whole_body[0]))
         except Exception:  # noqa: BLE001 - a deleted object mid-change reads as nothing
             refs, shapes = [], []
-        key = (getattr(document, "Name", ""), tuple(refs), bool(whole_body[0]))
+        key = (getattr(document, "Name", ""), tuple(refs), bool(whole_body[0]), state["edits"])
         if key == state["key"]:
             return
         if _BEHIND[0] is not None and _BEHIND[0][0] not in {ref_key(*ref.split(".", 1)) for ref in refs if "." in ref}:
@@ -314,13 +321,15 @@ def panel(body, whole_body=None):  # pragma: no cover - GUI
         if state["document"] is not None:
             measure_overlay.clear(state["document"])
         state["document"] = getattr(document, "Name", None)
+        if document is not None:
+            follow_model.watch(watched, document.Name, model_changed)
         measure_zone._use_user_units()
         try:
             from foamcad.cad.measure_ext import quick_reading  # noqa: PLC0415
 
             reading = quick_reading(shapes)
         except Exception as exc:  # noqa: BLE001 - say why rather than show a stale value
-            hint.setText(tr("Cannot measure this selection: %s") % exc)
+            hint.setText(tr("Cannot measure this selection: %s") % kernel_words(exc))
             show_rows(())
             return
         hint.setText({"none": "Pick faces, edges, vertices or bodies. Alt+click picks the face behind.",
@@ -347,6 +356,10 @@ def panel(body, whole_body=None):  # pragma: no cover - GUI
                    quantities=["area" if reading["type"] == "Face" else "distance"],
                    then=lambda result, k=key, r=reading: finish_total(k, r, result))
 
+    def model_changed():  # F-10-8: the same picks, other bodies
+        state["edits"] += 1
+        timer.start()
+
     timer.timeout.connect(refresh)
     observer = _Observer(timer.start)
     FoamGui.Selection.addObserver(observer)
@@ -358,6 +371,7 @@ def panel(body, whole_body=None):  # pragma: no cover - GUI
     gestures.ALT_PICK[0] = behind  # BUG-3742 (owner D34): Alt+click is Select behind while Measure is open
 
     def closed(*_args):
+        follow_model.unwatch(watched)
         try:
             FoamGui.Selection.removeObserver(observer)
         except Exception:  # noqa: BLE001 - the application may be closing

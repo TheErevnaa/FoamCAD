@@ -19,6 +19,7 @@ Run:  python Distribution/gui_evidence.py --script Test/prep_d1_gui_check.py
 from __future__ import annotations
 
 from job_wait import resolve, wait_idle  # noqa: E402
+import os
 import sys
 import tempfile
 import time
@@ -34,6 +35,10 @@ import FoamGui
 import Part
 from FoamApp import Vector as V
 from PySide6 import QtCore, QtWidgets
+
+# BUG-4901: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never calls the
+# static QFileDialog functions replaced below; the check then waited in that dialog. It is read at each dialog.
+os.environ.pop("FOAMCAD_MCP_INPUT", None)
 
 PASS = "  [PASS]"
 FAIL = "  [FAIL]"
@@ -191,7 +196,9 @@ def section_stitch():
     if not check(d is not None, "Stitch opens the options dock"):
         return
     names = set(d._foamcad_fields)
-    check(names == {"close_gaps", "solid", "remap"}, "fields are the one gap width, solid, remap: %s" % sorted(names))
+    # BUG-2777: the operation's other keys are under Advanced
+    check(names == {"close_gaps", "solid", "remap", "max_deviation", "name", "policy", "tolerance"},
+          "fields are the one gap width, solid, remap and the Advanced ones: %s" % sorted(names))
     check(abs(d._foamcad_fields["close_gaps"][0].value() - 0.01) < 1e-9, "default Close gaps up to is 0.01 mm")
     handle = getattr(d, "_foamcad_handle", None)
     check(handle is not None, "the Close gaps field carries an in-canvas handle")
@@ -413,7 +420,7 @@ def section_check():
     combo.setCurrentIndex(1)  # Blocking errors
     settle(0.3)
     blocking = d._foamcad_table.rowCount()
-    sev = {d._foamcad_table.item(i, 0).text() for i in range(blocking)}
+    sev = {d._foamcad_table.item(i, 1).text() for i in range(blocking)}
     check(blocking < all_rows and sev <= {"blocking_error"}, "Blocking errors keeps %d of %d rows (%s)" % (blocking, all_rows, sev))
     combo.setCurrentIndex(0)
     settle(0.3)
@@ -431,11 +438,11 @@ def section_check():
     repair_check.show_check_panel()
     settle(0.6)
     d = dock(repair_check.DOCK_NAME)
-    ids = {d._foamcad_table.item(i, 1).text() for i in range(d._foamcad_table.rowCount())}
+    ids = {d._foamcad_table.item(i, 2).text() for i in range(d._foamcad_table.rowCount())}
     d._foamcad_min_feature.setValue(0.01)
     d._foamcad_min_feature.editingFinished.emit()
     settle(0.8)
-    ids2 = {d._foamcad_table.item(i, 1).text() for i in range(d._foamcad_table.rowCount())}
+    ids2 = {d._foamcad_table.item(i, 2).text() for i in range(d._foamcad_table.rowCount())}
     check("GEOM.SHORT_EDGES" in ids2, "Min feature 0.01 mm reports the short edges (%s -> %s)" % (sorted(ids), sorted(ids2)))
     d.close()
     FoamApp.closeDocument(doc.Name)
@@ -507,6 +514,7 @@ def section_import():
     box = Part.makeBox(20, 20, 20)
     box.makeChamfer(0.003, [box.Edges[0]]).removeSplitter().exportStep(str(path))
     doc = new_doc("D1Import")
+    settle(1.5)  # the new document's scene is set up first; a form open before it applies a moment later, returning None
     original = QtWidgets.QFileDialog.getOpenFileName
     QtWidgets.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (str(path), ""))
     try:
@@ -519,7 +527,7 @@ def section_import():
     set_field(d, "prepare", True)
     set_field(d, "structure", False)
     r = commit(d)
-    if check(ok(r), "import with Prepare ticked: %s" % (getattr(r, "message", "") or "")[:100]):
+    if check(ok(r), "import with Prepare ticked: %s" % (getattr(r, "message", "") or (d._foamcad_status.text() if r is None else ""))[:100]):
         bodies = [o for o in doc.Objects if getattr(o, "Shape", None) is not None and o.Shape.Solids]
         check(bodies and len(bodies[0].Shape.Faces) == 6, "the imported body has no sliver face (%s faces)"
               % [len(b.Shape.Faces) for b in bodies])

@@ -43,6 +43,7 @@ def _add(messages, context, source, where):
 
 def _ribbon(messages):
     sys.path.insert(0, str(MODULE))
+    from Gui.i18n import LABEL_MEANINGS, message_key
     from Gui.ribbon_spec import RIBBON_SPEC
 
     where = "../Gui/ribbon_spec.py"
@@ -51,9 +52,8 @@ def _ribbon(messages):
         for group in tab.groups:
             _add(messages, CONTEXT, group.label, where)
             for button in group.buttons:
-                _add(messages, CONTEXT, button.label, where)
-                for entry in button.menu:
-                    _add(messages, CONTEXT, entry.label, where)
+                for item in (button, *button.menu):  # BUG-5017: two tools may share a label and mean different things
+                    _add(messages, CONTEXT, message_key(item.label, LABEL_MEANINGS.get(item.action)), where)
 
 
 def _purposes(messages):
@@ -64,6 +64,27 @@ def _purposes(messages):
 
     for line in PURPOSE.values():
         _add(messages, CONTEXT, line, "../Gui/tool_guidance.py")
+
+
+def _impact_flags(messages):
+    """F-12-20: the steps a parameter's change can reach (``commands_param.IMPACT_FLAGS``), shown as ``tr(label)``."""
+    for label in _module_lists(MODULE / "Gui" / "commands_param.py")["IMPACT_FLAGS"][1::2]:
+        _add(messages, CONTEXT, label, "../Gui/commands_param.py")
+
+
+def _tool_prompts(messages):
+    """What an armed tool waits for (``toolmode.TOOL_MODES``), shown as ``tr(mode.prompt)``, and the words and tips of
+    the preview states."""
+    sys.path.insert(0, str(MODULE))
+    from Gui.panel_contract import PREVIEW_STATES
+    from Gui.toolmode import TOOL_MODES
+
+    for state in PREVIEW_STATES.values():
+        for text in (state.word, state.tip):
+            _add(messages, CONTEXT, text, "../Gui/panel_contract.py")
+
+    for mode in TOOL_MODES.values():
+        _add(messages, CONTEXT, mode.prompt, "../Gui/toolmode.py")
 
 
 def _tab_lines(messages):
@@ -105,6 +126,9 @@ def _preferences(messages):
 
 
 def _calls(messages):
+    sys.path.insert(0, str(MODULE))
+    from Gui.i18n import message_key
+
     for path in sorted((MODULE / "Gui").glob("*.py")):
         if path.name == "i18n_extract.py":
             continue
@@ -123,11 +147,18 @@ def _calls(messages):
                 context = CONTEXT
                 if len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
                     context = node.args[1].value
-                _add(messages, context, first.value, where)
+                meaning = next((k.value.value for k in node.keywords if k.arg == "disambiguation"
+                                and isinstance(k.value, ast.Constant)), None)
+                _add(messages, context, message_key(first.value, meaning), where)
             elif name == "trn" and len(node.args) > 1 and isinstance(node.args[1], ast.Constant):
                 for form in node.args[:2]:
                     if isinstance(form, ast.Constant):
                         _add(messages, CONTEXT, form.value, where)
+            elif name == "buttons":  # PanelFrame.buttons(primary, secondary=, extras=) translates its labels itself
+                for label in [first] + [k.value for k in node.keywords if k.arg in ("secondary", "extras")]:
+                    for part in getattr(label, "elts", [label]):
+                        if isinstance(part, ast.Constant) and part.value:
+                            _add(messages, CONTEXT, part.value, where)
             elif name == "QT_TRANSLATE_NOOP" and len(node.args) > 1 and isinstance(first, ast.Constant) \
                     and isinstance(node.args[1], ast.Constant):
                 _add(messages, first.value, node.args[1].value, where)
@@ -135,6 +166,10 @@ def _calls(messages):
 
 def _str(node):
     return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+#: the functions that make a panel's fields, their second argument the label (else ``OptionField`` itself)
+FIELD_MAKERS = {"drawing_panels_ext.py": ("OptionField", "F", "_edge_pick")}
 
 
 def _options(messages):
@@ -156,13 +191,22 @@ def _options(messages):
                 if title is not None:
                     _add(messages, CONTEXT, _str(title), where)
                 continue
-            if name != "OptionField":
+            if name not in FIELD_MAKERS.get(path.name, ("OptionField",)):
                 continue
             if len(node.args) > 1:
-                _add(messages, CONTEXT, _str(node.args[1]), where)
+                for text in _either(node.args[1], texts):
+                    _add(messages, CONTEXT, text, where)
             for keyword in node.keywords:
                 if keyword.arg in ("label", "help"):
-                    _add(messages, CONTEXT, _joined(keyword.value, texts), where)
+                    for text in _either(keyword.value, texts):
+                        _add(messages, CONTEXT, text, where)
+
+
+def _either(node, texts):
+    """The strings an argument can be: both sides of ``a if test else b``, else the one ``_joined`` builds."""
+    if isinstance(node, ast.IfExp):
+        return _either(node.body, texts) + _either(node.orelse, texts)
+    return [_joined(node, texts)]
 
 
 def _joined(node, texts):
@@ -187,13 +231,52 @@ def _strings(node, constants):
         return _strings(node.value, constants)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         return _strings(node.left, constants) + _strings(node.right, constants)
+    if isinstance(node, ast.IfExp):
+        return _strings(node.body, constants) + _strings(node.orelse, constants)
     if isinstance(node, ast.Name):
         return list(constants.get(node.id, ()))
     if isinstance(node, ast.Attribute):  # a module's constant: solid_options.END_CONDITIONS
-        return list(constants.get(node.attr, ()))
+        return list(constants.get(ast.unparse(node), constants.get(node.attr, ())))
     if isinstance(node, ast.Call) and getattr(node.func, "id", "") in ("list", "tuple") and node.args:
         return _strings(node.args[0], constants)
     return []
+
+
+def _module_lists(path):
+    """What each module-level name of a file lists: the strings of a tuple or list, the keys of a dict."""
+    out = {}
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if not isinstance(node, (ast.Assign, ast.AnnAssign)) or node.value is None:
+            continue
+        target, value = node.target if isinstance(node, ast.AnnAssign) else node.targets[0], node.value
+        pairs = zip(target.elts, value.elts) if isinstance(target, ast.Tuple) and isinstance(value, ast.Tuple) \
+            else ((target, value),)
+        for name, item in pairs:
+            keys = item.keys if isinstance(item, ast.Dict) else (item,)
+            out[ast.unparse(name)] = [s for key in keys if key is not None for s in _strings(key, out)]
+    return out
+
+
+def _imported_lists(tree, read):
+    """BUG-5007: the lists a file takes from another module, by the name it has here: ``from foamcad.cad.features
+    import SWEEP_TRANSITIONS``, and ``da.BBOX_PLANES`` after ``from foamcad.cad import datum_analysis as da``."""
+    out = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.ImportFrom):
+            continue
+        base = (MODULE / "Gui" if node.level else MODULE).joinpath(*(node.module or "").split("."))
+        for alias in node.names:
+            name = alias.asname or alias.name
+            if (base / f"{alias.name}.py").is_file():
+                path = base / f"{alias.name}.py"
+                read[path] = read.get(path) or _module_lists(path)
+                out.update({f"{name}.{key}": texts for key, texts in read[path].items()})
+            elif base.with_suffix(".py").is_file():
+                path = base.with_suffix(".py")
+                read[path] = read.get(path) or _module_lists(path)
+                if alias.name in read[path]:
+                    out[name] = read[path][alias.name]
+    return out
 
 
 _CHOICE_COMBOS = {"choice_combo", "_choice_combo"}
@@ -215,8 +298,24 @@ def _choices(messages):
                 if len(targets) == 1 and isinstance(targets[0], ast.Name):
                     constants.setdefault(targets[0].id, [])
                     constants[targets[0].id] += _strings(node.value, constants)
+    read = {}
     for path, tree in trees.items():
         where = f"../Gui/{path.name}"
+        # PLAN-037: with the lists a function puts together (``policies += ("Copy face",)``)
+        built = {**constants, **_imported_lists(tree, read)}
+        built.update((name, texts) for name, texts in _module_lists(path).items() if texts)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict):  # ``tuple(WORDS)``: its keys
+                built[ast.unparse(node.targets[0])] = [s for key in node.value.keys for s in _strings(key, constants)]
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AugAssign)):
+                target = node.target if isinstance(node, ast.AugAssign) else node.targets[0]
+                if isinstance(target, ast.Name) and isinstance(node.value, (ast.Tuple, ast.List, ast.IfExp)):
+                    built[target.id] = built.get(target.id, []) + _strings(node.value, constants)
+            elif isinstance(node, ast.FunctionDef):  # ``choices=tuple(WORDS)``: a field's choices as a default
+                for name, value in zip(reversed(node.args.args), reversed(node.args.defaults)):
+                    if name.arg == "choices":
+                        built["choices"] = built.get("choices", []) + _strings(value, built)
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -225,8 +324,9 @@ def _choices(messages):
                 keywords = {k.arg: k.value for k in node.keywords}
                 kind = node.args[2] if len(node.args) > 2 else keywords.get("kind")
                 choices = node.args[4] if len(node.args) > 4 else keywords.get("choices")
-                if _str(kind) == "choice" and choices is not None:
-                    for value in _strings(choices, constants):
+                if _str(kind) == "choice" and choices is not None \
+                        and (_str(node.args[0]), path.stem) != ("template", "drawing_panels"):  # file names
+                    for value in _strings(choices, built):
                         _add(messages, CONTEXT, value, where)
         for function in ast.walk(tree):
             if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -247,8 +347,10 @@ def _choices(messages):
                         _add(messages, CONTEXT, value, where)
 
 
-#: command class attributes shown translated: menu text, tooltip and the selection hint of a refusal (BUG-2459)
-COMMAND_TEXT = ("menu_text", "tool_tip", "pick_hint", "selection_hint", "prompt")
+#: command class attributes shown translated: menu text, tooltip, the selection hint of a refusal (BUG-2459)
+#: and a panel's prompt and instructions (BUG-5007)
+COMMAND_TEXT = ("menu_text", "tool_tip", "pick_hint", "selection_hint", "prompt", "instructions", "cutter_help",
+                "needs")
 
 
 def _commands(messages):
@@ -265,6 +367,20 @@ def _commands(messages):
                     if (isinstance(node, ast.Assign) and any(getattr(t, "id", "") in COMMAND_TEXT
                                                               for t in node.targets)):
                         _add(messages, CONTEXT, _str(node.value), where)
+
+
+def _reasons(messages):
+    """PLAN-038 F-19-3: why a control is off: what ``unavailable_reason`` returns and the ribbon's table by prefix."""
+    for path in sorted((MODULE / "Gui").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        texts = _module_lists(path)
+        nodes = [n.value for f in ast.walk(tree) if isinstance(f, ast.FunctionDef)
+                 and f.name in ("unavailable_reason", "_reason_in_document") for n in ast.walk(f)
+                 if isinstance(n, ast.Return) and n.value is not None]
+        nodes += [row.elts[1] for n in tree.body if isinstance(n, ast.Assign)
+                  and getattr(n.targets[0], "id", "") == "_REASON_BY_PREFIX" for row in n.value.elts]
+        for text in (s for node in nodes for s in _strings(node, texts)):
+            _add(messages, CONTEXT, text, f"../Gui/{path.name}")
 
 
 def _constants(messages):
@@ -342,9 +458,12 @@ TRANSLATED_ROWS = {"_combo": (3, (0,)), "_add_action_page": (3, (0, 2))}
 
 
 def _tr_names(node) -> set:
-    """Names passed as the text of a ``tr()`` / ``trn()`` call under *node*."""
+    """Names passed as the text of a ``tr()`` / ``trn()`` call or as the label of an ``OptionField`` under *node*."""
     out = set()
     for inner in ast.walk(node):
+        if isinstance(inner, ast.Call) and getattr(inner.func, "id", "") == "OptionField" and len(inner.args) > 1 \
+                and isinstance(inner.args[1], ast.Name):
+            out.add(inner.args[1].id)
         if isinstance(inner, ast.Call) and inner.args and getattr(inner.func, "id", "") in _TR_NAMES | {"trn"}:
             for arg in inner.args[:2] if getattr(inner.func, "id", "") == "trn" else inner.args[:1]:
                 if isinstance(arg, ast.Name):
@@ -451,8 +570,137 @@ def _command_rows(messages):
             items = node.elts if isinstance(node, (ast.Tuple, ast.List)) else node.args if (
                 isinstance(node, ast.Call) and getattr(node.func, "id", "") == "Row") else ()
             pair = [e.value for e in items[:2] if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-            if len(pair) == 2 and pair[0].strip() and _COMMAND_ID.fullmatch(pair[1]):
+            if len(pair) == 2 and pair[0].strip() and _COMMAND_ID.fullmatch(pair[1]) \
+                    and not _COMMAND_ID.fullmatch(pair[0]):  # a list of command ids is no labelled row
                 _add(messages, CONTEXT, pair[0], where)
+
+
+#: Text constants shown translated away from where they stand (a choice built at run time, a reason the kernel gives).
+SHOWN_CONSTANTS = {
+    "Gui/commands_assembly_mates.py": ("MATE_ROLES", "HINGE_ROLES"), "Gui/commands_link_array.py": ("STORED_AXIS",),
+    "Gui/feature_edit.py": ("AS_MADE", "_PRIMITIVE_LABELS"), "Gui/panel_regions.py": ("REMAP_PREAMBLE",),
+    "Gui/result_text.py": ("_FORMULA_WORDS", "_RELATION_WORDS"), "Gui/commands_solid_features.py": ("_MODES",),
+    "Gui/commands.py": ("HOLE_BY_DIAMETER", "HOLE_OTHER_SIZE"),
+    "Gui/commands_assembly_config.py": ("ASSEMBLED",), "foamcad/cad/overlap.py": ("REASONS",),
+    "foamcad/replica/linked_files.py": ("REASONS",), "Gui/sketch_tools.py": ("NEW_SKETCH", "_DIMENSIONS"),
+    "Gui/drawing_panels.py": ("DRAWING_EDIT", "BIM_EDIT")}
+#: Label tables a panel's fields are made from: file -> the names of the tables (rows ``(field, label, ...)``; also a
+#: dict of such tables). A command class's ``roles`` are read in every file.
+FIELD_ROWS = {"commands.py": ("PRIMITIVE_SIZES",), "commands_direct.py": ("LOOP_SETTINGS",),
+              "commands_publish.py": ("ENCLOSURE_CUSTOM_WALLS",)}
+#: The fields of the ISO title blocks (the ``*_titleblock`` templates), the label of their row in the Title Block panel.
+TITLE_BLOCK_FIELDS = (
+    "title", "sheet_number", "revision_index", "drawing_number", "document_type", "date_of_issue", "creator",
+    "approval_person", "responsible_department", "language_code", "scale", "part_material", "general_tolerances",
+    "document_status", "technical_reference", "page_number", "key_words", "legal_owner_1", "legal_owner_2",
+    "legal_owner_3", "legal_owner_4", "part_number", "revision", "description", "material")
+
+
+def _groups(messages):
+    """BUG-5007: the headings a panel folds its fields under: ``group="Pattern of holes"``, also as a parameter's
+    default or through a name of the file (``law, helix = "Scale and twist laws", "Helix"``)."""
+    for path in sorted((MODULE / "Gui").glob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        named = {}
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                target, value = node.targets[0], node.value
+                pairs = zip(target.elts, value.elts) if isinstance(target, ast.Tuple) \
+                    and isinstance(value, ast.Tuple) else ((target, value),)
+                for name, item in pairs:
+                    if _str(item):
+                        named.setdefault(ast.unparse(name), []).append(_str(item))
+        for node in ast.walk(tree):
+            groups = [k.value for k in node.keywords if k.arg == "group"] if isinstance(node, ast.Call) else ()
+            if isinstance(node, ast.FunctionDef):
+                groups = [value for name, value in zip(reversed(node.args.args), reversed(node.args.defaults))
+                          if name.arg.endswith("group")]
+            for text in (s for group in groups for s in _strings(group, named)):
+                if re.search("[A-Za-z]", text):
+                    _add(messages, CONTEXT, text, f"../Gui/{path.name}")
+
+
+def _field_rows(messages):
+    """BUG-5007: labels that reach ``OptionField`` from a table: ``FIELD_ROWS``, a command's ``roles`` and the
+    BIM panel's ``TOOLS``."""
+    for path in sorted((MODULE / "Gui").glob("*.py")):
+        wanted = FIELD_ROWS.get(path.name, ()) + ("roles",)
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in wanted):
+                continue
+            for table in node.value.values if isinstance(node.value, ast.Dict) else [node.value]:
+                for row in getattr(table, "elts", ()):
+                    if isinstance(row, ast.Tuple) and len(row.elts) > 1:
+                        _add(messages, CONTEXT, _str(row.elts[1]), f"../Gui/{path.name}")
+    from Gui import drawing_panels_ext as drawings
+    from Gui.bim_panel import TOOLS
+
+    for key in drawings.TITLES:  # choices the drawing kernel lists (hatch patterns, callout kinds); not template names
+        for kind in drawings.ANNOTATION_NEEDS if key == "annotate" else (None,):
+            for field in drawings.panel_fields(key, kind):
+                if field["kind"] == "choice" and field["name"] != "template" and not isinstance(field["choices"], str):
+                    for text in field["choices"]:
+                        _add(messages, CONTEXT, text, "../Gui/drawing_panels_ext.py")
+    from Gui import surface_keys_params as keys
+
+    for operation, rows in keys.ADVANCED.items():
+        for key in rows:
+            for text in keys.choices_of(operation, key)[0] if key.kind == "choice" else ():
+                _add(messages, CONTEXT, text, "../Gui/surface_keys_params.py")
+    for tool in TOOLS.values():
+        for field in tool["fields"]:
+            for text in (field["label"], field["help"], *field["choices"]):
+                if not text.startswith("@"):
+                    _add(messages, CONTEXT, text, "../Gui/bim_panel.py")
+
+
+def _operation_names(messages):
+    """BUG-5007: the name of every operation as the last-command line says it (``result_text.humanize``)."""
+    from foamcad.facade import params as declared
+    from Gui.result_text import humanize
+
+    for operation in declared.SPEC:
+        _add(messages, CONTEXT, humanize(operation), "../Gui/result_text.py")
+
+
+def _edit_forms(messages):
+    """BUG-5007: a recorded result's edit form labels its fields with the operation's parameter names
+    (``feature_edit.open_recorded_edit``, ``commands_surface.open_surface_edit``), the Title Block panel with the
+    template's field names: ``"up_to_face"`` is shown as ``tr("Up to face")``."""
+    from foamcad.cad.replay_feature import RECORDED_OPERATIONS
+    from foamcad.facade import params as declared
+    from Gui import surface_params
+    from Gui.ribbon_spec import TAB_BY_LABEL, iter_buttons
+
+    names = {"../Gui/drawing_panels.py": set(TITLE_BLOCK_FIELDS)}
+    path = MODULE / "Gui" / "feature_edit.py"
+    table = next(n.value for n in ast.parse(path.read_text(encoding="utf-8")).body
+                 if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "RECORDED_EDITORS")
+    names["../Gui/feature_edit.py"] = {n for fields, _picks in ast.literal_eval(table).values() for n in fields}
+    surface = [b.facade for tab, _group, b in iter_buttons() if tab is TAB_BY_LABEL["Surface"]]
+    names["../Gui/commands_surface.py"] = {
+        n for op in surface_params.surface_edit_ops(surface, RECORDED_OPERATIONS) for n in declared.SPEC[op]}
+    for where, fields in names.items():
+        for name in sorted(fields):
+            _add(messages, CONTEXT, name.replace("_", " ").capitalize(), where)
+
+
+def _kernel_texts(messages):
+    """BUG-5018: the wordings of the kernel's refusals and notes that have a translation (``kernel_texts.TABLE``)."""
+    import json
+
+    where = "../Resources/translations/kernel_texts.json"
+    for wording in json.loads((TRANSLATIONS / "kernel_texts.json").read_text(encoding="utf-8"))["wordings"]:
+        _add(messages, CONTEXT, wording, where)
+
+
+def _shown_constants(messages):
+    for name, wanted in SHOWN_CONSTANTS.items():
+        for node in ast.parse((MODULE / name).read_text(encoding="utf-8")).body:
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") in wanted for t in node.targets):
+                parts = node.value.values if isinstance(node.value, ast.Dict) else [node.value]
+                for text in (s for part in parts for s in _strings(part, {})):
+                    _add(messages, CONTEXT, text, "../" + name)
 
 
 def collect_messages() -> dict:
@@ -460,21 +708,31 @@ def collect_messages() -> dict:
     messages: dict = {}
     _ribbon(messages)
     _purposes(messages)
+    _tool_prompts(messages)
     _tab_lines(messages)
     _help_parameters(messages)
     _preferences(messages)
     _options(messages)
     _choices(messages)
     _commands(messages)
+    _reasons(messages)
     _constants(messages)
     _tables(messages)
     _command_rows(messages)
+    _shown_constants(messages)
+    _field_rows(messages)
+    _groups(messages)
+    _edit_forms(messages)
+    _operation_names(messages)
     _calls(messages)
+    _impact_flags(messages)
+    _kernel_texts(messages)
     return messages
 
 
 def read_ts(path, include_obsolete: bool = False) -> dict:
-    """``{(context, source): translation}``; an unfinished entry reads as ``""``."""
+    """``{(context, source): translation}``; an unfinished entry reads as ``""``. A source with a disambiguation
+    reads as ``source\\x04comment`` (``i18n.message_key``)."""
     import xml.etree.ElementTree as ET
 
     out = {}
@@ -486,7 +744,8 @@ def read_ts(path, include_obsolete: bool = False) -> dict:
             if kind in ("vanished", "obsolete") and not include_obsolete:
                 continue
             text = "" if tr is None or kind == "unfinished" and not (tr.text or "").strip() else (tr.text or "")
-            out[(name, message.findtext("source") or "")] = text
+            comment = message.findtext("comment")
+            out[(name, (message.findtext("source") or "") + (f"\x04{comment}" if comment else ""))] = text
     return out
 
 
@@ -507,7 +766,10 @@ def write_ts(path, code: str, messages: dict, existing: dict) -> None:
             lines.append("    <message>")
             for location in where:
                 lines.append(f'        <location filename="{escape(location)}"/>')
+            source, _, comment = source.partition("\x04")
             lines.append(f"        <source>{escape(source)}</source>")
+            if comment:
+                lines.append(f"        <comment>{escape(comment)}</comment>")
             if vanished:
                 lines.append(f'        <translation type="vanished">{escape(text)}</translation>')
             elif text:

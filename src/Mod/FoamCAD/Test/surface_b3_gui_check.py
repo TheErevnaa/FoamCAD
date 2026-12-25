@@ -132,7 +132,7 @@ def run():
             waited += 100
         settle(300)
         new = [o.Name for o in doc.Objects if o.Name not in names]
-        try:  # D9 (C14): after Done the tool stays open and armed for the next pick, as Pull does
+        try:  # with Keep tool open the tool stays armed after Done (OD-1), as Pull does
             still = dock.isVisible()
         except RuntimeError:
             still = False

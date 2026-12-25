@@ -801,6 +801,10 @@ class Joint:
         ):
             return
 
+        # FoamCAD (BUG-5000): 28 is App::Property::User1. The solver is turning the connectors round (swapJCS).
+        if prop in ("Offset1", "Offset2") and 28 in joint.getPropertyStatus(prop):
+            return
+
         if prop == "Offset1" or prop == "Offset2":
             self.updateJCSPlacements(joint)
 
@@ -812,7 +816,7 @@ class Joint:
             else:
                 self.updateJCSPlacements(joint)
 
-        if prop == "Distance" and joint.JointType == "Distance":
+        if prop == "Distance" and joint.JointType == "Distance" and not getattr(self, "centring", False):
             solveIfAllowed(self.getAssembly(joint))
 
         if prop == "Angle" and joint.JointType == "Angle":
@@ -841,11 +845,35 @@ class Joint:
             raise Exception(errStr + "Reference2")
 
         self.updateJCSPlacements(joint)
+        self.centre(joint)
+
+    def centre(self, joint):
+        """FoamCAD (PLAN-038 F-6-12): a Width or Symmetric mate is two distances; they follow the size of the parts."""
+        if joint.JointType != "Distance":
+            return
+        try:
+            from foamcad.cad.assembly_mates import pair_distance
+        except ImportError:
+            return
+        want = pair_distance(joint)
+        if want is not None and abs(want - float(joint.Distance)) > 1e-9:
+            self.centring = True  # the assembly solves once, after the joints
+            try:
+                joint.Distance = want
+            finally:
+                self.centring = False
 
     def setJointConnectors(self, joint, refs):
         # current selection is a vector of strings like "Assembly.Assembly1.Assembly2.Body.Pad.Edge16" including both what selection return as obj_name and obj_sub
         assembly = self.getAssembly(joint)
         isAssembly = assembly.Type == "Assembly"
+
+        # FoamCAD (BUG-5000): the solver may have turned the connectors round since they were picked. They stay so, as
+        # their offsets went with them.
+        if len(refs) == 2 and joint.JointType in ("Distance", "RackPinion", "Screw"):
+            now = [ref and (ref[0], list(ref[1])) for ref in (joint.Reference2, joint.Reference1)]
+            if now == [(ref[0], list(ref[1])) for ref in refs]:
+                refs = refs[::-1]
 
         if len(refs) >= 1:
             joint.Reference1 = refs[0]
@@ -936,10 +964,11 @@ class Joint:
 
         isAssembly = assembly.Type == "Assembly"
         if isAssembly:
+            suppressed = joint.Suppressed
             joint.Suppressed = True
             part1Connected = assembly.isPartConnected(part1)
             part2Connected = assembly.isPartConnected(part2)
-            joint.Suppressed = False
+            joint.Suppressed = suppressed  # BUG-4980: False switched a suppressed joint on
         else:
             part1Connected = True
             part2Connected = False
@@ -1979,6 +2008,7 @@ class TaskAssemblyCreateJoint(QtCore.QObject):
 
         # Then we pass the new list to the joint object
         self.joint.Proxy.setJointConnectors(self.joint, self.refs)
+        self.updateOffsetWidgets()  # the solver may have turned the connectors round
 
         self.updateIsolation()
 

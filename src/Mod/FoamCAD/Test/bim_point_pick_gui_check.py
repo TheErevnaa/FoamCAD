@@ -99,7 +99,8 @@ def main():
         QtTest.QTest.mouseClick(viewport, Q.LeftButton, Q.NoModifier, clicks[1])
         wait(lambda: len(walls()) == before + 1)
         _idle()
-        check("click 2 commits one wall through the facade", len(walls()) == before + 1, str(len(walls())))
+        check("click 2 commits one wall through the facade", len(walls()) == before + 1,
+              "%d; panel says %r" % (len(walls()), panel("BimWall")._foamcad_status.text() if panel("BimWall") else None))
         wait(lambda: panel("BimWall") is not None, 3000)
         QtTest.QTest.mouseClick(viewport, Q.LeftButton, Q.NoModifier, clicks[2])
         wait(lambda: len(walls()) == before + 2)

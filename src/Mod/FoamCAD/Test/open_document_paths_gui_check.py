@@ -68,6 +68,10 @@ def main():
             FoamApp.closeDocument(doc.Name)
         app.processEvents()
 
+    def recent_entry(path):
+        return [act for act in window.findChildren(QtGui.QAction)
+                if act.toolTip() and os.path.normcase(act.toolTip()) == os.path.normcase(path)]
+
     def verdict(label, path):
         doc = wait_open(path)
         check("%s: the document is open with its 3 bodies" % label, doc is not None and len(doc.Objects) == 3)
@@ -78,6 +82,12 @@ def main():
 
         FoamGui.open(a)
         verdict("FoamGui.open", a)
+        # BUG-4931: the document is there some turns before its open has ended (the after-open hooks run one per
+        # turn). A document closed in between counts as a cancelled open and is not listed, by design.
+        end = time.time() + 20
+        while not recent_entry(a) and time.time() < end:
+            app.processEvents()
+            time.sleep(0.01)
         close(a)
 
         # Std_Open after its file dialog: SteppedOpen::tryOpen -> open_session.open_from_gui for a
@@ -89,8 +99,7 @@ def main():
 
         # The GUI open (FoamGui.open above) lists the file in the recent-files menu; the
         # direct open_from_gui call does not (the C++ SteppedOpen poll adds it).
-        recent = [act for act in window.findChildren(QtGui.QAction)
-                  if act.toolTip() and os.path.normcase(act.toolTip()) == os.path.normcase(a)]
+        recent = recent_entry(a)
         check("recent files: an entry for the file FoamGui.open opened", bool(recent))
         if recent:
             recent[0].trigger()

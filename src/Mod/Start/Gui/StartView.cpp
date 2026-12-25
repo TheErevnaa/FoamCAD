@@ -186,7 +186,8 @@ StartView::StartView(QWidget* parent)
     configureRecentFilesListWidget(recentFilesListWidget, _recentFilesLabel);
 
     _recentFilesListWidget = recentFilesListWidget;
-    QTimer::singleShot(2000, [this, recentFilesListWidget]() {
+    // FoamCAD BUG-4966: bound to this page. A page closed before its two seconds were over was used after its end.
+    QTimer::singleShot(2000, this, [this, recentFilesListWidget]() {
         auto updateFun = [this, recentFilesListWidget]() {
             // FoamCAD BUG-3157: reading the list opens every recent file to parse its Document.xml, 0.6-6 s on
             // the GUI thread right after each open. Behind a document nobody sees it: read it when shown again.

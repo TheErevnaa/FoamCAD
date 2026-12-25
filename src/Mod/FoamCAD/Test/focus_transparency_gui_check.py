@@ -3,7 +3,8 @@
 
 * 1291  one transparent face of a six-colour box: opaque front faces stay opaque (no back face shows through them),
         the ghost face itself changes, and nothing outside the body's silhouette changes (SoBrepFaceSet two-pass).
-* 1300  Focus on a face reached through the App::Link ``Comp/Lnk`` ghosts the other faces of the link's drawing.
+* 1300  Focus on a face reached through the App::Link ``Comp/Lnk`` is refused with the reason: the source draws the
+        faces of every occurrence, so none can be ghosted on one alone (BUG-4623).
 * 1301  a body with stored hidden faces keeps them hidden after focus, a mesh rebuild and Exit focus.
 * 1303  transparent focus keeps the ghost faces drawn and pickable; Shift+click on one adds it.
 
@@ -102,10 +103,10 @@ def main():
             ok, text = commands_focus.start_focus()
             fx.Gui.Selection.clearSelection()
             fx.settle(40)
-            check("1300: focus starts on a link face", ok, text)
+            check("1300: focus on a link face is refused and says why (BUG-4623)",
+                  not ok and "occurrence of Src" in text, text)
             after = parts_of(link)
-            check("1300: the link's other faces are not drawn, the picked one is",
-                  after[link_faces[0] - 1] > 0 and any(n == 0 for n in after), after)
+            check("1300: the refusal leaves every face of the link drawn", after == before[0], after)
             face_focus.state().exit_focus()
             fx.settle(30)
             check("1300: exit restores the link", parts_of(link) == before[0], parts_of(link))

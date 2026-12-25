@@ -96,6 +96,12 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(rd.compare(a, b)["verdict"], "PASS")
         self.assertEqual(rd.compare(a, b, housekeeping=True)["only_in_gui"][0]["object"], "X_Axis")
 
+    def test_the_scene_of_a_new_gui_document_is_housekeeping(self):
+        a, b = capture(), capture()
+        a["objects"]["FoamCADGrid"] = {"type": "App::FeaturePython", "scene": True}
+        self.assertTrue(rd.compare(a, b)["only_in_gui"] == [])
+        self.assertEqual(rd.compare(a, b, housekeeping=True)["only_in_gui"][0]["object"], "FoamCADGrid")
+
     def test_ignore_names(self):
         self.assertEqual(rd.compare(capture(Box=obj(), Sk=obj()), capture(Box=obj()), ignore=("Sk",))["verdict"],
                          "PASS")

@@ -121,6 +121,9 @@ def scenario(live, lane):
     live.gui(arm("X2Line"))
     time.sleep(0.4)
     live.open_tool("Sketcher_CreateLine", wait_ms=1500)
+    live.gui(lambda _d: __import__("PySide6.QtCore").QtCore.QTimer.singleShot(0, lambda: __import__(
+        "Gui.ribbon", fromlist=["x"])._launch("Sketcher_CreateLine", True)))  # OD-1: a double click, to go on
+    time.sleep(0.5)
     time.sleep(0.6)
     live.ptr(action="move", point=[20, 12, 0], wait_ms=300)  # the stock tool starts its value boxes on hover
     time.sleep(0.4)

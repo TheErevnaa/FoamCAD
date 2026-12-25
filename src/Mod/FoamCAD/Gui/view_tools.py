@@ -769,7 +769,8 @@ def apply(document: Any, tool: str, args: dict[str, Any]) -> dict[str, Any]:  # 
         FoamGui.updateGui()
     finally:
         view.setAnimationEnabled(animated)
-        gui_document.Modified = modified
+        if not args.get("random_color"):  # BUG-4780: random colours are an undo step of the document, not display only
+            gui_document.Modified = modified
     return {"applied": args, "detail": detail, "state": state(document)}
 
 

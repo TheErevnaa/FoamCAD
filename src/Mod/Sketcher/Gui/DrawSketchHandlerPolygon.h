@@ -518,7 +518,7 @@ void DSHPolygonController::addConstraints()
     auto constraintradius = [&]() {
         Gui::cmdAppObjectArgs(
             handler->sketchgui->getObject(),
-            "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
             lastCurve,
             radius
         );

@@ -840,7 +840,7 @@ void DSHEllipseController::addConstraints()
             auto constraintFirstRadius = [&]() {
                 Gui::cmdAppObjectArgs(
                     handler->sketchgui->getObject(),
-                    "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
                     firstCurve,
                     3,
                     firstLine,
@@ -852,7 +852,7 @@ void DSHEllipseController::addConstraints()
             auto constraintSecondRadius = [&]() {
                 Gui::cmdAppObjectArgs(
                     handler->sketchgui->getObject(),
-                    "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
                     firstCurve,
                     3,
                     secondLine,
@@ -864,7 +864,7 @@ void DSHEllipseController::addConstraints()
             auto constraintAngle = [&]() {
                 Gui::cmdAppObjectArgs(
                     handler->sketchgui->getObject(),
-                    "addConstraint(Sketcher.Constraint('Angle',%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Angle',%d,%.17g)) ",
                     firstLine,
                     angle
                 );
@@ -985,7 +985,7 @@ void DSHEllipseController::addConstraints()
             auto constraintradius = [&]() {
                 Gui::cmdAppObjectArgs(
                     handler->sketchgui->getObject(),
-                    "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+                    "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
                     firstCurve,
                     handler->firstRadius
                 );

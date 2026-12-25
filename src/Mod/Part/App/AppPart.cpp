@@ -36,6 +36,11 @@
 # include <cstring>
 #endif
 
+#include <condition_variable>
+#include <cstdlib>
+#include <mutex>
+#include <thread>
+
 #include <App/Application.h>
 #include <Base/Console.h>
 #include <Base/ExceptionFactory.h>
@@ -212,6 +217,47 @@ using namespace Part;
 
 void (*OCCTProgressIndicator::tickHook)() = nullptr;  // BUG-2166, set by PartGui
 double OCCTProgressIndicator::deadline = 0.0;          // BUG-4343, set by Part.setKernelDeadline
+double KernelStop::seconds = 0.0;                      // BUG-5121, set by Part.setKernelStop
+
+struct KernelStop::Watch
+{
+    std::mutex mutex;
+    std::condition_variable ended;
+    bool done = false;
+    std::thread thread;
+};
+
+KernelStop::KernelStop()
+{
+    if (seconds <= 0.0) {
+        return;
+    }
+    watch = std::make_unique<Watch>();
+    watch->thread = std::thread([own = watch.get(), limit = std::chrono::duration<double>(seconds)] {
+        std::unique_lock<std::mutex> lock(own->mutex);
+        if (own->ended.wait_for(lock, limit, [own] { return own->done; })) {
+            return;
+        }
+#if defined(FC_OS_WIN32)
+        TerminateProcess(GetCurrentProcess(), exitCode);  // no clean-up: the kernel still runs in the other thread
+#else
+        std::_Exit(exitCode);
+#endif
+    });
+}
+
+KernelStop::~KernelStop()
+{
+    if (!watch) {
+        return;
+    }
+    {
+        const std::lock_guard<std::mutex> lock(watch->mutex);
+        watch->done = true;
+    }
+    watch->ended.notify_one();
+    watch->thread.join();
+}
 
 PyObject* Part::PartExceptionOCCError;
 PyObject* Part::PartExceptionOCCDomainError;

@@ -44,7 +44,8 @@ IGNORED_PROPERTIES = frozenset(("Visibility", "Label", "Label2", "Placement", "S
                                 # stale until a restore: the GUI commit comes back as a transferred copy, an MCP
                                 # replay does not (foamcad.replica.digest ignores it for the same reason)
                                 "AttacherEngine"))
-#: Objects every document may have that say nothing about the operation.
+#: Objects every document may have that say nothing about the operation; so do the scene, lights and grid a new
+#: GUI document gets by itself (PLAN-028 PF01, preference AutoScene), which a capture marks "scene".
 HOUSEKEEPING_TYPES = frozenset(("App::Origin", "App::Line", "App::Plane", "App::Point"))
 
 
@@ -91,13 +92,15 @@ def placement_of(obj):
 
 def capture_document(doc, *, gui: bool = True, undo_steps=None, history_steps=None) -> dict:
     """Capture every object of ``doc``: type, label, App and view visibility, placement, key properties, shape."""
+    from foamcad.scene.model import is_scene_object
+
     objects = {}
     for obj in doc.Objects:
         view = getattr(obj, "ViewObject", None) if gui else None
         record = {"type": obj.TypeId, "label": obj.Label,
                   "visible": bool(getattr(obj, "Visibility", True)),
                   "gui_visible": bool(view.Visibility) if view is not None and hasattr(view, "Visibility") else None,
-                  "placement": placement_of(obj), "properties": key_properties(obj)}
+                  "placement": placement_of(obj), "properties": key_properties(obj), "scene": is_scene_object(obj)}
         shape = getattr(obj, "Shape", None)
         record["shape"] = shape_signature(shape) if shape is not None and not shape.isNull() else None
         objects[obj.Name] = record
@@ -177,12 +180,12 @@ def compare(gui, mcp, *, ignore=(), housekeeping: bool = False, properties: bool
     """Compare two captures (GUI first, MCP second). Returns every difference by kind and a verdict.
 
     ``ignore``: object names left out (fixture helpers known to differ). ``housekeeping``: also compare origin
-    axes and planes. A kind that neither side recorded is reported as ``None`` (not compared), never as equal.
+    axes and planes and the scene. A kind that neither side recorded is reported as ``None`` (not compared), never as equal.
     """
     g, m = normalise(gui)["objects"], normalise(mcp)["objects"]
     skip = set(ignore)
     if not housekeeping:
-        skip |= {n for n, r in list(g.items()) + list(m.items()) if r.get("type") in HOUSEKEEPING_TYPES}
+        skip |= {n for n, r in list(g.items()) + list(m.items()) if r.get("type") in HOUSEKEEPING_TYPES or r.get("scene")}
     out = {"only_in_gui": [], "only_in_mcp": [], "type": [], "properties": [], "placement": [], "visibility": [],
            "geometry": [], "bbox_only": []}
     compared = {"properties": False, "placement": False, "visibility": False, "geometry": False}

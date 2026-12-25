@@ -44,6 +44,7 @@ from dataclasses import dataclass, field, asdict, is_dataclass
 from enum import Enum
 
 from ..facade.params import classify_failure
+from ..facade.history import own_step
 from ..facade.envelope import (
     Actor,
     CancellationToken,
@@ -509,7 +510,8 @@ class JobManager:
             # FoamCAD transaction (the Facade's own boundary).
             for _ in landed:
                 try:
-                    document.undo()
+                    with own_step():
+                        document.undo()
                 except Exception as exc:  # noqa: BLE001 - preserve evidence of partial undo
                     result.rolled_back = False
                     result.steps[-1].warnings.append(

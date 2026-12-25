@@ -32,9 +32,11 @@ except ImportError:  # pragma: no cover - flat import path
 try:
     from . import face_hide as _fh
     from . import doc_scoped as _ds
+    from . import follow_model
 except ImportError:  # pragma: no cover - flat import path
     import face_hide as _fh  # type: ignore[no-redef]
     import doc_scoped as _ds  # type: ignore[no-redef]
+    import follow_model  # type: ignore[no-redef]
 
 #: Comb teeth and envelope colour (magenta: stands off every map colour).
 COMB_COLOUR = (0.85, 0.0, 0.85)
@@ -42,6 +44,7 @@ COMB_COLOUR = (0.85, 0.0, 0.85)
 def _dropped(document_name, display):
     """The document closed or was replaced (BUG-2576): take the display out of the scene."""
     _fh.unwatch_mesh(("curvature_map", document_name))
+    follow_model.unwatch(("curvature_map", document_name))
     display.remove()
 
 
@@ -166,10 +169,28 @@ class Site:
     owner-thread turn on the pavilion). So may *faces*. A callable may return a step generator: `steps` runs it a
     slice per event-loop turn (BUG-2669), reading the attribute runs it whole."""
 
-    def __init__(self, obj, parent, face_set, count, faces, points, stamp):
+    def __init__(self, obj, parent, face_set, count, faces, points, stamp, mesh=None):
         self.name, self.document = obj.Name, obj.Document.Name
         self.parent, self.face_set, self.count, self._faces, self._points = parent, face_set, count, faces, points
-        self.stamp = stamp
+        self.stamp, self.mesh = stamp, mesh
+
+    def current(self) -> bool:
+        """Whether the object still has the mesh this site was made on. `parent`, `face_set` and the points read from
+        the coordinate node have no reference of their own: over an event-loop turn they may be gone (BUG-5024)."""
+        obj = _object(self.document, self.name)
+        return obj is not None and _mesh_of(obj) == self.mesh
+
+    def renewed(self):
+        """The site of the mesh the object has now; ValueError when there is none."""
+        from .i18n import tr  # noqa: PLC0415
+
+        obj = _object(self.document, self.name)
+        if obj is None:
+            raise ValueError(tr("%s is not in the document") % self.name)
+        where = site(obj)
+        if where is None:
+            raise ValueError(tr("Curvature Map: nothing was read"))
+        return where
 
     def _built(self, name):
         value = getattr(self, name)
@@ -239,6 +260,21 @@ def _uv_nodes(face, ks):
     return [nodes[k - base] for k in ks]
 
 
+def _object(document_name, name):
+    import FoamApp  # noqa: PLC0415
+
+    document = FoamApp.listDocuments().get(document_name)
+    return document.getObject(name) if document is not None else None
+
+
+def _mesh_of(obj):
+    """What tells one state of the object's view mesh from the next: the shape, its coordinate node and the stamp Coin
+    gives that node with every edit. None without a mesh."""
+    root = getattr(getattr(obj, "ViewObject", None), "RootNode", None)
+    coords = _face_site(root)[2] if root is not None else None
+    return None if coords is None else (obj.Shape.hashCode(), int(coords.this), coords.getNodeId())
+
+
 def site(obj):
     """The object's `Site` on its current view mesh, or None (no shape, no mesh, no faces)."""
     shape = getattr(obj, "Shape", None)
@@ -262,7 +298,7 @@ def site(obj):
         return built
 
     where = Site(obj, parent, face_set, count, kept[1] if kept is not None and kept[0] == stamp else faces, None,
-                 stamp)
+                 stamp, (shape.hashCode(), int(coords.this), coords.getNodeId()))
     where._points = lambda: _row_steps(where, shape, coords, count_faces)
     return where
 
@@ -405,17 +441,31 @@ class MapRequest:
 
     def _sliced(self):
         for at, ask in enumerate(self.asks):
-            steps = getattr(ask, "steps", None)
-            if steps is not None:
-                yield from steps()
+            if hasattr(ask, "steps"):
+                while not (yield from self._read(at)):
+                    pass
             yield
             self._send(at)
             yield
+
+    def _read(self, at):
+        """The slices of one read; False when the object got another mesh on the way: the read starts over on that one,
+        and fails when the object is gone (BUG-5024). Looked at once per event-loop turn: nothing changes within one."""
+        ask = self.asks[at]
+        slices, end = ask.steps(), object()
+        while self._checked is ask or ask.current():
+            self._checked = ask
+            if next(slices, end) is end:
+                return True
+            yield
+        self.asks[at] = ask.renewed()
+        return False
 
     def _step(self):
         """One event-loop turn of the sliced reads (BUG-2669): steps for up to `STEP_BUDGET_S`, then the next turn."""
         if self.done:   # cancelled
             return
+        self._checked = None   # the read known to be on its object's mesh in this turn
         end = time.perf_counter() + STEP_BUDGET_S
         try:
             next(self._steps)   # at least one step a turn
@@ -752,6 +802,7 @@ def kept(document_name: str):
 
 
 def clear(document_name: str) -> bool:
+    follow_model.unwatch(("curvature_map", document_name))  # also a repeat that has not drawn yet
     display = _ACTIVE.pop(document_name, None)
     if display is None:
         return False

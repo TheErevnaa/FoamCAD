@@ -23,6 +23,7 @@ import FoamApp  # noqa: E402
 import Part  # noqa: E402
 
 from foamcad.cad.handlers import register_all as register_cad  # noqa: E402
+from foamcad.cad.history import register_history  # noqa: E402
 from foamcad.capability import CapabilityRegistry  # noqa: E402
 from foamcad.cfd.handlers import register_all as register_cfd  # noqa: E402
 from foamcad.facade import Actor, Command, Facade, Quantity, Source  # noqa: E402
@@ -42,6 +43,8 @@ def check(label, condition, detail=""):
           flush=True)
 
 
+
+
 def build():
     """Block -> Shell (open at the top) -> extracted Fluid; the fluid's faces and the fluid itself are the published regions."""
     doc = FoamApp.newDocument("W3Stale%s" % uuid4().hex[:6])
@@ -51,6 +54,7 @@ def build():
     facade = Facade(document=doc, graph=RevisionGraph(root_actor="user"), regions=RegionTable(),
                     capabilities=CapabilityRegistry.from_csv(), journal=OperationJournal())
     register_cad(facade)
+    register_history(facade)
     register_cfd(facade)
     register_naming(facade)
     register_publish(facade)
@@ -131,7 +135,7 @@ def main():
 
     print("\nC. a facade edit whose re-extraction fails leaves the fluid stale and blocks export")
     doc, run, fluid = build()
-    result = run("CAD.FEATURE.SET", object="Shell", property="Value", value=Quantity(-12, "mm"))
+    result = run("CAD.FEATURE.SUPPRESS", object="Shell", suppressed=True)  # no wall left: nothing encloses the fluid
     warned = any("out-of-date" in w for w in (result.warnings or ()))
     check("facade reports the fluid out of date (precondition)", warned, result.warnings)
     _, payload = validation(run)

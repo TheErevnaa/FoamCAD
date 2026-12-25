@@ -17,12 +17,13 @@ call, so a session is one undo step. Esc or Cancel drops it.
 
 from __future__ import annotations
 
+from foamcad.cad.number_text import read_list
 from . import pole_editor as pe
 from . import surface_params as sp
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 #: The panel's Action choice -> the op's action.
 STYLE_LABELS = {"Move poles": "move_poles", "End tangent": "end_tangent", "End curvature": "end_curvature",
@@ -53,7 +54,7 @@ def xyz(text, what):
     if not text:
         return None
     try:
-        parts = [float(p) for p in text.replace(";", ",").split(",") if p.strip()]
+        parts = read_list(text, 3)
     except ValueError:
         raise ValueError(tr("{what}: three numbers x, y, z, e.g. 0, 1, 0").format(what=what)) from None
     if len(parts) != 3:
@@ -217,7 +218,7 @@ class StyleSession(pe.PoleSession):  # pragma: no cover - GUI
             else:
                 return
         except Exception as exc:  # noqa: BLE001 - the comb is a display; the edit does not depend on it
-            self.status(f"curvature comb: {exc}")
+            self.status(f"curvature comb: {kernel_words(exc)}")
             return
         coin = self.coin
         node = coin.SoSeparator()

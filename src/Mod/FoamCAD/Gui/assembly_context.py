@@ -64,7 +64,9 @@ def display_name(obj):
 
 
 def link_source(obj):
-    source = getattr(obj, "LinkedObject", None)
+    from foamcad.cad.assembly_scale import definition
+
+    source = definition(obj, load=False)
     return source if source is not None else obj
 
 

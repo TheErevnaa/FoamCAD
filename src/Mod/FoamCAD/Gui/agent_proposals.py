@@ -14,9 +14,9 @@ from __future__ import annotations
 
 from typing import Any
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 _COLUMNS = ("Proposal", "Operation", "Document", "Why (agent)", "Status")
 OBJECT_NAME = "FoamCADAgentProposals"
@@ -128,12 +128,14 @@ def show():  # pragma: no cover - GUI host
         except Exception as exc:  # noqa: BLE001 - shown, never raised into Qt
             result = {"message": str(exc)}
             _refresh(dock)
-        detail.setText(str(result.get("message", "")) or str(result.get("status", "")))
+        detail.setText(str(kernel_words(result.get("message", ""))) or str(result.get("status", "")))
 
     table.itemSelectionChanged.connect(on_selection)
     confirm_button.clicked.connect(lambda: act(confirm))
     reject_button.clicked.connect(lambda: act(lambda pid: reject(pid, "rejected in the Agent Proposals panel")))
-    window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    from .dock_style import add_right_dock  # noqa: PLC0415
+
+    add_right_dock(window, dock)
     dock.show()
     dock.raise_()
     return dock

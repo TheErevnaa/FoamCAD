@@ -90,6 +90,8 @@ class Snapshot:
     sha256: str
     proto: int = PROTO
     blank_uid: str = ""
+    #: BUG-4773: copies of the files the document links to, opened before it: [path, document name, Uid, date] each
+    companions: list = field(default_factory=list)
     KIND = "snapshot"
 
 
@@ -172,6 +174,7 @@ class SaveRequest:
     header: dict = field(default_factory=dict)
     sidecar: str = ""
     proto: int = PROTO
+    linked: list = field(default_factory=list)   # BUG-4773: names of the documents it links to (all must be there)
     KIND = "saverequest"
 
 

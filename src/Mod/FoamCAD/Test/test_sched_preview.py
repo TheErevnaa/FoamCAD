@@ -5,12 +5,13 @@ import os
 import sys
 import types
 import unittest
+from dataclasses import replace
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from foamcad.facade import Actor, Command, CommandResult, Source  # noqa: E402
 from foamcad.facade import result_codec as rc  # noqa: E402
-from foamcad.facade.envelope import LifecycleState  # noqa: E402
+from foamcad.facade.envelope import ExecutionMode, LifecycleState  # noqa: E402
 from foamcad.replica import task_preview  # noqa: E402
 from foamcad.semantic.ids import new_revision_id  # noqa: E402
 from foamcad.replica.messages import TaskReport, TaskRequest  # noqa: E402
@@ -231,7 +232,7 @@ class RequestTests(unittest.TestCase):
         facade = types.SimpleNamespace(document=doc)
         api = types.SimpleNamespace(doc_uuid=lambda d: "u")
         base = executors.ExecutorBase(api)
-        base.scheduler = types.SimpleNamespace(facade=facade)
+        base.scheduler = types.SimpleNamespace(facade=facade, _stamped=lambda task: task.command)
         original = executors.state_mirror.export_state
         executors.state_mirror.export_state = lambda f: {"head": "r1"}
         try:
@@ -378,6 +379,39 @@ class WorkerSideTests(unittest.TestCase):
             os.environ.pop("FOAMCAD_PREVIEW_DELAY_S", None)
             if saved_env is not None:
                 os.environ["FOAMCAD_PREVIEW_DELAY_S"] = saved_env
+
+
+class PreviewOnlyCommandTests(unittest.TestCase):
+    """BUG-4778: a PREVIEW_ONLY command that is measured on a copy runs in a worker, not on the window's thread."""
+
+    def setUp(self):
+        self.facade, self.executor = _Facade(), _Executor()
+        self.sched = Scheduler(self.facade, self.executor)
+
+    def preview(self, op="DOC.REIMPORT.STEP", **params):
+        return replace(_command(op, **params), mode=ExecutionMode.PREVIEW_ONLY)
+
+    def test_it_runs_in_a_worker_and_adopts_nothing(self):
+        receipt = self.sched.submit(self.preview(target="Part", path="a.step"))
+        self.assertFalse(receipt.done)
+        self.assertEqual((len(self.executor.started), self.facade.executed), (1, []))
+        result = CommandResult(status=LifecycleState.CANCELLED, command_id="DOC.REIMPORT.STEP", message="preview_only")
+        self.sched.on_report(self.executor.started[0].task_id,
+                             ExecutorReport("done", rc.encode_result(result), {}, False, None, {}))
+        self.assertTrue(receipt.done)
+        self.assertEqual(receipt.result.message, "preview_only")
+        self.assertEqual(self.facade.adopted, [])               # no journal entry, no undo step
+        self.assertEqual(len(self.executor.discarded), 1)       # its worker is free again (`settled`)
+
+    def test_it_writes_nothing_and_waits_for_an_earlier_edit(self):
+        self.sched.submit(_command("DIRECT.PULL.PLANAR", base="Box"))
+        waiting = self.sched.submit(self.preview(target="Part"))
+        self.assertEqual((len(self.executor.started), waiting.state), (1, "queued"))
+        footprint = self.sched._queue[0].footprint
+        self.assertFalse(footprint.mutates)
+
+    def test_a_preview_the_facade_answers_at_once_stays_inline(self):
+        self.assertEqual(self.sched.classify(self.preview("CAD.APPEARANCE.SET", target="Box")), "instant")
 
 
 class ScopeTests(unittest.TestCase):

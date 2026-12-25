@@ -44,7 +44,8 @@ GENERIC = {"Activated", "apply", "run", "commit", "activate", "_activate", "remo
            "preview", "check", "done", "accept", "execute", "__call__", "_dispatch", "proceed", "invoke", "_panel",
            "_trigger_current_action", "_trigger_menu_action", "_ribbon_run", "invoke_then"}
 SETTLING = {"resolve", "_settled", "finished"}  # Test helpers that settle a Receipt (job_wait, commit_model_live_check)
-SAFE_CALLS = {"when_done", "pending", "is_receipt", "add_done_callback", "receipt_result"} | SETTLING
+SAFE_CALLS = {"when_done", "pending", "is_receipt", "add_done_callback", "receipt_result",
+              "refusal"} | SETTLING  # refusal (commands_assembly): the words of receipt_result
 #: A Receipt's own attributes (foamcad/sched/tasks.py): reading them never needs the result.
 RECEIPT_OWN = {"add_done_callback", "done", "state", "task_id", "cancel", "wait", "outcome", "detail", "elapsed"}
 FUNCS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)

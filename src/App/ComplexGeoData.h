@@ -506,6 +506,7 @@ protected:
     }
 
 protected:
+    friend class ElementNameChange;  // FoamCAD BUG-5054
     ElementMapPtr elementMap(bool flush = true) const;
     ElementMapPtr ensureElementMap(bool flush = true);
 

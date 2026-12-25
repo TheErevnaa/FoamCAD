@@ -143,7 +143,12 @@ class RibbonDisabledReasonTests(unittest.TestCase):
         """STALE-TOOLS section 6: dropdown entries and natives say what enables them."""
         # FoamCAD_Appearance states its own reason now (N9-09), which reads the document and selection.
         selection = types.SimpleNamespace(hasSelection=lambda *_args: False)
-        with patch.object(ribbon, "_has_active_document", return_value=True),                 patch.object(ribbon.FoamApp, "ActiveDocument", object(), create=True),                 patch.object(ribbon.FoamGui, "Selection", selection, create=True):
+        from Gui import commands_display  # noqa: PLC0415 - another test's stand-ins may be the ones it was imported with
+        with patch.object(ribbon, "_has_active_document", return_value=True), \
+                patch.object(ribbon.FoamApp, "ActiveDocument", object(), create=True), \
+                patch.object(ribbon.FoamGui, "Selection", selection, create=True), \
+                patch.object(commands_display, "FoamApp", ribbon.FoamApp), \
+                patch.object(commands_display, "FoamGui", ribbon.FoamGui):
             reason = ribbon._unavailable_reason
             self.assertIn("sketch edit", reason("Sketcher_CreateCircle"))
             self.assertIn("sketch edit", reason("Sketcher_ConstrainEqual"))
@@ -203,9 +208,9 @@ class RibbonDisabledReasonTests(unittest.TestCase):
             self.assertEqual(ribbon._rich_tip("Assembly_Insert", "Insert Link"), "Insert Link")
 
     def test_face_text_escapes_the_mnemonic_ampersand(self):
-        spec = types.SimpleNamespace(label="Rack & Pinion", large=False)
+        spec = types.SimpleNamespace(label="Rack & Pinion", action="", large=False)
         self.assertEqual(ribbon._face_text(spec), "Rack && Pinion")
-        spec = types.SimpleNamespace(label="Gears & Belt", large=True)
+        spec = types.SimpleNamespace(label="Gears & Belt", action="", large=True)
         self.assertEqual(ribbon._face_text(spec), "Gears\n&& Belt")
 
 

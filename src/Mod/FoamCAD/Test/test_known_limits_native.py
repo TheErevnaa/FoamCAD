@@ -136,11 +136,14 @@ class LastObstacleDeleteTests(_Native):
         self.assertIsNotNone(self.doc.getObject('Crate'))
 
     def test_retired_region_comes_back_on_undo(self):
-        """ISSUE-29: deleting the domain itself retires its regions; Undo restores them."""
+        """ISSUE-29: deleting the domain itself retires its volume, F-11-28: its named faces stay with the bodies shown
+        again; Undo restores them."""
         self.name_faces()
         before = self.regions()
         self.run_op('CAD.DELETE', objects=['Domain'])
-        self.assertFalse({'Fluid', 'Inlet', 'CrateWall'} & set(self.regions()))
+        after = self.regions()
+        self.assertEqual({name: [m[0] for m in members] for name, members in after.items()},
+                         {'Inlet': ['Tunnel'], 'CrateWall': ['Crate']})
         self.doc.undo()
         self.checkpoint()
         self.assertIsNotNone(self.doc.getObject('Domain'))

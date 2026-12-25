@@ -9,6 +9,7 @@ was written: entity counts by type, layers in use and every TEXT string.
 
 from __future__ import annotations
 
+import re
 
 #: style -> (layer, DXF colour number)
 LAYERS = {"solid": ("VISIBLE", 7), "hidden": ("HIDDEN", 8), "thin": ("THIN", 3)}
@@ -19,13 +20,20 @@ _CODES = (("⌀", "%%c"), ("±", "%%p"), ("°", "%%d"))
 def _encode(text):
     for char, code in _CODES:
         text = text.replace(char, code)
-    return text.replace("\r", " ").replace("\n", " ")
+    text = text.replace("\r", " ").replace("\n", " ")
+    return "".join(c if c.encode("cp1252", "ignore") else  # F-8-8: DXF's own way to write what the code page has not
+                   "".join("\\U+%s" % pair.upper() for pair in re.findall("....", c.encode("utf-16-be", "replace").hex()))
+                   for c in text)
 
 
 def _decode(text):
     for char, code in _CODES:
         text = text.replace(code, char).replace(code.upper(), char)
-    return text
+    return re.sub(r"(?:\\U\+[0-9A-Fa-f]{4})+", lambda m: bytes.fromhex(m.group(0).replace("\\U+", "")).decode("utf-16-be", "replace"),
+                  text)
+
+
+CAPITAL = 0.716  # a DXF text's height is its capitals', ``size`` is the font's: Helvetica's capitals to its size
 
 
 def _num(value):
@@ -67,10 +75,12 @@ def build_dxf(lines, texts, width=420.0, height=297.0):
             tag(0, "LINE"), tag(8, layer)
             tag(10, _num(x0)), tag(20, _num(y0)), tag(30, 0)
             tag(11, _num(x1)), tag(21, _num(y1)), tag(31, 0)
-    for x, y, string, size in texts:
+    for x, y, string, size, *turn in texts:
         tag(0, "TEXT"), tag(8, TEXT_LAYER[0])
         tag(10, _num(x)), tag(20, _num(y)), tag(30, 0)
-        tag(40, _num(size)), tag(1, _encode(str(string)))
+        tag(40, _num(size * CAPITAL)), tag(1, _encode(str(string)))
+        if turn and turn[0]:
+            tag(50, _num(turn[0]))
     tag(0, "ENDSEC")
     tag(0, "EOF")
     return ("\n".join(out) + "\n").encode("cp1252", "replace")

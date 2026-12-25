@@ -84,9 +84,13 @@ def main():
             if box is not None:
                 box.setChecked(True)
             card.grab().save(str(output / "joint-keep-position-card.png"))
+            closed = []
+            card.finished.connect(lambda *_args: closed.append(True))
             card.findChild(QtWidgets.QDialogButtonBox).button(
                 QtWidgets.QDialogButtonBox.Ok).click()
-            if card.isVisible():
+            # BUG-4976: the card closes when the joint is made, and stays open with the reason when it is refused
+            pump_until(lambda: closed or card._foamcad_invalid_text(), 5.0)
+            if not closed:
                 seen["error"] = " | ".join(l.text() for l in card.findChildren(QtWidgets.QLabel))
                 card.reject()
 

@@ -19,6 +19,7 @@ conic rounds), ``Face fillet`` (two picked faces that need not share an edge) an
 
 from __future__ import annotations
 
+from foamcad.cad.number_text import list_number
 from foamcad.facade import Quantity
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -69,7 +70,7 @@ def parse_stations(text) -> list:
         if not item.strip():
             continue
         try:
-            at, radius = (float(part) for part in item.split(":"))
+            at, radius = (list_number(part) for part in item.split(":"))
         except ValueError:
             raise ValueError(tr("Stations: write each station as at:radius, e.g. 0.25:8; 0.6:5 "
                              "(got %r)") % item.strip()) from None
@@ -110,7 +111,7 @@ def parse_rows(text) -> list:
         try:
             edges, radius = item.split(":")
             numbers = [int(part) for part in edges.replace(" ", ",").split(",") if part.strip()]
-            value = float(radius)
+            value = list_number(radius)
             if not numbers or min(numbers) < 1:
                 raise ValueError
         except ValueError:

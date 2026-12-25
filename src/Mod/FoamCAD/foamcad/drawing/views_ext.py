@@ -17,11 +17,14 @@ Operations (every one mutates drawing objects only; the model is never edited):
 from __future__ import annotations
 
 import dataclasses
+import json
 import math
 
 from . import handlers as HD
+from . import kept_lines as KL
 from . import model as M
 from . import model_ext as X
+from . import view_place as VP
 
 OP_MAKE = "DRAWING.MAKE"
 OP_BROKEN = "DRAWING.VIEW.BROKEN"
@@ -165,6 +168,7 @@ def complex_section(ctx, kind) -> None:
     page = base.findParentPage()
     if page is None:
         raise HD._fail("%s: view %s is not on a sheet" % (op, base.Name))
+    KL.refuse(ctx, KL.sources(base))
     sources = list(base.Source)
     box = HD._union_box(sources)
     base_vec, base_x = HD._vec(base.Direction), HD._vec(base.XDirection)
@@ -205,23 +209,16 @@ def complex_section(ctx, kind) -> None:
     view.ScaleType = "Custom"
     view.Scale = HD._num(base.Scale)
     view.HardHidden = bool(base.HardHidden)
-    letter = AH._letter(doc, COMPLEX, "SectionSymbol")
-    view.SectionSymbol = letter
+    letter = AH.letter_section(doc, view)
     HD._set_prop(view, "FcRole", "section")
     HD._set_prop(view, "FcBase", base.Name)
     HD._set_prop(view, "FcSectionKind", kind)
     HD._set_prop(view, "FcPath", wire.Name)
+    VP.mark(view)
+    HD.follow_scale(view, base)
     AH._inherit(view, base)
     H._recompute(ctx, view)
-    if kind == "aligned" and not HD._gui_up() and not view.getVisibleEdges():
-        # TechDraw builds the rotated pieces of an aligned section on a worker thread and delivers them through the
-        # Qt event loop, which a headless run does not have: the geometry arrives once the GUI loop runs.
-        if "Invalid" in (view.State or ()):
-            raise HD._fail("%s: the aligned section failed to recompute (%s)" % (op, view.State))
-        ctx.warnings.append("%s: an aligned section is built on a worker thread; its geometry appears when the "
-                            "application event loop runs (open the sheet in the GUI)" % op)
-    else:
-        HD._check_view(ctx, view)
+    HD._check_view(ctx, view)
     width, height = AH._extent(view)
     b_w, b_h = AH._extent(base)
     if kind == "aligned" and not width:
@@ -232,7 +229,7 @@ def complex_section(ctx, kind) -> None:
             HD._num(base.X) + dx + width / 2.0, HD._num(base.Y) + dy + height / 2.0)
     rect = AH._free(page, rect, (1.0 if dx >= 0 else -1.0, 0.0) if abs(dx) >= abs(dy) else (0.0, 1.0 if dy >= 0 else -1.0),
                     skip=(view.Name,))
-    view.X, view.Y = AH._centre(rect)
+    width, height = AH.settle_section(ctx, page, base, view, rect)
     HD._record(ctx, view)
     HD._record(ctx, wire)
     ctx.artifacts.append(HD._artifact("drawing_view", {
@@ -259,6 +256,7 @@ def broken_view(ctx) -> None:
     page = base.findParentPage()
     if page is None:
         raise HD._fail("%s: view %s is not on a sheet" % (OP_BROKEN, base.Name))
+    KL.refuse(ctx, KL.sources(base))
     sources = list(base.Source)
     box = HD._union_box(sources)
     base_vec, base_x = HD._vec(base.Direction), HD._vec(base.XDirection)
@@ -294,6 +292,8 @@ def broken_view(ctx) -> None:
     view.Gap = gap
     HD._set_prop(view, "FcRole", "broken")
     HD._set_prop(view, "FcBase", base.Name)
+    VP.mark(view)
+    HD.follow_scale(view, base)
     AH._inherit(view, base)
     H._recompute(ctx, view)
     HD._check_view(ctx, view)
@@ -331,6 +331,7 @@ def auxiliary_view(ctx) -> None:
     page = base.findParentPage()
     if page is None:
         raise HD._fail("%s: view %s is not on a sheet" % (OP_AUXILIARY, base.Name))
+    KL.refuse(ctx, KL.sources(base))
     try:
         source_name, edge_name, index = M.parse_edge(HD._model_ref(ctx, H._require(ctx, "edge")))  # A5-22
     except M.DrawingError as exc:
@@ -364,6 +365,8 @@ def auxiliary_view(ctx) -> None:
     HD._set_prop(view, "FcRole", "auxiliary")
     HD._set_prop(view, "FcBase", base.Name)
     HD._set_prop(view, "FcAuxEdge", "%s.%s" % (source.Name, edge_name))
+    VP.mark(view)
+    HD.follow_scale(view, base)
     AH._inherit(view, base)
     H._recompute(ctx, view)
     HD._check_view(ctx, view)
@@ -428,6 +431,7 @@ def crop_view(ctx) -> None:
     clip.Width = width
     clip.Height = height
     clip.ShowFrame = bool(params.get("frame", True))
+    HD._set_prop(clip, "FcPlaces", json.dumps({v.Name: [HD._num(v.X), HD._num(v.Y)] for v in views}))
     for view in views:
         clip.addView(view)
         view.X, view.Y = 0.0, 0.0
@@ -538,11 +542,23 @@ def delete_drawing_objects(ctx) -> None:
                 helper = doc.getObject(getattr(obj, prop))
                 if helper is not None:
                     extra.append(helper)
+        # BUG-4867: the leader line drawn for a note, a frame or a weld symbol
+        leader = doc.getObject(obj.FcLeader) if getattr(obj, "FcLeader", "") else None
+        if leader is not None:
+            extra.append(leader)
         if obj.TypeId == BROKEN:
             extra.extend(list(obj.Breaks or []))
     for helper in extra:
-        if helper not in doomed and all(user in doomed for user in helper.InList):
+        if helper not in doomed and all(user in doomed or user.TypeId == HD.PAGE for user in helper.InList):
             doomed.append(helper)
+    for clip in [o for o in doomed if o.TypeId == CLIP]:  # BUG-4853: the views stayed at the window's 0, 0
+        places = json.loads(getattr(clip, "FcPlaces", "") or "{}")
+        for view in [v for v in clip.Views if v not in doomed]:
+            place = places.get(view.Name) or HD._view_origin(view)
+            clip.removeView(view)
+            view.X, view.Y = place
+            ctx.modified.append(HD._ref(view.Name))
+    HD.let_go(doomed)
     requested = [t.Name for t in targets]  # M7 D-B072-3: read before removal; a removed object's handle has no Name
     removed = []
     for name in [obj.Name for obj in doomed]:  # names first: removing an object invalidates its dependents' handles
@@ -565,3 +581,119 @@ VIEW_EXT_HANDLERS = {
     OP_TITLEBLOCK: set_title_block,
     OP_DELETE: delete_drawing_objects,
 }
+
+
+def cut_faces(view, num):
+    """BUG-4923: the outlines (loops in view coordinates, already scaled) of each face a section view cuts in the
+    model; None for a view that is no section, or cut out of a view whose own picture is not the whole model.
+
+    The view's edges do not say which of the areas between them is cut and which is seen behind the cut, and TechDraw
+    does not give its cut faces to Python, so the bodies are cut here the way TechDraw does it."""
+    if not view.isDerivedFrom("TechDraw::DrawViewSection") or \
+            view.BaseView.TypeId in ("TechDraw::DrawBrokenView", "TechDraw::DrawViewDetail"):
+        return None
+    import FoamApp  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    from . import bom as BOM, dims_ext as DX  # noqa: PLC0415
+    from .handlers import _source_shape  # noqa: PLC0415
+    from .render_ext import wire_points  # noqa: PLC0415
+
+    V = FoamApp.Vector
+    x, up, look = (V(*a) for a in DX.view_frame(view))
+    # everything below is in the view's own axes: x right, y up, z to the viewer
+    turn = FoamApp.Matrix(x.x, x.y, x.z, 0, up.x, up.y, up.z, 0, look.x, look.y, look.z, 0, 0, 0, 0, 1)
+    solids = [s.transformed(turn) for o in view.Source for s in getattr(_source_shape(o), "Solids", ())]
+    if not solids:
+        return []
+    size = 2.0 * Part.Compound(solids).BoundBox.DiagonalLength + 10.0
+    wire = getattr(view, "CuttingToolWireObject", None)
+    if wire is None:
+        axis, at = V(0, 1, 0), turn.multVec(view.SectionOrigin)
+        path = [at - V(size, 0, 0), at + V(size, 0, 0)]
+    else:
+        axis = turn.multVec(view.BaseView.Direction).normalize()
+        path = [turn.multVec(v.Point) for v in Part.Wire(_source_shape(wire).Edges).OrderedVertexes]
+    if getattr(view, "ProjectionStrategy", "") == "Aligned":
+        faces, centre = _aligned_faces(solids, path, axis, size)
+        # TechDraw lays the pieces side by side; where the picture as a whole stands is read from its edges
+        seen = [BOM.turned((p.x, p.y), -DX.rotation(view)) for e in view.getVisibleEdges(True)
+                for p in e.discretize(Deflection=0.02)]
+        for i in (0, 1):
+            ends = [p[i] / num(view.Scale) for p in seen] or [0.0]
+            centre[i] -= (min(ends) + max(ends)) / 2.0
+    else:
+        faces, centre = _stepped_faces(solids, path, axis, size)
+    scale, angle = num(view.Scale), DX.rotation(view)
+    return [[[BOM.turned(((px - centre[0]) * scale, (py - centre[1]) * scale), angle)
+              for px, py in wire_points(w, 0.05 / scale)] for w in face.Wires] for face in faces]
+
+
+def _strip(a, b, axis, size):
+    """The face the cutting line's segment ``a``-``b`` sweeps along ``axis``."""
+    import Part  # noqa: PLC0415
+
+    up = axis * size
+    return Part.Face(Part.makePolygon([a - up, b - up, b + up, a + up, a - up]))
+
+
+def _in_strip(shape, a, normal, strip):
+    """The parts of ``shape``'s faces that lie in ``strip``, the plane through ``a``."""
+    import Part  # noqa: PLC0415
+
+    return [f for face in shape.Faces if isinstance(face.Surface, Part.Plane)
+            and abs(face.Surface.Axis.dot(normal)) > 1.0 - 1e-9
+            and abs((face.Surface.Position - a).dot(normal)) < 1e-5 for f in face.common(strip).Faces]
+
+
+def _stepped_faces(solids, path, axis, size):
+    """(cut faces, centre of what is left) of ``solids`` cut along ``path``, all that is before it taken away."""
+    import FoamApp  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    # TechDraw lengthens the first and last segment, so nothing beside the line is left standing
+    first, last = path[0] + (path[0] - path[1]).normalize() * size, path[-1] + (path[-1] - path[-2]).normalize() * size
+    front = max(p.z for p in (first, last, *path)) + size
+    corners = [first, *path[1:-1], last, FoamApp.Vector(last.x, last.y, front), FoamApp.Vector(first.x, first.y, front)]
+    tool = Part.Face(Part.makePolygon([p - axis * size for p in (*corners, first)])).extrude(axis * 2.0 * size)
+    left = [s.cut(tool) for s in solids]
+    faces = []
+    for a, b in zip(path, path[1:]):
+        normal = (b - a).cross(axis).normalize()
+        if abs(normal.z) > 1e-6:  # a segment along the line of sight shows no face
+            strip = _strip(a, b, axis, size)
+            faces += [f for shape in left for f in _in_strip(shape, a, normal, strip)]
+    box = Part.Compound(left).optimalBoundingBox(False)
+    return faces, [box.Center.x, box.Center.y]
+
+
+def _aligned_faces(solids, path, axis, size):
+    """(cut faces, centre) of an aligned section: what is behind each segment, turned to the viewer and laid side by
+    side in the order of the cutting line."""
+    import FoamApp  # noqa: PLC0415
+    import Part  # noqa: PLC0415
+
+    V = FoamApp.Vector
+    whole, body = path[-1] - path[0], Part.Compound(solids)
+    level = abs(whole.x) > abs(whole.y)
+    if (whole.x if level else whole.y) < 0:
+        path = path[::-1]
+    faces, pieces, cursor = [], [], 0.0
+    for a, b in zip(path, path[1:]):
+        along = (b - a).normalize()
+        side, height = (along, V(0, 1, 0)) if level else (V(1, 0, 0), along)
+        normal = side.cross(height)
+        strip = _strip(a, b, axis, size)
+        piece = body.common(strip.extrude(normal * -size))
+        turn = FoamApp.Matrix(side.x, side.y, side.z, 0, height.x, height.y, height.z, 0,
+                              normal.x, normal.y, normal.z, 0, 0, 0, 0, 1)
+        flat = piece.transformed(turn)
+        if not flat.Vertexes:
+            continue
+        box = flat.optimalBoundingBox(False)
+        move = V(cursor - box.XMin, 0, 0) if level else V(0, cursor - box.YMin, 0)
+        cursor += box.XLength if level else box.YLength
+        pieces.append(flat.translated(move))
+        faces += [f.transformed(turn).translated(move) for f in _in_strip(piece, a, normal, strip)]
+    box = Part.Compound(pieces).optimalBoundingBox(False)
+    return faces, [box.Center.x, box.Center.y]

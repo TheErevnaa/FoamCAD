@@ -20,6 +20,7 @@ What it keeps in each view's selection root (see ``nodes``)::
      +- [FoamCADSceneLights]   lights that cast no shadow, just before the model
      +- [FoamCADShadows]       SoShadowGroup, only while shadows are on
      |    +- FoamCADShadowLights (the casting lights)
+     |    +- SoSeeThroughInGroup (BUG-5043)
      |    +- the model slot    (ObjectGroup, or interaction_lod's switch around it)
      +- [FoamCADCatcher]       only while the shadow catcher is on
      +- [FoamCADAO]            only while ambient occlusion is on

@@ -10,9 +10,11 @@ The pure helpers (``export_params``) take plain values so the unit tests can run
 
 from __future__ import annotations
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 OP = "SKETCH.EXPORT.DXF"
 TOOL_ID = "FoamCAD_ExportDxf"
@@ -76,7 +78,7 @@ def open_dialog(sketch):  # pragma: no cover - GUI
     for label, value in VERSION_CHOICES:
         version.addItem(tr(label), value)
     form.addRow(tr("DXF release"), version)
-    tolerance = QtWidgets.QDoubleSpinBox(dialog)
+    tolerance = number_spin_box(dialog)
     tolerance.setObjectName("FoamCADExportDxfTolerance")
     tolerance.setDecimals(4)
     tolerance.setRange(0.0001, 10.0)
@@ -113,15 +115,15 @@ def open_dialog(sketch):  # pragma: no cover - GUI
                                     "overwrite": overwrite.isChecked(), "tolerance": tolerance.value()},
                                    sketch.Name)
         except ValueError as exc:
-            status.setText(str(exc))
+            status.setText(kernel_words(exc))
             return
         def written(result):   # 2D.2: once its worker ends
             if result.succeeded:
                 user_message(tr("[FoamCAD] Export DXF: wrote %s\n") % params["file"])
                 dialog.accept()
             else:
-                status.setText(result.message)
-                user_error(tr("[FoamCAD] Export DXF: %s\n") % result.message)
+                status.setText(kernel_words(result.message))
+                user_error(tr("[FoamCAD] Export DXF: %s\n") % kernel_words(result.message))
 
         if invoke(OP, then=written, **params) is None:
             status.setText(tr("no active document"))

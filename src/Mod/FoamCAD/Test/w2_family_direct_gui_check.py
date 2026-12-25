@@ -15,7 +15,7 @@ Scenarios (each independent; a failed one does not stop the next):
       changes; corrected value then commits (invalid-then-corrected).
   P4  Pull Esc order: popup, then the tool (D9: one Esc, typed value dropped);
       model unchanged.
-  P5  Pull with Keep tool open (ticked by default, D14): unticked a commit closes
+  P5  Pull with Keep tool open (unticked after one click, OD-1): unticked a commit closes
       the panel, ticked the tool stays; two commits are two undo steps, never three.
   P6  Pull retarget: a second face click while the panel is open edits the
       body that is selected, no other body.
@@ -244,14 +244,19 @@ def main():
         rec.check("Keep tool open checkbox is present", keep is not None)
         if keep is None:
             return
-        # PLAN-027 D14: the box is ticked by default. Unticked, a commit closes the panel; ticked, the tool stays.
-        rec.check("Keep tool open: ticked by default (D14)", keep.isChecked())
+        # OD-1 (owner 2026-12-19, replaces D14's default): one click on the ribbon is one use, so the box opens unticked.
+        # Unticked, a commit closes the panel; ticked, the tool stays.
+        rec.check("Keep tool open: unticked after one click (OD-1)", not keep.isChecked())
         box_point = ses.QtCore.QPoint(10, keep.height() // 2)  # on the box; the widget is wider than its label, so its centre is not a hit (QCheckBox.hitButton)
         dock_id = id(d)
         QT.mouseClick(keep, Q.LeftButton, Q.NoModifier, box_point)
         ses.wait(500)
         d, keep = keep_box()
-        rec.check("Keep tool open: same dock after the click (id %s -> %s)" % (dock_id, id(d)), d is not None and id(d) == dock_id)
+        rec.check("Keep tool open: a real click ticked it", keep is not None and keep.isChecked())
+        QT.mouseClick(keep, Q.LeftButton, Q.NoModifier, box_point)
+        ses.wait(500)
+        d, keep = keep_box()
+        rec.check("Keep tool open: same dock after the clicks (id %s -> %s)" % (dock_id, id(d)), d is not None and id(d) == dock_id)
         rec.check("Keep tool open: the real click unticked it", keep is not None and not keep.isChecked())
         le = ses.type_spin(ses.field(d, "distance"), 3.0)
         ses.wait(600)
@@ -481,6 +486,7 @@ def main():
         okc, ms = ses.await_commit(before)
         rec.check("Move Body probe: committed", okc)
         ses.close_panel()
+        ses.front()  # another program's window in front (a second session on the machine): no shortcut is heard
         probes = []
         for attempt in range(3):
             app = ses.QtWidgets.QApplication
@@ -714,7 +720,7 @@ def main():
         ses.wait(600)
         after = ses.snapshot()
         rec.check("Reopen: the same visible solids (%d)" % len(before["solids"]), same(after, before))
-        rec.check("Reopen: valid solids", all(e["valid"] for e in after["solids"]))
+        rec.check("Reopen: valid solids", bool(after["solids"]) and all(e["valid"] for e in after["solids"]))
     scenario("S1 save and reopen", s1)
 
     try:

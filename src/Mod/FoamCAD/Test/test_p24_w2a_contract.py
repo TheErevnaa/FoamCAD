@@ -419,7 +419,7 @@ class ToolDockTests(unittest.TestCase):
 class KeyTests(unittest.TestCase):
     def test_tree_enter_commits_the_open_form(self):  # BUG-3028
         commit = _body(_source('toolmode.py'), 'def _commit_open_options(watched, event):', 'def _commit_open_card(')
-        self.assertIn('delete_key_surface(_class_chain(watched)) != "tree"', commit)
+        self.assertIn('delete_key_surface(_class_chain(watched)) not in ("tree", "page")', commit)
         self.assertEqual(toolmode.delete_key_surface(['QWidget', 'Gui::TreeWidget']), 'tree')
 
     def test_undo_redo_chords(self):  # BUG-3092

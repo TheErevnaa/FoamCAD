@@ -47,13 +47,40 @@ DENSITY_PROPERTY = "FoamCADDensity"
 #: the document changed and is saved with the file.
 STORE_OBJECT = "FoamCADMaterials"
 DOMAIN_FLUID_PROPERTY = "FoamCADDomainFluid"
+#: Its name beside the id (F-10-11): a user material's id may mean another material on another computer.
+DOMAIN_FLUID_NAME_PROPERTY = "FoamCADDomainFluidName"
+
+
+def _stored(doc, prop) -> str:
+    getter = getattr(doc, "getObject", None)
+    store = getter(STORE_OBJECT) if getter is not None else None
+    return str(getattr(store, prop, "") or "") if store is not None else ""
 
 
 def domain_fluid(doc) -> str:
     """The library id of *doc*'s domain fluid, or "" when none is set."""
-    getter = getattr(doc, "getObject", None)
-    store = getter(STORE_OBJECT) if getter is not None else None
-    return str(getattr(store, DOMAIN_FLUID_PROPERTY, "") or "") if store is not None else ""
+    return _stored(doc, DOMAIN_FLUID_PROPERTY)
+
+
+def domain_fluid_entry(doc) -> tuple:
+    """``(library material, "")`` of *doc*'s domain fluid; ``(None, reason)`` when this computer's library does not
+    have it, or has a solid or a fluid of another name under its id; ``(None, "")`` when none is set (F-10-11)."""
+    ident, name = domain_fluid(doc), _stored(doc, DOMAIN_FLUID_NAME_PROPERTY)
+    if not ident:
+        return None, ""
+    entry = material_library.library().get(ident)
+    if entry is None:
+        return None, ("The domain fluid '%s' is not in this computer's material library. The hand-off has no fluid. "
+                      "Choose the fluid again." % (name or ident))
+    if entry.kind != "fluid":
+        return None, ("'%s' in this computer's library is a solid, not the domain fluid of this document. The hand-off "
+                      "has no fluid. Choose the fluid again." % entry.name)
+    if entry.user and name and not entry.answers_to(name):
+        return None, ("The domain fluid of this document is '%s', but in this computer's library its id %s belongs to "
+                      "'%s'. The hand-off has no fluid. Choose the fluid again." % (name, entry.id, entry.name))
+    return entry, ""
+
+
 _OUTPUT_NO_RECOMPUTE = 8 | 16
 
 

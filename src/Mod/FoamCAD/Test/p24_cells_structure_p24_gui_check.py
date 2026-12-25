@@ -341,7 +341,8 @@ def properties_case(live, lane):
     def model_dock(doc):
         import FoamGui
         from PySide6 import QtWidgets
-        d = FoamGui.getMainWindow().findChild(QtWidgets.QDockWidget, "Model")
+        # the Model dock is kept hidden (M7 D-B074-6); the property editor has its own dock (BUG-5076)
+        d = FoamGui.getMainWindow().findChild(QtWidgets.QDockWidget, "FoamCADProperties")
         if d is None:
             return None
         names = []
@@ -366,9 +367,12 @@ def properties_case(live, lane):
     lane.check({"Length", "Width", "Height"} <= set(after.get("names") or []),
                "Properties: it lists the selected box's Length / Width / Height", str(after.get("names"))[:200])
     lane.check(undo_count(live) == u0, "Properties: no undo step")
-    tree_entry(live, "PBox", "Properties")  # the entry toggles the view back
+    tree_entry(live, "PBox", "Properties")
     time.sleep(0.6)
-    ROWS["properties"] = {"before": before, "after": after, "again": live.gui(model_dock)}
+    again = live.gui(model_dock) or {}
+    lane.check(again.get("visible"), "Properties: chosen again, the property view stays")
+    ROWS["properties"] = {"before": before, "after": after, "again": again}
+    live.gui(lambda doc: __import__("Gui.ribbon", fromlist=["x"])._toggle_property_view())  # off for the next cases
 
 
 
@@ -406,14 +410,15 @@ def bar_click(live, label, acts):
         out = live.ptr(action="click", widget="FoamCADMiniBar", item=label, wait_ms=1500)
         ROWS.setdefault("bar_clicks", []).append({"label": label, "click": str(out)[:500]})
         return out
-    menus = []
-    for _attempt in range(3):  # the More button's menu can open after the click reply
+    menus, out = [], None
+    for _attempt in range(4):  # the More button's menu can open after the click reply, and closes with another window
         more = live.ptr(action="click", widget="FoamCADMiniBar", item="More", wait_ms=600)
         if not wait_for(lambda: bool(live.menu_entries()), 2):
             continue
         menus = [[e.get("text") for e in m.get("entries") or []] for m in live.ui().get("menus") or []]
-        break
-    out = live.ptr(action="click", item=label, wait_ms=1500)
+        out = live.ptr(action="click", item=label, wait_ms=1500)
+        if not live.entry_missed(*out):
+            break
     ROWS.setdefault("bar_clicks", []).append({"label": label, "more": str(more)[:300], "menus": menus,
                                               "click": str(out)[:500]})
     return out
@@ -655,11 +660,11 @@ def vp_snapshot(doc):
             "style": style, "active_doc": FoamGui.activeDocument().Document.Name if FoamGui.activeDocument() else ""}
 
 
-def vp_zoom_in(doc):
+def vp_zoom_out(doc):  # not in: that moved the point of the right click out of a smaller picture
     import FoamGui
     view = FoamGui.getDocument(doc.Name).activeView()
-    for _ in range(4):
-        view.zoomIn()
+    for _ in range(2):
+        view.zoomOut()
 
 
 def vp_docks(live, ui=None):
@@ -667,6 +672,17 @@ def vp_docks(live, ui=None):
     ui = ui or live.ui()
     return (sorted(d.get("objectName") or d.get("title") or "" for d in ui.get("docks") or []
                    if d.get("visible", True)), str(ui.get("panel"))[:200])
+
+
+def vp_close_panels(doc):
+    """Close the panels an earlier scope's leaf left open (Regions list, Section view): the same leaf, chosen with
+    its panel already there, has nothing to show."""
+    import FoamGui
+    from PySide6 import QtWidgets
+    shown = {d.objectName(): d for d in FoamGui.getMainWindow().findChildren(QtWidgets.QDockWidget) if d.isVisible()}
+    base = ROWS.setdefault("vp_base_docks", sorted(shown))
+    for name in set(shown) - set(base):
+        shown[name].close()
 
 
 def vp_expected(doc):
@@ -803,7 +819,11 @@ def vp_scope(live, lane, tag, select, point, want_scope):
     # face/edge/two scopes crashed at that point (P24-W4CELLS-011, routed with dumps; the crash is not hidden)
     time.sleep(3)
     live.esc_to_idle()
-    for r in [r for r in results if r["commits"]]:
+    for r in [r for r in results if r.get("cancelled_sketch")]:
+        lane.check(r["undo"] == 0 and not set(r["changed"]) & {"vis", "objects"},
+                   "Viewport menu (%s) %s: left with nothing drawn, no sketch and no undo step stay (BUG-3256)" % (
+                       tag, r["label"]), r["undo"])
+    for r in [r for r in results if r["commits"] and not r.get("cancelled_sketch")]:
         model = [c for c in r["commits"] if not c[0].startswith("DIRECT.SELECT")]  # selection only: no undo step
         if model and r["undo"] == 0 and not set(r["changed"]) & {"vis", "objects"}:
             # nothing changed: a no-op (Show on a shown body) or a refusal; the same op over MCP must agree
@@ -864,10 +884,11 @@ def vp_trigger(live, lane, tag, select, point, parent, label):
     live.esc_to_idle()
     vp_select(live, select)
     if label in ("Fit all", "Fit selection"):  # move the camera off the fit first, or fitting changes nothing
-        live.gui(vp_zoom_in)
+        live.gui(vp_zoom_out)
     if parent == "Display style":  # start from another style, or picking the current one changes nothing
         live.gui(lambda doc: __import__("FoamGui").getDocument(doc.Name).activeView().getViewer().setOverrideMode(
             "Shaded" if label == "Points" else "Points"))
+    live.gui(vp_close_panels)
     before = live.gui(vp_snapshot)
     u0, mark = undo_count(live), RECORDER.mark()
     docks0 = vp_docks(live)
@@ -932,7 +953,7 @@ def vp_trigger(live, lane, tag, select, point, parent, label):
     live.esc_to_idle()
     vp_close(live)
     doc = live.made["document"]
-    if sent and sent[-1]["command_id"] == "CAD.SKETCH.DISCARD_EMPTY":
+    if sent and sent[-1]["command_id"] in ("CAD.SKETCH.DISCARD_EMPTY", "DOC.HISTORY.UNDO"):  # undone since BUG-3256
         r["cancelled_sketch"] = True  # entered and left a drawing: the empty sketch is discarded, nothing to replay
     elif sent and u1 == u0 + len(sent):
         name = "Vp%s_%s" % (tag, "".join(ch for ch in label if ch.isalnum()))
@@ -1061,11 +1082,11 @@ def filter_chips(live, lane):
         for item in (("Smart",) if mode == "Smart" else ("Smart", mode)):
             if item == "Smart" and live.gui(current) == "Smart":
                 continue
-            for _attempt in range(3):  # the chip's menu can open after the click reply
+            for _attempt in range(4):  # the chip's menu can open after the click reply, and closes with another window
                 live.ptr(action="click", widget="FoamCADSelectionFilter", wait_ms=500)
-                if wait_for(lambda: live.entry(live.menu_entries(), item) is not None, 3):
+                if (wait_for(lambda: live.entry(live.menu_entries(), item) is not None, 3)
+                        and not live.entry_missed(*live.ptr(action="click", item=item, wait_ms=500))):
                     break
-            live.ptr(action="click", item=item, wait_ms=500)
         got = live.gui(current)
         lane.check(got == mode, "Filter chip: ticking %s sets the filter to %s" % (mode, mode), got)
         return got

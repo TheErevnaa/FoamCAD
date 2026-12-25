@@ -738,7 +738,7 @@ void DSHLineController::addConstraints()
             bool reverse = (handler->endPoint.x - handler->startPoint.x) < 0;
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('DistanceX',%d,%d,%d,%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('DistanceX',%d,%d,%d,%d,%.17g)) ",
                 firstCurve,
                 reverse ? 2 : 1,
                 firstCurve,
@@ -751,7 +751,7 @@ void DSHLineController::addConstraints()
     auto constraintp3length = [&]() {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Distance',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Distance',%d,%.17g)) ",
             firstCurve,
             fabs(p3)
         );
@@ -769,7 +769,7 @@ void DSHLineController::addConstraints()
             bool reverse = (handler->endPoint.y - handler->startPoint.y) < 0;
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('DistanceY',%d,%d,%d,%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('DistanceY',%d,%d,%d,%d,%.17g)) ",
                 firstCurve,
                 reverse ? 2 : 1,
                 firstCurve,

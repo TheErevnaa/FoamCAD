@@ -6,7 +6,7 @@ summed their areas at every selection change and held the GUI thread 1.4 s. Over
 reading now carries the count and `total_pending`, and the Measure panel asks CAD.MEASURE for the total, which runs in
 a worker. Checks: three box faces still read their total at once, and CAD.MEASURE gives the same total for them; on
 the pavilion, the quick reading of every face is under 50 ms with no area read, CAD.MEASURE of every face returns the
-total area, equal to the sum of the face areas -- [SKIP] for the pavilion when its STEP is absent.
+total area, equal to the sum of the face areas -- [FAIL] when the pavilion's STEP is absent.
 Run:  FoamCADCmd Test/bug2598_many_picks_native_check.py
 """
 import os
@@ -41,7 +41,7 @@ def main():
           f"box: CAD.MEASURE of three faces returns the same total ({area} mm2, count {count})")
 
     if not os.path.exists(STEP):
-        print(f"  [SKIP] pavilion: {STEP} not present")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % STEP)
         finish("BUG2598")
         return
     body = env.doc.addObject("Part::Feature", "Pavilion")

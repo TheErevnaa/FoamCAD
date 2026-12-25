@@ -25,6 +25,9 @@ from __future__ import annotations
 import os
 import sys
 
+from foamcad.support.import_marks import (  # noqa: F401 - BUG-4908: Init.py installs it before the GUI starts
+    _PYSIDE_OWN, FeatureTableMarker, _feature_table, install_marker)
+
 #: Imported by every live agent command, function-locally (BUG-114 profile).
 AGENT_PATH_MODULES = (
     "foamcad.agent.recording",      # SessionService: recorder on first command
@@ -60,14 +63,6 @@ AGENT_PATH_MODULES = (
 _PACKAGES = ("foamcad", "Gui")
 
 
-def _feature_table(modules=None):
-    """PySide's per-module feature table, or None when PySide6 has not loaded it."""
-    loaded = sys.modules if modules is None else modules
-    feature = loaded.get("shibokensupport.feature") or loaded.get("PySide6.support.feature")
-    table = getattr(feature, "pyside_feature_dict", None)
-    return table if isinstance(table, dict) else None
-
-
 def foamcad_module_names(root: str) -> list[str]:
     """Dotted names of every module in the FoamCAD packages under *root*."""
     names = []
@@ -97,30 +92,6 @@ def mark_foamcad_modules(root: str | None = None, modules=None) -> int:
     return added
 
 
-#: PySide's own modules keep whatever PySide enters for them.
-_PYSIDE_OWN = ("PySide6", "shiboken6", "shibokensupport", "__feature__", "signature_bootstrap")
-
-
-class FeatureTableMarker:
-    """``sys.meta_path`` entry that enters each module name in PySide's feature table as it is first found (BUG-4411).
-
-    BUG-114 enters the FoamCAD packages; every other module (Draft, Part, Sketcher, the standard library...) was
-    still read whole from source by PySide's hook the first time it was imported after PySide6, on the GUI thread
-    (the ERE-3 start-up block hang-3408/31900: ``feature_imported -> _mod_uses_pyside -> inspect.getsource ->
-    tokenize.open``, a file open per module next to the one the import itself made). Entering the name before the
-    module loads spares that read; the value is 0 for the reason ``mark_foamcad_modules`` gives. It finds nothing
-    itself (returns None), so the import goes on to the real finders unchanged."""
-
-    def __init__(self, modules=None):
-        self._modules = modules
-
-    def find_spec(self, name, path=None, target=None):
-        table = _feature_table(self._modules)
-        if table is not None and name not in table and not name.startswith(_PYSIDE_OWN):
-            table[name] = 0
-        return None
-
-
 def mark_every_import(modules=None, meta_path=None) -> int:
     """Enter every loaded module now and every later import as it is found (BUG-4411); returns how many now."""
     table = _feature_table(modules)
@@ -132,9 +103,7 @@ def mark_every_import(modules=None, meta_path=None) -> int:
         if name not in table and not name.startswith(_PYSIDE_OWN):
             table[name] = 0
             added += 1
-    finders = sys.meta_path if meta_path is None else meta_path
-    if not any(isinstance(finder, FeatureTableMarker) for finder in finders):
-        finders.insert(0, FeatureTableMarker(modules))
+    install_marker(modules, meta_path)
     return added
 
 
@@ -205,10 +174,7 @@ def warm_first_use(modules=FIRST_USE_MODULES, schedule=None, start_ms: int = 150
 
 #: BUG-4485: the first Part feature of a session builds the material manager (Part::Feature::copyMaterial ->
 #: MaterialManager::defaultMaterial -> initManagers scans and parses every material and model library): 183-409 ms
-#: inside the first "create" slice of the first open. Built here once start-up is idle instead.
-MATERIALS_WARM_MS = 2000
-
-
+#: inside the first "create" slice of the first open. Built here once the window can be used instead (InitGui).
 def warm_material_manager() -> None:
     """Build the material and model managers now, so the first open's first Part feature finds them built."""
     try:
@@ -219,6 +185,6 @@ def warm_material_manager() -> None:
         pass
 
 
-__all__ = ["AGENT_PATH_MODULES", "FIRST_USE_MODULES", "MATERIALS_WARM_MS", "FeatureTableMarker",
+__all__ = ["AGENT_PATH_MODULES", "FIRST_USE_MODULES", "FeatureTableMarker",
            "foamcad_module_names", "mark_every_import", "mark_foamcad_modules", "warm_agent_path", "warm_first_use",
            "warm_material_manager"]

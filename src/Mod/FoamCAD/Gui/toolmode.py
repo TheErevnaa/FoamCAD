@@ -91,7 +91,7 @@ TOOL_MODES: dict[str, ToolMode] = {name: mode for name, mode in (
     # ---- pull ------------------------------------------------------------
     ("FoamCAD_Pull", _mode(
         "Pull", "FoamCAD_Pull", "DIRECT.PULL.PLANAR", ("Face", "Edge"),
-        "Pull — pick faces to offset along their normal, or edges to round")),
+        "Pull — pick faces to offset along their normal, or edges to round or pull into a surface")),
     ("FoamCAD_PullRadius", _mode(
         "Pull", "FoamCAD_PullRadius", "DIRECT.PULL.CYLINDRICAL", ("Face",),
         "Pull Radius — pick cylindrical faces")),
@@ -289,9 +289,10 @@ def role_prompt(title, roles=(), accepts=KINDS, *, enter=True) -> str:
 def armed_ask(prompt) -> str:
     """M7 D-B038-6: what an armed tool waits for, from its prompt ("Iso Curve — pick a face" -> "Pick a face"); the
     targeting panel's Target line shows it. Empty when the prompt names no pick."""
-    head, sep, tail = str(prompt or "").partition(" — ")
-    tail = tail.split("  ·  ")[0].strip()
-    return tail[:1].upper() + tail[1:] if sep and tail.lower().startswith("pick") else ""
+    if not str(prompt or "").partition(" — ")[2].lower().startswith("pick"):
+        return ""
+    tail = tr(prompt).partition(" — ")[2].split("  ·  ")[0].strip()
+    return tail[:1].upper() + tail[1:]
 
 
 def register_mode(command, operation, accepts=KINDS, prompt="", *, minimum=1,
@@ -842,7 +843,7 @@ def _announce(mode):  # pragma: no cover - GUI
     try:
         prompt = describe(mode, _picks())
         if not _has_required_entry_count(mode):
-            prompt = mode.prompt + "  ·  Esc to cancel"
+            prompt = tr("{prompt}  ·  Esc to cancel").format(prompt=tr(mode.prompt))
         _statusbar().set_tool_context(mode.tool_id, prompt, hint=True)
     except Exception:  # noqa: BLE001 - status furniture is supplementary
         pass
@@ -1005,6 +1006,15 @@ def fire(mode=None):  # pragma: no cover - GUI
     finally:
         _FIRING[0] = False
     return mode
+
+
+def applied(operation):  # pragma: no cover - GUI
+    """OD-1: a tool with no form of its own (Shell, Draft) that ran once ends, unless a double click started it."""
+    from .options_host import _find, stays_open  # noqa: PLC0415
+
+    mode = _ARMED[0]
+    if mode is not None and mode.operation == operation and not stays_open() and not is_own_form(_find(), mode):
+        disarm("applied once")
 
 
 class selection_quiet:
@@ -1283,6 +1293,12 @@ def _editor_types(QtWidgets):  # pragma: no cover - GUI
     return (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit)
 
 
+def key_owner(watched, focus, editor_types):
+    """BUG-4944: whose key this is: the editor it was sent to, else the focus. In an inactive window no widget has
+    the focus, and a key sent to the in-place dimension box was then the open form's."""
+    return watched if isinstance(watched, editor_types) else focus
+
+
 def _commit_open_options(watched, event):  # pragma: no cover - GUI
     """Enter in the viewport commits a tool opened on a preselection (TI-F-007).
 
@@ -1300,7 +1316,8 @@ def _commit_open_options(watched, event):  # pragma: no cover - GUI
         return False
     # BUG-3028: after a pick in the Structure tree the tree has the keyboard; its Enter commits the open tool
     # as the view's does (a rename editor in the tree is a text field and keeps its own Enter, below).
-    if not _in_viewport(watched) and delete_key_surface(_class_chain(watched)) != "tree":
+    # F-8-13: so does a drawing page after a click on the sheet.
+    if not _in_viewport(watched) and delete_key_surface(_class_chain(watched)) not in ("tree", "page"):
         return False
     window = FoamGui.getMainWindow()
     if window is None:
@@ -1313,7 +1330,8 @@ def _commit_open_options(watched, event):  # pragma: no cover - GUI
     apply = enter_call(dock)
     if apply is None or not dock.isVisible():
         return _commit_open_card(QtWidgets)
-    if focus_owns_enter(QtWidgets.QApplication.focusWidget(), dock, _editor_types(QtWidgets)):
+    editors = _editor_types(QtWidgets)
+    if focus_owns_enter(key_owner(watched, QtWidgets.QApplication.focusWidget(), editors), dock, editors):
         return False
     if canvas_box_has_keys(QtWidgets):
         return False
@@ -1328,10 +1346,23 @@ def is_canvas_box(name) -> bool:
     return name == "FoamCADFloatingPill" or name.startswith("FoamCADCanvasLabel_")
 
 
+def in_shown_view(box) -> bool:  # pragma: no cover - GUI
+    """F-14-3: whether an in-canvas *box* is in the view the user works in. A second window of the document hears its
+    own keys; the box of the tool stays in the window the tool was opened in."""
+    try:
+        from .input_context import current_tab  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from input_context import current_tab  # type: ignore[no-redef]  # noqa: PLC0415
+    _, _, QtWidgets = _qt()
+    area = box.window().findChild(QtWidgets.QMdiArea)
+    tab = current_tab(area) if area is not None and area.isAncestorOf(box) else None
+    return tab is None or tab.isAncestorOf(box)
+
+
 def canvas_box_has_keys(QtWidgets) -> bool:  # pragma: no cover - GUI
     """A floating pill is up, or the focus is in a canvas label: the box takes Enter and letters itself. A
     label stays on screen with its tool, so only one holding the focus counts."""
-    if any(widget.objectName() == "FoamCADFloatingPill" and widget.isVisible()
+    if any(widget.objectName() == "FoamCADFloatingPill" and widget.isVisible() and in_shown_view(widget)
            for widget in QtWidgets.QApplication.allWidgets()):
         return True
     widget = QtWidgets.QApplication.focusWidget()
@@ -1796,7 +1827,18 @@ def _run_tool_key(watched, event):  # pragma: no cover - GUI
         event.accept()  # QShortcutMap reads the flag; the KeyPress follows
         return True
     note_tool(name)
-    QtCore.QTimer.singleShot(0, lambda: FoamGui.runCommand(name))
+    letter_key = name not in (DELETE_KEY_COMMAND, DELETE_WITH_HISTORY_KEY_COMMAND, SELECT_ALL_KEY_COMMAND)
+    from .options_host import run_once  # noqa: PLC0415
+
+    def start():
+        from . import ribbon  # noqa: PLC0415
+
+        if letter_key and not ribbon.action_availability(name)[0]:
+            ribbon._explain_unavailable(name)  # PLAN-038 F-13-5: H and I with nothing selected said nothing
+        else:
+            run_once(name)
+
+    QtCore.QTimer.singleShot(0, start)
     return True
 
 
@@ -1934,7 +1976,7 @@ def _install_filter():  # pragma: no cover - GUI
                 _draft_escape(watched, event)  # never consumes: before the task panel's Esc (BUG-3382) takes it
             if _ARMED[0] is None and _task_escape(watched, event, kind == QtCore.QEvent.ShortcutOverride):
                 return True
-            if _view_value_key(event, kind == QtCore.QEvent.ShortcutOverride):
+            if _view_value_key(watched, event, kind == QtCore.QEvent.ShortcutOverride):
                 return True
             if kind != QtCore.QEvent.KeyPress:
                 return False
@@ -2050,8 +2092,11 @@ def _view_activation_keeper_class():  # pragma: no cover - GUI
         def give_back(field, area):
             try:
                 focus = QtWidgets.QApplication.focusWidget()
+                # BUG-5064: a text typed into an in-canvas box while FoamCAD was behind keeps the keyboard
+                typed = isinstance(focus, QtWidgets.QLineEdit) and focus.isModified()
                 keep = view_activation_keeps_field(field.window().isActiveWindow(), field.isVisible(),
-                                                   focus is None or (area is not None and area.isAncestorOf(focus)))
+                                                   focus is None or (area is not None and area.isAncestorOf(focus)
+                                                                     and not typed))
                 ACTIVATION_TRACE.append("give back %s (focus %s, active %s)" % (
                     keep, type(focus).__name__, field.window().isActiveWindow()))
                 if keep:
@@ -2082,15 +2127,17 @@ def _armed_form():  # pragma: no cover - GUI
     return dock
 
 
-def _view_value_key(event, shortcut):  # pragma: no cover - GUI
+def _view_value_key(watched, event, shortcut):  # pragma: no cover - GUI
     """BUG-4266: a value key typed in the view while a tool is open never reaches the 0-6 view accelerators."""
     text = event.text()
     if not (text and len(text) == 1 and text in VALUE_START_KEYS):
         return False
     QtCore, _, QtWidgets = _qt()
-    focus = QtWidgets.QApplication.focusWidget()
+    text_types = _editor_types(QtWidgets)
+    focus = key_owner(watched, QtWidgets.QApplication.focusWidget(), text_types)
     dock = _armed_form()
-    text_types = (QtWidgets.QLineEdit, QtWidgets.QTextEdit, QtWidgets.QPlainTextEdit, QtWidgets.QAbstractSpinBox)
+    if focus is None and dock is not None and isinstance(watched, QtWidgets.QWidget) and dock.isAncestorOf(watched):
+        focus = watched  # BUG-4975: as key_owner, for a list or check box of the form in an inactive window
     control = (dock is not None and focus is not None and dock.isAncestorOf(focus)
                and not isinstance(focus, text_types))  # BUG-4319: a combo, check box or button of the form
     has_field = getattr(dock, "_foamcad_has_value_field", None) if dock is not None else None
@@ -2098,7 +2145,9 @@ def _view_value_key(event, shortcut):  # pragma: no cover - GUI
              and control_searches_values([focus.itemText(i) for i in range(focus.count())], focus.isEditable()))
     action = view_value_key_action(
         text, held=bool(event.modifiers() & (QtCore.Qt.ControlModifier | QtCore.Qt.AltModifier)),
-        pill=canvas_box_has_keys(QtWidgets), canvas=focus is None or _in_viewport(focus),
+        pill=canvas_box_has_keys(QtWidgets),
+        # BUG-4944: a value box in the view (the in-place dimension) keeps its digits, as it keeps its Enter
+        canvas=focus is None or (_in_viewport(focus) and not isinstance(focus, text_types)),
         tool_open=_ARMED[0] is not None or dock is not None,
         # BUG-4266: the targeting form an armed tool shows before its pick has no value field to take the key
         form=bool(has_field()) if has_field is not None else dock is not None, control=control, keeps=keeps)
@@ -2192,7 +2241,8 @@ __all__ = [
     "KEY_CANCEL", "KEY_COMPLETE", "KINDS", "MODES_BY_OPERATION", "TOOL_MODES",
     "ToolMode", "accepts", "arm", "arm_if_empty", "armed", "command_for", "complete", "end_replaced_tool", "field_keeps_chord",
     "SELECT", "SELECT_KEY", "current_state", "state_name",
-    "delete_key_surface", "describe", "disarm", "filter_for", "fire", "focus_owns_enter", "has_options", "key_table",
+    "delete_key_surface", "describe", "disarm", "filter_for", "fire", "focus_owns_enter", "has_options",
+    "key_owner", "key_table",
     "viewport_key_command",
     "install_tool_mode", "kind_of",
     "modal_tools", "mode_for", "mode_for_operation", "not_ready_reason", "opens_form", "pick_minimum", "qualifying",

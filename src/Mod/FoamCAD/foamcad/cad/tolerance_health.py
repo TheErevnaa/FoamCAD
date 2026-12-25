@@ -314,18 +314,19 @@ def _unshared(shape):
     return shape.copy(False)
 
 
-def healed(shape, alongside=None):
+def healed(shape, alongside=None, made=None):
     """``(copy, report)``: ``shape`` with its tolerances from its geometry (`retolerance`) when that copy is
     within `bound`, else None (edges that do not meet: only a rebuild helps). The report adds the relative
     volume change. Six seconds on the pavilion's vents50, paid once per body state. ``alongside(copy)`` (BUG-3762:
-    the caller's validity test) runs while the volumes are measured, when a copy is made here."""
+    the caller's validity test) runs while the volumes are measured, when a copy is made here. ``made``: the
+    `retolerance` result of this body when the caller has it already (BUG-5098)."""
     key = _fingerprint(shape)
     for source, fixed, report in _HEALED:
         # partners and fingerprints ignore location: the same TShape under another Placement is another body state
         if ((source.isPartner(shape) or report.get("fingerprint") == key)
                 and source.Placement.isSame(shape.Placement, 1e-12)):
             return None if fixed is None else (_remembered(_unshared(fixed), report), report)
-    fixed, report = retolerance(shape)
+    fixed, report = made or retolerance(shape)
     report["fingerprint"] = key
     if report["wide_vertices"] or report["max_tolerance_after_mm"] > bound(fixed):
         fixed = None
@@ -736,13 +737,44 @@ _BAKED = []
 _BAKED_KEEP = 4
 
 
+def _checked_and_healed(shape, baked, count):
+    """``(again, got, verdict)``: `_same_body`'s report for the ``baked`` copy, and its heal with the healed copy's
+    validity. BUG-5098: one after the other they were 11 of the 12.7 s of VentSmall's repair, most of it calls that
+    release the GIL. So the two volumes the guard needs are measured while the tolerances are made (3.5 s on one
+    core), then the guard compares the faces while the healed copy is measured and tested. The faces stay out of
+    the first step: 4344 short calls beside a Python loop wait for the GIL each time (8.3 s instead of 4)."""
+    from .closure_health import _same_body  # noqa: PLC0415
+    from .occt_threads import apart, side_by_side  # noqa: PLC0415
+    from .shape_memo import recall_volume, remember_volume  # noqa: PLC0415
+
+    def ahead(call):    # the body may still be refused: a failure here is met again, and raised, below
+        try:
+            return call()
+        except Exception:  # noqa: BLE001
+            return None
+
+    beside, verdict = apart(baked), []
+    bodies = [body for body in (shape, baked) if recall_volume(body) is None]
+    made, *volumes = side_by_side(lambda: ahead(lambda: retolerance(beside)),
+                                  *(lambda body=body: ahead(lambda: float(body.Volume)) for body in bodies))
+    for body, volume in zip(bodies, volumes):
+        if volume is not None:
+            remember_volume(body, volume)
+    heal = lambda: healed(baked, alongside=lambda fixed: verdict.append(valid_in_own_frame(fixed)), made=made)  # noqa: E731
+    if made is None:
+        again = _same_body(shape, baked, count, valid=False)
+        return again, heal() if again else None, verdict
+    again, got = side_by_side(lambda: _same_body(shape, baked, count, valid=False), heal)
+    return again, got if again else None, verdict
+
+
 def _baked_then_healed(shape):
     """`repair` of a damaged body that also carries location chains, chains first: ``(fixed, heal, reclose)`` or None
     (the heal-then-reclose order applies). BUG-2372: healing the baked body is 7.9 s on the pavilion against 16.6 s
     with the chains (every curve and surface read through them); the result has the same counts and largest
     tolerance, volume within 2e-13. The reclose guards (`closure_health._same_body`) compare the baked copy with the
     body as given; validity is judged once, on the healed copy, as the reclose of a healed body judged it."""
-    from .closure_health import _same_body, unclosed  # noqa: PLC0415
+    from .closure_health import unclosed  # noqa: PLC0415
 
     key = _fingerprint(shape)
     for source, known, result in _BAKED:
@@ -755,9 +787,8 @@ def _baked_then_healed(shape):
             solids = shape.removeLocations(REFIT_PCURVES).Solids
         except Exception:  # noqa: BLE001 - OCCT refused: the other order decides
             solids = []
-        again = _same_body(shape, solids[0], count, valid=False) if len(solids) == 1 else None
-        verdict = []  # BUG-3762: the healed copy's validity is tested while its volume is measured
-        got = healed(solids[0], alongside=lambda fixed: verdict.append(valid_in_own_frame(fixed))) if again else None
+        # BUG-3762: the healed copy's validity is tested while its volume is measured
+        again, got, verdict = _checked_and_healed(shape, solids[0], count) if len(solids) == 1 else (None, None, [])
         if (got is not None and not unclosed(got[0])
                 and (verdict[0] if verdict else valid_in_own_frame(got[0]))):
             fixed, heal = got

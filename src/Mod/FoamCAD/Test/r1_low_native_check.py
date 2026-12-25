@@ -28,9 +28,10 @@ from foamcad.ribbon import ButtonSpec, Contribution, GroupSpec, TabSpec  # noqa:
 
 
 def bug055(env):
+    env.doc.addObject("Sketcher::SketchObject", "SomeSketch")  # a missing profile is told first
     service = SessionService(env.facade)
     for params, code in (({"profile": "NoSuchSketch", "length": mm(5)}, "MISSING_REFERENCE"),
-                         ({"profile": "NoSuchSketch", "length": mm(5), "bogus": 1}, "INVALID_INPUT")):
+                         ({"profile": "SomeSketch", "length": mm(5), "bogus": 1}, "INVALID_INPUT")):
         response = service.execute_command(ApiRequest(operation_id="CAD.PAD", params=params,
                                                       expected_revision=service.revision))
         codes = [e.get("code") for e in response.errors]

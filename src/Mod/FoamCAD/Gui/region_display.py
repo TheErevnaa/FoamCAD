@@ -15,7 +15,7 @@ transparency, or visibility into the document's normal presentation.
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import math
 import re
 from typing import Any, Iterable
@@ -27,12 +27,14 @@ from foamcad.cad import appearance_style
 
 try:
     from . import face_hide as _fh
+    from . import temp_display
 except ImportError:  # pragma: no cover - flat import path
     import face_hide as _fh  # type: ignore[no-redef]
+    import temp_display  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 COLOR_BY_REGION = "color-by-region"
@@ -254,17 +256,33 @@ def _snapshot(obj) -> _ViewSnapshot:
     )
 
 
+def _looks(snapshot: _ViewSnapshot) -> dict:
+    """{view property: value} of *snapshot*, for temp_display."""
+    look = {"Visibility": snapshot.visibility, "Transparency": snapshot.transparency}
+    if snapshot.appearance:
+        return {**look, "ShapeAppearance": snapshot.appearance}
+    return {**look, "ShapeColor": snapshot.shape_color, "DiffuseColor": snapshot.diffuse_color}
+
+
+def _with_own(snapshot: _ViewSnapshot, own: dict) -> _ViewSnapshot:
+    """*snapshot* with what the user changed while an overlay was on (F-20-4)."""
+    fields = {"Visibility": "visibility", "Transparency": "transparency", "ShapeAppearance": "appearance",
+              "ShapeColor": "shape_color", "DiffuseColor": "diffuse_color"}
+    return replace(snapshot, **{fields[name]: value for name, value in own.items()})
+
+
 def _restore(obj, snapshot: _ViewSnapshot) -> None:
     view = getattr(obj, "ViewObject", None)
     if view is None:
         return
     _safe_set(view, "Visibility", snapshot.visibility)
     _safe_set(view, "Transparency", snapshot.transparency)
+    if snapshot.appearance:  # the whole look of every face, the shape colour with it
+        _safe_set(view, "ShapeAppearance", snapshot.appearance)
+        return
     _safe_set(view, "ShapeColor", snapshot.shape_color)
     if hasattr(view, "DiffuseColor"):
         _safe_set(view, "DiffuseColor", snapshot.diffuse_color)
-    elif snapshot.appearance:  # upstream 1.1; set last, ShapeColor rewrites it (BUG-1290)
-        _safe_set(view, "ShapeAppearance", snapshot.appearance)
 
 
 def _current_face_colors(obj, snapshot: _ViewSnapshot) -> list[tuple[float, float, float]]:
@@ -417,6 +435,8 @@ class RegionDisplayController:
             except Exception:  # noqa: BLE001
                 obj = None
             if obj is not None:
+                own = temp_display.take("region_display", obj.ViewObject)
+                snapshot = self._snapshots[name] = _with_own(snapshot, own)
                 _restore(obj, snapshot)
                 restored += 1
         self._redraw()
@@ -598,8 +618,12 @@ class RegionDisplayController:
             self._active.clear()
             self._snapshots.clear()
             return DisplayResult(
-                action, False, False, message=tr("Region display was restored after an error: {exc}").format(exc=exc)
+                action, False, False, message=tr("Region display was restored after an error: {exc}").format(
+                    exc=kernel_words(exc))
             )
+        for obj in _geometry_objects(self._document):
+            if obj.Name in self._snapshots:
+                temp_display.hold("region_display", obj.ViewObject, _looks(self._snapshots[obj.Name]))
         self._redraw()
         missing = sorted(set(missing))
         suffix = f"; {len(missing)} unresolved reference(s) skipped" if missing else ""
@@ -632,7 +656,7 @@ class RegionDisplayController:
             rows, unassigned = self._read(document)
         except Exception as exc:  # noqa: BLE001
             result = DisplayResult(action, False, False, message=tr("Region read model unavailable: {exc}").format(
-                                                                     exc=exc))
+                                                                     exc=kernel_words(exc)))
             return self._finish(result)
 
         if enabled:
@@ -678,7 +702,7 @@ class RegionDisplayController:
             rows, unassigned = self._read(document)
         except Exception as exc:  # noqa: BLE001
             return self._finish(DisplayResult("refresh", True, False, message=tr(
-                "Region read model unavailable: {exc}").format(exc=exc)))
+                "Region read model unavailable: {exc}").format(exc=kernel_words(exc))))
         return self._finish(self._rebuild(rows, unassigned, "refresh"))
 
     def restore(self) -> DisplayResult:

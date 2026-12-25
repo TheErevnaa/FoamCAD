@@ -56,7 +56,8 @@ class RequestTests(unittest.TestCase):
     def setUp(self):
         self.ex = object.__new__(executors.ExecutorBase)
         self.ex.api = _Api()
-        self.ex.scheduler = types.SimpleNamespace(facade=types.SimpleNamespace(document=types.SimpleNamespace(Name="D")))
+        self.ex.scheduler = types.SimpleNamespace(facade=types.SimpleNamespace(document=types.SimpleNamespace(Name="D")),
+                                                  _stamped=lambda task: task.command)
         patch = mock.patch.object(state_mirror, "export_state", lambda _facade: {"head": "r1"})
         patch.start()
         self.addCleanup(patch.stop)

@@ -106,7 +106,9 @@ class TestPadDirection(unittest.TestCase):
         fake_app = types.ModuleType("FoamApp")
         fake_app.Vector = _Vec
         doc = _Doc()
-        profile = types.SimpleNamespace(Name="Sketch", Visibility=True)
+        frame = types.SimpleNamespace(Rotation=types.SimpleNamespace(
+            inverted=lambda: types.SimpleNamespace(multVec=lambda v: v)))
+        profile = types.SimpleNamespace(Name="Sketch", Visibility=True, getGlobalPlacement=lambda: frame)
         command = types.SimpleNamespace(command_id="CAD.PAD", params={"profile": "Sketch", "body": False,  # BUG-3023
                                                                       "length": Quantity(10.0, "mm"), **params})
         ctx = types.SimpleNamespace(command=command, modified=[], created=[], warnings=[])

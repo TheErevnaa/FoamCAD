@@ -53,6 +53,19 @@ def resolve(value, timeout=300.0):
     return value
 
 
+def in_front(window, timeout=30.0):
+    """Make *window* the active window before a key that is a shortcut: Qt runs shortcuts, and gives focus-outs, in the
+    active window only, and another session on the machine may hold it. False when it stays inactive.
+    (`isActiveWindow()` stays True while the application is inactive, so the application is asked.)"""
+    from PySide6 import QtWidgets
+    app, end = QtWidgets.QApplication.instance(), time.time() + timeout
+    while app.activeWindow() is None and time.time() < end:
+        window.raise_()
+        window.activateWindow()
+        _pump_until(lambda: app.activeWindow() is not None, 1.0)
+    return app.activeWindow() is not None
+
+
 def agent_execute(service, request, timeout=300.0):
     """``service.execute_command(request)`` the way an MCP client's request arrives: on a worker thread, while
     the GUI thread pumps events and serves the session's dispatch (BUG-3528: called on the GUI thread itself a

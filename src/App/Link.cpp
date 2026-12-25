@@ -1877,7 +1877,16 @@ void LinkBaseExtension::update(App::DocumentObject* parent, const Property* prop
         }
     }
     else if (prop == _getShowElementProperty()) {
-        if (_getShowElementValue()) {
+        if (parent->getDocument()->isPerformingTransaction()) {
+            // An undo or redo brings the elements, their places and their visibility back itself, one
+            // property after the other in no particular order; making or placing elements here would
+            // overwrite what it has restored already. Elements restored while they were not shown yet
+            // are announced again.
+            if (_getShowElementValue() && !_getElementListValue().empty()) {
+                getElementListProperty()->touch();
+            }
+        }
+        else if (_getShowElementValue()) {
             update(parent, _getElementCountProperty());
         }
         else {
@@ -1925,12 +1934,21 @@ void LinkBaseExtension::update(App::DocumentObject* parent, const Property* prop
         }
     }
     else if (prop == _getElementCountProperty()) {
+        if (parent->getDocument()->isPerformingTransaction()) {
+            return;  // see the elements above: the lists are restored with the count
+        }
+
         size_t elementCount = getElementCountValue() < 0 ? 0 : (size_t)getElementCountValue();
 
         auto propVis = getVisibilityListProperty();
         if (propVis) {
             if (propVis->getSize() > (int)elementCount) {
-                propVis->setSize(getElementCountValue(), true);
+                // setValue, not setSize, which an undo step does not record
+                auto vis = getVisibilityListValue();
+                vis.resize(elementCount);
+                propVis->setStatus(Property::User3, true);
+                propVis->setValue(vis);
+                propVis->setStatus(Property::User3, false);
             }
         }
 
@@ -2013,11 +2031,16 @@ void LinkBaseExtension::update(App::DocumentObject* parent, const Property* prop
                     }
                     objs.push_back(obj);
                 }
-                if (getPlacementListProperty()) {
-                    getPlacementListProperty()->setSize(0);
+                // setValue, not setSize, which an undo step does not record
+                if (placementProp) {
+                    placementProp->setStatus(Property::User3, true);
+                    placementProp->setValue(std::vector<Base::Placement>());
+                    placementProp->setStatus(Property::User3, false);
                 }
-                if (getScaleListProperty()) {
-                    getScaleListProperty()->setSize(0);
+                if (scaleProp) {
+                    scaleProp->setStatus(Property::User3, true);
+                    scaleProp->setValue(std::vector<Base::Vector3d>());
+                    scaleProp->setStatus(Property::User3, false);
                 }
 
                 getElementListProperty()->setValue(objs);

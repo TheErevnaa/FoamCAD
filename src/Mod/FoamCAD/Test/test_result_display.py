@@ -83,6 +83,16 @@ class AnalysisAnswers(unittest.TestCase):
             "Box / Box002: contact area 25 mm^2",
         ])
 
+    def test_a_failed_comparison_is_said(self):  # BUG-4909
+        report = {"pairs": [{"left": "A", "right": "B", "interferes": None, "common_volume_mm3": None,
+                             "comparison_failed": "the kernel gave up"},
+                            {"left": "A", "right": "C", "interferes": True, "common_volume_mm3": None,
+                             "comparison_failed": ""}],
+                  "interference_count": 1, "contact_count": 0}
+        self.assertEqual(rt.artifact_lines([_artifact("interference_report", report)])[1:], [
+            "A / B: the comparison failed (the kernel gave up)",
+            "A / C overlap; the shared volume could not be measured"])
+
     def test_an_overlap_under_smallest_volume_is_not_a_contact(self):  # M7 D-B054-5
         report = {"pairs": [{"left": "Base", "right": "Boss", "interferes": False, "contact_only": False,
                              "below_threshold": True, "common_volume_mm3": 2000.0, "threshold_mm3": 3000.0}],
@@ -191,7 +201,8 @@ class GuiWiring(unittest.TestCase):
 
 class StructureDock(unittest.TestCase):
     def test_axonometric_is_a_real_command(self):
-        view = (source_dir() / "Gui" / "CommandView.cpp").read_text(encoding="utf-8", errors="replace")
+        view = "".join((source_dir() / "Gui" / name).read_text(encoding="utf-8", errors="replace")
+                       for name in ("CommandView.cpp", "CommandDoc.cpp"))  # BUG-5076: Std_Properties is in the second
         source = _source("structure.py")
         for command in re.findall(r'"(Std_\w+)"', source):
             self.assertIn('Command("%s")' % command, view, command)

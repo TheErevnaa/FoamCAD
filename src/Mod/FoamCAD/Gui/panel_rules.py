@@ -81,9 +81,11 @@ try:  # FoamCAD imports this package as `Gui.` or flat, depending on the path
 except ImportError:  # pragma: no cover - flat import path
     from commands import invoke, preview  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 #: Object name of the singleton dock. Looked up through Qt rather than held in
@@ -629,7 +631,9 @@ def show_rules_panel(target=""):  # pragma: no cover - requires a GUI session
     dock = window.findChild(QtGui.QDockWidget, DOCK_NAME)
     if dock is None:
         dock = _build(window)
-        window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock)
 
     dock.show()
     dock.raise_()
@@ -691,7 +695,7 @@ def _build(window):  # pragma: no cover - requires a GUI session
     # Quick filters: DIRECT.SELECT.RULE's own max_area / normal_parallel_to keys, ANDed with the
     # tree below.  The tree can say the same with area and normal predicates; these are one field
     # each for the two questions asked most.
-    max_area = QtGui.QDoubleSpinBox(body)
+    max_area = number_spin_box(body)
     max_area.setObjectName("FoamCADRulesMaxArea")
     max_area.setRange(0.0, 1.0e12)
     max_area.setDecimals(3)
@@ -724,7 +728,7 @@ def _build(window):  # pragma: no cover - requires a GUI session
     advanced_form.setContentsMargins(12, 0, 0, 0)
 
     def bound(name, unit, tip):
-        spin = QtGui.QDoubleSpinBox(advanced_box)
+        spin = number_spin_box(advanced_box)
         spin.setObjectName(name)
         spin.setRange(0.0, 1.0e12)
         spin.setDecimals(3)
@@ -1186,7 +1190,7 @@ def _editor(parent, style, declared, value):  # pragma: no cover - GUI session
             spin = QtGui.QSpinBox(row)
             spin.setRange(-1000000, 1000000)
         else:
-            spin = QtGui.QDoubleSpinBox(row)
+            spin = number_spin_box(row)
             # Six decimals and a wide range: §6.3 asks for exact entry, and the
             # engine's own tolerances live at 1e-6, so a spin box that could
             # not express one would make a tolerance uneditable.
@@ -1213,7 +1217,7 @@ def _editor(parent, style, declared, value):  # pragma: no cover - GUI session
         while len(current) < 3:
             current.append(0.0)
         for index in range(3):
-            spin = QtGui.QDoubleSpinBox(row)
+            spin = number_spin_box(row)
             spin.setDecimals(6)
             spin.setRange(-1.0e9, 1.0e9)
             spin.setValue(float(current[index]))
@@ -1339,7 +1343,7 @@ def _compose(dock):  # pragma: no cover - requires a GUI session
             name=dock._foamcad_rule_name.text().strip(),
         )
     except RuleBuildError as exc:
-        dock._foamcad_headline.setText(tr("The rule is not complete: %s") % exc)
+        dock._foamcad_headline.setText(tr("The rule is not complete: %s") % kernel_words(exc))
         return None
 
 
@@ -1439,7 +1443,7 @@ def preview_rule(dock=None, live=False):  # pragma: no cover - requires a GUI se
     with asynchronous(completed, pending):
         result = preview(OPERATION, target=target, rule=rule, explain=True, **filters)
     if result is not None and result.status is LifecycleState.RUNNING:
-        dock._foamcad_headline.setText(result.message)
+        dock._foamcad_headline.setText(kernel_words(result.message))
         return result
     _preview_landed(dock, target, asked, result)
     return result
@@ -1486,7 +1490,7 @@ def create_region_from_match(dock=None):  # pragma: no cover - requires a GUI se
         if result is not None and getattr(result, "succeeded", False):
             dock._foamcad_headline.setText(tr("Named %d face(s) as region '%s'.") % (len(members), name))
         elif result is not None:
-            dock._foamcad_headline.setText(tr("Region not created: %s") % (result.message or result.status))
+            dock._foamcad_headline.setText(tr("Region not created: %s") % kernel_words(result.message or result.status))
 
     return invoke("SEM.SURFACE.CREATE", name=name, members=members, then=done)
 
@@ -1503,7 +1507,7 @@ def save_match_as_selection(dock=None):  # pragma: no cover - requires a GUI ses
         return None
     target, payload = dock._foamcad_match
     members = match_members(target, payload)
-    rule = _compose(dock)
+    rule = payload.get("rule")  # BUG-4785: the rule the preview ran, its quick filters included
     if not members or rule is None:
         dock._foamcad_headline.setText(tr("Preview a rule that matches faces first."))
         return None
@@ -1513,7 +1517,8 @@ def save_match_as_selection(dock=None):  # pragma: no cover - requires a GUI ses
         if result is not None and getattr(result, "succeeded", False):
             dock._foamcad_headline.setText(tr("Saved %d face(s) as selection '%s'.") % (len(members), params["name"]))
         elif result is not None:
-            dock._foamcad_headline.setText(tr("Selection not saved: %s") % (result.message or result.status))
+            dock._foamcad_headline.setText(tr("Selection not saved: %s") % kernel_words(
+                result.message or result.status))
 
     return invoke("SEM.SELECTION.SAVE", then=done, **params)
 
@@ -1578,13 +1583,14 @@ def apply_rule(dock=None):  # pragma: no cover - requires a GUI session
         )
         return None
 
+    doc = FoamApp.ActiveDocument
+
     def done(result):   # 2D.2: once its worker ends
         _render_result(dock, result)
         payload = match_payload(result)
-        if payload is None:
+        if payload is None or doc is not FoamApp.ActiveDocument:   # F-17-1
             return
 
-        doc = FoamApp.ActiveDocument
         obj = doc.getObject(payload.get("target", "")) if doc is not None else None
         FoamGui.Selection.clearSelection()
         if obj is None:

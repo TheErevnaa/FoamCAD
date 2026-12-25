@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 
 from ..facade.envelope import EntityRef
+from .containers import take_out
 from .handlers import GeometryError, HandlerContext, _doc, _object, _record, _recompute
 from .units import to_deg, to_mm
 
@@ -136,6 +137,10 @@ def body_for(ctx: HandlerContext, *, profile, base=None):
         return body
     if base is None:
         base = _attached_solid(profile)
+        if base is not None and base.isDerivedFrom("App::Link"):
+            from .linked_edit import refuse_replaced  # noqa: PLC0415
+
+            refuse_replaced(ctx, base)  # F-24-8: the face of a component; its part does not get the feature
 
     # BUG-2487: the Body goes where its solid (else its sketch) sits -- into that App::Part, as a stock
     # PartDesign Body made in an active Part does -- so the feature stays in the user's container.
@@ -259,10 +264,81 @@ def to_world(obj, shape):
     return _moved(container_frame(obj), shape)
 
 
+def world_shape(obj):
+    """`obj.Shape` where the model shows it: with the placements of the containers above `obj` (a Body, an App::Part,
+    an assembly). The Shape itself, not a copy, when they move nothing: treat it as read only."""
+    if not hasattr(obj, "getParentGeoFeatureGroup"):
+        return obj.Shape    # no document object (a snapshot of one): it stands in nothing
+    import FoamApp  # noqa: PLC0415
+
+    shape, frame = obj.Shape, container_frame(obj)
+    if shape.isNull() or frame.isSame(FoamApp.Placement(), 1e-9):
+        return shape
+    return to_world(obj, shape)
+
+
 def from_world(obj, shape):
     """BUG-2491: a copy of the world `shape` in the frame `obj.Shape` is in (the containers above `obj`): what a
     ``frame="world"`` result sets as its Shape, so it shows where it was built wherever the result is held."""
     return _moved(container_frame(obj).inverse(), shape)
+
+
+def member_frames(document):
+    """The frames of the pair checks (`semantic.pair_checks.side_signatures`, `validate_publication`): object name
+    -> None when no container moves it, else (point, direction), the two maps of its signatures into the world.
+
+    `document_signatures` describes a face in the frame of its object; two sides in two Parts compare in the
+    world only. None without a document (nothing says where a body stands).
+
+    `.live(key)` is the signature that the face "Document#Object.FaceN" has now, None when there is no such face."""
+    if not hasattr(document, "getObject"):
+        return None
+    known: dict = {}
+    faces: list = []
+
+    def live(key):
+        if not faces:
+            from ..facade.dispatch import document_signatures  # noqa: PLC0415 - it imports this module
+
+            faces.append(document_signatures(document) or {})
+        return faces[0].get(f"{document.Name}#{key.split('#', 1)[-1]}")
+
+    def frame(name):
+        if name not in known:
+            obj = document.getObject(name)
+            if not hasattr(obj, "getParentGeoFeatureGroup"):
+                return None
+            import FoamApp  # noqa: PLC0415
+
+            placement = container_frame(obj)
+            known[name] = None if placement.isSame(FoamApp.Placement(), 1e-9) else (
+                lambda p: tuple(placement.multVec(FoamApp.Vector(*p))),
+                lambda d: tuple(placement.Rotation.multVec(FoamApp.Vector(*d))))
+        return known[name]
+
+    frame.live = live
+    return frame
+
+
+def result_from_world(obj, shape):
+    """`from_world` for the result a feature builds of its inputs: when `obj` left the part its inputs are in
+    (`containers.move_to`), in the coordinates of that part, which the Placement of `obj` takes to where it stands."""
+    frame = container_frame(obj)
+    if hasattr(obj, "InputsShift"):
+        frame = frame.multiply(obj.InputsShift)
+    return _moved(frame.inverse(), shape)
+
+
+def stand_beside(ctx: HandlerContext, obj, base) -> None:
+    """F-21-1: a plain shape made out of `base.Shape` (a split body's piece) links nothing, so `join_container`
+    cannot tell where it belongs: it goes beside `base`, a feature's beside its Body, where the Body stands."""
+    outer = base.getParentGeoFeatureGroup()
+    if outer is not None and outer.isDerivedFrom("PartDesign::Body"):
+        obj.Placement = outer.Placement.multiply(obj.Placement)
+        outer = outer.getParentGeoFeatureGroup()
+    if outer is not None:
+        outer.Group = outer.Group + [obj]  # not addObject: see join_container
+        ctx.modified.append(EntityRef("object", outer.Name))
 
 
 def join_container(ctx: HandlerContext, obj) -> None:
@@ -274,7 +350,9 @@ def join_container(ctx: HandlerContext, obj) -> None:
     if (obj.getParentGeoFeatureGroup() is not None or obj.isDerivedFrom("App::Part")
             or not obj.isDerivedFrom("App::GeoFeature")):
         return
-    inputs = [o for o in obj.OutList if o.isDerivedFrom("App::GeoFeature")]
+    # PLAN-037: a result built from linked copies alone goes where they stand (their assembly), as above
+    inputs = ([o for o in obj.OutList if o.isDerivedFrom("App::GeoFeature")]
+              or [o for o in obj.OutList if o.isDerivedFrom("App::Link")])
     parents = {o.getParentGeoFeatureGroup() for o in inputs}
     if len(parents) != 1:
         return
@@ -286,6 +364,80 @@ def join_container(ctx: HandlerContext, obj) -> None:
     # top-level targets -- would be pulled into the Part and jump by the Part's placement.
     outer.Group = outer.Group + [obj]
     ctx.modified.append(EntityRef("object", outer.Name))
+
+
+def _containers(obj) -> list:
+    """The App::Parts, assemblies and Bodies above `obj`, the nearest one first."""
+    found = []
+    while (obj := obj.getParentGeoFeatureGroup()) is not None:
+        found.append(obj)
+    return found
+
+
+def _seen_from(obj, home, sub: str = ""):
+    """`obj` (its `sub`) as a binder in `home` must name it: from the outermost container that does not hold `home` as
+    well, down to it. Named directly, the places of the containers between are left out."""
+    around = [home, *_containers(home)] if home is not None else []
+    if obj.isDerivedFrom("App::DatumElement"):  # an axis or plane of an origin is named through the origin
+        origin = [o for o in obj.InList if obj in getattr(o, "OriginFeatures", ())]
+    else:
+        origin = []
+    path = [obj, *origin, *(c for c in _containers(obj) if c not in around)]
+    top = path.pop()
+    return top, ("".join(o.Name + "." for o in reversed(path)) + sub,)
+
+
+def bind_operand(ctx: HandlerContext, obj, home):
+    """F-21-1: `obj` itself when `home` holds it, else a hidden SubShapeBinder in `home` (the container the result goes
+    to: an App::Part, a Body, an assembly, or None for the top level) that shows `obj` where the model shows it and
+    follows both containers. The caller links the returned object instead of `obj`.
+
+    A feature reads a linked shape in its own container's frame, so an input held in another container would be used
+    where that one's local numbers put it. The binder's faces, edges and vertices have the numbers of `obj`'s. It is
+    an aid of the feature, no body of the model: `BoundInput` names what it shows (`hasattr` tells a binder)."""
+    from .bound_inputs import all_stand_ins, mark, stand_in_class  # noqa: PLC0415
+
+    if obj is home or obj.getParentGeoFeatureGroup() is home:
+        return obj
+    doc = _doc(ctx)
+    own = stand_in_class(obj)
+    kind = own.KIND if own else "PartDesign::SubShapeBinder"
+    for binder in all_stand_ins(doc):
+        if binder.BoundInput is obj and binder.getParentGeoFeatureGroup() is home and binder.TypeId == kind:
+            return binder
+    support = top, _names = _seen_from(obj, home)
+    if home is not None and (top is home or home in top.OutListRecursive):
+        raise GeometryError(
+            f"{ctx.command.command_id}: {top.Label} already uses a body of {home.Label}, so {home.Label} cannot use "
+            f"{obj.Label} from {top.Label} as well; move {obj.Label} into {home.Label} first, then run the command again")
+    binder = doc.addObject("PartDesign::SubShapeBinder", obj.Name + "Here")
+    mark(binder, obj)
+    binder.MakeFace = binder.Fuse = binder.Refine = False  # as `obj` is: the same faces and edges, the same numbers
+    if home is not None:
+        home.Group = home.Group + [binder]  # not addObject: see join_container
+    binder.Support = [support]
+    binder.recompute()
+    return own.make(binder, obj, home) if own else binder
+
+
+def stand_in_body(ctx: HandlerContext, obj, sources) -> None:
+    """BUG-4987: a result built outside a Body from curves held in it stands where the Body shows them.
+
+    The curves' shapes are in the Body's frame, so the result takes the Body's Placement and its container.
+    `sync_merge_frames` carries it when the Body moves. The link is hidden: a feature of the Body may use the
+    result (a pad up to the surface), and a real link back to the Body would close a loop."""
+    parents = {o.getParentGeoFeatureGroup() for o in sources}
+    body = parents.pop() if len(parents) == 1 else None
+    if body is None or body.TypeId != "PartDesign::Body":
+        return
+    obj.addProperty("App::PropertyLinkHidden", "BodyFrame", "FoamCAD", "Body the curves belong to")
+    obj.addProperty("App::PropertyPlacement", "BodyPlacement", "FoamCAD", "Where that Body stood when last followed")
+    obj.setEditorMode("BodyPlacement", 2)
+    obj.BodyFrame, obj.BodyPlacement, obj.Placement = body, body.Placement, body.Placement
+    outer = body.getParentGeoFeatureGroup()
+    if outer is not None:
+        outer.Group = outer.Group + [obj]  # not addObject: see join_container
+        ctx.modified.append(EntityRef("object", outer.Name))
 
 
 def _attached_solid(profile):
@@ -350,7 +502,7 @@ def adopt_profile(ctx: HandlerContext, body, profile) -> None:
     if outer is not None:
         # BUG-2487: an object is in one GeoFeatureGroup only; the sketch leaves its App::Part for the Body
         # (which body_for put in that Part), its world placement already kept above.
-        outer.removeObject(profile)
+        take_out(outer, profile)
     body.addObject(profile)
     if follows:
         # the face of the tip is in the Body's frame and may place the sketch's origin elsewhere on the face: the
@@ -454,7 +606,8 @@ def apply_end_condition(ctx: HandlerContext, feature, kind: str, size_key: str, 
     if end == "up_to_face":
         if not params.get("up_to_face"):
             raise GeometryError(f"{ctx.command.command_id}: up_to_face needs up_to_face='Object.FaceN'")
-        feature.UpToFace = _link_sub(ctx, params["up_to_face"], "up_to_face", "Face")
+        feature.UpToFace = into_body(ctx, _body_of(feature),
+                                     _link_sub(ctx, params["up_to_face"], "up_to_face", "Face"))
     if offset is not None:
         if end not in ("up_to_face", "up_to_first", "up_to_next"):
             raise GeometryError(
@@ -568,11 +721,26 @@ def revolve_axis(ctx: HandlerContext, body, profile):
     return obj, [sub]
 
 
+def into_body(ctx: HandlerContext, body, link):
+    """F-21-1: `link` (object, subs) for a feature of `body`. PartDesign reads an object outside the Body in the
+    Body's own coordinates; where the two differ, its stand-in in the Body is linked."""
+    from .bound_inputs import part_of  # noqa: PLC0415
+
+    obj, subs = link
+    obj = getattr(obj, "BoundInput", None) or obj
+    if obj is body or _body_of(obj) is body or not hasattr(obj, "Shape"):
+        return obj, subs
+    if part_of(obj) is part_of(body) and container_frame(obj).isSame(body.getGlobalPlacement(), 1e-9):
+        return obj, subs
+    return bind_operand(ctx, obj, body), subs
+
+
 def _axis_binder(doc, body, name: str, obj, sub: str):
     """BUG-2485: the hidden `<name>AxisBinder` in `body` carrying `obj.sub` (an edge outside it) into its frame."""
+    obj = getattr(obj, "BoundInput", None) or obj
     binder = doc.addObject("PartDesign::SubShapeBinder", name + "AxisBinder")
     body.addObject(binder)
-    binder.Support = [(obj, (sub,))]
+    binder.Support = [_seen_from(obj, body, sub)]
     binder.Visibility = False
     _mark_axis_helper(binder)
     return binder, ["Edge1"]
@@ -614,7 +782,7 @@ def retarget_axis(doc, feature, target, subs) -> str:
     if target is not body and _body_of(target) is not body and target.TypeId != "App::Line":
         binder = next((h for h in old if h.TypeId == "PartDesign::SubShapeBinder"), None)
         if binder is not None:
-            binder.Support = [(target, (sub,))]
+            binder.Support = [_seen_from(target, body, sub)]
             link = (binder, ["Edge1"])
         else:
             link = _axis_binder(doc, body, feature.Name, target, sub)
@@ -905,6 +1073,7 @@ def boundary_sketch(profile):
 def build(ctx: HandlerContext, *, type_id: str, label: str, kind: str, size_key: str, profile, base=None) -> None:
     """The whole Body path for one request: body, profile, feature, receipts."""
     params = ctx.command.params
+    profile = getattr(profile, "BoundInput", None) or profile  # the Body takes the sketch itself in, from any part
     if params.get("profile_faces"):
         if kind != "pad":
             raise GeometryError(f"{ctx.command.command_id}: profile_faces (selected sketch regions) is a Pad option")
@@ -1220,9 +1389,11 @@ def hole(ctx: HandlerContext, base, face_name: str) -> None:
             raise GeometryError("CAD.HOLE: a blind hole needs depth=")
         feature.DepthType = "Dimension"
         feature.Depth = to_mm(params["depth"])
-        if params.get("tip_angle"):
-            feature.DrillPoint = "Angled"
-            feature.DrillPointAngle = to_deg(params["tip_angle"])
+        if params.get("tip_angle") is not None:
+            tip = to_deg(params["tip_angle"])
+            feature.DrillPoint = "Angled" if tip else "Flat"  # BUG-4818: 0 deg, a flat bottom, made an invalid shape
+            if tip:
+                feature.DrillPointAngle = tip
     _recompute(ctx, feature)
     if not body.Shape.Solids or hole_removed_volume(feature, before, body.Shape.Volume) <= 1e-7:
         # BUG-4291: a Body this call made around a Part body is not the user's; name what they picked
@@ -1401,7 +1572,8 @@ def sync_merge_frames(doc) -> list:
     it was: the merged Body moves as one, and the hidden tool Bodies stay
     where their part of the result is, so a later tool edit or tool move
     lands in the right place. Idempotent; a Body that has not moved is left
-    alone.
+    alone. A surface standing in a Body's frame (`stand_in_body`) is carried
+    the same way.
     """
     moved = []
     from .handlers import objects_of_types  # noqa: PLC0415
@@ -1421,6 +1593,16 @@ def sync_merge_frames(doc) -> list:
             tool.Placement = delta.multiply(tool.Placement)
             link.LinkPlacement = body.Placement.inverse()
             moved.append(tool)
+    for obj in objects_of_types(doc, ("Part::FeaturePython",)):
+        body = getattr(obj, "BodyFrame", None)
+        if body is None:
+            continue
+        delta = body.Placement.multiply(obj.BodyPlacement.inverse())
+        if delta.Base.Length <= 1e-9 and abs(delta.Rotation.Angle) <= 1e-12:
+            continue
+        obj.Placement = delta.multiply(obj.Placement)
+        obj.BodyPlacement = body.Placement
+        moved.append(obj)
     return moved
 
 
@@ -1448,25 +1630,39 @@ def merge(ctx: HandlerContext) -> None:
         names = [names]  # BUG-264 NEW-2: one bare name, not its characters
     if not names:
         raise GeometryError("CAD.BODY.MERGE: pass tools=[...] (the Bodies to merge in)")
+    for obj in (base, *(_object(ctx, str(name)) for name in names)):
+        # F-16-3: a Body takes only a shape feature as its base; an assembly was adopted and gave an empty Body
+        if obj.TypeId.startswith("Assembly::"):
+            raise GeometryError(f"CAD.BODY.MERGE: {obj.Name} is an assembly; merge its parts one by one")
+        if _body_of(obj) is None and not obj.isDerivedFrom("Part::Feature"):
+            raise GeometryError(f"CAD.BODY.MERGE: {obj.Name} is not a solid")
     known = {o.Name for o in doc.Objects}
     body = body_for(ctx, profile=None, base=base)
     if not body.Shape.Solids:
         raise GeometryError(f"CAD.BODY.MERGE: {body.Name} has no solid")
     tools = []
+    home = body.getParentGeoFeatureGroup()
     for name in names:
         obj = _object(ctx, str(name))
         tool = _body_of(obj)
-        if tool is None:
-            if not getattr(getattr(obj, "Shape", None), "Solids", None):
-                raise GeometryError(f"CAD.BODY.MERGE: {obj.Name} is not a solid")
-            if obj.getParentGeoFeatureGroup() is not None:
-                raise GeometryError(f"CAD.BODY.MERGE: {obj.Name} is inside "
-                                    f"{obj.getParentGeoFeatureGroup().Name}; merge a top-level solid")
+        if tool is None and not getattr(getattr(obj, "Shape", None), "Solids", None):
+            raise GeometryError(f"CAD.BODY.MERGE: {obj.Name} is not a solid")
+        if tool is None or tool.getParentGeoFeatureGroup() is not home:
+            # F-21-1: a tool Body goes beside the base Body; a solid or Body of another part is bound into its part
+            source = tool or obj
+            held = bind_operand(ctx, source, home)
             tool = doc.addObject("PartDesign::Body", "Body")
-            tool.BaseFeature = obj
-            tool.Placement = obj.Placement
+            if home is not None:
+                home.Group = home.Group + [tool]  # not addObject: see join_container
+            tool.BaseFeature = held
+            tool.Placement = held.Placement
+            if held is not source:
+                tool.Label = held.Label
+            obj = source
             obj.Visibility = False
             doc.recompute()
+            if not tool.Shape.Solids:
+                raise GeometryError(f"CAD.BODY.MERGE: {obj.Name} is not a solid")
             _record(ctx, tool)
             ctx.modified.append(EntityRef("object", obj.Name))
         if tool is body:

@@ -71,6 +71,9 @@ class Obj:
     def getTypeIdOfProperty(self, prop):
         return self._types[prop]
 
+    def getPropertyStatus(self, _prop):
+        return []
+
     def addProperty(self, kind, prop, group="", doc=""):
         self._types[prop] = kind
         object.__setattr__(self, prop, "")
@@ -99,6 +102,10 @@ class Obj:
             elif kind == LIST:
                 out.extend(value)
         return out
+
+    @property
+    def InList(self):
+        return [user for user in self.doc.Objects if self in user.OutList]
 
 
 class Doc:
@@ -230,6 +237,15 @@ class ReattachListTests(unittest.TestCase):
         text = history._reattach(doc, loft, "Sections", "SE", "S1")
         self.assertEqual([o.Name for o in loft.Sections], ["S0", "SE", "S2"])
         self.assertEqual(text, "Sections S1 -> SE")
+
+    def test_the_hidden_path_of_the_loft_takes_the_swap_too(self):
+        doc, s, e, loft, fuse = self._loft()
+        path = Obj(doc, "Path", links={"Sections": (LIST, list(s))})
+        path.Proxy = type("PathSpanFeature", (), {})()
+        loft._types["Spine"], loft.Spine = LINK, path
+        history._reattach(doc, loft, "Sections", "SE", "S1")
+        self.assertEqual([[o.Name for o in user.Sections] for user in (loft, path)], [["S0", "SE", "S2"]] * 2)
+        self.assertEqual([o.Name for o in fuse.Shapes], ["S0", "S1", "S2"])
 
     def test_list_needs_the_member_when_there_are_several(self):
         doc, s, e, loft, fuse = self._loft()

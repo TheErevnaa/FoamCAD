@@ -139,10 +139,21 @@ class BuilderOnRealShapes(unittest.TestCase):
         self.assertEqual(Part.buildDisplayMesh(plate, copy=True), in_place, "a build on a copy differs")
 
     def test_parameters_change_the_mesh(self):
+        # The preferences cap both values (BUG-2268: 5 degrees and 2 mm unless set), so a coarse mesh needs them off.
+        prefs = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/Part")
+        for name in ("MeshAngularDeflectionMax", "MeshDeviationMaxAbsolute"):
+            if name in (prefs.GetFloats() or ()):
+                self.addCleanup(prefs.SetFloat, name, prefs.GetFloat(name))
+            else:
+                self.addCleanup(prefs.RemFloat, name)
+            prefs.SetFloat(name, 0.0)
         sphere = Part.makeSphere(10)
         coarse = read_blob(Part.buildDisplayMesh(sphere.copy(), deviation=5.0, angular=60.0))
         fine = read_blob(Part.buildDisplayMesh(sphere.copy(), deviation=0.1, angular=10.0))
         self.assertGreater(len(fine["faceIndex"]), len(coarse["faceIndex"]))
+        prefs.SetFloat("MeshAngularDeflectionMax", 10.0)
+        capped = read_blob(Part.buildDisplayMesh(sphere.copy(), deviation=5.0, angular=60.0))
+        self.assertGreater(len(capped["faceIndex"]), len(coarse["faceIndex"]), "the cap of the preference is not used")
 
     def test_register_and_cache_stats(self):
         box = Part.makeBox(1, 2, 3)

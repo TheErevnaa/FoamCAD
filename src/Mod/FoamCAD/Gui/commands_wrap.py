@@ -88,6 +88,7 @@ def wrap_params(values, targets, entries) -> dict:
     path = str(values.get("export_path") or "").strip()
     if path:
         params["export_path"] = path
+        params["overwrite"] = bool(values.get("overwrite", False))
     return params
 
 
@@ -106,6 +107,7 @@ def wrap_output_fields():
                     folder_key="wrap", group="Advanced",
                     help="Writes the envelope as a binary STL here on Enter (never by the preview). "
                          "Empty writes no file."),
+        OptionField("overwrite", "Replace existing file", "bool", False, group="Advanced"),
     )
 
 
@@ -166,9 +168,9 @@ class PrepWrap(_FoamCADCommand):
         ) + wrap_output_fields()
         dock = show_options(
             "WrapEnvelope", self.menu_text, fields, apply, preview=check, header=header,
-            instructions="Add the passages that must stay open (a cooling channel, a port), then press "
+            instructions=tr("Add the passages that must stay open (a cooling channel, a port), then press "
             "Enter. Enter commits one undo step and keeps the originals; Esc cancels. The envelope is "
-            "tessellated: converting it to a solid is a separate step.",
+            "tessellated: converting it to a solid is a separate step."),
             prompt=tr("Add the passages that must stay open, then press Enter."),
         )
         state["dock"] = dock

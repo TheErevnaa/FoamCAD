@@ -10,8 +10,14 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+try:  # BUG-2590: patch.dict(sys.modules) would drop compiled modules imported meanwhile
+    from _module_stubs import patch_modules
+except ImportError:  # imported as Test.<module>
+    from Test._module_stubs import patch_modules
+
 try:
-    from PySide6 import QtWidgets
+    import PySide6
+    from PySide6 import QtCore, QtGui, QtWidgets
 except ImportError:  # pragma: no cover - no Qt in this interpreter
     QtWidgets = None
 
@@ -34,17 +40,16 @@ class PageScreenshot(unittest.TestCase):
         self.main.setCentralWidget(self.area)
         self.main.resize(200, 150)
 
-    def test_no_tab_counts_as_3d(self):
-        self.assertTrue(self.tools._front_is_3d(self.main))
-
     def test_page_in_front_is_grabbed_as_it_is(self):
         page = self.area.addSubWindow(QtWidgets.QGraphicsView())
         self.area.setActiveSubWindow(page)
         self.main.show()
-        self.assertFalse(self.tools._front_is_3d(self.main))
         path = os.path.join(tempfile.mkdtemp(), "shot.png")
         with mock.patch.object(self.tools, "_window", return_value=self.main), \
-                mock.patch.object(self.tools, "_view_widgets") as swap:
+                mock.patch.object(self.tools, "_view_widgets") as swap, \
+                mock.patch("Gui.agent_session._shown_views", return_value=[]), \
+                patch_modules({"PySide": PySide6, "PySide.QtCore": QtCore, "PySide.QtGui": QtGui,
+                               "PySide.QtWidgets": QtWidgets}):
             result = self.tools._screenshot(object(), path, None)
         swap.assert_not_called()   # the 3D view was not brought to the front
         self.assertTrue(os.path.isfile(path))

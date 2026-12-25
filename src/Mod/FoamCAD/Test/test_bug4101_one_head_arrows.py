@@ -67,6 +67,37 @@ class SizeHandleTests(unittest.TestCase):
                 _dispose_existing()
         self.assertEqual(heads(coin.SoTranslate1Dragger()), [2, 2])  # other draggers keep the stock parts
 
+    def test_a_ray_on_the_shafts_centre_line_hits_it(self):
+        # BUG-5063: Coin's cube, the bar, missed some rays that meet one of its edges head-on
+        handle = self.form('Thicken', (OptionField('thickness', 'Thickness', default=2.0, minimum=0.01),))
+        root = coin.SoSeparator()
+        root.ref()
+        place = coin.SoTransform()
+        root.addChild(place)
+        root.addChild(handle.dragger)
+        eye = coin.SbVec3f(1, -1, 1)
+        eye.normalize()
+
+        def hit(point):
+            pick = coin.SoRayPickAction(coin.SbViewportRegion(1000, 1000))
+            pick.setRay(point + eye * 500, eye * -1)
+            pick.apply(root)
+            return pick.getPickedPoint() is not None
+
+        missed = []
+        for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1)):
+            along = coin.SbVec3f(*axis)
+            beside = along.cross(eye)
+            beside.normalize()
+            for step in range(20):
+                scale = 3.0 + .37 * step
+                place.rotation = coin.SbRotation(coin.SbVec3f(1, 0, 0), along)
+                place.scaleFactor = (scale, scale, scale)
+                missed += [(axis, step, k) for k in range(-95, 96) if not hit(along * (scale * k / 100))]
+                self.assertFalse(hit(beside * (scale * .08)))  # the bar is .1 thick, .14 from edge to edge
+        root.unref()
+        self.assertEqual(missed, [])
+
     def test_the_head_turns_with_the_sign_and_live_in_a_drag(self):
         handle = self.form('Pull', (OptionField('mode', 'Mode', 'choice', 'Cylinder', ('Planar', 'Cylinder')),
                                     OptionField('offset', 'Offset', default=1.0, minimum=-50.0)))

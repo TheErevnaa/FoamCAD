@@ -96,7 +96,7 @@ class Run:
             fixture(doc)
             doc.recompute()
         on_gui(build)
-        self.c.tool("view_set", camera="isometric", fit="all")
+        self.c.tool("view_set", camera="iso", fit="all")
 
     def close_doc(self):
         if self.doc:

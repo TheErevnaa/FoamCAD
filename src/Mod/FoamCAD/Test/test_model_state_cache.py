@@ -56,6 +56,20 @@ class ModelStateCacheTests(unittest.TestCase):
         cache.slotAbortTransaction(doc)  # nothing open: an abort without an open leaves the count
         self.assertEqual(cache.generation(doc), changed)
 
+    def test_the_scene_of_a_new_document_is_not_a_model_change(self):  # BUG-5028
+        doc = SimpleNamespace()
+        cache = ModelStateCache()
+        for name in ('FoamCADScene', 'FoamCADLight001', 'FoamCADGrid', 'FoamCADSceneFolder'):
+            cache.get(doc, lambda d: ('state',))
+            obj = SimpleNamespace(Document=doc, Name=name)
+            cache.slotCreatedObject(obj)
+            cache.slotChangedObject(obj, 'Placement')
+            cache.slotDeletedObject(obj)
+            self.assertNotIn(id(doc), cache.values)  # the exact digest lists every object
+        self.assertEqual(cache.generation(doc), 0)
+        cache.slotCreatedObject(SimpleNamespace(Document=doc, Name='Wall'))
+        self.assertEqual(cache.generation(doc), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

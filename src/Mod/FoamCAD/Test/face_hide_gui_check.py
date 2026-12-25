@@ -62,7 +62,10 @@ def main():
 
     check("InitGui installed the hidden-face mirror when the FoamCAD workspace started (this check never installs it)",
           getattr(face_hide, "_INSTANCE", None) is not None)
+    from foamcad.cad import material_names  # what face_values says outside a command (PLAN-038 F-10-3)
+
     messages = []
+    material_names.REPORTER[0] = lambda summary, _text: messages.append(summary)
     face_hide._INSTANCE.notify = messages.append
 
     def find_canvas():
@@ -317,7 +320,7 @@ def main():
     doc.recompute()
     settle(80)
     check("a topology change clears the hidden faces", list(A.FoamCADHiddenFaces) == [], list(A.FoamCADHiddenFaces))
-    check("... with a message naming them", any("Face2" in m and "Face3" in m for m in messages), messages)
+    check("... with a message naming them", any("Face(s) 2, 3 of" in m for m in messages), messages)
     check("... and the new body shows whole (no face missing from the render)",
           picked(click_at(qpt(A.Shape.Faces[0].CenterOfMass))) != set())
 

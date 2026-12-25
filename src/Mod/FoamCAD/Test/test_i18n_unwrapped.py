@@ -22,10 +22,15 @@ literal that must stay as it is (a unit, a product name, a value read back by co
 
 import ast
 import re
+import sys
 import unittest
 from pathlib import Path
 
 MODULE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(MODULE))
+
+from Gui import i18n_extract  # noqa: E402
+
 MARKER = "i18n-ok"
 
 #: sink name -> positional argument indexes that are displayed (None: every positional string)
@@ -55,7 +60,9 @@ SINKS = {
 KEYWORDS = {"text", "toolTip", "tooltip", "title", "windowTitle", "caption", "label", "message"}
 RESOURCE_KEYS = {"MenuText", "ToolTip", "StatusTip", "WhatsThis"}
 #: Gui helpers that display a parameter although no sink above sees it directly: (module, function) -> index
-SEED_HELPERS = {("statusbar", "notify"): {0: "text"}}
+SEED_HELPERS = {("statusbar", "notify"): {0: "text"},
+                # BUG-5007: keyword-only; the panel, its help tip and the status bar show them
+                ("options_host", "show_options"): {5: "instructions", 11: "prompt"}}
 #: helpers that translate a parameter themselves (i18n_extract collects a plain literal there):
 #: only a composite (``"Edit " + name``) must be wrapped by the caller
 # (module, function) -> {parameter index: name} the callee translates itself: literal arguments there are
@@ -255,7 +262,7 @@ class Module:
 
     @staticmethod
     def _params(node, method):
-        names = [a.arg for a in node.args.posonlyargs + node.args.args]
+        names = [a.arg for a in node.args.posonlyargs + node.args.args + node.args.kwonlyargs]
         return names[1:] if method else names
 
     def callee(self, call):
@@ -643,6 +650,48 @@ class UnwrappedLiteralTests(unittest.TestCase):
             '    lines += [str(n)]\n'
             '    w.setText("\\n".join(lines))\n')
         self.assertEqual(clean, [])
+
+    def test_scanner_wants_panel_instructions_in_tr(self):
+        """BUG-5007: a panel's instructions and prompt, given in the call or kept in a name of the file."""
+        head = "from .options_host import show_options\n"
+        flagged = scan_source(
+            head + 'HINT = "Pick a face, then Done."\n'
+            'show_options("Tool", "Tool", fields, run, instructions="Pick the edges to use.")\n'
+            'show_options("Tool", "Tool", fields, run, instructions=HINT)\n'
+            'show_options("Tool", "Tool", fields, run, prompt=f"Pick the {what}.")\n'
+            'class Tool:\n'
+            '    instructions = "Pick a body."\n'
+            '    def Activated(self):\n'
+            '        show_options("Tool", "Tool", fields, run, instructions=self.instructions)\n')
+        self.assertEqual([row[:2] for row in flagged], [(n, "show_options") for n in (2, 3, 5, 7)])
+        clean = scan_source(
+            head + 'HINT = "Pick a face, then Done."\n'
+            'show_options("Tool", "Tool", fields, run, instructions=tr("Pick the edges to use."))\n'
+            'show_options("Tool", "Tool", fields, run, instructions=tr(HINT), prompt=tr("Pick the %s.") % what)\n')
+        self.assertEqual(clean, [])
+
+    def test_labels_and_helps_put_together_are_in_tr(self):
+        """BUG-5007: ``OptionField`` translates a label or help the extractor can read whole; one put together with
+        ``%``, ``+`` a value, ``format`` or an f-string is translated by its caller."""
+        def loose(text):
+            tree, lines = ast.parse(text), text.splitlines()
+            texts = {n.targets[0].id: n.value.value for n in tree.body if isinstance(n, ast.Assign)
+                     and isinstance(n.targets[0], ast.Name) and i18n_extract._str(n.value) is not None}
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "OptionField":
+                    for value in node.args[1:2] + [k.value for k in node.keywords if k.arg in ("label", "help")]:
+                        if None in i18n_extract._either(value, texts) and literal(value) \
+                                and not any(MARKER in line for line in lines[value.lineno - 1:value.end_lineno]):
+                            yield value.lineno, ast.unparse(value)[:70]
+
+        self.assertEqual([line for line, _ in loose(
+            'TAIL = "The end."\n'
+            'OptionField("a", "Length", help="Along the edge. " + TAIL)\n'
+            'OptionField("a", "Size %s" % name)\n'
+            'OptionField("a", tr("Size %s") % name, help=f"The {name} of it")\n')], [3, 4])
+        found = [f"Gui/{path.name}:{line}: {text}" for path in sorted((MODULE / "Gui").glob("*.py"))
+                 for line, text in loose(path.read_text(encoding="utf-8"))]
+        self.assertEqual(found, [])
 
     def test_no_unwrapped_user_visible_literal_in_gui(self):
         found = scan_tree()

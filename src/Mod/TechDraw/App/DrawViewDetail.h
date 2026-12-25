@@ -112,6 +112,8 @@ public:
     TopoDS_Shape getDetailShape() const { return m_detailShape; }
 
     Base::Vector3d mapPoint3dToDetail(const Base::Vector3d& inPoint) const;
+    /// how far makeDetailShape moves the turned shape of the base view when it centers it anew (view, unscaled)
+    Base::Vector3d turnedBaseShift() const;
 
 public Q_SLOTS:
     void onMakeDetailFinished(void);

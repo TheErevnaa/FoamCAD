@@ -44,6 +44,9 @@ def main():
     if threads:
         from foamcad.cad.occt_threads import cap_occt_threads
         cap_occt_threads(int(threads))
+    from foamcad.cad.occt_threads import cap_for_task, stop_with_the_kernel
+    stop_with_the_kernel()
+    from foamcad.replica import spool
     from foamcad.replica.changeset_api import FoamAppApi
     from foamcad.sched import state_mirror
     from foamcad.sched.worker_facade import LaneWorker, TaskWorker, serve_lanes
@@ -52,7 +55,7 @@ def main():
     directory = Path("tmp").resolve()
     api = FoamAppApi(FoamApp)
     worker = LaneWorker(lambda lane: TaskWorker(api, name="Worker" + (("_" + lane) if lane else ""),
-                                                verify_digest=False))
+                                                verify_digest=False, cap_threads=cap_for_task))
     state_mirror.families()   # 2D.2a: import every handler family now, not in the first task's setup
     # Warm the import graph and the OCCT/Part paths on a throwaway document before announcing readiness.
     try:
@@ -61,10 +64,11 @@ def main():
             FoamApp.closeDocument(warm.Name)
     except Exception:  # noqa: BLE001 - warm-up is an optimisation only
         pass
-    (directory / "ready.tmp").write_text("", encoding="utf-8")
+    key = spool.new_key()     # BUG-4732: the master reads it with `ready`
+    (directory / "ready.tmp").write_text(key, encoding="utf-8")
     os.replace(directory / "ready.tmp", directory / "ready")
     idle = os.environ.get("FOAMCAD_WORKER_IDLE_SECONDS")
-    serve_lanes(worker, directory, idle_timeout=float(idle) if idle else None)
+    serve_lanes(worker, directory, idle_timeout=float(idle) if idle else None, key=key)
 
 
 if __name__ in ("__main__", "worker_pool_entry"):

@@ -20,7 +20,7 @@ from __future__ import annotations
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.params import input_error
-from .bim_ops import _arch, _finish, _mm, _named, _opt, _point, ifc_class
+from .bim_ops import _arch, _finish_unclassed, _mm, _named, _opt, _point, ifc_class
 from .handlers import GeometryError, _doc, _object, _record, _require
 from .units import to_deg
 
@@ -89,8 +89,8 @@ def create_axis(ctx: HandlerContext) -> None:
         axis.Length = _mm(length)
     origin = _point(_opt(ctx, "origin", [0, 0, 0]), "origin")
     axis.Placement = app.Placement(app.Vector(*origin), app.Rotation(app.Vector(0, 0, 1), _angle(params.get("yaw", 0))))
-    _finish(ctx, axis, "axis", params.get("label"), _named(ctx, "level"),
-            {"count": count, "distances_mm": steps, "angles_deg": turns, "length_mm": float(axis.Length)})
+    _finish_unclassed(ctx, axis, "axis", params.get("label"), _named(ctx, "level"),
+                      {"count": count, "distances_mm": steps, "angles_deg": turns, "length_mm": float(axis.Length)})
 
 
 def create_axis_system(ctx: HandlerContext) -> None:
@@ -103,8 +103,8 @@ def create_axis_system(ctx: HandlerContext) -> None:
     if wrong:
         raise input_error(GeometryError(f"an axis system takes axes only; not axes: {', '.join(wrong)}"))
     system = Arch.makeAxisSystem(axes)
-    _finish(ctx, system, "axis_system", ctx.command.params.get("label"), _named(ctx, "level"),
-            {"axes": [a.Name for a in axes]})
+    _finish_unclassed(ctx, system, "axis_system", ctx.command.params.get("label"), _named(ctx, "level"),
+                      {"axes": [a.Name for a in axes]})
 
 
 def set_classification(ctx: HandlerContext) -> None:

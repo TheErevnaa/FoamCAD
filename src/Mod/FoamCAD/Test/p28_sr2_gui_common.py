@@ -8,6 +8,7 @@ effects are read from the 3D view's own frame (``grabFramebuffer``), i.e. what t
 import json
 import os
 import statistics
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -47,6 +48,8 @@ def settle(ms=150):
 
 
 def finish(name):
+    if sys.exc_info()[1] is not None:  # called from a finally: the check itself broke off, which is no pass
+        failed.append("broke off: %r" % sys.exc_info()[1])
     print("%s: %s" % (name, "FAILED: %s" % failed if failed else "PASSED"), flush=True)
     if failed:
         raise RuntimeError("%s failed: %s" % (name, failed))

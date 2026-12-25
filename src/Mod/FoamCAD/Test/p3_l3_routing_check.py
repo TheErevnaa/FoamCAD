@@ -166,7 +166,7 @@ def compare():
         if which == "publish":
             written = [op for op, _r, _t, f in scheduled if op.startswith("PUB.G") or op == "PUB.PUBLISH_PACKAGE"]
             check("publish: the generators committed and wrote files",
-                  all(f["status"] == "COMMITTED" for op, _r, _t, f in scheduled if op in written)
+                  bool(written) and all(f["status"] == "COMMITTED" for op, _r, _t, f in scheduled if op in written)
                   and any(name.startswith("pkg/") for name in scheduled[-1][3]["files"]),
                   str([(op, f["status"]) for op, _r, _t, f in scheduled if op in written]))
 

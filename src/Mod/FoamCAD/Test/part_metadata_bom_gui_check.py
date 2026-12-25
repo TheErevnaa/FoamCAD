@@ -104,6 +104,9 @@ def main():
 
         step = Path(folder) / "frame.step"
         messages = []
+        # BUG-4915: the test machines set FOAMCAD_MCP_INPUT=1, with which FoamCAD opens Qt's own file dialog and never
+        # calls the static QFileDialog function replaced below (as BUG-4901). It is read at each dialog.
+        os.environ.pop("FOAMCAD_MCP_INPUT", None)
         QtWidgets.QFileDialog.getSaveFileName = staticmethod(lambda *a, **k: (str(step), ""))
         QtWidgets.QMessageBox.information = staticmethod(lambda *a, **k: messages.append(a[2]))
         FoamGui.Selection.clearSelection()

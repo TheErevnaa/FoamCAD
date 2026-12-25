@@ -46,8 +46,8 @@ def _id_list(ctx: HandlerContext, key: str) -> list:
 def _references(ctx: HandlerContext, doomed: set) -> dict:
     """{sem_id: [what references it]} for the regions in `doomed`, from the regions that stay.
 
-    An interface pairs two sides (and their parent volumes); a member's signature records the volume
-    it bounds. A deleted region under either leaves a reference to nothing.
+    An interface pairs two sides (and their parent volumes, and its rotating zone); a member's signature
+    records the volume it bounds. A deleted region under either would leave a reference to nothing.
     """
     held: dict = {}
     for other in ctx.regions.regions.values():
@@ -55,7 +55,8 @@ def _references(ctx: HandlerContext, doomed: set) -> dict:
             continue
         if other.pair is not None:
             for label, target in (("side a", other.pair.side_a), ("side b", other.pair.side_b),
-                                  ("parent a", other.pair.parent_a), ("parent b", other.pair.parent_b)):
+                                  ("parent a", other.pair.parent_a), ("parent b", other.pair.parent_b),
+                                  ("zone", other.pair.zone)):
                 if target in doomed:
                     held.setdefault(target, []).append(f"interface {other.display_name!r} ({label})")
         membership = ctx.regions.memberships.get((other.sem_id, _revision(ctx)))
@@ -65,8 +66,25 @@ def _references(ctx: HandlerContext, doomed: set) -> dict:
     return held
 
 
+def _drop_references(ctx: HandlerContext, doomed: set) -> None:
+    """Take the deleted regions out of the pairs and faces that stay (F-11-22): a parent volume or a zone reads as
+    not recorded, which `InterfacePair` and `GeometricSignature` allow."""
+    for other in ctx.regions.regions.values():
+        if other.pair is not None:
+            gone = {key: None for key in ("parent_a", "parent_b", "zone") if getattr(other.pair, key) in doomed}
+            if gone:
+                other.pair = dataclasses.replace(other.pair, **gone)
+        membership = ctx.regions.memberships.get((other.sem_id, _revision(ctx)))
+        for key, signature in list(membership.signatures.items()) if membership else ():
+            if signature.parent_volume in doomed:
+                membership.signatures[key] = dataclasses.replace(signature, parent_volume=None)
+
+
 def region_delete(ctx: HandlerContext) -> None:
-    """SEM.REGION.DELETE: remove regions; their faces that no other region names become unassigned."""
+    """SEM.REGION.DELETE: remove regions; their faces that no other region names become unassigned.
+
+    With force, what refers to them goes along: an interface that loses a side is deleted too, and a parent volume
+    or a zone is no longer recorded (F-11-22)."""
     regions = _id_list(ctx, "regions")
     for region in regions:
         _locked(ctx, region)
@@ -77,7 +95,14 @@ def region_delete(ctx: HandlerContext) -> None:
         what = "; ".join(f"{ctx.regions.regions[sid].display_name!r} is referenced by {', '.join(refs)}"
                          for sid, refs in held.items())
         raise NamingError(f"{ctx.command.command_id}: {what}. Delete or change what references it first, "
-                          f"or pass force=true to delete it and leave that reference to be repaired.")
+                          f"or pass force=true to delete it with its references.")
+    for other in list(ctx.regions.regions.values()):
+        if other.pair is not None and doomed & {other.pair.side_a, other.pair.side_b, other.pair.parent_a,
+                                                other.pair.parent_b, other.pair.zone}:
+            _locked(ctx, other)
+            if other.sem_id not in doomed and doomed & set(other.pair.sides):
+                regions.append(other)
+    doomed = {region.sem_id for region in regions}
 
     revision = _revision(ctx)
     faces: list = []
@@ -88,10 +113,11 @@ def region_delete(ctx: HandlerContext) -> None:
         for key in [k for k in ctx.regions.memberships if k[0] == region.sem_id]:
             ctx.regions.memberships.pop(key, None)
         _impact(ctx, region, "deleted", "deleted from the Named Regions list")
+    _drop_references(ctx, doomed)
     released = [ref for ref in dict.fromkeys(faces) if not ctx.regions.regions_containing(ref, revision)]
     for sid, refs in held.items():
-        ctx.warnings.append(f"deleted with force: {', '.join(refs)} now refer(s) to the deleted region {sid}; "
-                            f"SEM.VALIDATE reports it until it is repaired.")
+        ctx.warnings.append(f"deleted with force: {', '.join(refs)} no longer refer(s) to the deleted region {sid}; "
+                            f"an interface without one of its sides is deleted too.")
     ctx.artifacts.append(OperationArtifact(kind="semantic_regions_deleted", payload={
         "deleted": [str(region.sem_id) for region in regions],
         "released_faces": [str(ref) for ref in released],

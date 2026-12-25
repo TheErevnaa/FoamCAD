@@ -52,7 +52,7 @@ class BackgroundYieldTests(unittest.TestCase):
 
     def test_only_the_background_warmer_yields(self):
         _, text = _load()
-        self.assertIn("keep_warm(background_schedule, WARM_COPIES,", text)
+        self.assertIn("keep_warm(background_schedule, entry.copies(doc),", text)
         # a tool's own first-preview copy (prime_preview) keeps its plain 2 ms schedule
         self.assertIn("return executor.prime_slot(lambda fn: QtCore.QTimer.singleShot(2, fn))", text)
         self.assertIn('pending = stats.get("pending", 0) + stats.get("adopting", 0)', text)

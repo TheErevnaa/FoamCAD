@@ -98,6 +98,8 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/assembly_review.py
     foamcad/cad/appearance_style.py
     foamcad/cad/face_visibility.py
+    foamcad/cad/face_values.py
+    foamcad/cad/assembly_couplings.py
     foamcad/cad/assembly_diagnostics.py
     foamcad/cad/assembly_configs.py
     foamcad/cad/assembly_mates.py
@@ -114,6 +116,9 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/display_cache.py
     foamcad/cad/reference_frames.py
     foamcad/cad/assembly_joint_repair.py
+    foamcad/cad/face_follow.py
+    foamcad/cad/face_links.py
+    foamcad/cad/face_origins.py
     foamcad/cad/features.py
     foamcad/cad/feature_relations.py
     foamcad/cad/filling.py
@@ -143,6 +148,8 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/pattern_ext.py
     foamcad/cad/fused_array.py
     foamcad/cad/relation_group.py
+    foamcad/cad/bound_inputs.py
+    foamcad/cad/containers.py
     foamcad/cad/linked_edit.py
     foamcad/cad/edge_select.py
     foamcad/cad/shapes_before.py
@@ -154,6 +161,7 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/loft_conditions.py
     foamcad/cad/sweep_laws.py
     foamcad/cad/sweep_ext.py
+    foamcad/cad/sweep_span.py
     foamcad/cad/sweep_helix.py
     foamcad/cad/boolean_regions.py
     foamcad/cad/loft_ext.py
@@ -169,6 +177,8 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/inside.py
     foamcad/cad/offset_fit.py
     foamcad/cad/occt_threads.py
+    foamcad/cad/overlap.py
+    foamcad/cad/worker_preferences.py
     foamcad/cad/thicken_faces.py
     foamcad/cad/thicken_finish.py
     foamcad/cad/thicken_result.py
@@ -214,6 +224,8 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/merge_observer.py
     foamcad/cad/datum_ops.py
     foamcad/cad/analysis_math.py
+    foamcad/cad/number_text.py
+    foamcad/cad/drivers.py
     foamcad/cad/closure_health.py
     foamcad/cad/datum_analysis.py
     foamcad/cad/partdesign.py
@@ -240,6 +252,7 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/material_ops.py
     foamcad/cad/material_library.py
     foamcad/cad/material_names.py
+    foamcad/cad/name_repair.py
     foamcad/cad/step_compare.py
     foamcad/cad/group_shape.py
     foamcad/cad/support_reference.py
@@ -273,6 +286,7 @@ set(FoamCAD_Core_SRCS
     foamcad/cfd/volume_review.py
     foamcad/cfd/interface_report.py
     foamcad/cfd/cuts.py
+    foamcad/cfd/derived.py
     foamcad/cfd/solver_hints.py
     foamcad/cfd/solver_prep.py
     foamcad/drawing/__init__.py
@@ -282,17 +296,21 @@ set(FoamCAD_Core_SRCS
     foamcad/drawing/titleblock.py
     foamcad/drawing/observer.py
     foamcad/drawing/views_ext.py
+    foamcad/drawing/view_place.py
     foamcad/drawing/ext_handlers.py
     foamcad/drawing/model_ext.py
     foamcad/drawing/dims_ext.py
     foamcad/drawing/notes.py
     foamcad/drawing/render_ext.py
     foamcad/drawing/export_ext.py
+    foamcad/drawing/follow.py
     foamcad/drawing/bom.py
     foamcad/drawing/dxf.py
     foamcad/drawing/assembly_handlers.py
+    foamcad/drawing/kept_lines.py
     foamcad/drawing/layout.py
     foamcad/drawing/sheet_refs.py
+    foamcad/drawing/text_size.py
     foamcad/direct/__init__.py
     foamcad/direct/anchor.py
     foamcad/direct/cutter.py
@@ -306,6 +324,7 @@ set(FoamCAD_Core_SRCS
     foamcad/facade/__init__.py
     foamcad/facade/dispatch.py
     foamcad/facade/result_names.py
+    foamcad/facade/succession.py
     foamcad/facade/legacy_ops.py
     foamcad/facade/messages.py
     foamcad/facade/preview.py
@@ -337,6 +356,7 @@ set(FoamCAD_Core_SRCS
     foamcad/replica/zip_append.py
     foamcad/replica/save_task.py
     foamcad/replica/header.py
+    foamcad/replica/linked_files.py
     foamcad/replica/task_recompute.py
     foamcad/replica/task_study.py
     foamcad/replica/task_preview.py
@@ -370,6 +390,7 @@ set(FoamCAD_Core_SRCS
     foamcad/param/lineage.py
     foamcad/param/study.py
     foamcad/param/registry.py
+    foamcad/param/targets.py
     foamcad/prep/__init__.py
     foamcad/prep/diagnose.py
     foamcad/prep/handlers.py
@@ -392,7 +413,9 @@ set(FoamCAD_Core_SRCS
     foamcad/publish/ifc_import.py
     foamcad/publish/reimport.py
     foamcad/publish/ifc_classify.py
+    foamcad/publish/model_bodies.py
     foamcad/publish/cfd_geometry.py
+    foamcad/publish/chosen_folder.py
     foamcad/publish/handlers.py
     foamcad/publish/step_properties.py
     foamcad/publish/patches.py
@@ -519,6 +542,7 @@ set(FoamCAD_Core_SRCS
     foamcad/semantic/ids.py
     foamcad/semantic/names.py
     foamcad/semantic/reconcile.py
+    foamcad/semantic/follow.py
     foamcad/semantic/region.py
     foamcad/semantic/identity.py
     foamcad/semantic/rules.py
@@ -530,8 +554,13 @@ set(FoamCAD_Core_SRCS
     foamcad/support/diagnostics.py
     foamcad/support/runtime.py
     foamcad/support/interrupted_save.py
+    foamcad/support/host_tab.py
+    foamcad/support/file_stamps.py
+    foamcad/support/open_files.py
     foamcad/support/recovery_oracle.py
+    foamcad/support/closed_window.py
     foamcad/support/project_files.py
+    foamcad/support/import_marks.py
     foamcad/scene/__init__.py
     foamcad/scene/model.py
     foamcad/scene/objects.py
@@ -615,6 +644,7 @@ set(FoamCAD_Gui_SRCS
     Gui/commands_repair.py
     Gui/repair_check.py
     Gui/pick_list.py
+    Gui/pick_follow.py
     Gui/pick_set.py
     Gui/pole_editor.py
     Gui/style_session.py
@@ -626,6 +656,7 @@ set(FoamCAD_Gui_SRCS
     Gui/commands_foammesh.py
     Gui/foammesh_model.py
     Gui/foammesh_handover.py
+    Gui/host_tab.py
     Gui/panel_pairs.py
     Gui/panel_cfd_data.py
     Gui/commands_bim.py
@@ -651,11 +682,13 @@ set(FoamCAD_Gui_SRCS
     Gui/layout_context.py
     Gui/startpage.py
     Gui/file_tab.py
+    Gui/untouched.py
     Gui/command_search.py
     Gui/coin_names.py
     Gui/commands_ux.py
     Gui/commands_rebuild.py
     Gui/commands_display.py
+    Gui/cut_regions.py
     Gui/commands_macro.py
     Gui/commands_support.py
     Gui/commands_selecttools.py
@@ -663,6 +696,7 @@ set(FoamCAD_Gui_SRCS
     Gui/face_focus.py
     Gui/face_hide.py
     Gui/named_views.py
+    Gui/number_box.py
     Gui/capture.py
     Gui/i18n.py
     Gui/i18n_extract.py
@@ -747,6 +781,7 @@ set(FoamCAD_Gui_SRCS
     Gui/event_dispatch.py
     Gui/icon_map.py
     Gui/measure_zone.py
+    Gui/placed_picks.py
     Gui/minibar.py
     Gui/native_tasks.py
     Gui/save_driver.py
@@ -773,8 +808,13 @@ set(FoamCAD_Gui_SRCS
     Gui/panel_rules.py
     Gui/recovery_dialog.py
     Gui/save_recovery.py
+    Gui/left_shown_notice.py
+    Gui/body_limit_lock.py
     Gui/result_text.py
+    Gui/kernel_texts.py
     Gui/region_display.py
+    Gui/temp_display.py
+    Gui/follow_model.py
     Gui/ribbon.py
     Gui/ribbon_extensions.py
     Gui/ribbon_spec.py
@@ -824,6 +864,7 @@ set(FoamCAD_Gui_SRCS
     Gui/open_session.py
     Gui/family_async.py
     Gui/drawing_ready.py
+    Gui/occurrences_behind.py
     Gui/drawing_sheet_pick.py
     Gui/issue_list.py
     Gui/measure_live.py
@@ -858,9 +899,47 @@ set(FoamCAD_Test_SRCS
     Test/test_open_prefetch.py
     Test/sketch_arc_chain_native_check.py
     Test/open_prefetch_native_check.py
+    Test/p38_l30_support.py
+    Test/p38_l30_no_growth_check.py
+    Test/p38_export_answers_gui_check.py
+    Test/p38_l30_sketch_open_gui_check.py
+    Test/p38_l30_refusals_check.py
+    Test/test_p38_l30_panel_limits.py
+    Test/_drawing_page.py
+    Test/open_linked_native_check.py
+    Test/stale_dependants_check.py
+    Test/repair_result_check.py
+    Test/trim_side_check.py
+    Test/sweep_pull_start_check.py
+    Test/past_axis_check.py
+    Test/resized_box_check.py
+    Test/small_direct_rows_check.py
+    Test/cut_paste_direct_result_gui_check.py
+    Test/move_direct_result_check.py
+    Test/move_direct_result_gui_check.py
+    Test/imprint_edges_only_check.py
+    Test/bug4832_aligned_section_gui_check.py
+    Test/bug4836_aligned_section_close_gui_check.py
+    Test/bug4879_turned_broken_dimension_native_check.py
+    Test/bug4879_turned_broken_dimension_gui_check.py
+    Test/bug4896_radius_arrow_gui_check.py
+    Test/shared_settings_native_check.py
+    Test/shared_settings_windows_gui_check.py
+    Test/bug4928_sketch_copy_names_gui_check.py
+    Test/p38_constraint_names_native_check.py
+    Test/p38_kept_values_gui_check.py
+    Test/p38_number_boxes_gui_check.py
+    Test/p38_number_cases.py
+    Test/p38_publish_window_gui_check.py
+    Test/test_p38_number_text.py
+    Test/p38_quoted_sketch_gui_check.py
+    Test/p38_quoted_values_gui_check.py
+    Test/sketch_core_edits_native_check.py
+    Test/test_p38_number_boxes_ui.py
     Test/test_snapshot_same_path.py
     Test/test_workflow_save_skip.py
     Test/test_sched_queued_cancel.py
+    Test/test_sched_undo_step.py
     Test/test_pull_coplanar_seams.py
     Test/test_pool_discard_root.py
     Test/pull_seams_native_check.py
@@ -879,6 +958,9 @@ set(FoamCAD_Test_SRCS
     Test/p27_w_preview_group_lcs_gui_check.py
     Test/par_merge_profile_check.py
     Test/worker_save_gui_check.py
+    Test/worker_save_checkpoint_gui_check.py
+    Test/two_checkpoints_gui_check.py
+    Test/save_then_close_gui_check.py
     Test/worker_save_as_gui_check.py
     Test/worker_save_pool_check.py
     Test/worker_save_claim_check.py
@@ -902,6 +984,7 @@ set(FoamCAD_Test_SRCS
     Test/test_view_capture_sm34.py
     Test/test_capability.py
     Test/test_cad.py
+    Test/test_face_follow.py
     Test/test_feature_history.py
     Test/test_inspect_error_state.py
     Test/test_tree_state.py
@@ -1072,7 +1155,9 @@ set(FoamCAD_Test_SRCS
     Test/test_ribbon_extensions.py
     Test/test_feature_browser_edit.py
     Test/test_project_files.py
+    Test/test_untouched.py
     Test/p32_default_document_name_check.py
+    Test/document_label_beside_open_check.py
     Test/p32_start_design_gui_check.py
     Test/test_p34_e1d_drawing_datum.py
     Test/p34_e1d_drawing_datum_gui_check.py
@@ -1087,6 +1172,10 @@ set(FoamCAD_Test_SRCS
     Test/test_worker_document_identity_native.py
     Test/test_p24_w4g_documents.py
     Test/test_worker_pool_kill.py
+    Test/test_worker_pool_worn.py
+    Test/test_instant_rules.py
+    Test/test_linked_files.py
+    Test/bug4809_worn_worker_check.py
     Test/test_native_determinism_source.py
     Test/test_rebind_view_proxy.py
     Test/sched_pool_support.py
@@ -1209,6 +1298,7 @@ set(FoamCAD_Test_SRCS
     Test/test_move_triad_native.py
     Test/test_pick_anchor_native.py
     Test/test_m7_curve_pull_native.py
+    Test/test_pull_edge_surface_native.py
     Test/test_m7_density_presets.py
     Test/test_m7_inspect_lines.py
     Test/test_m7_ruled_native.py
@@ -1226,6 +1316,8 @@ set(FoamCAD_Test_SRCS
     Test/test_p28_sr2_fx.py
     Test/test_input_tools_hardening.py
     Test/test_input_tools_activation.py
+    Test/test_bug5065_held_drag.py
+    Test/test_bug5105_heap_walk_deadlock.py
     Test/test_mcp_input_tools.py
     Test/test_mcp_drop_gone_live.py
     Test/test_agent_proposals.py
@@ -1244,6 +1336,7 @@ set(FoamCAD_Test_SRCS
     Test/test_occt_threads_native.py
     Test/test_surface_thicken_result_native.py
     Test/test_surface_thicken_result_params.py
+    Test/bug4942_done_not_silent_gui_check.py
     Test/surface_thicken_reedit_gui_check.py
     Test/surface_thicken_result_gui_check.py
     Test/surface_thicken_faces_gui_check.py
@@ -1295,6 +1388,12 @@ set(FoamCAD_Test_SRCS
     Test/b1_rib_check.py
     Test/b1_scale_check.py
     Test/b1_thread_check.py
+    Test/p38_history_restore_check.py
+    Test/p38_feature_edit_check.py
+    Test/p38_thread_full_length_check.py
+    Test/p38_sweep_span_check.py
+    Test/p38_history_window_gui_check.py
+    Test/p38_body_length_gui_check.py
     Test/b1_dome_check.py
     Test/b1_splitline_check.py
     Test/b1_wrap_check.py
@@ -1543,11 +1642,13 @@ set(FoamCAD_Test_SRCS
     Test/pull_reference_gui_check.py
     Test/pull_preview_delta_native_check.py
     Test/p27y_pull_placed_preview_check.py
+    Test/scoped_pocket_preview_check.py
     Test/test_preview_roles.py
     Test/corpus_24_tasks.py
     Test/corpus_24_qualification.py
     Test/test_cad_api_contracts.py
     Test/test_manipulator_offscreen.py
+    Test/test_pull_areas_native.py
     Test/test_pull_result_native.py
     Test/test_direct_relink_native.py
     Test/test_pull_imprint_native.py
@@ -1570,6 +1671,12 @@ set(FoamCAD_Test_SRCS
     Test/viewport_menu_gui_check.py
     Test/test_macro.py
     Test/test_support_bundle_local.py
+    Test/test_p38_support_bundle_forms.py
+    Test/test_p38_panels_texts.py
+    Test/p38_docks_panels_gui_check.py
+    Test/p38_close_keys_gui_check.py
+    Test/p38_wrong_selection_gui_check.py
+    Test/p38_draft_esc_gui_check.py
     Test/test_w4_diag.py
     Test/w4_diag_sample_check.py
     Test/w4_diag_gui_check.py
@@ -1687,6 +1794,13 @@ set(FoamCAD_Test_SRCS
     Test/test_recovery_store_async.py
     Test/test_recovery_dialog.py
     Test/test_region_display.py
+    Test/test_temp_display.py
+    Test/test_follow_model.py
+    Test/p38_saved_values_check.py
+    Test/p38_temporary_display_gui_check.py
+    Test/p38_stale_maps_gui_check.py
+    Test/p38_display_follows_model_gui_check.py
+    Test/p38_appearance_form_gui_check.py
     Test/test_region_identity_display.py
     Test/test_diagnostics_bundle.py
     Test/test_reconcile_membership.py
@@ -1707,6 +1821,14 @@ set(FoamCAD_Test_SRCS
     Test/test_sched_blend_limit.py
     Test/p5_hook_probe_gui_check.py
     Test/sched_preview_check.py
+    Test/bug4774_worker_threads_check.py
+    Test/bug4766_worker_preferences_check.py
+    Test/bug4778_card_preview_gui_check.py
+    Test/bug4773_linked_files_check.py
+    Test/bug4773_linked_files_gui_check.py
+    Test/bug4967_saves_gui_check.py
+    Test/bug4779_instant_heavy_gui_check.py
+    Test/bug4916_sketch_leave_undo_gui_check.py
     Test/test_a3_param_config.py
     Test/test_d6_materials.py
     Test/test_d6_titleblock.py
@@ -1797,6 +1919,16 @@ set(FoamCAD_Test_SRCS
     Test/ribbon_coverage_check.py
     Test/foammesh_gui_check.py
     Test/foammesh_pairs_gui_check.py
+    Test/bug4887_open_in_foammesh_gui_check.py
+    Test/two_tabs.py
+    Test/two_tabs_side_by_side_gui_check.py
+    Test/two_tabs_user_cfg_gui_check.py
+    Test/two_windows_recovery_gui_check.py
+    Test/save_over_other_tab_gui_check.py
+    Test/file_field_drives_gui_check.py
+    Test/test_open_files.py
+    Test/test_host_tab.py
+    Test/host_tab_gui_check.py
     Test/w2_entry_points_gui_check.py
     Test/live_wiring_probe.py
     Test/ribbon_chrome_probe.py
@@ -1831,6 +1963,27 @@ set(FoamCAD_Test_SRCS
     Test/import_edge_colours_step.py
     Test/assembly_operations_native_check.py
     Test/assembly_mates_native_check.py
+    Test/bug4970_axis_distance_check.py
+    Test/bug4976_joint_edit_check.py
+    Test/bug4991_joint_create_check.py
+    Test/p38_joint_limit_check.py
+    Test/p38_joint_follow_check.py
+    Test/p38_mate_follow_check.py
+    Test/p38_part_moves_on_check.py
+    Test/p38_mate_flip_check.py
+    Test/p38_occurrence_every_edit_native_check.py
+    Test/p38_occurrence_hole_gui_check.py
+    Test/p38_part_edit_check.py
+    Test/p38_part_edit_gui_check.py
+    Test/bug5008_delete_part_check.py
+    Test/mate_bench.py
+    Test/assembly_zero_distance_native_check.py
+    Test/save_failure_reason_native_check.py
+    Test/save_replace_rights_native_check.py
+    Test/save_failure_reason_gui_check.py
+    Test/assembly_connector_order_native_check.py
+    Test/assembly_free_face_native_check.py
+    Test/assembly_joint_repair_turned_native_check.py
     Test/assembly_tools_native_check.py
     Test/w3_assembly_refs_check.py
     Test/w3_assembly_contract_gui_check.py
@@ -2018,6 +2171,63 @@ set(FoamCAD_Test_SRCS
     Test/test_p27aa_lost_dressup_heal.py
     Test/test_p27aa_component_axis.py
     Test/bug3883_component_axis_native_check.py
+    Test/bug4747_linked_batch_gui_check.py
+    Test/bug4747_linked_edit_routes_native_check.py
+    Test/bug4748_pattern_and_reads_native_check.py
+    Test/bug4882_component_copies_and_exports_native_check.py
+    Test/bug4920_own_view_gui_check.py
+    Test/another_program.py
+    Test/bug4927_two_documents_gui_check.py
+    Test/bug4975_typed_behind_gui_check.py
+    Test/bug5052_closed_history_gui_check.py
+    Test/bug5090_undo_rebuild_gui_check.py
+    Test/bug5090_undo_shell_native_check.py
+    Test/bug5100_moved_source_gui_check.py
+    Test/bug5100_moved_source_native_check.py
+    Test/bug5108_changed_operands_native_check.py
+    Test/bug5112_opened_face_native_check.py
+    Test/bug5116_plain_shell_after_edit_native_check.py
+    Test/bug5116_shell_notice_gui_check.py
+    Test/bug5121_shell_limit_gui_check.py
+    Test/bug5122_body_untouched_native_check.py
+    Test/p38_l21d_scene.py
+    Test/p38_l21d_update_native_check.py
+    Test/p38_l21d_import_native_check.py
+    Test/p38_l21d_gltf_shared_check.py
+    Test/p38_l21d_gltf_colours_gui_check.py
+    Test/p38_level_in_moved_part_native_check.py
+    Test/p38_l21d_bim_sizes_native_check.py
+    # PLAN-038: links that go stale; p38_env.py holds what the three checks share
+    Test/test_face_values_observer.py
+    Test/test_succession.py
+    Test/p38_env.py
+    Test/p38_lost_face_native_check.py
+    Test/p38_succession_native_check.py
+    Test/p38_drawing_follows_native_check.py
+    Test/p38_face_values_native_check.py
+    Test/bug5053_naming_wait_check.py
+    Test/p38_export_cases.py
+    Test/p38_export_list_check.py
+    Test/p38_export_position_check.py
+    Test/p38_failed_rebuild_check.py
+    Test/p38_fluid_current_check.py
+    Test/p38_handover_check.py
+    Test/p38_ifc_export_check.py
+    Test/p38_names_same_place_check.py
+    Test/p38_same_names_export_native_check.py
+    Test/p38_read_bodies_native_check.py
+    Test/bug5054_round_keeps_edge_gui_check.py
+    Test/bug5068_kept_nodes_gui_check.py
+    Test/bug5054_round_keeps_edge_2_gui_check.py
+    Test/bug5054_round_keeps_edge_3_gui_check.py
+    Test/bug5054_round_keeps_edge_4_gui_check.py
+    Test/bug5054_round_keeps_edge_5_gui_check.py
+    Test/bug5054_round_keeps_edge_6_gui_check.py
+    Test/bug5054_repair_on_open_gui_check.py
+    Test/bug5061_handle_click_gui_check.py
+    Test/bug5063_handle_shaft_half_typed_gui_check.py
+    Test/bug5114_tab_behind_gui_check.py
+    Test/bug5065_stray_move_gui_check.py
     Test/test_p27aa_relation_drag.py
     Test/bug4088_attachment_heal_native_check.py
     Test/p27aa_r505_colour_fillet_pull_gui_check.py
@@ -2214,6 +2424,13 @@ set(FoamCAD_Test_SRCS
     Test/prop_root_fillet_native_check.py
     Test/prop_root_fillet_gui_check.py
     Test/op_scaling_native_check.py
+    Test/assembly_angle_held_native_check.py
+    Test/edge_name_follow_check.py
+    Test/bug5115_refined_fuse_names_native_check.py
+    Test/bug5120_refined_cut_names_native_check.py
+    Test/element_history_index_check.py
+    Test/loose_shape_import_check.py
+    Test/assembly_angle_said_gui_check.py
     Test/assembly_joint_keep_position_gui_check.py
     Test/part_metadata_bom_gui_check.py
     Test/move_component_frame_native_check.py
@@ -2396,6 +2613,7 @@ set(FoamCAD_Test_SRCS
     Test/a3_param_gui_check.py
     Test/app_pyref_leak_check.py
     Test/assembly_drag_view_gui_check.py
+    Test/p38_joint_limit_gui_check.py
     Test/assembly_joint_double_click_gui_check.py
     Test/assembly_mate_pick_gui_check.py
     Test/d6_gui_check.py
@@ -2478,6 +2696,27 @@ set(FoamCAD_Test_SRCS
     Test/test_blend_failure_path.py
     Test/blend_failure_native_check.py
     Test/body_in_part_check.py
+    Test/p38_placed_cases.py
+    Test/p38_placed_measure_check.py
+    Test/p38_placed_domain_check.py
+    Test/p38_placed_contact_check.py
+    Test/p38_placed_life_check.py
+    Test/test_p38_pair_frames.py
+    Test/p38_placed_measure_section_gui_check.py
+    Test/_moved_inputs.py
+    Test/moved_inputs_solids_check.py
+    Test/moved_inputs_features_check.py
+    Test/moved_inputs_surfaces_check.py
+    Test/moved_inputs_follow_check.py
+    Test/moved_inputs_more_check.py
+    Test/moved_inputs_edit_check.py
+    Test/leave_container_check.py
+    Test/occurrence_region_check.py
+    Test/drag_between_parts_gui_check.py
+    Test/moved_inputs_outputs_check.py
+    Test/moved_inputs_preview_gui_check.py
+    Test/pull_result_moved_part_check.py
+    Test/pull_moved_part_gui_check.py
     Test/bug2297_study_consumed_body_check.py
     Test/bug2326_2327_structural_check.py
     Test/bug2328_scaling_check.py
@@ -2487,6 +2726,7 @@ set(FoamCAD_Test_SRCS
     Test/bug2598_many_picks_native_check.py
     Test/bug2611_native_adds_gui_check.py
     Test/bug2613_sliced_save_wall_native_check.py
+    Test/save_copy_deleted_object_native_check.py
     Test/bug2623_2625_offthread_native_check.py
     Test/bug2623_2635_commit_gui_check.py
     Test/bug2185_pavilion_cut_gui_check.py
@@ -2506,6 +2746,9 @@ set(FoamCAD_Test_SRCS
     Test/test_edge_select.py
     Test/bug2516_fillet_select_native_check.py
     Test/g2_german_live_gui_check.py
+    Test/i18n_round_german_gui_check.py
+    Test/point_field_look_gui_check.py
+    Test/i18n_round_german_tools_gui_check.py
     Test/g2_reedit_units_gui_check.py
     Test/g2_section_panel_gui_check.py
     Test/g2_transform_turned_part_gui_check.py
@@ -2520,6 +2763,16 @@ set(FoamCAD_Test_SRCS
     Test/test_bug2540_cancel_token.py
     Test/test_bug2541_saving_copy.py
     Test/test_bug2597_busy_adopt.py
+    Test/test_p38_landing_waits.py
+    Test/p38_landing_waits_gui_check.py
+    Test/p38_jobs.py
+    Test/p38_job_document_gui_check.py
+    Test/p38_close_with_job_gui_check.py
+    Test/p38_undo_while_running_gui_check.py
+    Test/p38_agent_beside_dialog_gui_check.py
+    Test/p38_section_close_gui_check.py
+    Test/p38_open_tool_follows_gui_check.py
+    Test/p38_second_window_gui_check.py
     Test/test_bug2608_handle_release.py
     Test/test_bug2619_reselect_keeps_element.py
     Test/test_bug2611_selection_record.py
@@ -2554,6 +2807,7 @@ set(FoamCAD_Test_SRCS
     Test/foreign_key_guard_gui_check.py
     Test/os_key_inject.py
     Test/test_gui_evidence_keys.py
+    Test/test_gui_evidence_pointer.py
     Test/test_gui_evidence_qtest_guard.py
     Test/test_bug2640_block_row_timeout.py
     Test/bug2576_zebra_pavilion_gui_check.py
@@ -2666,7 +2920,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bim_panel_picks.py
     Test/test_block_check_instrument.py
     Test/test_bug2349_block_commit_mode.py
-    Test/test_bug2185_cut_gui_check.py
+    Test/test_bug2185_cut.py
     Test/test_boolean_commit_speed.py
     Test/test_bug2326_remainder_members.py
     Test/test_bug2328_command_cost.py
@@ -2706,6 +2960,7 @@ set(FoamCAD_Test_SRCS
     Test/test_history_purge.py
     Test/test_i18n_unwrapped.py
     Test/test_i18n_value_carriers.py
+    Test/test_kernel_texts.py
     Test/test_invoke_result_use.py
     Test/test_issue_list.py
     Test/test_keep_warm_forward.py
@@ -2775,6 +3030,12 @@ set(FoamCAD_Test_SRCS
     Test/bug2752_materef_apply_keys_p24_gui_check.py
     Test/bug2753_sheet_view_refs_p24_check.py
     Test/bug2754_gears_edit_crash_p24_check.py
+    Test/bug4767_agent_review_steps_check.py
+    Test/bug4909_empty_common_check.py
+    Test/bug4909_empty_common_gui_check.py
+    Test/bug4912_files_without_window_gui_check.py
+    Test/bug4780_random_color_modified_gui_check.py
+    Test/bug4816_heavy_reads_gui_check.py
     Test/bug2801_mate_angle_p24_check.py
     Test/bug2755_bim_fields_p24_gui_check.py
     Test/bug2756_domain_keys_p24_gui_check.py
@@ -2849,6 +3110,12 @@ set(FoamCAD_Test_SRCS
     Test/w6_live.py
     Test/w6_screen_rules_gui_check.py
     Test/w6_grid_replay_gui_check.py
+    Test/w6_grid_replay_2_gui_check.py
+    Test/w6_grid_replay_3_gui_check.py
+    Test/w6_grid_replay_4_gui_check.py
+    Test/w6_grid_replay_5_gui_check.py
+    Test/w6_grid_replay_6_gui_check.py
+    Test/w6_grid_replay_7_gui_check.py
     Test/test_w6_rules.py
     Test/test_bug4543_4544_plain_combine.py
     Test/test_bug4546_tempovis_closed_doc.py
@@ -2899,6 +3166,9 @@ set(FoamCAD_Test_SRCS
     Test/bug3715_draft_angle_drag_gui_check.py
     Test/bug3807_coplanar_surface_pick_gui_check.py
     Test/bug4419_esc_mid_drag_gui_check.py
+    Test/_edge_surface_live.py
+    Test/pull_edge_surface_gui_check.py
+    Test/pull_edge_surface_shapes_gui_check.py
     Test/test_p24_w1d_live_reading.py
     Test/test_p24_live_fields.py
     Test/p24_w1i2_menu_isolate_gui_check.py
@@ -2957,6 +3227,43 @@ set(FoamCAD_Test_SRCS
     Test/test_p27_revolve_round_face_axis.py
     Test/test_extract_prepared_stage_params.py
     Test/bug3200_crop_to_page_p24_check.py
+    Test/pull_clashing_areas_gui_check.py
+    Test/bug4759_drawing_panel_values_gui_check.py
+    Test/bug4848_drawing_fixes_native_check.py
+    Test/bug4880_drawing_picks_gui_check.py
+    Test/p38_drawing_views_native_check.py
+    Test/p38_drafting_text_native_check.py
+    Test/p38_drawing_enter_gui_check.py
+    Test/p38_drawing_panels_gui_check.py
+    Test/p38_same_names_two_files_native_check.py
+    Test/test_p38_drawing_german_labels.py
+    Test/bug4881_leader_stops_at_text_gui_check.py
+    Test/drawing_window_places_gui_check.py
+    Test/start_page_closed_early_gui_check.py
+    Test/save_copy_over_open_gui_check.py
+    Test/sheet_without_template_gui_check.py
+    Test/bug5006_status_lines_gui_check.py
+    Test/sketch_tool_cursor_handles_gui_check.py
+    Test/bug4923_section_hatch_check.py
+    Test/bug4897_older_drawing_gui_check.py
+    Test/bug4961_unshown_sheet_exports_gui_check.py
+    Test/bug4826_sketch3d_in_part_check.py
+    Test/bug4826_sketch3d_in_part_gui_check.py
+    Test/bug4826_older_file_gui_check.py
+    Test/bug4827_sketch_command_results_check.py
+    Test/p38_l34_sketch_check.py
+    Test/p38_l34_sketch_gui_check.py
+    Test/p38_l34_tab_gui_check.py
+    Test/p38_l34_pick_gui_check.py
+    Test/p38_l34_close_gui_check.py
+    Test/bug4828_sketch_text_reopened_gui_check.py
+    Test/click_sketch_gui_check.py
+    Test/bug4837_sketch_undo_count_gui_check.py
+    Test/bug4838_edit_3d_sketch_clicks_gui_check.py
+    Test/bug4840_4841_offset_flip_chamfer_corner_gui_check.py
+    Test/bug4842_pattern_copies_translated_gui_check.py
+    Test/bug4862_sketch_tool_keys_gui_check.py
+    Test/click_use_gui_check.py
     Test/bug3214_sketch_pull_start_gui_check.py
     Test/bug3217_named_views_refresh_gui_check.py
     Test/bug3197_hatch_base_visible_gui_check.py
@@ -3284,6 +3591,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bug2243_frame_walk.py
     Test/test_bug4503_reader_backoff.py
     Test/test_bug4537_lane_send_off_gui.py
+    Test/test_bug4732_pool_messages.py
     Test/test_bug4505_warmer_adopt_wait.py
     Test/test_bug1673_warmer_camera_rest.py
     Test/test_bug1673_partial_redraw.py
@@ -3293,6 +3601,8 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4555_bulk_commit_deferred.py
     Test/test_bug4555_fixture_turns.py
     Test/test_bug4504_warm_copy_dispatch.py
+    Test/test_bug5010_dispatch_stamp.py
+    Test/test_undefined_names.py
     Test/test_bug2226_g1e_camera_animation.py
     Test/test_bug2226_run4_first_frame.py
     Test/test_bug2226_run5_first_frame.py
@@ -3308,6 +3618,7 @@ set(FoamCAD_Test_SRCS
     Test/p29_d_link_array_native_check.py
     Test/p29_d_link_assembly_gui_check.py
     Test/b574_fulldisk_gui_check.py
+    Test/fulldisk_standin_gui_check.py
     Test/bug4525_widget_retention_gui_check.py
     Test/test_bug4525_menu_ownership.py
     Test/_qt_live.py
@@ -3316,6 +3627,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4547_close_lane_off_gui.py
     Test/test_bug4548_replica_reads_a_copy.py
     Test/bug4529_print_view_close_gui_check.py
+    Test/bug4529_print_view_close_pages_gui_check.py
     Test/test_bug4601_offscreen_view_press.py
     Test/test_bug4605_combine_rearms.py
     Test/test_bug4607_layout_result_kept.py
@@ -3325,6 +3637,9 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4619_file_settings_group.py
     Test/test_bug4621_set_alias_reason.py
     Test/test_bug4624_mcp_server_version.py
+    Test/test_bug4909_empty_common.py
+    Test/test_bug4912_closed_window.py
+    Test/test_bug4912_relay_no_kernel.py
     Test/test_bug4620_template_before_display.py
     Test/test_bug4612_section_undo_detached.py
     Test/test_bug4586_4582_visibility.py
@@ -3349,13 +3664,130 @@ set(FoamCAD_Test_SRCS
     Test/test_addon_manager.py
     Test/p34_r3b_addons_gui_check.py
     Test/test_start_design_untouched.py
+    Test/p38_user_materials_native_check.py
+    Test/p38_user_material_form_gui_check.py
     Test/test_material_library.py
+    Test/test_p38_report_units.py
     Test/test_p34_r4b_materials.py
     Test/p34_r4b_material_gui_check.py
     Test/test_p34_r5_hidden_tabs_mcp.py
     Test/p34_r5_hidden_tabs_mcp_check.py
+    Test/p38_world.py
+    Test/p38_exploded_views_native_check.py
+    Test/p38_suppressed_parts_native_check.py
+    Test/p38_pattern_native_check.py
+    Test/p38_suppressed_place_native_check.py
+    Test/p38_assembly_cards_gui_check.py
     Test/bug4722_label_touch_check.py
     Test/bug4722_label_attach_gui_check.py
+    Test/bug4921_sketch_fillet_minus_gui_check.py
+    Test/bug4873_sketch_fillet_text_gui_check.py
+    Test/bug4749_menu_start_paste_gui_check.py
+    Test/bug4755_appearance_untouched_gui_check.py
+    Test/assembly_view_at_rest_gui_check.py
+    Test/mark_screen_size_gui_check.py
+    Test/bug5072_see_through_shadows_gui_check.py
+    Test/bug5075_fit_all_far_gui_check.py
+    Test/bug5037_capture_shows_now_gui_check.py
+    Test/bug5073_window_picture_gui_check.py
+    Test/bug5074_status_revision_gui_check.py
+    Test/bug5089_new_document_hidden_gui_check.py
+    Test/bug4756_mate_range_preview_gui_check.py
+    Test/bug4959_late_inference_gui_check.py
+    Test/bug4972_distance_zero_edit_gui_check.py
+    Test/bug4976_joint_edit_gui_check.py
+    Test/bug4991_joint_create_gui_check.py
+    Test/bug5070_deleted_shape_gui_check.py
+    Test/bug5008_delete_part_gui_check.py
+    Test/bug5024_sliced_build_gui_check.py
+    Test/bug5045_closed_under_dialog_gui_check.py
+    Test/bug5078_clipboard_refused_gui_check.py
+    Test/bug5047_closed_under_dialog_gui_check.py
+    Test/bug5119_answer_for_a_gone_body_gui_check.py
+    Test/bug5047_closed_under_stock_dialog_gui_check.py
+    Test/closed_under_dialog.py
+    Test/bug4758_forms_gui_check.py
+    Test/bug4831_print_matches_window_gui_check.py
+    Test/bug4859_export_checks_gui_check.py
+    Test/test_bug4831_print_content.py
+    Test/bug4746_draft_edit_tools_gui_check.py
+    Test/bug4888_draft_wire_undo_check.py
+    Test/bug4963_vertex_mate_check.py
+    Test/p38_component_source_check.py
+    Test/p38_built_on_component_check.py
+    Test/p38_save_as_links_check.py
+    Test/p38_drop_part_file_gui_check.py
+    Test/p38_drawing_lightweight_check.py
+    Test/bug4963_vertex_mate_gui_check.py
+    Test/bug4769_draft_tools_carry_gui_check.py
+    Test/bug4770_settings_ifc_bim_gui_check.py
+    Test/bug4825_sketch_text_gui_check.py
+    Test/bug4829_dxf_import_gui_check.py
+    Test/bug4829_dxf_regions_check.py
+    Test/bug4745_panel_options_gui_check.py
+    Test/bug4751_panel_values_gui_check.py
+    Test/bug4876_reedit_picks_gui_check.py
+    Test/bug4914_defeature_distance_native_check.py
+    Test/bug4908_startup_order_gui_check.py
+    Test/test_bug4908_startup_order.py
+    Test/test_bug4957_packaged_bytecode.py
+    Test/panel_hidden_fields_gui_check.py
+    Test/p38_param_drivers_check.py
+    Test/p38_param_input_check.py
+    Test/p38_number_input_check.py
+    Test/p38_config_suppression_check.py
+    Test/p38_config_files_check.py
+    Test/p38_config_note_gui_check.py
+    Test/p38_draft_numbers_gui_check.py
+    Test/p38_param_window_gui_check.py
+    Test/p38_sketch_numbers_gui_check.py
+    Test/p38_own_files_kept_check.py
+    Test/p38_own_files_kept_gui_check.py
+    Test/p38_missing_file_reference_check.py
+    Test/p38_missing_file_reference_gui_check.py
+    Test/p38_same_name_file_check.py
+    Test/p38_shell_thickness_check.py
+    Test/p38_windows.py
+    Test/p38_addon_failed_to_load_gui_check.py
+    Test/p38_addon_replace_gui_check.py
+    Test/p38_sample_copy_gui_check.py
+    Test/p38_recovery_same_name_gui_check.py
+    Test/p38_refused_handover_gui_check.py
+    Test/p38_file_taken_meanwhile_gui_check.py
+    Test/p38_close_while_running_gui_check.py
+    Test/p38_broken_drop_gui_check.py
+    Test/p38_close_unsaved_gui_check.py
+    Test/p38_edit_while_opening_gui_check.py
+    Test/p38_two_writers_gui_check.py
+    Test/test_p38_recovery_keys.py
+    Test/test_p38_chosen_folder.py
+    Test/test_p38_file_stamps.py
+    Test/p38_display_not_saved_gui_check.py
+    Test/p38_l25_env.py
+    Test/p38_mcp_text_check.py
+    Test/p38_mcp_window_gui_check.py
+    Test/p38_contact_handover_check.py
+    Test/p38_one_body_check.py
+    Test/p38_open_file_kept_check.py
+    Test/p38_pair_live_check.py
+    Test/p38_region_delete_check.py
+    Test/p38_region_delete_gui_check.py
+    Test/p38_lost_surface_check.py
+    Test/p38_saved_selection_check.py
+    Test/p38_saved_selection_gui_check.py
+    Test/p38_link_handover_check.py
+    Test/p38_same_place_check.py
+    Test/p38_same_place_gui_check.py
+    Test/p38_names_failed_body_gui_check.py
+    Test/p38_names_suppressed_check.py
+    Test/test_region_lost.py
+    Test/p38_names_lost_116_gui_check.py
+    Test/p38_regions_panel_gui_check.py
+    Test/p38_saved_section_check.py
+    Test/p38_cap_all_again_check.py
+    Test/p38_stale_fluid_check.py
+    Test/p38_zone_handover_check.py
+    Test/test_p38_mcp_refused_child.py
 )
 
 # --------------------------------------------------------------------------
@@ -3384,6 +3816,7 @@ set(FoamCAD_Branding_SRCS
 set(FoamCAD_Translation_SRCS
     Resources/translations/FoamCAD_de.ts
     Resources/translations/FoamCAD_de.qm
+    Resources/translations/kernel_texts.json
 )
 
 # BUG-3529: the stock TechDraw SVGs Gui/icon_map.py references for the Drawing tools. TechDraw's icons
@@ -3883,6 +4316,27 @@ set(FoamCAD_Test_Data_SRCS
     Test/fixtures/sample_addon/foamcad-addon.json
     Test/fixtures/sample_addon/InitGui.py
     Test/fixtures/sample_addon/sample_blocks_addon.py
+    # PLAN-037: a drawing saved by the released FoamCAD 1.1.6 (Test/bug4897_older_drawing_gui_check.py)
+    Test/fixtures/drawing_1_1_6.FCStd
+    # PLAN-026 w4-draft-b: the model of Test/bug4092_pull_radius_relink_gui_check.py
+    Test/fixtures/bug4092_m7.foamcad
+    Test/fixtures/bug5054_broken_1f.foamcad
+    Test/fixtures/bug5054_names_116.foamcad
+    Test/fixtures/p38_names_116/body.foamcad
+    Test/fixtures/p38_names_116/body_recovery.foamcad
+    Test/fixtures/p38_names_116/region.foamcad
+    Test/fixtures/p38_names_116/region_again.foamcad
+    Test/fixtures/p38_names_116/region_again_recovery.foamcad
+    Test/fixtures/p38_names_116/region_recovery.foamcad
+    Test/fixtures/p38_names_116/state.json
+    Test/fixtures/bug5054_right_1f.foamcad
+    Test/fixtures/bug5115_merged_116.foamcad
+    Test/fixtures/bug5115_plain_116.foamcad
+    Test/fixtures/bug5120_cut_116.foamcad
+    Test/fixtures/bug5120_fuse_116.foamcad
+    # PLAN-038: saved with the code before it: a drawing whose part was replaced, a face that had been mistaken
+    Test/fixtures/p38_old_drawing.foamcad
+    Test/fixtures/p38_jumped_face.foamcad
 )
 
 set(FoamCAD_All_SRCS

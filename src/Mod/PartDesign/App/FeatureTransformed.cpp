@@ -301,10 +301,6 @@ App::DocumentObjectExecReturn* Transformed::execute()
 
     std::vector<DocumentObject*> originals = getOriginals();
 
-    if (mode == Mode::Features && originals.empty()) {
-        return App::DocumentObject::StdReturn;
-    }
-
     if (!this->BaseFeature.getValue()) {
         if (auto body = getFeatureBody()) {
             body->setBaseProperty(this);
@@ -312,6 +308,15 @@ App::DocumentObjectExecReturn* Transformed::execute()
     }
 
     this->positionBySupport();
+
+    if (mode == Mode::Features && originals.empty()) {
+        // Every original is suppressed (a pattern without any is a MultiTransform child, see above):
+        // nothing is repeated, so the pattern passes its base on, as a suppressed feature does.
+        // Returning here with the former Shape left the suppressed features in the body.
+        this->Shape.setValue(getBaseTopoShape(/* silent = */ true));
+        rejected = TopoDS_Shape();
+        return App::DocumentObject::StdReturn;
+    }
 
     // get transformations from subclass by calling virtual method
     std::vector<gp_Trsf> transformations;

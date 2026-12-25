@@ -61,7 +61,7 @@ def ensure_document_region_displays(document):
         return
     for obj in document.Objects:
         if (obj.TypeId == "Part::FeaturePython"
-                and getattr(obj, "SourceSketch", None) is not None):
+                and (getattr(obj, "SourceSketch", None) is not None or hasattr(obj, "UsedAreas"))):
             ensure_region_display(obj)
 
 

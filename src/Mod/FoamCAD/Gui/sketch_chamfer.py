@@ -13,7 +13,7 @@ from __future__ import annotations
 import FoamApp
 import FoamGui
 
-from .sketch_fillet import picked_targets, refused_text, sketch_in_edit
+from .sketch_fillet import picked_targets, refused_text, sketch_in_edit, unread_entry
 from .sketch_tools import clear_ghost, show_ghost
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -50,18 +50,6 @@ def default_distance(sketch) -> float:
     return 1.0
 
 
-def _line_at(sketch, geometry, position, skip):
-    """Index of another line with an end point where (geometry, position) is, else None."""
-    point = sketch.getPoint(geometry, position)
-    for index, other in enumerate(sketch.Geometry):
-        if index in (geometry, skip) or type(other).__name__ != "LineSegment":
-            continue
-        for end in (1, 2):
-            if (sketch.getPoint(index, end) - point).Length < 1e-4:
-                return index
-    return None
-
-
 def chamfer_lines(sketch):
     """The two line indices to chamfer from the selection, or (None, reason).
 
@@ -69,12 +57,14 @@ def chamfer_lines(sketch):
     """
     corners, edges, _points = picked_targets(sketch)
     if len(corners) == 1 and not edges:
-        geometry, position = corners[0]
-        if type(sketch.Geometry[geometry]).__name__ != "LineSegment":
+        from foamcad.cad.sketch_edit import corner_curves  # noqa: PLC0415
+
+        pair = corner_curves(sketch, *corners[0])  # BUG-4841: the corner Sketch Fillet takes, construction aside
+        if pair is None:
+            return None, tr("not exactly two lines meet at this corner; pick the two lines")
+        geometry, other = pair[:2]
+        if any(type(sketch.Geometry[index]).__name__ != "LineSegment" for index in (geometry, other)):
             return None, tr("the corner is not between two lines")
-        other = _line_at(sketch, geometry, position, geometry)
-        if other is None:
-            return None, tr("no second line meets this corner")
         return [geometry, other], tr("corner of lines {geometry} and {other} picked").format(
             geometry=geometry + 1, other=other + 1)  # BUG-4193: 1-based, as elsewhere
     if corners:
@@ -214,7 +204,6 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     closed = [False]
     typed_invalid = [False]
-    rejected_key = [False]
     armed = [False]   # PLAN-021 A3-07: after the first chamfer, a complete pick is chamfered at once
     busy = [False]
 
@@ -298,8 +287,9 @@ def show(sketch):  # pragma: no cover - requires a GUI session
 
     observer = Observer()
 
-    from .options_host import _event_filter  # noqa: PLC0415
+    from .options_host import _event_filter, _has_keyboard  # noqa: PLC0415
     from . import event_dispatch  # noqa: PLC0415
+    from .native_tasks import in_command  # noqa: PLC0415
 
     def escape_filter(watched, event):
         """Esc anywhere in the main window cancels the tool, not the sketch."""
@@ -308,20 +298,25 @@ def show(sketch):  # pragma: no cover - requires a GUI session
                 and QtWidgets.QApplication.activeModalWidget() is None):
             finish()
             return True
-        if (event.type() == QtCore.QEvent.KeyPress and watched in (distance, distance2)
-                and event.text() in ("-", "e", "E")):
-            status.setText(tr(DISTANCE_RANGE_NOTE))
-            rejected_key[0] = True
-            return True
         if (event.type() == QtCore.QEvent.KeyPress and watched in (distance, distance2, angle)
                 and event.key() in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter)):
-            distance.interpretText()
-            distance2.interpretText()
             QtCore.QTimer.singleShot(0, commit)
             return True
         return False
 
     escape = _event_filter(escape_filter, dock)
+
+    def leave_filter(box, event):
+        """BUG-4873: on leaving a box Qt puts the old number back; the next commit says so and does not use it."""
+        reason = unread_entry(box) if event.type() == QtCore.QEvent.FocusOut else ""
+        if reason:
+            typed_invalid[0], unread[0] = True, tr(reason) + "." + kept(box)
+            status.setText(unread[0])
+        return False
+
+    leave = _event_filter(leave_filter, dock)
+    for box in (distance, distance2, angle):
+        box.installEventFilter(leave)
     timer = QtCore.QTimer(dock)
     timer.setInterval(300)
 
@@ -330,7 +325,7 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             return
         closed[0] = True
         clear_ghost()
-        if not (typed_invalid[0] or rejected_key[0]):  # PLAN-021 A3-03: a typed distance is kept, not dropped
+        if not typed_invalid[0]:  # PLAN-021 A3-03: a typed distance is kept, not dropped
             distance.interpretText()
             FoamApp.ParamGet(_PARAMS).SetFloat("SketchChamferDistance", float(distance.value()))
         timer.stop()
@@ -344,26 +339,42 @@ def show(sketch):  # pragma: no cover - requires a GUI session
         dock.setParent(None)
         dock.deleteLater()
 
+    def kept(box):
+        if box is angle:
+            return tr(" Kept %g degrees; press Enter again to use it.") % box.value()
+        return tr(" Kept %g mm; press Enter again to use it.") % box.value()
+
+    unread = [""]   # BUG-4873: what to say about the text left in a box that was no value
+
     def note_typed(*_args):
-        if distance.hasFocus() or distance2.hasFocus():
-            box = distance if distance.hasFocus() else distance2
-            typed_invalid[0] = rejected_key[0] or not box.hasAcceptableInput()
+        box = next((b for b in (distance, distance2, angle) if _has_keyboard(b)), None)
+        if box is not None:
+            typed_invalid[0] = not box.hasAcceptableInput()
+            unread[0] = ""
 
     distance.textChanged.connect(note_typed)
     distance2.textChanged.connect(note_typed)
+    angle.textChanged.connect(note_typed)
 
     def commit(close_after=False):
         if busy[0] and close_after:
             finish()   # the running chamfer still lands
         if closed[0] or busy[0]:
             return None
-        if typed_invalid[0] or rejected_key[0]:
-            typed_invalid[0] = rejected_key[0] = False
-            status.setText(tr(DISTANCE_RANGE_NOTE)
-                           + tr(" Kept %g mm; press Enter again to use it.") % distance.value())
+        reason = unread_entry(distance, distance2, angle)
+        if reason:  # BUG-4873: the text stays in the box to be put right
+            typed_invalid[0] = False
+            status.setText(tr(reason))
             return None
-        if by_angle.isChecked():
-            angle.interpretText()
+        if typed_invalid[0]:
+            typed_invalid[0] = False
+            distance.interpretText()
+            distance2.interpretText()
+            said, unread[0] = unread[0], ""
+            status.setText(said or tr(DISTANCE_RANGE_NOTE) + kept(distance))
+            return None
+        for box in (distance, distance2, angle):
+            box.interpretText()
         try:
             first, second = distances()
         except (ValueError, RuntimeError) as exc:   # a GeometryError is a RuntimeError
@@ -371,6 +382,8 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             return None
         clear_ghost()
         busy[0] = True
+
+        from .options_host import stays_open  # noqa: PLC0415
 
         def applied(result, text):   # 2D.2: once its worker ends
             busy[0] = False
@@ -383,6 +396,8 @@ def show(sketch):  # pragma: no cover - requires a GUI session
             if result is not None and result.succeeded:
                 armed[0] = True   # PLAN-021 A3-07: stay for the next corner
                 FoamGui.Selection.clearSelection()
+                if not stays_open():  # OD-1: a single click makes one
+                    return finish()
             if close_after and (result is None or result.succeeded):
                 finish()
 
@@ -390,6 +405,8 @@ def show(sketch):  # pragma: no cover - requires a GUI session
                      float(angle.value()) if by_angle.isChecked() else None)
 
     def check_context():
+        if in_command():  # BUG-4927: an agent's view call has another document in front for the moment
+            return
         try:
             alive = sketch_in_edit() is sketch
         except Exception:  # noqa: BLE001 - the document may be closing
@@ -417,8 +434,6 @@ def show(sketch):  # pragma: no cover - requires a GUI session
         except Exception:  # noqa: BLE001 - selection mid-change: nothing to commit
             ready = False
         if ready:
-            if not (typed_invalid[0] or rejected_key[0]):
-                distance.interpretText()
             commit()
 
     from .options_host import _selection_stamp, restore_selection, watch_empty_clicks  # noqa: PLC0415

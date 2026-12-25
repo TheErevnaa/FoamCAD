@@ -118,10 +118,10 @@ class Bug4445SessionPairs(unittest.TestCase):
                 self.assertEqual(code, expected, "%s with %s check: exit %r" % (path.name, ok, code))
 
     def test_offer_check_fails_fast_without_the_seed(self):
-        """Session 2 alone says that session 1 has not run instead of waiting 90 s for a dialog that cannot come."""
+        """Session 2 alone says that session 1 has not run instead of waiting 90 s for an offer that cannot come."""
         text = (TEST / "p27s11c_r10_recovery_offer_check.py").read_text(encoding="utf-8")
         main = text[text.index("def main"):]
-        self.assertLess(main.index("recovery_store().pending()"), main.index("pump_until(lambda: dialog()"))
+        self.assertLess(main.index("recovery_store().pending()"), main.index("pump_until(lambda: offered()"))
         self.assertIn("run session 1 first", main)
 
 

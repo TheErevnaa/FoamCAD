@@ -26,6 +26,7 @@
 
 #include <App/Document.h>
 #include <App/DocumentObject.h>
+#include <App/DocumentObserver.h>
 #include <Base/Tools.h>
 #include <Gui/Action.h>
 #include <Gui/Application.h>
@@ -165,6 +166,7 @@ void CmdTechDrawHatch::activated(int iMsg)
     }
 
     bool removeOld = false;
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     std::vector<TechDraw::DrawHatch*> hatchObjs = partFeat->getHatches();
     for (auto& s: subNames) {                             //all the faces selected in DVP
         int face = TechDraw::DrawUtil::getIndexFromName(s);
@@ -172,7 +174,7 @@ void CmdTechDrawHatch::activated(int iMsg)
             QMessageBox::StandardButton rc =
                     QMessageBox::question(Gui::getMainWindow(), QObject::tr("Replace hatch?"),
                             QObject::tr("Some faces in the selection are already hatched. Replace?"));
-            if (rc == QMessageBox::StandardButton::NoButton) {
+            if (rc != QMessageBox::StandardButton::Yes || Gui::FileDialog::documentLeft(before)) {
                 return;
             }
 
@@ -318,12 +320,13 @@ void CmdTechDrawImage::activated(int iMsg)
     }
     std::string PageName = page->getNameInDocument();
 
+    const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
     // Reading an image
     QString fileName = Gui::FileDialog::getOpenFileName(Gui::getMainWindow(),
         QString::fromUtf8(QT_TR_NOOP("Select an image file")),
         Preferences::defaultSymbolDir(),
         QString::fromUtf8(QT_TR_NOOP("Image files (*.jpg *.jpeg *.png *.bmp);;All files (*)")));
-    if (fileName.isEmpty()) {
+    if (fileName.isEmpty() || Gui::FileDialog::documentLeft(before)) {
         return;
     }
 

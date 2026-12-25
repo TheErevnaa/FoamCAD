@@ -152,6 +152,7 @@ def main():
             clashes = shortcuts.find_conflicts(shortcuts.rows())
             in_turn = [keys for keys in clashes if shortcuts.spoken(keys) != keys]
             print("  with the made pair: %d, in turn: %s" % (len(clashes), in_turn), flush=True)
+        bound = shortcuts.rows()
         seen = {}
 
         def read():
@@ -171,7 +172,7 @@ def main():
         check("item 4: the dialog showed its Conflicts line", bool(text), text)
         text = text or ""
         check("item 4: the line is the one conflicts_text gives for this build's shortcuts",
-              text == shortcuts.conflicts_text(clashes), text[:200])
+              text == shortcuts.conflicts_text(clashes, shortcuts.taken_sequences(bound)), text[:200])
         check("item 4: there is a conflict between keys pressed in turn to show (the build's own or the made pair)",
               bool(in_turn), in_turn)
         check("item 4: every such conflict reads \"G then A\", none \"G, A\"",

@@ -12,14 +12,14 @@ from __future__ import annotations
 import FoamApp
 
 try:
-    from .commands import _arm_tool, invoke, preview, show_result_in_inspect
+    from .commands import _arm_tool, invoke, preview, refuse_without_geometry, show_result_in_inspect
     from .commands_surface import _SurfaceTool, _ends, _picks, _shape, _toggle, framed_payload, invoke_then
     from .options_host import OptionField, _event_filter, scaled_default, show_options
     from .statusbar import user_error
     from . import surface_d5_params as p5
     from . import surface_params as sp
 except ImportError:  # pragma: no cover - FoamCAD flat import path
-    from commands import _arm_tool, invoke, preview, show_result_in_inspect  # type: ignore
+    from commands import _arm_tool, invoke, preview, refuse_without_geometry, show_result_in_inspect  # type: ignore
     from commands_surface import (_SurfaceTool, _ends, _picks, _shape, _toggle, framed_payload,  # type: ignore
                                   invoke_then)
     from options_host import OptionField, _event_filter, scaled_default, show_options  # type: ignore
@@ -27,9 +27,9 @@ except ImportError:  # pragma: no cover - FoamCAD flat import path
     import surface_d5_params as p5  # type: ignore
     import surface_params as sp  # type: ignore
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def _objects(payload, keys):
@@ -298,7 +298,7 @@ class SurfaceFromCurves(_SurfaceTool):
             mode, why = p5.detect_mode(self.facts(picks))
             why = "%s: %s" % (mode, why)
         except ValueError as exc:
-            why = str(exc)
+            why = kernel_words(exc)
         return (OptionField("build", "Build", "choice", p5.BUILD_MODES[0], p5.BUILD_MODES),
                 OptionField("detected", "Detected", "text", why, help="What Auto chose, and why (information only)"),
                 OptionField("ruled", "Ruled", "bool", False, group="Loft", help="Straight between sections"),
@@ -315,10 +315,14 @@ class SurfaceFromCurves(_SurfaceTool):
         return p5.from_curves(picks, values, self.facts(picks))[1]
 
     def Activated(self):  # pragma: no cover - GUI
+        import FoamGui  # noqa: PLC0415
+
         picks = _picks()
         if not picks:
             if not _arm_tool(self):  # PLAN-021 A4-02: arm and wait for the curves rather than refuse
                 user_error("[FoamCAD] %s: %s\n" % (tr(self.menu_text), tr(self.pick_hint)))
+            return None
+        if refuse_without_geometry(self.menu_text, FoamGui.Selection.getSelection()):
             return None
         try:
             fields = tuple(self.fields(picks))
@@ -340,7 +344,7 @@ class SurfaceFromCurves(_SurfaceTool):
             return preview(op, **payload)
 
         dock = show_options(self.__class__.__name__, self.menu_text, fields, apply, preview=check,
-                            instructions=self.instructions,
+                            instructions=tr(self.instructions),
                             prompt=tr(self.prompt))
         return dock
 

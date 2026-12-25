@@ -105,6 +105,12 @@ def replay_count(_doc):
     return {"replays": getattr(flt, "replays", None), "style": style}
 
 
+def navigates(_doc):
+    import FoamGui
+    from Gui import gestures
+    return gestures.chord_navigates(str(FoamGui.ActiveDocument.ActiveView.getNavigationType()), "Ctrl")
+
+
 def modal_state(_doc):
     from PySide6 import QtWidgets
     dialog = next((w for w in _qt_live.top_level_widgets()
@@ -131,15 +137,15 @@ def scenario(live, lane):
 
     def menu_at(point, modifiers=None):
         """Right-click at a world point and read the menu; returns (entries, probe geometry)."""
-        entries = []
+        entries, geo = [], {}
         for _attempt in range(4):
             kw = {"modifiers": modifiers} if modifiers else {}
             live.ptr(action="click", point=point, button="right", wait_ms=900, **kw)
             entries = live.menu_entries()
-            if entries:
+            probe = live.c.tool("input_probe", widget=MENU)[0]
+            geo = ((probe or {}).get("widget") or {}).get("geometry") or {}
+            if entries and geo:  # BUG-3071: another application coming to the front closes the menu in between
                 break
-        probe = live.c.tool("input_probe", widget=MENU)[0]
-        geo = ((probe or {}).get("widget") or {}).get("geometry") or {}
         return entries, geo
 
     def close_menu():
@@ -162,8 +168,13 @@ def scenario(live, lane):
                "BUG-2881: the switch row reads 'Use the standard view menu'", shown[-3:])
     through = live.entry(entries, "Select through")
     if through is not None:
-        live.ptr(action="click", item=through.get("text"), wait_ms=700)
-        menus = live.ui().get("menus") or []
+        for _attempt in range(8):
+            out, _err = live.ptr(action="click", item=through.get("text"), wait_ms=700)
+            menus = live.ui().get("menus") or []
+            # BUG-3071: another application coming to the front closed the menus: they are opened again
+            if menus or (out and not out.get("error") and not out.get("menus_closed_by_activation")):
+                break
+            menu_at(top)
         menu = next((m for m in reversed(menus) if m.get("objectName") != MENU), None)  # the open submenu
         lane.note("open menus: %s" % [(m.get("objectName"), m.get("title")) for m in menus])
         sub = texts(menu.get("entries") or []) if menu is not None else []
@@ -235,11 +246,18 @@ def scenario(live, lane):
     replays = live.gui(replay_count)
     live.ptr(action="drag", path=[[10, 10, 20], [40, 30, 20]], button="right", modifiers=["ctrl"], wait_ms=900)
     after_drag = live.menu_entries()
-    open_after_drag = bool(after_drag)
+    names = [m.get("objectName") for m in live.ui().get("menus") or []]
     lane.note("after the Ctrl+right drag, menu rows: %s" % texts(after_drag or [])[:4])
     close_menu()
     moved = live.gui(view_state)["camera"] != camera
-    lane.check(not open_after_drag, "BUG-2891: a Ctrl+right drag opens no menu")
+    given_back = live.gui(replay_count)
+    if live.gui(navigates):
+        lane.check(not after_drag, "BUG-2891: a Ctrl+right drag opens no menu")
+    else:
+        # BUG-3122 (owner decision 2026-11-20): a style with no Ctrl+right navigation of its own (Blender, the shipped
+        # default) gets the press back and answers as stock does, with its own menu; FoamCAD's never opens
+        lane.check(MENU not in names and given_back["replays"] == replays["replays"] + 1,
+                   "BUG-2891/3122: a Ctrl+right drag is given back to the style and opens no FoamCAD menu", names)
     lane.note("Ctrl+right drag moved the camera: %s; presses given back %s -> %s"
               % (moved, replays, live.gui(replay_count)))
 

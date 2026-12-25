@@ -7,6 +7,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from unittest import mock
 
 _MODULE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _MODULE not in sys.path:
@@ -19,7 +20,9 @@ if os.path.join(_MODULE, "Test") not in sys.path:
 from Host import worker_pool as wp  # noqa: E402
 from foamcad.facade.envelope import ExecutionMode  # noqa: E402
 from foamcad.replica import spool  # noqa: E402
+from foamcad.compute import budget  # noqa: E402
 from foamcad.sched import scheduler as sched  # noqa: E402
+from foamcad.sched.pool_executor import PoolExecutor  # noqa: E402
 from foamcad.sched.worker_facade import LaneWorker  # noqa: E402
 from test_prime_preview import ROUTED, Later, executor  # noqa: E402
 
@@ -80,6 +83,25 @@ class PoolLaneTests(unittest.TestCase):
         a.busy["p0"] = "task"
         self.assertIn("p0", b.busy)              # a worker busy for one document is busy for every document
 
+    def test_two_heavy_edits_of_two_documents_share_the_core_budget(self):
+        """BUG-4808: each document counted only its own tasks, so both edits got the whole budget."""
+        executors = []
+        for lane in ("d1", "d2"):
+            ex = object.__new__(PoolExecutor)
+            ex.pool = self.pool.lane(lane)
+            ex.busy, ex.shares = ex.pool.busy, ex.pool.shares
+            executors.append(ex)
+        given = []
+        with mock.patch.object(budget, "core_budget", return_value=8):
+            for name, ex in zip(("p0", "p1"), executors):
+                scheduler = types.SimpleNamespace(executor=ex, _running=[])
+                threads = sched.Scheduler._threads(scheduler)
+                ex.busy[name], ex.shares[name] = "task-" + name, threads
+                given.append(threads)
+            self.assertEqual(sum(given), 8, given)
+            del executors[0].busy["p0"]              # the first ended: its threads are free again
+            self.assertEqual(sched.Scheduler._threads(types.SimpleNamespace(executor=executors[1])), 4)
+
     def test_lane_messages_carry_the_lane_and_close_drops_the_replicas_not_the_workers(self):
         lane = self.pool.lane("d1")
         lane.send("p1", {"kind": "x"}, None)
@@ -131,6 +153,21 @@ class KeepWarmTests(unittest.TestCase):
         synced.clear()
         ex.keep_warm(self.later, 1)
         self.assertEqual(synced, [])
+
+    def test_bug4810_no_copies_wanted_drops_the_idle_ones_and_a_later_turn_makes_one_again(self):
+        ex = executor(self.tmp.name)
+        for _ in range(2):
+            ex.keep_warm(self.later, 2)
+            self.later.run()
+        sent = []
+        ex.pool.send = lambda name, msg, callback: sent.append((name, msg["kind"]))
+        ex.busy["p1"] = "task"
+        self.assertEqual(ex.keep_warm(self.later, 0), "warm")
+        self.assertEqual(sent, [("p0", "close_lane")])                # the busy one is left alone
+        self.assertFalse(ex._holding("p0"))
+        self.assertTrue(ex._holding("p1"))
+        ex.busy.clear()
+        self.assertEqual(ex.keep_warm(self.later, 2), "sliced")
 
     def test_a_routed_task_goes_to_the_worker_that_holds_the_copy(self):
         ex = executor(self.tmp.name)

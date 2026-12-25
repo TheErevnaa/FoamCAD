@@ -33,8 +33,10 @@ class TestBimPickFields(unittest.TestCase):
         self.assertIn("base", names["Wall"])
         self.assertIn("base", names["Slab"])
         # BUG-2755: every form the facade gives an IFC class has the field; Column and Space take a base too
-        for tool in ("Project", "Site", "Building", "Level", "Grid", "SectionPlane"):
+        for tool in ("Project", "Site", "Building", "Level"):
             self.assertIn("ifc_type", names[tool], tool)
+        for tool in ("Grid", "SectionPlane"):  # BUG-4799, BUG-4996: they have no IFC class
+            self.assertNotIn("ifc_type", names[tool], tool)
         for tool in ("Column", "Space"):
             self.assertIn("base", names[tool], tool)
             self.assertEqual(next(f["kind"] for f in bim_panel.TOOLS[tool]["fields"] if f["name"] == "base"), "pick")

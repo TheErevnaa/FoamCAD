@@ -2067,6 +2067,24 @@ void SoFCSelectionRoot::renderPrivate(SoGLRenderAction* action, bool inPath)
         }
         return;
     }
+    // FoamCAD (BUG-5070): taken off again after an exception too: a node left on these stacks made every later
+    // frame end here as a cycle, or read the node after it was deleted
+    struct Restore
+    {
+        SoFCSelectionRoot* self;
+        size_t depth = SelStack.size();
+        size_t selColors = SelColorStack.size();
+        size_t hlColors = HlColorStack.size();
+        SoFCSelectionRoot* shapeColor = ShapeColorNode;
+        ~Restore()
+        {
+            SelStack.resize(depth);
+            SelStack.nodeSet.erase(self);
+            SelColorStack.resize(selColors);
+            HlColorStack.resize(hlColors);
+            ShapeColorNode = shapeColor;
+        }
+    } restore {this};
     SelStack.push_back(this);
     if (_renderPrivate(action, inPath)) {
         if (inPath) {
@@ -2076,8 +2094,6 @@ void SoFCSelectionRoot::renderPrivate(SoGLRenderAction* action, bool inPath)
             SoSeparator::GLRenderBelowPath(action);
         }
     }
-    SelStack.pop_back();
-    SelStack.nodeSet.erase(this);
 }
 
 bool SoFCSelectionRoot::_renderPrivate(SoGLRenderAction* action, bool inPath)

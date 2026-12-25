@@ -3,6 +3,11 @@ import sys
 import unittest
 from pathlib import Path
 
+try:
+    from PySide6 import QtCore, QtWidgets
+except ImportError:
+    QtCore = QtWidgets = None
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from Gui import input_context
 from Gui.input_context import is_model_viewport, is_text_input
@@ -31,6 +36,22 @@ class InputBoundaryTests(unittest.TestCase):
     def test_numeric_editor_children_are_text_input(self):
         self.assertTrue(is_text_input(Widget('QWidget', Widget('QAbstractSpinBox'))))
         self.assertFalse(is_text_input(Widget('QToolButton')))
+
+    @unittest.skipUnless(QtWidgets, "PySide6 is needed")
+    def test_space_ticks_the_chosen_row_of_a_list_with_check_boxes(self):  # BUG-5029
+        app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(["test", "-platform", "offscreen"])
+        self.assertIsNotNone(app)
+        listing = QtWidgets.QListWidget()
+        plain, box = QtWidgets.QListWidgetItem("plain", listing), QtWidgets.QListWidgetItem("box", listing)
+        box.setCheckState(QtCore.Qt.Unchecked)
+        self.assertFalse(input_context.ticks_with_space(listing, QtCore))  # no chosen row
+        listing.setCurrentItem(plain)
+        self.assertFalse(input_context.ticks_with_space(listing, QtCore))
+        listing.setCurrentItem(box)
+        self.assertTrue(input_context.ticks_with_space(listing, QtCore))
+        box.setFlags(box.flags() & ~QtCore.Qt.ItemIsUserCheckable)
+        self.assertFalse(input_context.ticks_with_space(listing, QtCore))
+        self.assertFalse(input_context.ticks_with_space(QtWidgets.QPushButton(), QtCore))
 
 
 class NativeMenuReturnTests(unittest.TestCase):

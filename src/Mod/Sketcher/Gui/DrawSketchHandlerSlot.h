@@ -633,7 +633,7 @@ void DSHSlotController::addConstraints()
     auto constraintLength = [&]() {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
             firstCurve,
             3,
             firstCurve + 1,
@@ -650,7 +650,7 @@ void DSHSlotController::addConstraints()
             && lastType != Sketcher::Perpendicular && lastType != Sketcher::Parallel) {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('Angle',%d,%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('Angle',%d,%d,%.17g)) ",
                 Sketcher::GeoEnum::HAxis,
                 firstCurve + 2,
                 handler->angle
@@ -725,7 +725,7 @@ void DSHSlotController::addConstraints()
     if (radiusSet) {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
             firstCurve,
             handler->radius
         );

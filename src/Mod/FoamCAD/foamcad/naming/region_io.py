@@ -125,6 +125,8 @@ def review_accept_all(ctx: HandlerContext) -> None:
         membership.status = RegionStatus.CURRENT
         handlers._impact(ctx, region, "modified", f"review {was} -> accepted (accept all)")
         accepted.append({"sem_id": str(region.sem_id), "display_name": region.display_name, "from_state": was})
+    if not accepted:  # F-16-18
+        ctx.no_change = "SEM.REVIEW.ACCEPT_ALL: No change: no region was accepted, so nothing was committed."
     if skipped:
         ctx.warnings.append(f"{len(skipped)} region(s) left in the queue: they have no members to accept.")
     ctx.artifacts.append(OperationArtifact(

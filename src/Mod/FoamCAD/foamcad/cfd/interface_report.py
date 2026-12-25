@@ -265,6 +265,8 @@ def measure(named, *, tol: float, max_gap: float, vol_tol: float = VOL_TOL_MM3,
     a, b)`, when given, is called as each pair starts (BUG-551), so a long run on a
     large assembly can show where it is.
     """
+    from ..cad import overlap as shared  # noqa: PLC0415 - BUG-4909: an empty common is not taken as apart
+
     rows = []
     total = len(named) * (len(named) - 1) // 2
     done = 0
@@ -284,13 +286,18 @@ def measure(named, *, tol: float, max_gap: float, vol_tol: float = VOL_TOL_MM3,
                 distance, pts, _info = sa.distToShape(sb)
                 # Shared volume needs distance 0; the full solid boolean is the costly step
                 # of a pair, so it only runs for bodies that touch (BUG-551).
-                common = sa.common(sb) if distance <= tol else None
-                # BUG-1860: solids only; a compound's own Volume carries a spurious term per loose face
-                overlap = abs(sum(s.Volume for s in common.Solids)) if common is not None else 0.0
+                found = shared.measure(sa, sb, tol, contact=False) if distance <= tol else None
+                common = found.common if found is not None else None
+                overlap = found.volume if found is not None else 0.0
             except Exception:  # noqa: BLE001 - kernel refusal: say so, do not guess
+                found = overlap = None
+            if overlap is None:
+                action = ("These bodies overlap, but the kernel could not measure the volume they share; repair "
+                          "them first." if found is not None and not found.failed else
+                          "The kernel could not measure these bodies; repair them first.")
                 rows.append({"a": na, "b": nb, "kind": "unmeasured", "overlap_mm3": None,
                              "gap_mm": None, "contact_area_mm2": 0.0, "paired": [], "unpaired": [],
-                             "action": "The kernel could not measure these bodies; repair them first."})
+                             "action": action})
                 continue
             contacts = []
             if overlap <= vol_tol and distance <= tol:
@@ -298,10 +305,10 @@ def measure(named, *, tol: float, max_gap: float, vol_tol: float = VOL_TOL_MM3,
                     for ib, fb in enumerate(sb.Faces, start=1):
                         if _boxes_apart(fa.BoundBox, fb.BoundBox, tol):
                             continue
-                        shared = _common_area(fa, fb, tol)
-                        if shared > 0.0:
+                        area = _common_area(fa, fb, tol)
+                        if area > 0.0:
                             contacts.append({"a": f"Face{ia}", "b": f"Face{ib}", "area_a": fa.Area,
-                                             "area_b": fb.Area, "common_mm2": shared})
+                                             "area_b": fb.Area, "common_mm2": area})
             row = classify_pair(overlap_mm3=overlap, distance_mm=distance, contacts=contacts,
                                 tol=tol, max_gap=max_gap, vol_tol=vol_tol)
             if row["kind"] == "gapped" and pts:

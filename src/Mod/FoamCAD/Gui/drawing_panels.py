@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from foamcad.cad.number_text import list_number
 from foamcad.drawing import model as M
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import inline, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import inline, tr  # type: ignore[no-redef]
 
 OP_SHEET = "DRAWING.NEW_SHEET"
 OP_BASE = "DRAWING.VIEW.BASE"
@@ -169,10 +170,8 @@ def projected_params(values, base):
         raise ValueError(tr("create a base view first"))
     params = {"base": base, "direction": values["direction"]}
     gap = values.get("gap")
-    if gap is not None and gap != 0:
-        gap = _length(gap)
-        if gap.value > 0:
-            params["gap"] = gap
+    if gap is not None:  # BUG-4795: a typed 0 is a gap of 0
+        params["gap"] = _length(gap)
     return with_name(params, values)
 
 
@@ -256,22 +255,30 @@ def section_params(values, base):
     if kind == "half":
         params["half"] = values.get("half", "right")
     if kind in ("offset", "aligned"):
-        points = [p.strip() for p in str(values.get("points") or "").replace(";", ",").split(",") if p.strip()]
+        points = section_point_texts(values.get("points"))
         if len(points) < 2:
             raise ValueError(tr("a %s section needs the cutting-line points: type model points as x:y:z such as "
                                 "10:0:5, 10:30:5, 40:30:5") % kind)
         if any(len(point.split(":")) != 3 for point in points):
             raise ValueError(tr("write each cutting-line point as x:y:z in model mm, for example 10:0:5"))
         try:
-            params["points"] = [[_length(float(n)) for n in point.split(":")] for point in points]
+            params["points"] = [[_length(list_number(n)) for n in point.split(":")] for point in points]
         except ValueError:
             raise ValueError(tr("write each cutting-line point as x:y:z in model mm, for example 10:0:5")) from None
     if values.get("use_offset"):
         params["offset"] = _length(values["offset"])
     gap = values.get("gap")
-    if gap is not None and gap != 0:
+    if gap is not None:
         params["gap"] = _length(gap)
     return with_name(params, values)
+
+
+def section_point_texts(text):
+    """The x:y:z of each cutting-line point. A comma between two points separates them; after a semicolon has done so,
+    it is the decimal sign: 10,5:0:5; 10,5:30:5 (F-14-1)."""
+    chunks = [chunk.strip() for chunk in str(text or "").split(";")]
+    points = [p for c in chunks for p in ([c] if len(chunks) > 1 and c.count(":") == 2 else c.split(","))]
+    return [p.strip() for p in points if p.strip()]
 
 
 def section_point_text(point):
@@ -649,7 +656,7 @@ def open_new_sheet():  # pragma: no cover - GUI
             _ext().show_made_sheet(document, result)
 
     return _panel("DrawingSheet", tr("New Drawing Sheet"), fields, OP_SHEET, sheet_params,
-                  "Adds a drawing sheet. Done adds one undo step, Esc cancels.",
+                  tr("Adds a drawing sheet. Done adds one undo step, Esc cancels."),
                   prompt=tr("Choose the template, then Done."), after=after)
 
 
@@ -689,8 +696,8 @@ def open_title_block(sheet=None):  # pragma: no cover - GUI
                           help="The sheet whose title block is filled; another sheet reopens the form on its "
                                "fields"),) + tuple(
         OptionField(field, field.replace("_", " ").capitalize(), "text", text, enabled=linked is None,
-                    help=("filled from the part's %s on Refresh Drawing" % linked.replace("_", " ")) if linked
-                    else "typed text")
+                    help=tr("filled from the part's %s on Refresh Drawing") % inline(
+                        linked.replace("_", " ").capitalize()) if linked else tr("typed text"))
         for field, text, linked in title_block_rows(editable) if field != TITLE_BLOCK_SHEET)
     sent = {}
 
@@ -701,8 +708,8 @@ def open_title_block(sheet=None):  # pragma: no cover - GUI
 
     dock = _panel("DrawingTitleBlock", tr("Title Block: {Label}").format(Label=page.Label), fields, OP_TITLEBLOCK,
                   build,
-                  "Fields filled from the part (part number, revision, description, material) change on Refresh "
-                  "Drawing. Done writes the typed fields in one undo step, Esc cancels.",
+                  tr("Fields filled from the part (part number, revision, description, material) change on Refresh "
+                  "Drawing. Done writes the typed fields in one undo step, Esc cancels."),
                   prompt=tr("Type the title-block fields, then Done."),
                   after=lambda result: _say_title_block_done(page.Label, sent, result))  # BUG-3659
     if dock is not None:
@@ -788,11 +795,11 @@ def open_base_view():  # pragma: no cover - GUI
         _apply_when_free(state["dock"], prepare)
 
     if assembly:
-        note = ("Draws assembly %s and follows it: configurations, replaced parts and added or removed "
-                "occurrences update the view. " % assembly)
+        note = (tr("Draws assembly %s and follows it: configurations, replaced parts and added or removed "
+                "occurrences update the view. ") % assembly)
     else:
-        note = "Draws the selected solids (all solids when none selected). "
-    note += "Click on the sheet to place the view there, or Done to centre it. Each view is one undo step."
+        note = tr("Draws the selected solids (all solids when none selected). ")
+    note += tr("Click on the sheet to place the view there, or Done to centre it. Each view is one undo step.")
     clicks = SheetClicks(on_place, whole=True)
     dock = _panel("DrawingBaseView", tr("Base View"), fields, OP_BASE, build, note,
                   prompt=tr("Choose the view, then click on the sheet to place it."), after=after)
@@ -836,19 +843,15 @@ def open_projected_view():  # pragma: no cover - GUI
     )
     return _panel("DrawingProjectedView", tr("Projected View"), fields, OP_PROJECTED,
                   lambda v: projected_params(v, v["base"]),
-                  "Adds a view projected from an existing view. Done adds one undo step.",
+                  tr("Adds a view projected from an existing view. Done adds one undo step."),
                   prompt=tr("Choose the view and the direction, then Done."))
 
 
-def dimension_next_step(succeeded, clicked, alive):
-    """BUG-4213: what the Dimension panel does after a commit. A sheet click re-arms it (re-opening a closed panel);
-    a Done / Enter commit clears the picks of a panel that stays open, so the next dimension does not start from the
-    old edge; a closed panel stays closed; a failed commit changes nothing."""
-    if not succeeded:
-        return None
-    if alive:
-        return "clear"
-    return "reopen" if clicked else None
+def dimension_next_step(succeeded, alive):
+    """BUG-4213: what the Dimension panel does after a commit: the picks of a panel that stays open are cleared, so
+    the next dimension does not start from the old edge; a closed panel stays closed, after a sheet click too (OD-1:
+    a single click places one); a failed commit changes nothing."""
+    return "clear" if succeeded and alive else None
 
 
 def sheet_window_to_raise(sheet_window, current, open_windows):
@@ -869,19 +872,23 @@ def _sheet_window():  # pragma: no cover - GUI
             return None
     except Exception:  # noqa: BLE001 - no window, or not a drawing page
         return None
+    from .input_context import current_tab  # noqa: PLC0415
+
     area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
-    return area.currentSubWindow() if area is not None else None
+    return current_tab(area) if area is not None else None
 
 
 def _raise_sheet_window(sheet_window):  # pragma: no cover - GUI
     import FoamGui  # noqa: PLC0415
     from PySide6 import QtWidgets  # noqa: PLC0415
 
+    from .input_context import current_tab  # noqa: PLC0415
+
     area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
     if area is None:
         return
     try:
-        window = sheet_window_to_raise(sheet_window, area.currentSubWindow(), area.subWindowList())
+        window = sheet_window_to_raise(sheet_window, current_tab(area), area.subWindowList())
         if window is not None:
             area.setActiveSubWindow(window)
     except RuntimeError:  # the sheet window closed meanwhile
@@ -898,6 +905,13 @@ def default_view(views, direction_of):
         if d is not None and sum(1 for c in d if abs(float(c)) > 1e-9) == 1:
             return view
     return views[0]
+
+
+def opening_measure(kind, direction):
+    """F-8-7: what "default" measures for a distance in a view that looks along no axis of the model (an isometric
+    view): the real distance; None: as the operation (what the view shows)."""
+    turned = direction is not None and sum(1 for c in direction if abs(float(c)) > 1e-9) > 1
+    return "true" if kind == "distance" and turned else None
 
 
 def _default_view(document, views):  # pragma: no cover - GUI
@@ -931,7 +945,8 @@ def open_dimension():  # pragma: no cover - GUI
         OptionField("kind", "Kind", "choice", "auto", tuple(M.DIMENSION_KINDS),
                     help="auto: length for a line, diameter for a circle; horizontal / vertical / distance / angle"),
         OptionField("measure", "Measure", "choice", "default", ("default", "projected", "true"),
-                    help="projected measures what the view shows, true the real distance or angle"),
+                    help="projected measures what the view shows, true the real distance or angle; default is true for "
+                         "a distance in a turned view such as the isometric one, else projected"),
         OptionField("tol_plus", "Tolerance +", "length", 0.0, minimum=0.0, maximum=1000.0,
                     help="Upper deviation (0 = no tolerance); equal + and - print a symmetric tolerance"),
         OptionField("tol_minus", "Tolerance -", "length", 0.0, minimum=0.0, maximum=1000.0,
@@ -954,11 +969,14 @@ def open_dimension():  # pragma: no cover - GUI
     def build(v):
         state["sheet"] = _sheet_window() or state["sheet"]  # BUG-4315: the sheet in front as the commit starts
         params = dimension_params(v, _view_of(document, v["edge"]) or v["view"], v["edge"])
+        measure = opening_measure(params.get("kind"), getattr(document.getObject(params["view"]), "Direction", None))
+        if measure and "measure" not in params:
+            params["measure"] = measure
         state["font"] = dimension_font(v, default_font, default_size)
         return with_place(params, v, state["xy"])
 
     def after(result):  # the commit ended (2D.2); the next dimension starts empty, in this panel or a new one
-        clicked, state["clicked"], state["xy"] = state["clicked"], False, None
+        state["clicked"], state["xy"] = False, None
         if result is None or not getattr(result, "succeeded", False):
             return
         view = getattr(document.getObject(created_dimension(result) or ""), "ViewObject", None)
@@ -968,29 +986,24 @@ def open_dimension():  # pragma: no cover - GUI
 
         # BUG-3123: decided on the next turn, once the panel has handled its own commit (with Keep tool open off it
         # closes after this callback ran, and the tool was left disarmed)
-        QtCore.QTimer.singleShot(0, lambda: rearm(clicked))
+        QtCore.QTimer.singleShot(0, rearm)
         # BUG-4315: after Return the 3D view came forward over the sheet the dimension was placed on
         QtCore.QTimer.singleShot(0, lambda: _raise_sheet_window(state["sheet"]))
 
-    def rearm(clicked=True):
-        step = dimension_next_step(True, clicked, alive())
-        if step is None:
+    def rearm():
+        if dimension_next_step(True, alive()) is None:
             return
         import FoamGui  # noqa: PLC0415
 
         # BUG-4213: the dimensioned edge is still selected on the sheet, and the selection fed it back as the next pick
         FoamGui.Selection.clearSelection()
-        if step == "clear":
-            state["dock"]._foamcad_drop_target()  # BUG-4424: or the form selects the dimensioned edge again
-            by_name = {f.name: f for f in fields}
-            for name in ("edge", "edge2"):
-                _set_raw(by_name[name], state["dock"]._foamcad_fields[name], "")
-            for name in ("x", "y"):
-                _set_raw(by_name[name], state["dock"]._foamcad_fields[name], (0.0, "mm"))
-            state["dock"]._foamcad_status.setText(tr("Dimension placed. Pick the next edge, then click to place it."))
-        else:  # the panel closed after a sheet click: it opens again, armed, and the edge just dimensioned is not
-            # its first pick again
-            open_dimension()
+        state["dock"]._foamcad_drop_target()  # BUG-4424: or the form selects the dimensioned edge again
+        by_name = {f.name: f for f in fields}
+        for name in ("edge", "edge2"):
+            _set_raw(by_name[name], state["dock"]._foamcad_fields[name], "")
+        for name in ("x", "y"):
+            _set_raw(by_name[name], state["dock"]._foamcad_fields[name], (0.0, "mm"))
+        state["dock"]._foamcad_status.setText(tr("Dimension placed. Pick the next edge, then click to place it."))
 
     def on_place(point):
         if not alive():
@@ -1007,9 +1020,9 @@ def open_dimension():  # pragma: no cover - GUI
 
     clicks = SheetClicks(on_place)
     dock = _panel("DrawingDimension", tr("Drawing Dimension"), fields, OP_DIMENSION, build,
-                  "Pick an edge on the sheet (or in the model), then click on the sheet where the dimension goes. "
+                  tr("Pick an edge on the sheet (or in the model), then click on the sheet where the dimension goes. "
                   "It follows the model; if the edge goes away it is flagged dangling. Each dimension is one "
-                  "undo step.",
+                  "undo step."),
                   prompt=tr("Pick an edge, then click where the dimension goes."), after=after)
     state["dock"] = dock
     if dock is not None:
@@ -1087,7 +1100,7 @@ def open_export_pdf():  # pragma: no cover - GUI
     )
     return _panel("DrawingExportPdf", tr("Export Drawing PDF"), fields, OP_PDF,
                   lambda v: pdf_params(v, v["sheet"]),
-                  "Writes the sheet to a one-page PDF. Done runs the export, Esc cancels.",
+                  tr("Writes the sheet to a one-page PDF. Done runs the export, Esc cancels."),
                   prompt=tr("Choose the sheet and the PDF file, then Done."), header=save_header(".pdf"))
 
 
@@ -1124,9 +1137,9 @@ def open_section():  # pragma: no cover - GUI
 
     def points_of(values):
         out = []
-        for text in str(values.get("points") or "").replace(";", ",").split(","):
+        for text in section_point_texts(values.get("points")):
             try:
-                xyz = [float(n) for n in text.strip().split(":")]
+                xyz = [list_number(n) for n in text.split(":")]
             except ValueError:
                 continue
             if len(xyz) == 3:
@@ -1163,6 +1176,18 @@ def open_section():  # pragma: no cover - GUI
                                 geo["rotation"]) for p in points_of(values)]
         return [("line", tuple(drawn))] if len(drawn) >= 2 else [("circle", drawn[0], 1.0)] if drawn else []
 
+    def fit_axis(*_args):
+        """F-8-10: a half section bends in the plane of the view, so it is not cut across the view's own direction."""
+        try:
+            values = state["dock"]._foamcad_values()
+            look = document.getObject(values["base"]).Direction
+            if values["kind"] == "half" and abs(look["xyz".index(values["axis"])]) > 1e-9:
+                axis = next((a for a, c in zip("xyz", look) if abs(c) <= 1e-9), None)
+                if axis is not None:
+                    _set_fields(state["dock"], fields, {"axis": axis})
+        except (RuntimeError, AttributeError):  # the form closed, or the view is gone
+            pass
+
     def after(result):  # the next section starts with a new cutting line
         if getattr(result, "succeeded", False) and _alive(state["dock"]):
             _set_fields(state["dock"], fields, {"points": ""})
@@ -1171,8 +1196,8 @@ def open_section():  # pragma: no cover - GUI
     marks = SheetMarks(lines)
     dock = _panel("DrawingSection", tr("Section View"), fields, OP_SECTION,
                   lambda v: section_params(v, v["base"]),
-                  "Cuts the view with a plane. For an offset or aligned section click the cutting line's bends on "
-                  "the view. Done or a click on empty sheet adds one undo step, Esc cancels.",
+                  tr("Cuts the view with a plane. For an offset or aligned section click the cutting line's bends on "
+                  "the view. Done or a click on empty sheet adds one undo step, Esc cancels."),
                   prompt=tr("Set the plane; Done or an empty-sheet click adds it beside the view."),
                   after=after)  # M7 D-B073-2: the click does not set the place
     state["dock"] = dock
@@ -1181,6 +1206,8 @@ def open_section():  # pragma: no cover - GUI
         marks.start()
         dock._foamcad_marks = marks  # the live check reads it
         dock.destroyed.connect(lambda *_a: (clicks.stop(), marks.stop()))
+        for name in ("kind", "base"):
+            dock._foamcad_fields[name][0].currentIndexChanged.connect(fit_axis)
     return dock
 
 
@@ -1248,9 +1275,9 @@ def open_detail():  # pragma: no cover - GUI
     marks = SheetMarks(circle)
     dock = _panel("DrawingDetail", tr("Detail View"), fields, OP_DETAIL,
                   lambda v: detail_params(v, v["base"], at=state["at"]),
-                  "Click the centre of the detail on the view (the circle shows what is magnified), then click on "
+                  tr("Click the centre of the detail on the view (the circle shows what is magnified), then click on "
                   "empty sheet where the detail goes. Done puts it beside the view. Each detail is one undo step, "
-                  "Esc cancels.",
+                  "Esc cancels."),
                   prompt=tr("Click the detail's centre on the view, then where it goes."), after=after)
     state["dock"] = dock
     if dock is not None:
@@ -1280,8 +1307,8 @@ def open_bom():  # pragma: no cover - GUI
     ) + _xy_fields() + (_name_field(),)
     return _clicked_panel("DrawingBom", tr("Bill of Materials"), fields, OP_BOM,
                           lambda v, at: bom_params(v, v["sheet"], v["assembly"], at=at),
-                          "Adds a BOM table: click on the sheet where it goes, or Done for the bottom right corner. "
-                          "Each table is one undo step, Esc cancels.",
+                          tr("Adds a BOM table: click on the sheet where it goes, or Done for the bottom right corner. "
+                          "Each table is one undo step, Esc cancels."),
                           prompt=tr("Click on the sheet where the table goes, or Done."))
 
 
@@ -1310,9 +1337,9 @@ def open_balloon():  # pragma: no cover - GUI
     ) + _xy_fields() + (_name_field(),)
     return _clicked_panel("DrawingBalloon", tr("Balloon"), fields, OP_BALLOON,
                           lambda v, at: balloon_params(v, v["bom"], v["view"], at=at),
-                          "Adds a balloon showing the part's item number: click on the sheet where it goes, or "
+                          tr("Adds a balloon showing the part's item number: click on the sheet where it goes, or "
                           "Done to put it beside the part. Each balloon is one undo step, Esc cancels. Balloon all "
-                          "parts adds one to every drawn part that has none, in one undo step.",
+                          "parts adds one to every drawn part that has none, in one undo step."),
                           prompt=tr("Click on the sheet where the balloon goes, or Done."),
                           header=auto_balloon_header())
 
@@ -1406,7 +1433,7 @@ def open_export_dxf():  # pragma: no cover - GUI
     )
     return _panel("DrawingExportDxf", tr("Export Drawing DXF"), fields, OP_DXF,
                   lambda v: dxf_params(v, v["sheet"]),
-                  "Writes the sheet to a DXF. Done runs the export, Esc cancels.",
+                  tr("Writes the sheet to a DXF. Done runs the export, Esc cancels."),
                   prompt=tr("Choose the sheet and the DXF file, then Done."), header=save_header(".dxf"))
 
 
@@ -1463,8 +1490,8 @@ def open_property_edit(obj, names, what):  # pragma: no cover - GUI
         return FE.batch_set(obj, changed)
 
     return show_options("FeatureEdit", tr("Edit {Label}").format(Label=obj.Label), edit_fields(fields), apply,
-                        instructions="The %s %s: Done commits the changed values as one undo step, Esc keeps "
-                                     "them." % (what, obj.Label),
+                        instructions=tr("The %s %s: Done commits the changed values as one undo step, Esc keeps "
+                                     "them.") % (what, obj.Label),
                         prompt=tr("Change the values, then Done."))
 
 
@@ -1477,7 +1504,7 @@ def register_edits():  # pragma: no cover - GUI
     from .feature_edit import register_editor  # noqa: PLC0415
 
     register_editor("DRAWING.VIEW.BASE", DRAWING_EDIT,
-                    panel=lambda obj, _stored=None: open_property_edit(obj, DRAWING_EDIT, "sheet item"),
+                    panel=lambda obj, _stored=None: open_property_edit(obj, DRAWING_EDIT, tr("sheet item")),
                     matches=lambda obj: drawing_editable(getattr(obj, "TypeId", "")))
     ext = _ext()  # BUG-4702 follow-up: a placed weld symbol opens the weld panel (tree and sheet double-click)
     register_editor(ext.OPS["annotate"], ext.WELD_EDIT, panel=ext.open_weld_edit, matches=_is_weld)

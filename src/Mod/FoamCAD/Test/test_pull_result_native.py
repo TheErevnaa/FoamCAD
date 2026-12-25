@@ -172,8 +172,16 @@ class PullPolicyTests(unittest.TestCase):
         component.Placement = FoamApp.Placement(FoamApp.Vector(30, 0, 0), FoamApp.Rotation(FoamApp.Vector(0,1,0), 90))
         self.doc.recompute()
         obj = self.result(self.pull('new_body'))
-        self.assertAlmostEqual(obj.Shape.BoundBox.XMin, 40)
-        self.assertAlmostEqual(obj.Shape.BoundBox.XMax, 42)
+        # F-2-14: the result is held by the component, so its Shape is in the component's frame and the model shows it
+        # at container * Shape. Reading the world number X 40 off the Shape asked for the component's place twice.
+        self.assertIs(obj.getParentGeoFeatureGroup(), component)
+        shape = obj.Shape.copy()
+        shape.transformShape((obj.getGlobalPlacement() * obj.Placement.inverse()).toMatrix(), True)
+        box = shape.BoundBox
+        # local x 0..10, y 0..10, z 10..12; turned 90 deg about Y: (x, y, z) -> (30 + z, y, -x)
+        for got, want in zip((box.XMin, box.XMax, box.YMin, box.YMax, box.ZMin, box.ZMax), (40, 42, 0, 10, -10, 0)):
+            self.assertAlmostEqual(got, want)
+        self.assertAlmostEqual(shape.Volume, 200)
 
     def test_preview_keeps_both_bodies_and_source_unchanged(self):
         before = (self.model.head, len(self.doc.Objects), self.doc.UndoCount)

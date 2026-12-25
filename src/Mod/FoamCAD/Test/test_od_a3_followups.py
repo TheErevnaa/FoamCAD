@@ -24,11 +24,12 @@ sys.path.insert(0, str(_MODULE))
 from foamcad.cad import partdesign, thread_feature  # noqa: E402
 
 sys.path.insert(0, str(_HERE))
-from _module_stubs import ModuleStubs  # noqa: E402
+from _module_stubs import ModuleStubs, patch_modules  # noqa: E402
 
 _STUBS = ModuleStubs({"FoamApp": unittest.mock.MagicMock(), "FoamGui": unittest.mock.MagicMock()})
 with _STUBS:
     from Gui import commands_views as views  # noqa: E402
+    from Gui.input_context import current_tab  # noqa: E402
 setUpModule, tearDownModule = _STUBS.install, _STUBS.remove
 
 
@@ -158,6 +159,44 @@ class Bug3292PdfEveryWindow(unittest.TestCase):
         got, forms, stock = self._dialog(None, None)
         self.assertEqual((got, forms), ("stock", []))
         stock.assert_called_once_with("Std_PrintPdf")
+
+    def test_the_widget_is_that_of_the_view_in_front(self):
+        """BUG-5114: ``currentSubWindow()`` was asked; it is None at times while another program is in front."""
+        sheet, model = object(), object()
+        tabs = [types.SimpleNamespace(widget=lambda: "the model"), types.SimpleNamespace(widget=lambda: "the sheet")]
+        area = types.SimpleNamespace(WindowOrder=types.SimpleNamespace(ActivationHistoryOrder="history"),
+                                     currentSubWindow=lambda: None, subWindowList=lambda *_order: tabs,
+                                     findChildren=lambda _kind: tabs)
+        window = types.SimpleNamespace(findChild=lambda _kind: area, getWindows=lambda: [model, sheet])
+        qt = types.ModuleType("PySide6")
+        qt.QtWidgets = types.SimpleNamespace(QMdiArea=object, QMdiSubWindow=object)
+        with patch_modules({"PySide6": qt}), unittest.mock.patch.multiple(
+                views.FoamGui, create=True, getMainWindow=lambda: window, activeView=lambda: sheet):
+            self.assertEqual(views._active_window(), (sheet, "the sheet"))
+            window.getWindows = lambda: [model, object()]  # the sheet in front is undocked: no tab is its own
+            self.assertEqual(views._active_window(), (sheet, None))
+
+    def test_an_undocked_spreadsheet_keeps_the_stock_command(self):
+        got, forms, stock = self._dialog(types.SimpleNamespace(getSheet=None), None)
+        self.assertEqual((got, forms), ("stock", []))
+        stock.assert_called_once_with("Std_PrintPdf")
+        self.assertEqual(self._dialog(types.SimpleNamespace(getPage=None), None)[0], "form")  # written without a widget
+
+
+class Bug5114CurrentTab(unittest.TestCase):
+    def test_the_tab_activated_last_where_qt_names_none(self):
+        order = types.SimpleNamespace(ActivationHistoryOrder="history")
+        area = types.SimpleNamespace(WindowOrder=order, currentSubWindow=lambda: "current",
+                                     findChildren=lambda _kind: ["last", "first"],
+                                     subWindowList=lambda _order: ["first", "last"])
+        self.assertEqual(current_tab(area), "current")
+        area.currentSubWindow = lambda: None
+        qt = types.ModuleType("PySide6")
+        qt.QtWidgets = types.SimpleNamespace(QMdiSubWindow=object)
+        with patch_modules({"PySide6": qt}):
+            self.assertEqual(current_tab(area), "last")
+            area.findChildren = lambda _kind: []
+            self.assertIsNone(current_tab(area))
 
 
 if __name__ == "__main__":

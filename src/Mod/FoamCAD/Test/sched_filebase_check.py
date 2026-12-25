@@ -49,7 +49,7 @@ try:
     r3 = rig.sched.submit(rig.box("C"))
     check(rig.pump(lambda: r3.done) and r3.outcome == "COMMITTED", "third task commits (%s %s)" % (r3.outcome, r3.detail))
     check(len(saves) == before + 1, "a changed file falls back to a saveCopy snapshot (%d -> %d)" % (before, len(saves)))
-    check(not rig.executor.master.file_base, "the file basis is disabled after the change")
+    check(not (rig.executor.master.file_base and rig.executor.master._base_file()), "the changed file is no base any more")
     check(doc.getObject("C") is not None, "the fallback replica produced a usable result")
 finally:
     rig.close()

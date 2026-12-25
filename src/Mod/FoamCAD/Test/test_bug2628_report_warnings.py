@@ -38,7 +38,7 @@ def _stubs(rec):
     notices = types.ModuleType("notices")
     notices.record = lambda text, level="message", source="": rec.notices.append((text, level))
     return {"FoamApp": app, "FoamGui": types.ModuleType("FoamGui"), "notices": notices,
-            "i18n": types.SimpleNamespace(tr=lambda text, context="FoamCAD": text)}
+            "i18n": types.SimpleNamespace(tr=lambda text, context="FoamCAD": text, kernel_words=str)}
 
 
 def _run(fn_name, texts, between=None):

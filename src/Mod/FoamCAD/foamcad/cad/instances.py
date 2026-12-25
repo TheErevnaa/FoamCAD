@@ -69,3 +69,28 @@ def instances_by_source(document: Any) -> dict[str, list[dict[str, str]]]:
             for row in listed:
                 out[row["object"]] = listed
     return out
+
+
+def behind(document: Any) -> list[tuple]:
+    """(link, result) for every link that shows a body as it was before `result` replaced it (PLAN-038 F-6-17: a file
+    in which a hole or a boolean on a part left its occurrences as they were)."""
+    from ..facade.result_names import BODY_LABEL, replaced  # noqa: PLC0415
+
+    out = []
+    for link in getattr(document, "Objects", ()) or ():
+        if not is_link(link):
+            continue
+        source, seen = source_of(link), set()
+        now = source if getattr(source, "Document", None) is document and source is not link else None
+        while now is not None and now.Name not in seen:
+            seen.add(now.Name)
+            names = getattr(now, BODY_LABEL)[1:] if replaced(now) else [
+                user.Name for user in now.InList if user.TypeId == "PartDesign::Body" and user.BaseFeature is now
+                and not now.Visibility]
+            after = document.getObject(names[0]) if len(names) == 1 else None  # several pieces: nobody can tell
+            if after is None or link in after.OutListRecursive:
+                break
+            now = after
+        if now is not None and now is not source:
+            out.append((link, now))
+    return out

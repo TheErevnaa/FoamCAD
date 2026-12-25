@@ -89,14 +89,37 @@ def global_placement(obj):
         if obj.Name in visited:
             raise ValueError('Cyclic placement ownership in preview')
         visited.add(obj.Name)
-        parents = [parent for parent in obj.InList
-                   if hasattr(parent, 'Placement') and obj in getattr(parent, 'Group', ())]
+        # InList names a parent once per link: a Body holds its last feature in Group and in Tip
+        parents = {parent.Name: parent for parent in obj.InList
+                   if hasattr(parent, 'Placement') and obj in getattr(parent, 'Group', ())}
         if not parents:
             return placement
         if len(parents) != 1:
             raise ValueError('Ambiguous component ownership in preview')
-        obj = parents[0]
+        obj, = parents.values()
         placement = obj.Placement.multiply(placement)
+
+
+def _emptied(parent):
+    """`parent` is a Body with a last feature, or a Boolean in one: it stands for its inputs also when a cut took all
+    of its material, where the inputs (the tool of the cut among them) are not the result."""
+    return (parent.TypeId == 'PartDesign::Boolean'
+            or parent.TypeId == 'PartDesign::Body' and parent.Tip is not None)
+
+
+def _only_follows(parent, obj):
+    """BUG-5009, 5015: `parent` takes a number from `obj` by an expression, or its place by its attachment, and has no
+    other link to it: it does not stand for it."""
+    if not getattr(parent, 'ExpressionEngine', None) and not getattr(parent, 'AttachmentSupport', None):
+        return False
+    for name in parent.PropertiesList:
+        if name == 'AttachmentSupport' or 'Link' not in parent.getTypeIdOfProperty(name):
+            continue
+        value = getattr(parent, name)
+        for item in value if isinstance(value, (list, tuple)) else (value,):
+            if item is obj or isinstance(item, tuple) and obj in item:
+                return False
+    return True
 
 
 def _world_shape(obj):
@@ -277,16 +300,41 @@ def _unchanged_artifact(obj_name, volume):
         'role': 'original', 'unchanged': True})
 
 
+def _linked_copy(obj):
+    """`obj` shows another object again: a link, or an element of a link array."""
+    return obj.isDerivedFrom('App::Link') or obj.TypeId == 'App::LinkElement'
+
+
 def _standing_shapes(staged):
-    """BUG-3756: `{name: (shape, world matrix)}` of the copied Part features before the command runs on the copy."""
+    """BUG-3756: `{name: (shape, world matrix)}` of the copied Part features before the command runs on the copy.
+    BUG-4988, 4997: and of the linked copies."""
     standing = {}
     for obj in staged.Objects:
         try:
-            if obj.isDerivedFrom('Part::Feature') and not obj.Shape.isNull():
+            if (obj.isDerivedFrom('Part::Feature') or _linked_copy(obj)) and not obj.Shape.isNull():
                 standing[obj.Name] = (obj.Shape, tuple(global_placement(obj).toMatrix().A))
         except Exception:  # noqa: BLE001 - an object that cannot answer is drawn as before
             continue
     return standing
+
+
+def _part_of(obj):
+    """The App::Part (or assembly) `obj` is held in, or None."""
+    getter = getattr(obj, 'getParentGeoFeatureGroup', None)
+    parent = getter() if getter is not None else None
+    return parent if parent is not None and parent.isDerivedFrom('App::Part') else None
+
+
+def _out_of_sight(obj, before):
+    """BUG-4988, 5004: `obj` is hidden, or a Body or App::Part that holds it is. Outside a part only an object of
+    `before` (names) counts as hidden itself: what the command makes is drawn."""
+    if not getattr(obj, 'Visibility', True) and (obj.Name in before or _part_of(obj) is not None):
+        return True
+    while obj is not None:
+        obj = getattr(obj, 'getParentGeoFeatureGroup', lambda: None)()
+        if obj is not None and not getattr(obj, 'Visibility', True):
+            return True
+    return False
 
 
 def _untouched(obj, shape, standing):
@@ -467,6 +515,9 @@ def isolated_facade(facade, scope=None):
     """
     import FoamApp
 
+    from ..param.registry import registry_of
+    from ..param.targets import follow_copies
+
     source = facade.document
     if source is None:
         raise ValueError('Preview needs an active document')
@@ -510,6 +561,12 @@ def isolated_facade(facade, scope=None):
                        capabilities=facade._capabilities,
                        policy=facade._policy, document=staged)
         clone._handlers = dict(facade._handlers)
+        from ..param.configs import follow_copy  # noqa: PLC0415
+
+        registry = registry_of(clone._regions)
+        follow_copy(registry, source, staged)
+        if registry is not None and registry.targets:  # F-12-4: the copies stand for the bound objects
+            follow_copies(registry, source, staged)
         yield clone
     finally:
         if staged is not None:
@@ -563,7 +620,8 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
                 if obj is not None and hasattr(obj, 'Shape') and not obj.Shape.isNull():
                     pull_before[obj.Name] = _world_shape(obj)
         standing = _standing_shapes(staged)
-        shown_before = {obj.Name for obj in staged.Objects if getattr(obj, 'Visibility', False)}
+        before = {obj.Name for obj in staged.Objects}
+        hidden_before = {obj.Name for obj in staged.Objects if not getattr(obj, 'Visibility', True)}
         result = clone.execute(replace(command, mode=ExecutionMode.EXECUTE))
         if not result.succeeded and not result.needs_review:
             return replace(result, new_revision=None, journal_entry=None)
@@ -605,15 +663,24 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
                                      message=f'Pull preview refused: {exc}')
         else:
             pull_artifacts = []
+        # BUG-4988: an App::Part (an assembly) is shown by its members. Drawn as one shape, all of it took the
+        # preview's colour; member by member, what the command left alone keeps its own look.
+        containers = pull_containers | {obj.Name for obj in staged.Objects if obj.isDerivedFrom('App::Part')}
         stale_pull_target = (
             str(command.params.get('target_body'))
             if resolution is not None
             and policy not in ('join', 'cut') and command.params.get('target_body')
             else None)
+        # BUG-2768: a sketch in a Body is hidden while it is edited; its own Edit Dimension draws it all the same
+        edited = command.params.get('sketch') if command.command_id == 'CAD.SKETCH.CONSTRAINT.SET' else None
         # The full resulting assembly makes removals and booleans visible,
         # including tools whose result modifies an existing object's shape.
         for obj in staged.Objects:
-            if obj.Name in pull_related or obj.Name in pull_containers:
+            if obj.Name in pull_related or obj.Name in containers:
+                continue
+            # BUG-5004: what is hidden stays hidden. M7 D-B043-6: so does a source the command hides (its result
+            # replaces it)
+            if obj.Name != edited and _out_of_sight(obj, before):
                 continue
             # App::Origin owns generated X/Y/Z axes, planes and its origin
             # point.  They are coordinate-system furniture rather than model
@@ -629,9 +696,14 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
             # Hide inputs only when a downstream solid represents their result.
             # BUG-3936: a plain group (the Pattern / Symmetry relation group)
             # is not drawn below (no Placement), so it represents nothing.
+            # BUG-4988, 4997: nor does a linked copy consume the body it shows again; a hidden source stays undrawn.
+            # BUG-5004: nor does a result that is and stays hidden. BUG-5009, 5015: nor a body that only follows it.
+            shown = getattr(obj, 'Visibility', True)
             if obj.Name != stale_pull_target and any(
-                   parent.Name not in pull_containers and hasattr(parent, 'Placement') and
-                   getattr(parent, 'Shape', None) is not None and parent.Shape.Solids
+                   parent.Name not in containers and hasattr(parent, 'Placement') and
+                   not (shown and _linked_copy(parent)) and not _only_follows(parent, obj) and
+                   not (parent.Name in hidden_before and not getattr(parent, 'Visibility', True)) and
+                   getattr(parent, 'Shape', None) is not None and (parent.Shape.Solids or _emptied(parent))
                    and not (getattr(parent, 'Source', None) is obj and
                             getattr(parent, 'TargetBody', None) is not obj and
                             'Sketch' not in obj.TypeId)
@@ -651,9 +723,6 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
             # A datum axis's shape cannot be written to Inventor (upstream 1.1
             # raises "Unknown C++ exception"); its view provider draws it.
             if obj.TypeId in ('Part::DatumLine', 'PartDesign::Line'):
-                continue
-            # M7 D-B043-6: a source the command hides (its result replaces it) is not drawn under the result
-            if obj.Name in shown_before and not getattr(obj, 'Visibility', True):
                 continue
             if _untouched(obj, shape, standing):
                 artifacts.append(_unchanged_artifact(obj.Name, None))
@@ -688,8 +757,10 @@ def _rigid_body(target):
     try:
         if target is None or not target.isDerivedFrom('Part::Feature') or target.InList:
             return False
-        if str(getattr(target, 'MapMode', 'Deactivated')) != 'Deactivated':
-            return False
+        from ..direct.stack import follows_base  # noqa: PLC0415
+
+        if str(getattr(target, 'MapMode', 'Deactivated')) != 'Deactivated' or follows_base(target):
+            return False  # F-2-1: the result of a direct edit is moved with the body it was made on
         if any(str(path).lstrip('.').startswith('Placement') for path, _expr in target.ExpressionEngine):
             return False
         shape = target.Shape
@@ -751,7 +822,7 @@ def _placement_preview(facade, command, scope):
         facade._graph.check_expected(command.expected_revision)
         params_contract.check(command.command_id, params)
         target = document.getObject(str(params['target'])) if document is not None else None
-        if not _rigid_body(target):
+        if not _rigid_body(target) or not getattr(target, 'Visibility', True):
             return None
 
         def lookup(name):

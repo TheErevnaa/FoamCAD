@@ -24,6 +24,7 @@
 #define PART_OCCTPROGRESSINDICATOR_H
 
 #include <chrono>
+#include <memory>
 
 #include <App/Application.h>
 #include <Base/ProgressIndicator.h>
@@ -97,6 +98,24 @@ public:
     }
 };
 
+/// BUG-5121: the offset of an imported cone can run for good in a loop that never asks UserBreak. While one of these
+/// stands in a worker process (Part.setKernelStop), the process ends itself once `seconds` are over; whoever started
+/// it reads the exit code. 0, the default everywhere else, does nothing.
+class PartExport KernelStop
+{
+public:
+    static double seconds;
+    static constexpr int exitCode = 86;
+
+    KernelStop();
+    ~KernelStop();
+    KernelStop(const KernelStop&) = delete;
+    KernelStop& operator=(const KernelStop&) = delete;
+
+private:
+    struct Watch;
+    std::unique_ptr<Watch> watch;
+};
 
 #if OCC_VERSION_HEX < 0x070600
 // Stubs out OCCT Message_ProgressRange for OCCT versions below 7.5

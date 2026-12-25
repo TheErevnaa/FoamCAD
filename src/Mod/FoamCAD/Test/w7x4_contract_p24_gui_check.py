@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """PLAN-024 W7-X4 live check: the D9 contract on the rows of lane X4 (input over MCP only).
 
-BUG-3325/3411 a canvas commit leaves Combine / Draft open or armed; BUG-3336 Hole opens on Diameter, visible;
-BUG-3372 Enter on armed Iso Curve commits; BUG-3398 a refused Done names the field and the reason;
+BUG-3325/3411 a canvas commit of Combine / Draft (opened by one click: one use, OD-1); BUG-3336 Hole opens on Diameter, visible;
+BUG-3372 Enter on armed Iso Curve commits (the second one, D5); BUG-3398 a refused Done names the field and the reason;
 BUG-3396 a BIM one-point tool commits on its view click; BUG-3380 Place Component: Done right after typing and an
-empty canvas click commit; BUG-3381 / 3384 the drag and pattern cards commit on an empty canvas click and stay
-open; BUG-3391 a click on empty sheet commits Rename Sheet; BUG-3390 / 3400 a cleared name is refused.
+empty canvas click commit; BUG-3381 / 3384 the drag and pattern cards commit on an empty canvas click and
+close (OD-1); BUG-3391 a click on empty sheet commits Rename Sheet; BUG-3390 / 3400 a cleared name is refused.
 
 Run: Distribution/gui_evidence.py --script Test/w7x4_contract_p24_gui_check.py (P24_CHECK_EVIDENCE for a folder).
 """
@@ -42,6 +42,12 @@ def _status():
         status = getattr(dock, "_foamcad_status", None) if dock is not None else None
         return status.text() if status is not None else ""
     return L.on_gui(read)
+
+
+def _place_status():
+    import FoamGui
+    from PySide6 import QtWidgets
+    return FoamGui.getMainWindow().findChild(QtWidgets.QDockWidget, "FoamCADAssemblyPlace")._foamcad_status.text()
 
 
 def _window_focus():
@@ -167,8 +173,8 @@ def scenario(live, lane):
         active = live.active()
         lane.check(u1 - u0 == 1, "Combine: a canvas click commits one undo step (BUG-3411)",
                    "field %s, undo %s -> %s, panel %s" % (field, u0, u1, names[:8]))
-        lane.check(bool(active.get("options_tool") or active.get("armed")),
-                   "Combine: the tool stays open or armed after the canvas commit (BUG-3411)", str(active))
+        lane.check(not active.get("options_tool") and not active.get("armed"),
+                   "Combine: opened by a single click, the tool ends with its commit (OD-1)", str(active))
 
     def draft():
         name = box()
@@ -181,8 +187,8 @@ def scenario(live, lane):
         u1 = settled(u0)
         active = live.active()
         lane.check(u1 - u0 == 1, "Draft: a canvas click commits one undo step", "undo %s -> %s" % (u0, u1))
-        lane.check(bool(active.get("options_tool") or active.get("armed")),
-                   "Draft: the tool stays open or armed after the canvas commit (BUG-3325)", str(active))
+        lane.check(not active.get("options_tool") and not active.get("armed"),
+                   "Draft: opened by a single click, the tool ends with its commit (OD-1)", str(active))
 
     # ---- BUG-3336: Hole opens on Diameter, visible
     def hole():
@@ -217,9 +223,12 @@ def scenario(live, lane):
         live.open_tool("FoamCAD_CurveIso", wait_ms=2000)
         u0 = live.undo()
         live.ptr(action="click", point=top_centre(name), wait_ms=1200)
+        live.keys("Return", wait_ms=1500)  # D5 (owner 2026-11-24): nothing typed yet, so the first Enter asks
+        lane.check(live.undo() == u0 and live.active().get("options_tool") == "CurveIso",
+                   "Iso Curve: the first Enter on untouched values asks and commits nothing (D5)", _status()[:160])
         live.keys("Return", wait_ms=2500)
         u1 = settled(u0)
-        lane.check(u1 - u0 == 1, "Iso Curve: Enter after the pick commits one undo step (BUG-3372)",
+        lane.check(u1 - u0 == 1, "Iso Curve: the second Enter after the pick commits one undo step (BUG-3372)",
                    "undo %s -> %s, active %s" % (u0, u1, live.active()))
 
     # ---- BUG-3398: a refused Done names the field and the reason
@@ -251,7 +260,7 @@ def scenario(live, lane):
         active = live.active()
         lane.check(u1 - u0 == 1, "Column: a click in the view places and commits one undo step (BUG-3396)",
                    "undo %s -> %s, status %s" % (u0, u1, _status()[:120]))
-        lane.check(active.get("options_tool") == "BimColumn", "Column: the tool stays open (BUG-3396)", str(active))
+        lane.check(not active.get("options_tool"), "Column: opened by a single click, it closes (OD-1)", str(active))
 
     # ---- assembly fixture (BUG-3380/3381/3384)
     def assembly():
@@ -300,6 +309,13 @@ def scenario(live, lane):
         lane.check(u2 - u1 == 1, "Place: an empty canvas click commits one undo step (BUG-3380)",
                    "undo %s -> %s" % (u1, u2))
         lane.check(live.active().get("tool_dock") == dock, "Place: the dock stays open", str(live.active()))
+        # BUG-5035: something without a position picked in the tree is named, not an error behind the panel
+        other = live.gui(lambda d: next(((o.Name, o.Label) for o in d.Objects if not hasattr(o, "Placement")), None))
+        live.select(other[0])
+        time.sleep(1.0)
+        status = live.gui(lambda _d: _place_status())
+        lane.check(status == "%s has no position; select a component" % other[1],
+                   "Place: a picked object without a position is named (BUG-5035)", "%s: %r" % (other, status))
 
     def drag_card():
         made = assembly()
@@ -313,7 +329,7 @@ def scenario(live, lane):
         u1 = settled(u0)
         lane.check(u1 - u0 == 1, "Drag card: an empty canvas click commits one undo step (BUG-3381)",
                    "undo %s -> %s" % (u0, u1))
-        lane.check(_card_open("FoamCADAssemblyDragCard"), "Drag card: the card stays open (BUG-3381)")
+        lane.check(not _card_open("FoamCADAssemblyDragCard"), "Drag card: opened by a single click, it closes (OD-1)")
 
     def pattern_card():
         made = assembly()
@@ -327,7 +343,8 @@ def scenario(live, lane):
         u1 = settled(u0)
         lane.check(u1 - u0 == 1, "Pattern card: an empty canvas click commits one undo step",
                    "undo %s -> %s" % (u0, u1))
-        lane.check(_card_open("FoamCADAssemblyPatternCard"), "Pattern card: the card stays open (BUG-3384)")
+        lane.check(not _card_open("FoamCADAssemblyPatternCard"),
+                   "Pattern card: opened by a single click, it closes (OD-1)")
 
     # ---- BUG-3391 / 3390: Rename Sheet on the open sheet
     def rename_sheet():

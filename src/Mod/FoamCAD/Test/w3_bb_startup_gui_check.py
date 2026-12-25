@@ -76,7 +76,7 @@ def main():
             time.sleep(5)
             if progress_path and time.time() - last_progress[0] > 100:
                 dumped = True
-                tool = shutil.which("py-spy") or r"C:/Users/kiran/anaconda3/Scripts/py-spy.exe"
+                tool = shutil.which("py-spy") or "py-spy"
                 try:
                     out = subprocess.run([tool, "dump", "--native", "--pid", str(os.getpid())], capture_output=True,
                                          text=True, timeout=60)
@@ -225,7 +225,7 @@ def main():
         if wanted("recovery"):
             phase = report["phases"].setdefault("recovery", {})
             record = SimpleNamespace(document="W3bRecover", created_ns=1_700_000_000_000_000_000,
-                                     source_path="", reason="timer", size=2048)
+                                     source_path="", reason="timer", size=2048, owner="", file="1700000000000000000.foamcad")
             stub_delay = 1.5
 
             class SlowStore:
@@ -252,8 +252,12 @@ def main():
                 entry()
                 progress("recovery: entry returned")
                 phase["entry_return_ms"] = round((clock() - t0) * 1000, 1)
-                shown = spin_until(lambda: recovery_dialog._DIALOG[0] is not None, 6000)
-                phase["dialog_after_ms"] = round((clock() - t0) * 1000, 1)
+
+                def offered():
+                    button = recovery_dialog._PROMPT[0]
+                    return button is not None and button.isVisibleTo(button.parentWidget())
+                shown = spin_until(offered, 6000)
+                phase["offer_after_ms"] = round((clock() - t0) * 1000, 1)
                 phase["heartbeat_max_gap_ms"] = round(beat.stop(), 1)
                 phase["scan_ran_on"] = store.scan_thread
                 check("recovery: the entry point (%s) returns without waiting for the scan" % entry_name,
@@ -262,7 +266,13 @@ def main():
                       phase["heartbeat_max_gap_ms"] < 250, "%s ms" % phase["heartbeat_max_gap_ms"])
                 check("recovery: the scan did not run on the GUI thread",
                       store.scan_thread not in (None, threading.main_thread().name), store.scan_thread)
-                check("recovery: the dialog is still offered once the scan finished", shown, phase["dialog_after_ms"])
+                # BUG-4653 (owner 2026-12-09): start-up opens on the start screen; the checkpoints wait behind a button
+                check("recovery: the button offers the checkpoint once the scan finished", shown, phase["offer_after_ms"])
+                check("recovery: start-up opens no dialog by itself", recovery_dialog._DIALOG[0] is None)
+                if shown:
+                    recovery_dialog._PROMPT[0].click()
+                check("recovery: the button opens the dialog",
+                      spin_until(lambda: recovery_dialog._DIALOG[0] is not None, 6000))
             finally:
                 dialog = recovery_dialog._DIALOG[0]
                 if dialog is not None:
@@ -270,6 +280,8 @@ def main():
                     spin(100)
                 recovery_dialog._DIALOG[0] = None
                 recovery_dialog._store = original_store
+                if recovery_dialog._PROMPT[0] is not None:
+                    recovery_dialog._PROMPT[0].hide()
 
         # ----------------------------------------------------------------------------------------------------------
         need_boxes = any(wanted(p) for p in ("open400", "clone", "tree", "snapshot"))
@@ -497,7 +509,7 @@ def main():
                 shutil.copy2(model_src, copy)
                 tree_phase("real_model", copy, 250)
             else:
-                report["phases"]["tree"]["real_model"] = {"skipped": "no model at %s" % model_src}
+                check("tree real_model: the model file is there: %s is missing, nothing was measured (BUG-4452)" % model_src, False)
 
         # ----------------------------------------------------------------------------------------------------------
         if wanted("snapshot"):

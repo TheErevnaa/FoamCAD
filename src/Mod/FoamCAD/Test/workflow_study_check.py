@@ -391,38 +391,32 @@ def section_model(journey: Journey) -> None:
 
 
 #: The sweep. Seven candidate points over one duct, in order, each annotated
-#: with what the journey must do with it and whether a reviewer answers the
-#: queue first. R and H in mm, A in degrees.
+#: with what the journey must do with it. R and H in mm, A in degrees.
 #:
 #: The two refusals are different in kind on purpose. `screened` is refused by
 #: arithmetic before any geometry is touched -- that is FoamStudy's half of
 #: §18.5's "reject invalid point", and it costs no document, no kernel and no
 #: revision. `blocked` passes every arithmetic test and is refused by the
-#: *product*, after the kernel has already rebuilt it, because the remap that
-#: followed became ambiguous. Only the second proves anything about §12.15,
-#: and it is the one a sweep over only-valid points never reaches.
+#: *product*, after the kernel has already rebuilt it. Only the second proves
+#: anything about the gates of publication, and it is the one a sweep over
+#: only-valid points never reaches.
 #:
 #: Point 4 drives the sweep angle off 360. That turns a 3-face cylinder into a
-#: 5-face sector, so the rebuild's face count changed and param/lineage.py
-#: withholds rung-1/2 lineage by its own guard -- leaving the caps to be
-#: matched by geometric signature, which §12.15 forbids as automatic evidence
-#: for a critical region. The refusal is the ladder working, not a special
-#: case: the matrix row for PARAM.REGENERATE already says "Topology-changing
-#: params require review".
+#: 5-face sector. The names stay on their own faces (PLAN-038), but the two new
+#: flat faces have none, and a boundary without a name is never published.
 #:
-#: Point 5 is an ordinary, valid point issued immediately afterwards with no
-#: reviewer in between, and it must ALSO be refused -- §20.5's "no unattended
-#: design point continuing silently after semantic invalidation". Point 6 is
-#: the same study resuming once a person has answered the queue.
+#: Point 5 is an ordinary, valid point issued immediately afterwards: the two
+#: faces are gone again, every name is where it was, and it publishes. That a
+#: split critical name waits for a person is covered by fc7 and the MCP journey.
 CANDIDATES = (
-    # expectation   resolve first   values
-    ("published", False, {"duct_radius": 50.0, "duct_length": 200.0, "duct_sweep_angle": 360.0}),
-    ("published", False, {"duct_radius": 50.0, "duct_length": 260.0, "duct_sweep_angle": 360.0}),
-    ("screened",  False, {"duct_radius": 500.0, "duct_length": 260.0, "duct_sweep_angle": 360.0}),
-    ("published", False, {"duct_radius": 60.0, "duct_length": 300.0, "duct_sweep_angle": 360.0}),
-    ("blocked",   False, {"duct_radius": 60.0, "duct_length": 300.0, "duct_sweep_angle": 270.0}),
-    ("blocked",   False, {"duct_radius": 45.0, "duct_length": 220.0, "duct_sweep_angle": 360.0}),
-    ("published", True,  {"duct_radius": 55.0, "duct_length": 240.0, "duct_sweep_angle": 360.0}),
+    # expectation   values
+    ("published", {"duct_radius": 50.0, "duct_length": 200.0, "duct_sweep_angle": 360.0}),
+    ("published", {"duct_radius": 50.0, "duct_length": 260.0, "duct_sweep_angle": 360.0}),
+    ("screened",  {"duct_radius": 500.0, "duct_length": 260.0, "duct_sweep_angle": 360.0}),
+    ("published", {"duct_radius": 60.0, "duct_length": 300.0, "duct_sweep_angle": 360.0}),
+    ("blocked",   {"duct_radius": 60.0, "duct_length": 300.0, "duct_sweep_angle": 270.0}),
+    ("published", {"duct_radius": 45.0, "duct_length": 220.0, "duct_sweep_angle": 360.0}),
+    ("published", {"duct_radius": 55.0, "duct_length": 240.0, "duct_sweep_angle": 360.0}),
 )
 
 
@@ -503,13 +497,13 @@ def section_schedule(journey: Journey) -> None:
     radius_before = float(solid.Radius)
     journal_before = len(journey.facade.journal)
 
-    plan = schedule(journey.space, [values for _, _, values in CANDIDATES],
+    plan = schedule(journey.space, [values for _, values in CANDIDATES],
                     study_id=STUDY_ID)
     journey.schedule = plan
     journey.study.space = journey.space
     journey.study.schedule = plan
 
-    wanted = sum(1 for kind, _, _ in CANDIDATES if kind != "screened")
+    wanted = sum(1 for kind, _ in CANDIDATES if kind != "screened")
     check(len(plan) == wanted,
           f"{len(plan)} of {len(CANDIDATES)} candidates are admissible "
           f"({len(plan.refused)} screened out)")
@@ -695,23 +689,14 @@ def section_sweep(journey: Journey) -> None:
             return
         identities[name] = str(region.sem_id)
 
-    expected_by_index = [
-        (kind, resolve) for kind, resolve, _ in CANDIDATES if kind != "screened"
-    ]
+    expected_by_index = [kind for kind, _ in CANDIDATES if kind != "screened"]
     solid = journey.doc.getObject(journey.duct)
 
-    for point, (expected, resolve_first) in zip(journey.schedule,
+    for point, expected in zip(journey.schedule,
                                                 expected_by_index):
         label = f"point {point.index}"
         print("")
         print(f"  -- {label}: {point.values}")
-
-        # The human decision §20.5 requires, taken in the open rather than
-        # inside the driver: the claim being made is precisely that the sweep
-        # could not have got past this on its own, so the moment a person
-        # intervened has to be visible in the transcript.
-        if resolve_first:
-            _resolve_review(journey)
 
         published_before = len(journey.published)
         result = _drive_point(journey, point, label)
@@ -744,9 +729,8 @@ def _assert_blocked(journey: Journey, label: str, result: PointResult,
     Three separate claims, because passing one of them is easy:
 
       1. It did not publish, and nothing reached a package directory.
-      2. The regions it doubted are *in* review, not silently accepted and not
-         quietly renamed -- a half-applied remap is the failure §12.15 exists
-         to prevent, and it looks like success from the outside.
+      2. Every region still answers to its own name: the reason is the faces
+         without a name, not a name that went to another face.
       3. The last published revision is still the revision it was. §14.3 step
          10 is "commit or roll back", and a design point that poisoned the
          lineage it forked from would make every earlier package unciteable.
@@ -759,15 +743,11 @@ def _assert_blocked(journey: Journey, label: str, result: PointResult,
         print(f"{INFO} {result.reasons[0][:220]}")
 
     attempted = [s["command"] for s in result.steps]
-    check("PUB.PUBLISH_PACKAGE" not in attempted,
-          f"{label}: publication was never even attempted -- the plan stops at "
-          f"the step that refused ({attempted[-1] if attempted else 'none'})")
+    check(attempted[-1:] == ["PUB.PUBLISH_PACKAGE"] and "belongs to no published patch" in " ".join(result.reasons),
+          f"{label}: publication is what refuses, for the faces without a name "
+          f"({attempted[-1] if attempted else 'none'}: {result.reasons})")
 
-    # 2. The doubt is recorded as doubt.
-    critical = {name: state for name, state in result.critical_regions.items()}
-    check(any(state == "pending_review" for state in critical.values()),
-          f"{label}: the critical regions are in review, not accepted "
-          f"({critical})")
+    # 2. The names are where they were.
     for name, sem_id in identities.items():
         region = journey.region(name)
         check(region is not None and str(region.sem_id) == sem_id,
@@ -803,50 +783,6 @@ def _parse_revision(journey: Journey, revision: str):
     from foamcad.semantic.ids import SemanticId  # noqa: PLC0415
 
     return SemanticId.parse(revision)
-
-
-def _resolve_review(journey: Journey) -> None:
-    """The human decision, and the proof automation could not have taken it.
-
-    §20.5: "No unattended design point continuing silently after semantic
-    invalidation." This is what that costs, measured: the study's own actor is
-    refused, and the queue only clears when a person answers it.
-    """
-    pending = [r for r in journey.regions.regions.values()
-               if r.review_state.value == "pending_review"]
-    if not check(bool(pending),
-                 f"there is a review queue to resolve ({len(pending)})"):
-        return
-
-    refused = journey.run("SEM.REVIEW.RESOLVE", region=str(pending[0].sem_id),
-                          decision="accept")
-    check(refused.status is not LifecycleState.COMMITTED,
-          f"the study cannot clear its own review queue "
-          f"({refused.status.value})")
-    check("human decision" in refused.message,
-          f"and it is refused for the stated reason, not by accident")
-
-    # Each resolve is judged on the region it resolved, not on the revision's
-    # status. While any region is still queued the revision correctly reports
-    # REQUIRES_REVIEW, so only the LAST of these commands can come back
-    # COMMITTED -- asserting `succeeded` on every one of them would be
-    # asserting that a half-answered queue is a clear one.
-    for region in pending:
-        done = journey.run("SEM.REVIEW.RESOLVE", actor=Actor.USER,
-                           source=Source.GUI, region=str(region.sem_id),
-                           decision="accept")
-        check(done.status not in (LifecycleState.FAILED,
-                                  LifecycleState.ROLLED_BACK),
-              f"a person accepts the mapping for {region.display_name!r} "
-              f"({done.status.value})")
-        check(region.review_state.value == "reviewed_ok",
-              f"and that region leaves the queue ({region.review_state.value})")
-
-    still = [r for r in journey.regions.regions.values()
-             if r.review_state.value == "pending_review"]
-    check(not still,
-          f"the queue is empty once every region has been answered "
-          f"({len(still)} left)")
 
 
 # ==================================================== [5] revisions and lineage

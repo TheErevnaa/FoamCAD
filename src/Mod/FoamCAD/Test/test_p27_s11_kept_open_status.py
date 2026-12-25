@@ -49,19 +49,19 @@ class KeptOpenStatusTests(unittest.TestCase):
         self.assertEqual(commit_status("CFD Geometry", line, "", True), line + "\nThe tool stays open for the next one.")
 
     def test_which_commits_stay_open(self):
-        self.assertTrue(stays_open_after_commit(None, None, True))  # Keep tool open
-        self.assertTrue(stays_open_after_commit(None, {"length": 1}, False))  # a loop tool
-        self.assertTrue(stays_open_after_commit("pointer", None, False))  # an empty click re-targets
-        self.assertTrue(stays_open_after_commit(("Doc", "Box", ("Face1",)), None, False))  # the next pick
-        self.assertFalse(stays_open_after_commit(None, None, False))  # closes
-        self.assertFalse(stays_open_after_commit("switch", None, True))  # another tool takes over
+        self.assertTrue(stays_open_after_commit(None, True))  # Keep tool open
+        self.assertTrue(stays_open_after_commit(("Doc", "Box", ("Face1",)), True))  # ... and the next pick
+        # OD-1 (owner 2026-12-21): a tool started by a single click works once, whatever committed it
+        for after in (None, "pointer", ("Doc", "Box", ("Face1",))):
+            self.assertFalse(stays_open_after_commit(after, False))
+        self.assertFalse(stays_open_after_commit("switch", True))  # another tool takes over
 
     def test_finish_apply_shows_it_at_once(self):
         source = _HOST.read_text(encoding="utf-8").replace("\r\n", "\n")
         start = source.index("    def finish_apply(")
         body = source[start:source.index("            pending.commit()", start)]
         self.assertIn("status.setText(commit_status(", body)
-        self.assertIn("stays_open_after_commit(after, loop[0], repeat.isChecked())", body)
+        self.assertIn("stays_open_after_commit(after, repeat.isChecked())", body)
 
     def test_a_tool_closed_by_the_user_starts_clean(self):
         """PLAN-032 (surface_tab_gui_check): Polyline closed and opened again within the carry time showed

@@ -23,9 +23,11 @@ module is also imported (for its pure tables) under plain CPython.
 from __future__ import annotations
 
 import contextlib
+import math
 import os
 import re
 
+from . import kept_lines as KL
 from . import model as M
 from . import pdf as P
 
@@ -177,6 +179,19 @@ def _gui_up():
     except ImportError:  # plain CPython
         return False
     return bool(getattr(FoamApp, "GuiUp", False))
+
+
+#: Set by the GUI (``drawing_ready.recompute_later``): recompute a view once TechDraw is done with it.
+RECOMPUTE_LATER = None
+
+
+def recompute_view(view):
+    """BUG-4929: recompute a view that was changed. TechDraw drops a recompute while the view is still being drawn (in
+    the GUI, right after the document's own recompute), and the change would not show: then it is done later."""
+    if RECOMPUTE_LATER is not None and _gui_up() and view_state(view) == "pending":
+        RECOMPUTE_LATER(view)
+    else:
+        view.recompute()
 
 
 def view_state(view, gui=None):
@@ -375,6 +390,7 @@ def base_view(ctx) -> None:
         sources = _model_objects(ctx, [o.Name for o in shown])
     else:
         sources = _model_objects(ctx, H._require(ctx, "source"))
+    KL.refuse(ctx, sources if assembly is None else [assembly])
     direction = params.get("direction", "front")
     if direction not in M.BASE_VIEWS:
         raise _fail("%s: unknown direction %r; choose one of %s" % (OP_BASE, direction, ", ".join(M.BASE_VIEWS)))
@@ -430,6 +446,18 @@ def base_view(ctx) -> None:
         "source": [o.Name for o in sources], "title_block": title_block}))
 
 
+def follow_scale(view, base):
+    """F-8-4: from now on ``view`` keeps its size against its ``base`` view when that one's scale changes; a scale typed
+    on ``view`` (CAD.FEATURE.SET) ends that."""
+    factor = _num(view.Scale) / _num(base.Scale)
+    times = "" if abs(factor - 1.0) < 1e-9 else " * %.12g" % factor
+    try:
+        view.setExpression("Scale", "%s.Scale%s" % (base.Name, times))
+    except RuntimeError:  # a name that is a unit or a constant (F, A, pi) is no reference: by its label
+        label = base.Label.replace("\\", "\\\\").replace(">", "\\>")
+        view.setExpression("Scale", "<<%s>>.Scale%s" % (label, times))
+
+
 def projected_view(ctx) -> None:
     """DRAWING.VIEW.PROJECTED: a neighbour of a base view, placed by the sheet's projection angle."""
     import FoamApp  # noqa: PLC0415
@@ -446,7 +474,7 @@ def projected_view(ctx) -> None:
     if page is None:
         raise _fail("%s: view %s is not on a sheet" % (OP_PROJECTED, base.Name))
     for other in doc.Objects:
-        if (other.isDerivedFrom(VIEW) and "FcBase" in other.PropertiesList and other.FcBase == base.Name
+        if (getattr(other, "FcRole", "") == "projected" and other.FcBase == base.Name  # F-8-5: only those have a side
                 and other.FcSide == which):
             raise _fail("%s: %s already has a %s view (%s); delete it first or pick another direction"
                         % (OP_PROJECTED, base.Name, which, other.Name))
@@ -455,6 +483,7 @@ def projected_view(ctx) -> None:
         raise _fail("%s: gap cannot be negative" % OP_PROJECTED)
     base_vec, base_x = _vec(base.Direction), _vec(base.XDirection)
     vec, xvec = M.projected_frame(base_vec, base_x, which)
+    KL.refuse(ctx, KL.sources(base))
     sources = list(base.Source)
     box = _union_box(sources)
     scale = _num(base.Scale)
@@ -474,10 +503,7 @@ def projected_view(ctx) -> None:
     view.XDirection = FoamApp.Vector(*xvec)
     view.ScaleType = "Custom"
     view.Scale = scale
-    try:  # a projected view follows its base view's scale
-        view.setExpression("Scale", "%s.Scale" % base.Name)
-    except Exception:  # noqa: BLE001 - the numeric scale already matches
-        pass
+    follow_scale(view, base)
     view.X, view.Y = cx, cy
     view.HardHidden = bool(base.HardHidden)
     _set_prop(view, "FcRole", "projected")
@@ -543,6 +569,16 @@ def _edge_identity(shape, edge_name):
     return mapped, M.edge_signature(geom, _vec(mid), edge.Length, radius), geom, _edge_ends(edge, geom, shape)
 
 
+def _sheet_xy(ctx):
+    """(x, y) sheet mm the command gives, None without either; one alone is refused (BUG-4869: it was ignored)."""
+    given = [key for key in ("x", "y") if ctx.command.params.get(key) is not None]
+    if not given:
+        return None
+    if len(given) == 1:
+        raise _fail("%s: give both x and y (sheet mm), or neither; only %s was given" % (ctx.command.command_id, given[0]))
+    return tuple(_mm(ctx, ctx.command.params[key], key) for key in given)
+
+
 def _model_ref(ctx, text):
     """PLAN-021 A5-20: a pick on the sheet (``View001.Edge3``) as the model reference it draws; others pass."""
     from . import sheet_refs as SR  # noqa: PLC0415
@@ -561,12 +597,11 @@ def _model_ref(ctx, text):
 
 def _place_on_sheet(ctx, dim, view):
     """PLAN-021 A5-20: ``x``/``y`` (sheet mm) put the dimension text where the user clicked on the sheet."""
-    params = ctx.command.params
-    if params.get("x") is None or params.get("y") is None:
+    at = _sheet_xy(ctx)
+    if at is None:
         return
     ox, oy = _view_origin(view)
-    dim.X = _mm(ctx, params["x"], "x") - ox
-    dim.Y = _mm(ctx, params["y"], "y") - oy
+    dim.X, dim.Y = at[0] - ox, at[1] - oy
 
 
 def _drawn_source(view, source):
@@ -666,6 +701,8 @@ def dimension(ctx) -> None:
     dim.MeasureType = "True" if measure == "true" else "Projected"
     dim.References3D = [(doc.getObject(r["source"]), r["name"]) for r in records]
     dim.References2D = [(view, "")]
+    if measure == "true":
+        _set_prop(dim, REAL_DISTANCE, "1")
     _store_tracking(dim, kind, records)
     tolerance = _apply_tolerance(ctx, dim)
     _place_on_sheet(ctx, dim, view)
@@ -781,10 +818,14 @@ def has_tracked(objects):
         if is_tracked_dimension(obj):
             return True
         names = getattr(obj, "PropertiesList", ())
-        if "FcRole" in names and obj.FcRole in ("bom", "balloon", "detail"):
+        if "FcRole" in names and obj.FcRole in ("bom", "balloon", "detail", "hatch"):
             return True
         if "FcAssembly" in names and obj.FcAssembly:
             return True
+        if "FcPlace" in names:
+            return True  # F-8-2: a section, break, detail or auxiliary view goes along with its part
+        if ("FcRefs" in names and obj.FcRefs) or ("FcMarks" in names and obj.FcMarks):
+            return True  # BUG-4881: a sheet with only notes, callouts, symbols or centre marks was never brought up to date
     return False
 
 
@@ -1206,22 +1247,56 @@ def refresh_dimension(doc, dim):
             "value_mm": None if flagged else value, "changed": changed}
 
 
-def refresh_document(doc, sheet=None, extra=None):
+def refresh_document(doc, sheet=None, extra=None, told=None):
     """Refresh every tracked dimension of the document (or of one sheet).
 
     Assembly drawings (``assembly_handlers``) are brought up to date first -- views draw the members their
     assembly shows, BOM tables and balloons are re-derived -- so a dimension is judged against the views as
-    they are now.  ``extra`` (a dict) receives their status lists under ``views`` / ``boms`` / ``balloons``.
+    they are now.  ``extra`` (a dict) receives their status lists under ``views`` / ``boms`` / ``balloons``.  ``told``:
+    see ``refresh_assembly_objects``.
     """
     from . import assembly_handlers as AH  # noqa: PLC0415 - assembly_handlers imports this module
 
     from . import notes as NT  # noqa: PLC0415
 
-    views, boms, balloons = AH.refresh_assembly_objects(doc, sheet)
+    views, boms, balloons = AH.refresh_assembly_objects(doc, sheet, told)
     annotated = NT.refresh_all(doc, sheet)
     if extra is not None:
         extra.update(views=views, boms=boms, balloons=balloons, **annotated)
     return [AH.check_drawn(doc, dim, refresh_dimension(doc, dim)) for dim in tracked_dimensions(doc, sheet)]
+
+
+def _refresh_named(ctx, doc, sheet=None, moved=(), told=None):
+    """``refresh_document`` with everything it changed named in the result; (dimension rows, extra).  ``moved``: views
+    whose parts were moved, drawn again too."""
+    extra = {}
+    rows = refresh_document(doc, sheet, extra, told)
+    # BUG-4859: a worker's result carries no edges; the window draws again only the views named here
+    names = [row["view"] for row in extra["views"] if row["changed"]]
+    names = list(dict.fromkeys([*names, *moved]))
+    names += [o.Name for o in doc.Objects if getattr(getattr(o, "BaseView", None), "Name", None) in names
+              and o.Name not in names]
+    names += [row["dimension"] for row in rows if row["changed"]]
+    for key, label in (("boms", "view"), ("balloons", "balloon"), ("callouts", "callout"), ("annotations", "annotation"),
+                       ("marks", "view")):
+        names += [row[label] for row in extra[key] if row["changed"]]
+    ctx.modified.extend(_ref(name) for name in names)
+    return rows, extra
+
+
+def redraw_assembly(ctx, assembly, moved=False):
+    """BUG-4900: bring the drawings up to date after ``assembly`` showed, hid or (``moved``) moved members."""
+    from . import assembly_handlers as AH  # noqa: PLC0415 - assembly_handlers imports this module
+
+    doc = _h()._doc(ctx)
+    views = [v for v in AH._assembly_views(doc) if v.FcAssembly == assembly.Name]
+    if not views:
+        return
+    if moved:
+        for view in views + [o for o in doc.Objects if getattr(o, "BaseView", None) in views]:
+            view.touch()
+            view.recompute()
+    _refresh_named(ctx, doc, moved=[v.Name for v in views] if moved else ())
 
 
 def refresh(ctx) -> None:
@@ -1232,35 +1307,41 @@ def refresh(ctx) -> None:
     if sheet is not None:
         _typed(ctx, sheet, PAGE, "a drawing sheet")
     doc = H._doc(ctx)
-    extra = {}
-    rows = refresh_document(doc, sheet, extra)
-    for row in rows:
-        if row["changed"]:
-            ctx.modified.append(_ref(row["dimension"]))
+    KL.give_back(ctx)
+    KL.refuse(ctx, [o for page in ([doc.getObject(sheet)] if sheet is not None else
+                                   [o for o in doc.Objects if o.TypeId == PAGE])
+                    for view in page.Views if view.isDerivedFrom(VIEW) for o in KL.sources(view)])
+    from . import follow  # noqa: PLC0415 - it imports this module
+
+    told = []
+    rows, extra = _refresh_named(ctx, doc, sheet, told=told)
+    ctx.warnings.extend(told)
+    ctx.warnings.extend(follow.pieces_texts(doc, sheet))
     for row in extra["boms"]:
-        if row["changed"]:
-            ctx.modified.append(_ref(row["view"]))
         if row["status"] == M.STATUS_DANGLING:
             ctx.warnings.append("%s: BOM table %s is dangling: %s" % (OP_REFRESH, row["view"], row["reason"]))
     for row in extra["balloons"]:
-        if row["changed"]:
-            ctx.modified.append(_ref(row["balloon"]))
         if row["status"] == M.STATUS_DANGLING:
             ctx.warnings.append("%s: balloon %s is dangling: %s" % (OP_REFRESH, row["balloon"], row["reason"]))
     for key, label in (("callouts", "callout"), ("annotations", "annotation"), ("marks", "mark")):
         for row in extra[key]:
-            if row["changed"] and key != "marks":
-                ctx.modified.append(_ref(row[label]))
             if row["status"] != M.STATUS_OK:
                 ctx.warnings.append("%s: %s %s is %s: %s" % (OP_REFRESH, label, row[label], row["status"], row["reason"]))
     from . import titleblock as TB  # noqa: PLC0415 - D6: a revision bump reaches the title block
 
     title_block = {}
-    for page in ([doc.getObject(sheet)] if sheet is not None else [o for o in doc.Objects if o.TypeId == PAGE]):
+    pages = [doc.getObject(sheet)] if sheet is not None else [o for o in doc.Objects if o.TypeId == PAGE]
+    warn_misplaced(ctx, OP_REFRESH, pages)
+    for dim in warn_real_distances(ctx, OP_REFRESH, pages):
+        _set_prop(dim, REAL_DISTANCE, "1")  # said for the last time
+        ctx.modified.append(_ref(dim.Name))
+    for page in pages:
         filled = TB.fill_sheet(page, TB.sheet_sources(page), first_only=False)
         if filled:
             title_block[page.Name] = filled
             ctx.modified.append(_ref(page.Template.Name))
+    if not ctx.modified:  # F-16-18
+        ctx.no_change = "%s: No change: the drawings are up to date, so nothing was committed." % OP_REFRESH
     dangling = [r for r in rows if r["status"] == M.STATUS_DANGLING]
     review = [r for r in rows if r["status"] == M.STATUS_REVIEW]
     for row in dangling:
@@ -1289,101 +1370,157 @@ def sheet_content(page):
     width, height = _sheet_size(page)
     lines = [([(8, 8), (width - 8, 8), (width - 8, height - 8), (8, height - 8), (8, 8)], "thin")]
     texts = [(12, 10, "%s  |  %s  |  %s angle" % (page.Label, getattr(page, "FcTemplate", ""), _projection(page)), 3.0)]
-    for view in page.Views:
-        if view.TypeId in ("TechDraw::DrawViewSpreadsheet", "TechDraw::DrawViewBalloon"):
+    from . import render_ext as RE  # noqa: PLC0415
+
+    sheet_lines, sheet_texts = lines, texts
+    for view in filter(RE.shown, page.Views):  # BUG-4833: what the window hides is not printed
+        lines, texts = [], []
+        if view.TypeId == "TechDraw::DrawViewClip":
+            lines += RE.crop_frame(view, _num)
+        elif view.TypeId in ("TechDraw::DrawViewSpreadsheet", "TechDraw::DrawViewBalloon"):
             _assembly_content(view, lines, texts)
         elif view.isDerivedFrom(VIEW):
-            cx, cy = _num(view.X), _num(view.Y)
+            cx, cy = _view_origin(view)
 
             def place(point, cx=cx, cy=cy):
                 # TechDraw's edges are already scaled (BUG-890): scaling them again drew a 1:2 view a quarter the size
                 return (cx + point.x, cy + point.y)
 
-            for edges, style in ((view.getVisibleEdges(), "solid"), (view.getHiddenEdges() if view.HardHidden else [], "hidden")):
+            # BUG-4831: True asks for y up, as the sheet; TechDraw's default is y down
+            for edges, style in ((view.getVisibleEdges(True), "solid"),
+                                 (view.getHiddenEdges(True) if view.HardHidden else [], "hidden")):
                 for edge in edges:
                     points = [place(p) for p in edge.discretize(Deflection=0.02)]
                     lines.append((points, style))
             _view_label(view, lines, texts)
+            marks = RE.view_marks(view, page, _num)
+            lines += marks[0]
+            texts += marks[1]
         elif is_tracked_dimension(view) or view.isDerivedFrom(DIMENSION):
             parent = None
             for ref in view.References2D:
                 parent = ref[0]
             if parent is None:
                 continue
-            cx, cy = _num(parent.X), _num(parent.Y)
+            cx, cy = _view_origin(parent)
             flag = {M.STATUS_DANGLING: "DANGLING", M.STATUS_REVIEW: "REVIEW"}.get(getattr(view, "FcStatus", ""))
-            text = flag or view.getText()
+            text, tolerances = flag or _dimension_text(view), ()
             if not flag and getattr(view, "FcTolerance", ""):
                 from . import bom as BOM  # noqa: PLC0415
 
                 over, under = (float(v) for v in view.FcTolerance.split(","))
                 prefix = {"diameter": "⌀", "radius": "R"}.get(getattr(view, "FcKind", ""), "")
                 text = prefix + BOM.tolerance_label(_num(view.getRawValue()), over, under, bool(view.EqualTolerance))
+                if not view.EqualTolerance:  # BUG-4894: the window writes them small, one above the other
+                    text, *tolerances = text.split(" ")
             if flag:
                 if getattr(view, "FcLabelPos", ""):  # BUG-1822: the flag sits where it was moved to, off the live dimensions
                     texts.append((cx + _num(view.X) - 8.0, cy + _num(view.Y) - 1.5, flag, 3.0))
                 else:
                     texts.append((cx, cy - 2, flag + ": " + str(view.FcReason)[:60], 3.0))
+                RE.add_seen(view, _num, sheet_lines, sheet_texts, lines, texts)
                 continue
-            kind = getattr(view, "FcKind", "length")
-            if kind in M.LINEAR_KINDS:
-                a, b = view.getLinearPoints()
-                pa, pb = (cx + a.x, cy + a.y), (cx + b.x, cy + b.y)
-                mx, my = (pa[0] + pb[0]) / 2.0, (pa[1] + pb[1]) / 2.0
-                ex, ey = pb[0] - pa[0], pb[1] - pa[1]
-                length = (ex * ex + ey * ey) ** 0.5 or 1.0
-                nx, ny = -ey / length, ex / length
-                if (mx - cx) * nx + (my - cy) * ny < 0:
-                    nx, ny = -nx, -ny
-                off = 10.0
-                qa, qb = (pa[0] + nx * off, pa[1] + ny * off), (pb[0] + nx * off, pb[1] + ny * off)
-                lines += [([pa, (qa[0] + nx * 2, qa[1] + ny * 2)], "thin"), ([pb, (qb[0] + nx * 2, qb[1] + ny * 2)], "thin"),
-                          ([qa, qb], "thin")]
-                texts.append((mx + nx * (off + 1.5) - 8, my + ny * (off + 1.5), text, 3.5))
-            else:
-                pts = view.getArcPoints()
-                center, rim = pts[0], pts[1]
-                c = (cx + center.x, cy + center.y)
-                r = (cx + rim.x, cy + rim.y)
-                dx, dy = r[0] - c[0], r[1] - c[1]
-                norm = (dx * dx + dy * dy) ** 0.5 or 1.0
-                ux, uy = dx / norm, dy / norm
-                tip = (r[0] + ux * 12, r[1] + uy * 12)
-                lines.append(([(c[0] - dx, c[1] - dy), tip], "thin"))
-                texts.append((tip[0] + 1, tip[1] + 1, text, 3.5))
+            _dimension_content(view, cx, cy, text, lines, texts, tolerances)
+        RE.add_seen(view, _num, sheet_lines, sheet_texts, lines, texts)
+    RE.extra_content(page, _num, sheet_lines, sheet_texts)
+    return sheet_lines, sheet_texts
+
+
+def _dimension_text(dim):
+    """The number as the window's label shows it (BUG-4835): ``getText`` writes the value with the document's decimals
+    and unit ("100.00 mm"); the window writes a ``%.2w`` format without its last zeros and, unless TechDraw's
+    preference says so, without the unit ("100")."""
+    text = dim.getText()
+    spec = re.fullmatch(r"([^%]*)%\.?\d*[wW]([^%]*)", dim.FormatSpec)
+    if spec is None or dim.Arbitrary or not (text.startswith(spec.group(1)) and text.endswith(spec.group(2))):
+        return text
+    before, after = spec.groups()
+    value = re.fullmatch(r"(-?\d+)(?:([.,])(\d*?)0*)?(\s*[^\d\s]*)", text[len(before):len(text) - len(after)])
+    if value is None:  # feet and inches, a tolerance
+        return text
+    whole, point, decimals, unit = value.groups()
+    if dim.Type.startswith("Angle"):
+        unit = "°"
+    elif not _dimension_preference("GetBool", "ShowUnits", False):
+        unit = ""
+    return before + whole + (point + decimals if decimals else "") + unit + after
+
+
+def _dimension_preference(getter, name, default, group="Dimensions"):
+    import FoamApp  # noqa: PLC0415
+
+    return getattr(FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/TechDraw/" + group), getter)(name, default)
+
+
+def _dimension_content(dim, cx, cy, text, lines, texts, tolerances=()):
+    """BUG-4835: a dimension's own lines and text, where and as the window draws them; ``cx, cy`` is its view.
+    ``tolerances``: the upper and the lower one, written small behind the text."""
     from . import render_ext as RE  # noqa: PLC0415
 
-    RE.extra_content(page, _num, lines, texts)
-    return lines, texts
+    shows = getattr(dim, "ViewObject", None)  # None in a headless session: TechDraw's own settings
+    size = 1.34 * (_num(shows.Fontsize) if shows else _dimension_preference("GetFloat", "FontSize", 5.0))
+    arrow = _num(shows.Arrowsize) if shows else _dimension_preference("GetFloat", "ArrowSize", 3.5)
+    bare = shows.ArrowStyle == "None" if shows else getattr(dim, "FcSeries", "") == "ordinate"
+
+    def place(point):  # TechDraw's dimension points are scaled, y down
+        return (cx + point.x, cy - point.y)
+
+    radius = 0.0
+    if dim.Type in ("Radius", "Diameter"):
+        kind = dim.Type.lower()
+        radius = _num(dim.getRawValue()) * _num(dim.References2D[-1][0].Scale) / (2.0 if kind == "diameter" else 1.0)
+        points = [place(p) for p in dim.getArcPoints()]
+        points = points[:1] + points[3:]  # centre, ends and middle of an arc (a full circle has no ends)
+        if any(abs(math.dist(points[0], p) - radius) > 0.01 * radius for p in points[1:]):
+            points = points[:1]
+    elif dim.Type.startswith("Angle"):
+        kind, points = "angle", [place(p) for p in dim.getAnglePoints()]
+    else:
+        kind = {"DistanceX": "horizontal", "DistanceY": "vertical"}.get(dim.Type, "aligned")
+        points = [place(p) for p in dim.getLinearPoints()]
+    label = (cx + _num(dim.X), cy + _num(dim.Y))
+    small = size * _dimension_preference("GetFloat", "TolSizeAdjust", 0.5)
+    value = RE.text_width(text, size) * (1.12 if tolerances else 1.0)  # digits are wider than the estimate
+    width = value + max([RE.text_width(t, small) for t in tolerances], default=0.0)
+    drawn, turn = RE.dimension_lines(kind, points, label, width, 1.2 * size, arrow, radius)
+    lines += [line for line in drawn if not bare or line[1] != "solid"]  # without heads the line still ends as with them
+    ux, uy = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+    texts.append((label[0] - ux * width / 2.0 + uy * 0.35 * size, label[1] - uy * width / 2.0 - ux * 0.35 * size,
+                  text, size, turn))
+    for k, tolerance in enumerate(tolerances):
+        right, up = value - width / 2.0, (0.2 - 1.15 * k) * small
+        texts.append((label[0] + right * ux - up * uy, label[1] + right * uy + up * ux, tolerance, small, turn))
 
 
 def _view_label(view, lines, texts):
-    """Section and detail titles (and the detail's circle) of the vector rendition."""
+    """Section and detail titles (and the detail's circle) of the vector rendition, and the mark of a place to review."""
+    from .view_place import FLAG  # noqa: PLC0415 - it imports this module
+
     role = getattr(view, "FcRole", "")
-    if role not in ("section", "detail"):
+    if role not in ("section", "detail") and not view.Caption.endswith(FLAG):
         return
-    cx, cy, s = _num(view.X), _num(view.Y), _num(view.Scale)
+    (cx, cy), s = _view_origin(view), _num(view.Scale)
     box = None
-    for edge in view.getVisibleEdges():
+    for edge in view.getVisibleEdges(True):
         b = edge.BoundBox
         box = [b.XMin, b.YMin, b.XMax, b.YMax] if box is None else [
             min(box[0], b.XMin), min(box[1], b.YMin), max(box[2], b.XMax), max(box[3], b.YMax)]
-    if role == "section":
-        high = cy + (box[3] if box else 0.0) + 3.0  # above the view: the gap below it holds the base view's dimensions
-        texts.append((cx - 12, high, "SECTION %s-%s  (%s)" % (view.SectionSymbol, view.SectionSymbol, M.scale_text(s)), 3.5))
-    else:
-        import math  # noqa: PLC0415
+    from . import assembly_handlers as AH, render_ext as RE  # noqa: PLC0415 - assembly_handlers imports this module
 
+    # BUG-4893: the window's own title (Caption), centred under the view; a detail made before it had one gets it here
+    title = view.Caption or (AH.view_title(view) if role == "detail" else "")
+    if role == "detail":
         r = float(view.FcRadius) * s
         lines.append(([(cx + r * math.cos(a * math.pi / 18), cy + r * math.sin(a * math.pi / 18)) for a in range(37)],
                       "thin"))
-        texts.append((cx - 12, cy - r - 6.0, "DETAIL %s  (%s)" % (getattr(view, "Reference", "B"), M.scale_text(s)), 3.5))
+        box = [-r, -r - 1.3, r, r]  # the window paints a mat of that width round it
+    if title and box:
+        em = RE.TEXT_EM * RE._preference("Labels", "GetFloat", "LabelSize", 5.0)
+        texts.append(RE.centred_text(title, cx + (box[0] + box[2]) / 2.0, cy + box[1] - 5.4 - 0.6 * em, em))
 
 
 def _assembly_content(view, lines, texts):
     """BOM table grid and text, and balloons, of the vector rendition."""
-    import math  # noqa: PLC0415
-
     from . import bom as BOM  # noqa: PLC0415
 
     if view.TypeId == "TechDraw::DrawViewSpreadsheet":
@@ -1409,16 +1546,24 @@ def _assembly_content(view, lines, texts):
     parent = view.SourceView
     if parent is None:
         return
-    r = 4.0
+    from . import render_ext as RE  # noqa: PLC0415
+
+    # BUG-4899: bubble, line and arrow as large and as placed as in the window
+    em = RE.TEXT_EM * _num(RE._setting(view, "Fontsize", "Dimensions", "GetFloat", "FontSize", 5.0))
+    r = math.hypot(0.84 * em, RE.text_width(view.Text, em) / 2.0 + 0.4) * _num(view.ShapeScale)
     # a balloon's X, Y are in its source view's units from that view's origin (BUG-1822)
-    cx = _num(parent.X) + _num(view.X) * _num(parent.Scale)
-    cy = _num(parent.Y) + _num(view.Y) * _num(parent.Scale)
+    px, py = _view_origin(parent)
+    cx = px + _num(view.X) * _num(parent.Scale)
+    cy = py + _num(view.Y) * _num(parent.Scale)
     lines.append(([(cx + r * math.cos(a * math.pi / 12), cy + r * math.sin(a * math.pi / 12)) for a in range(25)], "solid"))
-    tip = (_num(parent.X) + _num(view.OriginX) * _num(parent.Scale), _num(parent.Y) + _num(view.OriginY) * _num(parent.Scale))
-    dx, dy = tip[0] - cx, tip[1] - cy
-    norm = math.hypot(dx, dy) or 1.0
-    lines.append(([(cx + dx / norm * r, cy + dy / norm * r), tip], "thin"))
-    texts.append((cx - 1.2 * len(view.Text) / 1.0, cy - 1.2, view.Text, 3.5))
+    from . import dims_ext as DX  # noqa: PLC0415
+
+    tip = DX.sheet_point(parent, _num(view.OriginX), _num(view.OriginY))  # BUG-4848: turned with its view
+    side = 1.0 if cx < tip[0] else -1.0
+    kink = (cx + side * (r + _num(view.KinkLength)), cy)
+    lines.append(([(cx + side * r, cy), kink, tip], "thin"))
+    lines += RE._arrow(tip, kink, _num(view.EndTypeScale) * RE._preference("Dimensions", "GetFloat", "ArrowSize", 3.5))
+    texts.append(RE.centred_text(view.Text, cx, cy, em))
 
 
 @contextlib.contextmanager
@@ -1451,6 +1596,60 @@ def _parents_views(page):
     return [v for v in page.Views if v.TypeId == VIEW]
 
 
+def warn_lost_characters(ctx, op, texts):
+    lost = P.lost_characters(texts)
+    if lost:
+        ctx.warnings.append("%s: %d characters are not in the PDF font and were written as ?" % (op, lost))
+
+
+#: Set on a "True" dimension between two edges whose value was made, or told by Refresh Drawing, as their real distance.
+REAL_DISTANCE = "FcRealDistance"
+
+
+def real_distance_reason(dim) -> str:
+    """F-8-7: what an older drawing showed for a "True" distance between two edges: the sum of their lengths, or 0.
+    "" for any other dimension and once Refresh Drawing has said it; changes nothing."""
+    if (dim.TypeId != DIMENSION or dim.MeasureType != "True" or not dim.Type.startswith("Distance") or dim.Arbitrary
+            or getattr(dim, REAL_DISTANCE, "")):
+        return ""
+    refs = [(obj, sub) for obj, subs in dim.References3D for sub in subs]
+    if len(refs) != 2 or any(not sub.startswith("Edge") or int(sub[4:]) > len(obj.Shape.Edges) for obj, sub in refs):
+        return ""
+    along = [_line_direction(obj, sub) for obj, sub in refs]
+    parallel = None not in along and along[0].cross(along[1]).Length < 1e-7
+    from .view_place import _shape  # noqa: PLC0415 - it imports this module
+
+    one, two = (_shape(obj).getElement(sub) for obj, sub in refs)
+    was = 0.0 if parallel else one.Length + two.Length
+    now = one.distToShape(two)[0]  # measured here: a dimension has no value while its document is being opened
+    if abs(was - now) < 0.005:
+        return ""
+    return "shows the real distance of its two edges, %g mm; an earlier version showed %g mm" % (round(now, 2), round(was, 2))
+
+
+def warn_real_distances(ctx, op, pages):
+    """Name each dimension ``real_distance_reason`` has something to say about; returns them."""
+    named = []
+    for page in pages:
+        for view in page.Views:
+            reason = real_distance_reason(view)
+            if reason:
+                ctx.warnings.append("%s: %s: %s" % (op, view.Label, reason))
+                named.append(view)
+    return named
+
+
+def warn_misplaced(ctx, op, pages):
+    """F-8-2, F-8-3: name each view whose cutting plane, break or detail no longer fits its part."""
+    from . import view_place as VP  # noqa: PLC0415 - it imports this module
+
+    for page in pages:
+        for view in page.Views:
+            reason = VP.follow_reason(view)
+            if reason:
+                ctx.warnings.append("%s: %s: %s" % (op, view.Label, reason))
+
+
 def export_pdf(ctx) -> None:
     """DRAWING.EXPORT.PDF: the sheet as a one-page PDF."""
     import FoamApp  # noqa: PLC0415
@@ -1464,15 +1663,9 @@ def export_pdf(ctx) -> None:
         raise _fail("%s: the output path must end in .pdf" % OP_PDF)
     if os.path.exists(target) and not params.get("overwrite", False):
         raise _fail("%s: %s exists; pass overwrite=true to replace it" % (OP_PDF, target))
-    for view in _parents_views(page):
-        _await_view(ctx, view)
-    rows = refresh_document(H._doc(ctx), page.Name)
-    dangling = [r["dimension"] for r in rows if r["status"] == M.STATUS_DANGLING]
-    for name in dangling:
-        ctx.warnings.append("%s: dimension %s is dangling and prints as DANGLING" % (OP_PDF, name))
-    for row in rows:
-        if row["status"] == M.STATUS_REVIEW:
-            ctx.warnings.append("%s: dimension %s needs review and prints as REVIEW" % (OP_PDF, row["dimension"]))
+    from .export_ext import _prepare  # noqa: PLC0415 - export_ext imports this module
+
+    dangling = _prepare(ctx, page, OP_PDF, "pdf")  # BUG-4870: the warnings SVG and Print give
     folder = output_folder(OP_PDF, target)
     engine = None
     text_layer = 0
@@ -1506,6 +1699,7 @@ def export_pdf(ctx) -> None:
         width, height = _sheet_size(page)
         lines, texts = sheet_content(page)
         data = P.build_pdf(width, height, lines, texts, title=str(page.Label))
+        warn_lost_characters(ctx, OP_PDF, texts)
         temporary = target + ".part"
         with open(temporary, "wb") as handle:
             handle.write(data)
@@ -1529,6 +1723,19 @@ def drawn_users(obj):
     return [p.Name for p in (getattr(obj, "InList", None) or []) if str(getattr(p, "TypeId", "")).startswith("TechDraw::")]
 
 
+def _scale_only(view, base):
+    """A broken or auxiliary view needs its base view for the scale alone and stays when that one is deleted."""
+    return getattr(view, "FcRole", "") in ("broken", "auxiliary") and view.FcBase == base.Name
+
+
+def let_go(doomed):
+    """The views that stay when ``doomed`` are deleted keep the scale they have."""
+    for base in doomed:
+        for view in getattr(base, "InList", None) or []:
+            if _scale_only(view, base) and view not in doomed:
+                view.setExpression("Scale", None)
+
+
 def _drawing_dependents(view):
     """``view`` and every TechDraw object that cannot live without it (sections, details, dimensions, balloons...)."""
     found, queue = [], [view]
@@ -1538,7 +1745,8 @@ def _drawing_dependents(view):
             continue
         found.append(item)
         for parent in getattr(item, "InList", None) or []:
-            if str(getattr(parent, "TypeId", "")).startswith("TechDraw::") and parent.TypeId != PAGE:
+            if (str(getattr(parent, "TypeId", "")).startswith("TechDraw::") and parent.TypeId != PAGE
+                    and not _scale_only(parent, item)):
                 queue.append(parent)
     return found
 
@@ -1565,11 +1773,12 @@ def release_from_drawings(ctx, targets):
                 if "FcStatus" in obj.PropertiesList:
                     ctx.modified.append(EntityRef("object", obj.Name))
         elif obj.isDerivedFrom(VIEW):
-            sources = list(obj.Source)
+            sources = KL.sources(obj)
             if any(o.Name in gone for o in sources):
                 left = [o for o in sources if o.Name not in gone]
                 if left:
-                    obj.Source = left
+                    if not KL.is_kept(obj) or not KL.stand_ins_in(left):  # F-6-21: never the boxes of the others
+                        obj.Source = left
                     ctx.modified.append(EntityRef("object", obj.Name))
                 else:
                     emptied.append(obj)
@@ -1579,6 +1788,7 @@ def release_from_drawings(ctx, targets):
         for item in _drawing_dependents(view):
             if item not in doomed:
                 doomed.append(item)
+    let_go(doomed)
     doomed_names = [item.Name for item in doomed]
     for name in doomed_names:
         if doc.getObject(name) is not None:
@@ -1589,6 +1799,7 @@ def release_from_drawings(ctx, targets):
         others = [n for n in removed if n != name]
         ctx.warnings.append("CAD.DELETE: view %s drew only the deleted object, so it was removed from the drawing%s"
                             % (name, (" together with " + ", ".join(others)) if others and name == emptied_names[0] else ""))
+    KL.give_back(ctx)
     # No recompute here: the recompute observer would re-bind a cleared dimension to the body that is still in the
     # document; delete_resolved recomputes after the body is gone and the dimension is then flagged dangling.
     return removed
@@ -1600,7 +1811,11 @@ def _observed(handler):
         from .observer import install  # noqa: PLC0415
 
         install()
-        return handler(ctx)
+        result = handler(ctx)
+        from . import follow  # noqa: PLC0415 - it imports this module
+
+        follow.mark_earlier(ctx)
+        return result
 
     run.__name__ = handler.__name__
     run.__doc__ = handler.__doc__

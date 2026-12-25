@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import os
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 #: file suffixes inserted as components (the open router's foreign formats; a native document links by name)
 MODEL_SUFFIXES = (".step", ".stp", ".iges", ".igs", ".brep", ".brp")
@@ -124,24 +124,31 @@ def _drop_position(point):  # pragma: no cover - GUI
 
 
 def _choose_configuration(part):  # pragma: no cover - GUI
-    """Ask which configuration to pin when the part has some; '' when it has none or the user cancels."""
+    """Ask which configuration to pin when the part has some; '' when it has none or the user cancels, None when the
+    document went meanwhile."""
     from foamcad.cad import occurrence_config  # noqa: PLC0415
 
     try:
-        names = sorted(occurrence_config.configurations_of(part))
+        names = sorted(row["name"] for row in occurrence_config.configurations_of(part)["configurations"])
     except Exception:  # noqa: BLE001 - a part without a configuration table
         names = []
     if not names:
         return ""
+    import FoamApp  # noqa: PLC0415
     import FoamGui  # noqa: PLC0415
 
     try:
         from PySide import QtWidgets  # noqa: PLC0415
     except ImportError:
         from PySide6 import QtWidgets  # type: ignore[no-redef]  # noqa: PLC0415
+    from .options_host import document_left  # noqa: PLC0415
+
+    before = FoamApp.ActiveDocument
     choice, ok = QtWidgets.QInputDialog.getItem(
         FoamGui.getMainWindow(), tr("Configuration"), tr("%s has configurations. Insert as:") % part.Label,
         ["(as modelled)"] + names, 0, False)
+    if document_left(before):  # BUG-5047
+        return None
     return choice if ok and choice != "(as modelled)" else ""
 
 
@@ -171,12 +178,14 @@ def drop_into_assembly(paths, point=None, shift=False):  # pragma: no cover - GU
         part = parts[0] if parts else None
         refs = any(getattr(p, "FoamCADMateRefs", "") for p in parts if p is not None)
         configuration = _choose_configuration(part) if len(parts) == 1 and part is not None else ""
+        if configuration is None:
+            return
 
         def done(result):
             if result is None:
                 return
             if not result.succeeded:
-                user_error(tr("[FoamCAD] Insert refused: %s\n") % (result.message or result.status))
+                user_error(tr("[FoamCAD] Insert refused: %s\n") % kernel_words(result.message or result.status))
             else:
                 user_message(tr("[FoamCAD] inserted %s into %s\n") % (", ".join(sources), assembly))
 
@@ -189,6 +198,7 @@ def drop_into_assembly(paths, point=None, shift=False):  # pragma: no cover - GU
         handled += 1
         if item["kind"] == "document":
             other = FoamApp.openDocument(path)
+            FoamApp.setActiveDocument(document.Name)  # opening a file makes it the active one; the part goes in here
             bodies = [o.Name for o in other.RootObjects if hasattr(o, "Shape") and not o.Shape.isNull()]
             if not bodies:
                 user_error(tr("[FoamCAD] %s has no body to insert\n") % os.path.basename(path))

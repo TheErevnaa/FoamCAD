@@ -203,6 +203,8 @@ def show_tool_guides(tool="Pull"):  # pragma: no cover - requires GUI
         if item.widget() is not None:
             item.widget().deleteLater()
     dock._foamcad_buttons = []
+    from .options_host import run_once  # noqa: PLC0415 - OD-1: one use
+
     for label, command, icon, status in GUIDES.get(tool, ()):
         button = QtWidgets.QToolButton(dock.widget())
         button.setText(tr(label))
@@ -220,7 +222,7 @@ def show_tool_guides(tool="Pull"):  # pragma: no cover - requires GUI
             if command else tr("{label}: proposed and hidden until implemented").format(label=tr(label))
         )
         if command:
-            button.clicked.connect(lambda _checked=False, name=command: FoamGui.runCommand(name))
+            button.clicked.connect(lambda _checked=False, name=command: run_once(name))
         layout.addWidget(button)
         dock._foamcad_buttons.append(button)
     layout.addStretch(1)

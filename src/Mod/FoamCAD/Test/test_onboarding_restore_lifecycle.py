@@ -3,9 +3,12 @@ try:  # BUG-2590: patch.dict(sys.modules) would drop compiled modules imported m
     from _module_stubs import patch_modules
 except ImportError:  # imported as Test.<module>
     from Test._module_stubs import patch_modules
+import hashlib
 import importlib.util
+import os
 from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import Mock, patch
@@ -41,6 +44,8 @@ class RestoreGuard(unittest.TestCase):
         self.addCleanup(self.modules.stop)
         module._AWAITING_FIRST.clear()  # PLAN-024 1-J: the created-document callback below adds to it
         self.addCleanup(module._AWAITING_FIRST.clear)
+        module._READ.add('Big')  # BUG-5089: the document of these tests came from a file
+        self.addCleanup(module._READ.clear)
 
     def test_restoring_before_limit_requeues_without_reveal(self):
         with patch.object(module, 'reveal_if_blank') as reveal:
@@ -91,6 +96,46 @@ class RestoreGuard(unittest.TestCase):
             self.fit.assert_not_called()
             self.assertFalse(self.gui_doc.Modified)
 
+    def test_the_reveal_is_no_step_in_the_history(self):
+        # BUG-5074: recorded as an edit it made the revision an MCP client had just been given stale. What was edited
+        # before it is recorded on the way in (`suspend`), so a client that missed that is still refused.
+        from contextlib import contextmanager
+        self.doc.Restoring = False
+        log = []
+
+        class View:
+            def __setattr__(self, name, value):
+                log.append((name, value))
+
+        @contextmanager
+        def suspend(document):
+            log.append('in')
+            yield
+            log.append('out')
+        self.doc.getObject = lambda name: types.SimpleNamespace(ViewObject=View())
+        with patch.object(module, '_has_visible_shape', return_value=False), \
+                patch.object(module, '_records', return_value=[('Result', True, False, False, ())]), \
+                patch.object(importlib.import_module('Gui.history_observer'), 'suspend', suspend), \
+                patch.object(importlib.import_module('Gui.native_calls'), 'frame'):
+            module.reveal_if_blank(self.doc)
+        self.assertEqual(log, ['in', ('Visibility', True), 'out'])
+
+    def test_only_a_document_read_from_a_file_is_revealed(self):
+        # BUG-5089: a new document had the shapes a client hid in it shown again
+        observer = module._OpenObserver()
+        module._READ.clear()
+        self.doc.Restoring = False
+        observer.slotChangedDocument(self.doc, 'FileName')  # a save
+        self.assertNotIn('Big', module._READ)
+        with patch.object(module, '_has_visible_shape') as looked:
+            self.assertEqual(module.reveal_if_blank(self.doc), [])
+            looked.assert_not_called()
+        self.doc.Restoring = True
+        observer.slotChangedDocument(self.doc, 'Uid')
+        self.assertIn('Big', module._READ)
+        observer.slotDeletedDocument(self.doc)
+        self.assertNotIn('Big', module._READ)
+
     def test_queued_check_reveals_only_after_restore_finishes(self):
         with patch.object(module, 'reveal_if_blank') as reveal:
             module._check('Big')
@@ -137,6 +182,35 @@ class RestoreGuard(unittest.TestCase):
             self.timers.pop()[1]()
             reveal.assert_not_called()
             self.assertEqual(self.timers, [])
+
+
+class ShippedSampleTest(unittest.TestCase):
+    """F-1-13"""
+
+    def test_only_an_unchanged_sample_in_the_examples_folder_is_a_shipped_sample(self):
+        with tempfile.TemporaryDirectory() as home:
+            folder, own = os.path.join(home, "examples"), os.path.join(home, "own")
+            for place in (folder, own):
+                os.mkdir(place)
+                for name in ("A.FCStd", "Mine.FCStd", "Over.FCStd"):
+                    Path(place, name).write_bytes(b"as shipped")
+            shipped = hashlib.sha256(b"as shipped").hexdigest()
+            Path(folder, "Over.FCStd").write_bytes(b"the user's model")
+            with patch.object(module, "SHIPPED_SAMPLES", {"A.FCStd": shipped, "Over.FCStd": shipped, "Gone.FCStd": ""}):
+                self.assertTrue(module.is_shipped_sample(os.path.join(folder, "A.FCStd"), folder))
+                self.assertTrue(module.is_shipped_sample(os.path.join(own, "..", "examples", "A.FCStd"), folder + os.sep))
+                for other in ("", os.path.join(own, "A.FCStd"), os.path.join(folder, "Mine.FCStd"),
+                              os.path.join(folder, "Over.FCStd"), os.path.join(folder, "Gone.FCStd")):
+                    self.assertFalse(module.is_shipped_sample(other, folder), other)
+
+    def test_the_list_is_that_of_the_installation(self):
+        examples = Path(__file__).resolve().parents[4] / "data" / "examples"
+        if not (examples / "CMakeLists.txt").is_file():
+            self.skipTest("the sources of the examples are not beside this tree")
+        installed = (examples / "CMakeLists.txt").read_text(encoding="utf-8").partition(")")[0].split()
+        self.assertEqual(module.SHIPPED_SAMPLES, {name: hashlib.sha256((examples / name).read_bytes()).hexdigest()
+                                                  for name in installed if name.lower().endswith((".fcstd", ".foamcad"))})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1224,11 +1224,9 @@ class TestBug4213DimensionToolStartsEmpty(unittest.TestCase):
     def test_next_step(self):
         with _STUBS:
             from Gui import drawing_panels as D
-        self.assertEqual(D.dimension_next_step(True, False, True), "clear")  # Done / Enter, panel open
-        self.assertEqual(D.dimension_next_step(True, True, True), "clear")
-        self.assertEqual(D.dimension_next_step(True, True, False), "reopen")  # sheet click, panel closed
-        self.assertIsNone(D.dimension_next_step(True, False, False))  # Done with Keep tool open off
-        self.assertIsNone(D.dimension_next_step(False, True, True))  # a failed commit changes nothing
+        self.assertEqual(D.dimension_next_step(True, True), "clear")  # panel open
+        self.assertIsNone(D.dimension_next_step(True, False))  # OD-1: started by a single click, it closed
+        self.assertIsNone(D.dimension_next_step(False, True))  # a failed commit changes nothing
 
 
 class TestBug3789ConstructionModeShownAndReset(unittest.TestCase):
@@ -1424,7 +1422,7 @@ class TestBug4218HolePositionFromEdges(unittest.TestCase):
         self.assertEqual(caught.exception.args[0], "edge1")  # shown beside the From edge 1 box
         self.assertIn("From edge 1", caught.exception.args[1])
         self.assertIn("From edges", commands.HOLE_CENTRES)
-        body = inspect.getsource(commands.Hole.Activated)
+        body = inspect.getsource(commands.Hole.open_form)
         self.assertIn('extra = "positions" in centres or from_edges', body)  # body_can is False: the Part hole
         self.assertIn("HOLE_EDGE_FIELDS", body)  # shown only for From edges
 
@@ -1638,7 +1636,7 @@ class TestBug4279IfcExportReportsLikeTheOtherExports(unittest.TestCase):
 
     def test_the_line_is_shown_after_the_dock_resets_the_prompt(self):
         source = inspect.getsource(self.ifc.show_ifc_panel)
-        self.assertIn("singleShot(0, lambda: (user_error if failed else user_message)(text))", source)
+        self.assertIn("singleShot(0, lambda: say(text))", source)
 
     def test_an_export_that_stores_nothing_is_no_undo_step(self):
         from foamcad.facade import dispatch  # noqa: PLC0415
@@ -2433,7 +2431,7 @@ class TestBug4199HoleSizesBeforeTheCentre(unittest.TestCase):
     camera shortcuts. Type, End and the sizes now come right after Face, before the centre rows."""
 
     def test_diameter_and_depth_come_before_the_centre_rows(self):
-        source = inspect.getsource(commands.Hole.Activated)
+        source = inspect.getsource(commands.Hole.open_form)
         order = [source.index('OptionField("%s"' % name) for name in
                  ("face", "hole_type", "end_condition", "diameter", "depth", "centre", "position", "edge1")]
         self.assertEqual(order, sorted(order))

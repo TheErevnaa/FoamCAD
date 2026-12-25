@@ -21,21 +21,29 @@
  ***************************************************************************/
 
 
+#include <memory>
+#include <mutex>
+#include <set>
+#include <thread>
+
 #include <QApplication>
 #include <QButtonGroup>
 #include <QCompleter>
 #include <QCryptographicHash>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFileIconProvider>
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QPointer>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
 #include <QRegularExpressionMatch>
 #include <QResizeEvent>
+#include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QStyle>
 #include <QUrl>
@@ -43,6 +51,7 @@
 
 #include <Base/Parameter.h>
 #include <App/Application.h>
+#include <App/DocumentObserver.h>
 
 #include "FileDialog.h"
 #include "MainWindow.h"
@@ -77,7 +86,7 @@ struct ActionDisabler
 
     ~ActionDisabler()
     {
-        for (auto action : actionsToReenable) {
+        for (const auto& action : actionsToReenable) {
             if (action) {
                 action->setEnabled(true);
             }
@@ -86,7 +95,8 @@ struct ActionDisabler
 
     FC_DISABLE_COPY(ActionDisabler)
 
-    std::vector<QAction*> actionsToReenable {};
+    // BUG-5045: a view closed under the dialog takes its menus' actions with it
+    std::vector<QPointer<QAction>> actionsToReenable {};
 };
 
 
@@ -517,6 +527,70 @@ QString FileDialog::getWorkingDirectory()
     return workingDirectory;
 }
 
+namespace
+{
+
+/**
+ * Has the file system asked by a thread of its own and takes the answer in the thread of the window.
+ *
+ * FoamCAD BUG-5001: a network drive that is not there takes minutes to answer. Nothing waits for the thread; its
+ * answer is dropped when the asker is gone by then.
+ */
+class FileAsker: public QObject
+{
+public:
+    explicit FileAsker(QObject* parent)
+        : QObject(parent)
+        , mailbox(std::make_shared<Mailbox>())
+    {
+        mailbox->owner = this;
+    }
+
+    ~FileAsker() override
+    {
+        const std::lock_guard<std::mutex> lock(mailbox->mutex);
+        mailbox->owner = nullptr;
+    }
+
+    template<typename Ask, typename Take>
+    void ask(Ask question, Take take)
+    {
+        std::thread([mailbox = mailbox, question, take]() {
+            const auto answer = question();
+            const std::lock_guard<std::mutex> lock(mailbox->mutex);
+            if (mailbox->owner) {
+                QMetaObject::invokeMethod(
+                    mailbox->owner,
+                    [take, answer]() { take(answer); },
+                    Qt::QueuedConnection
+                );
+            }
+        }).detach();
+    }
+
+private:
+    struct Mailbox
+    {
+        std::mutex mutex;
+        QObject* owner {nullptr};
+    };
+    std::shared_ptr<Mailbox> mailbox;
+};
+
+/// The folder a dialog is to start in after \a path was used. Asks the file system.
+QString folderOf(const QString& path)
+{
+    if (path.isEmpty()) {
+        return path;
+    }
+    const QFileInfo info(path);
+    return !info.exists() || info.isFile() ? info.absolutePath() : info.absoluteFilePath();
+}
+
+int workingDirectoryChanges = 0;
+
+}  // namespace
+
 /**
  * Sets the working directory to \a dir for the file dialog.
  * If \a dir is a file then the path only is taken.
@@ -524,22 +598,27 @@ QString FileDialog::getWorkingDirectory()
  */
 void FileDialog::setWorkingDirectory(const QString& dir)
 {
-    QString dirName = dir;
-    if (!dir.isEmpty()) {
-        QFileInfo info(dir);
-        if (!info.exists() || info.isFile()) {
-            dirName = info.absolutePath();
-        }
-        else {
-            dirName = info.absoluteFilePath();
-        }
-    }
+    rememberWorkingDirectory(folderOf(dir));
+}
+
+void FileDialog::rememberWorkingDirectory(const QString& dirName)
+{
+    ++workingDirectoryChanges;
 
     // FoamCAD PLAN-032 E: in a project only a folder inside it is remembered, so opening a sample or a file from
     // elsewhere does not move the next dialog out of the project.
     const QString project = projectDirectory();
     if (!project.isEmpty()
         && !(QDir::cleanPath(dirName) + QLatin1Char('/')).startsWith(project + QLatin1Char('/'), Qt::CaseInsensitive)) {
+        return;
+    }
+
+    // FoamCAD PLAN-038 F-1-13: a shipped sample opens as a model that was never saved. Its folder is not a place for the
+    // user's models, so Save does not propose it.
+    const QString examples = QDir::cleanPath(
+        QString::fromStdString(App::Application::getResourceDir()) + QLatin1String("/examples")
+    );
+    if ((QDir::cleanPath(dirName) + QLatin1Char('/')).startsWith(examples + QLatin1Char('/'), Qt::CaseInsensitive)) {
         return;
     }
 
@@ -579,6 +658,21 @@ void FileDialog::saveLocation(const QString& dirName)
                                               ->GetGroup("Preferences")
                                               ->GetGroup("General");
     hPath->SetASCII("FileOpenSavePath", dirName.toUtf8());
+}
+
+bool FileDialog::documentLeft(const App::DocumentWeakPtrT& before)
+{
+    if (!before.expired() && *before == App::GetApplication().getActiveDocument()) {
+        return false;
+    }
+    say(tr("Cancelled: the document was closed or another one became active while the dialog was open"));
+    return true;
+}
+
+void FileDialog::say(const QString& message)
+{
+    getMainWindow()->showMessage(message, 5000);
+    getMainWindow()->setProperty("foamcadSay", message);
 }
 
 // ======================================================================
@@ -798,6 +892,111 @@ QString FileIconProvider::type(const QFileInfo& info) const
 
 /* TRANSLATOR Gui::FileChooser */
 
+namespace
+{
+
+/**
+ * Offers the paths that fit what the user types in a file field.
+ *
+ * FoamCAD BUG-4955, 5001: QFileSystemModel asks every drive for its state before it reads a folder, one after the
+ * other, so an unreachable network drive held up the paths of all others and the end of the field. Here only the
+ * folder that is typed is read.
+ */
+class PathCompleter: public QCompleter
+{
+public:
+    explicit PathCompleter(QLineEdit* edit)
+        : QCompleter(edit)
+        , edit(edit)
+        , model(new QStandardItemModel(this))
+        , asker(new FileAsker(this))
+    {
+        setMaxVisibleItems(12);
+        setCompletionRole(Qt::UserRole);
+#ifdef FC_OS_WIN32
+        setCaseSensitivity(Qt::CaseInsensitive);
+#endif
+        setModel(model);
+    }
+
+    /// Get the content of the folder \a text is in, unless it is there already.
+    void follow(const QString& text)
+    {
+        const QString typed = text.left(QDir::fromNativeSeparators(text).lastIndexOf(QLatin1Char('/')) + 1);
+        if (started && typed == folder) {
+            return;
+        }
+        started = true;
+        folder = typed;
+        Entries entries;
+        if (folder.isEmpty()) {
+#ifdef FC_OS_WIN32
+            const auto drives = QDir::drives();  // their letters only: no drive is asked
+            for (const auto& drive : drives) {
+                entries.emplace_back(drive.path().left(2), true);
+            }
+#endif
+        }
+        else if (QDir::isAbsolutePath(folder) && reading.insert(folder).second) {
+            asker->ask(
+                [folder = folder]() {
+                    Entries found;
+                    const auto infos = QDir(folder).entryInfoList(
+                        QDir::AllEntries | QDir::NoDotAndDotDot,
+                        QDir::Name | QDir::DirsFirst | QDir::IgnoreCase
+                    );
+                    for (const auto& info : infos) {
+                        found.emplace_back(info.fileName(), info.isDir());
+                    }
+                    return found;
+                },
+                [this, folder = folder](const Entries& found) { arrived(folder, found); }
+            );
+        }
+        fill(entries);
+    }
+
+private:
+    using Entries = std::vector<std::pair<QString, bool>>;  // name, is a folder
+
+    void arrived(const QString& from, const Entries& entries)
+    {
+        reading.erase(from);
+        if (from != folder) {
+            return;
+        }
+        fill(entries);
+        if (edit->hasFocus()) {
+            setCompletionPrefix(edit->text());
+            complete();
+        }
+    }
+
+    void fill(const Entries& entries)
+    {
+        const QFileIconProvider icons;
+        const QIcon folderIcon = icons.icon(QFileIconProvider::Folder);
+        const QIcon fileIcon = icons.icon(QFileIconProvider::File);
+        QList<QStandardItem*> items;
+        for (const auto& [name, isFolder] : entries) {
+            auto item = new QStandardItem(isFolder ? folderIcon : fileIcon, name);
+            item->setData(QString(folder + name), Qt::UserRole);
+            items.append(item);
+        }
+        model->clear();
+        model->appendColumn(items);
+    }
+
+    QLineEdit* edit;
+    QStandardItemModel* model;
+    FileAsker* asker;
+    std::set<QString> reading;
+    QString folder;
+    bool started {false};
+};
+
+}  // namespace
+
 /**
  * Constructs a file chooser called \a name with the parent \a parent.
  */
@@ -812,13 +1011,13 @@ FileChooser::FileChooser(QWidget* parent)
     layout->setSpacing(2);
 
     lineEdit = new QLineEdit(this);
-    completer = new QCompleter(this);
-    completer->setMaxVisibleItems(12);
-    fs_model = new QFileSystemModel(completer);
-    fs_model->setRootPath(QStringLiteral(""));
-    completer->setModel(fs_model);
-    lineEdit->setCompleter(completer);
-
+    // BUG-4955: only once the user types
+    connect(lineEdit, &QLineEdit::textEdited, this, [this](const QString& text) {
+        if (!lineEdit->completer()) {
+            lineEdit->setCompleter(new PathCompleter(lineEdit));
+        }
+        static_cast<PathCompleter*>(lineEdit->completer())->follow(text);
+    });
 
     connect(lineEdit, &QLineEdit::textChanged, this, &FileChooser::fileNameChanged);
     connect(lineEdit, &QLineEdit::editingFinished, this, &FileChooser::editingFinished);
@@ -861,7 +1060,19 @@ void FileChooser::editingFinished()
 {
     QString le_converted = QDir::fromNativeSeparators(lineEdit->text());
     lineEdit->setText(le_converted);
-    FileDialog::setWorkingDirectory(le_converted);
+    static QPointer<FileAsker> asker;
+    if (!asker) {
+        asker = new FileAsker(qApp);  // the answer counts also when the dialog of this field is closed by then
+    }
+    const int change = ++workingDirectoryChanges;
+    asker->ask(
+        [le_converted]() { return folderOf(le_converted); },
+        [change](const QString& dirName) {
+            if (change == workingDirectoryChanges) {
+                FileDialog::rememberWorkingDirectory(dirName);
+            }
+        }
+    );
     Q_EMIT fileNameSelected(le_converted);
 }
 

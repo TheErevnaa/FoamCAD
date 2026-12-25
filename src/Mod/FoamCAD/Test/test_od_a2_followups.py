@@ -100,6 +100,6 @@ class FrameChipBackgroundWindow(unittest.TestCase):
 
     def test_the_chip_reads_the_current_subwindow_not_only_an_active_one(self):
         src = (_MODULE / "Gui" / "frame_sampler.py").read_text(encoding="utf-8")
-        self.assertIn("mdi.currentSubWindow()", src)
+        self.assertIn("current_tab(mdi)", src)  # BUG-5114: currentSubWindow() can be None as well
         self.assertNotIn("mdi.activeSubWindow()", src)
 

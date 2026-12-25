@@ -34,7 +34,7 @@
        </widget>
       </item>
      <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="vectorX">
+       <widget class="Gui::DecimalSpinBox" name="vectorX">
         <property name="minimum">
          <double>-2147480000.000000000000000</double>
         </property>
@@ -51,7 +51,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="vectorY">
+       <widget class="Gui::DecimalSpinBox" name="vectorY">
         <property name="minimum">
          <double>-2147480000.000000000000000</double>
         </property>
@@ -68,7 +68,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="QDoubleSpinBox" name="vectorZ">
+       <widget class="Gui::DecimalSpinBox" name="vectorZ">
         <property name="minimum">
          <double>-2147480000.000000000000000</double>
         </property>
@@ -92,6 +92,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <tabstops>
   <tabstop>vectorX</tabstop>
   <tabstop>vectorY</tabstop>

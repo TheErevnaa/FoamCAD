@@ -39,7 +39,9 @@ from .handlers import (
     RIGID,
     _require,
 )
+from .bim_ops import MAX_STEPS
 from .inside import contains
+from .pattern_ext import MAX_INSTANCES
 from .units import to_deg, to_mm, to_scalar
 
 _AXES = {"X": (1.0, 0.0, 0.0), "Y": (0.0, 1.0, 0.0), "Z": (0.0, 0.0, 1.0)}
@@ -463,7 +465,7 @@ def sweep(ctx: HandlerContext) -> None:
     the corrected/Frenet sweeps; the rest go through sweep_laws.SweepFeature,
     as does a solid of a non-planar profile (SM-62), which it caps.
     """
-    from . import sweep_ext, sweep_laws  # noqa: PLC0415 - SM-23 kernel, lazy like loft_conditions
+    from . import sweep_ext, sweep_laws, sweep_span  # noqa: PLC0415 - SM-23 kernel, lazy like loft_conditions
 
     params = ctx.command.params
     if ("profile" in params) == ("sections" in params):
@@ -494,6 +496,8 @@ def sweep(ctx: HandlerContext) -> None:
         )
     if opts["mode"] == "auxiliary" and str(opts["auxiliary"]) == path.Name:
         raise GeometryError("CAD.SWEEP: the auxiliary spine must be a different object from the path")
+    if params.get("profile_orientation", "as_drawn") == "as_drawn":  # turned sections: sweep_ext, once they stand
+        path, subs = sweep_span.between(ctx, sections, path, subs)
     _refuse_fold(sections, path, subs, opts)
 
     if sweep_ext.wanted(params):
@@ -573,7 +577,35 @@ def sweep_fold(samples, sections, fixed=False, scale_at=None, twisted=False):
 
 
 def _refuse_fold(sections, path, subs, opts):
-    """Refuse a sweep whose profile reaches past the path's centre of curvature (BUG-2522): the skin folds
+    """Refuse a sweep that `_fold_text` finds wrong."""
+    text = _fold_text(sections, path, subs, opts)
+    if text:
+        raise input_error(GeometryError(f"CAD.SWEEP: {text}"))
+
+
+def sweep_fault(obj) -> str:
+    """Why the sweep feature `obj` folds through itself with the profile and path it has now, or "" (PLAN-038 F-3-11).
+
+    Between several sections the profile changes, so it folds for certain only where each of them does."""
+    from . import loft_precheck, sweep_laws  # noqa: PLC0415
+
+    path, subs = obj.Spine
+    if obj.TypeId in loft_precheck.PIPE_TYPES:
+        sections = [target if sub is None else loft_precheck._SubSection(target, sub)
+                    for target, sub in loft_precheck._links(obj)]
+        opts = {"mode": obj.Mode.lower()}
+    elif obj.TypeId == "Part::Sweep":
+        sections = obj.Sections
+        opts = {"mode": "frenet" if obj.Frenet else "corrected"}
+    else:
+        sections = obj.Sections
+        opts = {"mode": obj.Mode, "scale": sweep_laws._scale_input(obj), "twist": list(zip(obj.TwistS, obj.Twist)) or None}
+    texts = [_fold_text([section], path, list(subs or ()), opts) for section in sections]
+    return texts[0] if texts and all(texts) else ""
+
+
+def _fold_text(sections, path, subs, opts) -> str:
+    """Why the profile reaches past the path's centre of curvature, or "" (BUG-2522): the skin folds
     through itself, OCCT builds it with a vast tolerance, and a later Boolean on it fails (BUG-2503)."""
     from . import sweep_laws  # noqa: PLC0415
 
@@ -581,7 +613,7 @@ def _refuse_fold(sections, path, subs, opts):
         wire = sweep_laws.spine_wire(path.Shape, subs)
         edges = wire.OrderedEdges
     except Exception:  # noqa: BLE001 - the path is checked, with its own message, when the sweep is built
-        return
+        return ""
     lengths = [edge.Length for edge in edges]
     total = sum(lengths) or 1.0
     samples, done = [], 0.0
@@ -625,13 +657,13 @@ def _refuse_fold(sections, path, subs, opts):
         scale_at = lambda s: max(abs(sweep_laws.evaluate(table, s)) for table in tables)  # noqa: E731
     worst = sweep_fold(samples, profiles, fixed=opts.get("mode") == "fixed", scale_at=scale_at,
                        twisted=not sweep_laws.is_identity(opts.get("twist"), "twist"))
-    if worst is not None:
-        fraction, radius, reach = worst
-        raise input_error(GeometryError(
-            f"CAD.SWEEP: the profile reaches {reach:.4g} mm towards the path's centre of curvature where the "
+    if worst is None:
+        return ""
+    fraction, radius, reach = worst
+    return (f"the profile reaches {reach:.4g} mm towards the path's centre of curvature where the "
             f"path bends with radius {radius:.4g} mm ({100 * fraction:.0f}% along it), so the swept skin would "
             f"fold through itself (BUG-2522). Use a path whose radius of curvature stays above the profile's "
-            f"reach, or a smaller profile."))
+            f"reach, or a smaller profile.")
 
 
 def sweep_advice(normal, tangents, corners, transition) -> str:
@@ -988,7 +1020,7 @@ def shell(ctx: HandlerContext) -> None:
         # BUG-3664 / BUG-3906: plain words; the kernel's texts go to the diagnostics, and "try a smaller
         # thickness" only when a thinner wall really builds.
         why = ("did not finish within its time budget" if stopped_by_deadline(exc) else
-               "gave a degenerate shape" if "degenerate" in str(exc) else "could not offset its faces")
+               "gave a degenerate shape" if "did not come out right" in str(exc) else "could not offset its faces")
         # BUG-4343: a fallback the deadline stopped says so; the thinner probe would run as long, so it is not run
         fallback = (f"The closed-shell fallback's offset of the whole body did not finish in {KERNEL_DEADLINE_S:g} s "
                     f"either, so it was stopped. Shell the body before its freeform faces were added, or simplify "
@@ -1094,10 +1126,40 @@ def thinner_hint(shape, faces, thickness_mm: float, inward=True) -> str:
                     f"added, or simplify them.")
         works = False
     if works:
+        most = _thickest_wall(shape, faces, abs(thickness_mm), inward) if inward and not made.isNull() else None
+        if most:
+            return f"The thickest wall that fits is about {most:g} mm."
         return f"A {thin:g} mm wall builds, so try a smaller thickness."
     return (f"A {thin:g} mm wall fails too, so the thickness is not the cause: the kernel cannot offset some of "
             f"this body's faces (thin freeform faces or tight blends). Shell the body before those faces were "
             f"added, or simplify them.")
+
+
+def _thickest_wall(shape, faces, thickness_mm: float, inward=True) -> float | None:
+    """The thickest inward wall below `thickness_mm` that builds, rounded down; None when it takes over 2 s to find."""
+    import time  # noqa: PLC0415
+
+    from .closed_shell import too_near  # noqa: PLC0415
+
+    picked = {int(i) - 1 for i in faces or ()}
+    opened = [shape.Faces[i] for i in picked]
+    walls = [face for i, face in enumerate(shape.Faces) if i not in picked]
+    low, high, end = 0.0, thickness_mm, time.perf_counter() + 2.0
+    while high - low > 0.02 * high:
+        middle = 0.5 * (low + high)
+        try:
+            if opened:
+                made = shape.makeThickness(opened, -middle, 1e-3, False, False, 0, 0)
+            else:
+                made = shape.makeOffsetShape(-middle, 1e-3, join=0, fill=False)
+            fits = (made.isValid() and bool(made.Solids) and 0.0 < made.Volume < shape.Volume
+                    and too_near(walls, made.Faces, middle, opened) is None)
+        except Exception:  # noqa: BLE001 - this wall does not fit
+            fits = False
+        low, high = (middle, high) if fits else (low, middle)
+        if time.perf_counter() > end:
+            return None
+    return float(f"{low:.2g}") if float(f"{low:.2g}") <= low else float(f"{low * 0.98:.2g}")
 
 
 def _check_thickness(base, obj, thickness_mm: float) -> None:
@@ -1106,14 +1168,25 @@ def _check_thickness(base, obj, thickness_mm: float) -> None:
     volume spanning a 1e100 box). A shell lies within the base's box grown by
     the thickness and holds less than the base plus that growth. The boxes are
     the tight ones: BoundBox bounds B-spline poles, and an offset surface's
-    poles stand further out than the base's (BUG-165, the quadcopter shell)."""
+    poles stand further out than the base's (BUG-165, the quadcopter shell).
+    BUG-5116: Part::Thickness makes this check itself at every rebuild.
+    F-2-15: an inward wall thicker than the body has room for came back as a tube."""
+    from .closed_shell import too_near  # noqa: PLC0415
+
     box, grown = base.Shape.optimalBoundingBox(), obj.Shape.optimalBoundingBox()
     box.enlarge(abs(thickness_mm) * 1.01 + 1e-6)
     if not obj.Shape.Solids or not box.isInside(grown) or (
             obj.Value < 0 and obj.Shape.Volume >= base.Shape.Volume * 0.999):
-        raise GeometryError(
-            f"CAD.SHELL: Part::Thickness returned a degenerate shape (box {grown}, volume "
-            f"{obj.Shape.Volume:.6g} mm^3 for a {base.Shape.Volume:.6g} mm^3 body).")
+        raise GeometryError("The wall did not come out right on the body as it is now. Undo the change, or delete "
+                            "this shell and shell the body again.")  # word for word as Part::Thickness says it
+    if obj.Value < 0:
+        opened = {str(name) for name in obj.Faces[1]}
+        walls, rims = [], []
+        for index, face in enumerate(base.Shape.Faces, 1):
+            (rims if f"Face{index}" in opened else walls).append(face)
+        if too_near(walls, obj.Shape.Faces, thickness_mm, rims) is not None:
+            raise GeometryError(f"{base.Label} has no room for a {abs(thickness_mm):g} mm wall, so nothing was changed. "
+                                f"Use a smaller thickness.")
 
 
 def _void_warning(ctx: HandlerContext, base, shell) -> None:
@@ -1295,8 +1368,11 @@ def _plane_ref(ctx: HandlerContext, plane, body=None):
         return _origin_ref(body, key + "_Plane") if body is not None else None
     name, _, sub = str(plane).partition(".")
     if sub:
-        return partdesign._link_sub(ctx, plane, "plane", "Face")
+        link = partdesign._link_sub(ctx, plane, "plane", "Face")
+        return partdesign.into_body(ctx, body, link) if body is not None else link
     datum = _object(ctx, name)
+    if body is not None and hasattr(datum, "Shape"):
+        datum = partdesign.into_body(ctx, body, (datum, []))[0]  # its stand-in where the Body has other coordinates
     if datum.TypeId in ("App::Plane", "PartDesign::Plane", "Part::DatumPlane"):
         return datum, [""]
     faces = getattr(getattr(datum, "Shape", None), "Faces", ())
@@ -1598,7 +1674,13 @@ def mirror(ctx: HandlerContext) -> None:
     FoamApp = _foamcad()
     base = _object(ctx, str(_require(ctx, "base")))
     plane = ctx.command.params.get("plane", "XY")
-    if ctx.command.params.get("pivot") is None and _occurrence_pattern(ctx, base, "mirror", plane=plane):
+    if _occurrence_pattern(ctx, base, "mirror", plane=plane, pivot=ctx.command.params.get("pivot")):
+        # BUG-4763: a body mirror's options a component has no use for are named, not dropped in silence
+        unused = (["Fuse with original"] if ctx.command.params.get("fuse") else []) + (
+            ["scope"] if str(ctx.command.params.get("scope") or "auto").lower() != "auto" else [])
+        if unused:
+            ctx.warnings.append(f"{ctx.command.command_id}: {base.Label} is an assembly component, copied as a whole "
+                                f"part; {' and '.join(unused)} did not apply")
         return
 
     member = _body_member(ctx, base)
@@ -1660,24 +1742,131 @@ def _occurrence_pattern(ctx: HandlerContext, base, kind: str, **params) -> bool:
     landed at the top level, outside the assembly. False when `base` is not an occurrence."""
     from dataclasses import replace  # noqa: PLC0415
 
-    from . import assembly_tools  # noqa: PLC0415
+    from . import assembly_configs, assembly_tools  # noqa: PLC0415
     from .assembly_operations import _parent_assembly  # noqa: PLC0415
 
-    if getattr(base, "TypeId", "") not in ("App::Link", "Assembly::AssemblyLink"):
+    if getattr(base, "TypeId", "") not in _COMPONENT_TYPES:
         return False
     assembly = _parent_assembly(ctx, base)
     if assembly is None:
         return False
-    if kind == "circular":
+    if getattr(assembly, assembly_configs.PROPERTY, ""):
+        assembly_configs.collapse(ctx, assembly)  # F-7-5: copies are placed from the assembled pose
+    if kind == "mirror":
+        params = _occurrence_mirror(ctx, assembly, **params)
+    elif kind == "circular":
         params = _occurrence_circle(ctx, base, assembly, **params)
+    elif kind == "linear":
+        params = _occurrence_grid(ctx, base, assembly, **params)
     command = ctx.command
     ctx.command = replace(command, params={"assembly": assembly.Name, "target": base.Name, "kind": kind,
                                             **params})
+    known = len(getattr(ctx, "created", ()))
     try:
         assembly_tools.pattern(ctx)
     finally:
         ctx.command = command
+    _name_occurrences(ctx, [ref.identifier for ref in getattr(ctx, "created", ())[known:]])
     return True
+
+
+#: The Name a pattern or mirror panel opens with: not a name the user typed.
+_PANEL_NAMES = ("", "LinearPattern", "CircularPattern", "DrivenPattern", "Mirror")
+#: What an assembly's component is.
+_COMPONENT_TYPES = ("App::Link", "Assembly::AssemblyLink")
+
+
+def _name_occurrences(ctx: HandlerContext, names) -> None:
+    """BUG-4763: the typed name is the new component's name in the tree (numbered when there are several)."""
+    typed = str(ctx.command.params.get("name") or "").strip()
+    if typed not in _PANEL_NAMES:
+        for number, name in enumerate(names, 1):
+            obj = _object(ctx, name)
+            obj.Label = typed if len(names) == 1 else f"{typed} {number}"
+            ctx.revision.body_inventory[name] = {**ctx.revision.body_inventory[name], "label": obj.Label}
+
+
+def _occurrence_grid(ctx: HandlerContext, base, assembly, *, axis2) -> dict:
+    """BUG-4748: a linear pattern's one or two directions in the assembly's own frame, as CAD.ASSEMBLY.PATTERN reads
+    them."""
+    from .assembly_operations import _world_placement  # noqa: PLC0415
+
+    params, command = ctx.command.params, ctx.command.command_id
+    extra = [k for k in ("faces", "skip", "up_to", "spacings", "spacings2") if params.get(k) not in (None, "", [], ())]
+    if extra:
+        raise GeometryError(
+            f"{command}: {base.Label} is an assembly component, patterned as whole parts by count and spacing in one "
+            f"or two directions; {', '.join(extra)} does not apply. Clear it, or use Edit in Context to pattern the "
+            f"part's faces"
+        )
+    turn = _world_placement(ctx, assembly).inverse().Rotation
+
+    def row(axis, count, spacing):
+        way = turn.multVec(_axis_vector(axis) if str(axis).upper() in _AXES else _world_edge(ctx, axis)[0])
+        return way, _count(_require(ctx, count)), _require(ctx, spacing)
+
+    rows = [row(params.get("axis", "X"), "count", "spacing")]
+    if any(params.get(k) is not None for k in ("axis2", "count2", "spacing2")):
+        rows.append(row("Y" if axis2 is None else axis2, "count2", "spacing2"))
+        if rows[0][0].cross(rows[1][0]).Length < 1e-6:
+            raise GeometryError(f"{command}: the second direction is parallel to the first; pick a different axis2")
+    if any(count < 1 for _way, count, _spacing in rows) or all(count == 1 for _way, count, _spacing in rows):
+        raise GeometryError(f"{command}: count must be >= 2 in one of the directions")
+    out = {}
+    for suffix, (way, count, spacing) in zip(("", "2"), [r for r in rows if r[1] > 1]):
+        out.update({f"direction{suffix}": [way.x, way.y, way.z], f"count{suffix}": count, f"spacing{suffix}": spacing})
+    return out
+
+
+def _occurrence_mirror(ctx: HandlerContext, assembly, *, plane, pivot=None) -> dict:
+    """BUG-4883: XY/XZ/YZ through the `pivot` point (the origin without one), both of the world as for a body, in
+    the assembly's own frame. A picked face carries its own plane."""
+    from .assembly_operations import _world_placement  # noqa: PLC0415
+
+    normal = MIRROR_PLANES.get("".join(sorted(str(plane).upper())))
+    if normal is None:
+        return {"plane": plane}
+    Vector = _foamcad().Vector
+    point = Vector(*(to_mm(p) for p in pivot or (Quantity(0, "mm"),) * 3))
+    local = _world_placement(ctx, assembly).inverse()
+    return {"plane": (local.multVec(point), local.Rotation.multVec(Vector(*normal)))}
+
+
+def _occurrence_driven(ctx: HandlerContext, base, assembly, spec: dict) -> None:
+    """BUG-4884: a component's driven pattern: occurrences of the same part in its assembly, where a body's copies
+    would stand in the world. A pattern feature of the link fused its copies into one loose solid at the top level."""
+    import Part  # noqa: PLC0415
+
+    from .assembly_operations import _parent_assembly, _world_placement  # noqa: PLC0415
+    from .assembly_tools import copy_components  # noqa: PLC0415
+    from .pattern_ext import PatternExtError, driven_placements, parse_skip  # noqa: PLC0415
+
+    def shown(obj, sub=""):
+        shape = Part.getShape(obj, sub, needSubElement=bool(sub), transform=True)
+        parent = _parent_assembly(ctx, obj)
+        return shape if parent is None else shape.transformed(_world_placement(ctx, parent).toMatrix())
+
+    params, command = ctx.command.params, ctx.command.command_id
+    solids = shown(base).Solids
+    volume = sum(s.Volume for s in solids)
+    centre = sum((s.CenterOfMass * (s.Volume / volume) for s in solids), _foamcad().Vector())
+    reference = None
+    if spec["kind"] != "table" and params.get("reference") is not None:
+        obj, (sub,) = _ref_link(ctx, params["reference"])
+        reference = shown(obj, sub)
+    try:
+        moves = driven_placements(spec, parse_skip(spec["skip"]), reference, centre)
+    except PatternExtError as exc:
+        raise GeometryError(f"{command}: {exc}") from exc
+    if not moves:
+        raise GeometryError(f"{command}: every instance was skipped or fell on the seed; nothing to pattern")
+    world = _world_placement(ctx, assembly)
+    names = [link.Name for link in copy_components(ctx, assembly, [
+        (base, f"{base.Name}_dri{number}", world.inverse().multiply(move).multiply(world).multiply(base.Placement),
+         f"{base.Label} driven {number}") for number, move in enumerate(moves, 1)])]
+    for name in names:
+        _record(ctx, _object(ctx, name))
+    _name_occurrences(ctx, names)
 
 
 def _occurrence_circle(ctx: HandlerContext, base, assembly, *, count, angle, axis, centre) -> dict:
@@ -1831,6 +2020,13 @@ def _count(value) -> int:
     return int(to_scalar(value))
 
 
+def _step(ctx: HandlerContext, key: str, convert, count=None) -> None:
+    """F-16-6: a step of zero puts every copy on the seed: one visible solid, with the volume counted once per copy."""
+    value = ctx.command.params.get(key)
+    if value is not None and (count is None or _count(count) > 1) and abs(convert(value)) < 1e-9:
+        raise input_error(GeometryError(f"{ctx.command.command_id}: {key} must not be zero"))
+
+
 def _direction(ctx: HandlerContext, axis):
     """X/Y/Z, or the direction of a straight edge "Object.EdgeN"."""
     if str(axis).upper() in _AXES:
@@ -1873,7 +2069,7 @@ def _body_axis(ctx: HandlerContext, body, axis):
         return _origin_ref(body, str(axis).upper() + "_Axis")
     from . import partdesign  # noqa: PLC0415
 
-    return partdesign._link_sub(ctx, axis, "axis", "Edge")
+    return partdesign.into_body(ctx, body, partdesign._link_sub(ctx, axis, "axis", "Edge"))
 
 
 def origin_axis_matches(rotated, base, direction, centre=None, tol: float = 1e-9) -> bool:
@@ -1976,6 +2172,10 @@ def _ext_pattern(ctx: HandlerContext, kind: str) -> None:
         spec["direction"] = [direction.x, direction.y, direction.z]
         spec["spacing"] = to_mm(_require(ctx, "spacing"))
         spacings = params.get("spacings")
+        if spec["spacing"] < 0 and not spacings and params.get("up_to") is None:
+            # F-16-6: the Spacing property holds no negative length (it became 0): the other way along the axis
+            direction, spec["spacing"] = direction * -1.0, -spec["spacing"]
+            spec["direction"] = [direction.x, direction.y, direction.z]
         if spacings:
             spec["spacings"] = _mm_list(spacings)
             spec["count"] = len(spacings) + 1
@@ -1995,8 +2195,10 @@ def _ext_pattern(ctx: HandlerContext, kind: str) -> None:
             if direction.cross(direction2).Length < 1e-6:
                 raise GeometryError(f"{command}: the second direction is parallel to the first; "
                                     f"pick a different axis2")
-            spec["direction2"] = [direction2.x, direction2.y, direction2.z]
             spec["spacing2"] = to_mm(_require(ctx, "spacing2"))
+            if spec["spacing2"] < 0 and not params.get("spacings2"):
+                direction2, spec["spacing2"] = direction2 * -1.0, -spec["spacing2"]
+            spec["direction2"] = [direction2.x, direction2.y, direction2.z]
             if params.get("spacings2"):
                 spec["spacings2"] = _mm_list(params["spacings2"])
                 spec["count2"] = len(params["spacings2"]) + 1
@@ -2060,6 +2262,7 @@ def pattern_driven(ctx: HandlerContext) -> None:
     `reference`, `margin` in from its outline. `skip` leaves instances out; `faces` patterns the
     volume enclosed by those faces instead of the whole solid. Live: the instances follow the driver.
     """
+    from .assembly_operations import _parent_assembly  # noqa: PLC0415
     from .pattern_ext import DRIVERS, LAYOUTS, ShapePattern  # noqa: PLC0415
 
     doc = _doc(ctx)
@@ -2071,6 +2274,10 @@ def pattern_driven(ctx: HandlerContext) -> None:
     if driver not in DRIVERS:
         raise GeometryError(f"CAD.PATTERN.DRIVEN: unknown driver {driver!r}; supported: {', '.join(DRIVERS)}")
     faces = [int(f) for f in params.get("faces") or ()]
+    assembly = _parent_assembly(ctx, base) if getattr(base, "TypeId", "") in _COMPONENT_TYPES else None
+    if faces and assembly is not None:
+        raise GeometryError(f"CAD.PATTERN.DRIVEN: {base.Label} is an assembly component, patterned as whole parts; "
+                            f"faces does not apply. Clear it, or use Edit in Context to pattern the part's faces")
     for index in faces:
         if not 1 <= index <= len(base.Shape.Faces):
             raise GeometryError(f"CAD.PATTERN.DRIVEN: face {index} does not exist; {base.Name} has "
@@ -2106,12 +2313,25 @@ def pattern_driven(ctx: HandlerContext) -> None:
         if params.get("axis") is not None:
             d = _direction(ctx, params["axis"])
             spec["direction"] = [d.x, d.y, d.z]
+    if assembly is not None:
+        return _occurrence_driven(ctx, base, assembly, spec)
     obj = doc.addObject("Part::FeaturePython", params.get("name", "DrivenPattern"))
     _feature_kind(ctx, spec, faces)
     ShapePattern.setup(obj, base, spec, faces)
     if reference is not None:
         obj.Reference = reference
     return _finish_ext_pattern(ctx, obj, base)
+
+
+def _give_back(ctx: HandlerContext, owning: HandlerContext) -> None:
+    """BUG-4765: what the pattern of the owning feature did, reported by the command (`owning` is a copy of `ctx`, with
+    result lists of its own)."""
+    for name in ("created", "modified", "deleted", "impacts", "artifacts", "warnings"):
+        if getattr(owning, name) is not getattr(ctx, name):
+            getattr(ctx, name).extend(getattr(owning, name))
+    for name in ("timings", "lineage"):
+        if getattr(owning, name) is not getattr(ctx, name):
+            getattr(ctx, name).update(getattr(owning, name))
 
 
 def pattern_linear(ctx: HandlerContext) -> None:
@@ -2123,9 +2343,18 @@ def pattern_linear(ctx: HandlerContext) -> None:
     owning = _hole_feature_for_faces(ctx, "linear")
     if owning is not None:
         try:
-            return pattern_linear(owning)
+            pattern_linear(owning)
         finally:
             _EXTENDS.set(None)
+        return _give_back(ctx, owning)
+    params = ctx.command.params
+    if not params.get("spacings"):
+        _step(ctx, "spacing", to_mm, params.get("count"))
+    if not params.get("spacings2"):
+        _step(ctx, "spacing2", to_mm, params.get("count2"))
+    base = _object(ctx, str(_require(ctx, "base")))
+    if _occurrence_pattern(ctx, base, "linear", axis2=ctx.command.params.get("axis2")):
+        return
     if _pattern_ext_wanted(ctx, "linear"):
         return _ext_pattern(ctx, "linear")
     FoamApp = _foamcad()
@@ -2136,10 +2365,6 @@ def pattern_linear(ctx: HandlerContext) -> None:
         raise GeometryError(f"CAD.PATTERN.LINEAR: count must be >= 2, got {count}")
 
     axis = ctx.command.params.get("axis", "X")
-    base = _object(ctx, str(_require(ctx, "base")))
-    if str(axis).upper() in _AXES and _occurrence_pattern(ctx, base, "linear", count=count, spacing=_require(ctx, "spacing"),
-                                                           direction=str(axis).upper()):
-        return
     member = _body_member(ctx, base)
     if member is not None:
         body, original = member
@@ -2177,9 +2402,12 @@ def pattern_circular(ctx: HandlerContext) -> None:
     owning = _hole_feature_for_faces(ctx, "circular")
     if owning is not None:
         try:
-            return pattern_circular(owning)
+            pattern_circular(owning)
         finally:
             _EXTENDS.set(None)
+        return _give_back(ctx, owning)
+    if ctx.command.params.get("up_to") is None:
+        _step(ctx, "angle", to_deg)
     FoamApp = _foamcad()
     axis = ctx.command.params.get("axis", "Z")
     centre_param = ctx.command.params.get("centre", (Quantity(0, "mm"),) * 3)
@@ -2543,13 +2771,53 @@ def _place_axis(axis):
     return _axis_vector(axis)
 
 
+def placed_by(ctx: HandlerContext, picked, copying=False):
+    """F-2-1: the body that Move and Place put somewhere else for `picked` (`stack.carried`), the anchor of the command
+    taken along. Refused when another body is made from the same original: it would move too, without a word."""
+    from ..direct.stack import carried, why_not_carried, why_not_moved  # noqa: PLC0415
+
+    params = ctx.command.params
+    given = params.get("anchor") or ()
+    if len(given) not in (0, 3):
+        raise GeometryError("CAD.ASSEMBLY.PLACE: anchor requires three coordinates")
+    body, anchor, chain = carried(picked, tuple(to_mm(c) for c in given))
+    reason = "" if copying else why_not_carried(picked, body, chain) if chain else why_not_moved(picked)
+    if reason:
+        raise GeometryError(reason)
+    if not chain:
+        return picked
+    params = dict(params, target=body.Name)
+    if given:
+        params["anchor"] = [Quantity(c, "mm") for c in anchor]
+    object.__setattr__(ctx.command, "params", params)
+    return body
+
+
+def refuse_driven_placement(target, asked) -> None:
+    """F-15-8: a move that an expression on the Placement took back is refused by that reason, not as "No change"."""
+    reason = "" if target.Placement.isSame(asked, 1e-7) else driven_placement(target)
+    if reason:
+        raise GeometryError(reason)
+
+
+def driven_placement(target) -> str:
+    """The sentence that an expression sets the Placement of `target`, "" when none does."""
+    driven = {str(path).lstrip("."): text for path, text in getattr(target, "ExpressionEngine", ())
+              if str(path).lstrip(".").startswith("Placement")}
+    if not driven:
+        return ""
+    return (f"{target.Label} cannot be moved there: its {', '.join(driven)} is set by an expression "
+            f"({', '.join(driven.values())}). Change or remove the expression first.")
+
+
 def assembly_place(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.PLACE (6.6): position a component.
 
     Parametric: Placement is a live property, so this is editable afterwards
     exactly as the matrix row declares.
     """
-    target = _object(ctx, str(_require(ctx, "target")))
+    picked = _object(ctx, str(_require(ctx, "target")))
+    target = placed_by(ctx, picked)
     params = ctx.command.params
     if params.get("position") is None and params.get("rotation") is None:
         # BUG-3691: a PLACE with nothing to place committed an empty "Assembly Place" undo step (as BUG-1904 Move)
@@ -2557,20 +2825,27 @@ def assembly_place(ctx: HandlerContext) -> None:
             f"CAD.ASSEMBLY.PLACE: no position or rotation was given for {target.Name}, so nothing would move. "
             "Pass position=[x, y, z] and/or rotation=<angle> (with axis=)."))
     if pose_as_shown(target, params, lambda name: _object(ctx, name)):
-        ctx.no_change = no_change_note(ctx.command.command_id, target)  # BUG-4232: D20, no undo step
+        ctx.no_change = no_change_note(ctx.command.command_id, picked)  # BUG-4232: D20, no undo step
         return
     placement = place_pose(target, params, lambda name: _object(ctx, name))
     before = RIGID if str(getattr(target, "TypeId", "")) == "App::Part" else getattr(target, "Shape", None)
     prior = ctx.revision.body_inventory.get(target.Name)
     from . import assembly_operations as AO  # noqa: PLC0415
+    from .drivers import set_pose  # noqa: PLC0415 - F-12-1
 
-    assembly, joints = AO.related(target)
-    broken = AO.violated(assembly) if joints else []
-    target.Placement = placement
+    assembly, joints = AO.related(picked)
+    broken, start = (AO.violated(assembly), AO.standing(assembly)) if joints else ([], None)
+    set_pose(target, placement)
     if joints:
-        AO.hold_relations(ctx, target, assembly, joints, broken)
+        if picked is not target:
+            _recompute(ctx, picked)
+        AO.hold_relations(ctx, picked, assembly, joints, broken, start)
     _recompute(ctx, target, unchanged=before)
+    refuse_driven_placement(target, placement)
     _carry_volume(before, target, prior)
+    if picked is not target:
+        _recompute(ctx, picked)
+        _record(ctx, picked, created=False)
     _record(ctx, target, created=False)
 
 
@@ -2686,8 +2961,76 @@ def _carry_volume(before, target, prior) -> None:
     shape_memo.remember_volume(shape_memo.in_own_frame(shape), float(volume))
 
 
+#: The most a count may be: as the operation that made the feature takes (F-16-14, F-16-15).
+_COUNT_LIMITS = {"NumberOfSteps": MAX_STEPS, **dict.fromkeys(
+    ("Occurrences", "NumberX", "NumberY", "NumberPolar"), MAX_INSTANCES)}
+#: F-16-6: the distances and angles between a pattern's copies.
+_STEP_PROPERTIES = {"PartDesign::LinearPattern": ("Offset", "Length", "Offset2", "Length2"),
+                    "PartDesign::PolarPattern": ("Angle", "Offset"), "ShapePattern": ("Spacing", "Spacing2")}
+
+
+def set_dimension(target, prop: str, value) -> None:
+    """Write one dimension of a feature (CAD.FEATURE.SET, CAD.FEATURE.EDIT); a value out of its limits is refused,
+    and so is one the property would clamp (F-16-4: a length of -5 was stored as 0)."""
+    import math  # noqa: PLC0415
+
+    limit = _COUNT_LIMITS.get(prop)
+    if limit is not None and value > limit:
+        raise input_error(GeometryError(f"{prop} must be at most {limit}; got {value}"))
+    kind = getattr(target, "TypeId", "")
+    if kind == "Part::FeaturePython":
+        kind = type(getattr(target, "Proxy", None)).__name__
+    if prop in _STEP_PROPERTIES.get(kind, ()) and abs(value) < 1e-9:
+        raise input_error(GeometryError(f"{prop} must not be zero"))
+    setattr(target, prop, value)
+    actual = getattr(target, prop)
+    actual = float(getattr(actual, "Value", actual))
+    if not math.isclose(actual, float(value), rel_tol=1e-10, abs_tol=1e-10):
+        if value < 0 and actual == 0:
+            raise input_error(GeometryError(f"{prop} must not be negative; got {value:g}"))
+        raise GeometryError(f"{prop} refused the requested value; its bounds would clamp it")
+
+
+def set_blend_size(obj, prop: str, value) -> str:
+    """Write a size of a Part fillet or chamfer into its edge rows; "old -> new". Another size stays (PLAN-038 F-3-3).
+
+    The first size takes the second along only where the two were equal, and only the edges that had the value
+    shown follow. The legs of an offset-face chamfer are all made from its one offset, so they scale with it."""
+    import math  # noqa: PLC0415
+
+    from .browser import blend_side  # noqa: PLC0415
+
+    size = to_mm(value)
+    if not math.isfinite(size) or size <= 0:
+        raise GeometryError(f"{prop} must be a positive length")
+    side, rows = blend_side(obj, prop), [tuple(row) for row in obj.Edges]
+    old = float(rows[0][side]) if rows else size
+    if "OffsetFaceDistance" in obj.PropertiesList:
+        obj.Edges = [(i, a * size / old, b * size / old) for i, a, b in rows]
+        obj.OffsetFaceDistance = float(obj.OffsetFaceDistance.Value) * size / old
+        return f"{prop} {old:g} -> {size:g} mm"
+    changed = []
+    for index, first, second in rows:
+        if math.isclose((first, second)[side - 1], old, rel_tol=1e-9):
+            if side == 2:
+                second = size
+            else:
+                first, second = size, size if math.isclose(first, second, rel_tol=1e-9) else second
+        changed.append((index, first, second))
+    obj.Edges = changed
+    return f"{prop} {old:g} -> {size:g} mm"
+
+
 def feature_set(ctx: HandlerContext) -> None:
     """Edit one native dimension and validate its dependents in one transaction."""
+    from .history import cutting, say_idle_cuts  # noqa: PLC0415
+
+    cuts = cutting(_object(ctx, str(_require(ctx, "object"))))
+    _feature_set(ctx)
+    say_idle_cuts(ctx, cuts)
+
+
+def _feature_set(ctx: HandlerContext) -> None:
     import math
 
     target = _object(ctx, str(_require(ctx, "object")))
@@ -2702,14 +3045,20 @@ def feature_set(ctx: HandlerContext) -> None:
         # PLAN-021 A5-27: a drawing view's Scale; a value the constraint would clamp is refused below.
         "App::PropertyFloatConstraint",
     }
-    from .browser import BLEND_PARAMETERS  # noqa: PLC0415
+    from .browser import blend_side  # noqa: PLC0415
+    from .drivers import refuse_driven  # noqa: PLC0415 - F-12-1
+    from .replay_feature import decimal_name, widen  # noqa: PLC0415
 
-    if BLEND_PARAMETERS.get(getattr(target, "TypeId", "")) == prop:
-        # TI-B-013: a constant blend's size lives in its Edges list.
-        size = to_mm(_require(ctx, "value"))
-        if not math.isfinite(size) or size <= 0:
-            raise GeometryError(f"{prop} must be a positive length")
-        target.Edges = [(edge[0], size, size) for edge in target.Edges]
+    prop = decimal_name(target, prop)
+    if blend_side(target, prop):
+        set_blend_size(target, prop, _require(ctx, "value"))  # TI-B-013: a blend's size lives in its Edges list
+        for obj in [target, *getattr(target, "InListRecursive", ())]:
+            _recompute(ctx, obj)
+            _record(ctx, obj, created=False)
+        return
+    from .solid_edit import set_body_limit  # noqa: PLC0415
+
+    if set_body_limit(target, prop, _require(ctx, "value")):
         for obj in [target, *getattr(target, "InListRecursive", ())]:
             _recompute(ctx, obj)
             _record(ctx, obj, created=False)
@@ -2773,9 +3122,12 @@ def feature_set(ctx: HandlerContext) -> None:
         raise GeometryError(f"{prop} is not an editable dimension")
     if getattr(target, "getEditorMode", lambda _: 0)(prop) == 1:
         raise GeometryError(f"{prop} is read-only")
-    if any(name == prop and expression for name, expression in getattr(target, "ExpressionEngine", ())):
-        raise GeometryError(f"{prop} is expression-driven; edit its driving parameter")
+    if prop == "Scale" and getattr(target, "FcBase", ""):  # F-8-4: a drawing view that followed its base view's scale
+        target.setExpression("Scale", None)
+    refuse_driven(target, prop)
     value = _require(ctx, "value")
+    prop = widen(target, prop, value)
+    kind = target.getTypeIdOfProperty(prop)
     if kind in ("App::PropertyLength", "App::PropertyDistance"):
         value = to_mm(value)
     elif kind == "App::PropertyAngle":
@@ -2799,6 +3151,9 @@ def feature_set(ctx: HandlerContext) -> None:
         value = to_scalar(value, bare_ok=True)
     if not math.isfinite(float(value)):
         raise GeometryError("Dimensions must be finite")
+    from .bim_ops import after_size_edit, before_size_edit  # noqa: PLC0415 - imports this package's handlers
+
+    before_size_edit(target, prop, value)
     if prop == "ShellThickness" and hasattr(target, "ShellOffsets"):
         # ISSUE-35: a closed shell's wall lives in the offsets it cuts away.
         if float(value) <= 0:
@@ -2809,12 +3164,8 @@ def feature_set(ctx: HandlerContext) -> None:
     if prop == "Refine" and "RefineIntent" in target.PropertiesList:
         target.RefineIntent = False  # BUG-2478: the user's own Refine replaces the one a refine rule kept
     snapshot = _dressup_before(ctx, target)
-    already = invalid_names(ctx.document) if snapshot else set()  # BUG-3870: before _dressup_after's recompute
-    setattr(target, prop, value)
-    actual = getattr(target, prop)
-    actual = getattr(actual, "Value", actual)
-    if not math.isclose(float(actual), float(value), rel_tol=1e-10, abs_tol=1e-10):
-        raise GeometryError(f"{prop} refused the requested value; its bounds would clamp it")
+    already = invalid_names(ctx.document, ctx) if snapshot else set()  # BUG-3870: before _dressup_after's recompute
+    set_dimension(target, prop, value)
     if type(getattr(target, "Proxy", None)).__name__ == "SurfaceThickenFeature":
         # BUG-295: the creation rule (offset1 + offset2 above the tolerance) holds for edits too.
         offset1, offset2, _, tolerance = target.Proxy.values(target)
@@ -2830,6 +3181,9 @@ def feature_set(ctx: HandlerContext) -> None:
     _recheck_refine(ctx, [target, *getattr(target, "InListRecursive", ())])
     if prop == "ShellThickness" and hasattr(target, "ShellOffsets"):
         _check_shell_edit(ctx, target)
+    elif prop == "Value" and target.TypeId == "Part::Thickness":
+        _check_thickness(target.Faces[0], target, target.Value.Value)
+    after_size_edit(ctx, target, prop)
 
 
 def _dressup_before(ctx: HandlerContext, target) -> dict:
@@ -2857,7 +3211,7 @@ def _dressup_after(ctx: HandlerContext, target, snapshot: dict, already: set = f
         ctx.modified.append(EntityRef("object", followed))
         ctx.warnings.append(f"{followed}: its edges were re-attached by geometry after the edit (the same "
                             f"edges, found again on the rebuilt shape)")
-    lost = [name for name in snapshot if _param._bad_state(doc.getObject(name))]
+    lost = [name for name in snapshot if name not in already and _param._bad_state(doc.getObject(name))]
     if lost:  # the recompute above would otherwise count them as broken before this command
         raise GeometryError(f"{ctx.command.command_id}: {target.Name} broke {', '.join(lost)}: its edges could not "
                             f"be found again on the rebuilt shape. The previous revision is preserved.")
@@ -2870,10 +3224,9 @@ def _set_revolve_axis(ctx: HandlerContext, target, prop: str, value) -> None:
     A profile the new axis would cross is refused in plain words, before anything changes."""
     from .handlers import revolve_axis_base, revolve_crossing, revolve_crossing_text, revolve_direction  # noqa: PLC0415
 
-    driven = [name for name, expression in getattr(target, "ExpressionEngine", ())
-              if expression and name.lstrip(".").split(".")[0] == prop]
-    if driven:
-        raise GeometryError(f"{prop} is expression-driven ({', '.join(driven)}); edit its driving parameter")
+    from .drivers import refuse_driven  # noqa: PLC0415 - F-12-1
+
+    refuse_driven(target, prop)
     if prop == "Base":
         if not isinstance(value, (list, tuple)) or len(value) != 3:
             raise input_error(GeometryError("CAD.FEATURE.SET: Base takes a point [x, y, z] (lengths)"))
@@ -2903,7 +3256,7 @@ def _check_shell_edit(ctx: HandlerContext, target) -> None:
     """Rebuild a shell whose thickness edit lost its wall (BUG-154), at most
     twice, and refuse the edit if it is still wrong. Inside CAD.BATCH the
     rebuild is deferred to the barrier, so there is nothing to probe yet."""
-    from .closed_shell import edit_probes, lost_walls  # noqa: PLC0415
+    from .closed_shell import edit_probes, edit_too_near, lost_walls  # noqa: PLC0415
 
     if getattr(ctx, "deferred", None) is not None:
         return
@@ -2912,11 +3265,11 @@ def _check_shell_edit(ctx: HandlerContext, target) -> None:
         if bad * 10 <= total:
             opening = getattr(target, "ShellOpening", None)
             if opening is None:
-                return
+                break
             lost = lost_walls(target.Base.Shape, target.Shape, opening.Source.Shape, list(opening.OpenFaces),
                               target.ShellThickness.Value, opening.Inward)
             if not lost:
-                return
+                break
             raise GeometryError(  # BUG-233: the opening may take only the opened faces' wall
                 f"CAD.FEATURE.SET: at ShellThickness {target.ShellThickness.Value:g} mm the opening of "
                 f"{target.Name} also removed the wall behind faces {lost}; the edit was undone.")
@@ -2925,10 +3278,15 @@ def _check_shell_edit(ctx: HandlerContext, target) -> None:
                 offset.touch()
             for obj in [target, *target.InListRecursive]:
                 _recompute(ctx, obj)
-    raise GeometryError(
-        f"CAD.FEATURE.SET: {target.Name}'s wall came out missing at {bad} of {total} probe points "
-        f"after three rebuilds at ShellThickness {target.ShellThickness.Value:g} mm; the edit was "
-        f"undone.")
+    else:
+        raise GeometryError(
+            f"CAD.FEATURE.SET: {target.Name}'s wall came out missing at {bad} of {total} probe points "
+            f"after three rebuilds at ShellThickness {target.ShellThickness.Value:g} mm; the edit was "
+            f"undone.")
+    if edit_too_near(target) is not None:  # F-2-15
+        raise GeometryError(
+            f"{target.Label} has no room for a {target.ShellThickness.Value:g} mm wall, so nothing was changed. "
+            f"Use a smaller thickness.")
 
 
 def discard_empty_sketch(ctx: HandlerContext) -> None:
@@ -2940,6 +3298,12 @@ def discard_empty_sketch(ctx: HandlerContext) -> None:
     _doc(ctx).removeObject(name)
     ctx.deleted.append(EntityRef("object", name))
     ctx.revision.body_inventory.pop(name, None)
+
+
+def _shown_areas(surface):
+    """BUG-4736: the feature showing the areas of `surface` no Pull has used, else `surface` itself."""
+    left = next((user for user in surface.InList if hasattr(user, "UsedAreas") and user.Regions == surface), None)
+    return surface if left is None else _shown_areas(left)
 
 
 def sync_sketch_regions(ctx: HandlerContext) -> None:
@@ -2980,7 +3344,7 @@ def sync_sketch_regions(ctx: HandlerContext) -> None:
     ctx.artifacts.append(
         OperationArtifact(kind="sketch_region_sync", payload={
             "source": source.Name,
-            "result": result.Name,
+            "result": _shown_areas(result).Name,
             "kind": outcome["kind"],
             "subelement": outcome.get("subelement"),
             "left_out": left_out,

@@ -164,8 +164,8 @@ def open_annotation_style():  # pragma: no cover - GUI
 
     return show_options("FoamCAD_AnnotationStyle", tr("Annotation Style"),
                         style_fields(name, values, fonts, selection), apply,
-                        instructions="Apply saves the style and gives it to the texts and dimensions in one undo step,"
-                                     " Esc cancels.",
+                        instructions=tr("Apply saves the style and gives it to the texts and dimensions in one undo step,"
+                                     " Esc cancels."),
                         prompt=tr("Set the style, then Apply."))
 
 

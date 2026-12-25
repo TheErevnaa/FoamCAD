@@ -131,6 +131,8 @@ def main():
         # A3-23 quick trim / extend
         FoamGui.Selection.clearSelection()
         undo0 = len(doc.UndoNames)
+        from Gui import options_host as _od1
+        _od1.launched(True)  # OD-1: as started by a double click, to go on
         FoamGui.runCommand("Draft_Trimex", 0)
         wait(500)
         click(live, view, vp, (9.0, 0.0, 0.0))

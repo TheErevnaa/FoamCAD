@@ -506,6 +506,10 @@ App::DocumentObjectExecReturn* Boolean::execute()
         }
         bool skipped = false;
         if (this->Refine.getValue()) {
+            // FoamCAD BUG-5120: as MultiFuse; in full the names doubled at every cut that made a groove wider
+            if (!res.Hasher) {
+                res.Hasher = getDocument()->getStringHasher();
+            }
             TopoShape refined = res.makeElementRefine();
             if (elementRefineIsSound(res, refined, BaseShape.Location())) {
                 res = refined;

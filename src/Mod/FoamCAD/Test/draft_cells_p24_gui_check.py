@@ -419,11 +419,12 @@ def hatch_after_edit(c):
 
 
 def fillet(c):
-    """BUG-2774: the Fillet card's default radius on two 20 mm lines is 5 mm and Done equals DRAFT.MODIFY fillet r=5."""
+    """BUG-2774: the Fillet card's default radius on two 20 mm lines is 5 mm and Done equals DRAFT.MODIFY fillet r=5
+    that removes the two lines: the card starts with "Delete original objects" on (BUG-4682), the operation without."""
     if not c.pair("Fillet", lines):
         return
     names = c.names(c.m)
-    ok, reply = c.ex("DRAFT.MODIFY", action="fillet", objects=[names["L1"], names["L2"]], radius=c.live.mm(5))
+    ok, reply = c.ex("DRAFT.MODIFY", action="fillet", objects=[names["L1"], names["L2"]], radius=c.live.mm(5), delete=True)
     c.select("L1.Edge1", "L2.Edge1")
     before = c.undo_count()
     c.live.open_tool("Draft_Fillet")

@@ -24,7 +24,7 @@ from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.params import input_error
 from . import material_library
 from .handlers import GeometryError, _object, _require
-from .material_names import DOMAIN_FLUID_PROPERTY, STORE_OBJECT, domain_fluid
+from .material_names import DOMAIN_FLUID_NAME_PROPERTY, DOMAIN_FLUID_PROPERTY, STORE_OBJECT, domain_fluid
 from .units import to_scalar
 LIST_LIMIT = 50
 
@@ -199,11 +199,13 @@ def _fluid_store(document):
                 view.ShowInTree = False
             except Exception:  # noqa: BLE001 - cosmetic only
                 pass
-    if DOMAIN_FLUID_PROPERTY not in (getattr(store, "PropertiesList", None) or ()):
-        store.addProperty("App::PropertyString", DOMAIN_FLUID_PROPERTY, "FoamCAD",
-                          "Library id of the domain fluid (CAD.MATERIAL.FLUID.SET; do not edit)")
+    for prop, what in ((DOMAIN_FLUID_PROPERTY, "Library id"), (DOMAIN_FLUID_NAME_PROPERTY, "Name")):
+        if prop in (getattr(store, "PropertiesList", None) or ()):
+            continue
+        store.addProperty("App::PropertyString", prop, "FoamCAD",
+                          what + " of the domain fluid (CAD.MATERIAL.FLUID.SET; do not edit)")
         try:
-            store.setPropertyStatus(DOMAIN_FLUID_PROPERTY, "Hidden")
+            store.setPropertyStatus(prop, "Hidden")
         except Exception:  # noqa: BLE001 - cosmetic only
             pass
     return store
@@ -236,9 +238,11 @@ def set_domain_fluid(ctx: HandlerContext) -> None:
             raise input_error(GeometryError(f"CAD.MATERIAL.FLUID.SET: {entry.id} ({entry.name}) is a solid; the "
                                             "domain fluid is a fluid of the library"))
     ident = entry.id if entry is not None else ""
-    if previous != ident:
+    name = entry.name if entry is not None else ""
+    if previous != ident or name != str(getattr(document.getObject(STORE_OBJECT), DOMAIN_FLUID_NAME_PROPERTY, "") or ""):
         store = _fluid_store(document)
         setattr(store, DOMAIN_FLUID_PROPERTY, ident)
+        setattr(store, DOMAIN_FLUID_NAME_PROPERTY, name)
         try:
             store.purgeTouched()  # nothing recomputes from the store
         except Exception:  # noqa: BLE001
@@ -260,7 +264,8 @@ def set_user_material(ctx: HandlerContext) -> None:
     """CAD.MATERIAL.USER.SET: add or change a material of the user's own folder (never the shipped library).
 
     ``name``, ``density`` (kg/m³) and ``kind`` ("solid", the default, or "fluid") make the record. Its id is
-    ``user.<name>``, so the same name again changes that material. ``source`` says where the values come
+    made from the name (``material_library.user_material_slot``: never the id or the file of another material), and
+    the same name again changes that material; ``id`` names the one to change, which may give it a new name. ``source`` says where the values come
     from; a fluid may give ``viscosity`` (Pa·s), ``specific_heat`` (J/(kg·K)) and ``conductivity`` (W/(m·K)).
     The file is user data outside the model: no undo step, and a dry run writes nothing.
     """
@@ -273,18 +278,27 @@ def set_user_material(ctx: HandlerContext) -> None:
         record = material_library.user_material_record(
             _require(ctx, "name"), kind, _number(_require(ctx, "density")), params.get("source") or "",
             fluid=fluid if kind == "fluid" else None)
-        replaced = material_library.library().get(record["id"]) is not None
-        path = None if ctx.dry_run else material_library.save_user_material(folder, record)
+        ident = params.get("id")
+        old = None
+        if folder is not None:
+            record["id"], _file, old = material_library.user_material_slot(folder, record["name"], ident)
+        path = None if ctx.dry_run else material_library.save_user_material(folder, record, ident)
     except material_library.MaterialError as exc:
         raise input_error(GeometryError(f"CAD.MATERIAL.USER.SET: {exc}")) from exc
     except OSError as exc:
         raise GeometryError(f"CAD.MATERIAL.USER.SET: the material file could not be written: {exc}") from exc
     entry = material_library.library().get(record["id"]) if path is not None else None
+    if entry is not None and old is not None and old.name != entry.name:
+        ctx.warnings.append(f"CAD.MATERIAL.USER.SET: your material '{old.name}' ({old.id}) was changed; its name is "
+                            f"now '{entry.name}'")
+    note = material_library.name_note(entry)
+    if note:
+        ctx.warnings.append(note)
     # D-B091-3: the written file is the artifact's path, so the panel says where it was saved (D-B036-6's
     # written-file line) instead of "No change"
     ctx.artifacts.append(OperationArtifact(kind="user_material", path=str(path) if path is not None else "", payload={
         "id": record["id"], "path": str(path) if path is not None else "",
-        "folder": str(folder) if folder else "", "replaced": replaced, "saved": path is not None,
+        "folder": str(folder) if folder else "", "replaced": old is not None, "saved": path is not None,
         "record": entry.record() if entry is not None else None,
         "density_text": entry.density_text() if entry is not None else ""}))
 

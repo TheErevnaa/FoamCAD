@@ -30,6 +30,7 @@
 #include <Base/Tools.h>
 
 #include "DimensionGeometry.h"
+#include "DrawBrokenView.h"
 #include "DrawUtil.h"
 #include "DrawViewPart.h"
 #include "DrawViewDetail.h"
@@ -37,6 +38,63 @@
 
 using namespace TechDraw;
 using DU = DrawUtil;
+
+namespace
+{
+//! Maps a 3d point, given relative to the view's current centroid, to where the view draws it:
+//! scaled, turned by the view's Rotation and with -Y up (BUG-4879, BUG-4886).
+class PointToDrawing
+{
+public:
+    explicit PointToDrawing(const DrawViewPart* dvp)
+        : m_dvp(dvp)
+        , m_detail(dynamic_cast<const DrawViewDetail*>(dvp))
+        , m_broken(dynamic_cast<const DrawBrokenView*>(dvp))
+        , m_rotation(Base::toRadians(dvp->Rotation.getValue()))
+    {
+        if (m_broken) {
+            m_centroid = dvp->getCurrentCentroid();
+        }
+    }
+
+    Base::Vector3d operator()(const Base::Vector3d& point) const
+    {
+        if (m_detail) {
+            return finish(m_detail->mapPoint3dToDetail(point));
+        }
+        if (m_broken) {
+            // the breaks are placed in model coordinates
+            return finish(DU::invertY(m_broken->mapPoint3dToView(point + m_centroid)));
+        }
+        return finish(m_dvp->projectPoint(point));
+    }
+
+    //! the same for a point that has to keep its position relative to anchor, whatever break
+    //! lies between them
+    Base::Vector3d operator()(const Base::Vector3d& point, const Base::Vector3d& anchor) const
+    {
+        if (!m_broken) {
+            return (*this)(point);
+        }
+        return (*this)(anchor) + finish(m_dvp->projectPoint(point - anchor));
+    }
+
+private:
+    Base::Vector3d finish(Base::Vector3d point) const
+    {
+        if (m_rotation != 0.0) {
+            point.RotateZ(-m_rotation);  // -Y is up here
+        }
+        return point * m_dvp->getScale();
+    }
+
+    const DrawViewPart* m_dvp;
+    const DrawViewDetail* m_detail;
+    const DrawBrokenView* m_broken;
+    double m_rotation;
+    Base::Vector3d m_centroid;
+};
+}  // namespace
 
 pointPair::pointPair(const pointPair& pp)
 {
@@ -73,18 +131,11 @@ void pointPair::scale(double factor)
 // project the points onto the dvp's paper plane.
 void pointPair::project(const DrawViewPart* dvp)
 {
-    auto detailView = dynamic_cast<const DrawViewDetail*>(dvp);
-    if (detailView) {
-        m_first = detailView->mapPoint3dToDetail(m_first) * detailView->getScale();
-        m_second = detailView->mapPoint3dToDetail(m_second) * detailView->getScale();
-        m_overrideFirst = detailView->mapPoint3dToDetail(m_overrideFirst) * detailView->getScale();
-        m_overrideSecond = detailView->mapPoint3dToDetail(m_overrideSecond) * detailView->getScale();
-        return;
-    }
-    m_first = dvp->projectPoint(m_first) * dvp->getScale();
-    m_second = dvp->projectPoint(m_second) * dvp->getScale();
-    m_overrideFirst = dvp->projectPoint(m_overrideFirst) * dvp->getScale();
-    m_overrideSecond = dvp->projectPoint(m_overrideSecond) * dvp->getScale();
+    const PointToDrawing toDrawing(dvp);
+    m_first = toDrawing(m_first);
+    m_second = toDrawing(m_second);
+    m_overrideFirst = toDrawing(m_overrideFirst);
+    m_overrideSecond = toDrawing(m_overrideSecond);
 }
 
 // map the points onto the dvp's XY coordinate system
@@ -180,8 +231,12 @@ void anglePoints::move(const Base::Vector3d& offset)
 // project the points onto the dvp's paper plane.
 void anglePoints::project(const DrawViewPart* dvp)
 {
-    m_ends.project(dvp);
-    m_vertex = dvp->projectPoint(m_vertex) * dvp->getScale();
+    // the legs keep their direction, and so the angle its value, across a break
+    const PointToDrawing toDrawing(dvp);
+    const Base::Vector3d vertex = m_vertex;
+    m_vertex = toDrawing(vertex);
+    m_ends.first(toDrawing(m_ends.first(), vertex));
+    m_ends.second(toDrawing(m_ends.second(), vertex));
 }
 
 // map the points onto the dvp's XY coordinate system
@@ -274,13 +329,23 @@ void arcPoints::move(const Base::Vector3d& offset)
 
 void arcPoints::project(const DrawViewPart* dvp)
 {
+    // a break moves the arc as a whole, also when its center lies beyond the break
+    const PointToDrawing toDrawing(dvp);
+    const Base::Vector3d anchor = isArc ? midArc : center;
     radius = radius * dvp->getScale();
-    center = dvp->projectPoint(center) * dvp->getScale();
-    onCurve.first(dvp->projectPoint(onCurve.first()) * dvp->getScale());
-    onCurve.second(dvp->projectPoint(onCurve.second()) * dvp->getScale());
-    arcEnds.first(dvp->projectPoint(arcEnds.first()) * dvp->getScale());
-    arcEnds.second(dvp->projectPoint(arcEnds.second()) * dvp->getScale());
-    midArc = dvp->projectPoint(midArc) * dvp->getScale();
+    center = toDrawing(center, anchor);
+    onCurve.first(toDrawing(onCurve.first(), anchor));
+    onCurve.second(toDrawing(onCurve.second(), anchor));
+    arcEnds.first(toDrawing(arcEnds.first(), anchor));
+    arcEnds.second(toDrawing(arcEnds.second(), anchor));
+    midArc = toDrawing(midArc, anchor);
+    if (isArc) {
+        // the direction from end to end as drawn: an edge whose axis points away from the viewer
+        // runs the other way on paper (BUG-4896)
+        const Base::Vector3d first = midArc - arcEnds.first();
+        const Base::Vector3d second = arcEnds.second() - midArc;
+        arcCW = first.x * second.y - first.y * second.x > 0.0;  // -Y is up here
+    }
 }
 
 // obsolete. see above
@@ -384,7 +449,7 @@ void areaPoint::move(const Base::Vector3d& offset)
 
 void areaPoint::project(const DrawViewPart* dvp)
 {
-    center = dvp->projectPoint(center) * dvp->getScale();
+    center = PointToDrawing(dvp)(center);
 }
 
 void areaPoint::invertY()

@@ -47,10 +47,13 @@ try:  # status-bar feedback for refusals (TI-B-011)
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from statusbar import user_error, user_message, user_warning  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
-    from . import tool_guidance
+    from .i18n import kernel_words, tr, trn
+    from .number_box import number_spin_box
+    from . import follow_model, tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
+    import follow_model  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 try:  # BUG-2459: a role code as drawn
     from .result_text import role_text
@@ -149,9 +152,12 @@ def _dock(name, title, area=None):  # pragma: no cover - requires a GUI session
     dock.setObjectName(name)
     body = QtGui.QWidget(dock)
     dock.setWidget(body)
-    window.addDockWidget(
-        QtCore.Qt.RightDockWidgetArea if area is None else area, dock
-    )
+    if area is None:
+        from .dock_style import add_right_dock  # noqa: PLC0415
+
+        add_right_dock(window, dock)
+    else:
+        window.addDockWidget(area, dock)
     return dock, body, True
 
 
@@ -340,8 +346,10 @@ def _follow_history(document):  # pragma: no cover - requires a GUI session
 def _run_followers():  # pragma: no cover - requires a GUI session
     # M7 D-B058-1/D-B034-6: a stepped open activates the new, still empty document before its content is
     # restored; a panel read then would build that document's session on nothing. Wait for the restore.
+    # BUG-4927: nor while an agent's view call has another document in front for the moment.
+    from .native_tasks import in_command  # noqa: PLC0415
     active = FoamApp.ActiveDocument
-    if active is not None and getattr(active, "Restoring", False):
+    if in_command() or active is not None and getattr(active, "Restoring", False):
         QtCore, _ = _qt()
         QtCore.QTimer.singleShot(100, _run_followers)
         return
@@ -408,7 +416,7 @@ def unit_spin(parent, value=0.0, *, kind="length", minimum=-1.0e6, maximum=1.0e6
     pair = QtGui.QWidget(parent)
     line = QtGui.QHBoxLayout(pair)
     line.setContentsMargins(0, 0, 0, 0)
-    spin = QtGui.QDoubleSpinBox(pair)
+    spin = number_spin_box(pair)
     spin.setDecimals(decimals)
     spin.setRange(minimum, maximum)
     spin.setValue(float(value))
@@ -498,7 +506,7 @@ class StateLine:  # pragma: no cover - requires a GUI session
 
     def set_state(self, key, detail=""):
         """Show preview state *key* (pending / ready / approximate / stale / invalid) with *detail*."""
-        self._show(key, panel_contract.preview_line(key, detail), panel_contract.PREVIEW_STATES[key].tip)
+        self._show(key, panel_contract.preview_line(key, detail), tr(panel_contract.PREVIEW_STATES[key].tip))
 
     def set_result(self, ok, text):
         """Show the outcome of a command: *text* as given, with the ready or invalid icon."""
@@ -1251,7 +1259,7 @@ def _merge_selected(dock):  # pragma: no cover - requires a GUI session
     try:
         operation, params = merge_request(current, selected)
     except ValueError as exc:
-        user_error(tr("[FoamCAD] Merge: %s\n") % exc)
+        user_error(tr("[FoamCAD] Merge: %s\n") % kernel_words(exc))
         return None
     warning = merge_warning(current, selected)
     from .commands import invoke  # noqa: PLC0415
@@ -1366,7 +1374,7 @@ def region_edit_message(operation_id, result) -> str:
         return ""
     if not getattr(result, "succeeded", False):
         return tr("%s refused: %s") % (tr(_EDIT_VERBS.get(operation_id, operation_id)),
-                                   getattr(result, "message", "") or getattr(result, "status", ""))
+                                   kernel_words(getattr(result, "message", "")) or getattr(result, "status", ""))
     payload = {}
     for artifact in getattr(result, "artifacts", ()) or ():
         if getattr(artifact, "kind", "") in _EDIT_ARTIFACTS.values():
@@ -1549,7 +1557,7 @@ def _export_csv(dock, path=None):  # pragma: no cover - requires a GUI session
         return None
     def done(result):   # 2D.2: written once its worker ends
         if result is None or not result.succeeded:
-            dock._foamcad_status.setText(getattr(result, "message", "") or tr("export failed"))
+            dock._foamcad_status.setText(kernel_words(getattr(result, "message", "")) or tr("export failed"))
             return
         payload = artifact(result, "regions_csv")
         with open(path, "w", encoding="utf-8", newline="") as handle:
@@ -1608,6 +1616,7 @@ _PRIMARY_PARAMETERS = {'Length', 'LengthFwd', 'LengthRev', 'Width', 'Height',
                        'Depth', 'TipAngle', 'CounterboreDiameter', 'CounterboreDepth',
                        'CountersinkDiameter', 'CountersinkAngle', 'Value',
                        'Ruled', 'MaxDegree',  # Part::Loft (ISSUE-31)
+                       'UpToOffset', 'FollowBody',  # a pad that ends at a body (PLAN-038 F-3-10)
                        'ShellThickness'}  # closed shell (ISSUE-35)
 #: Internal tool objects whose dimensions belong to the feature that owns them
 #: (TI-B-013): the user edits the Hole's diameter, not a "HoleTool" node.
@@ -1640,7 +1649,10 @@ def _dimension_unit(parameter):
 
 def feature_parameters(parameters, advanced=False):
     """Essential dimensions first; retain every underlying field on demand."""
-    return sorted((p for p in parameters if advanced or p.name in _PRIMARY_PARAMETERS),
+    # PLAN-038 F-3-3: Size2 is the second distance of a Part chamfer; PartDesign's has a property of that name that
+    # is not always in use, so it stays under the advanced fields.
+    return sorted((p for p in parameters if advanced or p.name in _PRIMARY_PARAMETERS
+                   or (p.name, p.type_id) == ('Size2', 'App::PropertyLength')),
                   key=lambda p: (p.name not in _PRIMARY_PARAMETERS, p.name))
 
 
@@ -1785,6 +1797,9 @@ def _refresh_features(dock):  # pragma: no cover - requires a GUI session
         dock._foamcad_status.setText(tr("feature tree unavailable: %s") % (exc,))
         return
 
+    from foamcad.cad.solid_edit import length_follows  # noqa: PLC0415
+
+    from .i18n import kernel_words  # noqa: PLC0415
     from . import tree_state  # noqa: PLC0415
     from . import icon_cache as _icon_cache  # noqa: PLC0415
 
@@ -1821,6 +1836,8 @@ def _refresh_features(dock):  # pragma: no cover - requires a GUI session
             )
             row.setData(0, QtCore.Qt.UserRole, parameter)
             row.setData(1, QtCore.Qt.UserRole, owner)
+            if parameter.name == "Length":
+                row.setToolTip(2, kernel_words(length_follows(document.getObject(owner))))
         item.setExpanded(True)
         if bar_after is not None and positions.get(node.name) == bar_after:
             _add_bar_row(tree, QtGui, tree_state.bar_text(model.bar, model))
@@ -1918,9 +1935,12 @@ def _feature_menu(dock, position):  # pragma: no cover - requires a GUI session
         return done
 
     if picked is not None and picked is to_folder:
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
         text, accepted = QtGui.QInputDialog.getText(
             tree, tr("Move to folder"), tr("Folder (Parent/Child, up to 4 levels):"), text=node.folder)
-        if accepted:
+        if accepted and not document_left(before):
             invoke("CAD.BODY.FEATURE_FOLDER", features=[node.name], folder=text, then=reported("Move to folder"))
         return
     if picked is not None and picked is from_folder:
@@ -1986,6 +2006,9 @@ def _edit_feature(dock):  # pragma: no cover - requires a GUI session
         dock._foamcad_status.setText(tr('Document changed. Refresh before editing.'))
         return
     parameter = item.data(0, QtCore.Qt.UserRole)
+    if item.toolTip(2):  # PLAN-038 F-3-10: the length of a pad that ends at a body
+        dock._foamcad_status.setText(item.toolTip(2))
+        return
     if parameter.is_driven:
         dock._foamcad_status.setText(tr("Expression-controlled: {expression}").format(
                                          expression=str(parameter.expression)))
@@ -2004,9 +2027,12 @@ def _edit_feature(dock):  # pragma: no cover - requires a GUI session
         value, accepted = QtGui.QInputDialog.getInt(dock, tr('Edit dimension'), label,
                                                    int(parameter.value), -2147483647, 2147483647)
     else:
-        value, accepted = QtGui.QInputDialog.getDouble(dock, tr('Edit dimension'), label,
-                                                      float(parameter.value), -1.0e9, 1.0e9, 6)
-    if not accepted:
+        from .number_box import ask_number  # noqa: PLC0415
+
+        value, accepted = ask_number(dock, tr('Edit dimension'), label, float(parameter.value))
+    from .options_host import document_left  # noqa: PLC0415
+
+    if not accepted or document_left(document):  # BUG-5047
         return
     from .commands import invoke, when_done
 
@@ -2017,7 +2043,7 @@ def _edit_feature(dock):  # pragma: no cover - requires a GUI session
     try:
         when_done(edit_feature_parameter(name, parameter, value, invoke), done)
     except Exception as exc:
-        dock._foamcad_status.setText(str(exc))
+        dock._foamcad_status.setText(kernel_words(exc))
 
 
 # ==========================================================================
@@ -2113,8 +2139,11 @@ def show_creation_panel(kind="box"):  # pragma: no cover - requires a GUI sessio
     create, close = buttons["Done"], buttons["Cancel"]
     create.setToolTip(tr("Create the %s") % kind)
     create.setDefault(True)
+    from .doc_scoped import belong  # noqa: PLC0415
+
+    left = belong(dock, dock.close)  # F-12-16
     create.clicked.connect(
-        lambda: _create_primitive(kind, fields, units, position, position_units, name, frame)
+        lambda: None if left() else _create_primitive(kind, fields, units, position, position_units, name, frame)
     )
     close.clicked.connect(dock.close)
 
@@ -2253,8 +2282,11 @@ def show_section_panel():  # pragma: no cover - requires a GUI session
 
     dock, body, is_new = _dock("FoamCADSectionEdit", tr("FoamCAD Section View"))
     if not is_new:
+        if _section_document(dock) is None or _section_document(dock) is not FoamApp.ActiveDocument:
+            _apply_section(dock)  # PLAN-038 N2: it was closed, or it clips another document: the tool clips this one
         return dock
 
+    _watch_section_planes(dock)
     layout = QtGui.QVBoxLayout(body)
     from .options_host import _check_class  # noqa: PLC0415 - BUG-4071: rows that take a click anywhere on them
 
@@ -2367,6 +2399,7 @@ def show_section_panel():  # pragma: no cover - requires a GUI session
     dock._foamcad_flip = flip
     dock._foamcad_keep = keep
     dock._foamcad_clip = None
+    dock._foamcad_clip_document = ""
     dock._foamcad_cap = cap
     dock._foamcad_cap_nodes = []
     dock._foamcad_custom = (0.0, 0.0, 1.0)
@@ -2470,6 +2503,10 @@ class _SectionPlanePicks:  # pragma: no cover - requires a GUI session
         if obj is None:
             return
         face = obj.getSubObject(sub) if sub else None
+        if face is not None:  # the name is the object's own: the containers above it place the face
+            from foamcad.cad.partdesign import container_frame  # noqa: PLC0415
+
+            face = face.transformed(container_frame(obj).toMatrix())
         placement = None
         if not sub:
             p = obj.getGlobalPlacement()
@@ -2491,7 +2528,7 @@ def _offset_mm(dock):
 
 def _section_changed(dock):  # pragma: no cover - requires a GUI session
     if dock._foamcad_enabled.isChecked():
-        _apply_section(dock)
+        _apply_section(dock, _section_graph(dock) if _section_document(dock) is not None else None)
     else:
         _describe_section(dock)
 
@@ -2539,20 +2576,28 @@ def _scene_graph():  # pragma: no cover - requires a GUI session
     return view.getSceneGraph()
 
 
-def _section_effects():  # pragma: no cover - requires a GUI session
+def _section_document(dock):
+    """F-10-6: the document whose view the section clips, or None; another one may be active meanwhile."""
+    if getattr(dock, "_foamcad_clip", None) is None:
+        return None
+    return FoamApp.listDocuments().get(getattr(dock, "_foamcad_clip_document", ""))
+
+
+def _section_effects(dock):  # pragma: no cover - requires a GUI session
     """BUG-4710: the section's clip or caps changed: the scene effects follow at once (shadows step aside, the
     ambient-occlusion depth pass is clipped and capped as the view is), not at the rig's next poll."""
     try:
         from .scene_fx import rig  # noqa: PLC0415
 
-        rig.schedule_sync(FoamApp.ActiveDocument)  # OD-6: the sectioned document, not every open one
+        rig.schedule_sync(_section_document(dock) or FoamApp.ActiveDocument)  # OD-6: the sectioned document, not every open one
     except Exception as exc:  # noqa: BLE001 - a display helper never breaks the section
         FoamApp.Console.PrintLog("[FoamCAD] section: scene effects not updated: %s\n" % exc)
 
 
-def _apply_section(dock):  # pragma: no cover - requires a GUI session
-    """Insert (or move) the clip plane at the panel's plane, with its dragger (PLAN-021 A4-06)."""
-    graph = _scene_graph()
+def _apply_section(dock, graph=None):  # pragma: no cover - requires a GUI session
+    """Insert (or move) the clip plane at the panel's plane, with its dragger (PLAN-021 A4-06); in the active view, or
+    in the one of *graph*."""
+    graph = _scene_graph() if graph is None else graph
     if graph is None:
         _clear_section(dock)
         dock._foamcad_status.setText(tr("no active 3D view to clip"))
@@ -2581,13 +2626,15 @@ def _apply_section(dock):  # pragma: no cover - requires a GUI session
         slim_section_jack(clip)
         dock._foamcad_clip = clip
         dock._foamcad_clip_graph = graph  # BUG-4350: removed from this view's graph, whichever view is active then
+        dock._foamcad_clip_document = FoamGui.ActiveDocument.Document.Name
+        follow_model.watch("section", dock._foamcad_clip_document, lambda: _schedule_section_caps(dock))  # F-10-6
         sensor = coin.SoFieldSensor(lambda *_: _section_dragged(dock), None)
         sensor.attach(clip.plane)
         dock._foamcad_sensor = sensor
         # BUG-2589: no dragger callback here. Coin calls a pivy dragger callback from C++ without the interpreter
         # lock (LIVE-001), so a finish callback faulted in PyObject_Malloc on a real release. The sensor above
         # restarts the cap timer on every plane move, so the caps land _CAP_DELAY_MS after the last move.
-        _section_effects()
+        _section_effects(dock)
     else:
         _remove_section_caps(dock, graph)
     dock._foamcad_plane_set = (tuple(normal), offset)
@@ -2825,7 +2872,7 @@ def _drop_section_caps_later(dock):  # pragma: no cover - requires a GUI session
     The plane's field sensor fires inside Coin's event traversal while the dragger moves; removing scene
     nodes there frees what the traversal still walks (a crash once a cap exists)."""
     def drop():
-        graph = _scene_graph()
+        graph = _section_graph(dock)
         if graph is not None:
             _remove_section_caps(dock, graph)
 
@@ -2862,8 +2909,55 @@ def _remove_section_caps(dock, graph):  # pragma: no cover - requires a GUI sess
         except Exception:  # noqa: BLE001 - the view may already be gone
             pass
     if getattr(dock, "_foamcad_cap_nodes", ()):
-        _section_effects()
+        _section_effects(dock)
     dock._foamcad_cap_nodes = []
+
+
+def _each_body_once(objects):
+    """PLAN-038 F-10-2: *objects* without those another one shows as well: an App::Part whose members are listed (its
+    Shape is their copy), and the features of a Body that is listed (the Body shows its last one)."""
+    listed, repeated = {o.Name for o in objects}, set()
+    for obj in objects:
+        holder = obj.getParentGeoFeatureGroup() if hasattr(obj, "getParentGeoFeatureGroup") else None
+        while holder is not None:
+            if holder.Name in listed:
+                repeated.add(obj.Name if holder.isDerivedFrom("PartDesign::Body") else holder.Name)
+            holder = holder.getParentGeoFeatureGroup()
+    return [o for o in objects if o.Name not in repeated]
+
+
+def _insert_cap(graph, node):  # pragma: no cover - requires a GUI session
+    """Put a cap ahead of the section's clip plane, so that one does not eat it. The planes of the Section Planes
+    dialog stand further back; the cap holds them as well, so they cut it like the body (F-10-16)."""
+    from pivy import coin  # noqa: PLC0415
+
+    for index in range(graph.getNumChildren()):
+        plane = graph.getChild(index)
+        if plane.getTypeId() == coin.SoClipPlane.getClassTypeId():  # not the section's own, a manipulator
+            node.insertChild(plane, node.getNumChildren() - 1)
+    graph.insertChild(node, 0)
+
+
+def _watch_section_planes(dock):  # pragma: no cover - requires a GUI session
+    """The caps are made again when the Section Planes dialog opens or closes: it brings its planes and takes them."""
+    from .view_tools import _clipping_dialogs  # noqa: PLC0415
+
+    QtCore, QtGui = _qt()
+
+    def again(*_args):
+        try:
+            if dock._foamcad_clip is not None:
+                _schedule_section_caps(dock)
+        except RuntimeError:  # the window is closing
+            pass
+
+    def toggled(*_args):
+        for dialog in _clipping_dialogs(FoamGui.getMainWindow(), QtGui):
+            dialog.destroyed.connect(again)
+        again()
+
+    for action in FoamGui.Command.get("Std_ToggleClipPlane").getAction():
+        action.triggered.connect(lambda *_args: QtCore.QTimer.singleShot(0, toggled))
 
 
 def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no cover - requires a GUI session
@@ -2879,13 +2973,17 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
     if not dock._foamcad_cap.isChecked():
         return
     from . import section_cap  # noqa: PLC0415
-    from .commands_selecttools import visible_solids  # noqa: PLC0415
+    from .commands_selecttools import _deleted, visible_solids  # noqa: PLC0415
+    from .placed_picks import placed_shape  # noqa: PLC0415 - F-10-2: capped where the view shows the body
 
     from foamcad.cad.section_cap import CAP_FACE_LIMIT, plane_misses  # noqa: PLC0415
 
-    document = FoamApp.ActiveDocument
-    chosen = [o for o in FoamGui.Selection.getSelection() if getattr(o, "Shape", None) is not None]
-    bodies = [o for o in chosen or visible_solids(document) if not plane_misses(o.Shape.BoundBox, normal, offset)]
+    document = _section_document(dock)
+    if document is None:  # closed meanwhile
+        return
+    chosen = [o for o in FoamGui.Selection.getSelection(document.Name) if getattr(o, "Shape", None) is not None]
+    bodies = [o for o in _each_body_once(chosen or visible_solids(document))
+              if not plane_misses(placed_shape(o).BoundBox, normal, offset)]
     if not getattr(dock, "_foamcad_cap_ticked", False):  # BUG-2404: no cap compute on a large body unasked
         large = [o for o in bodies if len(o.Shape.Faces) > CAP_FACE_LIMIT]
         bodies = [o for o in bodies if o not in large]
@@ -2898,8 +2996,12 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
         if getattr(dock, "_foamcad_cap_run", 0) != run or index >= len(bodies):
             return
         obj = bodies[index]
+        if _deleted(obj):  # BUG-5119: since the turn before
+            if sliced:
+                cap(index + 1)
+            return
         try:
-            faces = section_cap.cap_faces(obj.Shape, normal, offset)
+            faces = section_cap.cap_faces(placed_shape(obj), normal, offset)
             view = getattr(obj, "ViewObject", None)
             rgb = section_cap.cap_colour(getattr(view, "ShapeColor", (0.85, 0.45, 0.35)))  # BUG-3653
             node = section_cap.cap_node(faces, rgb) if faces else None
@@ -2907,9 +3009,9 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
             FoamApp.Console.PrintLog("[FoamCAD] section cap skipped for %s: %s\n" % (obj.Name, exc))
             node = None
         if node is not None:
-            graph.insertChild(node, 0)  # ahead of the clip plane, so the clip does not eat it
+            _insert_cap(graph, node)
             dock._foamcad_cap_nodes.append(node)
-            _section_effects()
+            _section_effects(dock)
         if sliced:
             _qt()[0].QTimer.singleShot(0, lambda: cap(index + 1))
 
@@ -2922,8 +3024,9 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
             return
         from foamcad.cad.section_cap import faces_from_brep  # noqa: PLC0415 - geometry stays in the kernel
 
+        left = [o for o in bodies if not _deleted(o)]  # BUG-5119: deleted, or the document closed, meanwhile
         made = 0
-        for obj in bodies:
+        for obj in left:
             text = payload.get("caps", {}).get(obj.Name)
             if not text:
                 continue
@@ -2931,19 +3034,19 @@ def _add_section_caps(dock, graph, normal, offset, sliced=False):  # pragma: no 
             rgb = section_cap.cap_colour(getattr(view, "ShapeColor", (0.85, 0.45, 0.35)))  # BUG-3653
             node = section_cap.cap_node(faces_from_brep(text), rgb)
             if node is not None:
-                graph.insertChild(node, 0)  # ahead of the clip plane, so the clip does not eat it
+                _insert_cap(graph, node)
                 dock._foamcad_cap_nodes.append(node)
                 made += 1
-                _section_effects()
+                _section_effects(dock)
         for name, error in payload.get("errors", {}).items():
             FoamApp.Console.PrintLog("[FoamCAD] section cap skipped for %s: %s\n" % (name, error))
-        _cap_status(dock, tr("Capped %d of %d bodies") % (made, len(bodies)))
+        _cap_status(dock, tr("Capped %d of %d bodies") % (made, len(left)) if left else "")
 
     if sliced and bodies:
         try:
             from . import section_cap_jobs  # noqa: PLC0415
 
-            section_cap_jobs.submit([(o.Name, o.Shape) for o in bodies], normal, offset, run, landed)
+            section_cap_jobs.submit([(o.Name, placed_shape(o)) for o in bodies], normal, offset, run, landed)
         except Exception as exc:  # noqa: BLE001 - no worker: cap in the GUI, one body per turn
             FoamApp.Console.PrintLog("[FoamCAD] section cap worker unavailable: %s\n" % exc)
         else:
@@ -3060,6 +3163,7 @@ def _clear_section(dock):  # pragma: no cover - requires a GUI session
     clip = getattr(dock, "_foamcad_clip", None)
     if clip is None:
         return
+    follow_model.unwatch("section")
     timer = getattr(dock, "_foamcad_cap_timer", None)
     if timer is not None:
         timer.stop()
@@ -3074,7 +3178,7 @@ def _clear_section(dock):  # pragma: no cover - requires a GUI session
             graph.removeChild(clip)
         except Exception:  # noqa: BLE001 - the view may already be gone
             pass
-        _section_effects()
+        _section_effects(dock)
     dock._foamcad_cap_nodes = []
     dock._foamcad_clip = None
     dock._foamcad_clip_graph = None

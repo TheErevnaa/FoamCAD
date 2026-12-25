@@ -61,6 +61,16 @@ def fx_boxes(doc):
         o.Shape = Part.makeBox(10, 10, 10, App.Vector(*at))
 
 
+def _panel_words():
+    """Every label text of the options panel ('' when closed). GUI thread."""
+    from PySide import QtWidgets
+    from Gui.options_host import _find
+    dock = _find()
+    if dock is None or not dock.isVisible():
+        return ""
+    return " | ".join(w.text() for w in dock.findChildren(QtWidgets.QLabel) if w.isVisible())
+
+
 class Run:
     def __init__(self, live, lane):
         self.live, self.lane, self.c = live, lane, live.c
@@ -206,8 +216,15 @@ class Run:
             after = self.wait_undo(before["undo"])
         else:
             sent = self.c.tool("input_keys", keys=["Return"], wait_ms=1500)[0] or {}
-            after = self.wait_undo(before["undo"], 6.0 if sent.get("activated_window") else 12.0)
-            if after["undo"] == before["undo"] and sent.get("activated_window"):
+            asked = on_gui(_panel_words)
+            after = self.wait_undo(before["undo"], 6.0 if "press Enter again" in asked or sent.get("activated_window")
+                                   else 12.0)
+            if after["undo"] == before["undo"] and "press Enter again" in asked:
+                # Nothing typed in a form with a value field: the first Return only asks (D5, BUG-4221).
+                self.lane.note("%s: the first Return with nothing typed asked once; pressed again" % label)
+                self.c.tool("input_keys", keys=["Return"], wait_ms=1500)
+                after = self.wait_undo(before["undo"])
+            elif after["undo"] == before["undo"] and sent.get("activated_window"):
                 # The window was not active (another application in front): the press went to activating it.
                 self.lane.note("%s: Return reached %s only after activating the window; pressed again"
                                % (label, (sent.get("receiver") or {}).get("class")))

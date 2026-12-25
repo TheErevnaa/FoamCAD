@@ -23,6 +23,8 @@
 #ifndef GUI_GRAPHVIZVIEW_H
 #define GUI_GRAPHVIZVIEW_H
 
+#include <App/DocumentObserver.h>
+
 #include "MDIView.h"
 
 
@@ -71,7 +73,7 @@ private:
     void updateSvgItem(const App::Document& doc);
     void disconnectSignals();
 
-    const App::Document& doc;
+    const App::DocumentWeakPtrT doc;  // FoamCAD BUG-5047: the view stays when its document closes
     std::string graphCode;
     QGraphicsScene* scene;
     QGraphicsView* view;

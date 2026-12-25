@@ -26,6 +26,7 @@ from typing import Any
 
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import OperationArtifact
+from . import assembly_joint_repair as joint_repair
 
 #: Bisection steps used by ``stop_at_collision`` (1/256 of the move).
 _BISECT_STEPS = 8
@@ -62,6 +63,22 @@ def _fail(ctx: HandlerContext, message: str):
 
 # ------------------------------------------------------------------ flexible
 
+def _rename_ends(AO, assembly, target) -> None:
+    """BUG-5003: a joint names the part that moves: the sub-assembly while it is rigid (``Sub``, ``Part.Face1``), its
+    part while it is flexible (``Part``, ``Face1``). The solver wrote the pose of the whole into the part otherwise."""
+    inside = {member.Name for member in target.Group}
+    for joint in getattr(AO._existing_joint_group(assembly), "Group", ()):
+        for prop in ("Reference1", "Reference2"):
+            ref = getattr(joint, prop, None)
+            if not ref or not ref[1]:
+                continue
+            part, _dot, _rest = ref[1][0].partition(".")
+            if target.Rigid and ref[0].Name in inside:
+                setattr(joint, prop, (target, [f"{ref[0].Name}.{sub}" for sub in ref[1]]))
+            elif not target.Rigid and ref[0] is target and part in inside:
+                setattr(joint, prop, (assembly.Document.getObject(part), [sub.partition(".")[2] for sub in ref[1]]))
+
+
 def set_flexible(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.FLEXIBLE: a sub-assembly occurrence moves as one rigid body, or its parts move."""
     _GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
@@ -79,11 +96,20 @@ def set_flexible(ctx: HandlerContext) -> None:
             raise _fail(ctx, f"{target.Label} is not a sub-assembly occurrence; insert the sub-assembly "
                              "as a component (Assembly > Insert) and toggle that occurrence")
     changed = False
+    errors = AO.relation_errors(assembly)
+    stray = joint_repair.left_over(assembly.Document)  # F-6-13: with the toggle, in its undo step
     for target in targets:
+        copies, others = stray.get(target.Name, ((), ()))
+        joint_repair.remove_left_over(assembly.Document, copies)
+        ctx.warnings.extend(joint_repair.left_over_warnings(copies, others, removed=True))
         before = bool(target.Rigid)
         target.Rigid = not flexible
-        changed = changed or before != bool(target.Rigid)
+        if before != bool(target.Rigid):
+            changed = True
+            _rename_ends(AO, assembly, target)
     _recompute(ctx, assembly)
+    if changed:
+        AO.settle(ctx, assembly, [], errors)  # a rigid sub-assembly cannot follow every joint a flexible one did
     for target in targets:
         _record(ctx, target, created=False)
     _emit(ctx, "flexible", assembly=assembly.Name, target=targets[0].Name,
@@ -114,11 +140,13 @@ def _delta(ctx, fraction: float):
 
 
 def _collisions(assembly, target_names: set, tolerance: float) -> list[dict]:
-    """Other parts the dragged occurrence's parts penetrate (common volume above the noise floor)."""
+    """Other parts the dragged occurrence's parts penetrate (common volume above the noise floor), and those that
+    could not be compared with it (BUG-4909: not known to be clear)."""
     from . import handlers as geometry
-    entries = _tools().leaf_occurrences(assembly)
-    moving = [e for e in entries if target_names & set(e["chain"][1:])]
-    fixed = [e for e in entries if not target_names & set(e["chain"][1:])]
+    from .overlap import measure
+    entries = _tools().leaf_occurrences(assembly, stand_ins=True)  # F-6-3: a lightweight part far away is no hindrance
+    moving = [e for e in entries if not target_names.isdisjoint(e["chain"][1:])]
+    fixed = [e for e in entries if target_names.isdisjoint(e["chain"][1:])]
     rows = []
     for left in moving:
         box = left["shape"].BoundBox
@@ -126,15 +154,27 @@ def _collisions(assembly, target_names: set, tolerance: float) -> list[dict]:
         for right in fixed:
             if not box.intersect(right["shape"].BoundBox):
                 continue
-            common = left["shape"].common(right["shape"])
-            volume = abs(float(getattr(common, "Volume", 0.0)))
-            area = float(getattr(common, "Area", 0.0))
-            if volume <= 1.0e-9:
-                area = geometry._contact_area(left["shape"], right["shape"])
-            if volume > geometry.interference_threshold(area, tolerance, None):
+            light = next((e for e in (left, right) if e.get("lightweight")), None)
+            if light is not None:  # it is within the box of the part: whether it touches the part is not known
+                reason = f"not compared, because {light['label']} is lightweight"
+                rows.append({"moving": left["name"], "other": right["name"], "common_volume_mm3": None,
+                             "comparison_failed": reason,
+                             "lightweight": True})
+                continue
+            found = measure(left["shape"], right["shape"], tolerance)
+            if found.failed or found.exceeds(geometry.interference_threshold(found.area, tolerance, None)):
                 rows.append({"moving": left["name"], "other": right["name"],
-                             "common_volume_mm3": round(volume, 6)})
+                             "common_volume_mm3": None if found.volume is None else round(found.volume, 6),
+                             "comparison_failed": found.failed})
     return rows
+
+
+class _Held(Exception):
+    """The move takes a joint past a limit that the dragged part alone cannot be taken back from."""
+
+    def __init__(self, row):
+        super().__init__(row["joint"])
+        self.row = row
 
 
 def drag_solve(ctx: HandlerContext) -> None:
@@ -143,6 +183,8 @@ def drag_solve(ctx: HandlerContext) -> None:
 
     from ..prep.policy import DEFAULT_TOLERANCE_MM
     _GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
+    from . import assembly_couplings as couplings
+    from .assembly_export import components_below
     AO, cfg = _AO(), _cfg()
     params = ctx.command.params
     assembly = AO._assembly(ctx)
@@ -156,50 +198,105 @@ def drag_solve(ctx: HandlerContext) -> None:
     check = params.get("collision", True) or params.get("stop_at_collision", False)
     stop = params.get("stop_at_collision", False)
     tolerance = DEFAULT_TOLERANCE_MM
-    solve = getattr(assembly, "solve", None)
-    if not callable(solve):
+    if not callable(getattr(assembly, "solve", None)):
         raise _fail(ctx, "the native solver is unavailable in this runtime")
+    if target.Name in couplings.fixed_names(assembly):
+        raise _fail(ctx, f"{target.Label} is fixed, so it cannot be dragged. Release it first (Fix / Float), or place it "
+                         "with Move")
     start_placements = cfg._capture_placements(assembly)
     start = target.Placement
     names = {target.Name}
     notes = []
     broken = AO.violated(assembly)
+    in_step, bounds, stops = couplings.states(assembly), couplings.limits(assembly), []
+    whole = _delta(ctx, 1.0)
+    turn = abs(_tools()._deg(params["rotation"])) if params.get("rotation") is not None else 0.0
+    parts = couplings.steps(in_step, bounds, turn, whole.Base.Length)
 
     def pose(fraction: float):
         """Put the target at ``fraction`` of the move, solve, return (code, collisions)."""
         cfg._apply_placements(assembly, start_placements)
+        stops.clear()
+        was, last, code, count = in_step, {}, 0, max(1, math.ceil(parts * fraction))
+        for step in range(1, count + 1):
+            code = place(fraction * step / count, was)
+            if code:
+                break
+            held, over = couplings.keep_limits(assembly, target, bounds, was, last) if bounds else ([], [])
+            if over:
+                raise _Held(over[0])
+            stops.extend(held)
+            if held:
+                break
+            if step < count and was:
+                was = couplings.states(assembly)
+        lost = AO.broken_labels(assembly, broken) if code == 0 else []
+        if lost:
+            refuse(lost)
+        return code, (_collisions(assembly, names, tolerance) if check else [])
+
+    def refuse(labels):
+        cfg._apply_placements(assembly, start_placements)
+        raise _fail(ctx, f"{target.Label} cannot go there while {', '.join(labels)} "
+                         f"hold{'s' if len(labels) == 1 else ''} it")
+
+    def place(fraction: float, was) -> int:
         # M7 D-B052-7: the rotation turns the occurrence about its own origin (the axis passes through it, as the
         # parameter says), not about the assembly origin; the translation moves it in assembly coordinates
         delta = _delta(ctx, fraction)
         target.Placement = FoamApp.Placement(start.Base + delta.Base, delta.Rotation.multiply(start.Rotation))
-        code = int(solve(False))
+        # a joint that did not hold before either does not stop the drag
+        code, left = couplings.solve_in_step(assembly, target, was)
         if code not in (0, -6):
             raise _fail(ctx, f"the native solver returned {code} ({AO.solver_meaning(code)}); "
                              "the dragged pose conflicts with the joints")
-        lost = AO.broken_labels(assembly, broken) if code == 0 else []
-        if lost:
-            cfg._apply_placements(assembly, start_placements)
-            raise _fail(ctx, f"{target.Label} cannot go there while {', '.join(lost)} "
-                             f"hold{'s' if len(lost) == 1 else ''} it")
-        return code, (_collisions(assembly, names, tolerance) if check else [])
+        if left:
+            refuse([assembly.Document.getObject(name).Label for name in left])
+        return code
 
-    code, hits = pose(1.0)
-    reached = 1.0
-    if stop and hits:
-        lo, hi = 0.0, 1.0
-        _code0, clear = pose(0.0)
+    def known(hits):  # a part shown as a box is named, but does not stop the drag: nothing is known of it
+        return [row for row in hits if not row.get("lightweight")]
+
+    reached, held = 1.0, []
+    try:
+        code, hits = pose(1.0)
+    except _Held as past:  # a limit of a joint farther along: the largest part of the move that keeps it
+        held, lo, hi = [past.row], 0.0, 1.0
+        for _ in range(20):
+            mid = (lo + hi) / 2.0
+            try:
+                pose(mid)
+                lo = mid
+            except _Held:
+                hi = mid
+        reached = lo
+        code, hits = pose(reached)
+    if stop and known(hits):
+        lo, hi = 0.0, reached
+        clear = known(pose(0.0)[1])
         if clear:
             cfg._apply_placements(assembly, start_placements)
-            raise _fail(ctx, f"{target.Label} already collides with {clear[0]['other']} before the move")
+            raise _fail(ctx, f"{target.Label} could not be compared with {clear[0]['other']}, so where it stops is "
+                             f"not known: {clear[0]['comparison_failed']}" if clear[0]["comparison_failed"] else
+                        f"{target.Label} already collides with {clear[0]['other']} before the move")
         for _ in range(_BISECT_STEPS):
             mid = (lo + hi) / 2.0
-            if pose(mid)[1]:
+            if known(pose(mid)[1]):
                 hi = mid
             else:
                 lo = mid
         reached = lo
         code, hits = pose(reached)
         notes.append(f"stopped at {reached * 100:.1f}% of the move: the next step collides")
+    if check:
+        gone = [obj for obj in components_below([assembly]) if getattr(obj, "LinkedObject", None) is None]
+        if gone:
+            names = ", ".join(str(obj.Label) for obj in gone)
+            ctx.warnings.append(f"no part is loaded for {names}, so nothing was checked against it")
+    held += stops
+    for row in held:
+        if row["limit"] == row["set"]:
+            notes.append(f"stopped at the limit of {row['label']}: {couplings.limit_text(row)}")
     if code == -6:
         notes.append("no grounded part: the dragged pose was applied without solving")
     final = {o.Name: cfg.pack(o.Placement) for o in cfg.movable(assembly)}
@@ -207,6 +304,14 @@ def drag_solve(ctx: HandlerContext) -> None:
     result_pose = [round(v, 6) for v in target.Placement.Base]
     centre = _centre_mm(target)  # BUG-3922: what the user sees move, beside the placement origin
     if commit:
+        if held and all(abs(a - b) < 1.0e-6 for name in moved for a, b in zip(final[name], start_placements[name])):
+            row = held[0]
+            cfg._apply_placements(assembly, start_placements)
+            raise _fail(ctx, f"{target.Label} did not move: {row['label']} stands at its limit of "
+                             f"{couplings.limit_text(row)}" if row["limit"] == row["set"] else
+                        f"{target.Label} did not move: {row['label']} already stands at "
+                        f"{couplings.limit_text(row, 'limit')}, outside its limit of {couplings.limit_text(row)}, and only "
+                        "goes back towards it")
         if not moved:
             raise _fail(ctx, f"{target.Label} did not move: its joints hold it in that direction")
         for name in moved:
@@ -299,7 +404,6 @@ def _material_id(part) -> str:
 def mass_rollup(ctx: HandlerContext) -> None:
     """CAD.ASSEMBLY.MASS: assembly mass, volume and centre of mass from per-part densities."""
     from . import handlers as geometry
-    from . import assembly_scale
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     AO = _AO()
     params = ctx.command.params
@@ -310,23 +414,14 @@ def mass_rollup(ctx: HandlerContext) -> None:
     if not isinstance(raw, dict):
         raise _fail(ctx, "densities must map a part name, label or material to a density")
     overrides = {str(k): geometry.density_kg_m3(v, None, "CAD.ASSEMBLY.MASS") for k, v in raw.items()}
-    entries = _tools().leaf_occurrences(assembly)
-    doc = _doc(ctx)
     rows, missing, skipped = [], [], []
+    entries = _tools().leaf_occurrences(assembly, action="measure", suppressed=skipped)
     total_mass = total_volume = 0.0
     weighted = [0.0, 0.0, 0.0]
     for entry in entries:
-        occurrence = entry["object"]
-        chain = [doc.getObject(n) for n in entry["chain"][1:]]
-        if any(o is not None and assembly_scale.is_suppressed(o) for o in chain):
-            skipped.append(entry["name"])
-            continue
-        if any(o is not None and assembly_scale.is_lightweight(o) for o in chain):
-            raise _fail(ctx, f"{occurrence.Label} is lightweight (a bounding-box stand-in); restore "
-                             "its exact shape (Assembly > Lightweight off) before rolling up mass")
         solids = list(entry["shape"].Solids)
         volume = sum(abs(s.Volume) for s in solids)
-        part = doc.getObject(entry["source"])
+        part = entry["part"]
         keys = [entry["name"], entry["label"], entry["source"],
                 str(getattr(part, "Label", ""))]
         density, source = part_density(part, keys, overrides, default)
@@ -334,6 +429,7 @@ def mass_rollup(ctx: HandlerContext) -> None:
                "source": entry["source"], "volume_mm3": round(volume, 6),
                "density_kg_m3": density, "density_source": source, "mass_kg": None,
                "material_id": _material_id(part)}  # PLAN-034 R4b: the part's library material ("" if none)
+        total_volume += volume  # F-6-23: of every part, with or without a density
         if density is None or not solids:
             missing.append(entry["label"])
             rows.append(row)
@@ -341,7 +437,6 @@ def mass_rollup(ctx: HandlerContext) -> None:
         mass = volume * density * 1.0e-9
         row["mass_kg"] = round(mass, 9)
         total_mass += mass
-        total_volume += volume
         for solid in solids:
             share = abs(solid.Volume) * density * 1.0e-9
             centre = solid.CenterOfMass

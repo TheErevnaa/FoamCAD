@@ -22,9 +22,9 @@ import FoamGui
 from . import doc_scoped as _ds
 from .sketch_fillet import picked_targets, sketch_in_edit
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 _PARAMS = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
 CAPS = ("none", "round")
@@ -88,9 +88,28 @@ def offset_params(sketch, values) -> dict:
     sources = offset_sources(sketch)
     if not sources:
         raise ValueError(tr("pick the lines, circles or arcs to offset first (a chain picks several)"))
+    distance = _quantity(values["distance"], "mm")
+    if flipped(sketch, values):
+        distance = _quantity(-float(distance), "mm")  # float() of a Quantity is mm
     return {"sketch": sketch.Name, "geometry": sources if len(sources) > 1 else sources[0],
-            "distance": _quantity(values["distance"], "mm"), "both": bool(values["both"]),
-            "cap": values["cap"]}
+            "distance": distance, "both": bool(values["both"]), "cap": values["cap"]}
+
+
+def one_sided(sketch, both, cap) -> bool:
+    """Whether the copy goes to one side, so Flip side says which (BUG-4840): both sides have none, and a round cap
+    runs round an open curve or chain."""
+    if both or cap != "round":
+        return not both
+    from foamcad.cad.sketch_edit import closed_outline  # noqa: PLC0415
+
+    sources = offset_sources(sketch)
+    return (not sources or type(sketch.Geometry[sources[0]]).__name__ == "Circle"
+            or closed_outline(sketch, sources) is not None)
+
+
+def flipped(sketch, values) -> bool:
+    """Whether the form asks for the other side of the picked curves (BUG-4840)."""
+    return bool(values.get("flip")) and one_sided(sketch, values["both"], values["cap"])
 
 
 def _frame_world(sketch, local_point, local_direction):
@@ -100,11 +119,15 @@ def _frame_world(sketch, local_point, local_direction):
     return (start.x, start.y, start.z), (direction.x, direction.y, direction.z)
 
 
-def offset_frame(sketch):
-    """Frame of the Distance handle: the first picked curve's middle, running to its left (growth for a circle)."""
+def offset_frame(sketch, flip=False):
+    """Frame of the Distance handle: the first picked curve's middle, running to its left (growth for a circle,
+    outward for a closed outline), or the other way with *flip*."""
     sources = offset_sources(sketch)
     if not sources:
         return None
+    if flip:
+        start, direction = offset_frame(sketch)
+        return start, tuple(-c for c in direction)
     geometry = sketch.Geometry[sources[0]]
     vector = FoamApp.Vector
     if type(geometry).__name__ == "Circle":
@@ -114,8 +137,13 @@ def offset_frame(sketch):
     if type(geometry).__name__ == "ArcOfCircle":
         radial = mid - geometry.Center
         radial.normalize()
-        return _frame_world(sketch, mid, radial)
-    return _frame_world(sketch, mid, vector(-tangent.y, tangent.x, 0))
+    else:
+        radial = vector(-tangent.y, tangent.x, 0)
+    from foamcad.cad.sketch_edit import inside_outline  # noqa: PLC0415
+
+    if inside_outline(sketch, sources, mid + radial * (1e-3 * geometry.length())):
+        radial = radial * -1.0  # the copy of a closed outline moves outward whichever way its first curve runs
+    return _frame_world(sketch, mid, radial)
 
 
 def _take_out(entry):
@@ -209,6 +237,9 @@ def show_offset(sketch):  # pragma: no cover - GUI
         OptionField("distance", "Distance", default=default_offset(sketch), minimum=0.0001, axis="X",
                     help="How far the copy sits from the picked curves, mm. Left of a line's direction; "
                          "a circle or arc grows; a closed outline moves outward."),
+        OptionField("flip", "Flip side", "bool", False, remember=False,
+                    help="Put the copy on the other side: right of a line's direction, a smaller circle or arc, "
+                         "inside a closed outline."),
         OptionField("both", "Both sides", "bool", False,
                     help="Also add the copy on the opposite side."),
         OptionField("cap", "End caps", "choice", "none", CAPS,
@@ -261,32 +292,49 @@ def show_offset(sketch):  # pragma: no cover - GUI
     dock = show_options(
         "SketchOffset", "Offset Entities", fields, apply, preview=ghost, follows_selection=True,
         allow_edit=True,
-        instructions="Pick lines, circles or arcs (several joined ones form a chain), type or drag the "
-                     "distance, press Enter. Esc cancels.",
+        instructions=tr("Pick lines, circles or arcs (several joined ones form a chain), type or drag the "
+                        "distance, press Enter. Esc cancels."),
                      prompt=tr("Pick lines, circles or arcs, then type or drag the distance."))
     _clear_ghost_with(dock)
     if dock is not None:
-        dock._foamcad_frame = lambda handle, name: offset_frame(sketch) if name == "distance" else None
+        flip, both, cap = (dock._foamcad_fields[name][0] for name in ("flip", "both", "cap"))
+
+        def sided():
+            try:
+                return one_sided(sketch, both.isChecked(), cap.currentText())
+            except Exception:  # noqa: BLE001 - a pick that joins no wire: the preview says so
+                return True
+
+        dock._foamcad_frame = lambda handle, name: (offset_frame(sketch, flip.isChecked() and sided())
+                                                    if name == "distance" else None)
         handle = getattr(dock, "_foamcad_handle", None)
-        if handle is not None:
-            handle.rebuild()
+
+        def turn(*_args):
+            dock._foamcad_show_field("flip", sided())
+            if handle is not None:
+                handle.rebuild()
+
+        for signal in (flip.toggled, both.toggled, cap.currentIndexChanged):
+            signal.connect(turn)
+        turn()
     return dock
 
 
-def corner_trim(sketch):  # pragma: no cover - GUI
-    """Join the two picked lines at their corner; returns (result, text)."""
+def corner_trim(sketch, then):  # pragma: no cover - GUI
+    """Join the two picked lines at their corner; ``then(result, text)`` once it ended (BUG-4779: in a worker when
+    the sketch drives a large body)."""
     from .commands import invoke
 
     _corners, edges, points = picked_targets(sketch)
     if len(edges) != 2:
-        return None, tr("Corner Trim: pick exactly two lines (click each on the part to keep), then run it")
+        then(None, tr("Corner Trim: pick exactly two lines (click each on the part to keep), then run it"))
+        return
     params = {"sketch": sketch.Name, "geometry": [int(e) for e in edges],
               "points": [[_quantity(x, "mm"), _quantity(y, "mm")] for x, y in points]}
-    result = invoke("CAD.SKETCH.CORNER_TRIM", **params)
-    if result is None:
-        return None, tr("no active document")
-    return result, (tr("joined the two lines at their corner") if result.succeeded
-                    else tr("refused: {message}").format(message=result.message))
+    if invoke("CAD.SKETCH.CORNER_TRIM", then=lambda result: then(
+            result, tr("joined the two lines at their corner") if result.succeeded
+            else tr("refused: {message}").format(message=result.message)), **params) is None:
+        then(None, tr("no active document"))
 
 
 def convert_refs(object_name, element_names) -> list:
@@ -397,8 +445,8 @@ def show_convert(sketch):  # pragma: no cover - GUI
     dock = show_options(
         "SketchConvert", "Convert Entities", fields, apply, preview=ghost, follows_selection=True,
         allow_edit=True,
-        instructions="Pick faces, edges or bodies of the model, choose Project or Intersect, press Enter. "
-                     "Esc cancels.",
+        instructions=tr("Pick faces, edges or bodies of the model, choose Project or Intersect, press Enter. "
+                     "Esc cancels."),
                      prompt=tr("Pick model faces, edges or bodies, choose Project or Intersect, press Enter."))
     _clear_ghost_with(dock)
     _convert_clicks(dock, sketch, picked)
@@ -578,9 +626,17 @@ def show_dimension(sketch, index=None):  # pragma: no cover - GUI
         _report(tr("[FoamCAD] Edit Dimension: that dimension is a reference (it measures); switch it to "
                 "driving first"))
         return None
+    from foamcad.cad.handlers import GeometryError
+    from foamcad.cad.sketch_edit import refuse_other_driver
+    from .commands import session
+    try:
+        refuse_other_driver(session(sketch.Document)._regions, sketch, index)
+    except GeometryError as exc:  # PLAN-038 F-4-1: said before a value is typed
+        _report("[FoamCAD] " + kernel_words(exc))
+        return None
     angle = constraint.Type == "Angle"
     current = dimension_value(sketch, index)
-    label = constraint.Name or f"{constraint.Type} {index + 1}"
+    label = constraint.Name or f"{tr(constraint.Type)} {index + 1}"
     fields = (
         # BUG-2735: a signed dimension keeps its sign; the value is this sketch's, never a remembered one
         OptionField("value", label, "angle" if angle else "length", current,
@@ -607,8 +663,9 @@ def show_dimension(sketch, index=None):  # pragma: no cover - GUI
         "SketchDimension", "Edit Dimension", fields, apply,
         preview=ghost,
         allow_edit=True,
-        instructions=f"{label} is {current:g}{' deg' if angle else ' mm'}. Type a new value or drag the "
-                     "arrow, press Enter. Esc cancels.",
+        instructions=tr("{label} is {value}. Type a new value or drag the "
+                        "arrow, press Enter. Esc cancels.").format(
+                            label=label, value=f"{current:g}{' deg' if angle else ' mm'}"),
                      prompt=tr("Type a new value or drag the arrow, then press Enter."))
     if dock is not None and not angle:
         frame = dimension_frame(sketch, index)
@@ -764,7 +821,7 @@ def show_sized_rectangle():  # pragma: no cover - GUI
         lambda values: invoke("CAD.SKETCH.CONSTRAIN", **params(values)),
         preview=lambda values: preview("CAD.SKETCH.CONSTRAIN", **params(values)),
         allow_edit=editing is not None,  # in a sketch it lives while the sketch is in edit, outside it as any tool
-        instructions="Type the width and height (pick a face to sketch on it), press Enter. Esc cancels.",
+        instructions=tr("Type the width and height (pick a face to sketch on it), press Enter. Esc cancels."),
         prompt=tr("Type the width and height, then press Enter."))
 
 

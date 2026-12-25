@@ -105,7 +105,7 @@ def main():
         report_dock = window.findChild(QtWidgets.QDockWidget, "FoamCADIfcReport")
         check("report dock shown after the export", report_dock is not None and report_dock.isVisible())
         rt = report_dock.findChild(QtWidgets.QTableWidget, "FoamCADIfcReportTable") if report_dock else None
-        check("report table lists the three objects (%s)" % (rt.rowCount() if rt else None),
+        check("report table lists the three objects (%s)" % ([rt.item(r, 0) and [rt.item(r, c).text() for c in range(rt.columnCount()) if rt.item(r, c)] for r in range(rt.rowCount())] if rt else None),
               rt is not None and rt.rowCount() == 3)
         summary = report_dock.findChild(QtWidgets.QLabel, "FoamCADIfcSummary").text() if report_dock else ""
         check("loss summary names proxies/classified (%r)" % summary[:90], "classified" in summary.lower())

@@ -27,9 +27,11 @@ except ImportError:  # pragma: no cover - standalone adapter audits
     from commands import _FoamCADCommand, invoke, when_done
     import assembly_card_host as card_host
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 OP_STEP = "DOC.REIMPORT.STEP"
 OP_DXF = "DOC.REIMPORT.DXF"
@@ -71,17 +73,18 @@ def reimport_params(operation, target, path, values):
         params["path"] = path
         if values.get("solid"):
             params["solid"] = int(values["solid"])
+        if values.get("step_scale") is not None:  # F-9-9: only one that was changed; else that of the last import
+            params["scale"] = values["step_scale"]
         return params
     params["file"] = path
     params["units"] = values["units"]
     params["anchor"] = values["anchor"]
     params["open_chains"] = values["open_chains"]
-    if values.get("scale") not in (None, 1.0):
-        params["scale"] = values["scale"]
-    if values.get("origin") and any(values["origin"]):
+    # BUG-4762: always given, as a setting left out is that of the last import (no layers: all of them)
+    params["scale"] = values["scale"]
+    if values.get("origin") is not None:
         params["origin"] = list(values["origin"])
-    if values.get("layers"):
-        params["layers"] = list(values["layers"])
+    params["layers"] = list(values["layers"])
     params["sync_regions"] = bool(values.get("sync_regions", True))
     return params
 
@@ -215,6 +218,12 @@ def reimport_card(document, preselect=None, run=None):
     """Open the card. ``run(operation, mode, params)`` defaults to the GUI facade (``invoke``)."""
     from PySide6 import QtCore, QtWidgets
 
+    from foamcad.publish.reimport import import_settings, step_scale
+    try:
+        from .options_host import set_exact
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from options_host import set_exact  # type: ignore[no-redef]
+
     run = run or (lambda operation, mode, params: invoke(
         operation, **({"mode": mode} if mode is not None else {}), **params))
     dialog = QtWidgets.QDialog(FoamGui.getMainWindow())
@@ -252,7 +261,7 @@ def reimport_card(document, preselect=None, run=None):
     for label, value in UNMAPPED:
         unmapped.addItem(tr(label), value)
     form.addRow(tr("Ambiguous or lost"), unmapped)
-    tol = named(QtWidgets.QDoubleSpinBox(dialog), "FoamCADReimportTolerance")
+    tol = named(number_spin_box(dialog), "FoamCADReimportTolerance")
     tol.setRange(0.0, 1000.0)
     tol.setDecimals(4)
     tol.setValue(0.01)
@@ -263,19 +272,19 @@ def reimport_card(document, preselect=None, run=None):
     solid.setRange(0, 9999)
     solid.setSpecialValueText(tr("the only solid"))
     form.addRow(tr("Solid in file"), solid)
-    # DXF only
+    # DXF only, but for the scale
     units = named(_choice_combo(dialog), "FoamCADReimportUnits")
     units.addItems(UNITS)
     anchor = named(_choice_combo(dialog), "FoamCADReimportAnchor")
     anchor.addItems(ANCHORS)
     chains = named(_choice_combo(dialog), "FoamCADReimportOpenChains")
     chains.addItems(OPEN_CHAINS)
-    scale = named(QtWidgets.QDoubleSpinBox(dialog), "FoamCADReimportScale")
+    scale = named(number_spin_box(dialog), "FoamCADReimportScale")
     scale.setRange(1e-9, 1e9)
     scale.setDecimals(6)
     scale.setValue(1.0)
-    origin_x = named(QtWidgets.QDoubleSpinBox(dialog), "FoamCADReimportOriginX")
-    origin_y = named(QtWidgets.QDoubleSpinBox(dialog), "FoamCADReimportOriginY")
+    origin_x = named(number_spin_box(dialog), "FoamCADReimportOriginX")
+    origin_y = named(number_spin_box(dialog), "FoamCADReimportOriginY")
     for box in (origin_x, origin_y):
         box.setRange(-1e6, 1e6)
         box.setDecimals(4)
@@ -320,16 +329,34 @@ def reimport_card(document, preselect=None, run=None):
     def current():
         return target.currentData() or (None, False, "")
 
+    def fill(last):
+        """BUG-4762: the settings the sketch was last (re)imported with; the plain ones when it has none."""
+        for combo, word in ((units, last.get("units", "auto")), (anchor, last.get("anchor", "origin")),
+                            (chains, last.get("open_chains", "construction"))):
+            if combo.findText(word) < 0:
+                combo.addItem(word)  # i18n-ok: a unit name given by command
+            combo.setCurrentText(word)
+        set_exact(tol, last.get("tolerance", 0.01))
+        set_exact(scale, last.get("scale", 1.0))
+        for box, number in zip((origin_x, origin_y), last.get("origin", (0.0, 0.0))):
+            set_exact(box, number)
+        layers.setText(", ".join(last.get("layers") or ()))
+
     def sync_kind():
         name, is_sketch, source = current()
         solid.setVisible(not is_sketch)
         form.labelForField(solid).setVisible(not is_sketch)
         for label, widget in dxf_labels:
-            widget.setVisible(is_sketch)
+            shown = is_sketch or widget is scale
+            widget.setVisible(shown)
             if label is not None:
-                label.setVisible(is_sketch)
+                label.setVisible(shown)
         if source and not file_edit.text():
             file_edit.setText(source)
+        body = document.getObject(name) if name and not is_sketch else None
+        fill(import_settings(document.getObject(name)) if is_sketch else
+             {"scale": step_scale(body)[0]} if body is not None else {})
+        dialog._foamcad_scale_shown = scale.value()
 
     def pick_file():
         name, _s, source = current()
@@ -351,10 +378,10 @@ def reimport_card(document, preselect=None, run=None):
             dialog._foamcad_set_invalid(problem)
             return None
         values = {"unmapped": unmapped.currentData(), "tolerance": _mm(tol.value()),
-                  "solid": solid.value(), "units": units.currentText(),
+                  "solid": solid.value(), "step_scale": (
+                      scale.value() if scale.value() != dialog._foamcad_scale_shown else None), "units": units.currentText(),
                   "anchor": anchor.currentText(), "open_chains": chains.currentText(), "scale": scale.value(),
-                  "origin": (_mm(origin_x.value()), _mm(origin_y.value())) if origin_x.value() or origin_y.value()
-                  else None,
+                  "origin": (_mm(origin_x.value()), _mm(origin_y.value())),
                   "layers": [n.strip() for n in layers.text().split(",") if n.strip()], "sync_regions": sync.isChecked()}
         return operation, reimport_params(operation, name, path, values)
 
@@ -375,7 +402,7 @@ def reimport_card(document, preselect=None, run=None):
                         font.setBold(True)
                         item.setFont(font)
                     table.setItem(index, column, item)
-            text = summary_text(report, preview)
+            text = " ".join([summary_text(report, preview)] + [note + "." for note in report.get("left_behind", ())])
         else:
             text = ""
         regions.setText("\n".join(region_lines(result.artifacts)) if result is not None else "")
@@ -395,8 +422,11 @@ def reimport_card(document, preselect=None, run=None):
         try:
             result = _dispatch(run, operation, ExecutionMode.PREVIEW_ONLY, params)
         except Exception as exc:  # noqa: BLE001 - a refusal stays in the card
-            dialog._foamcad_set_invalid(tr("Preview failed: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Preview failed: {exc}").format(exc=kernel_words(exc)))
             return
+        card_preview.start(result, previewed)   # BUG-4778: shown once its worker ends
+
+    def previewed(result):
         dialog._foamcad_preview_ok = show(result, True)
 
     def do_update():
@@ -404,10 +434,11 @@ def reimport_card(document, preselect=None, run=None):
         if built is None:
             return
         operation, params = built
+        card_preview.cancel()
         try:
             result = _dispatch(run, operation, None, params)
         except Exception as exc:  # noqa: BLE001
-            dialog._foamcad_set_invalid(tr("Update refused: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Update refused: {exc}").format(exc=kernel_words(exc)))
             return
         when_done(result, updated)   # 2D.2: shown once its worker ends
 
@@ -418,6 +449,7 @@ def reimport_card(document, preselect=None, run=None):
 
     browse.clicked.connect(pick_file)
     target.currentIndexChanged.connect(lambda *_a: (file_edit.clear(), sync_kind()))
+    card_preview = card_host.CardPreview(dialog, preview_button, summary.setText)
     preview_button.clicked.connect(do_preview)
     buttons.accepted.connect(lambda: dialog._foamcad_commit(do_update))
     card_host.adopt(dialog, summary, ok)

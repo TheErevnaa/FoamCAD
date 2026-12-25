@@ -9,6 +9,7 @@ does not maintain a second assembly or constraint model.
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
 from typing import Any
@@ -16,10 +17,10 @@ from typing import Any
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.params import input_error
-from ..facade.result_names import next_label
 from . import assembly_diagnostics as diagnostics
 from . import assembly_joint_repair as joint_repair
 from . import joint_data, linked_edit
+from .containers import follow, linked_group, move_to, put_in, take_out
 
 
 def _helpers():
@@ -124,22 +125,36 @@ def _occurrences(ctx: HandlerContext, assembly):
 
 
 def _linked_definition(obj):
-    return getattr(obj, "LinkedObject", None)
+    from .assembly_scale import definition  # noqa: PLC0415 - imports this module
+
+    return definition(obj)  # the part, also of a lightweight component (F-6-4)
 
 
-def _joint_impacts(assembly, component):
-    return [joint.Name for _owner, joint in
-            joint_repair.joints_referencing(assembly.Document, component)]
+def _own_joints(ctx, components) -> list:
+    """The groundings, joints and mates of ``components`` in the assembly each stands in. They mean nothing without
+    the part, so every deletion of a part takes them along (BUG-5008; Delete in the window did, BUG-4729)."""
+    found = []
+    for component in components:
+        assembly = _parent_assembly(ctx, component)
+        if assembly is not None:
+            found.extend(joint for owner, joint in joint_repair.joints_referencing(assembly.Document, component)
+                         if owner is assembly and joint not in found and joint not in components)
+    return found
 
 
-def _require_unconstrained(ctx, assembly, component):
-    GeometryError = _helpers()[0]
-    joints = _joint_impacts(assembly, component)
+def _joints_gone(ctx, joints) -> None:
     if joints:
-        raise GeometryError(
-            f"{ctx.command.command_id}: {component.Name} has native joints "
-            f"{joints}; edit or remove those relationships first"
-        )
+        ctx.warnings.append(f"{ctx.command.command_id}: also deleted the groundings and joints of what was deleted: "
+                            + ", ".join(joint.Label for joint in joints))
+    for part in [joint.ObjectToGround for joint in joints if getattr(joint, "ObjectToGround", None) is not None]:
+        _warn_none_grounded(ctx, _parent_assembly(ctx, part), joints)
+
+
+def _warn_none_grounded(ctx, assembly, gone=()) -> None:
+    text = f"{ctx.command.command_id}: no component is grounded now; ground one before solving"
+    if text not in ctx.warnings and not [j for j in getattr(_existing_joint_group(assembly), "Group", ())
+                                         if getattr(j, "ObjectToGround", None) is not None and j not in gone]:
+        ctx.warnings.append(text)
 
 
 def _parent_assembly(ctx, obj):
@@ -387,6 +402,10 @@ def native_joint_reference(assembly, obj, subelement="", vertex=None):
     prefix = "".join(o.Name + "." for o in inside[1:])
     if not element:
         return [component, [prefix, prefix]]
+    from .assembly_scale import is_lightweight, lightweight_text  # noqa: PLC0415 - imports this module
+
+    if is_lightweight(target):  # F-6-2: Face1 of the box is another face of the part, or none
+        raise ValueError(lightweight_text([target], "mate"))
     second = str(vertex or element)
     path, element = _group_element(component, prefix, element)
     if vertex:
@@ -533,13 +552,81 @@ def joint_value_fields(joint_type: str) -> tuple[str, ...]:
                  if joint_type in types)
 
 
+def _between_axes(refs) -> bool:
+    """Whether a Distance between these references is one between two axes (``assembly_mates.hold_axes``)."""
+    from . import assembly_mates as mates
+    try:
+        return None not in refs and mates.axis_pair(*(mates.descriptor(None, ref) for ref in refs))
+    except Exception:  # noqa: BLE001 - a reference that is gone is reported by the joint's own recompute
+        return False
+
+
+def _facing(assembly, refs, joint=None) -> float | None:
+    """The cosine between the outward normals of two planar references (-1: they face each other); None for others. For a
+    face of ``joint`` that is gone, the geometry stored with the joint."""
+    import FoamApp
+    from .assembly_mates import _dot, descriptor
+    if not all(refs):
+        return None
+    found = []
+    for number, ref in enumerate(refs):
+        try:
+            one = descriptor(assembly, ref)
+        except Exception:  # noqa: BLE001 - the face is gone
+            kept = ((joint_data.stored(joint) or {}).get("refs") if joint else None) or (None, None)
+            if not kept[number] or not kept[number].get("dir"):
+                return None
+            turn = ref[0].getGlobalPlacement().Rotation
+            one = dict(kept[number], dir=tuple(turn.multVec(FoamApp.Vector(*kept[number]["dir"]))))
+        found.append(one)
+    first, second = found
+    return _dot(first["dir"], second["dir"]) if first["kind"] == second["kind"] == "plane" else None
+
+
+def _set_connectors(joint, refs) -> None:
+    """The native joint's references, solved. Where the new faces stand square, neither side is the nearer one and the
+    native joint takes one by rounding: they start on the side the joint had (PLAN-038 F-6-19). Two axes of a Distance only get them: the solve is ``hold_axes``' (with
+    the joint's values), as the native one has no direction to part them in when they lie on each other (BUG-4971)."""
+    if joint_data.shown_type(joint) == "Distance":
+        if _between_axes(refs):
+            from .assembly_mates import connect_axes
+            connect_axes(joint, *refs)
+            return
+        label = joint.Label
+        joint.JointType = "Distance"  # it may have been held on one axis until now
+        joint.Label = label
+    assembly = joint.Proxy.getAssembly(joint)
+    was, now = _facing(assembly, _joint_refs(joint), joint), _facing(assembly, refs)
+    if was is not None and now is not None and abs(now) < 0.1 and abs(was) > 0.9:
+        from . import assembly_mates as mates
+        mates._preseat(assembly, *refs, *(mates.descriptor(assembly, ref) for ref in refs), "Coincident", was > 0)
+    joint.Proxy.setJointConnectors(joint, refs)
+
+
+def angle_of_faces(joint, value: float) -> float:
+    """The native value of an Angle joint for ``value`` deg between its two faces, and the other way round (F-6-14). A joint
+    made as such keeps the angle of its connectors, as it was given."""
+    from . import assembly_mates as mates
+    if (joint_data.stored(joint) or {}).get("angle") == "connectors":
+        return value
+    refs = _joint_refs(joint)
+    if not all(refs):
+        return value
+    first, second = (mates.descriptor(None, ref).get("dir") for ref in refs)
+    if first is None or second is None:
+        return value
+    return mates.native_angle(value, mates._connector_axis(joint, 1), first, mates._connector_axis(joint, 2), second)
+
+
 def _apply_joint_values(ctx: HandlerContext, joint) -> None:
     GeometryError = _helpers()[0]
+    from .drivers import refuse_driven
     from .units import to_deg, to_mm
     from ..facade.envelope import Quantity
     params = ctx.command.params
-    joint_type = str(getattr(joint, "JointType", ""))
-    offset = None
+    joint_type = joint_data.shown_type(joint)
+    axes = joint_type == "Distance" and _between_axes(_joint_refs(joint))
+    offset = distance = None
     for name, (unit, prop, types) in JOINT_VALUE_FIELDS.items():
         if name not in params:
             continue
@@ -551,6 +638,7 @@ def _apply_joint_values(ctx: HandlerContext, joint) -> None:
         value = params[name]
         if unit == "bool":
             continue
+        refuse_driven(joint, prop.replace("yaw", "Rotation"))  # PLAN-038 (F-12-1): its expression would put the old value back
         if name in ("length_min", "length_max", "angle_min", "angle_max"):
             enable = "Enable" + prop
             if value is None:  # None clears the limit
@@ -573,14 +661,27 @@ def _apply_joint_values(ctx: HandlerContext, joint) -> None:
             continue
         if name in ("distance", "distance2") and number < 0 and joint_type in ("Gears", "Belt"):
             raise GeometryError(f"{ctx.command.command_id}: {name} of a {joint_type} joint must be positive")
+        if axes:
+            distance = number
+            continue
+        if name == "angle":
+            number = angle_of_faces(joint, abs((number + 180.0) % 360.0 - 180.0))
         setattr(joint, prop, number)
         if prop in ("LengthMin", "LengthMax", "AngleMin", "AngleMax"):
             setattr(joint, "Enable" + prop, True)
     if offset is not None:
         # One assignment: the native onChanged pre-solves the part once.
         joint.Offset2 = offset
+    if any(params.get(name) is not None for name in ("length_min", "length_max", "angle_min", "angle_max")):
+        _into_limits(joint.Proxy.getAssembly(joint), joint)
+    if axes:  # BUG-4971, 4972: value, side and parts together
+        from .assembly_mates import hold_axes
+        hold_axes(ctx, joint.Proxy.getAssembly(joint), joint, float(joint.Distance) if distance is None else distance,
+                  params.get("flip"))
     if params.get("flip"):
-        joint.Proxy.flipOnePart(joint)
+        if not axes:
+            from .assembly_mates import flip_part
+            flip_part(ctx, joint, *_joint_refs(joint))
         if joint_data.stored(joint) is not None:
             joint_data.update(joint, flip=not joint_data.flip_of(joint))
 
@@ -647,6 +748,243 @@ def broken_labels(assembly, before) -> list:
     return [assembly.Document.getObject(name).Label for name in violated(assembly) if name not in before]
 
 
+def relation_errors(assembly) -> dict:
+    try:
+        return diagnostics.relation_errors(assembly)
+    except Exception:  # noqa: BLE001 - as in ``violated``
+        return {}
+
+
+class Standing(dict):
+    """``relation_errors`` with the couplings and limits of the same moment: what an edit must keep."""
+
+    couplings: dict = {}
+    limits: dict = {}
+
+
+def standing(assembly) -> Standing:
+    from . import assembly_couplings
+    found = Standing(relation_errors(assembly))
+    found.couplings, found.limits = assembly_couplings.states(assembly), assembly_couplings.limits(assembly)
+    return found
+
+
+def _into_limits(assembly, joint) -> None:
+    """Take the free part to the nearest pose inside the joint's limits: the native solve leaves it outside."""
+    import FoamApp
+    missed = diagnostics.limits_missed(assembly, joint)
+    if not missed:
+        return
+    _JointObject, UtilsAssembly = _native_joint_modules()
+    ends = [UtilsAssembly.getJcsGlobalPlc(getattr(joint, f"Placement{n}"), getattr(joint, f"Reference{n}")) for n in (1, 2)]
+    now = ends[0].inverse().multiply(ends[1])
+    turned = now.Rotation.multVec(FoamApp.Vector(1, 0, 0))
+    length = missed["length"][1] if "length" in missed else now.Base.z
+    angle = missed["angle"][1] if "angle" in missed else math.degrees(math.atan2(turned.y, turned.x))
+    offset = FoamApp.Placement(joint.Offset2)
+    members = [m for m in getattr(assembly, "Group", ()) if hasattr(m, "Placement")]
+    for side in (1.0, -1.0):  # the other sign when the connectors face each other
+        shift = FoamApp.Placement(FoamApp.Vector(0, 0, -side * length), FoamApp.Rotation(-side * angle, 0, 0))
+        joint.Offset2 = offset.multiply(shift)  # the native joint brings the part to its connector
+        poses = [(m, m.Placement) for m in members]
+        joint.Offset2 = offset
+        for member, pose in poses:
+            member.Placement = pose
+        if not diagnostics.limits_missed(assembly, joint):
+            return
+
+
+def _tilt(assembly, joint) -> None:
+    """Turn the free part a degree about its connector, on an axis no face stands on."""
+    from .assembly_mates import _mover
+    import FoamApp
+    part, side = _mover(assembly, joint.Reference1, joint.Reference2)
+    if part is None:
+        return
+    number = 2 if side > 0 else 1
+    connector = _native_joint_modules()[1].getJcsGlobalPlc(getattr(joint, f"Placement{number}"), getattr(joint, f"Reference{number}"))
+    centre = assembly.getGlobalPlacement().inverse().multVec(connector.Base)
+    part.Placement = FoamApp.Placement(FoamApp.Vector(), FoamApp.Rotation(FoamApp.Vector(3, 2, 1), 1.0), centre).multiply(part.Placement)
+
+
+def _started_aside(assembly, joints, off) -> bool:
+    """Solve ``joints`` from another start: exactly square (Distance, Parallel) or exactly opposite (Angle 180) the
+    native solver has no direction to turn a free part in and leaves it. False with the parts back where they were."""
+    from .assembly_mates import _solve
+    poses = [(m, m.Placement) for m in getattr(assembly, "Group", ()) if hasattr(m, "Placement")]
+    for start in (lambda joint: _tilt(assembly, joint), lambda joint: joint.Proxy.flipOnePart(joint),
+                  lambda joint: joint.Proxy.preSolve(joint, False)):
+        for joint in joints:
+            start(joint)
+        if not _solve(assembly) and not off():
+            return True
+        for part, pose in poses:
+            part.Placement = pose
+        forget_undo(assembly)
+    return False
+
+
+def _not_held(assembly, active, before) -> list:
+    """The joints of ``active`` that do not hold, solved again if need be, and any other that is farther off than
+    ``before`` (their ``relation_errors``)."""
+    from .assembly_mates import _solve
+    names = {joint.Name for joint in active}
+
+    def off() -> list:
+        return [assembly.Document.getObject(name) for name, error in relation_errors(assembly).items()
+                if name in names or error > before.get(name, 0.0) + 1.0e-3]
+
+    unread = [joint for joint in active if str(joint.JointType) in diagnostics.COUPLERS]  # only the solver can tell
+    failed, code = off(), None
+    if failed or unread:
+        forget_undo(assembly)
+        code = _solve(assembly)
+        failed = off()
+        own = [joint for joint in failed if joint in active]
+        if own and not code and _started_aside(assembly, own, off):
+            failed = []
+    return failed or (unread if code else [])
+
+
+def _against(assembly, active, failed) -> tuple:
+    """(the ``failed`` joints that are ``active``, the relations these stand against)."""
+    own = [joint for joint in failed if joint in active]
+    parts = [{ref[0].Name for ref in _joint_refs(joint) if ref} for joint in own]
+    return own, [joint for joint in failed if joint not in active] or [
+        joint for joint in getattr(_existing_joint_group(assembly), "Group", ()) if hasattr(joint, "JointType")
+        and joint not in active and not joint.Suppressed
+        and {ref[0].Name for ref in _joint_refs(joint) if ref} in parts]
+
+
+def _loose(assembly, joints) -> bool:
+    """Nothing fixes any part of ``joints``: the solver leaves them where they are."""
+    return not any(assembly.isPartConnected(ref[0]) for joint in joints for ref in _joint_refs(joint) if ref)
+
+
+def settle(ctx: HandlerContext, assembly, joints, before) -> list:
+    """BUG-4993: solve after a state the user asked for (a component or a configuration switched ``joints`` on, a
+    sub-assembly became rigid). It stays as asked; what does not hold in it is named in a warning. Returns the
+    components that moved."""
+    poses = [(m, m.Placement) for m in getattr(assembly, "Group", ()) if hasattr(m, "Placement")]
+    active = [joint for joint in joints if hasattr(joint, "JointType") and not joint.Suppressed]
+    for joint in active:
+        _into_limits(assembly, joint)
+    failed = _not_held(assembly, active, before)
+    failed += [joint for joint in active if joint not in failed and diagnostics.limits_missed(assembly, joint)]
+    if failed:
+        own, others = _against(assembly, active, failed)
+        named = own or active or others
+        text = (f"{ctx.command.command_id}: the change is made, but {', '.join(j.Label for j in named)} "
+                "cannot hold")
+        if others and others is not named:
+            text += f" together with {', '.join(j.Label for j in others)}; suppress or remove one of them"
+        elif _loose(assembly, named):
+            text += ": nothing fixes the parts. Fix one component first"
+        else:
+            text += ": the parts are fixed, or held by other relations. Suppress or remove one of those"
+        ctx.warnings.append(text)
+    from . import assembly_couplings
+    assembly_couplings.remember_all(assembly, active)
+    return [member for member, pose in poses if not member.Placement.isSame(pose, 1.0e-9)]
+
+
+def _hold_others(ctx: HandlerContext, assembly, joints, active, before, made) -> None:
+    """The couplings and limits of the joints that were not edited still hold after the edit: their parts are taken along. A
+    new relation (``made``) may put the parts of a coupling where the user wants them, and is only told of a limit."""
+    from . import assembly_couplings as couplings
+    GeometryError = _helpers()[0]
+    label = ", ".join(joint.Label for joint in active or joints)
+    own = {joint.Name for joint in joints}
+    was = {name: state for name, state in before.couplings.items() if name not in own}
+    if was:
+        left = couplings.solve_in_step(assembly, None, was)[1]
+        others = [assembly.Document.getObject(name) for name in left]
+        if made:
+            couplings.remember_all(assembly, [joint for joint in others if couplings.stored(joint) is not None])
+        elif others or _not_held(assembly, active, before):
+            others = others or [assembly.Document.getObject(name) for name in was]
+            raise GeometryError(
+                f"{ctx.command.command_id}: {label} cannot hold together with {', '.join(j.Label for j in others)} this "
+                f"way; suppress or remove {'that relation' if len(others) == 1 else 'one of them'}, or change what you "
+                "asked for")
+    past = [row for row in couplings.past_limits(assembly, before.limits) if row["joint"] not in own]
+    if past and active:
+        fixed = couplings.fixed_names(assembly)
+        part = next((ref[0] for joint in active for ref in _joint_refs(joint) if ref and ref[0].Name not in fixed), None)
+        if part is not None:
+            rest = couplings.keep_limits(assembly, part, before.limits, was)[1]
+            if not _not_held(assembly, active, before):
+                past = [row for row in rest if row["joint"] not in own]
+    for row in past:
+        if made:
+            ctx.warnings.append(
+                f"{ctx.command.command_id}: {label} takes {row['label']} to {couplings.limit_text(row, 'value')}, outside its "
+                f"limit of {couplings.limit_text(row)}. Change {label}, or give {row['label']} another limit")
+            continue
+        raise GeometryError(
+            f"{ctx.command.command_id}: {label} would take {row['label']} to {couplings.limit_text(row, 'value')}, outside its "
+            f"limit of {couplings.limit_text(row)}. Give another value, or give {row['label']} another limit")
+
+
+def _hold_edit(ctx: HandlerContext, assembly, joints, before, floating=False, made=False) -> None:
+    """BUG-4976: what was asked of ``joints`` holds and no other relation is farther off than ``before`` (their
+    ``relation_errors``), or the command is refused.
+    ``floating``: parts that nothing fixes, or gears without a radius, only give a warning (a repaired reference is right
+    without a pose, and a script may make its joints before it fixes a part or gives the values).
+    ``before``: ``standing``. ``made``: the joints are new."""
+    from . import assembly_couplings
+    GeometryError = _helpers()[0]
+    active = [joint for joint in joints if not getattr(joint, "Suppressed", False)]
+    failed = _not_held(assembly, active, before)
+    for joint in joints:
+        joint_data.follow_turn(joint)
+    blank = [joint for joint in active if str(joint.JointType) in GEAR_TYPES and not (joint.Distance and joint.Distance2)]
+    if failed and all(joint in blank for joint in failed):  # the native solve ends at a gear without a radius
+        text = (f"{ctx.command.command_id}: {', '.join(joint.Label for joint in blank)} needs two radii, and the assembly "
+                "does not solve without them. Give both")
+        if floating:
+            ctx.warnings.append(text)
+            return
+        raise GeometryError(text)
+    if failed:
+        own, others = _against(assembly, active, failed)
+        label = ", ".join(joint.Label for joint in own or active or joints)
+        if _loose(assembly, own or failed):
+            text = (f"{ctx.command.command_id}: {label} joins parts that nothing fixes, so the solver leaves them where they "
+                    "are. Fix one component first")
+            if floating:
+                ctx.warnings.append(text)
+                return
+            raise GeometryError(text)
+        if others:
+            raise GeometryError(
+                f"{ctx.command.command_id}: {label} cannot hold together with {', '.join(j.Label for j in others)} this "
+                f"way; suppress or remove {'that relation' if len(others) == 1 else 'one of them'}, or change what you "
+                "asked for")
+        broken = [assembly.Document.getObject(name) for name in before]
+        broken = ", ".join(joint.Label for joint in broken if joint is not None and joint not in joints)
+        if broken and assembly.solve(False) not in (0, diagnostics.NOT_HELD):  # two fixed parts that do not agree stop the whole solve
+            raise GeometryError(f"{ctx.command.command_id}: {label} cannot be held, because {broken} did not hold before and "
+                                "the assembly does not solve. Suppress or remove what does not hold first")
+        raise GeometryError(f"{ctx.command.command_id}: {label} cannot be held this way: its parts are fixed, or held by "
+                            "other relations. Suppress or remove one of those, or change what you asked for")
+    for joint in active:  # one that was switched on again, or whose part stands free: taken inside
+        if diagnostics.limits_missed(assembly, joint):
+            poses = [(m, m.Placement) for m in getattr(assembly, "Group", ()) if hasattr(m, "Placement")]
+            _into_limits(assembly, joint)
+            if diagnostics.limits_missed(assembly, joint) or _not_held(assembly, active, before):
+                for part, pose in poses:
+                    part.Placement = pose
+    _hold_others(ctx, assembly, joints, active, before, made)
+    assembly_couplings.remember_all(assembly, active)
+    for joint in active:
+        for kind, (value, limit) in diagnostics.limits_missed(assembly, joint).items():
+            unit = "mm" if kind == "length" else "deg"
+            raise GeometryError(f"{ctx.command.command_id}: {joint.Label} stands at {value:.4g} {unit}, outside its limit "
+                                f"of {limit:.4g} {unit}, and its parts cannot move there. Give another limit, or suppress "
+                                "the relation that holds them")
+
+
 def related(target):
     """(assembly, labels of its active joints on ``target``), or (None, [])."""
     assembly = getattr(target, "getParentGeoFeatureGroup", lambda: None)()
@@ -657,18 +995,29 @@ def related(target):
     return assembly, joints
 
 
-def hold_relations(ctx: HandlerContext, target, assembly, joints, before) -> None:
+def hold_relations(ctx: HandlerContext, target, assembly, joints, before, start=None) -> None:
     """BUG-3689: a component moved by hand keeps its relations (the parts joined to it follow) or the move is
-    refused. It was left off its axis, or put back, without a word."""
+    refused. It was left off its axis, or put back, without a word. ``start``: ``standing`` before the move."""
+    from . import assembly_couplings as couplings
     GeometryError = _helpers()[0]
     asked = target.Placement.copy()
     solve = getattr(assembly, "solve", None)
     if not callable(solve):
         return
     forget_undo(assembly)
-    if int(solve(False)) == -6:
+    if int(solve(False)) == -6 or not couplings.fixed_names(assembly):  # 0 as well: a loose sub-assembly solves its own
         return  # nothing is fixed: there is no pose to hold it to
     broken = broken_labels(assembly, before)
+    if start is not None and not broken and target.Placement.isSame(asked, 1.0e-3):
+        left = couplings.solve_in_step(assembly, target, start.couplings, stays=True)[1] if start.couplings else []
+        broken = [assembly.Document.getObject(name).Label for name in left]
+        rows = couplings.keep_limits(assembly, target, start.limits, start.couplings, stays=True)[1] if not broken else []
+        for row in rows:
+            raise GeometryError(
+                f"{ctx.command.command_id}: {target.Label} cannot go there: {row['label']} would stand at "
+                f"{couplings.limit_text(row, 'value')}, outside its limit of {couplings.limit_text(row)}. Move it less far, or "
+                "give the joint another limit")
+        broken = broken or broken_labels(assembly, before)
     if broken or not target.Placement.isSame(asked, 1.0e-3):
         raise GeometryError(
             f"{ctx.command.command_id}: {target.Label} cannot go there while {', '.join(broken or joints)} "
@@ -729,6 +1078,7 @@ def create_joint(ctx: HandlerContext) -> None:
             "CAD.ASSEMBLY.JOINT.CREATE: keep_position applies to "
             f"{', '.join(KEEP_POSITION_TYPES)} joints, not {joint_type}"
         )
+    before = standing(assembly)
     grounded = _ground_sub_assembly_base(ctx, assembly, joint_type, ref1, ref2)
     forget_undo(assembly)
     group = _joint_group(assembly)
@@ -742,12 +1092,15 @@ def create_joint(ctx: HandlerContext) -> None:
     if keep:
         _connect_in_place(joint, ref1, ref2)
     else:
-        joint.Proxy.setJointConnectors(joint, [ref1, ref2])
-    joint_repair.store_identity(joint, 1, ref1)
-    joint_repair.store_identity(joint, 2, ref2)
+        _set_connectors(joint, [ref1, ref2])
+    joint_repair.store_identity(joint, 1, joint.Reference1)
+    joint_repair.store_identity(joint, 2, joint.Reference2)
     joint_data.remember(joint, joint_type)
+    if joint_type == "Angle":
+        joint_data.update(joint, angle="connectors")
     _apply_joint_values(ctx, joint)
     _recompute(ctx, joint)
+    _hold_edit(ctx, assembly, [joint], before, floating=True, made=True)  # BUG-4991
     _record(ctx, joint)
     _record(ctx, ref1[0], created=False)
     _record(ctx, ref2[0], created=False)
@@ -779,18 +1132,20 @@ def _edit_joints(ctx: HandlerContext) -> None:
             raise GeometryError(f"CAD.ASSEMBLY.JOINT.EDIT: {key} cannot be combined with joints; "
                                 "multi-edit changes values and suppression only")
     edited = []
-    assembly = None
+    assembly = _assembly(ctx)
+    refresh_joint_data(ctx, assembly)
+    before = standing(assembly)
     for name in dict.fromkeys(str(n) for n in names):
         assembly, joint = _joint(ctx, name)
-        refresh_joint_data(ctx, assembly)
         _refuse_coaxial_gears(ctx, joint, str(getattr(joint, "JointType", "")), *_joint_refs(joint), stored=True)
         if "suppressed" in params:
             _set_suppressed(ctx, joint, params["suppressed"])
         _apply_joint_values(ctx, joint)
         _recompute(ctx, joint)
         _record(ctx, joint, created=False)
-        edited.append(joint.Name)
-    _emit(ctx, "joint.edit", assembly=assembly.Name, joints=edited,
+        edited.append(joint)
+    _hold_edit(ctx, assembly, edited, before)
+    _emit(ctx, "joint.edit", assembly=assembly.Name, joints=[joint.Name for joint in edited],
           suppressed=params.get("suppressed"))
 
 
@@ -801,6 +1156,7 @@ def edit_joint(ctx: HandlerContext) -> None:
         return _edit_joints(ctx)
     assembly, joint = _joint(ctx)
     refresh_joint_data(ctx, assembly)
+    before = standing(assembly)
     params = ctx.command.params
     refs, stored = _joint_refs(joint), True
     if "reference1" in params and "reference2" in params:
@@ -813,7 +1169,7 @@ def edit_joint(ctx: HandlerContext) -> None:
         if joint_type not in JointObject.JointTypes:
             raise _GeometryError(f"CAD.ASSEMBLY.JOINT.EDIT: unsupported native joint type {joint_type!r}")
         label = joint.Label
-        if joint_type != str(joint.JointType):  # the card sends the native type it shows; the mate stays
+        if joint_type != joint_data.shown_type(joint):  # the card sends the native type it shows; the mate stays
             joint_data.update(joint, mate=joint_type)
         joint.Proxy.setJointType(joint, joint_type)
         # Stock renames the type word anywhere in the label; only a default label
@@ -828,15 +1184,19 @@ def edit_joint(ctx: HandlerContext) -> None:
         _same_component(refs[0], refs[1])
         _ground_sub_assembly_base(ctx, assembly, str(joint.JointType), *refs)
         mate, flip = joint_data.mate_of(joint), joint_data.flip_of(joint)
+        kept = {k: v for k, v in (joint_data.stored(joint) or {}).items() if k in ("angle", "pair")}
         joint.Detach1 = joint.Detach2 = False  # a replaced part's lost connector was left detached
-        joint.Proxy.setJointConnectors(joint, refs)  # meets in the nearest direction: a flipped pair stays flipped
+        _set_connectors(joint, refs)  # meets in the nearest direction: a flipped pair stays flipped
         joint_data.remember(joint, mate, flip)
-        joint_repair.store_identity(joint, 1, refs[0])
-        joint_repair.store_identity(joint, 2, refs[1])
+        if kept:
+            joint_data.update(joint, **kept)
+        joint_repair.store_identity(joint, 1, joint.Reference1)
+        joint_repair.store_identity(joint, 2, joint.Reference2)
     if "suppressed" in ctx.command.params:
         _set_suppressed(ctx, joint, ctx.command.params["suppressed"])
     _apply_joint_values(ctx, joint)
     _recompute(ctx, joint)
+    _hold_edit(ctx, assembly, [joint], before)
     _record(ctx, joint, created=False)
     _emit(ctx, "joint.edit", assembly=assembly.Name, joint=joint.Name,
           joint_type=getattr(joint, "JointType", ""),
@@ -889,17 +1249,26 @@ def repair_joint(ctx: HandlerContext) -> None:
             joint_repair.reference_identity(getattr(joint, f"Reference{number}", None)) ==
             joint_repair.reference_identity(replacements[number - 1]) for number in (1, 2)):
         raise GeometryError("CAD.ASSEMBLY.JOINT.REPAIR: both connectors already resolve")
-    joint.Proxy.setJointConnectors(joint, replacements)
+    before = standing(assembly)
+    _set_connectors(joint, replacements)
+    if joint.Reference1 and joint.Reference1[0] is replacements[1][0]:
+        replacements.reverse()  # the solver has turned the connectors round
     for number, ref in enumerate(replacements, 1):
         joint_repair.store_identity(joint, number, ref)
+        joint_data.refresh_ref(joint, number)
         if joint_repair.reference_identity(getattr(joint, f"Reference{number}", None)) != \
                 joint_repair.reference_identity(ref):
             raise GeometryError(f"CAD.ASSEMBLY.JOINT.REPAIR: native connector {number} did not persist")
+    if joint_data.shown_type(joint) == "Distance" and _between_axes(replacements):
+        from .assembly_mates import hold_axes
+        hold_axes(ctx, assembly, joint, float(joint.Distance))
     _recompute(ctx, joint)
+    from .assembly_mates import _solve
     solver = getattr(assembly, "solve", None)
-    code = int(solver(False)) if callable(solver) else None
+    code = _solve(assembly) if callable(solver) else None
     if code != 0:
         raise GeometryError(f"CAD.ASSEMBLY.JOINT.REPAIR: native solve failed ({code})")
+    _hold_edit(ctx, assembly, [joint], before, floating=True)
     _recompute(ctx, assembly)
     _record(ctx, joint, created=False)
     for ref in replacements:
@@ -954,7 +1323,7 @@ def dof_report(ctx: HandlerContext) -> None:
         "0 / -6 / -1 and drops conflicting relations silently); this report is FoamCAD's "
         "first-order analysis of the document's joints at the solved pose. It moves nothing.",
         "Modelled relations: Fixed, Revolute, Cylindrical, Slider, Ball, Parallel, "
-        "Perpendicular, Angle, Distance (plane, point, cylinder and sphere pairs). Couplers "
+        "Perpendicular, Angle, Distance (plane, point, edge, cylinder and sphere pairs). Couplers "
         "(RackPinion, Screw, Gears, Belt) and Distance between curved geometry are not "
         "modelled: the DOF is then an upper bound (dof_exact false).",
         "Limit mates are inequalities: they are listed with their state but do not change "
@@ -1150,33 +1519,31 @@ def duplicate_occurrence(ctx: HandlerContext) -> None:
     """
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     assembly = _assembly(ctx)
+    from .assembly_scale import part_file_text, refuse_lightweight  # noqa: PLC0415 - imports this module
+    from .assembly_tools import copy_components  # noqa: PLC0415 - imports this module
+
     originals = _occurrences(ctx, assembly)
-    created = []
+    if ctx.command.params.get("with_joints"):
+        refuse_lightweight(ctx, originals, "copy joints")
     for original in originals:
         source = _linked_definition(original)
         if source is None:
-            raise GeometryError(f"CAD.ASSEMBLY.DUPLICATE: {original.Name} has no resolved source")
+            raise GeometryError(f"CAD.ASSEMBLY.DUPLICATE: {part_file_text(original)}")
         if source.Document is not _doc(ctx) and (
             not getattr(source.Document, "FileName", "") or not getattr(_doc(ctx), "FileName", "")
         ):
             raise GeometryError("CAD.ASSEMBLY.DUPLICATE: cross-document links require both documents to be saved")
+    rows = []
     for original in originals:
-        link = assembly.newObject(original.TypeId, original.Name + "Copy")
-        link.LinkedObject = _linked_definition(original)
-        if original.Document is _doc(ctx) and _parent_assembly(ctx, original) is assembly:
-            link.Placement = original.Placement
-        else:
-            link.Placement = _world_placement(ctx, assembly).inverse() * _world_placement(ctx, original)
-        link.Label = next_label(_doc(ctx), original.Label)
-        if hasattr(original, "Rigid") and hasattr(link, "Rigid"):
-            link.Rigid = original.Rigid
-        created.append(link)
-    _recompute(ctx, assembly)
+        placement = (original.Placement if original.Document is _doc(ctx) and _parent_assembly(ctx, original) is assembly
+                     else _world_placement(ctx, assembly).inverse() * _world_placement(ctx, original))
+        rows.append((original, original.Name + "Copy", placement, None))
+    created = copy_components(ctx, assembly, rows)
     joints = _copy_joints(ctx, assembly, originals, created) if ctx.command.params.get("with_joints") else {}
     for original, link in zip(originals, created):
         _record(ctx, link)
         _emit(ctx, "duplicate", assembly=assembly.Name, original=original.Name,
-              link=link.Name, shared_source=link.LinkedObject.Name,
+              link=link.Name, shared_source=_linked_definition(link).Name,
               joints=joints.get(link.Name, []))
 
 
@@ -1201,7 +1568,7 @@ def _copy_joints(ctx: HandlerContext, assembly, originals, created) -> dict:
     retarget = dict(ctx.command.params.get("joint_references") or {})
     group = _existing_joint_group(assembly)
     pairs = {o.Name: c for o, c in zip(originals, created)}
-    made, used = {}, set()
+    made, used, before = {}, set(), standing(assembly)
     for joint in list(getattr(group, "Group", ())) if group is not None else ():
         if not hasattr(joint, "Reference1") or not hasattr(joint, "Reference2"):
             continue  # a GroundedJoint: the copy floats
@@ -1218,9 +1585,11 @@ def _copy_joints(ctx: HandlerContext, assembly, originals, created) -> dict:
             used.add(joint.Name)
         new = _new_joint(ctx, assembly, str(joint.JointType), new_refs[0], new_refs[1],
                          f"{joint.Label} copy")
+        turned = new.Reference1[0] is not new_refs[0][0]  # BUG-5000: the solver wanted the other connector first
         for prop in _JOINT_VALUES:
-            if hasattr(joint, prop) and hasattr(new, prop):
-                setattr(new, prop, getattr(joint, prop))
+            to = prop[:-1] + "21"[int(prop[-1]) - 1] if turned and prop[:-1] in ("Offset", "Detach") else prop
+            if hasattr(joint, prop) and hasattr(new, to):
+                setattr(new, to, getattr(joint, prop))
         joint_data.remember(new, joint_data.mate_of(joint), joint_data.flip_of(joint))
         made.setdefault(copy.Name, []).append(new.Name)
     unknown = sorted(set(retarget) - used)
@@ -1233,6 +1602,8 @@ def _copy_joints(ctx: HandlerContext, assembly, originals, created) -> dict:
         if code != 0:
             raise GeometryError(f"CAD.ASSEMBLY.DUPLICATE: the solver could not hold the copied joints "
                                 f"(code {code}); name a new reference for each in joint_references")
+        _hold_edit(ctx, assembly, [_doc(ctx).getObject(name) for names in made.values() for name in names], before,
+                   floating=True, made=True)
         for names in made.values():
             for name in names:
                 _record(ctx, _doc(ctx).getObject(name))
@@ -1411,46 +1782,49 @@ def reparent_occurrence(ctx: HandlerContext) -> None:
     world = _world_placement(ctx, component) if preserve_world else None
     destination_world = _world_placement(ctx, _shown_through(ctx, destination)) if preserve_world else None
     plan = joint_repair.reparent_plan(_doc(ctx), assembly, destination, component)
-    if plan["refusals"]:
-        raise GeometryError("CAD.ASSEMBLY.REPARENT: joint repair refused: " +
-                            "; ".join(plan["refusals"]))
     planned_names = {row["joint"] for row in plan["actions"]}
     dependents = [obj.Name for obj in getattr(component, "InList", ())
-                  if obj is not assembly and obj.Name not in planned_names]
+                  if obj is not assembly and not _is_folder(obj) and obj.Name not in planned_names]
     if dependents:
         raise GeometryError("CAD.ASSEMBLY.REPARENT: unplanned dependents " +
                             repr(dependents))
-    joints = []
+    joints = []  # (row of the plan, joint)
     for action in plan["actions"]:
-        old_group = _existing_joint_group(assembly)
         joint = _object(ctx, action["joint"])
-        if old_group is None or joint not in old_group.Group:
-            raise GeometryError("CAD.ASSEMBLY.REPARENT: planned ground joint changed")
-        joints.append((old_group, joint))
-    assembly.removeObject(component)
-    destination.addObject(component)
+        if action["action"] == "suppress" and joint_data.keep_off(joint):
+            ctx.warnings.append(f"{joint.Label} between {action['parts'][0]} and {action['parts'][1]} is suppressed: "
+                                "the two parts are in different assemblies now")
+        joints.append((action, joint))
+    folder = _folder_parent(component)
+    if folder is not None:
+        take_out(folder, component)
+    take_out(assembly, component)
+    put_in(destination, component)
+    follow(_doc(ctx))
     if preserve_world:
         component.Placement = destination_world.inverse() * world
-    if joints:
-        new_group = _joint_group(destination)
-        for old_group, joint in joints:
-            old_group.removeObject(joint)
-            new_group.addObject(joint)
+    for action, joint in joints:
+        old_group = _existing_joint_group(_object(ctx, action["from_assembly"]))
+        if action["from_assembly"] != action["to_assembly"]:
+            take_out(old_group, joint)
+            _joint_group(destination).addObject(joint)  # the assembly takes the joint in as well
+        for number, names in enumerate(action.get("refs", ()), 1):
+            joint_repair.set_part(joint, number, names)
+        _record(ctx, joint, created=False)
     _recompute(ctx, destination)
-    for _old_group, joint in joints:
-        if joint.ObjectToGround is not component or joint not in new_group.Group:
-            raise GeometryError("CAD.ASSEMBLY.REPARENT: native ground relation did not survive")
-    if joints:
+    grounded = [joint for action, joint in joints if action["action"] == "move_ground_to_destination"]
+    if any(joint.ObjectToGround is not component for joint in grounded):
+        raise GeometryError("CAD.ASSEMBLY.REPARENT: native ground relation did not survive")
+    if grounded:
+        from .assembly_mates import _solve
         solver = getattr(destination, "solve", None)
-        code = int(solver(False)) if callable(solver) else None
+        code = _solve(destination) if callable(solver) else None
         if code != 0:
             raise GeometryError(f"CAD.ASSEMBLY.REPARENT: destination native solve failed ({code})")
-        for _old_group, joint in joints:
-            _record(ctx, joint, created=False)
     _record(ctx, component, created=False)
     _emit(ctx, "reparent", from_assembly=assembly.Name,
           assembly=destination.Name, target=component.Name, preserve_world=preserve_world,
-          joint_impact=plan, solver_code=0 if joints else None)
+          joint_impact=plan, solver_code=0 if grounded else None)
 
 
 def rename_occurrence(ctx: HandlerContext) -> None:
@@ -1482,15 +1856,18 @@ def delete_occurrence(ctx: HandlerContext) -> None:
     component = _component(ctx, assembly, _require(ctx, "target"))
     if getattr(component, "TypeId", "") not in ("App::Link", "Assembly::AssemblyLink"):
         raise GeometryError("CAD.ASSEMBLY.DELETE.OCCURRENCE: target must be a link occurrence")
-    _require_unconstrained(ctx, assembly, component)
-    dependents = [obj.Name for obj in getattr(component, "InList", ()) if obj is not assembly]
+    joints = _own_joints(ctx, [component])
+    dependents = [obj.Name for obj in getattr(component, "InList", ()) if obj is not assembly and obj not in joints]
     if dependents:
         raise GeometryError(f"CAD.ASSEMBLY.DELETE.OCCURRENCE: {component.Name} has dependents {dependents}")
-    _doc(ctx).removeObject(component.Name)
+    _joints_gone(ctx, joints)
+    name = component.Name
+    for gone in [joint.Name for joint in joints] + [name]:
+        _doc(ctx).removeObject(gone)
+        ctx.deleted.append(EntityRef("object", gone))
     _recompute(ctx, assembly)
-    ctx.deleted.append(EntityRef("object", component.Name))
-    ctx.revision.body_inventory.pop(component.Name, None)
-    _emit(ctx, "delete_occurrence", assembly=assembly.Name, target=component.Name)
+    ctx.revision.body_inventory.pop(name, None)
+    _emit(ctx, "delete_occurrence", assembly=assembly.Name, target=name)
 
 
 #: ``CAD.ASSEMBLY.GROUND`` modes: Fix, Float (remove the grounded joint) or Toggle the current state.
@@ -1525,11 +1902,7 @@ def ground_component(ctx: HandlerContext) -> None:
         _recompute(ctx, assembly)
         ctx.deleted.append(EntityRef("object", existing.Name))
         _record(ctx, target, created=False)
-        remaining = [j for j in getattr(_existing_joint_group(assembly), "Group", ())
-                     if getattr(j, "ObjectToGround", None) is not None]
-        if not remaining:
-            ctx.warnings.append("CAD.ASSEMBLY.GROUND: no component is grounded now; ground one "
-                                "before solving")
+        _warn_none_grounded(ctx, assembly)
         _emit(ctx, "ground", assembly=assembly.Name, target=target.Name, grounded=False,
               removed=existing.Name)
         return
@@ -1559,11 +1932,12 @@ def ground_component(ctx: HandlerContext) -> None:
 
 #: What `AssemblyObject::solve` can return (src/Mod/Assembly/App/AssemblyObject.cpp): 0, -1 (the
 #: solver threw while solving, which is how it reports over-constrained, conflicting or redundant
-#: joints) and -6 (no grounded part). BUG-641: -2..-5 were described here but are never returned.
+#: joints), -6 (no grounded part) and -7 (a joint does not hold). BUG-641: -2..-5 were described here but are never returned.
 SOLVER_MEANINGS = {
     -6: "no grounded part",
     -1: "solver error: the joints cannot all be satisfied (over-constrained, conflicting or "
         "redundant joints, or parts too far apart)",
+    diagnostics.NOT_HELD: "a joint does not hold where the parts are now",
 }
 
 
@@ -1589,20 +1963,21 @@ def _explained(assembly) -> bool:
     return bool(found.get("conflicting_joints") or found.get("violated_joints"))
 
 
-def missing_part(link) -> str:
-    """BUG-4081: why a component shows no part, naming the file it was loaded from."""
+def missing_part(link, prop="LinkedObject", label=None) -> str:
+    """BUG-4081: why a component shows no part, naming the file it was loaded from (*prop* holds the link to it)."""
     import os  # noqa: PLC0415
 
+    label = label or link.Label
     try:
-        path = linked_edit.stored_file(link)
+        path = linked_edit.stored_file(link, prop)
     except Exception:  # noqa: BLE001 - a link with no stored target has no file to name
         path = ""
     if not path:
-        return f"{link.Label}: its part is gone; choose another part with Replace component"
+        return f"{label}: its part is gone; choose another part with Replace component"
     if not os.path.isfile(path):
-        return (f"{link.Label}: the file of its part is missing: {path}. Put the file back, or choose another part "
+        return (f"{label}: the file of its part is missing: {path}. Put the file back, or choose another part "
                 "with Replace component")
-    return (f"{link.Label}: its part is no longer in {path}. Open that file and restore the part, or choose another "
+    return (f"{label}: its part is no longer in {path}. Open that file and restore the part, or choose another "
             "part with Replace component")
 
 
@@ -1623,6 +1998,14 @@ def solve_assembly(ctx: HandlerContext) -> None:
     if missing:
         raise GeometryError(f"CAD.ASSEMBLY.SOLVE: {'; '.join(missing)}. Nothing was solved")  # BUG-4081
     refresh_joint_data(ctx, assembly)
+    stray = [pair for name, pair in joint_repair.left_over(assembly.Document).items()
+             if assembly in assembly.Document.getObject(name).InListRecursive]
+    ctx.warnings.extend(joint_repair.left_over_warnings(*(sum((pair[n] for pair in stray), []) for n in (0, 1))))
+    # F-16-18: a solve that moves nothing, in an assembly with nothing to rebuild, is no change and no undo step
+    settled = not followed and not ctx.modified and not any(
+        "Touched" in (getattr(o, "State", None) or ()) for o in (assembly, *getattr(assembly, "OutListRecursive", ())))
+    poses = [(part, part.Placement) for part in (*links, *getattr(assembly, "Group", ()))
+             if hasattr(part, "Placement")]
     started = time.perf_counter()
     code = int(solve(False))
     retries = 0
@@ -1640,7 +2023,7 @@ def solve_assembly(ctx: HandlerContext) -> None:
         if code == -6:
             note = ("; fix one component (Assembly > Fix / Float) so the solver has "
                     "something to hold fixed")
-        elif code != 0:
+        elif code not in (0, diagnostics.NOT_HELD):
             found = diagnostics.analyze_assembly(assembly, detail=False)
             culprits = list(found.get("conflicting_joints") or found.get("violated_joints") or [])
             if culprits:
@@ -1652,8 +2035,7 @@ def solve_assembly(ctx: HandlerContext) -> None:
                 # relation the native solver happened to drop.
                 found = diagnostics.analyze_assembly(assembly, detail=False)
                 culprits = list(found.get("conflicting_joints") or culprits)
-                # The native solver reports success while ignoring a relation it
-                # could not satisfy; do not call that a solved assembly.
+                # The native solver drops a relation it could not satisfy; do not call that a solved assembly.
                 reason = "conflicting relations were dropped by the native solver"
                 note = "; these joints are violated after the solve: " + ", ".join(culprits)
     except Exception as exc:  # noqa: BLE001 - diagnostics never mask the solver result
@@ -1666,6 +2048,18 @@ def solve_assembly(ctx: HandlerContext) -> None:
         if not followed:
             raise GeometryError(f"CAD.ASSEMBLY.SOLVE: {failure}")
         ctx.warnings.append(f"The parts edited in their files are shown as they are now, but the {failure}")  # D17
+    elif settled and all(part.Placement.isSame(pose, 1e-9) for part, pose in poses):
+        ctx.no_change = (f"CAD.ASSEMBLY.SOLVE: No change: {assembly.Label} is already solved, so nothing was "
+                         f"committed.")
+    from . import assembly_couplings as couplings
+    for row in couplings.past_limits(assembly, {}):
+        if abs(row["value"] - row["limit"]) > 1.0e-2:
+            ctx.warnings.append(f"CAD.ASSEMBLY.SOLVE: {row['label']} stands at {couplings.limit_text(row, 'value')}, outside its "
+                                f"limit of {couplings.limit_text(row)}. Solve leaves it there; drag the part back, or give the "
+                                "joint another limit")
+    for row in couplings.out_of_step(assembly):
+        ctx.warnings.append(f"CAD.ASSEMBLY.SOLVE: {row['label']} is out of step: {row['parts'][0]} and {row['parts'][1]} no "
+                            "longer stand in its ratio. Undo the move, or edit the joint to take the present position")
     recompute_started = time.perf_counter()
     # BUG-751: the solver only moves components, so the assembly's compound is not walked with BRepCheck again
     # (BUG-2188, as an insert): at 10k occurrences that check was the solve's largest cost and its memory peak, and
@@ -1822,8 +2216,8 @@ def _move_into(folder, obj) -> None:
     if old is folder:
         return
     if old is not None:
-        old.removeObject(obj)
-    folder.addObject(obj)
+        take_out(old, obj)
+    folder.addObject(obj)  # a folder in the same part takes nothing else along
 
 
 #: ``group`` (or ``parent``) value meaning "no folder": the top level of the
@@ -1837,25 +2231,38 @@ def _move_to_top(obj) -> bool:
     if folder is None:
         return False
     owner = _geo_owner(obj)
-    folder.removeObject(obj)
-    if owner is not None and obj not in getattr(owner, "Group", ()):
-        owner.addObject(obj)
+    take_out(folder, obj)
+    if owner is not None:
+        put_in(owner, obj)
     return True
 
 
-def _leave_component(obj) -> bool:
+def _leave_component(ctx, obj) -> bool:
     """BUG-3468: take `obj`, filed in no folder, out of its component (App::Part, not an assembly) into the
     component's own container, keeping where it sits in the world."""
     component = _geo_owner(obj)
     if component is None or _is_assembly(component) or obj not in getattr(component, "Group", ()):
         return False
-    home = _geo_owner(component)
-    world = obj.getGlobalPlacement() if hasattr(obj, "getGlobalPlacement") else None
-    component.removeObject(obj)
-    if home is not None:
-        home.addObject(obj)
-    if world is not None and hasattr(obj, "Placement"):
-        obj.Placement = home.getGlobalPlacement().inverse().multiply(world) if home is not None else world
+    move_to(ctx, obj, _geo_owner(component))
+    return True
+
+
+def _outside_assembly(ctx: HandlerContext, obj) -> None:
+    """An assembly's own part leaves it with its joints only."""
+    GeometryError = _helpers()[0]
+    owner = _geo_owner(obj)
+    if owner is not None and _is_assembly(owner):
+        raise GeometryError(f"CAD.GROUP.ASSIGN: {obj.Label} is a part of the assembly {owner.Label}; "
+                            "use CAD.ASSEMBLY.REPARENT to move it")
+
+
+def _leave_all(ctx: HandlerContext, obj) -> bool:
+    """Take `obj` out of its folder and of every part, to the top level of the model; it keeps its place."""
+    _outside_assembly(ctx, obj)
+    left = _move_to_top(obj)
+    if _geo_owner(obj) is None:
+        return left
+    move_to(ctx, obj, None)
     return True
 
 
@@ -1867,7 +2274,10 @@ def _assign_root(ctx: HandlerContext, targets) -> None:
         raise GeometryError("CAD.GROUP.ASSIGN: group '/' (top level) needs objects to move")
     if ctx.command.params.get("label") is not None or ctx.command.params.get("parent") is not None:
         raise GeometryError("CAD.GROUP.ASSIGN: group '/' (top level) takes no label or parent")
-    moved = [obj for obj in targets if _move_to_top(obj) or _leave_component(obj)]
+    if ctx.command.params.get("across_parts"):
+        moved = [obj for obj in targets if _leave_all(ctx, obj)]
+    else:
+        moved = [obj for obj in targets if _move_to_top(obj) or _leave_component(ctx, obj)]
     if not moved:  # BUG-3468: a call that moves nothing said COMMITTED with nothing modified
         raise GeometryError(
             f"CAD.GROUP.ASSIGN: {', '.join(obj.Name for obj in targets)} is in no folder or component "
@@ -1877,6 +2287,37 @@ def _assign_root(ctx: HandlerContext, targets) -> None:
         _record(ctx, obj, created=False)
     _emit(ctx, "group_assign", group=None, label=None, path=ROOT, requested=ROOT,
           objects=[obj.Name for obj in moved], parent=None)
+
+
+def _assign_component(ctx: HandlerContext, component, targets) -> None:
+    """F-21-3: move objects into a component; each keeps its place in the model, and everything else stays."""
+    GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
+    if not targets:
+        raise GeometryError(f"CAD.GROUP.ASSIGN: component {component.Label} needs objects to move")
+    if ctx.command.params.get("label") is not None or ctx.command.params.get("parent") is not None:
+        raise GeometryError(f"CAD.GROUP.ASSIGN: component {component.Label} takes no label or parent")
+    around, above = [component], _geo_owner(component)
+    while above is not None:
+        around.append(above)
+        above = _geo_owner(above)
+    for obj in targets:
+        if obj in around:
+            raise GeometryError(f"CAD.GROUP.ASSIGN: moving {obj.Name} into {component.Name} is cyclic")
+        if _geo_owner(obj) is component:
+            raise GeometryError(f"CAD.GROUP.ASSIGN: {obj.Label} is in {component.Label} already")
+        _outside_assembly(ctx, obj)
+    for obj in targets:
+        folder = _folder_parent(obj)
+        if folder is not None:
+            take_out(folder, obj)
+        move_to(ctx, obj, component)
+    _recompute(ctx, component)
+    _record(ctx, component, created=False)
+    for obj in targets:
+        _record(ctx, obj, created=False)
+    _emit(ctx, "group_assign", group=component.Name, label=component.Label, path=_tree_path(component),
+          requested=component.Name, objects=[obj.Name for obj in targets],
+          parent=getattr(_folder_parent(component), "Name", None))
 
 
 def assign_group(ctx: HandlerContext) -> None:
@@ -1902,9 +2343,17 @@ def assign_group(ctx: HandlerContext) -> None:
     if isinstance(requested, str) and requested.strip() == ROOT:
         _assign_root(ctx, targets)
         return
+    component = _doc(ctx).getObject(str(requested))
+    if component is not None and component.isDerivedFrom("App::Part"):
+        _assign_component(ctx, component, targets)
+        return
     # BUG-076: look for the folder in the container the objects live in.
-    group, home, name = _folder(ctx, requested, "group",
-                                geo_owner(targets[0]) if targets else _ANY)
+    across = bool(params.get("across_parts"))
+    if across and component is not None and _is_folder(component):  # an internal name, before any label
+        group, home, name = component, geo_owner(component), requested
+    else:
+        group, home, name = _folder(ctx, requested, "group",
+                                    geo_owner(targets[0]) if targets and not across else _ANY)
     created = group is None
     if created:
         group = _doc(ctx).addObject("App::DocumentObjectGroup", "Group")
@@ -1927,7 +2376,11 @@ def assign_group(ctx: HandlerContext) -> None:
         # A part inside an assembly or component may be filed into a folder in
         # that same container (the folder is transparent to placement and the
         # solver); a new group is created there. Crossing containers is refused.
-        if owner is not geo_owner(group):
+        if owner is not geo_owner(group) and across:
+            _outside_assembly(ctx, obj)
+            _move_to_top(obj)
+            move_to(ctx, obj, geo_owner(group))
+        elif owner is not geo_owner(group):
             where = getattr(geo_owner(group), "Name", "the document root")
             raise GeometryError(
                 f"CAD.GROUP.ASSIGN: {obj.Name} belongs to {owner.Name if owner else 'the document root'} "
@@ -2080,7 +2533,7 @@ def _shown_tree(obj) -> list:
     result, stack = [], [obj]
     while stack:
         item = stack.pop()
-        if item in result or getattr(item, "TypeId", "") == "App::Origin":
+        if item in result or getattr(item, "TypeId", "") == "App::Origin" or hasattr(item, "BoundInput"):
             continue
         result.append(item)
         if _is_container(item) or _is_layer(item):
@@ -2184,13 +2637,17 @@ def set_visibility(ctx: HandlerContext) -> None:
     if isolate:
         from ..facade.dispatch import top_level_objects  # noqa: PLC0415
 
-        keep = set(tree)
-        for obj in top_level_objects(_doc(ctx)):
+        keep, bodies = set(tree), top_level_objects(_doc(ctx))
+        for obj in bodies:
             if obj not in keep and not _is_container(obj) and getattr(obj, "Shape", None) is not None:
                 put(obj, False)
         for obj in _doc(ctx).Objects:  # BUG-034: joint markers drew over the isolated bodies
             if getattr(obj, "TypeId", "") == "Assembly::JointGroup" and obj not in keep:
                 put(obj, False)
+        for obj in dict.fromkeys([*tree, *bodies]):  # BUG-5040: also an operand the user showed (it filled the hole)
+            for operand in _consumed_operands(obj):
+                if operand not in keep:
+                    put(operand, False)
     for feature, body in features:
         ctx.warnings.append(f"{feature.Label} is a feature of {body.Label}: "
                             f"{'showed' if visible else 'hid'} {body.Label}, which draws it")
@@ -2374,11 +2831,9 @@ def _paint_faces(obj, faces, color, transparency=None) -> None:
     A face with no entry yet starts from the body's colour and transparency.
     """
     from . import appearance_style as style  # noqa: PLC0415
+    from .face_values import ensure_colours  # noqa: PLC0415
 
-    if not hasattr(obj, style.FACE_COLOR_PROPERTY):
-        obj.addProperty("App::PropertyStringList", style.FACE_COLOR_PROPERTY, "FoamCAD",
-                        "Per-face display colours set by CAD.APPEARANCE.SET (N:#RRGGBB, N:#RRGGBBTT with "
-                        "TT the transparency percent in hex)", _OUTPUT_NO_RECOMPUTE)
+    ensure_colours(obj)
     setattr(obj, style.FACE_COLOR_PROPERTY,
             style.merge_face_appearance(getattr(obj, style.FACE_COLOR_PROPERTY), faces, rgb=color,
                                         transparency=transparency, face_count=len(obj.Shape.Faces),
@@ -2724,11 +3179,12 @@ def set_face_visibility(ctx: HandlerContext) -> None:
     body (``FoamCADHiddenFaces``), apart from the per-face colours, which are never
     touched, so showing restores them exactly. The geometry is unchanged and
     exports ignore it; the GUI takes the faces out of the view provider
-    (``Gui/face_hide.py``). Hidden faces are cleared, not remapped, when the
-    body's topology changes.
+    (``Gui/face_hide.py``). Hidden faces follow their face through an edit of
+    the body (``face_values``).
     """
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     from . import face_visibility as hidden  # noqa: PLC0415
+    from .face_values import ensure_hidden  # noqa: PLC0415
 
     params = ctx.command.params
     visible = params.get("visible", False)
@@ -2773,11 +3229,7 @@ def set_face_visibility(ctx: HandlerContext) -> None:
         if visible is False and len(current) >= count:
             raise GeometryError(f"CAD.VISIBILITY.FACES: {name}: hiding every face leaves nothing to see; "
                                 "hide the body with CAD.VISIBILITY.SET")
-        if not hidden.own(obj, hidden.HIDDEN_FACES_PROPERTY):  # BUG-4617: never the source's, through a link
-            obj.addProperty("App::PropertyIntegerList", hidden.HIDDEN_FACES_PROPERTY, "FoamCAD",
-                            "Face numbers hidden by CAD.VISIBILITY.FACES (1 is Face1)", _OUTPUT_NO_RECOMPUTE)
-            obj.addProperty("App::PropertyString", hidden.TOPOLOGY_PROPERTY, "FoamCAD",
-                            "Topology the hidden faces were hidden on", _OUTPUT_NO_RECOMPUTE)
+        ensure_hidden(obj)
         if current != before:
             setattr(obj, hidden.HIDDEN_FACES_PROPERTY, current)
             setattr(obj, hidden.TOPOLOGY_PROPERTY, hidden.topology_signature(obj.Shape) if current else "")
@@ -2786,6 +3238,18 @@ def set_face_visibility(ctx: HandlerContext) -> None:
     for obj in changed:
         _record(ctx, obj, created=False)
     _emit(ctx, "face_visibility", visible=visible, hidden=report, changed=[obj.Name for obj in changed])
+
+
+def refuse_locked(objects) -> None:
+    """F-8-11: a locked Draft layer is not deleted, nor anything on it."""
+    from .draft_2d import is_locked_layer, locked_layer  # noqa: PLC0415
+
+    for obj in objects:
+        layer = obj if is_locked_layer(obj) else locked_layer(obj)
+        if layer is obj:
+            raise _helpers()[0](f"CAD.DELETE: layer {obj.Label} is locked; unlock the layer first (Layer Manager)")
+        if layer is not None:
+            raise _helpers()[0](f"CAD.DELETE: {obj.Name} is on locked layer {layer.Label}; unlock the layer first")
 
 
 def delete_objects(ctx: HandlerContext) -> None:
@@ -2806,6 +3270,7 @@ def delete_objects(ctx: HandlerContext) -> None:
     _require = _helpers()[-1]
     targets = _names(ctx, _require(ctx, "objects"), "objects")
     with_operands = bool(ctx.command.params.get("operands", False))
+    refuse_locked(targets + [o for t in targets if with_operands for o in _consumed_operands(t)])
     if ctx.command.params.get("remove_from_drawings", False):
         # BUG-594/714: take the bodies (and the operands that go with them) out of every drawing first
         from ..drawing.handlers import release_from_drawings  # noqa: PLC0415
@@ -2814,10 +3279,27 @@ def delete_objects(ctx: HandlerContext) -> None:
         for obj in targets if with_operands else ():
             drawn.extend(o for o in _consumed_operands(obj) if o not in drawn)
         release_from_drawings(ctx, drawn)
+    if ctx.command.params.get("replace_with") is None and not with_operands:
+        _give_back(ctx, targets)
+    joints = []
     if ctx.command.params.get("replace_with") is not None:
         _object = _helpers()[2]
         hand_over(ctx, targets, _object(ctx, str(ctx.command.params["replace_with"])))
-    delete_resolved(ctx, targets, with_operands)
+    else:  # a replaced part's joints are not lost: they refuse the replacement below
+        joints = _own_joints(ctx, targets)
+    delete_resolved(ctx, targets, with_operands, joints)
+
+
+def _give_back(ctx, targets) -> None:
+    """PLAN-038 F-10-4: what went along to a result goes back to the body that comes back when it is deleted."""
+    from ..facade import succession  # noqa: PLC0415
+
+    for obj in sorted(targets, key=lambda o: -len(o.OutListRecursive)):  # the last feature first
+        source = succession.came_from(obj)
+        while source is not None and source in targets:
+            source = succession.came_from(source)
+        if source is not None:
+            succession.hand_back(ctx, obj)
 
 
 def swapped_link(value, old, new):
@@ -2843,8 +3325,8 @@ def hand_over(ctx: HandlerContext, targets: list, new) -> None:
     if new is old or old in (getattr(new, "OutListRecursive", ()) or ()):
         raise GeometryError(f"CAD.DELETE: {new.Name} is built on {old.Name}, so it cannot take its place")
     for user in list(dict.fromkeys(getattr(old, "InList", ()) or ())):
-        if user is new or _is_container(user):
-            continue
+        if user not in old.InList or user is new or _is_container(user):
+            continue  # BUG-5108: an offset of a shell's inner wall goes along with the body it belongs to
         for prop in user.PropertiesList:
             if not str(user.getTypeIdOfProperty(prop)).startswith("App::PropertyLink"):
                 continue
@@ -2855,10 +3337,15 @@ def hand_over(ctx: HandlerContext, targets: list, new) -> None:
         ctx.modified.append(EntityRef("object", user.Name))
 
 
-def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = False) -> None:
-    """The deletion of CAD.DELETE on objects already resolved (CAD.SURFACE.THICKEN `replace` reuses it)."""
+def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = False, joints=()) -> None:
+    """The deletion of CAD.DELETE on objects already resolved (CAD.SURFACE.THICKEN `replace` reuses it); ``joints``
+    are the targets' own and go with them."""
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
+    from .bound_inputs import stand_ins  # noqa: PLC0415
+    from .bound_inputs import users as readers  # noqa: PLC0415
+    from .link_array import kind_of  # noqa: PLC0415
     from .partdesign import axis_helpers  # noqa: PLC0415
+    from .sweep_span import helpers as sweep_helpers  # noqa: PLC0415
 
     # BUG-2487: a PartDesign Body goes with its features (they were left behind, loose, at the top level), and a
     # revolve or groove with the hidden axis line or binder it made; a Body feature is deleted out of its Body.
@@ -2867,8 +3354,10 @@ def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = Fa
         if getattr(obj, "TypeId", "") == "PartDesign::Body":
             targets.extend(m for m in obj.Group if m not in targets)
     for obj in list(targets):
-        targets.extend(h for h in axis_helpers(obj) if h not in targets)
-    doomed = list(targets)
+        targets.extend(h for h in (*axis_helpers(obj), *stand_ins(obj), *sweep_helpers(obj)) if h not in targets)
+        if kind_of(obj):  # F-3-13: an expanded link array goes with its elements
+            targets.extend(e for e in getattr(obj, "ElementList", ()) if e not in targets)
+    doomed = [*joints, *targets]
     for obj in targets if with_operands else ():
         doomed.extend(o for o in _consumed_operands(obj) if o not in doomed)
 
@@ -2884,11 +3373,13 @@ def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = Fa
                 if p not in doomed and not _is_container(p) and not holds(p, obj) and not follows(p, obj)]
 
     def shown(user):  # BUG-2487: a hidden axis helper is named by the feature it serves
+        if hasattr(user, "BoundInput"):  # F-21-1: as is the stand-in for an input held in another part
+            return ", ".join(f.Name for f in readers(user))
         owner = next((f for f in user.InList if user in axis_helpers(f)), None)
         return f"{owner.Name} (its revolve axis)" if owner is not None else user.Name
 
     while True:  # an operand something else also uses stays
-        kept = [o for o in doomed if o not in targets and users(o)]
+        kept = [o for o in doomed if o not in targets and o not in joints and users(o)]
         if not kept:
             break
         doomed = [o for o in doomed if o not in kept]
@@ -2978,7 +3469,8 @@ def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = Fa
                                     f"and would lose its faces on {', '.join(sorted(names))}")
             touched[sid] = (membership, gone)
 
-    target_names, order = [o.Name for o in targets], [o.Name for o in doomed]
+    target_names, order = [o.Name for o in (*joints, *targets)], [o.Name for o in doomed]
+    _joints_gone(ctx, joints)
     freed = list(dict.fromkeys(
         o for t in targets for o in getattr(t, "OutList", ()) or ()
         if o not in doomed and not _is_container(o) and o in _consumed_operands(t)
@@ -2998,7 +3490,9 @@ def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = Fa
         for parent in list(getattr(obj, "InList", ()) or ()):
             if ((_is_container(parent) or (holds(parent, obj) and parent not in doomed))
                     and obj in (getattr(parent, "Group", ()) or ())):
-                parent.removeObject(obj)
+                take_out(parent, obj)
+    # a cut or fuse of several bodies: its volume is none of them (a fluid domain is not its enclosure and obstacle)
+    several = {obj.Name for obj in doomed if len(set(freed).intersection(obj.OutListRecursive)) > 1}
     for name in order:
         _doc(ctx).removeObject(name)
         ctx.deleted.append(EntityRef("object", name))
@@ -3020,13 +3514,16 @@ def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = Fa
             f"CAD.DELETE: {obstacles} was the last obstacle in {domain_name}; deleted "
             f"{domain_name} and the fluid volume is the enclosure {enclosure.Name} again.")
     for sid, (membership, gone) in touched.items():
-        moved = 0
+        moved = kept = 0
         for ref in gone:
             twin = remap.get((ref.object_name, ref.subelement))
             if twin is not None and ref.subelement:
                 # A face: the reconciler carries it along this recorded lineage.
                 ctx.lineage[str(ref)] = [str(type(ref)(twin[0], twin[1], ref.document_name))]
                 moved += 1
+                continue
+            if freed and twin is None and (ref.subelement or ref.object_name not in several):  # F-11-28: the body below is shown again; the name goes to its own face or body
+                kept += 1
                 continue
             membership.remove(ref)
             if twin is not None:  # the whole fluid volume: the enclosure, which survives
@@ -3036,6 +3533,8 @@ def delete_resolved(ctx: HandlerContext, targets: list, with_operands: bool = Fa
             ctx.impacts.append(SemanticImpact(
                 sem_id=sid, effect="modified",
                 note=f"moved {moved} member(s) to the enclosure, dropped {len(gone) - moved}"))
+            continue
+        if kept:
             continue
         if membership.members:
             ctx.impacts.append(SemanticImpact(sem_id=sid, effect="modified",
@@ -3077,16 +3576,19 @@ def create_component(ctx: HandlerContext) -> None:
                 f"CAD.COMPONENT.CREATE: {body.Name} already belongs to {owner.Name}"
             )
         for obj in [body, *_consumed_operands(body)]:
-            if obj not in members:
+            if obj not in members and _geo_owner(obj) is None:  # an operand held in another part stays there
                 members.append(obj)
     part = doc.addObject("App::Part", ctx.command.params.get("name") or "Component")
     part.Label = label
     folder = _folder_parent(bodies[0])
-    for obj in members:
+    # Here the group moves together: the new component stands where the top level does, so nothing jumps, and a body's
+    # history (sketches, paths) and what is made of it go on moving with it.
+    for obj in linked_group(members):
         old = _folder_parent(obj)
         if old is not None:
-            old.removeObject(obj)
-        part.addObject(obj)
+            take_out(old, obj)
+        put_in(part, obj)
+    follow(doc)
     if folder is not None:
         folder.addObject(part)
     _recompute(ctx, part)
@@ -3168,18 +3670,26 @@ def export_assembly_bom(ctx: HandlerContext) -> None:
     over the occurrences, with the CAD.PART.METADATA.SET columns) as one set:
     either all three land or none do.
     """
+    from ..facade.history import resume_transaction, suspend_idle_transaction  # noqa: PLC0415
     from .assembly_export import export_assembly  # noqa: PLC0415
 
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     params = ctx.command.params
     assembly = _assembly(ctx)
     path = str(_require(ctx, "path"))
+    # BUG-4764: the STEP writer reads the whole assembly's shape, which Part caches in a property of the assembly;
+    # written inside a transaction, that cache cleared the redo steps
+    suspended = suspend_idle_transaction()
     try:
         result = export_assembly(assembly, path, overwrite=bool(params.get("overwrite", False)))
     except (ValueError, FileExistsError, RuntimeError, OSError) as exc:
         raise GeometryError(f"CAD.ASSEMBLY.EXPORT: {exc}") from exc
+    finally:
+        resume_transaction(suspended)
+    from ..publish.model_bodies import say_failed  # noqa: PLC0415 - publish imports the CAD side
     from .assembly_export import assembly_manifest  # noqa: PLC0415
 
+    say_failed(ctx, [assembly])
     bom = assembly_manifest(assembly)["bom"]
     ctx.artifacts.append(OperationArtifact(
         kind="assembly_export", path=result["step"],

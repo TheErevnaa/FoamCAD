@@ -32,8 +32,9 @@ def run_launcher(script, document=None, pid=None, timeout=180):
         if environment.get("FOAMCAD_LAUNCH_PYTHONPATH"):
             environment["PYTHONPATH"] = environment["FOAMCAD_LAUNCH_PYTHONPATH"]
     environment.pop("FOAMCAD_LAUNCH_PYTHONPATH", None)
-    done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=environment, text=True,
-                          timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    done = subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, env=environment,
+                          encoding="utf-8", errors="replace", timeout=timeout,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     lines = done.stdout.strip().splitlines()
     if not lines:
         raise RuntimeError(f"no answer, exit code {done.returncode}")

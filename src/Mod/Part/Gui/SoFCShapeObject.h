@@ -55,6 +55,9 @@ public:
     SoBrepFaceSet* faceset;
     SoBrepEdgeSet* lineset;
     SoBrepPointSet* nodeset;
+
+protected:
+    ~SoFCShape() override;
 };
 
 class PartGuiExport SoFCControlPoints: public SoShape

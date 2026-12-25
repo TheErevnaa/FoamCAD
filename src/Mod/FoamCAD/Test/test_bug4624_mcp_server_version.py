@@ -19,11 +19,15 @@ class ServerVersion(unittest.TestCase):
         with patch_modules({"FoamApp": fake}):
             self.assertEqual(mcp._product_version(), "1.1.0")
 
-    def test_falls_back_to_the_package_without_an_application(self):
+    def test_without_an_answer_of_the_application_the_release_is_read(self):
+        """BUG-4912: a relay has no application; it reads the release's branding.xml, then the package."""
+        from xml.etree import ElementTree
         from foamcad import __version__
         fake = types.SimpleNamespace(ConfigGet=lambda key: "")
         with patch_modules({"FoamApp": fake}):
-            self.assertEqual(mcp._product_version(), __version__)
+            self.assertRegex(mcp._product_version(), r"^[1-9]\d*\.\d+\.\d+$")
+            with mock.patch.object(ElementTree, "parse", side_effect=OSError("no file")):
+                self.assertEqual(mcp._product_version(), __version__)
 
     def test_initialize_uses_the_product_version(self):
         server = mcp.Server(service=mock.Mock())

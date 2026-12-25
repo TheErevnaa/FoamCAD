@@ -44,7 +44,7 @@ SCORE_ROWS = (
     ("closed", "Closed solid", ("GEOM.NO_SOLID", "GEOM.OPEN_SHELL", "GEOM.FREE_EDGES", "GEOM.NON_MANIFOLD")),
     ("clean", "No sliver faces or tiny edges", ("GEOM.SLIVER_FACES", "GEOM.SHORT_EDGES")),
     ("interference", "No overlap, gap or self-intersection",
-     ("GEOM.SELF_INTERSECT", "GEOM.OVERLAP", "GEOM.THIN_GAP")),
+     ("GEOM.SELF_INTERSECT", "GEOM.OVERLAP", "GEOM.OVERLAP_UNCHECKED", "GEOM.THIN_GAP")),
     ("scale", "Plausible size", ("SCALE.",)),
     ("single", "One body", ("GEOM.MULTIPLE_SOLIDS",)),
 )

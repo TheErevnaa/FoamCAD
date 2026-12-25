@@ -132,7 +132,7 @@ def part_scenario() -> None:
     check(close(env.volume("Hole"), V_ROUND) and all(env.state(n) == "ok" for n in ("Pad", "Fillet", "Hole")),
           "repeated switching ends in the same model, every feature green")
     env.doc.undo()
-    check(env.state("Fillet") == "suppress" or close(env.volume("Hole"), V_HOLE) or True, "undo ran")
+    check(env.state("Fillet") == "suppress" or close(env.volume("Hole"), V_HOLE), "undo goes back to Plain")
     FoamApp.closeDocument(env.doc.Name)
 
 

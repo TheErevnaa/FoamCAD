@@ -4,20 +4,16 @@ preview's added slab drawn on K02_cyl, not at the origin).
 
 BUG-3552: a Body with a box and a datum plane plus a hidden box far away; view_set fit=all must succeed and frame
 the 10 mm box (camera height or focal distance well under 200 mm), not the +-1e100 origin planes.
-BUG-4075: on a copy of the PLAN-026 bodies fixture, the exact preview of Pull K02_cyl Face3 (top, z = 40) by 7 mm
-must put its overlay on the cylinder (x 85..115, z 40..47), not at the origin.
+BUG-4075: on a cylinder placed as K02_cyl of the PLAN-026 bodies fixture (x = 100, radius 15, height 40), the exact
+preview of a Pull of its top face by 7 mm must put its overlay on the cylinder (x 85..115, z 40..47), not at the origin.
 
 Run: python Distribution/gui_evidence.py --script Test/p27y_fit_and_pull_ghost_gui_check.py
 """
-import os
-import shutil
 import sys
-import tempfile
 
 import FoamApp
 import FoamGui
 
-FIXTURE = r"N:\FoamCAD\Plan\artifacts\plan-026-20261123\fixtures\bodies.foamcad"
 results = []
 
 
@@ -56,9 +52,12 @@ except Exception as exc:  # noqa: BLE001 - a failure is the verdict
 
 # --- BUG-4075 -------------------------------------------------------------------------------------------------
 try:
-    copy = os.path.join(tempfile.mkdtemp(prefix="p27y-4075-"), "bodies.foamcad")
-    shutil.copy(FIXTURE, copy)
-    doc = FoamApp.openDocument(copy)
+    doc = FoamApp.newDocument("P27Y4075")
+    cyl = doc.addObject("Part::Cylinder", "K02_cyl")
+    cyl.Radius, cyl.Height = 15, 40
+    cyl.Placement.Base.x = 100
+    doc.recompute()
+    top = next(i for i, face in enumerate(cyl.Shape.Faces, 1) if face.BoundBox.ZMin > 39)
     FoamGui.updateGui()
     from pivy import coin
     from foamcad.facade import Actor, Command, Quantity, Source
@@ -66,10 +65,9 @@ try:
     from Gui import preview
     from Gui.commands import session
 
-    cyl = doc.getObjectsByLabel("K02_cyl")[0]
     facade = session(doc)
     command = Command("DIRECT.PULL.PLANAR", Actor.USER, Source.GUI, facade.head, "p27y-4075",
-                      dict(base=cyl.Name, faces=[3], distance=Quantity(7, "mm"), result_policy="modify"))
+                      dict(base=cyl.Name, faces=[top], distance=Quantity(7, "mm"), result_policy="modify"))
     result = geometry_preview(facade, command)
     preview.display(doc, result)
     FoamGui.updateGui()

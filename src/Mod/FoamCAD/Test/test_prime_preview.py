@@ -14,6 +14,7 @@ if _MODULE not in sys.path:
     sys.path.insert(0, _MODULE)
 
 from foamcad.replica.sliced_snapshot import SlicedSnapshot  # noqa: E402
+from foamcad.replica.task_preview import WARM_COMMAND  # noqa: E402
 from foamcad.sched.pool_executor import PoolExecutor  # noqa: E402
 
 
@@ -170,6 +171,7 @@ def executor(tmp, names=("p0", "p1"), **kw):
     ex.pool = types.SimpleNamespace(usable=lambda: list(names), slots=slots, sent=[],
                                     send=lambda *a: ex.pool.sent.append(a))
     ex.busy, ex.preview_slots, ex.claimed, ex.priming, ex.deferred = {}, [], {}, {}, {}
+    ex.shares = {}
     ex.seen = {n: 1 for n in names}
     ex.file_synced, ex.sync_log = set(), []
     ex.master = _Master(names, FakeApi(), tmp, **kw)
@@ -216,6 +218,24 @@ class PrimeTests(unittest.TestCase):
             self.later.run()
             self.assertTrue(ex.can_start(task))
             self.assertEqual(ex.sync_log[-1][:2], ("p0", "snapshot"))
+
+    def test_a_waiting_task_does_not_wait_for_the_display_too(self):
+        """BUG-4773: the warmer's copy yields to the display (BUG-4500); a command that needed it waited a minute."""
+        warm = types.SimpleNamespace(kind="preview", command=types.SimpleNamespace(command_id=WARM_COMMAND))
+        for task in (PREVIEW, ROUTED):
+            ex = executor(self.tmp.name)
+            ex.schedule, held = Later(), Later()             # `held`: the background turns, which do not come
+            self.assertEqual(ex._prime("p0", held, background=True), "sliced")
+            self.assertFalse(ex.can_start(warm))
+            self.assertEqual(ex.schedule.queue, [])          # background work goes on waiting
+            self.assertFalse(ex.can_start(task))
+            self.assertFalse(ex.can_start(task))
+            self.assertEqual(len(ex.schedule.queue), 1)
+            ex.schedule.run()
+            self.assertTrue(ex.can_start(task))
+            begun = ex.master.api.begun
+            held.run()                                       # the old turn comes at last: nothing left to do
+            self.assertEqual((ex.master.api.begun, len(ex.pool.sent)), (begun, 1))
 
     def test_an_already_warm_slot_is_left_alone(self):
         ex = executor(self.tmp.name)

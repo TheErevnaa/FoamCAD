@@ -7,13 +7,9 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-try:
-    from foamcad.cad import symmetric as sy
-    from foamcad.cad.handlers import GeometryError
-    from foamcad.facade.envelope import Quantity
-except ImportError as exc:  # pragma: no cover - the kernel side imports FoamCAD lazily
-    sy = None
-    REASON = str(exc)
+from foamcad.cad import symmetric as sy
+from foamcad.cad.handlers import GeometryError
+from foamcad.facade.envelope import Quantity
 
 
 def patch(nu=3, nv=4):
@@ -22,7 +18,6 @@ def patch(nu=3, nv=4):
             for i in range(1, nu + 1) for j in range(1, nv + 1)}
 
 
-@unittest.skipIf(sy is None, "symmetric not importable")
 class SymmetricHelpers(unittest.TestCase):
     def test_seam_rows_pair_each_boundary_pole_with_its_neighbour(self):
         self.assertEqual(sy.seam_rows("v0", 2, 3), ([(1, 1), (2, 1)], [(1, 2), (2, 2)]))
@@ -75,7 +70,6 @@ class SymmetricHelpers(unittest.TestCase):
         self.assertEqual(list(sy.SYMMETRIC_HANDLERS), ["CAD.SURFACE.SYMMETRIC"])
 
 
-@unittest.skipIf(sy is None, "symmetric not importable")
 class SymmetricOptions(unittest.TestCase):
     def test_defaults(self):
         self.assertEqual(sy.options({"plane": "xz"}),

@@ -53,14 +53,15 @@ class TestTheDocksStayAndRemember(unittest.TestCase):
         self.assertIn("armed[0] = True", commit)
         self.assertIn("FoamGui.Selection.clearSelection()", commit)
         self.assertIn("if close_after and (result is None or result.succeeded):", commit)
-        self.assertEqual(commit.count("finish()"), 2)  # Done while busy, Done after the result
+        self.assertIn("if not stays_open():", commit)  # OD-1: started by a single click it ends after one use
+        self.assertEqual(commit.count("finish()"), 3)  # Done while busy, after a single use, Done after the result
         self.assertIn("lambda *_: commit(close_after=True)", show)
         # a complete pick applies at once once armed, never while one is running
         self.assertIn("if armed[0] and not busy[0]", refresh)
         self.assertIn("commit()", refresh)
         # a typed value outlives the dock
         self.assertIn('SetFloat("%s"' % param, finish)
-        self.assertIn("typed_invalid[0] or rejected_key[0]", finish)
+        self.assertIn("if not typed_invalid[0]:", finish)
         # a late result never writes into a closed dock
         applied = _function(commit, "applied")
         self.assertLess(applied.index("if closed[0]:"), applied.index("status.setText(text)"))

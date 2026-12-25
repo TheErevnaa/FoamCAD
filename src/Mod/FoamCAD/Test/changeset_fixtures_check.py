@@ -11,8 +11,8 @@ Runs under FoamCADCmd.  Fixture sources, all discovered at run time so a new fil
   (bl_common.add_small): a plate with four through-cylinders cut.
 * Heavy fixtures, only when FOAMCAD_CHANGESET_HEAVY=1: N:\\FoamCAD\\scratch\\responsive_fixtures (untracked:
   pavilion, plate_many_small, plate_few_large, sweep_ring_perf, step_assembly) and the real models
-  Pavilion_Shell / Boeing_707 / House_Model from the programme root.  A heavy fixture that is absent is
-  reported as skipped, never as a pass.
+  Pavilion_Shell / Boeing_707 / House_Model from the programme root.  A fixture that is absent is
+  a [FAIL] (BUG-4452); a heavy one not asked for is reported as skipped.
 
 Per fixture: level 1 (canonical form equal) after the first transfer and after a change; the replica
 survives a forced recompute with volumes equal to 1e-9; level 2 (fixed point) where the master is a
@@ -336,7 +336,7 @@ def main():
             RECORD["skipped"]["harness:" + name] = "heavy; set FOAMCAD_CHANGESET_HEAVY=1"
             continue
         if not (b.exists() and t.exists()):
-            RECORD["skipped"]["harness:" + name] = "fixture files not present in " + str(scratch)
+            check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % (scratch / (name + ".base/.tool.brep")))
             continue
         if ONLY in name:
             brep_pair_fixture("harness:" + name, b, t)
@@ -346,7 +346,7 @@ def main():
         if is_heavy and not HEAVY:
             RECORD["skipped"]["real:" + name] = "heavy; set FOAMCAD_CHANGESET_HEAVY=1"
         elif not p.exists():
-            RECORD["skipped"]["real:" + name] = "file not present in " + str(programme)
+            check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % p)
         elif ONLY in name:
             fcstd_fixture(p, programme)
     for k, v in RECORD["skipped"].items():

@@ -28,6 +28,8 @@ def main():
     from PySide6 import QtCore, QtGui, QtWidgets
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import _qt_live  # BUG-4533
     from Gui.commands import invoke
     from foamcad.facade import Quantity
 
@@ -84,8 +86,16 @@ def main():
         QtWidgets.QApplication.sendEvent(widget, QtGui.QKeyEvent(
             QtCore.QEvent.KeyPress, QtCore.Qt.Key_Escape, QtCore.Qt.NoModifier))
 
+    def listed(label):
+        models = [_qt_live.view_model(tree) for tree in window.findChildren(QtWidgets.QTreeWidget)
+                  if tree.metaObject().className().startswith("Gui::")]
+        return any(model.match(model.index(0, 0), QtCore.Qt.DisplayRole, label, 1,
+                               QtCore.Qt.MatchRecursive | QtCore.Qt.MatchExactly)
+                   for model in models if model is not None)
+
     def tree_double_click(label):
         """A real double-click on the object's row of the stock tree (press/release first, as a user's)."""
+        wait(lambda: listed(label), 5000)  # BUG-4994: the stock tree lists a new object with its next update
         for tree in window.findChildren(QtWidgets.QTreeWidget):
             if not tree.metaObject().className().startswith("Gui::"):
                 continue

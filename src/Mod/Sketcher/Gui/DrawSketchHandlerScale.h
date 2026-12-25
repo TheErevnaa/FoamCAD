@@ -758,8 +758,9 @@ void DSHScaleController::computeNextDrawSketchHandlerMode()
 {
     switch (handler->state()) {
         case SelectMode::SeekFirst: {
-            if (onViewParameters[OnViewParameter::First]->isSet
-                && onViewParameters[OnViewParameter::Second]->isSet) {
+            // FoamCAD F-4-9: accepted, not only typed: isSet took the first digit of Y for the whole number.
+            if (onViewParameters[OnViewParameter::First]->hasFinishedEditing
+                && onViewParameters[OnViewParameter::Second]->hasFinishedEditing) {
 
                 handler->setNextState(SelectMode::SeekSecond);
             }

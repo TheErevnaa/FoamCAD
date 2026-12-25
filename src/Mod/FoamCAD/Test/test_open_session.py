@@ -162,6 +162,22 @@ class TestOpenSession(unittest.TestCase):
         self.assertEqual(app.closed, ["model"])
         self.assertIsNone(open_session.active())
 
+    def test_a_document_closed_between_two_slices_ends_the_open_quietly(self):
+        """BUG-5049: it was reported as failed, with an error box, and another document of that name was closed."""
+        class Gone:
+            def __getattr__(self, name):
+                raise ReferenceError("Cannot access attribute '%s' of deleted object" % name)
+
+        for other in ({}, {"model": FakeDoc("model", [])}):
+            app = FakeApp(FakeDoc("model", ["running"] * 3))
+            session, sched, done, errors = self.start(app)
+            sched.queue.pop(0)()  # one slice
+            app.docs, session.document = dict(other), Gone()
+            sched.run_all()
+            self.assertEqual((session.state, done, app.closed, app.docs), ("cancelled", [], [], other))
+            self.assertTrue(errors[0].startswith("cancelled"), errors)
+            self.assertIsNone(open_session.active())
+
     def test_linked_documents_fall_back_to_the_synchronous_open(self):
         doc = FakeDoc("model", ["running", "linked"], reason="the file links other documents")
         sync_doc = FakeDoc("model", [])
@@ -216,6 +232,27 @@ class TestOpenSession(unittest.TestCase):
         sched.run_all()
         self.assertEqual(session.state, "done")
         self.assertEqual(len(done), 1)
+
+    @unittest.mock.patch.object(open_session.OpenSession, "_report")
+    def test_no_hook_runs_for_a_document_closed_after_the_open(self, report):
+        """BUG-4938: closed between the last slice and a hook's turn, also when another took its name."""
+        class Gone:
+            @property
+            def Name(self):
+                raise ReferenceError("Cannot access attribute 'Name' of deleted object")
+
+        for other in ({}, {"model": FakeDoc("model", [])}):
+            ran = []
+            app = FakeApp(FakeDoc("model", ["done"]))
+            session, sched, done, errors = self.start(app)
+
+            def closes(_doc, _path):
+                app.docs, session.document = dict(other), Gone()
+
+            open_session.AFTER_OPEN[:] = [closes, lambda doc, _path: ran.append(doc)]
+            sched.run_all()
+            self.assertEqual((ran, done, session.state, len(errors)), ([], [], "cancelled", 1))
+        report.assert_not_called()
 
     def test_enabled_follows_the_environment(self):
         saved = {k: os.environ.pop(k, None) for k in ("FOAMCAD_EXECUTION", "FOAMCAD_STEPPED_OPEN")}

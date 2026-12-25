@@ -30,6 +30,7 @@
 
 # include <App/Document.h>
 # include <App/DocumentObject.h>
+# include <App/DocumentObserver.h>
 # include <Base/Console.h>
 # include <Base/Type.h>
 # include <Base/Tools.h>
@@ -38,6 +39,7 @@
 # include <Gui/BitmapFactory.h>
 # include <Gui/Command.h>
 # include <Gui/Control.h>
+# include <Gui/FileDialog.h>
 # include <Gui/MainWindow.h>
 # include <Gui/Selection/Selection.h>
 # include <Gui/Selection/SelectionObject.h>
@@ -115,7 +117,8 @@ void execInsertPrefixChar(Gui::Command* cmd, const std::string& prefixFormat) {
         DlgTemplateField ui(Gui::getMainWindow());
         ui.setFieldName(QObject::tr("Repeat count").toStdString());
         ui.setFieldContent("1");
-        if (ui.exec() != QDialog::Accepted) {
+        const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
+        if (ui.exec() != QDialog::Accepted || Gui::FileDialog::documentLeft(before)) {
             return;
         }
 

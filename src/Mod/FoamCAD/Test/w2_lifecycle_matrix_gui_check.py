@@ -9,7 +9,7 @@ read back next to the input, never used instead of it.
 Per row (PLAN-015 8.1): enter both ways (select then command; command then pick where the tool
 arms), target, invalid input explained and blocked, preview, an empty click after a typed value
 commits (D9), one Esc closes the tool (D9), Enter commits once, one undo step, Ctrl+Z, the tool
-follows Keep tool open after a commit (D9: ticked by default), repeat rearm, an empty click with
+follows Keep tool open after a commit (OD-1: unticked after one click), repeat rearm, an empty click with
 nothing typed keeps the status (BUG-1212), typing guard.
 
 Input route: scene bodies via the facade (CAD.PRIMITIVE.CREATE); everything under test is real
@@ -57,29 +57,6 @@ def foreign_front():
         return None
 
 
-def make_front(ses):
-    """front(): make the main window Qt's active window, as a user clicks into it (W7-X32b/X38). Windows refuses
-    the activation while another process holds the foreground, so it is asked again each second for up to 30 s."""
-    from PySide6 import QtWidgets
-    app = QtWidgets.QApplication.instance()
-
-    def front():
-        if app.activeWindow() is ses.window:
-            return True
-        end, asked = time.time() + 30.0, 0.0
-        while time.time() < end and app.activeWindow() is not ses.window:
-            if time.time() - asked > 1.0 and not ses.window.isActiveWindow():
-                ses.window.raise_()
-                ses.window.activateWindow()
-                asked = time.time()
-            ses.wait(50)
-        ses.wait(300)
-        if app.activeWindow() is not ses.window:
-            print("NOTE the main window could not be made active in 30 s (foreground: another process)", flush=True)
-        return app.activeWindow() is ses.window
-    return front
-
-
 def load_campaign():
     path = MODULE / "Distribution" / "critical_campaign.py"
     spec = importlib.util.spec_from_file_location("w2_matrix_cc", path)
@@ -104,9 +81,20 @@ ROWS = [
          invalid=[400.0], armed=False, grow=-1, preview=True),
     dict(name="Hole", action="FoamCAD_Hole", kind="face", field="diameter", valid=5.0,
          invalid=[400.0], armed=False, grow=-1, preview=True),
-    dict(name="Shell", action="FoamCAD_Shell", kind="face", field="thickness", valid=2.0,
+    # not 2.0, the value the form opens with: typed in a window that is not active it is no edit, and Enter asks (D5)
+    dict(name="Shell", action="FoamCAD_Shell", kind="face", field="thickness", valid=3.0,
          invalid=[400.0], armed=False, grow=-1, preview=True),
 ]
+
+
+def answering(ses, name, found):
+    """*found*, or an error that says what the view shows when no face or edge of *name* answers a pick."""
+    if found:
+        return found
+    box = ses.doc.getObject(name)
+    raise LookupError("nothing of %s answers a pick: visible %s, bounds %s; camera %s; %s" % (
+        name, box.ViewObject.Visibility, box.Shape.BoundBox, " ".join(str(ses.view.getCamera()).split())[-260:],
+        ses.pick_diagnostics()))
 
 
 def measure_section(ses, snap, esc_to_idle, pool):
@@ -125,7 +113,7 @@ def measure_section(ses, snap, esc_to_idle, pool):
                 ses.wait(200)
         faces = []
         for spec in pool[:2]:
-            found = ses.visible_faces(spec["name"])
+            found = answering(ses, spec["name"], ses.visible_faces(spec["name"]))
             top = [item for item in found if abs(item[2].normalAt(0, 0).z) > 0.9] or found
             faces.append((spec["name"], top[0]))
         first = faces[0]
@@ -269,7 +257,7 @@ def bug1495_section(ses, snap, esc_to_idle, open_by_selection, type_value, wait_
             front()
             esc_to_idle()
             ses.Gui.Selection.clearSelection()
-            found = ses.visible_faces(spec["name"])
+            found = answering(ses, spec["name"], ses.visible_faces(spec["name"]))
             top = [item for item in found if abs(item[2].normalAt(0, 0).z) > 0.9] or found
             index, point, _ = top[0]
             ses.select_by_click([(spec["name"], "Face%d" % index, point)])
@@ -346,7 +334,7 @@ def main():
                       "max_invalid_fraction": 1, "action_timeout_s": 60, "candidate": "", "hard_cap_factor": 2.0})
     Q = QtCore.Qt
     app = QtWidgets.QApplication.instance()
-    front = make_front(ses)
+    front = ses.front
 
     def snap():
         return options_host.lifecycle_snapshot()
@@ -402,15 +390,27 @@ def main():
 
     def open_by_selection(row, spec):
         """Real clicks on the canvas, then the ribbon button. Returns the dock or None."""
-        if row["kind"] == "face":
-            found = ses.visible_faces(spec["name"])
-            top = [item for item in found if abs(item[2].normalAt(0, 0).z) > 0.9] or found
-            index, point, _ = top[0]
-            ses.select_by_click([(spec["name"], "Face%d" % index, point)])
-        else:
-            found = ses.visible_edges(spec["name"])
-            index, point, _ = found[0]
-            ses.select_by_click([(spec["name"], "Edge%d" % index, point)])
+        ses.fit()  # the tools before moved the view: at (1534, 96) of 1584 px the edge lay under the NaviCube, which turned it
+        def pick():
+            if row["kind"] == "face":
+                found = answering(ses, spec["name"], ses.visible_faces(spec["name"]))
+                top = [item for item in found if abs(item[2].normalAt(0, 0).z) > 0.9] or found
+                index, point, _ = top[0]
+                ses.select_by_click([(spec["name"], "Face%d" % index, point)])
+            else:
+                found = answering(ses, spec["name"], ses.visible_edges(spec["name"]))
+                index, point, _ = found[0]
+                ses.select_by_click([(spec["name"], "Edge%d" % index, point)])
+
+        for left in (2, 1, 0):  # an edge is a few pixels wide: a click beside it, the view still turning, is made again
+            try:
+                pick()
+                break
+            except cc.Invalid as exc:
+                if not left:
+                    raise
+                print("NOTE %s: %s; clicked again" % (row["name"], exc), flush=True)
+                ses.wait(700)
         ses.click_ribbon(row["action"])
         return ses.wait_dock()
 
@@ -549,7 +549,7 @@ def main():
                     state = snap()
                     check(tag + "command first arms the tool (phase targeting, armed %r)" % state["armed"],
                           state["phase"] == "targeting" and state["armed"], state)
-                    found = ses.visible_faces(spec["name"])
+                    found = answering(ses, spec["name"], ses.visible_faces(spec["name"]))
                     top = [item for item in found if abs(item[2].normalAt(0, 0).z) > 0.9] or found
                     index, point, _ = top[0]
                     QtTest.QTest.mouseMove(ses.canvas, point)
@@ -601,7 +601,7 @@ def main():
                 check(tag + "the committed volume changed in the expected direction (%.1f -> %.1f)"
                       % (total_before, total_after),
                       (total_after - total_before) * row["grow"] > 0)
-                check(tag + "every visible solid is valid", all(e["valid"] for e in committed["solids"]))
+                check(tag + "every visible solid is valid", bool(committed["solids"]) and all(e["valid"] for e in committed["solids"]))
                 undo_step()
                 undone = ses.snapshot()
                 check(tag + "Ctrl+Z undoes the action (undo %d)" % undone["undo"], undone["undo"] == undo0 - 0
@@ -614,7 +614,7 @@ def main():
                 dock = open_by_selection(row, spec)
                 ses.wait(800)  # the form may rebuild once after opening (a re-target); find the box afterwards
                 box = keep_open_box(ses.dock())
-                if box is not None and not box.isChecked():  # D9: every tool starts ticked; tick it if not
+                if box is not None and not box.isChecked():  # OD-1: a tool starts unticked
                     QtTest.QTest.mouseClick(box, Q.LeftButton, Q.NoModifier, box.rect().center())
                     ses.wait(500)
                     box = keep_open_box(ses.dock())
@@ -648,8 +648,10 @@ def main():
                     # there (Hole: the default centre is inside the hole just made; Shell: the body is already a
                     # shell), so a rearmed form may show a refused preview, with its reason and Done blocked.
                     asks_pick = state["preview"] == "error" and bool(state["status"]) and not state["can_commit"]
-                    check(tag + "keep-open commit %d: the form rearms (phase editing, preview %s)"
-                          % (n, state["preview"]), state["phase"] == "editing"
+                    # an edge is gone once it is rounded or cut (BUG-3325/3411): the tool waits for the next pick
+                    wanted = "targeting" if row["kind"] == "edge" else "editing"
+                    check(tag + "keep-open commit %d: the form rearms (phase %s, preview %s)"
+                          % (n, wanted, state["preview"]), state["phase"] == wanted
                           and (state["preview"] in ("none", "pending", "ready") or asks_pick), state)
                     if n == 1:
                         break

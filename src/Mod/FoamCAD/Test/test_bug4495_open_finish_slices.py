@@ -80,6 +80,19 @@ class HooksInTheirOwnTicks(unittest.TestCase):
         self.assertEqual(len(done), 1)
         self.assertEqual(sched.queue, [])
 
+    def test_a_hook_marked_at_once_runs_in_the_last_slice(self):  # BUG-5034
+        ran = []
+
+        def enable(_d, _p):
+            ran.append("enable")
+            raise RuntimeError("reported, the others still run")
+
+        enable.at_once = True
+        _session, _app, sched, done, _errors = self._open([lambda d, p: ran.append("a"), enable])
+        self.assertEqual((ran, done), (["enable"], []))
+        sched.run_all()
+        self.assertEqual((ran, len(done)), (["enable", "a"], 1))
+
     def test_a_stepped_hook_runs_in_slices(self):
         steps = []
 

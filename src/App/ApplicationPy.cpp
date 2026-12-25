@@ -35,6 +35,8 @@
 #include "DocumentPy.h"
 #include "DocumentObserverPython.h"
 #include "DocumentObjectPy.h"
+#include "PropertyContainerPy.h"
+#include "SavedValues.h"
 
 
 // using Base::GetConsole;
@@ -44,6 +46,88 @@ using namespace App;
 
 //**************************************************************************
 // Python stuff
+
+// FoamCAD (F-20-3), see SavedValues.h
+static App::Property* savedValueProperty(PyObject* container, const char* name)
+{
+    auto* owner = static_cast<PropertyContainerPy*>(container);
+    if (!owner->isValid()) {
+        PyErr_SetString(PyExc_ReferenceError, "The object of this property is deleted");
+        return nullptr;
+    }
+    auto* prop = owner->getPropertyContainerPtr()->getPropertyByName(name);
+    if (!prop) {
+        PyErr_Format(PyExc_AttributeError, "Property container has no property '%s'", name);
+    }
+    return prop;
+}
+
+static PyObject* sSetSavedValue(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* container = nullptr;
+    const char* name = nullptr;
+    PyObject* value = nullptr;
+    if (!PyArg_ParseTuple(args, "O!sO", &PropertyContainerPy::Type, &container, &name, &value)) {
+        return nullptr;
+    }
+    PY_TRY
+    {
+        const auto* prop = savedValueProperty(container, name);
+        if (!prop) {
+            return nullptr;
+        }
+        std::unique_ptr<App::Property> own(prop->Copy());
+        own->setPyObject(value);
+        SavedValues::set(*prop, std::move(own));
+        Py_Return;
+    }
+    PY_CATCH;
+}
+
+static PyObject* sMergedValue(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* container = nullptr;
+    const char* name = nullptr;
+    PyObject* live = nullptr;
+    PyObject* own = nullptr;
+    PyObject* shown = nullptr;
+    if (!PyArg_ParseTuple(args, "O!sOOO", &PropertyContainerPy::Type, &container, &name, &live, &own, &shown)) {
+        return nullptr;
+    }
+    PY_TRY
+    {
+        const auto* prop = savedValueProperty(container, name);
+        if (!prop) {
+            return nullptr;
+        }
+        auto value = [prop](PyObject* source) {
+            std::unique_ptr<App::Property> copy(prop->Copy());
+            copy->setPyObject(source);
+            return copy;
+        };
+        return SavedValues::merged(*value(live), *value(own), *value(shown))->getPyObject();
+    }
+    PY_CATCH;
+}
+
+static PyObject* sClearSavedValue(PyObject* /*self*/, PyObject* args)
+{
+    PyObject* container = nullptr;
+    const char* name = nullptr;
+    if (!PyArg_ParseTuple(args, "O!s", &PropertyContainerPy::Type, &container, &name)) {
+        return nullptr;
+    }
+    PY_TRY
+    {
+        const auto* prop = savedValueProperty(container, name);
+        if (!prop) {
+            return nullptr;
+        }
+        SavedValues::clear(*prop);
+        Py_Return;
+    }
+    PY_CATCH;
+}
 
 // Application methods structure
 PyMethodDef Application::Methods[] = {
@@ -188,6 +272,22 @@ PyMethodDef Application::Methods[] = {
      "getDocument(string) -> object\n\n"
      "Get a document by its name or raise an exception\n"
      "if there is no document with the given name."},
+    {"setSavedValue",
+     (PyCFunction)sSetSavedValue,
+     METH_VARARGS,
+     "setSavedValue(container, property, value) -> None\n\n"
+     "The property shows a temporary value from now on: a file gets *value*, with what is changed after this call.\n"
+     "Call it right after the change."},
+    {"mergedValue",
+     (PyCFunction)sMergedValue,
+     METH_VARARGS,
+     "mergedValue(container, property, live, own, shown) -> value\n\n"
+     "*own* with what differs in *live* from *shown*, as setSavedValue has it written."},
+    {"clearSavedValue",
+     (PyCFunction)sClearSavedValue,
+     METH_VARARGS,
+     "clearSavedValue(container, property) -> None\n\n"
+     "End what setSavedValue began: a file gets what the property holds."},
     {"listDocuments",
      (PyCFunction)Application::sListDocuments,
      METH_VARARGS,

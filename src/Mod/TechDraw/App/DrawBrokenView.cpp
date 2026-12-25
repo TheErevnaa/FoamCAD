@@ -143,6 +143,7 @@ App::DocumentObjectExecReturn* DrawBrokenView::execute()
     }
 
     if (waitingForResult()) {
+        updateMissed();
         // don't start something new until the in-progress events complete
         return DrawView::execute();     // NOLINT
     }
@@ -1029,8 +1030,7 @@ double DrawBrokenView::shiftAmountShrink(double pointCoord, Base::Vector3d direc
             double penetration =  fabs(pointCoord - breakItem.highLimit);   // (p - h) start(high) to point distance
             double removed = removedLengthFromObj(*breakItem.breakObj);     // (h-l) full break size
             double factor = 1 - (penetration / removed);                    // fraction of break to right
-            double toShift = pointCoord - (breakItem.lowLimit - factor * Gap.getValue());
-            shift += fabs(toShift);
+            shift += pointCoord - (breakItem.lowLimit + factor * Gap.getValue());
 
 
         } else {
@@ -1059,8 +1059,7 @@ double DrawBrokenView::shiftAmountShrink(double pointCoord, Base::Vector3d direc
             double penetration = fabs(pointCoord - breakItem.lowLimit);
             double removed = removedLengthFromObj(*breakItem.breakObj);
             double factor = 1 - (penetration / removed);
-            double netRemoved = pointCoord - breakItem.highLimit - factor * Gap.getValue();
-            shift += fabs(netRemoved);
+            shift += breakItem.highLimit - factor * Gap.getValue() - pointCoord;
         }
     }
 

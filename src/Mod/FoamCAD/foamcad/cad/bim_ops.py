@@ -18,7 +18,7 @@ import math
 
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
-from ..facade.params import input_error
+from .containers import move_to, part_above, put_in, take_out
 from .handlers import GeometryError, _doc, _foamcad, _record, _require
 from .units import to_deg, to_mm
 
@@ -34,6 +34,8 @@ _STRUCTURE_IFC = {"column": "Column", "beam": "Beam", "slab": "Slab", "footing":
 DEFAULTS = {"wall_height": 3000.0, "wall_thickness": 200.0, "column": 300.0, "beam_width": 200.0,
             "beam_depth": 400.0, "slab_thickness": 200.0, "door": (900.0, 2100.0), "window": (1200.0, 1200.0),
             "window_sill": 900.0, "level_height": 3000.0, "stairs": (3000.0, 1000.0, 3000.0, 17)}
+#: More risers than any flight has, and a fault in the number keeps the machine busy for minutes (F-16-14).
+MAX_STEPS = 2000
 
 
 # -- parameter helpers ------------------------------------------------------------------------------------
@@ -93,10 +95,38 @@ def _opt(ctx: HandlerContext, key: str, default=None):
     return ctx.command.params.get(key, default)
 
 
-def _positive(value: float, name: str) -> float:
-    if not value > 0:
-        raise GeometryError(f"{name} must be positive, got {value:g} mm")
+#: PLAN-038 F-9-17: the smallest size of an element. The stock elements build a sheet, or keep the old solid, below it.
+MIN_SIZE = 0.1
+#: The smallest riser and tread of a flight; the stock stairs make an unsound solid of much smaller ones.
+MIN_RISER, MIN_TREAD = 10.0, 25.0
+
+
+def _size(value: float, name: str) -> float:
+    if not value >= MIN_SIZE:
+        raise GeometryError(f"{name} must be at least {MIN_SIZE:g} mm, got {value:g} mm")
     return value
+
+
+def _stairs_fit(length: float, height: float, steps: int, shape=None) -> None:
+    """Refuse a flight whose steps are too small, or whose built *shape* is not sound."""
+    if height / steps < MIN_RISER or length / (steps - 1) < MIN_TREAD or shape is not None and not shape.isValid():
+        raise GeometryError(f"{steps} steps on {height:g} mm height and {length:g} mm length are too small to build; "
+                            "use fewer steps or larger sizes")
+
+
+def _fit_slab(ctx: HandlerContext, stairs) -> None:
+    """A slab deeper than the flight at its upper end crosses itself (2 steps, low or steep ones): make it thinner."""
+    riser, tread = _length(stairs.Height) / stairs.NumberOfSteps, _length(stairs.Length) / (stairs.NumberOfSteps - 1)
+    most = riser * (stairs.NumberOfSteps - 1) * tread / math.hypot(riser, tread)
+    if stairs.Structure == "Massive" and _length(stairs.StructureThickness) > 0.99 * most:
+        stairs.StructureThickness = most / 2
+        ctx.warnings.append(f"The slab under {stairs.Label} is {most / 2:.4g} mm thick, so that it fits the steps.")
+
+
+def _plain_flight(target) -> bool:
+    return (getattr(getattr(target, "Proxy", None), "Type", "") == "Stairs" and target.Base is None
+            and target.NumberOfSteps > 1 and not _length(target.RiserHeightEnforce)
+            and not _length(target.TreadDepthEnforce))
 
 
 # -- pure placement planning ------------------------------------------------------------------------------
@@ -158,8 +188,9 @@ def structure_plan(kind: str, *, position=None, start=None, end=None, width=None
         span = math.sqrt(dx * dx + dy * dy + dz * dz)
         if span < 1e-6:
             raise GeometryError("a beam's start and end are the same point")
-        w = _positive(width if width is not None else DEFAULTS["beam_width"], "width")
-        d = _positive(depth if depth is not None else DEFAULTS["beam_depth"], "depth")
+        _size(span, "length")
+        w = _size(width if width is not None else DEFAULTS["beam_width"], "width")
+        d = _size(depth if depth is not None else DEFAULTS["beam_depth"], "depth")
         yaw = math.degrees(math.atan2(dy, dx))
         pitch = -math.degrees(math.atan2(dz, math.hypot(dx, dy)))
         return {"ifc": ifc, "length": span, "width": w, "height": d, "origin": start,
@@ -168,20 +199,20 @@ def structure_plan(kind: str, *, position=None, start=None, end=None, width=None
         raise GeometryError(f"a {kind} needs a position")
     if kind in ("column", "footing"):
         default_w = DEFAULTS["column"] if kind == "column" else 1000.0
-        w = _positive(width if width is not None else default_w, "width")
-        d = _positive(depth if depth is not None else w, "depth")
-        h = _positive(height if height is not None else (3000.0 if kind == "column" else 400.0), "height")
+        w = _size(width if width is not None else default_w, "width")
+        d = _size(depth if depth is not None else w, "depth")
+        h = _size(height if height is not None else (3000.0 if kind == "column" else 400.0), "height")
         return {"ifc": ifc, "length": w, "width": d, "height": h, "origin": position, "yaw": 0.0, "pitch": 0.0,
                 "centre_offset": (-w / 2.0, -d / 2.0, 0.0)}
-    w = _positive(width if width is not None else 4000.0, "width")
-    d = _positive(depth if depth is not None else 4000.0, "depth")
-    t = _positive(thickness if thickness is not None else DEFAULTS["slab_thickness"], "thickness")
+    w = _size(width if width is not None else 4000.0, "width")
+    d = _size(depth if depth is not None else 4000.0, "depth")
+    t = _size(thickness if thickness is not None else DEFAULTS["slab_thickness"], "thickness")
     return {"ifc": ifc, "length": w, "width": d, "height": t, "origin": position, "yaw": 0.0, "pitch": 0.0,
             "centre_offset": (-w / 2.0, -d / 2.0, -t)}
 
 
 def opening_plan(kind: str, wall_start, wall_end, wall_thickness: float, offset: float, *, width=None, height=None,
-                 sill=None) -> dict:
+                 sill=None, wall_height=None) -> dict:
     """Where a window or door goes on a straight wall: ``offset`` mm from the wall's start along its axis.
 
     The opening's local X runs along the wall, its local Z is up; the returned ``origin`` is the opening's
@@ -192,14 +223,17 @@ def opening_plan(kind: str, wall_start, wall_end, wall_thickness: float, offset:
     if kind not in OPENING_KINDS:
         raise GeometryError(f"unknown opening kind {kind!r}; use one of {list(OPENING_KINDS)}")
     base = DEFAULTS[kind]
-    w = _positive(width if width is not None else base[0], "width")
-    h = _positive(height if height is not None else base[1], "height")
+    w = _size(width if width is not None else base[0], "width")
+    h = _size(height if height is not None else base[1], "height")
     s = float(sill) if sill is not None else (0.0 if kind == "door" else DEFAULTS["window_sill"])
     if s < 0:
         raise GeometryError("sill cannot be negative")
     origin, length, yaw = wall_frame(wall_start, wall_end)
     if offset < 0 or offset + w > length + 1e-6:
         raise GeometryError(f"a {w:g} mm {kind} at {offset:g} mm does not fit a {length:g} mm wall")
+    if wall_height is not None and s + h > wall_height + 1e-6:
+        raise GeometryError(f"a {h:g} mm high {'window' if kind == 'window' else 'door'} on a sill of {s:g} mm does not "
+                            f"fit a wall {wall_height:g} mm high")
     ux, uy = (wall_end[0] - wall_start[0]) / length, (wall_end[1] - wall_start[1]) / length
     return {"ifc": kind.capitalize(), "width": w, "height": h, "yaw": yaw, "thickness": wall_thickness,
             "origin": (wall_start[0] + ux * offset, wall_start[1] + uy * offset, wall_start[2] + s)}
@@ -254,17 +288,38 @@ def _place(app, obj, origin, yaw=0.0, pitch=0.0, offset=(0.0, 0.0, 0.0)):
     obj.Placement = app.Placement(base, rotation)
 
 
+def _hold(level, obj) -> None:
+    """File `obj` in `level` and in the part that holds the level, its Placement as it is; nothing else moves."""
+    part = part_above(level)
+    if part is not None and part_above(obj) is None:
+        put_in(part, obj)
+    level.addObject(obj)
+
+
+def _file(ctx: HandlerContext, level, obj) -> None:
+    """File `obj` in `level`; when the level is held in another part, `obj` goes there and keeps its place."""
+    move_to(ctx, obj, part_above(level))
+    level.addObject(obj)
+
+
 def _finish(ctx: HandlerContext, obj, kind: str, label=None, level=None, extra=None) -> None:
+    """``_finish_unclassed`` for a kind with an IFC class, which ``ifc_type`` overrides."""
+    ifc = ctx.command.params.get("ifc_type")
+    if ifc:
+        obj.IfcType = ifc_class(ifc, obj.getEnumerationsOfProperty("IfcType"), obj.Label)
+    _finish_unclassed(ctx, obj, kind, label, level, extra)
+
+
+def _finish_unclassed(ctx: HandlerContext, obj, kind: str, label=None, level=None, extra=None) -> None:
+    """BUG-4996: axes, axis systems, grids and section planes have no IFC class to choose (the IFC export files them
+    itself), so their operations neither read nor declare ``ifc_type``."""
     if label:
         obj.Label = str(label)
     if level is not None:
-        level.addObject(obj)
-    ifc = ctx.command.params.get("ifc_type")
-    if ifc:
-        if not hasattr(obj, "IfcType"):  # BUG-3422: an Arch Axis has no IFC class; say so, not a raw AttributeError
-            raise input_error(GeometryError(f"{ctx.command.command_id}: this {kind} has no IFC class; "
-                                            "leave out ifc_type"))
-        obj.IfcType = str(ifc)
+        if kind in ("level", "space"):  # placed by the building's numbers, or by its walls
+            _hold(level, obj)
+        else:  # it stands on its base or on the point given, in the model's numbers, wherever its level is
+            _file(ctx, level, obj)
     doc = _doc(ctx)
     doc.recompute()
     _record(ctx, obj)
@@ -282,7 +337,7 @@ def create_level(ctx: HandlerContext) -> None:
     """CAD.BIM.LEVEL: a building storey (an Arch BuildingPart) at an elevation, optionally inside a building."""
     app, doc, Arch = _arch(ctx)
     elevation = _mm(_opt(ctx, "elevation", 0.0))
-    height = _positive(_mm(_opt(ctx, "height", DEFAULTS["level_height"])), "height")
+    height = _size(_mm(_opt(ctx, "height", DEFAULTS["level_height"])), "height")
     level = Arch.makeFloor(name=_opt(ctx, "label"))
     level.Placement.Base = app.Vector(0, 0, elevation)
     if hasattr(level, "Height"):
@@ -294,8 +349,8 @@ def create_level(ctx: HandlerContext) -> None:
 def create_wall(ctx: HandlerContext) -> None:
     """CAD.BIM.WALL: a straight wall start -> end, or a wall on a base sketch/wire/face."""
     app, doc, Arch = _arch(ctx)
-    height = _positive(_mm(_opt(ctx, "height", DEFAULTS["wall_height"])), "height")
-    thickness = _positive(_mm(_opt(ctx, "thickness", DEFAULTS["wall_thickness"])), "thickness")
+    height = _size(_mm(_opt(ctx, "height", DEFAULTS["wall_height"])), "height")
+    thickness = _size(_mm(_opt(ctx, "thickness", DEFAULTS["wall_thickness"])), "thickness")
     align = str(_opt(ctx, "align", "Center")).capitalize()
     if align not in ALIGNMENTS:
         raise GeometryError(f"align must be one of {list(ALIGNMENTS)}, got {align!r}")
@@ -307,6 +362,7 @@ def create_wall(ctx: HandlerContext) -> None:
         start = _point(_require(ctx, "start"), "start")
         end = _point(_require(ctx, "end"), "end")
         _, length, _ = wall_frame(start, end)
+        _size(length, "length")
         centre, yaw = wall_centre(start, end, thickness, align)
         wall = Arch.makeWall(None, length=length, width=thickness, height=height, align=align)
         _place(app, wall, centre, yaw)
@@ -322,7 +378,8 @@ def create_structure(ctx: HandlerContext) -> None:
     base = _named(ctx, "base")
     get = lambda key: _mm(ctx.command.params[key]) if key in ctx.command.params else None  # noqa: E731
     if base is not None:
-        thickness = _positive(get("thickness") or get("height") or DEFAULTS["slab_thickness"], "thickness")
+        given = [value for value in (get("thickness"), get("height")) if value is not None]
+        thickness = _size(given[0] if given else DEFAULTS["slab_thickness"], "thickness")
         element = Arch.makeStructure(base, height=thickness)
         element.IfcType = _STRUCTURE_IFC.get(kind, "Slab")
         extra = {"base": base.Name, "height_mm": thickness}
@@ -353,22 +410,40 @@ def create_opening(ctx: HandlerContext) -> None:
     wall = _named(ctx, "wall")
     if wall is None:
         raise GeometryError("CAD.BIM.OPENING requires wall")
+    if getattr(getattr(wall, "Proxy", None), "Type", "") != "Wall":  # F-16-9
+        raise GeometryError(f"CAD.BIM.OPENING: {wall.Name} is not a wall")
     start, end, thickness = _wall_axis(app, wall)
     get = lambda key: _mm(ctx.command.params[key]) if key in ctx.command.params else None  # noqa: E731
     plan = opening_plan(kind, start, end, thickness, _mm(_opt(ctx, "offset", 0.0)),
-                        width=get("width"), height=get("height"), sill=get("sill"))
+                        width=get("width"), height=get("height"), sill=get("sill"), wall_height=_wall_height(wall))
     # the opening's profile lies in the wall's mid-plane: local X along the wall, local Y up
     rotation = app.Rotation(app.Vector(0, 0, 1), plan["yaw"]).multiply(app.Rotation(app.Vector(1, 0, 0), 90))
-    opening = _make_opening(Arch, kind, plan["width"], plan["height"],
-                            app.Placement(app.Vector(*plan["origin"]), rotation))
+    unfit = GeometryError(f"a {plan['width']:g} x {plan['height']:g} mm {'window' if kind == 'window' else 'door'} "
+                          "cannot be built with its frame; use another size")
+    try:
+        opening = _make_opening(Arch, kind, plan["width"], plan["height"],
+                                app.Placement(app.Vector(*plan["origin"]), rotation))
+        doc.recompute()
+    except GeometryError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the stock frame has no room between its two sides
+        raise unfit from exc
+    if opening.Shape.isNull() or not opening.Shape.isValid():
+        raise unfit
     opening.IfcType = plan["ifc"]
     opening.Hosts = [wall]
     _finish(ctx, opening, kind, _opt(ctx, "label"), None,
             {"host": wall.Name, "width_mm": plan["width"], "height_mm": plan["height"]})
+    _warn_overlaps(ctx, app, wall, opening)
 
 
 def _length(value) -> float:
     return float(value.Value) if hasattr(value, "Value") else float(value)
+
+
+def _wall_height(wall):
+    """The height of *wall*, or None when it is not its own (0: the wall takes it from its level)."""
+    return _length(getattr(wall, "Height", 0.0)) or None
 
 
 def _wall_axis(app, wall):
@@ -394,6 +469,113 @@ def _wall_axis(app, wall):
         raise GeometryError(f"{wall.Name}'s base has no length in plan")
     sx, sy = _side(((p1.x - p0.x) / length, (p1.y - p0.y) / length), thickness, str(getattr(wall, "Align", "Center")))
     return ((p0.x + sx, p0.y + sy, p0.z), (p1.x + sx, p1.y + sy, p1.z), thickness)
+
+
+def _opening_span(app, wall, opening):
+    """((from, to) along *wall*, (from, to) above its foot) of an opening built from a stock preset, whose profile starts
+    at its lower corner; None for any other, and on a wall that is not straight."""
+    if not getattr(opening, "Preset", 0) or getattr(opening, "Base", None) is None:
+        return None
+    try:
+        start, end, _ = _wall_axis(app, wall)
+    except GeometryError:
+        return None
+    _, length, _ = wall_frame(start, end)
+    pose = opening.Placement.multiply(opening.Base.Placement)
+    corners = [pose.multVec(app.Vector(*at)) for at in ((0, 0, 0), (_length(opening.Width), _length(opening.Height), 0))]
+    along = sorted(((c.x - start[0]) * (end[0] - start[0]) + (c.y - start[1]) * (end[1] - start[1])) / length
+                   for c in corners)
+    return along, sorted(c.z - start[2] for c in corners)
+
+
+def _openings_of(wall):
+    return [o for o in getattr(wall, "InList", ()) or () if wall in (getattr(o, "Hosts", None) or ())]
+
+
+def _warn_overlaps(ctx: HandlerContext, app, wall, opening) -> None:
+    span = _opening_span(app, wall, opening) if getattr(wall, "InList", None) else None
+    for other in _openings_of(wall) if span else ():
+        there = _opening_span(app, wall, other) if other is not opening else None
+        if there and all(min(a[1], b[1]) - max(a[0], b[0]) > 0.01 for a, b in zip(span, there)):
+            ctx.warnings.append(f"{other.Label} and {opening.Label} overlap in {wall.Label}.")
+
+
+#: D-B086-5: an element's stored size properties under the names its creating tool gives them (structure_plan:
+#: a column/footing/slab is Length x Width in plan, a beam's Height is its depth, a wall's Width its thickness)
+_EDIT_LABELS = {
+    "Column": {"Length": "Width", "Width": "Depth"},
+    "Footing": {"Length": "Width", "Width": "Depth"},
+    "Slab": {"Length": "Width", "Width": "Depth", "Height": "Thickness"},
+    "Beam": {"Height": "Depth"},
+    "Wall": {"Width": "Thickness"},
+}
+
+
+def edit_label(ifc_type: str, prop: str) -> str:
+    """The edit form's label of ``prop`` for an element of ``ifc_type`` (pure): the creating tool's word."""
+    return _EDIT_LABELS.get(str(ifc_type), {}).get(prop, prop)
+
+
+#: The point of a block that ``structure_plan`` puts on the given position, as shares of its length, width and height.
+_ANCHOR = {"Column": (0.5, 0.5, 0.0), "Footing": (0.5, 0.5, 0.0), "Slab": (0.5, 0.5, 1.0), "Beam": (0.0, 0.5, 1.0)}
+
+
+def _block_anchor(ifc: str, sizes) -> list:
+    """Where that point lies in the frame of a stock structure without a base: ArchStructure stands a block on its
+    centre, but lays a beam or a column longer than high along X from its end."""
+    length, width, height = sizes
+    lying = length > height and ifc in ("Beam", "Column")
+    low = (0.0 if lying else -length / 2, -width / 2, -height / 2 if lying else 0.0)
+    return [corner + share * size for corner, share, size in zip(low, _ANCHOR[ifc], sizes)]
+
+
+def before_size_edit(target, prop: str, value) -> None:
+    """CAD.FEATURE.SET on a size of a BIM element: a size of nothing is refused (F-9-17), and a block stays on the point
+    it was made on (its foot, a slab's or a beam's top) when the stock element would grow another way."""
+    ifc = str(getattr(target, "IfcType", "") or "")
+    if prop == "NumberOfSteps" and value > 1 and _plain_flight(target):
+        _stairs_fit(_length(target.Length), _length(target.Height), int(value))
+    if prop not in ("Length", "Width", "Height", "Thickness") or not ifc or ifc == STOREY:
+        return
+    if value == _length(getattr(target, prop)):
+        return
+    _size(value, edit_label(ifc, prop))
+    kind, base = getattr(getattr(target, "Proxy", None), "Type", ""), getattr(target, "Base", None)
+    sizes = [value if name == prop else _length(getattr(target, name, 0.0)) for name in ("Length", "Width", "Height")]
+    if prop in ("Length", "Height") and _plain_flight(target):
+        _stairs_fit(sizes[0], sizes[2], target.NumberOfSteps)
+    if kind != "Structure" or base is not None or ifc not in _ANCHOR or getattr(target, "Profile", None) \
+            or getattr(target, "Tool", None) or target.Normal.Length \
+            or any("Placement" in path for path, _ in getattr(target, "ExpressionEngine", ())):
+        return
+    was = _block_anchor(ifc, [_length(getattr(target, name)) for name in ("Length", "Width", "Height")])
+    shift = _foamcad().Vector(*(a - b for a, b in zip(was, _block_anchor(ifc, sizes))))
+    if shift.Length > 1e-9:
+        pose = target.Placement
+        pose.Base = pose.Base + pose.Rotation.multVec(shift)
+        target.Placement = pose
+
+
+def after_size_edit(ctx: HandlerContext, target, prop: str) -> None:
+    """F-9-15: name the openings that no longer fit their wall, or overlap, after a size of either was edited. Only a
+    warning: a wall made lower first and its window after must stay possible. A flight's slab follows its steps."""
+    if prop in ("Length", "Height", "NumberOfSteps") and _plain_flight(target):
+        _fit_slab(ctx, target)
+    if prop not in ("Length", "Width", "Height") or not hasattr(target, "IfcType"):
+        return
+    hosts = [w for w in getattr(target, "Hosts", None) or () if hasattr(w, "Width")]
+    app = _foamcad()
+    for wall, opening in [(w, target) for w in hosts] + [(target, o) for o in _openings_of(target)]:
+        span = _opening_span(app, wall, opening)
+        if span is None:
+            continue
+        start, end, _ = _wall_axis(app, wall)
+        (left, right), (low, high) = span
+        if left < -0.01 or right > wall_frame(start, end)[1] + 0.01 or low < -0.01 \
+                or high > (_wall_height(wall) or high) + 0.01:
+            ctx.warnings.append(f"{opening.Label} no longer fits {wall.Label}.")
+        if opening is target:
+            _warn_overlaps(ctx, app, wall, opening)
 
 
 #: The stock BIM tab's window and door presets and their default frame sizes (mm): H1, H2, H3, W1, W2, O1, O2.
@@ -487,8 +669,8 @@ def create_roof(ctx: HandlerContext) -> None:
     slope = to_deg(ctx.command.params["slope"]) if "slope" in ctx.command.params else 45.0
     if not 0 < slope < 90:
         raise GeometryError(f"slope must be between 0 and 90 degrees, got {slope:g}")
-    run = _positive(_mm(_opt(ctx, "run", 1000.0)), "run")
-    thickness = _positive(_mm(_opt(ctx, "thickness", 200.0)), "thickness")
+    run = _size(_mm(_opt(ctx, "run", 1000.0)), "run")
+    thickness = _size(_mm(_opt(ctx, "thickness", 200.0)), "thickness")
     overhang = _mm(_opt(ctx, "overhang", 0.0))
     if overhang < 0:
         raise GeometryError("overhang cannot be negative")
@@ -501,19 +683,29 @@ def create_stairs(ctx: HandlerContext) -> None:
     """CAD.BIM.STAIRS: a straight flight from ``origin`` rising ``height`` over ``length`` in direction ``yaw``."""
     app, doc, Arch = _arch(ctx)
     d_len, d_wid, d_hgt, d_steps = DEFAULTS["stairs"]
-    length = _positive(_mm(_opt(ctx, "length", d_len)), "length")
-    width = _positive(_mm(_opt(ctx, "width", d_wid)), "width")
-    height = _positive(_mm(_opt(ctx, "height", d_hgt)), "height")
+    length = _size(_mm(_opt(ctx, "length", d_len)), "length")
+    width = _size(_mm(_opt(ctx, "width", d_wid)), "width")
+    height = _size(_mm(_opt(ctx, "height", d_hgt)), "height")
     steps = int(_opt(ctx, "steps", d_steps))
     if steps < 2:
         raise GeometryError("stairs need at least 2 steps")
+    _stairs_fit(length, height, steps)
     origin = _point(_opt(ctx, "origin", [0, 0, 0]), "origin")
     yaw = to_deg(ctx.command.params["yaw"]) if "yaw" in ctx.command.params else 0.0
     stairs = Arch.makeStairs(None, length, width, height, steps)
     _place(app, stairs, origin, yaw)
+    _fit_slab(ctx, stairs)
+    rails = [r for r in (getattr(stairs, "RailingLeft", None), getattr(stairs, "RailingRight", None)) if r is not None]
     _finish(ctx, stairs, "stairs", _opt(ctx, "label"), _named(ctx, "level"),
             {"length_mm": length, "width_mm": width, "height_mm": height, "steps": steps,
              "riser_mm": height / steps})
+    part = part_above(stairs)
+    if part is not None:  # the stairs give their railings the place they have themselves: in the same part
+        for obj in [o for rail in rails for o in (rail, getattr(rail, "Base", None))]:
+            if obj is not None and part_above(obj) is None:
+                put_in(part, obj)
+        doc.recompute()
+    _stairs_fit(length, height, steps, getattr(stairs, "Shape", None))
 
 
 def create_section_plane(ctx: HandlerContext) -> None:
@@ -539,8 +731,9 @@ def create_section_plane(ctx: HandlerContext) -> None:
     view = getattr(plane, "ViewObject", None) if getattr(app, "GuiUp", False) else None
     for key, prop in (("size_x", "DisplayLength"), ("size_y", "DisplayHeight")):
         if key in ctx.command.params and view is not None and hasattr(view, prop):
-            setattr(view, prop, _positive(_mm(ctx.command.params[key]), key))
-    _finish(ctx, plane, "section_plane", _opt(ctx, "label"), None, {"axis": axis, "objects": list(names)})
+            setattr(view, prop, _size(_mm(ctx.command.params[key]), key))
+    _finish_unclassed(ctx, plane, "section_plane", _opt(ctx, "label"), None,
+                      {"axis": axis, "objects": list(names)})
 
 
 def create_hierarchy(ctx: HandlerContext) -> None:
@@ -587,10 +780,10 @@ def set_element(ctx: HandlerContext) -> None:
         for parent in list(getattr(element, "InList", ()) or ()):
             if parent is not level and str(getattr(parent, "IfcType", "")) == STOREY \
                     and element in (getattr(parent, "Group", ()) or ()):
-                parent.removeObject(element)
+                take_out(parent, element)
                 ctx.modified.append(EntityRef("object", parent.Name))
         if level is not None and element not in (getattr(level, "Group", ()) or ()):
-            level.addObject(element)
+            _file(ctx, level, element)
             ctx.modified.append(EntityRef("object", level.Name))
         changed["level"] = level.Name if level is not None else None
     ifc = params.get("ifc_type")
@@ -644,12 +837,12 @@ def create_grid(ctx: HandlerContext) -> None:
         created.append(axes)
     for axes in created[:-1]:
         if level is not None:  # D-B085-2: every axis set of the grid is filed in the level, not only the last
-            level.addObject(axes)
+            _file(ctx, level, axes)
         doc.recompute()
         _record(ctx, axes)
-    _finish(ctx, created[-1], "grid", None, level,
-            {"x_positions_mm": plan["x"], "y_positions_mm": plan["y"],
-             "axes": [a.Name for a in created]})
+    _finish_unclassed(ctx, created[-1], "grid", None, level,
+                      {"x_positions_mm": plan["x"], "y_positions_mm": plan["y"],
+                       "axes": [a.Name for a in created]})
 
 
 BIM_HANDLERS = {

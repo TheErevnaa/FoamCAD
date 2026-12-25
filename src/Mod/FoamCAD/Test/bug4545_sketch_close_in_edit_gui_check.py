@@ -138,7 +138,7 @@ def main():
                 name = doc.Name
                 gui.Modified = False  # no save prompt: the close goes straight to the document's deletion
                 area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
-                sub = area.activeSubWindow() if area else None
+                sub = area.currentSubWindow() if area else None  # BUG-4945: activeSubWindow is None in an inactive window
                 check("view %d %s: the sketch's view is found" % (n, tool), sub is not None)
                 if sub is not None:
                     sub.close()

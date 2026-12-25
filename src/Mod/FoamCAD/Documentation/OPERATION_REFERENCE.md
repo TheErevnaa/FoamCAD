@@ -12,7 +12,7 @@ not listed. The same schemas are served over MCP as
 |---|---|---|---|
 | `CAD.ANALYZE.CONTINUITY` | post_v1 | automation_safe | edge_refs, g0_tolerance, g1_tolerance, g2_absolute_per_mm, g2_relative, max_edges, min_class, refine_levels, search_tolerance, stations, store, target, time_budget_s, validity, worst |
 | `CAD.ANALYZE.DRAFT` | post_v1 | automation_safe | **target**, min_draft, parting_line, pull_direction, samples, target_draft, undercuts |
-| `CAD.APPEARANCE.SET` | V1 | automation_safe | **objects**, color, edge_color, faces, line_width, material, transparency |
+| `CAD.APPEARANCE.SET` | V1 | automation_safe | **objects**, color, default_look, display_mode, draw_style, edge_color, faces, lighting, line_width, material, point_color, point_size, shininess, texture, texture_fit, texture_rotation, texture_scale, transparency |
 | `CAD.ASSEMBLY.BOM` | V1 | automation_safe | **assembly**, mode, overwrite, path |
 | `CAD.ASSEMBLY.CONFIG.APPLY` | V1 | automation_safe | **assembly**, name |
 | `CAD.ASSEMBLY.CONFIG.DELETE` | V1 | automation_safe | **assembly**, **name** |
@@ -57,18 +57,18 @@ not listed. The same schemas are served over MCP as
 | `CAD.ASSEMBLY.SOLVE` | V1 | review_required | **assembly** |
 | `CAD.ASSEMBLY.SUPPRESS.COMPONENT` | V1 | automation_safe | **assembly**, **targets**, suppressed |
 | `CAD.BATCH` | post_v1 | review_required | **steps** |
-| `CAD.BIM.AXIS` | post_v1 | automation_safe | angles, count, distances, ifc_type, label, length, level, origin, spacing, yaw |
-| `CAD.BIM.AXIS_SYSTEM` | post_v1 | automation_safe | **axes**, ifc_type, label, level |
+| `CAD.BIM.AXIS` | post_v1 | automation_safe | angles, count, distances, label, length, level, origin, spacing, yaw |
+| `CAD.BIM.AXIS_SYSTEM` | post_v1 | automation_safe | **axes**, label, level |
 | `CAD.BIM.CLASSIFICATION` | post_v1 | automation_safe | **objects**, code, label |
 | `CAD.BIM.ELEMENT.SET` | post_v1 | automation_safe | **element**, base, ifc_type, level, no_level |
-| `CAD.BIM.GRID` | V1 | automation_safe | ifc_type, label, level, origin, x_count, x_spacing, y_count, y_spacing |
+| `CAD.BIM.GRID` | V1 | automation_safe | label, level, origin, x_count, x_spacing, y_count, y_spacing |
 | `CAD.BIM.HIERARCHY` | V1 | automation_safe | **kind**, ifc_type, label, members |
 | `CAD.BIM.IFC_ELEMENTS` | post_v1 | automation_safe | **elements** |
 | `CAD.BIM.IFC_PROPERTIES` | post_v1 | automation_safe | **objects**, remove, set |
 | `CAD.BIM.LEVEL` | V1 | automation_safe | building, elevation, height, ifc_type, label |
 | `CAD.BIM.OPENING` | V1 | automation_safe | **kind**, **wall**, height, ifc_type, label, offset, sill, width |
 | `CAD.BIM.ROOF` | V1 | automation_safe | **base**, ifc_type, label, level, overhang, run, slope, thickness |
-| `CAD.BIM.SECTION_PLANE` | V1 | automation_safe | axis, ifc_type, label, objects, origin, size_x, size_y |
+| `CAD.BIM.SECTION_PLANE` | V1 | automation_safe | axis, label, objects, origin, size_x, size_y |
 | `CAD.BIM.SPACE` | V1 | automation_safe | base, boundaries, ifc_type, label, level |
 | `CAD.BIM.STAIRS` | V1 | automation_safe | height, ifc_type, label, length, level, origin, steps, width, yaw |
 | `CAD.BIM.STRUCTURE` | V1 | automation_safe | **kind**, base, depth, end, height, ifc_type, label, level, position, start, thickness, width |
@@ -113,7 +113,7 @@ not listed. The same schemas are served over MCP as
 | `CAD.DATUM.CREATE` | V1 | automation_safe | angle, assembly, axis, body, context_host, flip, kind, mode, name, offset, parameter, plane, position, reference, rotation, size, support, support_face, support_ref |
 | `CAD.DATUM.EDIT` | V1 | automation_safe | **target**, angle, distance, flip, hinge |
 | `CAD.DATUM.MEAN_PLANE` | post_v1 | automation_safe | deflection, name, points, references |
-| `CAD.DELETE` | V1 | review_required | **objects**, operands, remove_from_drawings |
+| `CAD.DELETE` | V1 | review_required | **objects**, operands, remove_from_drawings, replace_with |
 | `CAD.DISPLAY.SET` | V1 | automation_safe | **objects**, angular_deflection, deviation, display_mode, point_size, properties |
 | `CAD.DOME` | post_v1 | review_required | **face**, **height**, continuous, elliptical, name, reverse |
 | `CAD.DRAFT` | post_v1 | review_required | **angle**, **base**, body_name, draft_mode, faces, name, neutral_face, outward, parting_height, propagation, pull_direction, steps |
@@ -123,10 +123,10 @@ not listed. The same schemas are served over MCP as
 | `CAD.FEATURE.SUPPRESS` | post_v1 | automation_safe | **object**, dependents, on_failure, suppressed |
 | `CAD.FILLET` | V1 | review_required | **base**, distances, edges, face_fillet, faces, full_round, hold_line, keep_features, method, name, propagate, radius, rho, rows, select, setback, width |
 | `CAD.FILLET.VARIABLE` | post_v1 | review_required | **base**, **radius_end**, **radius_start**, edges, faces, name, stations |
-| `CAD.GROUP.ASSIGN` | V1 | automation_safe | **group**, label, objects, parent |
+| `CAD.GROUP.ASSIGN` | V1 | automation_safe | **group**, across_parts, label, objects, parent |
 | `CAD.HISTORY.INSERT` | post_v1 | automation_safe | **operation**, after, on_failure, params |
 | `CAD.HISTORY.ROLLBACK` | post_v1 | automation_safe | on_failure, position, roll_forward, to |
-| `CAD.HOLE` | V1 | automation_safe | **base**, axis, body, cbore_depth, cbore_diameter, csink_angle, csink_diameter, cut_type, depth, diameter, end_condition, end_offset, face, fit, hole_type, modelled_thread, name, position, positions, series, size, slot_angle, slot_length, standard, thread, threaded, through, tip_angle, up_to |
+| `CAD.HOLE` | V1 | automation_safe | **base**, axis, body, cbore_depth, cbore_diameter, csink_angle, csink_diameter, cut_type, depth, diameter, end_condition, end_offset, face, fit, from_edges, hole_type, modelled_thread, name, position, positions, series, size, slot_angle, slot_length, standard, start_offset, thread, threaded, through, tip_angle, up_to |
 | `CAD.INTERFERENCE` | post_v1 | automation_safe | **targets**, min_volume, tolerance |
 | `CAD.LAYOUT.CONSUME` | post_v1 | automation_safe | **interface**, **source**, mode, name |
 | `CAD.LAYOUT.PUBLISH` | post_v1 | automation_safe | **kind**, **name**, **source**, description, replace |
@@ -139,31 +139,45 @@ not listed. The same schemas are served over MCP as
 | `CAD.MATERIAL.FLUID.SET` | post_v1 | automation_safe | **fluid** |
 | `CAD.MATERIAL.LIST` | post_v1 | automation_safe | id, kind, limit, search |
 | `CAD.MATERIAL.SET` | post_v1 | automation_safe | **material**, **objects**, apply_appearance |
-| `CAD.MATERIAL.USER.SET` | post_v1 | automation_safe | **density**, **name**, conductivity, kind, source, specific_heat, viscosity |
+| `CAD.MATERIAL.USER.SET` | post_v1 | automation_safe | **density**, **name**, conductivity, id, kind, source, specific_heat, viscosity |
 | `CAD.MEASURE` | V1 | automation_safe | density, entities, mass, material, project_on, quantities, section_offset, section_plane, target |
 | `CAD.MIRROR` | V1 | automation_safe | **base**, fuse, name, pivot, plane, scope |
 | `CAD.OBJECT.COPY` | post_v1 | automation_safe | **objects**, dependencies |
 | `CAD.OBJECT.RENAME` | V1 | automation_safe | **object**, comment, label |
-| `CAD.PAD` | V1 | automation_safe | **profile**, angle2, axis, axis_base, base, body, depth2, direction, end_condition, groove, length, length2, merge, name, profile_faces, reversed, scope, start_offset, symmetric, taper, taper2, thin, thin_side, thin_thickness, up_to_body, up_to_face, up_to_offset, up_to_vertex |
+| `CAD.PAD` | V1 | automation_safe | **profile**, angle2, axis, axis_base, base, body, depth2, direction, end_condition, groove, length, length2, merge, name, profile_faces, project_axis, reversed, scope, start_offset, symmetric, taper, taper2, thin, thin_side, thin_thickness, up_to_body, up_to_face, up_to_offset, up_to_vertex |
 | `CAD.PART.METADATA.SET` | V1 | automation_safe | **objects**, description, fidelity, mass_source, material, part_number, revision |
 | `CAD.PART.PROPERTIES.SET` | V1 | automation_safe | **objects**, apply_appearance, custom, density, description, fidelity, mass_source, material, part_number, revision |
 | `CAD.PATTERN.CIRCULAR` | V1 | automation_safe | **base**, angle, angle_spacing, axis, axis2, centre, count, count2, faces, feature, name, skip, spacing, spacing2, spacings, spacings2, up_to |
 | `CAD.PATTERN.DRIVEN` | V1 | automation_safe | **base**, **driver**, align, axis, count, faces, feature, layout, margin, name, points, reference, skip, spacing, table |
 | `CAD.PATTERN.LINEAR` | V1 | automation_safe | **base**, **spacing**, angle, angle_spacing, axis, axis2, centre, count, count2, faces, feature, name, skip, spacing2, spacings, spacings2, up_to |
-| `CAD.POCKET` | V1 | automation_safe | **base**, **profile**, angle2, axis, axis_base, body, depth, depth2, direction, end_condition, groove, length2, merge, name, profile_faces, reversed, scope, start_offset, symmetric, taper, taper2, thin, thin_side, thin_thickness, up_to_body, up_to_face, up_to_offset, up_to_vertex |
+| `CAD.PATTERN.LINK_CIRCULAR` | V1 | automation_safe | **base**, **count**, angle, axis, centre, expand, name, skip |
+| `CAD.PATTERN.LINK_EDIT` | V1 | automation_safe | **array**, align, angle, axis, axis2, centre, count, count2, expand, restore, spacing, spacing2 |
+| `CAD.PATTERN.LINK_LINEAR` | V1 | automation_safe | **base**, **spacing**, axis, axis2, count, count2, expand, name, skip, spacing2 |
+| `CAD.PATTERN.LINK_PATH` | V1 | automation_safe | **base**, **count**, **reference**, align, expand, name, skip |
+| `CAD.PATTERN.LINK_POINT` | V1 | automation_safe | **base**, **reference**, expand, name, skip |
+| `CAD.PATTERN.LINK_SUPPRESS` | V1 | automation_safe | **array**, **instances**, suppressed |
+| `CAD.POCKET` | V1 | automation_safe | **base**, **profile**, angle2, axis, axis_base, body, depth, depth2, direction, end_condition, groove, length2, merge, name, profile_faces, project_axis, reversed, scope, start_offset, symmetric, taper, taper2, thin, thin_side, thin_thickness, up_to_body, up_to_face, up_to_offset, up_to_vertex |
 | `CAD.PRIMITIVE.CREATE` | V1 | automation_safe | **kind**, angle, axis, height, length, name, position, radius, radius1, radius2, reference, rotation, width |
 | `CAD.REFERENCE.IMAGE` | post_v1 | automation_safe | file, height, lock, name, offset, opacity, plane, scale, target, width |
 | `CAD.RELATION.CREATE` | V1 | review_required | **kind**, along, curve, direction, end, feature, features, name, plane, sizes |
 | `CAD.RELATION.DELETE` | V1 | automation_safe | **relation** |
 | `CAD.RELATION.LIST` | V1 | automation_safe | object |
-| `CAD.REVOLVE` | V1 | automation_safe | **profile**, angle, angle2, axis, axis_base, base, body, depth2, direction, end_condition, groove, length2, merge, name, profile_faces, reversed, scope, start_offset, symmetric, taper, taper2, thin, thin_side, thin_thickness, up_to_body, up_to_face, up_to_offset, up_to_vertex |
+| `CAD.REVOLVE` | V1 | automation_safe | **profile**, angle, angle2, axis, axis_base, base, body, depth2, direction, end_condition, groove, length2, merge, name, profile_faces, project_axis, reversed, scope, start_offset, symmetric, taper, taper2, thin, thin_side, thin_thickness, up_to_body, up_to_face, up_to_offset, up_to_vertex |
 | `CAD.RIB` | post_v1 | review_required | **base**, **profile**, **thickness**, direction, draft, extend, flip, name, side |
 | `CAD.SCALE` | post_v1 | review_required | **target**, about, copy, factor, factors, name |
+| `CAD.SCENE.ENSURE` | post_v1 | automation_safe | grid, grid_style, ground_plane, populate, rig, switches, view_direction, view_up |
+| `CAD.SCENE.GRID.SET` | post_v1 | automation_safe | add, center_on_scene, color, dynamic, fit, grid, ground_color, ground_plane, placement, remove, scene_box, size, spacing, style, z_offset |
+| `CAD.SCENE.LIGHT.ADD` | post_v1 | automation_safe | azimuth, cast_shadows, color, cut_off_angle, direction, drop_off_rate, elevation, intensity, kind, label, location, on, scene_box, show_manipulator, target |
+| `CAD.SCENE.LIGHT.DELETE` | post_v1 | automation_safe | light, lights |
+| `CAD.SCENE.LIGHT.SET` | post_v1 | automation_safe | **light**, azimuth, cast_shadows, color, cut_off_angle, direction, drop_off_rate, elevation, intensity, kind, label, location, on, show_manipulator, target |
+| `CAD.SCENE.RESET` | post_v1 | automation_safe | factory |
+| `CAD.SCENE.RIG` | post_v1 | automation_safe | **rig**, view_direction, view_up |
+| `CAD.SCENE.SET` | post_v1 | automation_safe | ambient_occlusion, ao_intensity, ao_quality, ao_radius, navigation_resume_delay, shadow_catcher, shadow_darkness, shadow_quality, shadow_softness, shadows, turntable_period, while_navigating |
 | `CAD.SHELL` | V1 | review_required | **base**, **thickness**, face_thickness, faces, inward, name |
 | `CAD.SKETCH.ARC_SLOT` | post_v1 | review_required | **center**, **end_angle**, **radius**, **sketch**, **start_angle**, **width**, construction, ends |
 | `CAD.SKETCH.ATTACH` | post_v1 | review_required | **sketch**, mode, support |
 | `CAD.SKETCH.CARBON_COPY` | post_v1 | review_required | **sketch**, **source**, construction, unaligned |
-| `CAD.SKETCH.CHAMFER` | post_v1 | review_required | **distance**, **edges**, **sketch**, angle, distance2 |
+| `CAD.SKETCH.CHAMFER` | post_v1 | review_required | **distance**, **edges**, **sketch**, angle, distance2, points |
 | `CAD.SKETCH.CONSTRAIN` | V1 | review_required | **height**, **width**, assembly, context_host, name, offset, plane, position, sketch, station, support, support_face, support_ref, target |
 | `CAD.SKETCH.CONSTRAINT.ADD` | post_v1 | review_required | **constraint**, **geometry**, **sketch**, about_geometry, about_point, knot, name, other_geometry, other_knot, other_point, other_pole, point, pole, value |
 | `CAD.SKETCH.CONSTRAINT.AUTO` | post_v1 | automation_safe | **sketch**, angle_tolerance, include_construction, kinds, tolerance |
@@ -292,7 +306,7 @@ not listed. The same schemas are served over MCP as
 | `DIRECT.PULL.EDGE_ROUND` | V1 | review_required | **base**, distance, distances, edges, face_fillet, faces, full_round, hold_line, keep_features, method, name, propagate, radius, rho, rows, seed, setback, width |
 | `DIRECT.PULL.PLANAR` | V1 | automation_safe | **base**, **distance**, component_name, direction, faces, intent, maintain_relations, name, relations, result_policy, seed, symmetric, taper, target_body, thickness, through_all |
 | `DIRECT.PULL.REVOLVE` | post_v1 | review_required | **base**, angle, axis, cut, faces, intent, name, seed, symmetric |
-| `DIRECT.PULL.SKETCH_REGION` | V1 | automation_safe | angle2, axis, axis_base, base, body, component_name, depth2, direction, distance, end_condition, faces, groove, length, length2, merge, name, profile, profile_faces, result_policy, reversed, scope, start_offset, symmetric, taper, taper2, target_body, thickness, thin, thin_side, thin_thickness, through_all, up_to_body, up_to_face, up_to_offset, up_to_vertex |
+| `DIRECT.PULL.SKETCH_REGION` | V1 | automation_safe | angle2, axis, axis_base, base, body, component_name, depth2, direction, distance, end_condition, faces, groove, length, length2, merge, name, profile, profile_faces, project_axis, result_policy, reversed, scope, start_offset, symmetric, taper, taper2, target_body, thickness, thin, thin_side, thin_thickness, through_all, up_to_body, up_to_face, up_to_offset, up_to_vertex |
 | `DIRECT.PULL.SWEEP` | post_v1 | review_required | **base**, **path**, cut, faces, frenet, intent, name, seed |
 | `DIRECT.PULL.UP_TO` | post_v1 | review_required | **base**, **target**, **target_face**, component_name, faces, intent, name, offset, result_policy, seed, target_body |
 | `DIRECT.REPLACE_FACE.ANALYTIC` | V1 | review_required | **base**, faces, intent, maintain_relations, name, offset, relations, seed, target, target_face |
@@ -333,10 +347,10 @@ not listed. The same schemas are served over MCP as
 | `DOC.REFERENCES.LOCATE` | post_v1 | review_required | **path**, name, object |
 | `DOC.REFERENCES.QUERY` | post_v1 | automation_safe | include_resolved, source |
 | `DOC.REIMPORT.DXF` | V1 | review_required | **target**, anchor, file, layers, open_chains, origin, scale, sync_regions, tolerance, units, unmapped |
-| `DOC.REIMPORT.STEP` | V1 | review_required | **target**, path, solid, tolerance, unmapped |
+| `DOC.REIMPORT.STEP` | V1 | review_required | **target**, path, scale, solid, tolerance, unmapped |
 | `DOC.REVERT` | post_v1 | automation_safe | **discard_unsaved** |
 | `DOC.REVISION.COMPARE` | V1 | automation_safe | (none) |
-| `DOC.REVISION.CREATE` | V1 | automation_safe | label |
+| `DOC.REVISION.CREATE` | V1 | automation_safe | **label** |
 | `DOC.SAVE` | post_v1 | automation_safe | (none) |
 | `DOC.SAVE_AS` | post_v1 | automation_safe | **path**, overwrite |
 
@@ -344,12 +358,12 @@ not listed. The same schemas are served over MCP as
 
 | Operation | Release | Automation | Parameters |
 |---|---|---|---|
-| `DRAFT.ANNOTATION_STYLE` | post_v1 | automation_safe | **name**, action, arrow_size_end, arrow_size_start, arrow_type_end, arrow_type_start, decimals, dim_overshoot, ext_lines, ext_overshoot, font_name, font_size, line_color, line_spacing, line_width, new_name, objects, scale_multiplier, show_line, show_unit, text_color, text_spacing, unit_override |
-| `DRAFT.DRAW` | post_v1 | automation_safe | **points**, closed, face, font, height, kind, label_type, layer, name, plane, plane_offset, radius, radius2, sides, target, text, width |
+| `DRAFT.ANNOTATION_STYLE` | post_v1 | automation_safe | **name**, action, arrow_size_end, arrow_size_start, arrow_type_end, arrow_type_start, bold, decimals, dim_overshoot, ext_lines, ext_overshoot, font_name, font_size, italic, justification, line_color, line_spacing, line_width, new_name, objects, scale_multiplier, show_line, show_unit, text_color, text_spacing, unit_override |
+| `DRAFT.DRAW` | post_v1 | automation_safe | **points**, closed, end_angle, face, font, height, kind, label_type, layer, name, plane, plane_offset, radius, radius2, rotation, sides, start_angle, target, text, width |
 | `DRAFT.EDIT` | post_v1 | automation_safe | **index**, **object**, action, point |
 | `DRAFT.HATCH` | post_v1 | automation_safe | **object**, layer, name, pattern, rotation, scale |
 | `DRAFT.LAYER` | post_v1 | automation_safe | action, draw_style, layer, line_color, line_print_color, line_width, name, objects, shape_color, transparency, visible |
-| `DRAFT.MODIFY` | post_v1 | review_required | **objects**, action, angle, at, boundary, center, chamfer, copy, count, delete, delta, distance, end, factor, layer, link, mirror_line, name, path, point_object, radius, region, row_delta, rows |
+| `DRAFT.MODIFY` | post_v1 | review_required | **objects**, action, align, angle, at, boundary, center, chamfer, copy, count, delete, delta, distance, end, factor, fuse, layer, link, mirror_line, name, path, path_edges, picked, point_object, radius, region, row_delta, rows, z_count, z_delta |
 | `DRAFT.SKETCH.BRIDGE` | post_v1 | review_required | **objects**, autoconstraints, delete, direction, layer, name |
 
 ## DRAWING
@@ -400,7 +414,10 @@ not listed. The same schemas are served over MCP as
 | `PARAM.CONFIG.DELETE` | V1 | automation_safe | **name** |
 | `PARAM.CONFIG.FROM_TABLE` | V1 | automation_safe | **table** |
 | `PARAM.CONFIG.UPDATE` | V1 | automation_safe | **name**, new_name, properties, suppressed, values |
-| `PARAM.REGENERATE` | V1 | automation_safe | values |
+| `PARAM.EDIT.BEGIN` | V1 | automation_safe | **parameters**, label |
+| `PARAM.EDIT.CANCEL` | V1 | automation_safe | **token** |
+| `PARAM.EDIT.COMMIT` | V1 | automation_safe | **token** |
+| `PARAM.REGENERATE` | V1 | automation_safe | coalesce, values |
 | `PARAM.REGISTER` | V1 | automation_safe | **name**, choices, constraints, default, description, dimension, formula, group, impact, maximum, may_change_topology, may_invalidate_names, minimum, requires_remeshing, type, unit, value |
 | `PARAM.REGISTER.BATCH` | V1 | automation_safe | **parameters** |
 | `PARAM.RENAME` | V1 | automation_safe | **new_name**, **parameter** |
@@ -408,6 +425,7 @@ not listed. The same schemas are served over MCP as
 | `PARAM.SET` | V1 | automation_safe | **parameter**, **value**, rebuild |
 | `PARAM.STUDY.RUN` | V1 | automation_safe | configurations, density_g_per_mm3, export_path, grid, max_points, measures, objects, points |
 | `PARAM.STUDY_CONTRACT` | V1 | automation_safe | output_dir |
+| `PARAM.UNBIND` | V1 | automation_safe | **parameter**, object, target |
 | `PARAM.UNREGISTER` | V1 | automation_safe | **parameter** |
 
 ## PREP
@@ -435,7 +453,7 @@ not listed. The same schemas are served over MCP as
 | `PREP.SEW` | V1 | review_required | **target**, close_gaps, max_deviation, name, policy, solid, tolerance |
 | `PREP.SHARE_TOPOLOGY` | post_v1 | review_required | auto_tolerance, bodies, name_interfaces, overlap_owner, tolerance |
 | `PREP.SIMPLIFY` | post_v1 | review_required | **target**, angular_tolerance, max_deviation, name, policy, tolerance |
-| `PREP.WRAP.ENVELOPE` | V1 | review_required | **resolution**, **targets**, export_path, gap_close, max_deviation, memory_budget_mb, name, passages, representation |
+| `PREP.WRAP.ENVELOPE` | V1 | review_required | **resolution**, **targets**, export_path, gap_close, max_deviation, memory_budget_mb, name, overwrite, passages, representation |
 
 ## PUB
 
@@ -443,6 +461,9 @@ not listed. The same schemas are served over MCP as
 |---|---|---|---|
 | `PUB.CFD_GEOMETRY` | V1 | automation_safe | **output_dir**, combined, combined_name, deviation_mm, format, preset, regions, require_fluid_volume, units |
 | `PUB.EXPORT_FOR_SOLVER` | post_v1 | automation_safe | **output_dir**, combined, combined_name, deviation_mm, format, package, preset, project_id, regions, require_fluid_volume, units |
+| `PUB.FOAMMESH_HANDOVER` | V1 | automation_safe | path |
+| `PUB.FOAMMESH_MEASURE` | V1 | automation_safe | remeasure |
+| `PUB.FOAMMESH_SECTION` | V1 | automation_safe | dry_run, output_dir |
 | `PUB.GENERATE_EXACT` | V1 | automation_safe | **output_dir**, require_fluid_volume |
 | `PUB.GENERATE_MANIFEST` | V1 | automation_safe | **output_dir**, project_id, require_fluid_volume |
 | `PUB.GENERATE_TESSELLATION` | V1 | automation_safe | **output_dir**, deviation_mm, feature_angle, per_patch_files, require_fluid_volume |
@@ -463,7 +484,13 @@ not listed. The same schemas are served over MCP as
 | `SEM.DETECT_OVERLAP` | V1 | automation_safe | (none) |
 | `SEM.FACE_ZONE_INTENT.CREATE` | post_v1 | review_required | **name**, description, export_name, intent, lock_after_review, members, role |
 | `SEM.FIND_UNASSIGNED` | V1 | automation_safe | (none) |
-| `SEM.INTERFACE.CREATE` | V1 | review_required | **name**, **side_a**, **side_b**, description, export_name, intent, kind, lock_after_review, members, role |
+| `SEM.INTERFACE.CHECK` | V1 | automation_safe | pair |
+| `SEM.INTERFACE.CREATE` | V1 | review_required | **name**, **side_a**, **side_b**, description, export_name, intent, kind, lock_after_review, match_tolerance, members, role, sector_count, transform, zone |
+| `SEM.INTERFACE.DELETE` | V1 | review_required | **pair** |
+| `SEM.INTERFACE.FIND` | V1 | review_required | accept, axis, bodies, dry_run |
+| `SEM.INTERFACE.FROM_REPORT` | V1 | review_required | **rows**, accept, dry_run |
+| `SEM.INTERFACE.SET_KIND` | V1 | review_required | **kind**, **pair** |
+| `SEM.INTERFACE.SWAP` | V1 | automation_safe | **pair** |
 | `SEM.REGION.DELETE` | V1 | review_required | **regions**, force |
 | `SEM.REGION.SET_COLOR` | V1 | automation_safe | **regions**, color |
 | `SEM.REGIONS.EXPORT_CSV` | V1 | automation_safe | (none) |
@@ -484,10 +511,12 @@ not listed. The same schemas are served over MCP as
 | `SEM.SURFACE.CREATE.BATCH` | V1 | automation_safe | **regions** |
 | `SEM.SURFACE.MERGE` | V1 | review_required | **into**, **regions** |
 | `SEM.SURFACE.REMOVE_MEMBER` | V1 | automation_safe | **members**, **region** |
+| `SEM.SURFACE.SET_PATCH_TYPE` | V1 | automation_safe | **region**, patch_type |
 | `SEM.SURFACE.SPLIT` | V1 | review_required | **members**, **name**, **region**, description, export_name, intent, lock_after_review, role |
 | `SEM.VALIDATE` | V1 | automation_safe | require_fluid_volume, stage |
 | `SEM.VOLUME.CLASSIFY` | V1 | automation_safe | **region**, **role** |
 | `SEM.VOLUME.CREATE` | V1 | automation_safe | **name**, description, export_name, intent, lock_after_review, members, role |
+| `SEM.VOLUME.SET_CAD_PICKS` | V1 | automation_safe | **region**, axis_source, rotor_bodies |
 
 ## SEMANTIC
 
@@ -507,16 +536,16 @@ not listed. The same schemas are served over MCP as
 
 | Query | Summary | Parameters |
 |---|---|---|
-| `QUERY.CAPABILITIES` | What this runtime exposes and on what terms (§15.6, §3.10) | release_class |
+| `QUERY.CAPABILITIES` | What this runtime exposes and on what terms | release_class |
 | `QUERY.CURRENT_SELECTION` | The user's current selection, resolved against document and regions | (none) |
-| `QUERY.DEPENDENCIES` | The §3.11 artifact chain, its status, and the evidence behind it | (none) |
+| `QUERY.DEPENDENCIES` | The chain of derived files, its status, and the evidence behind it | (none) |
 | `QUERY.DOCUMENT_INVENTORY` | Everything in the document, with shape measurements and region links | (none) |
 | `QUERY.GEOMETRY_PROPERTIES` | Measured properties of one object or subelement | **target**, density, mass, section_plane, section_offset |
-| `QUERY.JOB_STATUS` | Unattended job outcomes and the journal behind them (§15.7, §21.1) | (none) |
+| `QUERY.JOB_STATUS` | Unattended job outcomes and the journal behind them | (none) |
 | `QUERY.PUBLICATION_STATUS` | What has been published, and whether the head could be | (none) |
 | `QUERY.REVISION_COMPARISON` | Parameter, operation, region, and membership delta between two revisions | **left**, **right** |
-| `QUERY.SEMANTIC_REGIONS` | Semantic regions and their membership for one revision (§12.18) | revision |
-| `QUERY.VALIDATION` | The §12.16 publication gates for one revision | revision |
+| `QUERY.SEMANTIC_REGIONS` | Semantic regions and their membership for one revision | revision |
+| `QUERY.VALIDATION` | The publication gates for one revision | revision |
 
 ## Examples
 
@@ -698,7 +727,7 @@ Recipe *House*, step 1 of it:
 Recipe *Op CAD.REFERENCE.IMAGE*, step 2 of it:
 
 ```json
-{"$type": "mapping", "items": {"file": "blueprint.png", "name": "Blueprint", "plane": "XZ", "width": {"$type": "quantity", "unit": "mm", "value": 200}}}
+{"$type": "mapping", "items": {"file": "N:\\FoamCAD\\wt-p37-int\\src\\Mod\\FoamCAD\\Resources\\branding\\foamcad-splash.png", "name": "Blueprint", "plane": "XZ", "width": {"$type": "quantity", "unit": "mm", "value": 200}}}
 ```
 
 ### `CAD.SCALE`

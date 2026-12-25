@@ -157,6 +157,12 @@ def main():
             raise RuntimeError("no Radius field")
         radius = fields["radius"][0]
         print("     default radius %.4f" % radius.value(), flush=True)
+        # BUG-5051: r 0.02 needs more stations than the ball takes; the panel says which radius works, not "too large"
+        note = getattr(dock, "_foamcad_status", None)
+        start = time.time()
+        wait_for(lambda: "Not applied" in note.text(), 90)
+        check("the default radius is refused with the radius that works, in %.1f s (%s)"
+              % (time.time() - start, note.text()[:400]), "radius of at least" in note.text())
         radius.setFocus()
         settle(0.3)
         QtTest.QTest.keyClick(radius, QtCore.Qt.Key_Escape)
@@ -196,15 +202,11 @@ def main():
         check("Enter commits one fillet feature (%s)" % made, committed and len(made) == 1)
         check("... as one undo step (%s -> %s)" % (undo_before[:2], list(doc.UndoNames)[:2]),
               one_step(undo_before))
-        # D9 (PLAN-024): Enter commits one undo step and the tool stays armed; Esc then closes it with no undo step.
-        check("... the tool stays armed (Options dock open)", not closed(dock))
+        # OD-1 (owner 2026-12-19, replaces D9): a tool started by one click works once and closes with its commit.
         undo_after = list(doc.UndoNames)
-        if not closed(dock):
-            fields["radius"][0].setFocus()
-            settle(0.3)
-            QtTest.QTest.keyClick(fields["radius"][0], QtCore.Qt.Key_Escape)
-            settle(1.5)
-        check("... Esc then closes it with no undo step", closed(dock) and list(doc.UndoNames) == undo_after)
+        settle(1.5)
+        check("... the tool closes with it (one click, one use), with no second undo step",
+              closed(dock) and list(doc.UndoNames) == undo_after)
         if fil is not None:
             check("... a rolling-ball fillet of the 12 edges at r0.6 (%s Edges=%s Radius=%s)"
                   % (fil.TypeId, list(getattr(fil, "Edges", [])), getattr(fil, "Radius", None)),

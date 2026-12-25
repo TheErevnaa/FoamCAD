@@ -35,7 +35,7 @@ from ..facade.dispatch import HandlerContext
 from ..facade.params import input_error
 from .handlers import GeometryError, _doc, _foamcad, _object, _record, _recompute
 from .sketch_edit import _count, _finish, _indices
-from .sketch_operations import _index, _point, _require, _sketch
+from .sketch_operations import _MEET, _index, _point, _require, _sketch, edit_changes, edit_snapshot
 from .units import to_deg, to_mm
 
 _TOL = 1e-9
@@ -82,9 +82,13 @@ def _sketch_named(ctx: HandlerContext, name, key: str):
     return obj
 
 
-def _new_sketch(ctx: HandlerContext, name: str, placement):
+def _new_sketch(ctx: HandlerContext, name: str, placement, beside=None):
     sketch = _doc(ctx).addObject("Sketcher::SketchObject", name)
     sketch.Placement = placement
+    if beside is not None:
+        from .partdesign import stand_beside  # noqa: PLC0415
+
+        stand_beside(ctx, sketch, beside)  # F-21-1: in the part of the sketch it is made from
     return sketch
 
 
@@ -139,6 +143,12 @@ def _support_refs(ctx: HandlerContext, support) -> list:
     return refs
 
 
+def _as_asked(ctx: HandlerContext, sketch) -> None:
+    """F-16-18: nothing to do is said, and leaves no undo step."""
+    ctx.no_change = (f"{ctx.command.command_id}: No change: {sketch.Label} is already as asked, so nothing was "
+                     f"committed.")
+
+
 def attach_sketch(ctx: HandlerContext) -> None:
     """CAD.SKETCH.ATTACH: attach a sketch to faces, edges, vertices or objects (Sketcher_MapSketch).
 
@@ -160,6 +170,9 @@ def attach_sketch(ctx: HandlerContext) -> None:
         if mode not in (None, "Deactivated"):  # BUG-3422: a mode with nothing to attach to was dropped silently
             raise input_error(GeometryError(f"mode {mode} attaches to references: give support with it (no "
                                             "support detaches the sketch)"))
+        if sketch.MapMode == "Deactivated" and not sketch.AttachmentSupport:
+            _as_asked(ctx, sketch)
+            return
         sketch.MapMode = "Deactivated"
         sketch.AttachmentSupport = None
         _finish(ctx, sketch, "sketch_attach", mode="Deactivated", support=[])
@@ -204,7 +217,11 @@ def reorient_sketch(ctx: HandlerContext) -> None:
     if detached:
         sketch.AttachmentSupport = None
         ctx.warnings.append(f"{sketch.Name} was attached to a support; it is detached so it can be reoriented")
-    sketch.Placement = FoamApp.Placement(FoamApp.Vector(*(a * offset for a in axis)), FoamApp.Rotation(*quaternion))
+    placement = FoamApp.Placement(FoamApp.Vector(*(a * offset for a in axis)), FoamApp.Rotation(*quaternion))
+    if not detached and sketch.Placement.isSame(placement, 1e-9):
+        _as_asked(ctx, sketch)
+        return
+    sketch.Placement = placement
     _finish(ctx, sketch, "sketch_reorient", plane=plane, reverse=reverse, offset_mm=offset, detached=detached)
 
 
@@ -299,7 +316,7 @@ def merge_sketches(ctx: HandlerContext) -> None:
         merged = body.newObject("Sketcher::SketchObject", name)
         merged.Placement = sources[0].Placement
     else:
-        merged = _new_sketch(ctx, name, sources[0].Placement)
+        merged = _new_sketch(ctx, name, sources[0].Placement, beside=sources[0])
     base, dropped, linked = 0, 0, {}
     for source in sources:
         ext_map = _merge_externals(merged, source, linked, _body_of)
@@ -315,9 +332,154 @@ def merge_sketches(ctx: HandlerContext) -> None:
             constraints_dropped=dropped)
 
 
+def _image(point, about: str):
+    """``point`` of the sketch plane mirrored about its x_axis, y_axis or origin."""
+    return type(point)(point.x if about == "x_axis" else -point.x, point.y if about == "y_axis" else -point.y, 0)
+
+
+def _turned_ends(source, mirrored, about: str) -> set:
+    """The curves whose start became their end: an arc always runs counter-clockwise."""
+    turned = set()
+    for index, geometry in enumerate(source.Geometry):
+        if type(geometry).__name__.startswith("ArcOf"):
+            start = _image(source.getPoint(index, 1), about)
+            if (mirrored.getPoint(index, 2) - start).Length < (mirrored.getPoint(index, 1) - start).Length:
+                turned.add(index)
+    return turned
+
+
+def _mirrored_constraint(c, about: str, turned: set, lines: set):
+    """Constraint ``c`` (a copy) as it holds the mirrored curves, with the same value; None when it has no such form.
+
+    ``turned``: the curves whose start became their end; ``lines``: the straight ones. The sketch's axes and origin stay where they are."""
+    import Sketcher  # noqa: PLC0415
+
+    refs = (("First", "FirstPos"), ("Second", "SecondPos"), ("Third", "ThirdPos"))
+    for geo, pos in refs:
+        if getattr(c, geo) in turned and getattr(c, pos) in (1, 2):
+            setattr(c, pos, 3 - getattr(c, pos))
+    one, two = (c.First, c.FirstPos), (c.Second, c.SecondPos)
+    alone, axis = c.Second == _UNSET, about != "origin"
+
+    if c.Type in ("DistanceX", "DistanceY") and about != ("x_axis" if c.Type == "DistanceX" else "y_axis"):
+        # the difference changed its sign: measured the other way round it is the same number
+        if alone:
+            one, two = ((c.First, 1), (c.First, 2)) if c.FirstPos == 0 else ((-1, 1), one)
+        (c.First, c.FirstPos), (c.Second, c.SecondPos) = two, one
+    elif c.Type == "Angle" and c.Third != _UNSET:
+        if len({c.First, c.Second} & turned) == 1:
+            return None
+        if axis:
+            (c.First, c.FirstPos), (c.Second, c.SecondPos) = two, one
+    elif c.Type == "Angle" and alone:
+        if c.First in lines:
+            # a line's own angle is taken from the X axis
+            line = (c.First, 1 if about == "x_axis" else 2)
+            one, two = ((-1, 1), line) if about == "origin" else (line, (-1, 1))
+            (c.First, c.FirstPos), (c.Second, c.SecondPos) = one, two
+    elif c.Type == "Angle":
+        flips = {"x_axis": (-2,), "y_axis": (-1,), "origin": (-1, -2)}[about]  # axes that would point the other way
+        one, two = (one[0], one[1] or 1), (two[0], two[1] or 1)
+        if (one[0] in flips) != (two[0] in flips):
+            one, two = [(g, p) if g < 0 else (g, 3 - p) for g, p in (one, two)]
+        if axis:
+            one, two = two, one
+        (c.First, c.FirstPos), (c.Second, c.SecondPos) = one, two
+    elif c.Type in ("Tangent", "Perpendicular") and not (c.Type == "Perpendicular" and c.SecondPos and c.Third != _UNSET):
+        # at a point the Sketcher keeps the side it found: it finds it again
+        fresh = None
+        if c.Third != _UNSET:
+            fresh = Sketcher.Constraint(c.Type + "ViaPoint", c.First, c.Second, c.Third, c.ThirdPos)
+        elif c.SecondPos:
+            fresh = Sketcher.Constraint(c.Type, c.First, c.FirstPos, c.Second, c.SecondPos)
+        elif c.FirstPos:
+            fresh = Sketcher.Constraint(c.Type, c.First, c.FirstPos, c.Second)
+        if fresh is not None:
+            fresh.Name = c.Name
+            return fresh
+    return c
+
+
+def _mirror_constraints(source, mirrored, about: str) -> tuple[int, int, int]:
+    """Give ``mirrored`` (curves only, one for one those of ``source``) the constraints of ``source``: names,
+    reference state and formulas too (F-4-4). Returns how many were left out for naming linked geometry, how many
+    because they do not hold the mirrored curves, and how many formulas were left out."""
+    turned = _turned_ends(source, mirrored, about)
+    lines = {i for i, g in enumerate(source.Geometry) if type(g).__name__ == "LineSegment"}
+    placed = list(mirrored.Geometry)
+    points = _curve_points(mirrored)
+    external, wanted = 0, []
+    for index, constraint in enumerate(source.Constraints):
+        if any(r != _UNSET and r <= -3 for r in (constraint.First, constraint.Second, constraint.Third)):
+            external += 1
+            continue
+        active, hidden = constraint.IsActive, constraint.InVirtualSpace
+        image = _mirrored_constraint(constraint, about, turned, lines)
+        if image is not None:
+            wanted.append((index, image, active, hidden))
+
+    def add(rows) -> bool:
+        first = len(mirrored.Constraints)
+        mirrored.addConstraint([image for _index, image, _active, _hidden in rows])
+        for at, (_index, _image_, active, hidden) in enumerate(rows, first):
+            if mirrored.Constraints[at].IsActive != active:
+                mirrored.setActive(at, active)
+            if hidden:
+                mirrored.setVirtualSpace(at, True)
+        return mirrored.solve() == 0 and all((a - b).Length < 1e-4 for a, b in zip(points, _curve_points(mirrored)))
+
+    def take_back(keep: int) -> None:
+        mirrored.delConstraints(list(range(keep, len(mirrored.Constraints))))
+        mirrored.Geometry = placed
+
+    kept = wanted
+    if wanted and not add(wanted):
+        take_back(0)
+        kept = []
+        for row in wanted:
+            if add([row]):
+                kept.append(row)
+            else:
+                take_back(len(kept))
+    formulas = _mirror_formulas(source, mirrored, {row[0]: at for at, row in enumerate(kept)})
+    return external, len(source.Constraints) - external - len(kept), formulas
+
+
+def _curve_points(sketch) -> list:
+    """Points that tell where each curve of ``sketch`` is."""
+    points = []
+    for index, geometry in enumerate(sketch.Geometry):
+        points += [sketch.getPoint(index, 1)] if type(geometry).__name__ == "Point" else [
+            geometry.value(geometry.FirstParameter + part * (geometry.LastParameter - geometry.FirstParameter))
+            for part in (0.0, 0.3, 0.6, 1.0)]
+    return points
+
+
+def _mirror_formulas(source, mirrored, new_index: dict) -> int:
+    """Copy the formulas of the driving dimensions; ``new_index`` maps the constraint numbers. A formula that reads a
+    constraint that was left out is not copied (its value stays); returns how many."""
+    import re  # noqa: PLC0415
+
+    left = 0
+    names = {c.Name for c in mirrored.Constraints if c.Name}
+    for path, expression in source.ExpressionEngine:
+        index = _constraint_index(path, source)
+        if index not in new_index or not source.Constraints[index].Driving:
+            continue
+        own = r"(?<![\w.>])(\.?Constraints)"
+        numbers = {int(n) for _p, n in re.findall(own + r"\[(\d+)\]", expression)}
+        named = {n for _p, n in re.findall(own + r"\.(\w+)", expression)}
+        if not numbers <= set(new_index) or not named <= names:
+            left += 1
+            continue
+        expression = re.sub(own + r"\[(\d+)\]", lambda m: f"{m[1]}[{new_index[int(m[2])]}]", expression)
+        mirrored.setExpression(f"Constraints[{new_index[index]}]", expression)
+    return left
+
+
 def mirror_sketch(ctx: HandlerContext) -> None:
     """CAD.SKETCH.MIRROR_SKETCH: a new sketch, the mirror image of ``sketch`` about its X axis, Y axis or origin
-    (Sketcher_MirrorSketch), at the source's placement. The source is kept."""
+    (Sketcher_MirrorSketch), at the source's placement, with its constraints, names and formulas. The source is kept."""
     params = _params(ctx)
     source = _sketch(ctx)
     about = str(_require(ctx, "about")).lower()
@@ -325,17 +487,26 @@ def mirror_sketch(ctx: HandlerContext) -> None:
         raise input_error(GeometryError(f"about must be one of: {', '.join(MIRROR_REFERENCES)}"))
     if not source.Geometry:
         raise GeometryError(f"{source.Name} has no geometry to mirror")
-    mirrored = _new_sketch(ctx, str(params.get("name") or "MirroredSketch"), source.Placement)
-    count, dropped = _copy_into(mirrored, source, 0)
+    mirrored = _new_sketch(ctx, str(params.get("name") or "MirroredSketch"), source.Placement, beside=source)
+    count, _external = _copy_into(mirrored, source, 0)
     ref_geo, ref_pos = MIRROR_REFERENCES[about]
     mirrored.addSymmetric(list(range(count)), ref_geo, ref_pos)
+    # F-4-4: the Sketcher carries only some of the constraints along; the curves are its, the constraints are ours
+    mirrored.deleteAllConstraints()
     mirrored.delGeometries(list(range(count)))
+    if mirrored.GeometryCount != count:
+        raise GeometryError(f"{source.Name} has curves that cannot be mirrored")
+    external, dropped, formulas = _mirror_constraints(source, mirrored, about)
+    if external:
+        ctx.warnings.append(f"{external} constraint(s) on external geometry were not mirrored")
     if dropped:
-        ctx.warnings.append(f"{dropped} constraint(s) on external geometry were not mirrored")
+        ctx.warnings.append(f"{dropped} constraint(s) could not be mirrored and were left out")
+    if formulas:
+        ctx.warnings.append(f"{formulas} formula(s) name a constraint that was left out; the dimensions keep their value")
     _recompute(ctx, mirrored)
     _record(ctx, mirrored)
     _finish(ctx, mirrored, "sketch_mirror_sketch", source=source.Name, about=about,
-            geometry=_count(ctx, mirrored), constraints_dropped=dropped)
+            geometry=_count(ctx, mirrored), constraints_dropped=external + dropped)
 
 
 # ------------------------------------------------------------------ slot, arc slot, polygon
@@ -614,14 +785,14 @@ def split_sketch_geometry(ctx: HandlerContext) -> None:
     sketch = _sketch(ctx)
     index = _index(_require(ctx, "geometry"), name="geometry", count=_count(ctx, sketch))
     point = _point(_require(ctx, "point"), "point", FoamApp)
-    before = _count(ctx, sketch)
+    before, held = _count(ctx, sketch), edit_snapshot(sketch)
     try:
         sketch.split(index, point)
     except Exception as exc:  # noqa: BLE001 - the Sketcher's reason is the message
         raise GeometryError(f"cannot split geometry {index} at ({point.x:g}, {point.y:g}): "
                             f"{_split_reason(sketch, index, point) or exc}") from None
     _finish(ctx, sketch, "sketch_split", geometry=index, point_mm=[point.x, point.y],
-            added=_count(ctx, sketch) - before)
+            added=_count(ctx, sketch) - before, **edit_changes(sketch, held))
 
 
 def _split_reason(sketch, index: int, point) -> str:
@@ -655,11 +826,20 @@ def _join_ends(sketch, first: int, second: int) -> tuple[int, int]:
     return best[1], best[2]
 
 
+def ends_apart(sketch, first: int, pos1: int, second: int, pos2: int) -> str:
+    """Why Join cannot take these two ends, or ''. Also asked by the ribbon's Join Curves. The Sketcher joins ends that
+    do not meet by leaving one of them out, which gives a curve of another shape."""
+    gap = (sketch.getPoint(first, pos1) - sketch.getPoint(second, pos2)).Length
+    if gap <= _MEET:
+        return ""
+    return f"the ends of geometry {first} and {second} are {gap:g} mm apart: Join needs two ends that meet"
+
+
 def join_sketch_curves(ctx: HandlerContext) -> None:
     """CAD.SKETCH.JOIN: join two curves end to end into one B-spline (Sketcher_JoinCurves).
 
     ``points`` names the end of each curve to join (1 start, 2 end; default the closest pair, as the GUI does
-    for two picked curves). ``continuity`` auto (the default) joins smoothly (g1) when a Tangent constraint
+    for two picked curves); ends that do not meet are refused. ``continuity`` auto (the default) joins smoothly (g1) when a Tangent constraint
     already holds those ends, else with a corner (g0), as the stock command decides; g0 or g1 forces it.
     """
     sketch = _sketch(ctx)
@@ -683,6 +863,9 @@ def join_sketch_curves(ctx: HandlerContext) -> None:
     continuity = str(params.get("continuity", "auto")).lower()
     if continuity not in JOIN_CONTINUITY:
         raise input_error(GeometryError(f"continuity must be one of: {', '.join(JOIN_CONTINUITY)}"))
+    apart = ends_apart(sketch, first, pos1, second, pos2)
+    if apart:
+        raise GeometryError(apart)
     tangent = any(c.Type == "Tangent" and {(c.First, c.FirstPos), (c.Second, c.SecondPos)}
                   == {(first, pos1), (second, pos2)} for c in sketch.Constraints)
     if continuity == "auto":
@@ -706,29 +889,47 @@ def _normal(obj, FoamApp):
     return placement.Rotation.multVec(FoamApp.Vector(0, 0, 1))
 
 
+def _misaligned(sketch, source, FoamApp) -> str:
+    """Why ``source`` does not line up with ``sketch`` for a carbon copy (the stock tool's three tests), or ''."""
+    if abs(abs(_normal(sketch, FoamApp).dot(_normal(source, FoamApp))) - 1) > 1e-7:
+        return f"{source.Name} is not on a plane parallel to {sketch.Name}"
+    across = FoamApp.Vector(1, 0, 0)
+    if abs(abs(sketch.Placement.Rotation.multVec(across).dot(source.Placement.Rotation.multVec(across))) - 1) > 1e-7:
+        return f"the axes of {source.Name} are turned against those of {sketch.Name}"
+    shift = sketch.Placement.inverse().multVec(source.Placement.Base)
+    if math.hypot(shift.x, shift.y) > 1e-5:
+        return f"the origin of {source.Name} is {math.hypot(shift.x, shift.y):g} mm beside that of {sketch.Name}"
+    return ""
+
+
 def carbon_copy_sketch(ctx: HandlerContext) -> None:
     """CAD.SKETCH.CARBON_COPY: copy the geometry and constraints of sketch ``source`` into ``sketch``
-    (Sketcher_CarbonCopy). A source on a plane that is not parallel is refused, as the stock tool refuses it
-    unless Ctrl+Alt is held; ``unaligned: true`` is that Ctrl+Alt. The Sketcher refuses what else it does not
-    allow (another body, a sketch that depends on this one). ``construction`` copies it as construction."""
+    (Sketcher_CarbonCopy). A source on a plane that is not parallel, with turned axes or a shifted origin is
+    refused, as the stock tool refuses it unless Ctrl+Alt is held; ``unaligned: true`` is that Ctrl+Alt. The
+    Sketcher refuses what else it does not allow (another body, a sketch that depends on this one).
+    ``construction`` copies it as construction."""
     FoamApp = _foamcad()
     sketch = _sketch(ctx)
     source = _sketch_named(ctx, _require(ctx, "source"), "source")
     if source is sketch:
         raise input_error(GeometryError("source must be another sketch"))
     construction = _bool(ctx, "construction")
-    if not _bool(ctx, "unaligned"):
-        dot = _normal(sketch, FoamApp).dot(_normal(source, FoamApp))
-        if abs(abs(dot) - 1) > 1e-7:
-            raise GeometryError(f"{source.Name} is not on a plane parallel to {sketch.Name}; unaligned: true "
-                                "copies it anyway (the stock tool's Ctrl+Alt)")
+    unaligned = _bool(ctx, "unaligned")
+    if not unaligned:
+        reason = _misaligned(sketch, source, FoamApp)
+        if reason:
+            raise GeometryError(f"{reason}; unaligned: true copies it anyway (the stock tool's Ctrl+Alt)")
     before = _count(ctx, sketch)
     try:
+        # BUG-4845: only an aligned copy turns the curves over for a sketch that looks the other way
+        sketch.setAllowUnaligned(unaligned)
         sketch.carbonCopy(source.Name, construction)
     except Exception as exc:  # noqa: BLE001 - the Sketcher's reason is the message
         raise GeometryError(f"cannot carbon-copy {source.Name} into {sketch.Name}: {exc}") from None
+    finally:
+        sketch.setAllowUnaligned(True)  # the Sketcher's own default
     _finish(ctx, sketch, "sketch_carbon_copy", source=source.Name, construction=construction,
-            unaligned=_bool(ctx, "unaligned"),
+            unaligned=unaligned,
             created=list(range(before, _count(ctx, sketch))))
 
 

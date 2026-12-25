@@ -137,12 +137,16 @@ def _picked_element(ref):  # pragma: no cover - GUI
     obj = document.getObject(name) if document is not None else None
     if obj is None or not sub:
         raise ValueError(tr("%s is not in the document") % ref)
-    return obj.Shape.getElement(sub)
+    from foamcad.cad.partdesign import world_shape  # noqa: PLC0415 - planes and axes are given in the world
+
+    return world_shape(obj).getElement(sub)
 
 
 def _centre(obj, axis: str) -> float:
     try:
-        return float(getattr(obj.Shape.BoundBox.Center, axis.lower()))
+        from foamcad.cad.partdesign import world_shape  # noqa: PLC0415
+
+        return float(getattr(world_shape(obj).BoundBox.Center, axis.lower()))
     except Exception:  # noqa: BLE001 - a default offset is only a start
         return 0.0
 
@@ -179,7 +183,7 @@ class SymmetryCut(_SelectionCommand):
                         help="Plane Custom: Z of the plane normal (any length).", group="Custom plane"),
             OptionField("offset", "Offset", default=_centre(selection[0], "Y"),
                         help="Position of the plane along its normal, mm (default: the body's "
-                             "centre on the default plane's normal). Custom: the plane's distance "
+                             "centre on the chosen plane's normal). Custom: the plane's distance "
                              "from the origin along the unit normal."),
             OptionField("keep", "Keep side", "choice", "positive", KEEP,
                         help="Positive keeps the side the plane normal points to.", remember=False),
@@ -199,12 +203,27 @@ class SymmetryCut(_SelectionCommand):
             "Symmetry Cut", "Symmetry Cut", fields,
             lambda values: scheduled(invoke, self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
-            instructions=("Domain: %s. Cut twice (two planes) for a quarter; the second cut takes "
-                          "the half-domain result. Drag the arrow to slide the plane." % obj),
+            instructions=(tr("Domain: %s. Cut twice (two planes) for a quarter; the second cut takes "
+                          "the half-domain result. Drag the arrow to slide the plane.") % obj),
             prompt=tr("Choose the plane and the side to keep; drag the arrow to slide it."),
         )
         if dock is not None:
             offset_frame(dock, selection[0])
+            offset_follows_plane(dock, selection[0])
+
+
+def offset_follows_plane(dock, obj):  # pragma: no cover - GUI
+    """BUG-4819: an Offset nobody typed or dragged goes to the body's centre on the newly chosen plane's normal."""
+    plane, offset = dock._foamcad_fields["plane"][0], dock._foamcad_fields["offset"][0]
+    placed = [offset.value()]
+
+    def follow(*_):
+        axis = _NORMAL_AXIS.get(plane.currentText())
+        if axis is not None and offset.value() == placed[0]:
+            offset.setValue(_centre(obj, axis))
+            placed[0] = offset.value()
+
+    plane.currentIndexChanged.connect(follow)
 
 
 def offset_frame(dock, obj):  # pragma: no cover - GUI
@@ -215,7 +234,9 @@ def offset_frame(dock, obj):  # pragma: no cover - GUI
     the offset) and the +axis, and the handle follows the Plane choice.
     """
     try:
-        centre = obj.Shape.BoundBox.Center
+        from foamcad.cad.partdesign import world_shape  # noqa: PLC0415
+
+        centre = world_shape(obj).BoundBox.Center
     except Exception:  # noqa: BLE001 - no shape: the stock handle stays
         return
     centre = [centre.x, centre.y, centre.z]
@@ -294,7 +315,7 @@ class PeriodicSector(_SelectionCommand):
             # Routed: a worker run gives the in-process sector and periodic pair (2D.4, changeset_gaps_check).
             lambda values: invoke(self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
-            instructions="Domain: %s. The coupling itself is the solver's; FoamCAD pairs the faces." % obj,
+            instructions=tr("Domain: %s. The coupling itself is the solver's; FoamCAD pairs the faces.") % obj,
             prompt=tr("Set the axis and the sector angle, preview, then Done."),
         )
 
@@ -330,8 +351,8 @@ class Midsurface(_SelectionCommand):
             "Midsurface", "Midsurface", fields,
             lambda values: scheduled(invoke, self.operation_id, **params(values)),
             preview=lambda values: preview(self.operation_id, **params(values)),
-            instructions=("Solid: %s. Patches do not close at junctions; the result reports the "
-                          "uncovered skin area and tags the surface thin_wall for review." % obj),
+            instructions=(tr("Solid: %s. Patches do not close at junctions; the result reports the "
+                          "uncovered skin area and tags the surface thin_wall for review.") % obj),
             prompt=tr("Set the options, preview, then Done."),
         )
 

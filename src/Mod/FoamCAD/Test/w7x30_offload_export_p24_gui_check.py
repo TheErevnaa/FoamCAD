@@ -31,7 +31,8 @@ import time
 import traceback
 from pathlib import Path
 
-FIXTURE = r"N:\FoamCAD\scratch\responsive_fixtures\pavilion.result.brep"
+# beside the tree the check runs from: N:\FoamCAD on the lead PC, C:\N\FoamCAD on the test machines
+FIXTURE = str(Path(__file__).resolve().parents[5] / "scratch" / "responsive_fixtures" / "pavilion.result.brep")
 BLOCK_LIMIT_MS = 50.0
 HEARTBEAT_MS = 5
 

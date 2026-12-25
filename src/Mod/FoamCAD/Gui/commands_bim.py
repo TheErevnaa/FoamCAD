@@ -34,10 +34,10 @@ except ImportError:  # pragma: no cover
     from commands import _FoamCADCommand, invoke  # type: ignore[no-redef]
     from statusbar import user_error, user_message  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 IMPORT_OP = "PUB.IFC_IMPORT"
@@ -116,7 +116,7 @@ def _import_done(result):  # pragma: no cover - requires a GUI session
     if result is None:
         return
     if not result.succeeded:
-        user_error(tr("[FoamCAD] IFC Import refused: %s\n") % (result.message or result.status))
+        user_error(tr("[FoamCAD] IFC Import refused: %s\n") % kernel_words(result.message or result.status))
         return
     for artifact in result.artifacts:
         if artifact.kind == "ifc_import":
@@ -169,7 +169,7 @@ def show_import_panel(path=""):  # pragma: no cover - requires a GUI session
         try:
             params = import_params(values, values.get("path", ""))
         except ValueError as exc:
-            user_error(tr("[FoamCAD] IFC Import: %s\n") % exc)
+            user_error(tr("[FoamCAD] IFC Import: %s\n") % kernel_words(exc))
             return SimpleNamespace(status="REJECTED", succeeded=False, needs_review=False, message=str(exc),
                                    artifacts=())
         FoamApp.ParamGet(IFC_PREFS).SetBool("GroupByStorey", params["group_by_storey"])
@@ -177,9 +177,9 @@ def show_import_panel(path=""):  # pragma: no cover - requires a GUI session
 
     dock = show_options(
         IMPORT_TOOL_ID, "IFC Import", fields, apply, header=header,
-        instructions=("Reads the building elements of an IFC file as solids that keep their ids, class, storey, "
+        instructions=(tr("Reads the building elements of an IFC file as solids that keep their ids, class, storey, "
                       "properties and classification, so the IFC Export writes them back with the same ids. "
-                      "Enter imports; Esc cancels and imports nothing."),
+                      "Enter imports; Esc cancels and imports nothing.")),
         prompt=tr("Choose the IFC file, then Enter."))
     if dock is not None:
         state.path = dock._foamcad_fields["path"][0]
@@ -210,7 +210,7 @@ def show_classify_panel():  # pragma: no cover - requires a GUI session
             if result is None:
                 return
             if not result.succeeded:
-                user_error(tr("[FoamCAD] Auto-Classify refused: %s\n") % (result.message or result.status))
+                user_error(tr("[FoamCAD] Auto-Classify refused: %s\n") % kernel_words(result.message or result.status))
                 return
             for artifact in result.artifacts:
                 if artifact.kind == "ifc_classify":
@@ -220,9 +220,9 @@ def show_classify_panel():  # pragma: no cover - requires a GUI session
 
     return show_options(
         CLASSIFY_TOOL_ID, "Auto-Classify", fields, apply,
-        instructions=("Proposes an IFC class for each solid from its label (wall, slab, column...) and its "
+        instructions=(tr("Proposes an IFC class for each solid from its label (wall, slab, column...) and its "
                       "proportions, and stores it for the IFC Export. Solids that fit nothing stay proxies. "
-                      "Enter applies; Esc cancels."),
+                      "Enter applies; Esc cancels.")),
         prompt=tr("Set the options, then Enter."))
 
 

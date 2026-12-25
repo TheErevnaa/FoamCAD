@@ -117,6 +117,23 @@ class LaneTests(unittest.TestCase):
         self.assertEqual(len(self.backend.jobs), 3)
         self.assertEqual(self.shown, [])
 
+    def test_a_selection_that_changes_again_under_the_second_asking_is_asked_a_third_time(self):
+        # BUG-4735: an empty click clears the selection and the panel puts its target back within 200 ms: a result
+        # landing between the two was asked again under the empty selection, found stale again and lost for good
+        now = ["picked"]
+        self.lane._valid = lambda context: context == now[0]
+        self.lane._recontext = lambda doc, facade: now[0]
+        self.lane.request("doc", None, "OP", {"d": 1}, self.done.append, "picked")
+        now[0] = "cleared"
+        self.backend.jobs[0].then("r1")
+        now[0] = "picked"
+        self.backend.jobs[1].then("r1b")
+        self.assertEqual([j.params for j in self.backend.jobs], [{"d": 1}] * 3)
+        self.backend.jobs[2].then("r1c")
+        self.assertEqual(self.shown, ["r1c"])
+        self.assertEqual(self.done, ["r1c"])
+        self.assertEqual(len(self.backend.jobs), 3)
+
     def test_a_cancelled_job_shows_nothing_and_the_next_value_goes_on(self):
         self.ask(1)
         self.ask(2)

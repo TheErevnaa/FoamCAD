@@ -309,13 +309,9 @@ def main():
                   sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k))))
         close(dock)
 
-        # ------------------------------------------------ Pull stays one body, and says so
-        pick_all(("Box", "Face", top_face("Box")), ("Cyl", "Face", top_face("Cyl")))
-        before, undo = snapshot(), doc.UndoCount
-        dock = open_tool("FoamCAD_Pull")
-        check("Pull: faces on two bodies are refused, no panel, nothing changed",
-              (dock is None or not dock.isVisible()) and snapshot() == before and doc.UndoCount == undo)
-        close(dock)
+        # ------------------------------------------------ Pull takes faces of two bodies (BUG-3951)
+        exercise("Pull x2", "FoamCAD_Pull", [("Box", "Face", top_face("Box")), ("Cyl", "Face", top_face("Cyl"))],
+                 lambda dock: field(dock, "distance").setValue(2.0), ["Box", "Cyl"], minimum=1.0)
 
         # ------------------------------------------------ a failing step rolls back the whole batch
         before, undo = snapshot(), doc.UndoCount

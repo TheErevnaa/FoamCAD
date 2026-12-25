@@ -25,6 +25,7 @@ from ..semantic.region import PublishIntent
 from . import analysis_math as am
 from . import datum_ops
 from .curves import CurveFeature
+from .face_links import LostElement, follow, followed, remember
 from .handlers import (
     GeometryError, HandlerContext, _doc, _foamcad, _object, _recompute, _record, _require,
     optimal_bounds, enclosing_bounds,
@@ -132,6 +133,7 @@ class _Proxy:
 
     def onDocumentRestored(self, obj):
         obj.Proxy = self
+        remember(obj)
 
     def __getstate__(self):
         return None
@@ -199,8 +201,43 @@ class DatumDriver(_Proxy):
             setattr(obj, f"Out_{i}", placement)
         DatumDriver(obj)
 
+    def __init__(self, obj):
+        super().__init__(obj)
+        self.Object = obj
+
+    def onDocumentRestored(self, obj):
+        super().onDocumentRestored(obj)
+        self.Object = obj
+
+    def __getitem__(self, _index):
+        """What a datum reads as `<driver>.Proxy[0]` to be in error itself, see `_lose`."""
+        lost = getattr(self.Object, "Lost", "")
+        if lost:
+            raise LostElement(lost)
+        return 0
+
+    @staticmethod
+    def _lose(obj, why):
+        """The datums are what the user sees: they fail, with the reason, and not the driver. A failed driver
+        would keep them from being rebuilt, and they would go on as up to date."""
+        datums = [o for o in obj.InList if any(path == "Placement" for path, _expression in o.ExpressionEngine)]
+        if "Lost" not in obj.PropertiesList:
+            obj.addProperty("App::PropertyString", "Lost", "Driver", "Why the datums cannot follow", 0, True, True)
+        obj.Lost = why.replace(obj.Label, ", ".join(o.Label for o in datums))
+        for datum in datums:
+            if "Followed" not in datum.PropertiesList:
+                datum.addProperty("App::PropertyInteger", "Followed", "FoamCAD", "Fails when the geometry is gone", 0, False, True)
+                datum.setExpression("Followed", f"{obj.Name}.Proxy[0]")
+
     def execute(self, obj):
         FoamApp = _foamcad()
+        try:
+            follow(obj)
+        except LostElement as exc:
+            self._lose(obj, str(exc))
+            return
+        if getattr(obj, "Lost", ""):
+            obj.Lost = ""
         if obj.Mode == "mean":
             points = [(p.x, p.y, p.z) for element in _link_elements(obj.Sources)
                       for p in _points_of_shape(element, obj.Deflection)]
@@ -426,6 +463,7 @@ class CompositeCurve(_Proxy):
         obj.Sources, obj.Tolerance = sources, tolerance
         CompositeCurve(obj)
 
+    @followed()
     def execute(self, obj):
         edges = [e for element in _link_elements(obj.Sources) for e in element.Edges]
         obj.Shape = _join(edges, obj.Tolerance)
@@ -693,9 +731,11 @@ def compare_bodies(ctx: HandlerContext) -> None:
         raise GeometryError("CAD.COMPARE.BODIES: target and reference are the same object")
     tolerance = _tolerance(ctx, "tolerance", 1e-3)
     samples = _samples(ctx)
-    new, old = target.Shape, reference.Shape
-    for obj in (target, reference):
-        if obj.Shape.isNull() or not obj.Shape.Faces:
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports handlers
+
+    new, old = world_shape(target), world_shape(reference)
+    for obj, shape in ((target, new), (reference, old)):
+        if shape.isNull() or not shape.Faces:
             raise GeometryError(f"CAD.COMPARE.BODIES: {obj.Name} has no faces to compare")
     try:
         common = _volume(new.common(old)) if new.Solids and old.Solids else 0.0
@@ -879,11 +919,14 @@ def analyze_draft(ctx: HandlerContext) -> None:
     insufficient or split, faces (all three are reported); ``best`` also searches every other direction for
     the least draft shortfall (``analysis_math.ranked_pulls``) and analyses the best four besides X, Y, Z. Each undercut face lists the first other
     world direction that releases it (a side action or lifter), or none. Analysis only: building a
-    core, cavity or slides is mould tooling, which is outside FoamCAD's scope.
+    core, cavity or slides is mould tooling, which is outside FoamCAD's scope. The pull direction is a
+    direction of the world, also for a part in a moved container.
     """
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports handlers
+
     params = ctx.command.params
     target = _object(ctx, str(_require(ctx, "target")))
-    shape = target.Shape
+    shape = world_shape(target)
     if shape.isNull() or not shape.Faces:
         raise GeometryError(f"CAD.ANALYZE.DRAFT: {target.Name} has no faces to analyse")
     pull = _pull(ctx)

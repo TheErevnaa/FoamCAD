@@ -23,6 +23,8 @@
 #include <cmath>
 
 #include <QGuiApplication>
+#include <QList>
+#include <QMap>
 #include <QPainter>
 
 #include <Inventor/events/SoKeyboardEvent.h>
@@ -140,7 +142,13 @@ void ToolHandler::setSvgCursor(
         colorMapping
     );
     if (isRatioOne) {
-        pointer = pointer.scaled(32, 32);
+        // FoamCAD BUG-4946: the scaled one is kept too, see BitmapFactoryInst::pixmapFromSvg
+        static QMap<qint64, QPixmap> scaledPointers;
+        QPixmap& scaled = scaledPointers[pointer.cacheKey()];
+        if (scaled.isNull()) {
+            scaled = pointer.scaled(32, 32);
+        }
+        pointer = scaled;
     }
     setCursor(pointer, hotX, hotY, false);
 }
@@ -183,6 +191,19 @@ void ToolHandler::setCursor(const QPixmap& p, int x, int y, bool autoScale)
 
 void ToolHandler::addCursorTail(std::vector<QPixmap>& pixmaps)
 {
+    // FoamCAD BUG-4946: called at every mouse move; the same icons give the same pixmap, see
+    // BitmapFactoryInst::pixmapFromSvg
+    static QMap<QList<qint64>, QPixmap> joinedPixmaps;
+    QList<qint64> icons {actCursorPixmap.cacheKey()};
+    for (auto const& p : pixmaps) {
+        icons << p.cacheKey();
+    }
+    if (const auto it = joinedPixmaps.constFind(icons); it != joinedPixmaps.constEnd()) {
+        QCursor joined(it.value(), actCursor.hotSpot().x(), actCursor.hotSpot().y());
+        applyCursor(joined);
+        return;
+    }
+
     // Create a pixmap that will contain icon and each autoconstraint icon
     QPixmap baseIcon = QPixmap(actCursorPixmap);
     baseIcon.setDevicePixelRatio(actCursorPixmap.devicePixelRatio());
@@ -223,6 +244,7 @@ void ToolHandler::addCursorTail(std::vector<QPixmap>& pixmaps)
     // Create the new cursor with the icon.
     QPoint p = actCursor.hotSpot();
     newIcon.setDevicePixelRatio(pixelRatio);
+    joinedPixmaps.insert(icons, newIcon);
     QCursor newCursor(newIcon, p.x(), p.y());
     applyCursor(newCursor);
 }

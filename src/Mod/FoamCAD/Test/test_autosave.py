@@ -449,6 +449,29 @@ class TestCheckpointAfterWorkerFallback(unittest.TestCase):
         self.assertEqual(self.autosave.deferred_state()["reason"], "retry")
         self.assertIn("Blk", self.tracker.changed)
 
+    def _step_raises(self, documents):
+        def step(_ms):
+            raise ReferenceError("Cannot access attribute 'stepSaveCopy' of deleted object")
+        self.foamcad.listDocuments = lambda: documents
+        patch.object(self.autosave, "_mouse_down", lambda: False).start()
+        patch.object(self.autosave, "_modal_open", lambda: False).start()
+        self.autosave._JOB[0] = {"job": types.SimpleNamespace(step=step), "document": self.document, "name": "Blk",
+                                 "begin_ms": 0.0, "t0": 0.0, "held": 0}
+        self.autosave._sliced_tick()
+        self.assertIsNone(self.autosave._JOB[0])
+
+    def test_a_document_closed_during_its_checkpoint_is_no_failure(self):
+        """It said "recovery checkpoint failed ... of deleted object" and "the last checkpoint failed"."""
+        self._step_raises({})
+        self.assertEqual(self.errors, [])
+        self.assertIsNone(self.autosave.deferred_state())
+
+    def test_an_error_while_copying_an_open_document_is_loud_and_retried(self):
+        self._step_raises({"Blk": self.document})
+        self.assertEqual(len(self.errors), 1)
+        self.assertEqual(self.autosave.deferred_state()["reason"], "retry")
+        self.assertIn("Blk", self.tracker.changed)
+
     def test_with_sliced_checkpoints_off_the_inline_save_copy_remains(self):
         with patch.dict(os.environ, {"FOAMCAD_AUTOSAVE_SLICED": "0"}):
             self.assertTrue(self.autosave.checkpoint_inline(self.store, self.document, None))

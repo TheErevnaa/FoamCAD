@@ -46,7 +46,8 @@ class _Doc:
 
 def _split(volumes, **params):
     doc = _Doc()
-    base = types.SimpleNamespace(Name="Base", Visibility=True, Shape=object())
+    base = types.SimpleNamespace(Name="Base", Visibility=True, Shape=object(),
+                                 getParentGeoFeatureGroup=lambda: None)  # in no Part or Body
     tool = types.SimpleNamespace(Name="Tool")
     cutter = types.SimpleNamespace(shape=object(), new_kind=False, kind="body")
     compound = types.SimpleNamespace(Solids=[_Solid(v) for v in volumes])

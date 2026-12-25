@@ -69,6 +69,17 @@ def when_geometry_ready(view, callback, timeout_s=60.0, *, schedule=None, clock=
         schedule(START_MS, lambda: tick(START_MS * 1.5))
 
 
+def recompute_later(view, *, schedule=None):
+    """``foamcad.drawing.handlers.RECOMPUTE_LATER``: recompute ``view`` once TechDraw has finished drawing it."""
+    def again(_drawn):
+        try:
+            view.recompute()
+        except ReferenceError:  # deleted meanwhile
+            pass
+
+    when_geometry_ready(view, again, schedule=schedule)
+
+
 def _has_hlr(obj):
     return str(getattr(obj, "TypeId", "")).startswith("TechDraw::DrawView") and hasattr(obj, "getVisibleEdges")
 
@@ -120,11 +131,13 @@ def restart_geometry(doc, views, done=None, *, schedule=None):
 
 #: Drawing objects whose picture is made only by their own repaint: a change set installs their properties while
 #: the object is restoring, and TechDraw's view providers skip every repaint of a restoring object.
-REPAINT_TYPES = ("TechDraw::DrawViewSymbol", "TechDraw::DrawGeomHatch", "TechDraw::DrawWeldSymbol")
+REPAINT_TYPES = ("TechDraw::DrawViewSymbol", "TechDraw::DrawGeomHatch", "TechDraw::DrawWeldSymbol",
+                 "TechDraw::DrawLeaderLine", "TechDraw::DrawRichAnno")
 
 
 def repaint(doc, result, *, schedule=None):
-    """BUG-4703 / BUG-4704: draw the symbols, hatches and weld symbols a worker's result created or changed.  Their
+    """BUG-4703 / BUG-4704: draw the symbols, hatches and weld symbols a worker's result created or changed, and the
+    notes and callouts with their leaders (BUG-4848: a refreshed one stayed on the sheet as it was).  Their
     ``execute`` only asks the sheet for a repaint (a hatch: of the view it fills), so ``touch()`` and a recompute of
     just these objects is that repaint.  It runs from a timer tick, never inside the apply call.  Returns the names
     queued."""
@@ -136,11 +149,18 @@ def repaint(doc, result, *, schedule=None):
         obj = doc.getObject(ref.identifier)
         if obj is not None and str(getattr(obj, "TypeId", "")) in REPAINT_TYPES:
             names.append(ref.identifier)
+            leader = getattr(obj, "FcLeader", "")  # the result names the note, not its leader
+            if leader and leader not in names:
+                names.append(leader)
 
     def paint():
         try:
             found = [obj for obj in (doc.getObject(name) for name in names) if obj is not None]
             for obj in found:
+                if obj.TypeId == "TechDraw::DrawGeomHatch":
+                    from foamcad.drawing.notes import show_hatch  # noqa: PLC0415
+
+                    show_hatch(obj)
                 obj.touch()
             if found:
                 doc.recompute(found)
@@ -158,6 +178,12 @@ def after_apply(facade, child, result, *, schedule=None):
     Symbols, hatches and weld symbols in the result are repainted at once (``repaint``)."""
     doc = facade._document
     repaint(doc, result, schedule=schedule)
+    from foamcad.drawing.dims_ext import apply_ordinate_style  # noqa: PLC0415
+
+    for ref in getattr(result, "created", ()):  # BUG-4898: the worker that made them has no arrows to switch off
+        dim = doc.getObject(ref.identifier) if ref.kind == "object" else None
+        if dim is not None:
+            apply_ordinate_style(dim, getattr(dim, "FcSeries", ""))
     views = views_in(doc, result)
     if not views:
         return
@@ -172,6 +198,78 @@ def after_apply(facade, child, result, *, schedule=None):
             pass
 
     restart_geometry(doc, views, refresh, schedule=schedule)
+
+
+class OlderDrawings:
+    """A drawing saved by an older version shows in the window what it prints as soon as it is open: its hatches
+    (BUG-4897), ordinate dimensions (BUG-4898), detail titles (BUG-4893), leaders (BUG-4848) and the frame and title
+    block of a sheet that was not shown yet (BUG-4961). An application
+    observer; as in ``cad.material_names``, a document is looked at when it is first activated after it was read.
+    Nothing in it reads as changed or in need of a recompute by that."""
+
+    def __init__(self):
+        self._created = set()
+
+    def slotCreatedDocument(self, doc):  # noqa: N802 - observer API
+        self._created.add(doc.Name)
+
+    def slotDeletedDocument(self, doc):  # noqa: N802 - observer API
+        self._created.discard(doc.Name)
+
+    def slotActivateDocument(self, doc):  # noqa: N802 - observer API
+        if doc.Name in self._created and not doc.Restoring and not doc.ApplyingChangeSet and doc.Objects:
+            self._created.discard(doc.Name)
+            show_as_printed(doc)
+
+
+def show_as_printed(doc):  # pragma: no cover - GUI
+    import FoamGui  # noqa: PLC0415
+    from foamcad.drawing import assembly_handlers as AH, dims_ext as DX  # noqa: PLC0415
+    from foamcad.drawing.notes import show_hatch  # noqa: PLC0415
+    from foamcad.drawing.handlers import real_distance_reason  # noqa: PLC0415
+    from foamcad.drawing.view_place import follow_reason, older_text  # noqa: PLC0415
+
+    drawn = [obj for obj in doc.Objects if obj.TypeId.startswith("TechDraw::")]
+    if not drawn:
+        return
+    for obj in drawn:  # F-8-2, F-8-3, F-8-7: said only; an older drawing is not changed by opening it
+        reason = follow_reason(obj) or real_distance_reason(obj)
+        if reason:
+            _notify("%s: %s" % (obj.Label, _in_words(reason)))
+    older = older_text(drawn)
+    if older:
+        _notify("%s: %s" % (doc.Label, _in_words(older)))
+    gui = FoamGui.getDocument(doc.Name)
+    clean = not gui.Modified
+    for obj in drawn:
+        due = "Touched" in obj.State
+        role = getattr(obj, "FcRole", "")
+        if obj.TypeId == "TechDraw::DrawGeomHatch" and role:
+            show_hatch(obj)
+        elif getattr(obj, "FcSeries", ""):
+            DX.apply_ordinate_style(obj, obj.FcSeries)
+        elif role == "detail" and not obj.Caption:
+            obj.Caption = AH.view_title(obj)
+        elif obj.TypeId == DX.LEADER and role and obj.AutoHorizontal:
+            obj.AutoHorizontal = False
+        elif obj.isDerivedFrom("TechDraw::DrawTemplate") and not obj.ViewObject.Visibility:
+            # BUG-4961: a file made without a window opens with everything hidden, and a hidden template is missing from
+            # Export PDF and Print All until the sheet is first shown; showing the sheet always draws it
+            obj.ViewObject.Visibility = True
+        else:
+            continue
+        if not due:
+            obj.purgeTouched()
+    if clean:
+        gui.Modified = False
+
+
+def _in_words(text):  # pragma: no cover - GUI
+    try:
+        from .i18n import kernel_words  # noqa: PLC0415
+    except ImportError:  # FoamCAD's flat module path
+        from i18n import kernel_words  # type: ignore[no-redef]  # noqa: PLC0415
+    return kernel_words(text)
 
 
 def pending_views(result):

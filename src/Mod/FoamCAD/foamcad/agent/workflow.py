@@ -3,6 +3,7 @@
 import contextlib
 import copy
 import json
+import re
 import uuid
 import shutil
 import hashlib
@@ -76,6 +77,52 @@ def unknown_recipe(name, saved):
     return ValueError(f"Unknown recipe name {name!r}: "
                       + (f"the saved recipes are {listed}" if listed else "this document has no saved recipes")
                       + "; workflow_state lists them and workflow_put saves one")
+
+
+def _words(value):
+    """Every text inside a step's parameter value; a face reference gives the object it names."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, (list, tuple, set)):
+        return [word for item in value for word in _words(item)]
+    if isinstance(value, FaceQuery):
+        return _words(value.body)
+    word = getattr(value, "object_name", value)
+    return [word] if isinstance(word, str) else []
+
+
+def _made_by(row, alias, runs=()):
+    """The names a step's object goes by: the one its parameters give, and those its last run made."""
+    names = {JobStep.from_dict(row).params.get("name")}
+    for step in (runs[-1].get("steps") or ()) if runs else ():
+        if step.get("step_id") == alias:
+            names |= {getattr(ref, "identifier", None) for ref in decode(step.get("created") or ())}
+    names = {name for name in names if isinstance(name, str) and name}
+    return names | {re.sub(r"\W", "_", name) for name in names}  # a label and the document's name for it
+
+
+def later_step_using(rows, alias, runs=()):
+    """F-15-6: (step, object) of the first step after *alias* that names the object *alias* makes, or None. Such a
+    step is no OutputRef, so `validate_steps` does not see it."""
+    from ..facade.param_spec import NAME, NEW_NAME, SPEC, Enum  # noqa: PLC0415
+    aliases = [row.get("step_id") or str(index) for index, row in enumerate(rows, 1)]
+    at = aliases.index(alias)
+    names = _made_by(rows[at], alias, runs)
+    for other, row in zip(aliases[:at], rows[:at]):
+        names -= _made_by(row, other, runs)
+    for other, row in zip(aliases[at + 1:], rows[at + 1:]):
+        step = JobStep.from_dict(row)
+        spec = SPEC.get(step.command_id, {})
+        for key, value in step.params.items():
+            kind = getattr(spec.get(key), "type", None)
+            if key == "name" or kind is NAME or kind is NEW_NAME or isinstance(kind, Enum):
+                continue  # what the step makes, or a choice: no reference
+            for word in _words(value):
+                found = next((n for n in names if word == n or word.startswith((n + ".", n + "#"))), None)
+                if found:
+                    return other, found
+        names -= _made_by(row, other, runs)
+    return None
 
 
 class RecipeStore:
@@ -213,7 +260,7 @@ def recipe_store(facade):
 _SKIPPED_ON_SAVE = ("graph", "journal")
 
 
-def _previous_fields(raw):
+def _previous_fields(raw, until_graph=False):
     """The workflow property *raw* parsed without its graph and journal, which a save rewrites from the facade:
     the rest (document id, recipes, versions, execution, checkpoint folder) is all a save keeps from it.
 
@@ -221,6 +268,9 @@ def _previous_fields(raw):
     airliner) only to drop the graph and journal, 1.2-1.7 s and some 220 pymalloc arenas of churn per save. The
     skipped values are still scanned by the C decoder, but each of their objects is dropped when it closes.
     Anything that is not a plain top-level object falls back to ``json.loads``.
+
+    BUG-5107: with *until_graph* the reading stops at the graph or journal. The keys are written sorted, so the
+    checkpoint folder and the document id come before them, and the many MB behind are not read.
     """
     if not raw:
         return {}
@@ -238,6 +288,8 @@ def _previous_fields(raw):
             if raw[index] != '"':
                 raise ValueError
             key, index = scanstring(raw, index + 1)
+            if until_graph and key in _SKIPPED_ON_SAVE:
+                return fields
             index = blank(index)
             if raw[index] != ":":
                 raise ValueError
@@ -429,12 +481,13 @@ def migrate_checkpoints(document, filename, run=None):
     current = getattr(document, "FileName", "") or ""
     if not current or _norm(filename) != _norm(current):
         return None  # BUG-106: before parsing the property, which every checkpoint copy paid
+    recorded = _previous_fields(getattr(document, PROPERTY, ""), until_graph=True).get("checkpoint_folder") or {}
+    if recorded.get("path") and _norm(recorded.get("file")) == _norm(current):
+        return None  # BUG-5107: a later save under the same name, before parsing the whole property
     payload = _payload(document)
     if not payload:
         return None
     recorded = payload.get("checkpoint_folder") or {}
-    if recorded.get("path") and _norm(recorded.get("file")) == _norm(current):
-        return None
     target = default_checkpoint_root(document)
     source = Path(recorded["path"]) if recorded.get("path") else None
     if source is None and payload.get("document_id"):
@@ -506,7 +559,7 @@ def prune_app_data_checkpoints(document):
     beside a file (it still serves that file after Save As). Nothing is pruned
     while the folder holds restored branches, which may be open from it.
     """
-    payload = _payload(document)
+    payload = _previous_fields(getattr(document, PROPERTY, ""), until_graph=True)  # BUG-5107
     recorded = payload.get("checkpoint_folder") or {}
     identity = payload.get("document_id")
     if not identity or not recorded.get("path") or not getattr(document, "FileName", ""):
@@ -737,7 +790,8 @@ class WorkflowService:
         return self.put(name, steps, str(self.facade.head), expected_version)
 
     def suppress(self, name, step_id, expected_revision, expected_version=None):
-        rows = self.recipe(name)['steps']
+        recipe = self.recipe(name)
+        rows = recipe['steps']
         remaining = [row for index, row in enumerate(rows, 1)
                      if (row.get('step_id') or str(index)) != step_id]
         if len(remaining) == len(rows):
@@ -745,6 +799,10 @@ class WorkflowService:
         if not remaining:
             raise ValueError('Restore the base checkpoint to remove the entire workflow')
         # Dependent consumers must be explicitly retargeted, never guessed.
+        used = later_step_using(rows, step_id, recipe.get('runs') or ())
+        if used:
+            raise ValueError(f"Step '{step_id}' cannot be suppressed: the later step '{used[0]}' uses its object "
+                             f"'{used[1]}'. Change or suppress '{used[0]}' first.")
         return self.edit(name, remaining, expected_revision, expected_version)
 
     def recipe(self, name):
@@ -878,7 +936,7 @@ class WorkflowService:
         refuse_if_restoring(self.facade.document, "workflow export")  # BUG-086
         target.mkdir(parents=True, exist_ok=True)
         save_to_document(self.facade)
-        self.facade.document.saveCopy(str(target / "model.foamcad"))
+        self.facade.document.saveCopy(str(target / "model.foamcad"), True)
         write_view_state(self.facade.document, str(target / "model.foamcad"))  # BUG-2740
         (target / "workflow.json").write_text(getattr(self.facade.document, PROPERTY), encoding="utf-8")
         if self.checkpoint_directory and self.checkpoint_directory.is_dir():

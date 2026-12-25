@@ -12,6 +12,10 @@ try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+try:
+    from . import kernel_texts
+except ImportError:  # pragma: no cover - FoamCAD's flat module path
+    import kernel_texts  # type: ignore[no-redef]
 try:  # BUG-3650: Inspect reads volumes, areas and masses in the unit system the status chip shows
     from . import measure_zone
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -49,10 +53,11 @@ ANALYSIS_KINDS = frozenset({
 
 
 def humanize(command_id) -> str:
-    """``CAD.WALL_THICKNESS`` -> ``Wall thickness``; ``DIRECT.PULL.PLANAR`` -> ``Pull planar``."""
+    """``CAD.WALL_THICKNESS`` -> ``Wall thickness``; ``DIRECT.PULL.PLANAR`` -> ``Pull planar``, in the interface
+    language (BUG-5007; ``i18n_extract`` collects the name of every operation)."""
     parts = str(command_id or "").split(".")
     tail = " ".join(parts[1:] if len(parts) > 1 else parts)
-    return tail.replace("_", " ").capitalize() or str(command_id or "")
+    return tr(tail.replace("_", " ").capitalize()) or str(command_id or "")
 
 
 #: Facade operation families. A leading ``PREP.ANALYZE:`` names an operation
@@ -70,7 +75,14 @@ _OPERATION_ID = re.compile(
 #: BUG-2459: fixed facade / worker texts the panel shows, translated where shown; the facade keeps them English.
 #: ``{whole-text pattern: wording}``; the pattern's named groups fill the wording's fields.
 _FACADE_TEXTS = {
+    r"Preview — model unchanged": "Preview — model unchanged",
+    r"No visible geometry was produced by this preview\.": "No visible geometry was produced by this preview.",
     r"cancelled before it started": "cancelled before it started",
+    # F-19-1: foamcad/addons.py, which the wordings of kernel_texts do not cover
+    r"the chosen folder is the installed add-on itself; choose a copy outside the Mod folder":
+        "the chosen folder is the installed add-on itself; choose a copy outside the Mod folder",
+    r"cannot replace the add-on: (?P<error>.*)\. Its folder could not be put back; it is (?P<path>.*)":
+        "cannot replace the add-on: {error}. Its folder could not be put back; it is {path}",
     r"cancelled while running": "cancelled while running",
     r"replaced by a newer edit of the same parameter": "replaced by a newer edit of the same parameter",
     r"the worker replica could not be brought in step": "the worker replica could not be brought in step",
@@ -110,9 +122,150 @@ _FACADE_TEXTS = {
     (r"profile (?P<profile>'[^']*') is a \S+, not a sketch, so it cannot go into a PartDesign Body\. Pass a sketch "
      r"as profile= .*"):
         "{profile} is not a sketch: select a sketch (New Sketch draws one)",
+    # BUG-4976: an edited, repaired or flipped joint that would not hold
+    (r"(?P<joint>.+) cannot hold together with (?P<others>.+) this way; suppress or remove that relation, or change "
+     r"what you asked for"):
+        ("{joint} cannot hold together with {others} this way; suppress or remove that relation, or change what you "
+         "asked for"),
+    (r"(?P<joint>.+) cannot hold together with (?P<others>.+) this way; suppress or remove one of them, or change "
+     r"what you asked for"):
+        ("{joint} cannot hold together with {others} this way; suppress or remove one of them, or change what you "
+         "asked for"),
+    (r"(?P<joint>.+) cannot be held this way: its parts are fixed, or held by other relations\. Suppress or remove "
+     r"one of those, or change what you asked for"):
+        ("{joint} cannot be held this way: its parts are fixed, or held by other relations. Suppress or remove one of "
+         "those, or change what you asked for"),
+    (r"(?P<joint>.+) joins parts that nothing fixes, so the solver leaves them where they are\. Fix one component "
+     r"first"):
+        "{joint} joins parts that nothing fixes, so the solver leaves them where they are. Fix one component first",
+    (r"(?P<joint>.+) stands at (?P<value>\S+) (?P<unit>mm|deg), outside its limit of (?P<limit>\S+) (?:mm|deg), and "
+     r"its parts cannot move there\. Give another limit, or suppress the relation that holds them"):
+        ("{joint} stands at {value} {unit}, outside its limit of {limit} {unit}, and its parts cannot move there. Give "
+         "another limit, or suppress the relation that holds them"),
+    (r"Flip cannot turn (?P<first>.+) or (?P<second>.+): both are already held by other relations\. Clear Flip, or "
+     r"suppress the relation that holds one of them first"):
+        ("Flip cannot turn {first} or {second}: both are already held by other relations. Clear Flip, or suppress the "
+         "relation that holds one of them first"),
+    # BUG-4991: a new joint in an assembly that did not solve before
+    (r"(?P<joint>.+) cannot be held, because (?P<others>.+) did not hold before and the assembly does not solve\. "
+     r"Suppress or remove what does not hold first"):
+        ("{joint} cannot be held, because {others} did not hold before and the assembly does not solve. Suppress or "
+         "remove what does not hold first"),
+    # BUG-4991: a Gears or Belt joint without its radii
+    r"(?P<joint>.+) needs two radii, and the assembly does not solve without them\. Give both":
+        "{joint} needs two radii, and the assembly does not solve without them. Give both",
+    # BUG-4993: a component, a configuration or a rigid sub-assembly switched joints on that do not hold
+    (r"the change is made, but (?P<joint>.+) cannot hold together with (?P<others>.+); suppress or remove one of "
+     r"them"):
+        "the change is made, but {joint} cannot hold together with {others}; suppress or remove one of them",
+    (r"the change is made, but (?P<joint>.+) cannot hold: nothing fixes the parts\. Fix one component first"):
+        "the change is made, but {joint} cannot hold: nothing fixes the parts. Fix one component first",
+    (r"the change is made, but (?P<joint>.+) cannot hold: the parts are fixed, or held by other relations\. "
+     r"Suppress or remove one of those"):
+        ("the change is made, but {joint} cannot hold: the parts are fixed, or held by other relations. Suppress or "
+         "remove one of those"),
+    # BUG-5005: a motion that something stands against
+    (r"nothing fixes the parts of the driven joint, so nothing would move\. Fix one component first"):
+        "nothing fixes the parts of the driven joint, so nothing would move. Fix one component first",
+    (r"the motion cannot run, because it breaks (?P<joints>.+)\. Suppress what stands against it, or drive another "
+     r"joint"):
+        ("the motion cannot run, because it breaks {joints}. Suppress what stands against it, or drive another joint"),
+    # BUG-5008: a deleted part takes its groundings and joints along
+    r"also deleted the groundings and joints of what was deleted: (?P<joints>.+)":
+        "also deleted the groundings and joints of what was deleted: {joints}",
+    # BUG-4978: Tangent of two curved faces
+    (r"(?P<first>.+) and (?P<second>.+) stand on one axis and both are fixed, so neither can move to where they touch\. "
+     r"Unfix one of them, or use Concentric"):
+        ("{first} and {second} stand on one axis and both are fixed, so neither can move to where they touch. Unfix one "
+         "of them, or use Concentric"),
+    (r"(?P<first>.+) and (?P<second>.+) stand on one axis and both are fixed, so neither can move to where they touch\. "
+     r"Unfix one of them"):
+        ("{first} and {second} stand on one axis and both are fixed, so neither can move to where they touch. Unfix one "
+         "of them"),
     r"face (?P<face>\d+) has (?P<count>\d+) neighbouring faces; name the two it rounds between as sides=\[a, b\]":
         "face {face} has {count} neighbouring faces: pick the two side faces it rounds between",
+    # BUG-5007: why a typed value or a formula is refused (foamcad.param.formula)
+    r"a formula cannot be empty": "a formula cannot be empty",
+    r"formula exceeds (?P<count>\d+) characters": "formula exceeds {count} characters",
+    r"(?P<text>'.*'|\".*\") is not a valid expression: (?P<word>.*)": "{text} is not a valid expression: {word}",
+    r"(?P<kind>\w+) is not allowed in a formula\. Formulas are arithmetic over parameters, not Python\.":
+        "{kind} is not allowed in a formula. Formulas are arithmetic over parameters, not Python.",
+    r"only numbers are allowed as literals, got (?P<kind>\w+)": "only numbers are allowed as literals, got {kind}",
+    r"only named functions may be called": "only named functions may be called",
+    r"unknown function (?P<name>'.*'); allowed: (?P<names>\[.*\])": "unknown function {name}; allowed: {names}",
+    r"keyword arguments are not allowed in a formula": "keyword arguments are not allowed in a formula",
+    r"unknown unit (?P<name>'.*')": "unknown unit {name}",
+    (r"exponent (?P<value>\S+) exceeds (?P<limit>\d+)\. Python integers are unbounded, so a large power is a hang, not a "
+     r"big number\."): (
+         "exponent {value} exceeds {limit}. Python integers are unbounded, so a large power is a hang, not a big "
+         "number."),
+    r"(?P<text>'.*'|\".*\") refers to (?P<names>\[.*\]), which is not defined":
+        "{text} refers to {names}, which is not defined",
+    r"(?P<text>'.*'|\".*\") refers to (?P<names>\[.*\]), which are not defined":
+        "{text} refers to {names}, which are not defined",
+    r"(?P<text>'.*'|\".*\") divides by zero": "{text} divides by zero",
+    r"(?P<text>'.*'|\".*\") could not be evaluated: (?P<word>.*)": "{text} could not be evaluated: {word}",
+    r"(?P<text>'.*'|\".*\"): cannot add (?P<word_left>\S+) and (?P<word_right>[^\s(]+)":
+        "{text}: cannot add {word_left} and {word_right}",
+    (r"(?P<text>'.*'|\".*\"): cannot add (?P<word_left>\S+) and (?P<word_right>[^\s(]+) \(write the unit on a bare "
+     r"number, e\.g\. '10 mm'\)"):
+        "{text}: cannot add {word_left} and {word_right} (write the unit on a bare number, e.g. '10 mm')",
+    r"(?P<text>'.*'|\".*\"): cannot (?P<word_verb>[a-z0-9 ]+?) (?P<word_left>\S+) and (?P<word_right>[^\s(]+)":
+        "{text}: cannot {word_verb} {word_left} and {word_right}",
+    (r"(?P<text>'.*'|\".*\"): cannot (?P<word_verb>[a-z0-9 ]+?) (?P<word_left>\S+) and (?P<word_right>[^\s(]+) \(write "
+     r"the unit on a bare number, e\.g\. '10 mm'\)"):
+        "{text}: cannot {word_verb} {word_left} and {word_right} (write the unit on a bare number, e.g. '10 mm')",
+    r"(?P<text>'.*'|\".*\"): an exponent must be dimensionless, not (?P<word>\S+)":
+        "{text}: an exponent must be dimensionless, not {word}",
+    r"(?P<text>'.*'|\".*\"): a (?P<word>\S+) can only be raised to a whole-number literal power":
+        "{text}: a {word} can only be raised to a whole-number literal power",
+    r"(?P<text>'.*'|\".*\"): exponent (?P<value>\S+) exceeds (?P<limit>\d+)":
+        "{text}: exponent {value} exceeds {limit}",
+    r"(?P<text>'.*'|\".*\"): a negative base cannot take a fractional power":
+        "{text}: a negative base cannot take a fractional power",
+    r"(?P<text>'.*'|\".*\"): sqrt of (?P<word>\S+) has no whole dimension":
+        "{text}: sqrt of {word} has no whole dimension",
+    r"(?P<text>'.*'|\".*\"): (?P<name>\w+)\(\) takes (?P<count>\d+\.\.\d+) arguments, got (?P<given>\d+)":
+        "{text}: {name}() takes {count} arguments, got {given}",
+    r"(?P<text>'.*'|\".*\"): (?P<name>\w+)\(\) takes an angle, not (?P<word>\S+)":
+        "{text}: {name}() takes an angle, not {word}",
+    r"(?P<text>'.*'|\".*\"): (?P<name>\w+)\(\) takes a dimensionless value, not (?P<word>\S+)":
+        "{text}: {name}() takes a dimensionless value, not {word}",
+    r"(?P<text>'.*'|\".*\"): (?P<name>\w+)\(\) takes dimensionless values":
+        "{text}: {name}() takes dimensionless values",
+    r"invalid character '(?P<sign>.)' \((?P<code>U\+\w+)\)": "invalid character '{sign}' ({code})",
+    r"closing parenthesis '(?P<sign>.)' does not match opening parenthesis '(?P<open>.)'":
+        "closing parenthesis '{sign}' does not match opening parenthesis '{open}'",
+    # PLAN-038 F-2-12: the rows of the Relations list (foamcad.direct.relations)
+    r"Coaxial: (?P<faces>Face\d+ \([^()]*\)(?:, Face\d+ \([^()]*\))*)": "Coaxial: {faces}",
+    (r"Bolt circle: (?P<count>\d+) x (?P<word>hole|boss) r (?P<radius>\S+) equally spaced on pitch diameter "
+     r"(?P<pitch>\S+)"): "Bolt circle: {count} x {word} r {radius} equally spaced on pitch diameter {pitch}",
+    r"Equal radius: (?P<count>\d+) x r (?P<radius>\S+)": "Equal radius: {count} x r {radius}",
+    (r"Concentric: (?P<word_a>bolt circle|(?:bore|outer wall) Face[^:]*) with "
+     r"(?P<word_b>bolt circle|(?:bore|outer wall) Face[^:]*)"): "Concentric: {word_a} with {word_b}",
+    r"bore (?P<faces>Face\d+(?:, Face\d+)*)": "bore {faces}",
+    r"outer wall (?P<faces>Face\d+(?:, Face\d+)*)": "outer wall {faces}",
+    r"Symmetric: (?P<a>Face\d+) and (?P<b>Face\d+) \(r (?P<radius>[^\s()]+)\)": "Symmetric: {a} and {b} (r {radius})",
+    r"Symmetric planes: (?P<a>Face\d+) and (?P<b>Face\d+)": "Symmetric planes: {a} and {b}",
+    r"Tangent: (?P<a>Face\d+) and (?P<b>Face\d+)": "Tangent: {a} and {b}",
+    r"Slot: (?P<a>Face\d+) and (?P<b>Face\d+) \(r (?P<radius>\S+), ends (?P<length>\S+) apart\)":
+        "Slot: {a} and {b} (r {radius}, ends {length} apart)",
 }
+
+#: the ``word`` groups of those rows
+_RELATION_WORDS = ("hole", "boss", "bolt circle")
+
+#: Words inside a refused formula's reason (the ``word`` groups above): Python's reason for a text it cannot read, what
+#: the formula does with two values, and the kinds of value.
+_FORMULA_WORDS = (
+    "invalid syntax", "invalid syntax. Perhaps you forgot a comma?", "invalid decimal literal",
+    "invalid hexadecimal literal", "invalid syntax. Maybe you meant '==' or ':=' instead of '='?",
+    "leading zeros in decimal integer literals are not permitted; use an 0o prefix for octal integers",
+    "unterminated string literal (detected at line 1)", "unexpected EOF while parsing",
+    "'(' was never closed", "'[' was never closed", "unmatched ')'", "unmatched ']'", "unmatched '}'",
+    "expected 'else' after 'if' expression",
+    "subtract", "divide", "take the remainder of", "compare", "combine", "choose between", "take atan2 of",
+    "scalar", "length", "angle", "area", "volume")
 
 
 def facade_text(text) -> str:
@@ -124,8 +277,10 @@ def facade_text(text) -> str:
     for pattern in _FACADE_TEXTS:
         match = re.fullmatch(pattern, text[len(head):], re.DOTALL)
         if match:
-            return head + tr(_FACADE_TEXTS[pattern]).format(**match.groupdict())
-    return text
+            return head + tr(_FACADE_TEXTS[pattern]).format(**{
+                name: facade_text(tr(value)) if name.startswith("word") else value
+                for name, value in match.groupdict().items()})
+    return head + kernel_texts.translated(text[len(head):])  # BUG-5018: every other text of the kernel
 
 
 def plain_message(text) -> str:
@@ -178,6 +333,49 @@ def in_units(template_mm, template, value, dimension, digits=4) -> str:
     return template_mm % _num(value, digits)
 
 
+_STORED_UNIT = {"length": "mm", "area": "mm^2", "volume": "mm^3"}  # i18n-ok: unit symbols
+
+
+def _amounts(values, dimension) -> tuple:
+    """F-10-9: *values* (mm, mm^2, mm^3) as numbers in the unit system in force, and the one unit they share."""
+    convert, unit = measure_zone.UNIT[0], _STORED_UNIT[dimension]
+    shown = [float(v or 0) for v in values]
+    if convert is not measure_zone._millimetres:  # noqa: SLF001 - as in in_units
+        try:
+            largest = max(shown, key=abs, default=0.0)
+            size, name = convert(largest or 1.0, dimension)  # the largest picks the unit (mm or m) for all
+            factor = size / (largest or 1.0)
+            converted, unit = [v * factor for v in shown], name
+            return [_num(new) if _num(new) != "0" or _num(old) == "0" else "%.3g" % new
+                    for new, old in zip(converted, shown)], unit
+        except Exception:  # noqa: BLE001 - a schema that cannot convert keeps the stored unit
+            pass
+    return [_num(v) for v in shown], unit
+
+
+def _amount(value, dimension) -> str:
+    """One such value with its unit: "1 in"."""
+    (number,), unit = _amounts((value,), dimension)
+    return "%s %s" % (number, unit)
+
+
+def _scaled(value, factor, digits=4) -> str:
+    """*value* as `_num` writes it; a converted one with five significant figures, so a small one is not 0."""
+    return _num(value, digits) if factor == 1.0 else "%.5g" % (float(value) * factor)
+
+
+def comparison_volumes(volume) -> tuple:
+    """Compare Bodies' added, removed and common volume, each with its unit."""
+    factor, unit = measure_zone.system_unit("volume", "mm3")
+    return tuple("%.5g %s" % (float(volume.get(k) or 0) * factor, unit) for k in ("added", "removed", "common"))
+
+
+def identical_within(tolerance_mm) -> str:
+    """The tolerance of Compare Bodies with its unit."""
+    factor, unit = measure_zone.system_unit("length", "mm")
+    return "%.4g %s" % (float(tolerance_mm or 0) * factor, unit)
+
+
 def _kind_payload(artifact):
     if isinstance(artifact, dict):
         return artifact.get("kind"), artifact.get("payload") or {}
@@ -195,9 +393,9 @@ def is_analysis(result) -> bool:
 def _measurement(p) -> list:
     lines = []
     if "distance_mm" in p:
-        lines.append(tr("Distance %s mm") % _num(p["distance_mm"]))
+        lines.append(tr("Distance %s") % _amount(p["distance_mm"], "length"))
     if "centre_distance_mm" in p:
-        lines.append(tr("Centre distance %s mm") % _num(p["centre_distance_mm"]))
+        lines.append(tr("Centre distance %s") % _amount(p["centre_distance_mm"], "length"))
     if "angle_deg" in p:
         lines.append(tr("Angle %s deg") % _num(p["angle_deg"]))
     elif p.get("angle_note"):
@@ -207,10 +405,10 @@ def _measurement(p) -> list:
         if not isinstance(item, dict):
             continue
         parts = []
-        for field, template in (("area_mm2", tr("area %s mm^2")), ("length_mm", tr("length %s mm")),
-                                ("radius_mm", tr("radius %s mm"))):
+        for field, template, dimension in (("area_mm2", tr("area %s"), "area"), ("length_mm", tr("length %s"), "length"),
+                                           ("radius_mm", tr("radius %s"), "length")):
             if item.get(field) is not None:
-                parts.append(template % _num(item[field]))
+                parts.append(template % _amount(item[field], dimension))
         if parts:
             lines.append("%s: %s" % (item.get("ref") or key, ", ".join(parts)))
     if p.get("volume_mm3") is not None:
@@ -220,7 +418,8 @@ def _measurement(p) -> list:
     box = p.get("bounding_box_mm")
     if isinstance(box, dict) and box.get("min") and box.get("max"):
         size = [float(b) - float(a) for a, b in zip(box["min"], box["max"])]
-        lines.append(tr("Bounding box %s mm") % " x ".join(_num(s) for s in size))
+        numbers, unit = _amounts(size, "length")
+        lines.append(tr("Bounding box %s") % ("%s %s" % (" x ".join(numbers), unit)))
     lines.extend(mass_lines(p))
     return lines
 
@@ -243,8 +442,22 @@ def mass_lines(p) -> list:
                         "(e.g. %s g/cm3)") % (_num(density), _num(density)))
     moments = p.get("principal_moments_kg_mm2")
     if moments:
-        lines.append(tr("Principal moments %s kg*mm^2") % ", ".join(_num(m) for m in moments))
+        mass, mass_unit = measure_zone.system_unit("mass", "kg")
+        length, length_unit = measure_zone.system_unit("length", "mm")
+        lines.append(tr("Principal moments %s") % "%s %s*%s^2" % (  # i18n-ok: unit symbols
+            ", ".join(_scaled(m, mass * length ** 2) for m in moments), mass_unit, length_unit))
     return lines
+
+
+def reason_text(why) -> str:
+    """A reason of ``linked_files.REASONS``, as the kernel filled it in, in the window's language (pure)."""
+    from foamcad.replica.linked_files import REASONS  # noqa: PLC0415
+
+    for reason in REASONS:
+        found = re.fullmatch(re.escape(reason).replace("%s", "(.*)"), why, re.DOTALL)
+        if found:
+            return tr(reason) % found.groups()
+    return why
 
 
 def _interference(p) -> list:
@@ -253,50 +466,59 @@ def _interference(p) -> list:
     lines = [tr("%d of %d pair(s) interfere, %d touch only") % (
         count, len(pairs), int(p.get("contact_count", 0)))]
     for row in pairs:
-        if row.get("interferes"):
-            lines.append(tr("%s / %s: common volume %s mm^3") % (
-                row.get("left"), row.get("right"), _num(row.get("common_volume_mm3", 0))))
+        if row.get("comparison_failed"):  # BUG-4909: no answer, so not "clear"
+            lines.append(tr("%s / %s: the comparison failed (%s)") % (
+                row.get("left"), row.get("right"), kernel_texts.translated(tr(str(row["comparison_failed"])))))
+        elif row.get("interferes") and row.get("common_volume_mm3", 0) is None:
+            lines.append(tr("%s / %s overlap; the shared volume could not be measured") % (
+                row.get("left"), row.get("right")))
+        elif row.get("interferes"):
+            lines.append(tr("%s / %s: common volume %s") % (
+                row.get("left"), row.get("right"), _amount(row.get("common_volume_mm3", 0), "volume")))
         elif row.get("contact_only") and row.get("below_threshold"):  # BUG-058: numeric noise, not a clash
-            lines.append(tr("%s / %s: contact area %s mm^2 (overlap %s mm^3 is below the %s mm^3 threshold)") % (
-                row.get("left"), row.get("right"), _num(row.get("common_area_mm2", 0)),
-                _num(row.get("common_volume_mm3", 0)), _num(row.get("threshold_mm3", 0))))
+            lines.append(tr("%s / %s: contact area %s (overlap %s is below the %s threshold)") % (
+                row.get("left"), row.get("right"), _amount(row.get("common_area_mm2", 0), "area"),
+                _amount(row.get("common_volume_mm3", 0), "volume"), _amount(row.get("threshold_mm3", 0), "volume")))
         elif row.get("below_threshold"):  # M7 D-B054-5: under Smallest volume, not a contact
-            lines.append(tr("%s / %s: small overlap %s mm^3, under the %s mm^3 smallest volume reported") % (
-                row.get("left"), row.get("right"), _num(row.get("common_volume_mm3", 0)),
-                _num(row.get("threshold_mm3", 0))))
+            lines.append(tr("%s / %s: small overlap %s, under the %s smallest volume reported") % (
+                row.get("left"), row.get("right"), _amount(row.get("common_volume_mm3", 0), "volume"),
+                _amount(row.get("threshold_mm3", 0), "volume")))
         elif row.get("contact_only"):
-            lines.append(tr("%s / %s: contact area %s mm^2") % (
-                row.get("left"), row.get("right"), _num(row.get("common_area_mm2", 0))))
+            lines.append(tr("%s / %s: contact area %s") % (
+                row.get("left"), row.get("right"), _amount(row.get("common_area_mm2", 0), "area")))
     return lines
 
 
 def _clearance(p) -> list:
     lines = []
     if p.get("minimum_clearance_mm") is not None:
-        lines.append(tr("Minimum clearance %s mm") % _num(p["minimum_clearance_mm"]))
+        lines.append(tr("Minimum clearance %s") % _amount(p["minimum_clearance_mm"], "length"))
     for row in p.get("pairs") or []:
-        lines.append("%s / %s: %s mm" % (row.get("left"), row.get("right"),
-                                        _num(row.get("clearance_mm", 0))))
+        lines.append("%s / %s: %s" % (row.get("left"), row.get("right"),
+                                     _amount(row.get("clearance_mm", 0), "length")))
     return lines
 
 
 def _wall(p) -> list:
     if p.get("minimum_thickness_mm") is None:
-        return ["No wall thickness found on %s" % p.get("object", "the body")]
-    return ["Minimum wall thickness %s mm on %s (%s)" % (  # M7 D-B046-3: the body, as several can be listed
-        _num(p["minimum_thickness_mm"]), p.get("object", "the body"), " / ".join(p.get("minimum_pair") or ()))]
+        return [tr("No wall thickness found on %s") % p.get("object", tr("the body"))]
+    return [tr("Minimum wall thickness %s on %s (%s)") % (  # M7 D-B046-3: the body, as several can be listed
+        _amount(p["minimum_thickness_mm"], "length"), p.get("object", tr("the body")),
+        " / ".join(p.get("minimum_pair") or ()))]
 
 
 def _curvature_report(p) -> list:
     lines = []
+    factor, unit = measure_zone.system_unit("length", "mm")
     for row in p.get("faces") or []:
         radius = row.get("analytic_radius_mm")
         if radius is not None:
-            lines.append("%s: %s, radius %s mm" % (row.get("face"), row.get("surface_type"), _num(radius)))
+            lines.append(tr("%s: %s, radius %s") % (
+                row.get("face"), row.get("surface_type"), _amount(radius, "length")))
         else:
             k = row.get("principal_curvature_per_mm") or ()
-            lines.append("%s: %s, curvature %s /mm" % (
-                row.get("face"), row.get("surface_type"), ", ".join(_num(v, 6) for v in k)))
+            lines.append("%s: %s, curvature %s /%s" % (
+                row.get("face"), row.get("surface_type"), ", ".join(_scaled(v, 1.0 / factor, 6) for v in k), unit))
     return lines
 
 
@@ -309,12 +531,12 @@ def _quality(kind, p) -> list:
     if kind == "curvature":
         if p.get("min_radius_mm") is None:
             return [tr("Curvature: no curved face sampled")]
-        return [tr("Tightest radius %s mm on %s") % (_num(p["min_radius_mm"]), p.get("tightest_face"))]
+        return [tr("Tightest radius %s on %s") % (_amount(p["min_radius_mm"], "length"), p.get("tightest_face"))]
     if kind == "draft":
         return [tr("Draft: %d positive, %d negative, %d insufficient") % tuple(
             len(p.get(k) or ()) for k in ("positive", "negative", "insufficient"))]
-    return [tr("Deviation max %s mm, mean %s mm, RMS %s mm") % tuple(
-        _num(p.get(k) or 0) for k in ("max_mm", "mean_mm", "rms_mm"))]
+    return [tr("Deviation max %s, mean %s, RMS %s") % tuple(
+        _amount(p.get(k) or 0, "length") for k in ("max_mm", "mean_mm", "rms_mm"))]
 
 
 def _relations(payload) -> list:
@@ -358,9 +580,10 @@ def _geometry_check(p) -> list:
 
 def _tolerance(p) -> list:
     """M7 D-B044-2: Edge Tolerances' figures, above the fold."""
-    lines = [tr("%s: %s - %d edges, largest tolerance %s mm, largest gap %s mm (limit %s mm)") % (
+    factor, unit = measure_zone.system_unit("length", "mm")
+    lines = [tr("%s: %s - %d edges, largest tolerance %s, largest gap %s (limit %s)") % (
         p.get("target"), tr("passed") if p.get("passed") else tr("over the limit"), int(p.get("edges") or 0),
-        *("%.3g" % float(p.get(k) or 0) for k in ("max_edge_mm", "max_gap_mm", "limit_mm")))]
+        *("%.3g %s" % (float(p.get(k) or 0) * factor, unit) for k in ("max_edge_mm", "max_gap_mm", "limit_mm")))]
     over = [(tr("edges over the limit"), p.get("edges_over_limit")), (tr("gaps over the limit"), p.get("edges_gap_over_limit")),
             (tr("open seams over the limit"), p.get("open_gaps_over_limit")), (tr("free edges"), p.get("free_edges"))]
     lines.append(", ".join("%d %s" % (int(n or 0), what) for what, n in over))
@@ -371,7 +594,8 @@ def _curve_analysis(p) -> list:
     """M7 D-B044-1: Curve Analysis' figures, above the fold."""
     lines = []
     if p.get("min_radius") is not None:
-        lines.append(tr("Smallest radius %s mm on %s") % (_num(p["min_radius"]), _edge_name(p.get("min_radius_edge"))))
+        lines.append(tr("Smallest radius %s on %s") % (
+            _amount(p["min_radius"], "length"), _edge_name(p.get("min_radius_edge"))))
     else:
         lines.append(tr("Straight: no radius"))
     lines.append(tr("%d inflection(s)") % int(p.get("inflection_count") or 0))
@@ -391,11 +615,10 @@ def _edge_name(edge) -> str:
 def _comparison(p) -> list:
     """M7 D-B043-2: Compare Bodies' volumes and face counts, above the fold."""
     if p.get("identical"):
-        return [tr("The bodies are identical within %.4g mm.") % float(p.get("tolerance_mm") or 0)]
-    v = p.get("volume") or {}
+        return [tr("The bodies are identical within %s.") % identical_within(p.get("tolerance_mm"))]
     counts = p.get("status_counts") or {}
-    return [tr("%s against %s: added %.5g mm3 (green), removed %.5g mm3 (red), common %.5g mm3") % (
-                p.get("target"), p.get("reference"), *(float(v.get(k) or 0) for k in ("added", "removed", "common"))),
+    return [tr("%s against %s: added %s (green), removed %s (red), common %s") % (
+                p.get("target"), p.get("reference"), *comparison_volumes(p.get("volume") or {})),
             "%s: %s; %s: %s" % (tr("new body faces"), _counts(counts.get("target")),
                                 tr("reference faces"), _counts(counts.get("reference")))]
 
@@ -470,10 +693,12 @@ def quality_legend(kind, payload) -> str:
     values = [float(row[key]) for row in payload.get("faces") or ()
               if row.get(key) is not None and (kind != "curvature" or row.get("samples"))]
     top = max(values, default=0.0)
-    unit = "1/mm" if kind == "curvature" else "mm"
+    factor, unit = measure_zone.system_unit("length", "mm")
+    if kind == "curvature":
+        factor, unit = 1.0 / factor, "1/%s" % unit
     label = "curvature" if kind == "curvature" else "deviation"
     return ("Blue: 0 %s   Green: %s %s   Red: %s %s (highest %s)   Grey: not sampled"
-            % (unit, _num(top / 2.0, 6), unit, _num(top, 6), unit, label))
+            % (unit, _scaled(top / 2.0, factor, 6), unit, _scaled(top, factor, 6), unit, label))
 
 
 def no_change_line(result) -> str:
@@ -527,7 +752,7 @@ def report_line(result) -> str:
         message = str(getattr(result, "message", "") or "")
         text = (blend_text(getattr(result, "command_id", ""), message)
                 or (user_words(facade_text(message)) if message else "") or result_user_text(result))
-        text = tool_text(text, getattr(result, "command_id", "") or "")  # BUG-4171
+        text = facade_text(tool_text(text, getattr(result, "command_id", "") or ""))  # BUG-4171, BUG-5018
         return tr("Not applied: {message}").format(message=text or tr("operation did not commit"))
     if is_analysis(result):
         lines = artifact_lines(getattr(result, "artifacts", ()))
@@ -710,10 +935,10 @@ def kept_open_text(title, report, command_id="", removed=False) -> str:
     return "%s\n%s" % (head, report) if report else head
 
 
-def stays_open_after_commit(after, loop, keep_open) -> bool:
-    """Whether the form stays open once its commit is in (options_host.finish_apply): not when another tool takes
-    over (``after`` "switch"); yes for a loop tool, Keep tool open, or a commit that re-targets a new pick."""
-    return after != "switch" and (after is not None or bool(loop) or bool(keep_open))
+def stays_open_after_commit(after, keep_open) -> bool:
+    """Whether the form stays open once its commit is in (options_host.finish_apply): only with Keep tool open (OD-1:
+    a double click), and not when another tool takes over (``after`` "switch")."""
+    return after != "switch" and bool(keep_open)
 
 
 def commit_status(title, report, command_id, stays_open) -> str:

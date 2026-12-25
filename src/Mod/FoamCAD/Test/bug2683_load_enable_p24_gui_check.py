@@ -59,7 +59,7 @@ def start(path):
     from Gui import open_router, ribbon
     before = enabled_names()
     STATE.clear()
-    STATE.update(before=before, t_done=None, first=None, enabled_at={}, active_at={}, polls=0,
+    STATE.update(before=before, t_done=None, first=None, enabled_at={}, active_at={}, polls=0, held=[], last=0.0,
                  watch=("FoamCAD_Pad", "FoamCAD_Fillet", "FoamCAD_CreateSketch"), path=os.path.normcase(path))
     timer = QtCore.QTimer()
     timer.setInterval(5)
@@ -73,6 +73,9 @@ def start(path):
     def step():
         now = time.perf_counter()
         STATE["polls"] += 1
+        if STATE["t_done"] is not None and now - STATE["last"] > 0.02:  # what held the GUI thread (diagnosis)
+            STATE["held"].append([round((t - STATE["t_done"]) * 1000.0) for t in (STATE["last"], now)])
+        STATE["last"] = now
         if STATE["t_done"] is None:
             for n in FoamApp.listDocuments():
                 d = FoamApp.getDocument(n)
@@ -105,8 +108,11 @@ def start(path):
     real = getattr(ribbon, "sync_ribbon_actions", None)
     if real is not None and not getattr(real, "_p24_wrapped", False):  # note each sync (diagnosis)
         def noted(*a, **k):
-            STATE.setdefault("syncs", []).append(time.perf_counter())
-            return real(*a, **k)
+            began = time.perf_counter()
+            try:
+                return real(*a, **k)
+            finally:
+                STATE.setdefault("syncs", []).append((began, time.perf_counter()))
         noted._p24_wrapped = True
         ribbon.sync_ribbon_actions = noted
     timer.timeout.connect(poll)
@@ -130,7 +136,9 @@ def result(final=False):
             "late": sorted((v, n) for n, v in lags.items() if v > LIMIT_MS)[-8:],
             "at_first_poll": len(set(STATE["first"] or ()) & target), "polls": STATE["polls"],
             "command_active_at": STATE["active_at"],
-            "syncs_ms": [round((t - STATE["t_done"]) * 1000.0, 1) for t in STATE.get("syncs", ())][:12], "active_doc_at": STATE.get("active_doc_at")}
+            "syncs_ms": [[round((t - STATE["t_done"]) * 1000.0, 1) for t in s] for s in STATE.get("syncs", ())
+                         if STATE["t_done"] is not None][:12],
+            "held_ms": STATE["held"][:12], "active_doc_at": STATE.get("active_doc_at")}
 
 
 def scenario(live, lane):

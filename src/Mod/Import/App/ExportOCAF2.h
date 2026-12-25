@@ -86,7 +86,9 @@ private:
         App::DocumentObject* obj,
         const char* sub,
         TDF_Label parent,
-        const char* name = nullptr
+        const char* name = nullptr,
+        App::DocumentObject* holder = nullptr,
+        std::size_t above = 0
     );
     void setupObject(
         TDF_Label label,

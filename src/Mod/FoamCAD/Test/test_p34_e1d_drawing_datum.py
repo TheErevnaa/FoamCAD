@@ -82,6 +82,8 @@ class Repaint(unittest.TestCase):
     def setUp(self):
         self.sym = FakeObj("Finish", "TechDraw::DrawViewSymbol")
         self.hatch = FakeObj("Hatch", "TechDraw::DrawGeomHatch")
+        self.shows = SimpleNamespace(FaceTransparency=0)
+        self.hatch.Source = (SimpleNamespace(ViewObject=self.shows), ["Face0"])  # only a hatch has one
         self.weld = FakeObj("Weld", "TechDraw::DrawWeldSymbol")
         self.dim = FakeObj("Dim", "TechDraw::DrawViewDimension")
         self.doc = FakeDoc([self.sym, self.hatch, self.weld, self.dim])
@@ -99,6 +101,15 @@ class Repaint(unittest.TestCase):
         self.queue.pop(0)()
         self.assertEqual(self.doc.recomputed, [["Finish", "Weld", "Hatch"]])
         self.assertEqual((self.sym.touched, self.hatch.touched, self.weld.touched, self.dim.touched), (1, 1, 1, 0))
+        self.assertEqual(self.shows.FaceTransparency, 100, "the view lets the hatch show (BUG-4897)")
+
+    def test_a_note_is_repainted_with_its_leader(self):  # BUG-4848: the result names the note only
+        note, leader = FakeObj("Note", "TechDraw::DrawRichAnno"), FakeObj("NoteLeader", "TechDraw::DrawLeaderLine")
+        note.FcLeader = "NoteLeader"
+        doc = FakeDoc([note, leader])
+        READY.repaint(doc, SimpleNamespace(created=[], modified=[_ref("Note")]), schedule=self.schedule)
+        self.queue.pop(0)()
+        self.assertEqual(doc.recomputed, [["Note", "NoteLeader"]])
 
     def test_nothing_to_repaint_schedules_nothing(self):
         READY.repaint(self.doc, SimpleNamespace(created=[_ref("Dim")], modified=[]), schedule=self.schedule)

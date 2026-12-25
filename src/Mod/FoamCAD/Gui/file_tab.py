@@ -10,7 +10,7 @@ import time
 import FoamApp
 import FoamGui
 
-from foamcad.support import project_files
+from foamcad.support import file_stamps, project_files
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -118,21 +118,13 @@ def place_in_project(doc):  # pragma: no cover - GUI
     path = project_files.design_file(doc.Name)
     if not path or doc.FileName:
         return False
-    gui = FoamGui.getDocument(doc.Name)
-    untouched = gui is None or not gui.Modified
-    doc.FileName = path  # as Document.saveAs does before it writes (save_driver.rename_for_save_as)
-    if untouched:  # still untouched: opening a file closes it (Gui::Application::open, open_session)
-        name = doc.Name
+    from .scene_fx import pb_scene  # noqa: PLC0415
+    from .untouched import own_step  # noqa: PLC0415
 
-        def clear():
-            # D-B024-3: the file name's change is marked once the event loop runs; a new model is not "changed"
-            shown = FoamGui.getDocument(name) if name in FoamApp.listDocuments() else None
-            if shown is not None and not doc.UndoCount:
-                shown.Modified = False
-        clear()
-        from PySide import QtCore  # noqa: PLC0415
-
-        QtCore.QTimer.singleShot(0, clear)
+    path = file_stamps.free_path(path)
+    with own_step(doc.Name):  # still untouched: opening a file closes it (Gui::Application::open, open_session)
+        doc.FileName = path  # as Document.saveAs does before it writes (save_driver.rename_for_save_as)
+    pb_scene.file_name_given(doc.Name, doc.FileName)  # BUG-5117: still a new model, not an opened file
     return True
 
 

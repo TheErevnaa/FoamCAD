@@ -10,8 +10,10 @@ _HERE = Path(__file__).resolve().parents[1]
 # Development runs import this file's own tree, not the build copy FoamCAD preloaded; the full runs
 # (run_checks after a locked build) execute the same files from the build, where this is a no-op.
 sys.path.insert(0, str(_HERE))
-for _name in [n for n in sys.modules if n == "foamcad" or n.startswith("foamcad.")]:
-    del sys.modules[_name]  # test-hygiene-ok: imported only when native FoamCAD runs the check; a development run swaps in this tree's foamcad
+_loaded = getattr(sys.modules.get("foamcad"), "__file__", None)
+if _loaded and Path(_loaded).resolve().parents[1] != _HERE:  # BUG-5013: dropping this tree's own left the tests imported before with the old modules
+    for _name in [n for n in sys.modules if n == "foamcad" or n.startswith("foamcad.")]:
+        del sys.modules[_name]  # test-hygiene-ok: BUG-132: only when a foamcad from another tree (the build, under FoamCADCmd) is loaded
 
 import FoamApp  # noqa: E402
 
@@ -20,20 +22,6 @@ from foamcad.capability import CapabilityRegistry  # noqa: E402
 from foamcad.facade import Actor, Command, Facade, Quantity, Source  # noqa: E402
 from foamcad.revision import OperationJournal, RevisionGraph  # noqa: E402
 from foamcad.semantic import RegionTable  # noqa: E402
-
-_register = Facade.register
-
-
-def _tolerant_register(self, operation_id, handler, *args, **kwargs):
-    """A handler another in-flight agent added before its matrix row must not stop an A7 check."""
-    try:
-        return _register(self, operation_id, handler, *args, **kwargs)
-    except ValueError as exc:
-        if "not in the capability matrix" not in str(exc):
-            raise
-
-
-Facade.register = _tolerant_register
 
 V = FoamApp.Vector
 failures: list[str] = []

@@ -146,6 +146,16 @@ def carry_validity(doc, names) -> None:
             continue
 
 
+def hide_stand_ins(doc) -> None:
+    """F-21-1: a stand-in made by a worker has no view there, so it is kept out of the model tree here."""
+    from ..cad.bound_inputs import all_stand_ins  # noqa: PLC0415
+
+    for obj in all_stand_ins(doc) if hasattr(doc, "findObjects") else ():
+        view = getattr(obj, "ViewObject", None)
+        if view is not None and view.ShowInTree:
+            view.ShowInTree = False
+
+
 class Cancelled(Exception):
     """BUG-2540: the command was cancelled while its worker result was being adopted; nothing was kept."""
 
@@ -199,6 +209,7 @@ def adopt(facade, command, result, outcome, *, merge=None, state_check=True):
             pass
         raise
     carry_validity(facade._document, outcome.get("valid_shapes"))  # BUG-4288
+    hide_stand_ins(facade._document)
 
     row = child_info["row"]
     child.parameter_values = dict(row.get("parameter_values", {}))

@@ -236,6 +236,10 @@ class Wire(DraftObject):
 
     def onChanged(self, obj, prop):
         self.props_changed_store(prop)
+        if obj.Document.Transacting:
+            # FoamCAD BUG-4888: Undo and Redo put the properties back one at a time. Start, End and Length must not
+            # write Points from a Placement that is not back yet: the wire kept a wrong end point.
+            return
         tol = 1e-7
 
         if prop == "Start":

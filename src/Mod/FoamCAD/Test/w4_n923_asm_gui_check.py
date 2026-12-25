@@ -282,11 +282,10 @@ def main():
                 g.click(keep)
             kind_text = kind.currentText()
             rec.trace("reach: hinge card OK click")
-            g.click(ok_button(dialog), 400)
             status = dialog.findChild(g.QtWidgets.QLabel, "FoamCADMateStatus")
-            g.wait(lambda: "created" in status.text() or "not created" in status.text(), 4.0)
-            dialog.reject()  # PLAN-021 A5-01: the card stays open after Mate; this check closes it
-            g.wait(lambda: g.card("FoamCADAssemblyMateCard") is None, 4.0)
+            g.click(ok_button(dialog), 400)
+            # OD-1: a tool started by one click closes its card after the mate (and the card is then deleted)
+            g.wait(lambda: g.card("FoamCADAssemblyMateCard") is None or "not created" in status.text(), 4.0)
             made = [j for j in joints(doc)][before:]
             types = [getattr(j, "JointType", None) for j in made]
             card_ok.append((i, how, inferred[:60], kind_text, took, types,

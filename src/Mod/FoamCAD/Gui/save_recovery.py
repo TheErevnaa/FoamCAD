@@ -14,7 +14,7 @@ import os
 import FoamApp
 import FoamGui
 
-from foamcad.support import project_files
+from foamcad.support import open_files, project_files
 from foamcad.support.interrupted_save import InterruptedSave, recover, scan, scan_many
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
@@ -70,7 +70,8 @@ def offer(found: InterruptedSave, open_after: bool = True):
 
 def check_recent_files():
     for found in scan_many(recent_files()):
-        offer(found)
+        if not open_files.elsewhere(found.target):  # BUG-4907: another tab is saving it right now
+            offer(found)
 
 
 def _single_shot(ms, callback):  # pragma: no cover - real GUI integration

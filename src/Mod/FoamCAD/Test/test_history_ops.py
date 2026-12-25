@@ -63,7 +63,7 @@ class FakeDocument:
         return self.objects.get(name)
 
     def addObject(self, name):
-        self.objects[name] = types.SimpleNamespace(Name=name, State=[])
+        self.objects[name] = types.SimpleNamespace(Name=name, Label=name, State=[], PropertiesList=[], isDerivedFrom=lambda kind: False)
 
     def openTransaction(self, label):
         self._label, self._before = label, self._state()

@@ -49,10 +49,12 @@ except ImportError:  # pragma: no cover - depends on FoamCAD's sys.path
     )
     from panel import _dock, _find_dock, _qt, follow_document
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 
@@ -431,7 +433,9 @@ def show_revision_compare_panel():  # pragma: no cover - requires a GUI session
         dock._foamcad_colour = colour
         dock._foamcad_last_diff = None
         colour.toggled.connect(lambda on: _show_revision_colours(dock, on))
-        dock.visibilityChanged.connect(lambda visible: None if visible else _show_revision_colours(dock, False))
+        from .dock_style import on_closed  # noqa: PLC0415
+
+        on_closed(dock, lambda: _show_revision_colours(dock, False))
 
     _install_panel_observer()
     _load_revisions(dock)
@@ -499,6 +503,16 @@ def revision_choices(facade) -> list:
     return [(rev, "%d. %s" % (number, seen[rev])) for number, rev in enumerate(order, 1)]
 
 
+def default_baseline(facade, choices) -> int:
+    """The row to compare the newest revision with: the one before the last step a person made. BUG-4902: the scene
+    is set up as a step of its own after the first body, so the row before the newest showed an empty difference."""
+    scene = {str(entry.revision) for entry in facade.journal if entry.command_id == "CAD.SCENE.ENSURE"}
+    last = len(choices) - 1
+    while last > 1 and choices[last][0] in scene:
+        last -= 1
+    return last - 1
+
+
 def _load_revisions(dock):  # pragma: no cover - requires a GUI session
     """Fill both combo boxes from the journal, defaulting to the last step."""
     document = FoamApp.ActiveDocument
@@ -509,18 +523,19 @@ def _load_revisions(dock):  # pragma: no cover - requires a GUI session
         dock._foamcad_status.setText(tr("no active document"))
         return []
 
-    choices = revision_choices(session(document))
+    facade = session(document)
+    choices = revision_choices(facade)
     for combo in (dock._foamcad_baseline, dock._foamcad_against):
         combo.clear()
         for rev, label in choices:
             combo.addItem(label, rev)
 
-    # Default to "what did the last operation change": the second-newest
+    # Default to "what did the last operation change": the one before it
     # against the newest. A default of head-against-head would compare a
     # revision with itself and render an empty diff, which reads as "nothing
     # changed" rather than as "you have not chosen anything yet".
     if len(choices) >= 2:
-        dock._foamcad_baseline.setCurrentIndex(len(choices) - 2)
+        dock._foamcad_baseline.setCurrentIndex(default_baseline(facade, choices))
     dock._foamcad_against.setCurrentIndex(len(choices) - 1)
     dock._foamcad_status.setText(
         tr("%d revision(s) in this document's journal") % len(choices)
@@ -631,8 +646,8 @@ def revision_diff(facade, left, right):
         right=str(right),
     )
     if answer.status is not QueryStatus.ANSWERED:
-        return None, answer.message
-    return answer.payload, answer.message
+        return None, kernel_words(answer.message)
+    return answer.payload, kernel_words(answer.message)
 
 
 def _number(value) -> str:
@@ -752,7 +767,7 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
 
     position = {}
     for axis in ("x", "y", "z"):
-        spin = QtGui.QDoubleSpinBox(body)
+        spin = number_spin_box(body)
         spin.setObjectName("FoamCADPlace_position_" + axis)  # BUG-3473: addressable by the input tools
         spin.setDecimals(4)
         spin.setRange(-1.0e6, 1.0e6)
@@ -763,7 +778,7 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
     length_unit.addItems(list(_LENGTH_UNITS))
     form.addRow(tr("Position units"), length_unit)
 
-    rotation = QtGui.QDoubleSpinBox(body)
+    rotation = number_spin_box(body)
     rotation.setDecimals(4)
     rotation.setRange(-3600.0, 3600.0)
     form.addRow(tr("Rotate by"), rotation)
@@ -797,7 +812,7 @@ def show_assembly_place_panel():  # pragma: no cover - requires a GUI session
     form.addRow(tr("Reference object"), reference)
     anchor = {}
     for axis in ("x", "y", "z"):
-        spin = QtGui.QDoubleSpinBox(body)
+        spin = number_spin_box(body)
         spin.setDecimals(4)
         spin.setRange(-1.0e6, 1.0e6)
         form.addRow(tr("Anchor offset {axis}").format(axis=axis.upper()), spin)
@@ -974,8 +989,8 @@ def _sync_place_panel(dock):  # pragma: no cover - GUI session
     dock._foamcad_rotation.blockSignals(True)
     dock._foamcad_rotation.setValue(0.0)  # M7 D-B052-1: "Rotate by" turns from the place just loaded
     dock._foamcad_rotation.blockSignals(False)
-    _use_current_anchor(dock)
-    _schedule_place_preview(dock)
+    if _use_current_anchor(dock) is not False:
+        _schedule_place_preview(dock)
     dock._foamcad_edited = False  # loading the anchor is not the user's edit
     return True
 
@@ -1087,13 +1102,16 @@ def _use_current_anchor(dock):  # pragma: no cover - GUI session
     from foamcad.cad.reference_frames import (anchor_in_frame, frame_placement,
                                               world_placement)
     target = selection[0]
+    if not hasattr(target, "Placement"):  # BUG-5035: a joint, a relation, a folder or a light is picked too
+        dock._foamcad_status.setText(tr("%s has no position; select a component") % target.Label)
+        return False
     name = dock._foamcad_reference.currentText()
     reference = target.Document.getObject(name) if name else None
     try:
         pose = frame_placement(target, dock._foamcad_frame.currentText(), reference,
                                FoamApp.Placement, FoamApp.Vector, FoamApp.Rotation)
     except ValueError as exc:
-        dock._foamcad_status.setText(str(exc))
+        dock._foamcad_status.setText(kernel_words(exc))
         return
     from .manipulator import SCALES
     scale = SCALES[dock._foamcad_length_unit.currentText()]
@@ -1245,7 +1263,7 @@ def _place_component(dock):  # pragma: no cover - requires a GUI session
                 )
             )
         else:
-            dock._foamcad_status.setText(tr("refused: %s") % result.message)
+            dock._foamcad_status.setText(tr("refused: %s") % kernel_words(result.message))
 
     result = invoke("CAD.ASSEMBLY.PLACE", then=done, **params)
     if result is None:
@@ -1272,7 +1290,7 @@ def show_sketch_constrain_panel():  # pragma: no cover - requires a GUI session
 
     fields = {}
     for name, label, default in (("width", "Width", 20.0), ("height", "Height", 10.0)):
-        spin = QtGui.QDoubleSpinBox(body)
+        spin = number_spin_box(body)
         spin.setDecimals(4)
         spin.setRange(0.0001, 1.0e6)
         spin.setValue(default)
@@ -1347,7 +1365,7 @@ def _create_constrained_sketch(dock):  # pragma: no cover - requires a GUI sessi
                 text = tr("added the rectangle to %s (%s)") % (changed, note)
             dock._foamcad_status.setText(text)
         else:
-            dock._foamcad_status.setText(tr("refused: %s") % result.message)
+            dock._foamcad_status.setText(tr("refused: %s") % kernel_words(result.message))
 
     result = invoke(
         "CAD.SKETCH.CONSTRAIN",
@@ -1432,7 +1450,7 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     holes_on.setChecked(True)
     form.addRow("", holes_on)
 
-    hole_diameter = QtGui.QDoubleSpinBox(body)
+    hole_diameter = number_spin_box(body)
     hole_diameter.setDecimals(4)
     hole_diameter.setRange(0.0001, 1.0e6)
     hole_diameter.setValue(6.0)
@@ -1445,7 +1463,7 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     area_on = QtGui.QCheckBox(tr("Remove faces below an area"), body)
     form.addRow("", area_on)
 
-    face_area = QtGui.QDoubleSpinBox(body)
+    face_area = number_spin_box(body)
     face_area.setDecimals(4)
     face_area.setRange(0.0001, 1.0e9)
     face_area.setValue(1.0)
@@ -1460,7 +1478,7 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     for param, label, kind, default in _EXTRA_RULES:
         check = QtGui.QCheckBox(tr(label), body)
         check.setObjectName("FoamCADDefeature_" + param)
-        spin = QtGui.QDoubleSpinBox(body)
+        spin = number_spin_box(body)
         spin.setDecimals(4)
         spin.setRange(0.0001, 1.0e6)
         spin.setValue(default)
@@ -1485,7 +1503,7 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     size_on.setObjectName("FoamCADDefeatureSizeOn")
     size_on.setToolTip(tr("Holes, bosses, rounds, chamfers, steps, protrusions and emboss up to this size, "
                        "each by its own measure; a threshold set above still wins over it"))
-    size_spin = QtGui.QDoubleSpinBox(body)
+    size_spin = number_spin_box(body)
     size_spin.setObjectName("FoamCADDefeatureSize")
     size_spin.setDecimals(4)
     size_spin.setRange(0.0001, 1.0e6)
@@ -1504,14 +1522,14 @@ def show_defeature_rule_panel():  # pragma: no cover - requires a GUI session
     policy.setCurrentText(RepairPolicy.DECLARED_TOLERANCE.value)
     policy.setToolTip(tr("How far the defeature may move geometry; unbounded always lands in review."))
     form.addRow(tr("Repair policy"), policy)
-    max_deviation = QtGui.QDoubleSpinBox(body)
+    max_deviation = number_spin_box(body)
     max_deviation.setObjectName("FoamCADDefeatureMaxDeviation")
     max_deviation.setDecimals(4)
     max_deviation.setRange(0.0, 1.0e6)
     max_deviation.setSpecialValueText(tr("policy budget"))
     form.addRow(tr("Maximum deviation"), max_deviation)
     # PLAN-024 3-G: the working tolerance the repair runs at (0 = the policy's own).
-    tolerance = QtGui.QDoubleSpinBox(body)
+    tolerance = number_spin_box(body)
     tolerance.setObjectName("FoamCADDefeatureTolerance")
     tolerance.setDecimals(6)
     tolerance.setRange(0.0, 1.0e6)
@@ -1660,26 +1678,63 @@ def defeature_output_params(name, policy, max_deviation, unit, tolerance=0.0) ->
     return out
 
 
+def _ask_defeature(dock, asked, show, **params):  # pragma: no cover - requires a GUI session
+    """Dry-run the rules beside the window (BUG-4777): ``show(result)`` runs now or when the answer lands, unless the
+    panel has asked again since. *asked* is ("count" or "preview", target, rule parameters)."""
+    dock._foamcad_asked = asked
+
+    def completed(result):
+        try:
+            if dock._foamcad_asked is not asked:
+                return
+        except RuntimeError:  # the dock was deleted meanwhile
+            return
+        dock._foamcad_asked = None
+        show(result)
+        done = getattr(dock, "_foamcad_preview_done", None)
+        if done is not None and asked[0] == "preview":  # the live checks read the final outcome (Test/job_wait.py)
+            done(result)
+
+    with _preview_jobs().asynchronous(completed):
+        result = preview("PREP.DEFEATURE.RULE", target=asked[1], **params)
+    if result is not None and result.status is LifecycleState.RUNNING:
+        dock._foamcad_count.setText(tr("faces removed: calculating…"))
+    else:
+        dock._foamcad_asked = None
+        show(result)
+    return result
+
+
 def update_defeature_count(dock):  # pragma: no cover - requires a GUI session
     """The live "faces removed: n" line: a plan_only dry run of the current rules."""
     label = dock._foamcad_count
     selection = FoamGui.Selection.getSelection()
-    if len(selection) != 1:
+    target = selection[0].Name if len(selection) == 1 else None
+    params = defeature_params(dock) if target else {}
+    asked, dock._foamcad_asked = getattr(dock, "_foamcad_asked", None), None
+    if asked is not None and asked[0] == "preview":
+        if asked[1:] == (target, params):
+            dock._foamcad_asked = asked  # the Preview still running measures this very count
+            return None
+        label.setText("")
+        dock._foamcad_status.setText(tr("The rules or the body changed: press Preview again"))
+    if target is None:
         label.setText(tr("faces removed: select exactly one body"))
         return None
-    params = defeature_params(dock)
     if not params:
         label.setText(tr("faces removed: 0 (enable a rule)"))
         return None
-    result = preview("PREP.DEFEATURE.RULE", target=selection[0].Name, plan_only=True, **params)
-    plan = artifact(result, "defeature_plan")
-    if not plan:
-        label.setText(tr("faces removed: ? (%s)") % (getattr(result, "message", "") or tr("no plan")))
-        return result
-    render_plan(dock._foamcad_table, plan)
-    render_candidates(dock, plan)
-    label.setText(tr("faces removed: %d of %d") % (plan.get("faces_to_remove", 0), plan.get("faces_before", 0)))
-    return result
+
+    def show(result):
+        plan = artifact(result, "defeature_plan")
+        if not plan:
+            label.setText(tr("faces removed: ? (%s)") % (kernel_words(getattr(result, "message", "")) or tr("no plan")))
+            return
+        render_plan(dock._foamcad_table, plan)
+        render_candidates(dock, plan)
+        label.setText(tr("faces removed: %d of %d") % (plan.get("faces_to_remove", 0), plan.get("faces_before", 0)))
+
+    return _ask_defeature(dock, ("count", target, params), show, plan_only=True, **params)
 
 
 def render_candidates(dock, plan: dict):  # pragma: no cover - requires a GUI session
@@ -1742,6 +1797,8 @@ def _preview_defeature(dock):  # pragma: no cover - requires a GUI session
     """Dry-run the operation and render its plan, rule by rule."""
     dock._foamcad_apply.setEnabled(False)
     dock._foamcad_previewed = None
+    if (getattr(dock, "_foamcad_asked", None) or ("",))[0] == "preview":
+        dock._foamcad_asked = None
 
     target = _selected_target(dock)
     if target is None:
@@ -1752,10 +1809,21 @@ def _preview_defeature(dock):  # pragma: no cover - requires a GUI session
         dock._foamcad_status.setText(tr("enable at least one rule"))
         return None
 
-    result = preview("PREP.DEFEATURE.RULE", target=target, **params)
+    def show(answer):
+        _defeature_preview_result(dock, target, params, answer)
+        if dock._foamcad_count.text() == tr("faces removed: calculating…"):
+            dock._foamcad_timer.start()  # this Preview replaced a count still running and measured none itself
+
+    result = _ask_defeature(dock, ("preview", target, params), show, **params)
+    if result is not None and result.status is LifecycleState.RUNNING:
+        dock._foamcad_status.setText(kernel_words(result.message))
+    return result
+
+
+def _defeature_preview_result(dock, target, params, result):  # pragma: no cover - requires a GUI session
     if result is None:
         dock._foamcad_status.setText(tr("no active document"))
-        return None
+        return
 
     plan = artifact(result, "defeature_plan")
     render_plan(dock._foamcad_table, plan)
@@ -1764,8 +1832,8 @@ def _preview_defeature(dock):  # pragma: no cover - requires a GUI session
     if result.status is not LifecycleState.PLANNED:
         # A refusal is still per-rule information: the handler's message
         # carries the match counts, which is the explanation 10.3 asks for.
-        dock._foamcad_status.setText(tr("preview refused: %s") % result.message)
-        return result
+        dock._foamcad_status.setText(tr("preview refused: %s") % kernel_words(result.message))
+        return
 
     total = plan.get("total_faces", 0)
     dock._foamcad_status.setText(
@@ -1782,7 +1850,6 @@ def _preview_defeature(dock):  # pragma: no cover - requires a GUI session
     if total:
         dock._foamcad_apply.setEnabled(True)
         dock._foamcad_previewed = (target, params)
-    return result
 
 
 def measured_count_text(measured: dict, listed: int) -> str:
@@ -1823,7 +1890,7 @@ def _reset_defeature_panel(dock):  # pragma: no cover - requires a GUI session
     dock._foamcad_table.setRowCount(0)
     dock._foamcad_candidates.clear()
     dock._foamcad_kept = set()
-    dock._foamcad_previewed = None
+    dock._foamcad_previewed = dock._foamcad_asked = None
     dock._foamcad_selected = None  # the next selection re-counts
     dock._foamcad_apply.setEnabled(False)
     dock._foamcad_status.setText(tr("select a body, then Preview"))
@@ -1885,7 +1952,7 @@ def _apply_defeature(dock):  # pragma: no cover - requires a GUI session
         else:
             # 10.3 again: the handler's message names which rules matched what, so
             # it is shown verbatim rather than replaced with "failed".
-            dock._foamcad_status.setText(tr("refused: %s") % result.message)
+            dock._foamcad_status.setText(tr("refused: %s") % kernel_words(result.message))
 
     result = invoke("PREP.DEFEATURE.RULE", then=done, target=target, **params)
     if result is None:

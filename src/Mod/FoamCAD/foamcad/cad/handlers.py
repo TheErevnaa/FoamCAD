@@ -203,11 +203,13 @@ def _failure_detail(obj) -> str:
     name = getattr(obj, "Name", "?")
     label = getattr(obj, "Label", "") or name
     text = name if label == name else f"{label} ({name})"
+    from ..facade.messages import element_text  # noqa: PLC0415
+
     status = ""
     getter = getattr(obj, "getStatusString", None)
     if callable(getter):
         try:
-            status = " / ".join(line.strip() for line in str(getter()).splitlines() if line.strip())
+            status = element_text(" / ".join(line.strip() for line in str(getter()).splitlines() if line.strip()))
         except Exception:  # noqa: BLE001 - the detail is a courtesy, never a new failure
             status = ""
     crossing = revolution_crossing(obj) if status and status != "Valid" else ""
@@ -258,7 +260,10 @@ def _recompute(ctx: HandlerContext, obj, unchanged=None, known_broken=()) -> Non
     # Invalid and still committed).
     started = time.perf_counter()
     stale = _stale_model_objects(doc, obj)
-    already = {o.Name for o in _invalid_objects(doc)} | _settled_loft_faults(obj) | set(known_broken)
+    from .feature_repair import excuse_lost  # noqa: PLC0415 - imports this module
+
+    already = ({o.Name for o in _invalid_objects(doc)} | _settled_loft_faults(obj) | set(known_broken)
+               | excuse_lost(ctx, doc))
     stale -= already
     already |= stale
     validity = time.perf_counter() - started
@@ -330,12 +335,15 @@ def _follow_derived(ctx: HandlerContext, doc) -> None:
         warnings.append(text)
 
 
-def invalid_names(doc) -> set:
+def invalid_names(doc, ctx=None) -> set:
     """Names of the objects already broken, captured before a deferred run: in an error state, or a loft that is
-    wrong for its sections (BUG-2722)."""
+    wrong for its sections (BUG-2722), or a feature whose edge has an unreadable name (BUG-5054: with *ctx*, one of
+    those that fails is named in a warning)."""
     from . import loft_precheck  # noqa: PLC0415
+    from .feature_repair import excuse_lost  # noqa: PLC0415
 
-    return {o.Name for o in _invalid_objects(doc)} | set(loft_precheck.faults(loft_precheck.features(doc)))
+    return ({o.Name for o in _invalid_objects(doc)} | set(loft_precheck.faults(loft_precheck.features(doc)))
+            | excuse_lost(ctx, doc))
 
 
 def _loft_faults(obj) -> dict:
@@ -450,7 +458,16 @@ def _signed_volume(shape) -> float:
 
 def _check_recomputed(ctx: HandlerContext, doc, obj, already, unchanged=None) -> None:
     """Raise if *obj* or a dependent not in *already* is now broken."""
-    if getattr(obj, "State", None) and "Invalid" in obj.State:
+    from .feature_repair import lost_its_link, say_lost  # noqa: PLC0415 - imports this module
+    from .history import waiting_text, waits_for  # noqa: PLC0415
+
+    failed = waits_for(obj)
+    if failed is not None:  # F-2-2: the recompute skipped it
+        if getattr(obj, "Shape", None) is not None and obj.Shape.isNull():
+            body = next((o for o in obj.OutList if waits_for(o) is not None), obj)
+            raise GeometryError(f"{ctx.command.command_id}: {waiting_text(body, failed)}")
+        ctx.warnings.append(waiting_text(obj, failed))
+    if getattr(obj, "State", None) and "Invalid" in obj.State and not lost_its_link(ctx, doc, obj):
         raise GeometryError(
             f"{ctx.command.command_id}: {obj.Name} failed to recompute "
             f"(state: {obj.State}) -- {_failure_detail(obj)}. The previous "
@@ -465,6 +482,8 @@ def _check_recomputed(ctx: HandlerContext, doc, obj, already, unchanged=None) ->
             f"The previous revision is preserved.",
             [_diagnosis(ctx, obj, o, "DEPENDENT_INVALID") for o in broken],
         )
+    say_lost(ctx, doc, already)
+    _say_long_sweeps(ctx, obj)
     # BUG-2722: OCC builds a loft over a section of no size, or over sections out of station order, as a wrong
     # shape it reports valid; only CAD.LOFT's own pre-check refused those. Whatever built or edited the loft
     # (another loft option, a section edit, a raw Part::Loft or a PartDesign loft) is refused the same way
@@ -489,6 +508,19 @@ def _check_recomputed(ctx: HandlerContext, doc, obj, already, unchanged=None) ->
             f"The previous revision is preserved.",
             [_diagnosis(ctx, obj, obj, "INVALID_SHAPE", cause)],
         )
+
+
+def _say_long_sweeps(ctx: HandlerContext, obj) -> None:
+    """PLAN-038 F-2-17: name the sweeps an earlier version made past their sections; a rebuild leaves them so."""
+    from .loft_precheck import is_sweep  # noqa: PLC0415
+    from .sweep_span import longer_than_sections  # noqa: PLC0415
+
+    for one in (obj, *(getattr(obj, "InListRecursive", None) or ())):
+        if is_sweep(one) and longer_than_sections(one):
+            note = (f"{one.Label} does not end at its first and last section: an earlier version made it along the "
+                    f"whole path. It stays as it is; make it again to get only the part between them.")
+            if note not in ctx.warnings:
+                ctx.warnings.append(note)
 
 
 def _diagnosis(ctx: HandlerContext, root, obj, code: str, cause: str = "unknown") -> dict:
@@ -1036,6 +1068,8 @@ def create_rectangle_sketch(ctx: HandlerContext) -> None:
         sketch = _object(ctx, ctx.created[-1].identifier)
     else:
         sketch = _object(ctx, str(named))
+        if not sketch.isDerivedFrom("Sketcher::SketchObject"):  # F-16-9
+            raise input_error(GeometryError(f"{ctx.command.command_id}: {sketch.Name} is not a sketch"))
         if getattr(sketch, "GeometryCount", 0):
             # Adding a second profile to an occupied sketch would leave two
             # closed regions and a pad that consumes both. Refused rather than
@@ -1134,7 +1168,8 @@ def pad(ctx: HandlerContext) -> None:
     direction = partdesign._custom_direction(ctx, profile, "pad", partdesign._end_condition(ctx.command.params))
     if direction is not None:
         obj.DirMode = "Custom"
-        obj.Dir = direction
+        # F-21-1: `direction` is a world direction; the extrusion reads Dir in the frame of the part it goes into
+        obj.Dir = partdesign.container_frame(profile).Rotation.inverted().multVec(direction)
     if ctx.command.params.get("reversed"):
         obj.Reversed = True
     obj.LengthFwd = length_mm
@@ -1336,9 +1371,16 @@ def revolve(ctx: HandlerContext) -> None:
 # ------------------------------------------------------------------ booleans
 
 
+def _count(shape, kind: str) -> int:
+    """How many elements of `kind` ("Face", "Edge") `shape` has. BUG-5056: the core counts them; the length of
+    `Faces` builds a Python object per face, 30-40 ms each time on the pavilion, eight times in one commit."""
+    counter = getattr(shape, "countElement", None)
+    return int(counter(kind)) if callable(counter) else len(getattr(shape, kind + "s"))
+
+
 def _inverted(shape) -> bool:
     solids = shape.Solids
-    if len(solids) == 1 and len(shape.Faces) == len(solids[0].Faces):
+    if len(solids) == 1 and _count(shape, "Face") == _count(solids[0], "Face"):
         return _signed_volume(shape) < 0  # one solid and nothing else: the shape's Volume is the solid's (memoised)
     return any(solid.Volume < 0 for solid in solids)
 
@@ -1955,7 +1997,7 @@ def _report_attached_slivers(ctx: HandlerContext, obj, gap_mm: float) -> None:
         if pre.payload.get("valid") is True:
             stack.mark_valid(shape)  # its local check trusts the faces it keeps
         solids = shape.Solids
-        if len(solids) == 1 and len(shape.Faces) == len(solids[0].Faces):  # the shape's Volume is the solid's
+        if len(solids) == 1 and _count(shape, "Face") == _count(solids[0], "Face"):  # the shape's Volume is the solid's
             shape_memo.remember_volume(shape, pre.payload["solids"][0][0])
     thin = list(pre.payload["thin_faces"]) if pre is not None else thin_faces(shape, thickness)
     if gap_mm <= 0.0 and not thin:
@@ -2138,7 +2180,7 @@ def _shapefix_fallback(ctx: HandlerContext, obj, type_id: str, operands, gap_mm:
 
 def _solid_volumes(shape) -> list:
     solids = shape.Solids
-    if len(solids) == 1 and len(shape.Faces) == len(solids[0].Faces):
+    if len(solids) == 1 and _count(shape, "Face") == _count(solids[0], "Face"):
         return [_signed_volume(shape)]  # memoised, measured already by the inside-out check
     return [float(s.Volume) for s in solids]
 
@@ -2577,8 +2619,8 @@ def cut_removed_nothing(command_id, type_id, base_volume, result_volume, base_sh
         return ""
     if base_shape is not None and result_shape is not None:
         try:
-            if (len(base_shape.Faces) != len(result_shape.Faces)
-                    or len(base_shape.Edges) != len(result_shape.Edges)):
+            if (_count(base_shape, "Face") != _count(result_shape, "Face")
+                    or _count(base_shape, "Edge") != _count(result_shape, "Edge")):
                 return ""
         except Exception:  # noqa: BLE001 - unreadable topology: the volume decides, as before
             pass
@@ -3241,6 +3283,9 @@ def fillet(ctx: HandlerContext) -> None:
 
 
 _CHAMFER_MODES = ("equal", "two_distances", "distance_angle", "vertex", "offset_face")
+#: The sizes besides `distance` that a mode uses (PLAN-038 F-3-6: any other one given is refused, not dropped).
+_CHAMFER_SIZES = {"two_distances": ("distance2",), "distance_angle": ("angle", "flip"),
+                  "vertex": ("vertices", "distance2", "distance3")}
 
 
 def chamfer(ctx: HandlerContext) -> None:
@@ -3256,6 +3301,11 @@ def chamfer(ctx: HandlerContext) -> None:
     offsets the adjacent faces inward by `distance` (see chamfer_ext).
     """
     mode = str(ctx.command.params.get("mode", "equal")).strip().lower().replace("-", "_")
+    unused = [key for key in ("distance2", "distance3", "angle", "flip", "vertices")
+              if ctx.command.params.get(key) not in (None, False, [], ()) and key not in _CHAMFER_SIZES.get(mode, ())]
+    if unused and mode in _CHAMFER_MODES:
+        raise input_error(GeometryError(f"Chamfer: mode {mode} does not use {', '.join(unused)}. Leave them out or "
+                                        f"choose another mode."))
     if mode == "equal":
         _blend(ctx, "Part::Chamfer", "Chamfer", "distance")
     elif mode == "two_distances":
@@ -3332,6 +3382,7 @@ def _chamfer_offset_face(ctx: HandlerContext) -> None:
     obj.addProperty("App::PropertyLength", "OffsetFaceDistance", "Chamfer",
                     "Offset-face chamfer: how far the adjacent faces are offset inward")
     obj.OffsetFaceDistance = offset
+    obj.setEditorMode("OffsetFaceDistance", 1)  # BUG-4823: a record; the legs in Edges are the size
     try:
         _recompute(ctx, obj)
     except GeometryError as exc:
@@ -4313,6 +4364,7 @@ def measure(ctx: HandlerContext) -> None:
     artifacts rather than mutating anything.
     """
     from ..facade.envelope import OperationArtifact  # noqa: PLC0415
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports this module
 
     quantities = _measure_quantities(ctx.command.params.get("quantities"))
     entities = ctx.command.params.get("entities")
@@ -4324,7 +4376,8 @@ def measure(ctx: HandlerContext) -> None:
         return
 
     target = _object(ctx, str(_require(ctx, "target")))
-    shape = target.Shape
+    refuse_lightweight(ctx, [target], "measure")
+    shape = world_shape(target)  # F-10-1: a body in a moved Part is measured where it is shown
     # BUG-222: the centroid and inertia come from the same adaptive
     # integration as the volume; when the solids hold every face that
     # integration is the volume, without integrating the shape twice.
@@ -4401,15 +4454,21 @@ _DENSITY_TO_KG_M3 = {"kg/m3": 1.0, "kg/m^3": 1.0, "g/cm3": 1000.0, "g/cm^3": 100
 _MASS_TO_KG = {"kg": 1.0, "g": 1e-3, "t": 1000.0, "lb": 0.45359237, "oz": 0.028349523125}
 
 
+def _number_and_unit(text: str) -> tuple:
+    """"2,5 kg" -> (2.5, "kg"); ValueError for no number or an unclear one (7,850)."""
+    from .number_text import Cells  # noqa: PLC0415
+
+    return Cells([text]).read(text)
+
+
 def _mass_kg(value) -> float:
     """`mass=` as kilograms: a number (kg), text such as "2.5 kg", or a mass Quantity."""
     if isinstance(value, str):
-        parts = value.strip().split(None, 1)
         try:
-            number = float(parts[0])
-        except (IndexError, ValueError):
+            number, unit = _number_and_unit(value)
+        except ValueError:
             raise GeometryError(f"CAD.MEASURE: mass {value!r} is not a number with an optional unit, e.g. '2.5 kg'") from None
-        value = number if len(parts) == 1 else Quantity(number, parts[1])
+        value = Quantity(number, unit) if unit else number
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
     unit = str(value.unit).replace(" ", "").lower()
@@ -4465,6 +4524,13 @@ def density_kg_m3(value, target, op: str = "CAD.MEASURE"):
     yields no mass rather than a confident wrong one (IA-A-11).
     """
     if value is None or value == "":
+        # PLAN-038 F-10-5: the part's own density or material comes first, as in the assembly's mass
+        from .assembly_export import part_material, part_metadata  # noqa: PLC0415
+        from .assembly_review import _stock_density  # noqa: PLC0415
+
+        known = part_material(target)["density_kg_m3"] or _stock_density(part_metadata(target)["material"])
+        if known:
+            return known
         material = getattr(target, "ShapeMaterial", None)
         if material is None or material.Name in ("", "Default"):
             return None
@@ -4473,15 +4539,14 @@ def density_kg_m3(value, target, op: str = "CAD.MEASURE"):
             return None
         return _foamcad().Units.Quantity(text).getValueAs("kg/m^3").Value
     if isinstance(value, str):
-        parts = value.strip().split(None, 1)
         try:
-            number = float(parts[0])
-        except (IndexError, ValueError):
+            number, unit = _number_and_unit(value)
+        except ValueError:
             raise GeometryError(
                 f"{op}: density {value!r} is not a number with an optional unit, "
                 f"e.g. '7850' (kg/m3) or '7.85 g/cm3'"
             ) from None
-        value = number if len(parts) == 1 else Quantity(number, parts[1])
+        value = Quantity(number, unit) if unit else number
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         density = float(value)
     else:
@@ -4548,13 +4613,23 @@ def _measure_quantities(value) -> tuple:
     return chosen
 
 
+def _picked(obj, sub: str) -> list:
+    """The component whose element *sub* names ("L1.Face3" of an assembly), so that only its own box counts."""
+    path = obj.getSubObjectList(sub) if "." in sub else ()
+    return [path[-1]] if path else [obj]
+
+
 def _measure_element(ctx: HandlerContext, ref: str):
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports this module
+
     name, _, sub = str(ref).partition(".")
     obj = _object(ctx, name)
+    refuse_lightweight(ctx, _picked(obj, sub), "measure")
+    shape = world_shape(obj)
     if not sub:
-        return obj.Shape
+        return shape
     try:
-        return obj.Shape.getElement(sub)
+        return shape.getElement(sub)
     except Exception as exc:
         raise GeometryError(f"CAD.MEASURE: {ref} does not exist") from exc
 
@@ -4681,6 +4756,7 @@ def _selected_objects(ctx: HandlerContext, minimum: int = 2) -> list:
                 f"{ctx.command.command_id}: {obj.Name} has no measurable shape"
             )
         objects.append(obj)
+    refuse_lightweight(ctx, objects, "compare")
     if len(objects) < minimum:
         raise GeometryError(
             f"{ctx.command.command_id} needs at least {minimum} distinct shaped "
@@ -4712,6 +4788,8 @@ def interference(ctx: HandlerContext) -> None:
     from itertools import combinations  # noqa: PLC0415
     from ..facade.envelope import OperationArtifact  # noqa: PLC0415
     from ..prep.policy import DEFAULT_TOLERANCE_MM  # noqa: PLC0415
+    from .overlap import pair_row  # noqa: PLC0415
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports this module
     from .units import to_mm3  # noqa: PLC0415
 
     params = ctx.command.params
@@ -4720,47 +4798,19 @@ def interference(ctx: HandlerContext) -> None:
     if tolerance < 0 or (min_volume is not None and min_volume < 0):
         raise GeometryError("CAD.INTERFERENCE: tolerance and min_volume must not be negative")
     rows = []
-    for left, right in combinations(_selected_objects(ctx), 2):
-        try:
-            common = left.Shape.common(right.Shape)
-        except Exception as exc:
-            raise GeometryError(
-                f"CAD.INTERFERENCE: could not compare {left.Name} and "
-                f"{right.Name}: {exc}"
-            ) from exc
-        volume = abs(float(getattr(common, "Volume", 0.0)))
-        area = float(getattr(common, "Area", 0.0))
-        if volume <= 1.0e-9:
-            # The solid common of two bodies that only touch is empty, so its
-            # area is 0; the shared area is where their faces coincide
-            # (TD-L5-009: two boxes sharing a 20 x 20 face reported 0).
-            area = _contact_area(left.Shape, right.Shape)
-        threshold = interference_threshold(area, tolerance, min_volume)
-        interferes = volume > threshold
-        rows.append(
-            {
-                "left": left.Name,
-                "right": right.Name,
-                "interferes": interferes,
-                "common_volume_mm3": round(volume, 9),
-                "common_area_mm2": round(area, 9),
-                # M7 D-B054-5: a contact is a touch (overlap within the touch tolerance); an overlap a larger
-                # Smallest volume lets through is a small overlap (below_threshold), not a contact
-                "contact_only": (not interferes and area > 1.0e-9
-                                 and volume <= interference_threshold(area, tolerance)),
-                "threshold_mm3": round(threshold, 12),
-                "penetration_mm": round(2.0 * volume / area, 9) if area > 1.0e-9 else 0.0,
-                "below_threshold": 1.0e-9 < volume <= threshold,
-            }
-        )
+    placed = [(obj, world_shape(obj)) for obj in _selected_objects(ctx)]
+    for (left, left_shape), (right, right_shape) in combinations(placed, 2):
+        rows.append({"left": left.Name, "right": right.Name,
+                     **pair_row(left_shape, right_shape, tolerance, min_volume)})
     ctx.artifacts.append(
         OperationArtifact(
             kind="interference_report",
             payload={
                 "pairs": rows,
-                "interference_count": sum(row["interferes"] for row in rows),
+                "interference_count": sum(bool(row["interferes"]) for row in rows),
                 "contact_count": sum(row["contact_only"] for row in rows),
                 "noise_count": sum(row["below_threshold"] for row in rows),
+                "failed_count": sum(bool(row["comparison_failed"]) for row in rows),
                 "tolerance_mm": tolerance,
                 "min_volume_mm3": min_volume,
             },
@@ -4768,33 +4818,17 @@ def interference(ctx: HandlerContext) -> None:
     )
 
 
-def _contact_area(left, right, tolerance: float = 1.0e-7) -> float:
-    """Area of the faces two shapes share (coincident, coplanar contact)."""
-    area = 0.0
-    for a in left.Faces:
-        box = a.BoundBox
-        box.enlarge(tolerance)
-        for b in right.Faces:
-            if not box.intersect(b.BoundBox):
-                continue
-            try:
-                if a.distToShape(b)[0] > tolerance:
-                    continue
-                area += float(a.common(b).Area)
-            except Exception:  # noqa: BLE001 - a pair OCCT cannot intersect adds nothing
-                continue
-    return area
-
-
 def clearance(ctx: HandlerContext) -> None:
     """Exact closest distance for every selected object pair."""
     from itertools import combinations  # noqa: PLC0415
     from ..facade.envelope import OperationArtifact  # noqa: PLC0415
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports this module
 
     rows = []
-    for left, right in combinations(_selected_objects(ctx), 2):
+    placed = [(obj, world_shape(obj)) for obj in _selected_objects(ctx)]
+    for (left, left_shape), (right, right_shape) in combinations(placed, 2):
         try:
-            distance, points, _info = left.Shape.distToShape(right.Shape)
+            distance, points, _info = left_shape.distToShape(right_shape)
         except Exception as exc:
             raise GeometryError(
                 f"CAD.CLEARANCE: could not compare {left.Name} and "
@@ -4863,9 +4897,10 @@ def wall_thickness(ctx: HandlerContext) -> None:
     import FoamApp  # noqa: PLC0415
     import Part  # noqa: PLC0415
     from ..facade.envelope import OperationArtifact  # noqa: PLC0415
+    from .partdesign import world_shape  # noqa: PLC0415 - partdesign imports this module
 
     target = _object(ctx, str(_require(ctx, "target")))
-    shape = target.Shape
+    shape = world_shape(target)
     if shape is None or shape.isNull() or not shape.Faces:
         raise GeometryError(f"CAD.WALL_THICKNESS: {target.Name} has no faces")
     if not shape.Solids:
@@ -5607,6 +5642,7 @@ from .sketch_operations import (  # noqa: E402
 )
 from .assembly_operations import HANDLERS as ASSEMBLY_HANDLERS  # noqa: E402
 from .assembly_configs import HANDLERS as CONFIG_HANDLERS  # noqa: E402
+from .assembly_scale import refuse_lightweight  # noqa: E402
 from .surface_analysis import surface_continuity, surface_deviation  # noqa: E402
 
 #: artifact-1 operation_id -> handler. The Facade rejects any ID absent from

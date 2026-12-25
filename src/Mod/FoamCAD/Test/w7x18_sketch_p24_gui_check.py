@@ -234,7 +234,7 @@ def scenario(live, lane):
             lane.check(bool(new) and used(new), "BUG-3482 %s: typed %s then a canvas click completes the shape with "
                        "the typed value (no crash)" % (cmd, text), str(new))
             lane.check(u1 - u0 == 1, "BUG-3482 %s: one undo step" % cmd, "undo %s -> %s" % (u0, u1))
-            lane.check(armed(), "BUG-3482 %s: the tool stays armed" % cmd, str(live.active()))
+            lane.check(not armed(), "OD-1 %s: opened by a single click, it ends after one use" % cmd, str(live.active()))
             live.esc_to_idle()
             live.gui(leave)
 
@@ -318,6 +318,12 @@ def scenario(live, lane):
             lane.note("%s round %d: entered %s -> %s; fields %s" % (label, round_, key, str(typed)[:200], shown[:4]))
             u0 = live.undo() or 0
             live.ptr(action="click", point=[30, -20, 0], wait_ms=1500)
+            said = ""
+            for _ in range(16 if same else 0):  # the card closes (OD-1), so the status bar says it for 8 s
+                said = str(live.ui().get("status_bar"))
+                if "No change" in said:
+                    break
+                time.sleep(0.4)
             u1 = wait_undo(u0 + 1)
             time.sleep(0.6)
             u2 = live.undo() or 0
@@ -325,14 +331,13 @@ def scenario(live, lane):
                 label, round_, u0, u1, u2, live.gui(canvas_trace)[-3:], card_panel().get("messages"),
                 (live.ui().get("status_bar") or {}).get("labels")))
             if same and label == "Edit Dimension":  # the dimension already has that value: nothing to record
-                said = str(card_panel().get("messages"))
-                lane.check(u2 == u0 and "No change:" in said, "BUG-3484 %s round %d: its own value typed again + a click "
+                lane.check(u2 == u0 and "No change" in said, "BUG-3484 %s round %d: its own value typed again + a click "
                            "applies it as Enter does: says nothing changed, no empty undo step" % (label, round_),
                            "undo %s -> %s; %s" % (u0, u2, said))
             else:
                 lane.check(u2 - u0 == 1, "BUG-3484 %s round %d: typed %s + Tab, then an empty-canvas click commits one "
                            "undo step" % (label, round_, text), "undo %s -> %s" % (u0, u2))
-            lane.check(card_open(), "BUG-3484 %s round %d: the tool stays open after the click" % (label, round_),
+            lane.check(not card_open(), "OD-1 %s round %d: opened by a single click, it closes" % (label, round_),
                        str(live.active()))
             live.esc_to_idle()
             live.gui(leave)
@@ -454,8 +459,11 @@ def scenario(live, lane):
             lane.check(h is not None and before != after, "BUG-3485 Extrude Region (%s view): dragging the handle "
                        "changes the %s box" % (view, opt), "%s -> %s" % (before, after))
             u0 = live.undo() or 0
-            live.ptr(action="click", point=[30, -20, 0], wait_ms=1500)
+            # in view pixels: after the drag the view is close to the region and (30, -20, 0) is outside the window
+            low = (live.ui().get("view") or {}).get("height", 450) - 40  # a fixed 850 was below a smaller window's view
+            reply = live.ptr(action="click", point=[60, low], wait_ms=1500)
             u1 = wait_undo(u0 + 1)
+            lane.note("Extrude Region (%s): the click: %s" % (view, str(reply)[:300]))
             lane.check(u1 - u0 == 1, "BUG-3484 T141 Extrude Region (%s): after the drag an empty-canvas click commits "
                        "one undo step" % view, "undo %s -> %s; trace %s" % (u0, u1, live.gui(canvas_trace)[-3:]))
             live.esc_to_idle()

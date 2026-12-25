@@ -347,10 +347,12 @@ def r727():
         made = []
         while time.monotonic() < end and not made:
             settle(400)
-            made = [o for o in doc.Objects if o.Name not in before and hasattr(o, "Shape") and o.Shape.Edges]
+            made = [o for o in doc.Objects if o.Name not in before and hasattr(o, "Shape") and o.Shape.Edges
+                    and not hasattr(o, "BoundInput")]  # the copy of the bracket the curve is made on
         new = said()[text0:]
         check("R727 BUG-3686/3687: no \"No object named 'Chamfer'\"", "No object named" not in new, new[-300:])
-        check("R727 BUG-3686/3687: a projected curve was made", bool(made), new[-300:])
+        panel = [w.text() for w in done.window().findChildren(QtWidgets.QLabel) if w.isVisible()] if done is not None and not made else []
+        check("R727 BUG-3686/3687: a projected curve was made", bool(made), "%s; panel: %s" % (new[-300:], panel[-12:]))
         if made:
             bb = made[0].Shape.BoundBox
             check("R727: the curve lies on the plate top (z %.3f..%.3f)" % (bb.ZMin, bb.ZMax),

@@ -10,7 +10,8 @@ coarse thread); without ``size`` the ISO coarse thread that matches the face dia
 
 Modelled threads cut the helical groove (a sweep of the profile along a helix, Frenet frame) from the solid. The
 groove starts one pitch outside the free end, so it runs out through the end, and is cut square at
-``length``. ``runout`` tapers the groove to zero depth over that much of the far end (a thread run-out, the
+``length``. The kernel's cut can go wrong and still look valid, so the volume taken is compared with the one
+computed for the groove, and a thread that is off is not published (PLAN-038 F-3-2). ``runout`` tapers the groove to zero depth over that much of the far end (a thread run-out, the
 full-depth thread is ``length - runout``). ``tolerance_class`` (ISO 965: ``6g`` external, ``6H`` internal...)
 is validated and recorded in the designation; the modelled form stays the basic profile. ``cosmetic=True`` changes no geometry: the thread is recorded on
 the solid (``CosmeticThreads``) and the report lists the circular edges for ``DRAWING.ANNOTATE
@@ -43,6 +44,9 @@ CREST_FLAT = 1.0 / 8.0   # external crest flat and internal root flat, of the pi
 MATCH_EXTERNAL = 0.1     # of the pitch
 MATCH_INTERNAL = 0.25
 OVERSHOOT = 0.05         # of the pitch: the groove profile reaches this far past the face
+VOLUME_TOLERANCE = 0.01  # of the computed groove: a right cut is within 0.4 %, a wrong one off by 1.2 % and more
+#: Degrees the groove is turned about the axis when the kernel's cut is wrong: it succeeds or not by where it lands.
+TURNS = (0.0, 45.0, 100.0, 200.0, 290.0)
 #: UNC coarse threads per inch by nominal fractional diameter.
 _UNC = {"1/4": 20, "5/16": 18, "3/8": 16, "7/16": 14, "1/2": 13, "9/16": 12, "5/8": 11, "3/4": 10, "7/8": 9, "1": 8}
 _INCH = re.compile(r"^(?P<d>\d+/\d+|\d+(?:\.\d+)?)(?:-(?P<tpi>\d+))?(?P<series>UNC|UNF)?$")
@@ -154,6 +158,101 @@ def _groove(radius, pitch, height, external, left):
     if solid.Volume < 0:
         solid.reverse()
     return solid, depth
+
+
+def groove_volume(radius, pitch, full_depth, runout, external) -> float:
+    """What the groove takes from a whole shank or hole wall: ``full_depth`` mm at full depth, then the run-out.
+
+    At any height the groove takes the share width / pitch of the circle at each radius, wherever it starts.
+    """
+    depth = (EXTERNAL_DEPTH if external else INTERNAL_DEPTH) * pitch
+    slope, strips, total = 2.0 * math.tan(math.radians(30.0)), 400, 0.0
+    for i in range(strips):
+        y = (i + 0.5) / strips * depth  # from the face into the material
+        width = (1.0 - CREST_FLAT) * pitch - y * slope if external else CREST_FLAT * pitch + (depth - y) * slope
+        reach = radius - y if external else radius + y
+        total += width / pitch * 2.0 * math.pi * reach * depth / strips * (full_depth + runout * (1.0 - y / depth))
+    return total
+
+
+def _clip(radius, depth, pitch, full_depth, runout, external):
+    """The room of the groove: cut square at the length, or tapering to zero depth over the last ``runout``."""
+    import Part  # noqa: PLC0415
+
+    FoamApp = _foamcad()
+    big = radius + depth + 2.0 * pitch
+    clip = Part.makeCylinder(big, full_depth + 2.0 * pitch, FoamApp.Vector(0, 0, -2.0 * pitch))
+    if runout > 1e-9:
+        # Run-out: the groove's depth falls linearly to zero over the last `runout` of the length.
+        start = FoamApp.Vector(0, 0, full_depth)
+        if external:  # keep the groove outside a cone rising from the root to the major radius
+            taper = Part.makeCylinder(big, runout, start).cut(Part.makeCone(radius - depth, radius, runout, start))
+        else:  # keep the groove inside a cone shrinking from the root to the minor radius
+            taper = Part.makeCone(radius + depth, radius, runout, start)
+        clip = clip.fuse(taper)
+    return clip
+
+
+def _wall(radius, depth, start, height, external):
+    """The part of the shank, or of the wall round the hole, that a groove of this depth can reach."""
+    import Part  # noqa: PLC0415
+
+    at = _foamcad().Vector(0, 0, start)
+    if external:
+        return Part.makeCylinder(radius, height, at)
+    return Part.makeCylinder(radius + 2.0 * depth, height, at).cut(Part.makeCylinder(radius, height, at))
+
+
+def _tools(radius, pitch, length, full_depth, runout, external, left, whole):
+    """The solids to cut, one after the other until one gives a right thread, in the local frame of ``_groove``.
+
+    PLAN-038 F-3-2: a groove that ends near an end face of the body is cut right or wrong by chance, and one that
+    runs past it cuts into a head or shoulder there. So the groove is cut from a wall three pitches longer at both
+    ends, that is trimmed to the length, and what is missing in it is the tool: it touches nothing beside the
+    thread. A thread that ends within the face takes the groove itself first, which is faster.
+    """
+    import Part  # noqa: PLC0415
+
+    FoamApp = _foamcad()
+    groove, depth = _groove(radius, pitch, length + 2.0 * pitch, external, left)
+    groove.translate(FoamApp.Vector(0, 0, -pitch))
+    clip = _clip(radius, depth, pitch, full_depth, runout, external)
+    if not whole:
+        yield groove.common(clip)
+    long_wall = _wall(radius, depth, -3.0 * pitch, length + 6.0 * pitch, external)
+    wall = _wall(radius, depth, 0.0, length, external)
+    room = Part.makeCylinder(radius + 3.0 * depth, length)
+    for turn in TURNS:
+        turned = groove.copy()
+        turned.rotate(FoamApp.Vector(0, 0, 0), FoamApp.Vector(0, 0, 1), turn)
+        tool = wall.cut(long_wall.cut(turned).common(room))
+        yield tool.common(clip) if runout > 1e-9 else tool
+
+
+def _threaded(shape, placement, radius, pitch, length, runout, external, left, whole):
+    """*shape* with the thread cut into it, or None when the kernel cuts no right one."""
+    full_depth = length - runout
+    want = groove_volume(radius, pitch, full_depth, runout, external)
+    depth = (EXTERNAL_DEPTH if external else INTERNAL_DEPTH) * pitch
+    volume, inside = shape.Volume, None
+    for tool in _tools(radius, pitch, length, full_depth, runout, external, left, whole):
+        taken = tool.Volume
+        tool.Placement = placement.multiply(tool.Placement)
+        result = cut_refined(shape, tool)
+        if result.isNull() or len(result.Solids) != 1 or not result.isValid():
+            continue
+        removed = volume - result.Volume
+        if abs(removed - want) <= VOLUME_TOLERANCE * want:
+            return result
+        if inside is None:
+            wall = _wall(radius, depth, 0.0, length, external)
+            wall.Placement = placement
+            inside = abs(shape.common(wall).Volume - wall.Volume) <= 1e-6 * wall.Volume
+        # a flat, a slot or another hole in the wall: less than the whole groove is right, if it is all there was
+        if not inside and removed > 1e-6 and abs(taken - want) <= VOLUME_TOLERANCE * want \
+                and abs(shape.common(tool).Volume - removed) <= VOLUME_TOLERANCE * want:
+            return result
+    return None
 
 
 def _circle_edges(obj, face, origin_first):
@@ -273,41 +372,14 @@ def thread(ctx: HandlerContext) -> None:
         ctx.artifacts.append(OperationArtifact(kind="thread_report", payload=report))
         return
     # A modelled thread: sweep the groove, clip it at the length and cut it.
-    import Part  # noqa: PLC0415
-
     placement = FoamApp.Placement(origin, FoamApp.Rotation(FoamApp.Vector(0, 0, 1), direction))
-    full_depth = length - runout
-    # BUG-2830: a thread to the far end of the face is not clipped there (a clip ending on the end face is coplanar
-    # with it and the cut removed nothing); the groove runs past the end instead. Where its swept end lands
-    # against the end face decides whether OCCT's cut succeeds (some landings lose the whole solid), so a few
-    # landings within one pitch are tried and the first clean single solid is kept.
-    to_end = runout <= 1e-9 and length >= full - 1e-6
-    result = None
-    for past in ((0.5, 0.3, 0.7, 0.4, 0.6) if to_end else (0.0,)):
-        past *= pitch
-        groove, depth = _groove(radius, pitch, length + pitch + past, external, hand == "left")
-        groove.translate(FoamApp.Vector(0, 0, -pitch))
-        big = radius + depth + 2.0 * pitch
-        clip = Part.makeCylinder(big, full_depth + 2.0 * pitch + (3.0 * pitch if to_end else 0.0),
-                                 FoamApp.Vector(0, 0, -2.0 * pitch))
-        if runout > 1e-9:
-            # Run-out: the groove's depth falls linearly to zero over the last `runout` of the length.
-            start = FoamApp.Vector(0, 0, full_depth)
-            if external:  # keep the groove outside a cone rising from the root to the major radius
-                taper = Part.makeCylinder(big, runout, start).cut(Part.makeCone(radius - depth, radius, runout, start))
-            else:  # keep the groove inside a cone shrinking from the root to the minor radius
-                taper = Part.makeCone(radius + depth, radius, runout, start)
-            clip = clip.fuse(taper)
-        groove = groove.common(clip)
-        groove.Placement = placement
-        result = cut_refined(obj.Shape, groove)
-        if (not result.isNull() and len(result.Solids) == 1 and result.isValid()
-                and obj.Shape.Volume - result.Volume > 1e-6):
-            break
+    result = _threaded(obj.Shape, placement, radius, pitch, length, runout, external, hand == "left",
+                       length >= full - 1e-6)
+    if result is None:
+        raise GeometryError(f"Thread: the kernel could not cut a correct {designation} thread over {length:g} mm. "
+                            f"Nothing was changed. Try a slightly shorter length.")
     check_solid(OP, result, f"threaded {obj.Name}")
     removed = obj.Shape.Volume - result.Volume
-    if removed <= 1e-6:
-        raise GeometryError(f"{OP}: the groove did not remove any material from {obj.Name}.Face{index}")
     report["removed_volume_mm3"] = round(removed, 6)
     name = str(p["name"]) if p.get("name") else f"{obj.Name}_Threaded"
     made = publish(ctx, OP, result, "Threaded", consumed=(obj,), name=name,

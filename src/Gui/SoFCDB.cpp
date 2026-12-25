@@ -130,6 +130,7 @@ void Gui::SoFCDB::init()
     SoVisibleFaceAction ::initClass();
     SoUpdateVBOAction ::initClass();
     SoBoxSelectionRenderAction ::initClass();
+    SoSeeThroughInGroup ::initClass();
     SoFCVectorizeSVGAction ::initClass();
     SoFCVectorizeU3DAction ::initClass();
     SoHighlightElementAction ::initClass();

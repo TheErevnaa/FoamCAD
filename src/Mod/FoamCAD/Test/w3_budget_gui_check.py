@@ -118,14 +118,8 @@ def main():
             time.sleep(0.003)
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits("QOpenGLWidget"):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits("Gui::View3DInventorViewer"):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return FoamGui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def ms_since(t0):
         return (time.perf_counter() - t0) * 1000.0
@@ -209,7 +203,7 @@ def main():
             deadline = time.perf_counter() + 15
             while time.perf_counter() < deadline:
                 gdoc = FoamGui.activeDocument()
-                if gdoc is not None and gdoc.ActiveView is not None and canvas_widget() is not None:
+                if gdoc is not None and gdoc.ActiveView is not None and canvas_widget().isVisible():
                     break
                 app.processEvents()
             app.processEvents()
@@ -638,6 +632,7 @@ def main():
                     row["generated_s"] = round(time.perf_counter() - t0, 1)
                 if not path.is_file():
                     row["error"] = "fixture could not be generated"
+                    check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % path, False)
                     continue
                 row["bytes"] = path.stat().st_size
                 phase("load:" + key)

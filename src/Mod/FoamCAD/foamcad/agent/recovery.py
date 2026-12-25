@@ -99,7 +99,7 @@ class Recovery:
         # Under the document's own name: a document opened from a file is named after it.
         path = self.directory / generation / (document.Name + ".foamcad")
         with _fast_native_copy():
-            document.saveCopy(str(path))
+            document.saveCopy(str(path), True)  # it is opened from this folder
         checkpoints = service.checkpoint_directory
         record = {"file": f"{generation}/{path.name}", "document": document.Name, "filename": document.FileName,
                   "revision": str(service.facade.head), "checkpoints": str(checkpoints) if checkpoints else None}

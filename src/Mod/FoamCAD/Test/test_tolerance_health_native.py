@@ -14,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _layout import plan_path  # noqa: E402
 from _native import native_foamcad, native_reason  # noqa: E402
 FoamApp = native_foamcad()
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -158,11 +159,11 @@ class ToleranceHealthTests(unittest.TestCase):
         self.assertGreater((again.BoundBox.Center - first.BoundBox.Center).Length, 100.0)
 
 
-_HEALED_VENTS50 = Path(r"N:\FoamCAD\Plan\artifacts\plan-021-20261111\3A\bug2488\vents50_healed.bin")
+_HEALED_VENTS50 = plan_path("Plan/artifacts/plan-021-20261111/3A/bug2488/vents50_healed.bin")
 
 
 @unittest.skipIf(FoamApp is None, native_reason())
-@unittest.skipUnless(_HEALED_VENTS50.exists(), "the saved pavilion body is not on this machine")
+@unittest.skipUnless(_HEALED_VENTS50, "the saved pavilion body is not on this machine")
 class PlacedValidityTests(unittest.TestCase):
     """BUG-2497: BRepCheck is not frame-independent; the vents50 body is valid at the identity and not under
     Placement (1000,-2000,300) yaw 30 (2A r12). Every FoamCAD gate judges a body in its own frame."""
@@ -252,7 +253,8 @@ class PlacedValidityTests(unittest.TestCase):
             ctx.created.append(EntityRef("object", obj.Name))
 
         self.facade.register("PREP.SIMPLIFY", inflate)
-        result = self.command("PREP.SIMPLIFY", target="none")
+        self.doc.addObject("Part::Box", "Known")  # a name no object has is refused before the start
+        result = self.command("PREP.SIMPLIFY", target="Known")
         self.assertIs(result.status, LifecycleState.ROLLED_BACK, result.message)
         self.assertIn("its geometry needs", result.message)
         self.assertIsNone(self.doc.getObject("Made"))
@@ -274,7 +276,8 @@ class PlacedValidityTests(unittest.TestCase):
             ctx.created.append(EntityRef("object", obj.Name))
 
         self.facade.register("PREP.SIMPLIFY", lambda ctx: _with_params(ctx, inner, tolerance=Quantity(5.5, "mm")))
-        result = self.command("PREP.SIMPLIFY", target="none")
+        self.doc.addObject("Part::Box", "Known")  # a name no object has is refused before the start
+        result = self.command("PREP.SIMPLIFY", target="Known")
         self.assertIs(result.status, LifecycleState.COMMITTED, result.message)
 
 

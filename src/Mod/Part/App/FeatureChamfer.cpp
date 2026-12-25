@@ -87,7 +87,8 @@ App::DocumentObjectExecReturn* Chamfer::execute()
             //            try {
             //                edge = baseTopoShape.getSubShape(ref.c_str());
             //            }catch(...){}
-            auto id = Data::MappedName(ref.c_str()).toIndexedName().getIndex();
+            // FoamCAD (BUG-5054): the number of the edge name alone, not the digits a mapped name ends with
+            auto id = Data::IndexedName(Data::oldElementName(ref.c_str()).c_str()).getIndex();
             const TopoDS_Edge& edge = TopoDS::Edge(mapOfEdges.FindKey(id));
             if (edge.IsNull()) {
                 return new App::DocumentObjectExecReturn("Invalid edge link");

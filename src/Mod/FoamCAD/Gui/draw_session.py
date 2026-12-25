@@ -315,10 +315,21 @@ def region_note(payload):
     return tr("No surface made: the sketch has no closed area yet (open: {lines})").format(lines=shown)
 
 
+def _stale_region(document, name):
+    """True when sketch ``name`` has a region object that waits for the edit's recompute."""
+    sketch = document.getObject(name)
+    regions = [o for o in getattr(sketch, "InList", ()) if getattr(o, "SourceSketch", None) is not None]
+    return bool(regions) and any("Touched" in o.State for o in [sketch, *regions])
+
+
 def _sync_regions(document, name):
-    """Run CAD.SKETCH.REGION.SYNC on sketch ``name`` and select its region (or the sketch) when it settles."""
+    """Run CAD.SKETCH.REGION.SYNC on sketch ``name`` and select its region (or the sketch) when it settles.
+
+    BUG-4916: regions the sketch has already follow it in a recompute, which is no undo step; the sync then finds
+    them as they are and only selects them. Run first, it made them again as a step on top of the user's edit."""
     from PySide import QtCore
 
+    from . import native_tasks
     from .statusbar import user_warning
 
     def select(result):
@@ -356,19 +367,37 @@ def _sync_regions(document, name):
             FoamGui.Selection.addSelection(document.Name, name)
         _SYNCING.discard(key)
 
+    def sync(_recomputed=None):
+        if FoamApp.ActiveDocument is not document:  # closed or left while the recompute ran
+            _SYNCING.discard(key)
+            return
+        try:
+            # Geometry derived from a finished sketch must use the
+            # same transaction/history path as a toolbar action or an
+            # agent request.  This callback owns only the native edit
+            # lifecycle and selection presentation.
+            when_done(invoke("CAD.SKETCH.REGION.SYNC", source=name), select)
+        except Exception as exc:
+            FoamApp.Console.PrintLog(f"[FoamCAD] sketch region sync: {exc}\n")
+            select(None)
+
+    def rebuild():
+        try:
+            if document.Name in native_tasks._pending:  # Leave Sketch's own recompute is still to come
+                QtCore.QTimer.singleShot(50, rebuild)
+            elif (FoamApp.ActiveDocument is document and _stale_region(document, name)
+                    and not document.RecomputesFrozen):
+                when_done(native_tasks.recompute_scheduled(document, label="Leave Sketch"), sync)
+            else:
+                sync()
+        except ReferenceError:  # the document was closed meanwhile
+            _SYNCING.discard(key)
+
+    from .commands import invoke, when_done
+
     key = (document.Name, name)
     _SYNCING.add(key)
-    try:
-        # Geometry derived from a finished sketch must use the
-        # same transaction/history path as a toolbar action or an
-        # agent request.  This callback owns only the native edit
-        # lifecycle and selection presentation.
-        from .commands import invoke, when_done
-
-        when_done(invoke("CAD.SKETCH.REGION.SYNC", source=name), select)
-    except Exception as exc:
-        FoamApp.Console.PrintLog(f"[FoamCAD] sketch region sync: {exc}\n")
-        select(None)
+    rebuild()
 
 
 def sketch_left_edit(document, name):  # pragma: no cover - GUI
@@ -482,7 +511,7 @@ def begin(document, name, *, created=False, revision=None):
                 return
             if discard:
                 _discard(document, name, revision)
-            elif obj is not None:
+            elif obj is not None and (created or _only_regions_use(obj)):  # BUG-4916: a Pad's sketch gets no surface
                 _sync_regions(document, name)
             if obj is not None and not discard and _WAITING[0] is None:  # a chosen Surface tool keeps its tab
                 _return_to_design()

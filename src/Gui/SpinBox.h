@@ -190,11 +190,40 @@ public:
 };
 
 /**
+ * Qt's QDoubleSpinBox, but a decimal comma is read as one or refused in words (see NumberText),
+ * never deleted as a group sign. Looks the same; for .ui files in place of QDoubleSpinBox.
+ */
+class GuiExport DecimalSpinBox: public QDoubleSpinBox
+{
+    Q_OBJECT
+
+public:
+    explicit DecimalSpinBox(QWidget* parent = nullptr);
+    ~DecimalSpinBox() override;
+
+    double valueFromText(const QString& text) const override;
+    QValidator::State validate(QString& input, int& pos) const override;
+    void fixup(QString& input) const override;
+
+    void focusOutEvent(QFocusEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+
+private:
+    /// The typed text as Qt reads it, without group signs; false and the reason if a number is unclear
+    bool readable(const QString& text, QString& result, QString* why = nullptr) const;
+    void onEdited(const QString& text);
+    void showRefusal(const QString& why);
+
+    double settled;   // the value before the present typing
+    QString refusal;  // why the typed number was not taken
+};
+
+/**
  * The DoubleSpinBox class does exactly the same as Qt's QDoubleSpinBox but has expression
  * support
  * @author Stefan Tröger
  */
-class GuiExport DoubleSpinBox: public QDoubleSpinBox, public ExpressionSpinBox
+class GuiExport DoubleSpinBox: public DecimalSpinBox, public ExpressionSpinBox
 {
     Q_OBJECT
 

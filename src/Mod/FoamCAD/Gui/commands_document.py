@@ -75,9 +75,9 @@ except ImportError:  # pragma: no cover - depends on FoamCAD's sys.path
         session,
     )
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def invoke_then(command_id, then, **params):
@@ -225,7 +225,12 @@ class DocCreate(_MatrixDisclosingCommand):
                     % (document.Name, result.new_revision)
                 )
 
-        invoke_then(self.operation_id, created, name=document.Label)
+        try:
+            from .untouched import own_step
+        except ImportError:  # pragma: no cover - flat import path
+            from untouched import own_step  # type: ignore[no-redef]
+        with own_step(document.Name):  # D-B024-3: its project record is no edit (an instant command: done here)
+            invoke_then(self.operation_id, created, name=document.Label)
 
 
 class RevisionCreate(_MatrixDisclosingCommand):
@@ -242,13 +247,16 @@ class RevisionCreate(_MatrixDisclosingCommand):
     tool_tip = "Record a named checkpoint in this document's revision history"
 
     def Activated(self):  # pragma: no cover - requires a GUI session
+        from .options_host import document_left  # noqa: PLC0415
+
         _, QtGui = _qt()
+        before = FoamApp.ActiveDocument  # BUG-5047
         label, accepted = QtGui.QInputDialog.getText(
             FoamGui.getMainWindow(),
             tr("Mark revision"),
             tr("Name of this revision:"),  # M7 D-B027-2: no specification number
         )
-        if not accepted:
+        if not accepted or document_left(before):
             return
         text = str(label).strip()
         if not text:
@@ -570,7 +578,7 @@ def apply_file_colours(doc, path: str, names: list, scale: float = 1.0) -> int: 
             for face, colour in zip(shape.Faces, per_face):
                 colours[_face_key(face, scale)] = tuple(colour)
     except Exception as exc:  # noqa: BLE001 - colour is supplementary to the import
-        user_warning(tr("[FoamCAD] Import: the file's colours could not be read (%s)\n") % exc)
+        user_warning(tr("[FoamCAD] Import: the file's colours could not be read (%s)\n") % kernel_words(exc))
         return 0
     finally:
         if scratch is not None:
@@ -593,16 +601,18 @@ def apply_file_colours(doc, path: str, names: list, scale: float = 1.0) -> int: 
 
 
 def link_to_solid_and_scale(dock) -> None:  # pragma: no cover - GUI session
-    """Disable "Units correction" while "Convert to solid" is on: it does not apply."""
+    """Disable "Units correction" and "Prepare after import" (BUG-4798) while "Convert to solid" is on: `import_call`
+    sends neither."""
     fields = getattr(dock, "_foamcad_fields", {})
     if "to_solid" not in fields or "scale" not in fields:
         return
-    to_solid, scale = fields["to_solid"][0], fields["scale"][0]
-    help_text = scale.toolTip()
+    to_solid = fields["to_solid"][0]
+    others = [(fields[name][0], fields[name][0].toolTip()) for name in ("scale", "prepare") if name in fields]
 
     def update(converting):
-        scale.setEnabled(not converting)
-        scale.setToolTip(tr("Not available with Convert to solid.") if converting else help_text)
+        for widget, help_text in others:
+            widget.setEnabled(not converting)
+            widget.setToolTip(tr("Not available with Convert to solid.") if converting else help_text)
 
     to_solid.toggled.connect(update)
     update(to_solid.isChecked())
@@ -668,7 +678,7 @@ class _ImportCommand(_MatrixDisclosingCommand):
             "%s: %s" % (tr(self.menu_text), os.path.basename(str(path))),
             import_option_fields(self.operation_id),
             lambda values: self._import(str(path), values),
-            instructions=IMPORT_INSTRUCTIONS,
+            instructions=tr(IMPORT_INSTRUCTIONS),
             prompt=tr(GLTF_PROMPT if self.operation_id == "DOC.IMPORT.GLTF" else
                       "Choose how the file is read, then Done."),
         )
@@ -861,8 +871,8 @@ class OrientFix(_DisclosingSelectionCommand):
             "OrientFix", self.menu_text, kp.option_fields(self.operation_id),
             lambda values: invoke(self.operation_id, target=target, **kp.params(self.operation_id, values)),
             preview=lambda values: preview(self.operation_id, target=target, **kp.params(self.operation_id, values)),
-            instructions="Checks the orientation of %s in the background and shows what would change. Enter "
-            "applies it as one undo step; Esc cancels." % target,
+            instructions=tr("Checks the orientation of %s in the background and shows what would change. Enter "
+            "applies it as one undo step; Esc cancels.") % target,
             prompt=tr("Check what would change, then Enter."),
         )
         if dock is not None:
@@ -1030,6 +1040,14 @@ def property_editor_recompute(doc_name: str) -> bool:
     if getattr(facade, "scheduler", None) is None or os.environ.get("FOAMCAD_EXECUTION", "") == "inline":
         return False
 
+    def said(receipt) -> None:
+        """BUG-5121: no form waits for this recompute, so one whose worker ended without a result says so here."""
+        if receipt.result is None and receipt.outcome in ("crashed", "failed"):
+            from .result_text import facade_text  # noqa: PLC0415
+            from .statusbar import user_warning  # noqa: PLC0415
+
+            user_warning("[FoamCAD] %s\n" % facade_text(receipt.detail))
+
     def submit() -> None:
         from uuid import uuid4  # noqa: PLC0415
 
@@ -1047,7 +1065,7 @@ def property_editor_recompute(doc_name: str) -> bool:
                 command_id="DOC.RECOMPUTE", actor=Actor.USER, source=Source.GUI,
                 expected_revision=facade.head, idempotency_key=f"gui-{doc_name}-{uuid4().hex}", params={},
             )
-            facade.submit(command, priority=Priority.USER)
+            facade.submit(command, priority=Priority.USER).add_done_callback(said)
         except Exception as exc:  # noqa: BLE001 - never lose the recompute: fall back to the stock call
             FoamApp.Console.PrintWarning(f"[FoamCAD] scheduled recompute failed ({exc}); recomputing here\n")
             doc.recompute()
@@ -1078,4 +1096,23 @@ def install_property_editor_hook() -> None:
         FoamGui.propertyEditorRecomputeHook = property_editor_recompute
 
 
+def property_editor_transaction(name) -> bool:
+    """Whether *name* is the transaction of an open value editor in Properties: "Edit <object>.<property>" or, for a
+    view property and several objects, "Edit property <property>", in the interface's language."""
+    from PySide6.QtCore import QCoreApplication  # noqa: PLC0415
+
+    word = lambda text: QCoreApplication.translate("Gui::PropertyEditor::PropertyEditor", text)  # noqa: E731
+    rest = str(name).removeprefix(word("Edit") + " ")
+    return rest != str(name) and ("." in rest.removesuffix("...") or rest.startswith(word("property") + " "))
+
+
+def keep_property_editor_transaction() -> None:
+    """BUG-5057: the property editor closes its transaction by its id, so no read may close and reopen it."""
+    from foamcad.facade import history  # noqa: PLC0415
+
+    if property_editor_transaction not in history.HELD_BY_ID:
+        history.HELD_BY_ID.append(property_editor_transaction)
+
+
 install_property_editor_hook()
+keep_property_editor_transaction()

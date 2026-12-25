@@ -300,9 +300,9 @@ def main() -> int:
 
     head_before = graph.head
     result = run(facade, graph, "CAD.PAD", profile="NoSuchSketch", length=Quantity(5.0, "mm"))
-    check(
-        result.status is LifecycleState.ROLLED_BACK,
-        f"a failed operation rolls back: {result.status.value}",
+    check(  # PLAN-038: a name that does not exist is refused before anything starts
+        result.status in (LifecycleState.FAILED, LifecycleState.ROLLED_BACK),
+        f"an operation on a missing object is refused: {result.status.value}",
     )
     check(graph.head == head_before, "the previous revision is intact after failure")
 

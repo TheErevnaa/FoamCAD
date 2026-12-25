@@ -273,8 +273,8 @@ class MateSides(unittest.TestCase):
         self.assertEqual(am.kept_point_shift((10, 0, 3), (57.7, -30, 3)), (10 - 57.7, 30, 0))
         self.assertIn("Parallel", am.ORIENTATION_ONLY)
         text = (ROOT / "foamcad" / "cad" / "assembly_mates.py").read_text(encoding="utf-8")
-        self.assertIn("_flip_in_place(joint, ref1, ref2)  # BUG-4226", text)
-        self.assertIn("if params.get(\"flip\") and not seated and not flip_after:", text)
+        self.assertIn("flip_part(ctx, joint, ref1, ref2)  # BUG-4226", text)
+        self.assertIn("if params.get(\"flip\") and not (seated or flip_after or aside):", text)  # aside: BUG-4965
 
 
 class CompactCapabilities(unittest.TestCase):
@@ -731,7 +731,7 @@ class ViewValueKeysWithToolOpen(unittest.TestCase):
 
     def test_key_filter_runs_it_for_both_key_events(self):
         text = (ROOT / "Gui" / "toolmode.py").read_text(encoding="utf-8")
-        self.assertIn("if _view_value_key(event, kind == QtCore.QEvent.ShortcutOverride):", text)
+        self.assertIn("if _view_value_key(watched, event, kind == QtCore.QEvent.ShortcutOverride):", text)
 
 
 class CameraFitReadsTheDisplayMesh(unittest.TestCase):
@@ -740,10 +740,7 @@ class CameraFitReadsTheDisplayMesh(unittest.TestCase):
     box now reads the faces' existing mesh: optimalBoundingBox(True, False), no tessellation."""
 
     def setUp(self):
-        try:
-            from foamcad.cad import handlers
-        except ImportError as exc:  # pragma: no cover - the module needs nothing FreeCAD at import
-            self.skipTest(str(exc))
+        from foamcad.cad import handlers
         self.handlers = handlers
 
     def test_view_box_uses_the_mesh_and_never_tessellates(self):
@@ -1176,6 +1173,11 @@ class UndoToSavedState(unittest.TestCase):
         self.doc.UndoCount += 1
         self.observer.slotCommitTransaction(self.doc)
 
+    def save(self):
+        self.observer.slotFinishSaveDocument(self.doc, "C:/w/House.foamcad")
+        self.assertEqual(self.mark.cleared, ["House"])  # BUG-5030: the save itself clears it
+        self.mark.cleared.clear()
+
     def test_undo_of_a_paste_after_the_open_clears_the_mark(self):
         self.commit()  # Paste
         self.observer.slotUndoDocument(self.doc)
@@ -1183,7 +1185,7 @@ class UndoToSavedState(unittest.TestCase):
 
     def test_undo_short_of_the_saved_state_keeps_it_and_redo_back_clears_it(self):
         self.commit()
-        self.observer.slotFinishSaveDocument(self.doc, "C:/w/House.foamcad")
+        self.save()
         self.commit()
         self.commit()
         self.observer.slotUndoDocument(self.doc)
@@ -1196,7 +1198,7 @@ class UndoToSavedState(unittest.TestCase):
 
     def test_a_new_step_after_undoing_past_the_save_loses_it(self):
         self.commit()
-        self.observer.slotFinishSaveDocument(self.doc, "C:/w/House.foamcad")
+        self.save()
         self.observer.slotUndoDocument(self.doc)
         self.commit()  # drops the redo list holding the saved state
         self.observer.slotUndoDocument(self.doc)
@@ -2413,13 +2415,13 @@ class SaveNeverSilent(unittest.TestCase):
         bar = types.SimpleNamespace(showMessage=lambda text, ms: self.status.append(text))
         window = types.SimpleNamespace(statusBar=lambda: bar)
         app = types.SimpleNamespace(Console=types.SimpleNamespace(
-            PrintMessage=self.printed.append, PrintWarning=self.printed.append))
+            PrintMessage=self.printed.append, PrintWarning=self.printed.append, PrintLog=self.printed.append))
         self.modules = patch_modules({"FoamApp": app, "FoamGui": types.SimpleNamespace(getMainWindow=lambda: window)})
         self.modules.start()
         self.addCleanup(self.modules.stop)
         self.driver = save_driver.SaveDriver()
         self.doc = types.SimpleNamespace(Name="Pav", Label="Pavilion", FileName="C:/m/Pavilion.foamcad")
-        patcher = unittest.mock.patch.object(save_driver.SaveDriver, "eligible", lambda _self, _doc: True)
+        patcher = unittest.mock.patch.object(save_driver.SaveDriver, "eligible", lambda _self, _doc, linked=False: True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -2427,11 +2429,92 @@ class SaveNeverSilent(unittest.TestCase):
         self.driver.jobs["Pav"] = types.SimpleNamespace(kind="checkpoint")
         self.assertFalse(self.driver._on_save(self.doc, False))   # False: the stock save writes the file now
 
-    def test_a_save_in_flight_says_so(self):
-        self.driver.jobs["Pav"] = types.SimpleNamespace(kind="save")
+    def test_a_save_ends_the_background_worker_copy_first(self):
+        """BUG-4773: that copy held the save-copy session, `eligible` refused, and the save blocked the window."""
+        copying = [True]
+        with unittest.mock.patch.object(self.sd, "_end_worker_copy", lambda _name: copying.clear()), \
+                unittest.mock.patch.object(self.sd.SaveDriver, "eligible",
+                                           lambda _self, _doc, linked=False: not copying), \
+                unittest.mock.patch.object(self.driver, "backend_for", return_value=None) as backend:
+            self.driver._on_save(self.doc, False)
+        backend.assert_called_once_with(self.doc)
+
+    def test_a_save_that_falls_back_as_it_starts_is_written_once_and_forgotten(self):
+        """BUG-4773: inside Std_Save the stock save asked the hook again (90 worker saves within each other), and the
+        ended job stayed in `jobs`: every later Save said "its save is still being written" and wrote nothing."""
+        driver, doc, hooked, started = self.driver, self.doc, [], []
+
+        class Job:
+            name, kind, state, reason, seq, clean, aborts, timings = doc.Name, "save", "new", "", 0, False, 0, {}
+
+            def __init__(self, *_args, on_fallback, **_kwargs):
+                self.fell = on_fallback
+
+            def start(self):
+                started.append(self)
+                if len(started) < 5:
+                    self.fell("sidecar could not start")
+                return True
+
+        sys.modules["FoamGui"].getDocument = lambda _name: types.SimpleNamespace(
+            save=lambda: hooked.append(driver._on_save(doc, False)))
+        with unittest.mock.patch.object(self.sd, "WorkerSave", Job), \
+                unittest.mock.patch.object(driver, "backend_for", return_value=object()):
+            self.assertTrue(driver._on_save(doc, False))
+        self.assertEqual((hooked, len(started), driver.jobs, len(driver.history)), ([False], 1, {}, 1))
+
+    def _save_twice(self, clean=False, closed=False, modified=True):
+        """A second Save while a worker writes the first: (the job, [the Saves that ran after it])."""
+        follows = []
+        job = types.SimpleNamespace(name="Pav", kind="save", again=False, clean=clean, closed=closed, doc=self.doc,
+                                    state="finished", reason="", seq=1, aborts=0, timings={})
+        self.driver.jobs["Pav"] = job
         self.assertTrue(self.driver._on_save(self.doc, False))
-        self.assertEqual(self.status, ["Saving aborted"])
-        self.assertIn("still being written", self.printed[0])
+        gui = types.SimpleNamespace(Modified=modified, save=lambda: follows.append("inline"))
+        sys.modules["FoamGui"].getDocument = lambda _name: gui
+        sys.modules["FoamApp"].listDocuments = lambda: {} if closed else {"Pav": self.doc}
+        self.driver.on_save = lambda doc, save_as: follows.append("worker") or True
+        return job, follows
+
+    def test_a_second_save_says_that_it_follows_and_is_written(self):
+        """BUG-4967: it was dropped with "Saving aborted", so the edits made after the first Save were in no file."""
+        job, follows = self._save_twice()
+        self.assertIn("Saving Pavilion: the newest changes are written", self.status[0])
+        self.driver._finished(job)
+        self.assertEqual((follows, self.driver.jobs), (["worker"], {}))
+
+    def test_a_second_save_follows_a_save_whose_result_was_not_wanted(self):
+        job, follows = self._save_twice()
+        self.driver._dropped(job)
+        self.assertEqual(follows, ["worker"])
+
+    def test_a_second_save_that_no_worker_takes_is_written_inline(self):
+        job, follows = self._save_twice()
+        self.driver.on_save = lambda doc, save_as: False
+        self.driver._finished(job)
+        self.assertEqual(follows, ["inline"])
+
+    def test_a_second_save_without_newer_edits_or_of_a_closed_document_writes_nothing(self):
+        for end, state in ((self.driver._finished, {"clean": True}), (self.driver._dropped, {"closed": True}),
+                           (self.driver._dropped, {"modified": False})):
+            job, follows = self._save_twice(**state)
+            end(job)
+            self.assertEqual((follows, self.driver.jobs), ([], {}), state)
+
+    def test_a_save_that_cannot_start_is_forgotten(self):
+        """BUG-4967: it stayed in `jobs`, and every later Save waited for it."""
+        class Job:
+            name, kind = "Pav", "save"
+
+            def __init__(self, *_args, **_kwargs):
+                pass
+
+            def start(self):
+                raise OSError("no temporary folder")
+        with unittest.mock.patch.object(self.sd, "WorkerSave", Job), \
+                unittest.mock.patch.object(self.driver, "backend_for", return_value=object()):
+            self.assertFalse(self.driver.on_save(self.doc, False))     # False: the stock save writes the file now
+        self.assertEqual(self.driver.jobs, {})
 
     def test_a_legacy_file_with_a_checkpoint_in_flight_still_goes_to_save_as(self):
         self.doc.FileName = "C:/m/Pavilion.FCStd"
@@ -2444,11 +2527,22 @@ class SaveNeverSilent(unittest.TestCase):
 
     def test_a_save_as_with_no_name_says_saving_aborted(self):
         backend = types.SimpleNamespace(usable=lambda: True, disabled=lambda: False)
+        sys.modules["FoamApp"].listDocuments = lambda: {self.doc.Name: self.doc}
         with unittest.mock.patch.object(self.sd.SaveDriver, "backend_for", lambda _s, _d: backend), \
                 unittest.mock.patch.object(self.sd, "choose_save_as_path", lambda doc: None):
             self.assertTrue(self.driver._on_save_as(self.doc))
         self.assertEqual(self.status, ["Saving aborted"])
         self.assertIn("Pavilion was not saved: no file name was chosen", self.printed[0])
+
+    def test_a_document_closed_under_the_save_as_dialog_is_named_and_not_written(self):
+        """BUG-5046: the hook raised on the deleted document, and the stock Save As then ran on freed memory."""
+        backend = types.SimpleNamespace(usable=lambda: True, disabled=lambda: False)
+        sys.modules["FoamApp"].listDocuments = dict
+        for path in (None, "new.foamcad"):
+            with unittest.mock.patch.object(self.sd.SaveDriver, "backend_for", lambda _s, _d: backend), \
+                    unittest.mock.patch.object(self.sd, "choose_save_as_path", lambda doc, p=path: p):
+                self.assertTrue(self.driver._on_save_as(self.doc))
+        self.assertEqual((self.status, self.driver.jobs), (["Not saved: the document was closed"] * 2, {}))
 
 
 class CheckpointWaitsForTheWorkerJob(unittest.TestCase):
@@ -2932,6 +3026,7 @@ class LightweightOfALinkedPart(unittest.TestCase):
 
     def test_a_closed_part_document_is_named(self):
         self.run_op(targets=["Shaft"])
+        delattr(self.links[0].LinkedObject, self.scale.PART_PROPERTY)  # a box of before the link to the part's file
         del self.parts["Shaft"]
         with self.assertRaises(Exception) as caught:
             self.run_op(targets=["Shaft"], enabled=False)
@@ -3109,6 +3204,7 @@ class JointDiagnosticsStatusLine(unittest.TestCase):
         commands.show_result_in_inspect = lambda title, payload, summary: shown.append((title, payload, summary))
         statusbar = types.ModuleType("Gui.statusbar")
         statusbar.notify = lambda text, level="message": notices.append((text, level))
+        statusbar.user_error = statusbar.user_warning = None  # options_host imports them; not used here
         app = types.SimpleNamespace(ActiveDocument=None, Console=types.SimpleNamespace(
             PrintWarning=lambda text: notices.append((text, "console-warning"))))
         with patch_modules({"FoamApp": app, "FoamGui": types.SimpleNamespace(), "Gui.commands": commands,
@@ -3189,6 +3285,10 @@ class LightweightUnderADrawingDimension(unittest.TestCase):
             obj.PropertiesList = [p for p in ("References3D", "Source") if hasattr(obj, p)]
             self.doc.add(obj)
         self.shaft.InList = [self.assembly, self.r3, self.view, self.radius]
+        from foamcad.cad import assembly_export  # noqa: PLC0415 - the views keep their lines (F-6-21)
+
+        self.addCleanup(setattr, assembly_export, "placed_compound", assembly_export.placed_compound)
+        assembly_export.placed_compound = lambda objects: ("lines", [o.Name for o in objects])
         self.housing.InList = [self.assembly, self.r3, self.view]
 
     joint = LightweightKeepsFaceJoints.joint
@@ -3300,10 +3400,11 @@ class AssemblyRefusalNoticedOnce(unittest.TestCase):
             def add_done_callback(self, callback):
                 callback(self)
 
-        self.space = {"invoke": lambda *a, **k: refusal, "tr": str, "_user_words": str,
+        self.space = {"invoke": lambda *a, **k: refusal, "tr": str, "_user_words": str, "kernel_words": str,
                       "pending": lambda value: isinstance(value, Pending),
                       "assembly_ui": types.SimpleNamespace(warn=self.warned.append),
-                      "invoke_then": lambda op, then, **k: then(refusal), "FoamApp": None, "Pending": Pending}
+                      "invoke_then": lambda op, then, **k: then(refusal), "Pending": Pending,
+                      "FoamApp": types.SimpleNamespace(ActiveDocument=None)}
         exec(source[start:end] + "\n" + source[source.index("def _run_async("):  # noqa: S102
                                                 source.index("def _owned(")], self.space)
         self.space["_user_words"] = str  # the module's own needs the GUI package
@@ -3405,7 +3506,8 @@ class DelayedAnnotationsFromTheShadowMaps(unittest.TestCase):
 
     def test_a_the_view_replays_only_annotation_paths_through_its_own_scene(self):
         source = (self.CORE / "View3DInventorViewer.cpp").read_text(encoding="utf-8")
-        redraw = source[source.index("So3DAnnotation::render = true;"):source.index("So3DAnnotation::render = false;")]
+        start = source.index("So3DAnnotation::render = true;")  # the replay; BUG-5118: a lost frame resets it earlier
+        redraw = source[start:source.index("So3DAnnotation::render = false;", start)]
         drop = redraw.index("dropPathsOutside(state, selectionRoot)")
         self.assertLess(drop, redraw.index("processDelayedPathsWithPriority"))
         self.assertLess(drop, redraw.index("getDelayedPaths(state)"))

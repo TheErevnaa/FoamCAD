@@ -101,7 +101,7 @@ class LoneNamedFaces(unittest.TestCase):
 
         faces = [(_Obj("Duct", "Solid"), [], ["inlet", ""]), (_Obj("FanDisk", "Face"), [], ["fan"]),
                  (_Obj("Plain", "Face"), [], [""])]
-        self.assertEqual(_lone_named_faces(faces), {"FanDisk"})
+        self.assertEqual(_lone_named_faces(faces), {("", "FanDisk")})
 
 
 class _Placement:
@@ -128,7 +128,7 @@ class LocatedNamedFaces(unittest.TestCase):
         from foamcad.publish.handlers import _located_named_faces
 
         sector = _Body("Sector", [0.0, 0.0, 20.0])
-        self.assertEqual(_located_named_faces([(sector, [], ["rim", "", "rim"])]), {"Sector"})
+        self.assertEqual(_located_named_faces([(sector, [], ["rim", "", "rim"])]), {("", "Sector")})
 
     def test_unnamed_or_unmoved_bodies_are_left_alone(self):
         from foamcad.publish.handlers import _located_named_faces

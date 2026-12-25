@@ -231,6 +231,30 @@ class ColumnShellBudget(unittest.TestCase):
         body = source[source.index("def compute_shell("):source.index("def _offset_shell(")]
         self.assertIn("except (ShellSplitError, ShellFaceError, ShellSlowError):", body)  # the reason is kept
 
+    def test_minutes_of_cutting_are_put_off_when_asked(self):
+        """BUG-5044: the first cut of the P911 body (a 209 x 19 pole face) ran 5 minutes, past any budget."""
+        from unittest import mock
+
+        from _module_stubs import patch_modules
+        from foamcad.direct import stack
+
+        def face(area, poles):
+            surface = type("BSplineSurface", (), {"NbUPoles": poles, "NbVPoles": 19})()
+            slab = SimpleNamespace(Solids=["slab"], isValid=lambda: True)
+            made = SimpleNamespace(Area=area, CenterOfMass=(0.0, 0.0, area), Surface=surface)
+            made.copy = lambda: SimpleNamespace(makeOffsetShape=lambda *a, **k: slab)
+            return made
+
+        for poles, put_off in ((209, True), (4, False)):
+            opened = face(1.0, 4)
+            material = SimpleNamespace(Faces=[opened, face(2.0, poles)], Edges=[],
+                                       cut=mock.Mock(side_effect=ArithmeticError("a cut was made")))
+            with patch_modules({"Part": SimpleNamespace(Face=object)}):
+                with stack.column_put_off(), self.assertRaises(stack.ShellPutOffError if put_off else ArithmeticError):
+                    stack.column_shell(material, [opened], 1.0)
+                with self.assertRaises(ArithmeticError):  # the wall itself, when nothing else is left to try
+                    stack.column_shell(material, [opened], 1.0)
+
 
 class SessionRecordPath(unittest.TestCase):
     def test_main_prints_the_session_record(self):

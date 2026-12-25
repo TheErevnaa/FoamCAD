@@ -408,6 +408,7 @@ App::DocumentObjectExecReturn* DrawViewSection::execute()
     }
 
     if (waitingForCut() || waitingForHlr()) {
+        updateMissed();
         return DrawView::execute();     //NOLINT
     }
 
@@ -468,11 +469,14 @@ void DrawViewSection::sectionExec(TopoDS_Shape& baseShape)
     if (!DU::isGuiUp()) {
         // without the gui we will never be informed of completion of the separate thread
         makeSectionCut(baseShape);
-        waitingForCut(false);
         onSectionCutFinished();
         return;
     }
 
+    // BUG-4836: here and not in the thread, a view that is deleted while it is cut has no name
+    showProgressMessage(getNameInDocument(), "is making section cut");
+    // BUG-4850: set before the thread starts, cleared in onSectionCutFinished
+    waitingForCut(true);
     try {
         // note that &m_cutWatcher in the third parameter is not strictly required,
         // but using the 4 parameter signature instead of the 3 parameter signature
@@ -486,12 +490,28 @@ void DrawViewSection::sectionExec(TopoDS_Shape& baseShape)
         // We create a lambda closure to hold a copy of baseShape.
         // This is important because this variable might be local to the calling
         // function and might get destructed before the parallel processing finishes.
-        auto lambda = [this, baseShape]{this->makeSectionCut(baseShape);};
+        auto lambda = [this, baseShape] {
+            // BUG-4836: an exception must not leave the thread, QFuture would rethrow it from
+            // waitForFinished in the destructor
+            try {
+                this->makeSectionCut(baseShape);
+            }
+            catch (const Standard_Failure& e) {
+                Base::Console().warning("DVS::makeSectionCut - %s - %s\n", Label.getValue(),
+                                        e.GetMessageString());
+            }
+            catch (const std::exception& e) {
+                Base::Console().warning("DVS::makeSectionCut - %s - %s\n", Label.getValue(), e.what());
+            }
+            catch (...) {
+                Base::Console().warning("DVS::makeSectionCut - %s - failed\n", Label.getValue());
+            }
+        };
         m_cutFuture = QtConcurrent::run(std::move(lambda));
         m_cutWatcher.setFuture(m_cutFuture);
-        waitingForCut(true);
     }
     catch (...) {
+        waitingForCut(false);
         Base::Console().message("DVS::sectionExec - failed to make section cut");
         return;
     }
@@ -499,8 +519,6 @@ void DrawViewSection::sectionExec(TopoDS_Shape& baseShape)
 
 void DrawViewSection::makeSectionCut(const TopoDS_Shape& baseShape)
 {
-    showProgressMessage(getNameInDocument(), "is making section cut");
-
     // We need to copy the shape to not modify the BRepstructure
     BRepBuilderAPI_Copy BuilderCopy(baseShape);
     TopoDS_Shape myShape = BuilderCopy.Shape();
@@ -524,7 +542,7 @@ void DrawViewSection::makeSectionCut(const TopoDS_Shape& baseShape)
         const TopoDS_Solid& s = TopoDS::Solid(expl.Current());
         FCBRepAlgoAPI_Cut mkCut(s, m_cuttingTool);
         if (!mkCut.IsDone()) {
-            Base::Console().warning("DVS: Section cut has failed in %s\n", getNameInDocument());
+            Base::Console().warning("DVS: Section cut has failed in %s\n", Label.getValue());
             continue;
         }
         builder.Add(cutPieces, mkCut.Shape());
@@ -556,10 +574,7 @@ void DrawViewSection::makeSectionCut(const TopoDS_Shape& baseShape)
                            // garbage, don't bother.
         Base::Console().warning("DVS::makeSectionCut - prism & input don not intersect - %s\n",
                                 Label.getValue());
-        return;
     }
-
-    waitingForCut(false);
 }
 
 //! position, scale and rotate shape for buildGeometryObject
@@ -620,6 +635,7 @@ TopoDS_Shape DrawViewSection::makeCuttingTool(double shapeSize)
 
 void DrawViewSection::onSectionCutFinished()
 {
+    waitingForCut(false);  // BUG-4850: also when the cut was empty or failed
     if (DU::isGuiUp()) {
         QObject::disconnect(connectCutWatcher);
         // FoamCAD (BUG-4612): Undo took this section out of the document while its cut ran; it has no

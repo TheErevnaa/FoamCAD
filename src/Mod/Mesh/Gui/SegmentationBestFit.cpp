@@ -36,6 +36,7 @@
 #include <App/DocumentObjectGroup.h>
 #include <Gui/Command.h>
 #include <Gui/Selection/SelectionObject.h>
+#include <Gui/SpinBox.h>
 #include <Mod/Mesh/App/Core/Approximation.h>
 #include <Mod/Mesh/App/Core/Segmentation.h>
 #include <Mod/Mesh/App/MeshFeature.h>
@@ -230,7 +231,7 @@ ParametersDialog::ParametersDialog(
         label->setText(it.first);
         layout->addWidget(label, index, 0, 1, 1);
 
-        QDoubleSpinBox* doubleSpinBox = new QDoubleSpinBox(groupBox);
+        QDoubleSpinBox* doubleSpinBox = new Gui::DecimalSpinBox(groupBox);
         doubleSpinBox->setObjectName(it.first);
         doubleSpinBox->setRange(-std::numeric_limits<int>::max(), std::numeric_limits<int>::max());
         doubleSpinBox->setValue(it.second);

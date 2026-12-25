@@ -128,7 +128,7 @@ def run():
         check(ok, '%s: opens armed with nothing selected' % label)
         if ok:
             text = status(dock)
-            check('WAITING' in text, '%s: previews WAITING with empty lists (%r)' % (label, text))
+            check('waiting' in text.lower(), '%s: previews WAITING with empty lists (%r)' % (label, text))
             prompt = child(dock, QtWidgets.QLabel, 'FoamCADPickPrompt')
             check(prompt is not None and prompt.text().startswith('Pick'),
                   '%s: the prompt says what to pick (%r)' % (label, prompt and prompt.text()))
@@ -136,7 +136,13 @@ def run():
 
     def commit(label, dock, before, enter=False, made=1):
         text = status(dock)
-        check('review' in text and 'WAITING' not in text and 'refused' not in text,
+        for _ in range(100):  # the exact preview is computed in the background
+            if 'running' not in text.lower():
+                break
+            settle(200)
+            text = dock._foamcad_status.text()
+        check('review' in text and not any(word in text.lower() for word in (
+                  'running', 'waiting', 'refused', 'failed', 'not applied')),
               '%s: preview shown once the lists are complete (%r)' % (label, text))
         if enter:
             QtTest.QTest.keyClick(viewport(), QtCore.Qt.Key_Return)
@@ -233,7 +239,7 @@ def run():
         if dock is not None:
             pick('Prof')
             text = status(dock)
-            check(listed(dock, 'profiles') == ['Prof'] and 'WAITING' in text and 'path' in text,
+            check(listed(dock, 'profiles') == ['Prof'] and 'waiting' in text.lower() and 'path' in text,
                   'Sweep: one profile previews WAITING for the path (%r)' % text)
             child(dock, QtWidgets.QRadioButton, 'FoamCADPickTarget_path').click()
             settle(150)

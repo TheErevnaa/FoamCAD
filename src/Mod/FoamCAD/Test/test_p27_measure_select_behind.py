@@ -113,7 +113,7 @@ class WiringTests(unittest.TestCase):
         behind = source[source.index("def select_behind("):source.index("class _Observer")]
         self.assertIn("getObjectsInfo(view.getCursorPos() if at is None else at)", behind)
         self.assertIn("_highlight_face(", behind)
-        self.assertIn("statusBar().showMessage(text", behind)
+        self.assertIn("say(text", behind)
 
 
 if __name__ == "__main__":

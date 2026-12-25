@@ -1,17 +1,17 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Run in Distribution/gui_evidence.py: BUG-2446, a tool does not remember a value that describes one model.
 
-A tool opens with the options it was last applied with (2C.5), except a field defined ``remember=False``: a
-flow direction or axis, a direction/normal/side reference, a plane, a target. Driven through the real
-commands and Options cards on two bodies:
+Since PLAN-027 lane B (`options_host.RECALL_LAST_USED` is off, BUG-3678 and others) every tool opens at its
+declared defaults, so the preset and the template are not carried either. Driven through the real commands and
+Options cards on two bodies:
 
 * Refinement Volume (the tool whose remembered flow failed in cfd_solver_prep_gui_check): applied on body A
-  with the wake preset and flow +y; opened on body B the flow shows its default (None) and the preset its
-  last value (wake); then the exact cfd_solver_prep case "wake with no flow direction is refused naming the
+  with the wake preset and flow +y, nothing is stored; opened on body B the flow and the preset show their
+  default (None); with the preset set to wake the exact cfd_solver_prep case "wake with no flow direction is refused naming the
   flow" holds, with nothing committed.
-* The same on B after a stored memory from an old profile holding flow "+x": the "+x" is dropped.
+* The same on B after a stored memory from an old profile holding flow "+x" and the preset: neither is used.
 * Create Enclosure: applied on A with flow +y and a non-default Template; opened on B the flow axis shows
-  +x (its default) and the Template the last value.
+  +x and the Template External, their defaults.
 
 Prints ``[PASS]``/``[FAIL]`` lines and a final summary; exits 1 on any failure.
 
@@ -161,8 +161,7 @@ def main():
             choose(form, "flow_axis", "+y")
             enter_commits(doc, form, "refinement on A (wake, flow +y)")
             carry = options_host.load_options(REFINE).get("carry", {})
-            check("refinement memory keeps the preset, not the flow (%s)" % sorted(carry),
-                  "preset" in carry and "flow_axis" not in carry)
+            check("refinement stores neither the flow nor the preset (%s)" % sorted(carry), not carry)
         close_form()
 
         select(doc, "BodyB")
@@ -171,8 +170,8 @@ def main():
         if form is not None:
             check("refinement on B: flow shows its default None (%r)" % text_of(form, "flow_axis"),
                   text_of(form, "flow_axis") == "None")
-            check("refinement on B: the preset shows its last value wake (%r)" % text_of(form, "preset"),
-                  text_of(form, "preset") == "wake")
+            check("refinement on B: the preset shows its default None (%r)" % text_of(form, "preset"),
+                  text_of(form, "preset") == "None")
             choose(form, "preset", "wake")  # cfd_solver_prep's case: the wake preset, no flow chosen
             refused_naming_flow(doc, form, "refinement on B after a remembered flow")
         close_form()
@@ -186,8 +185,9 @@ def main():
         if form is not None:
             check("old memory: the stored flow +x is dropped (%r)" % text_of(form, "flow_axis"),
                   text_of(form, "flow_axis") == "None")
-            check("old memory: the stored preset is kept (%r)" % text_of(form, "preset"),
-                  text_of(form, "preset") == "wake")
+            check("old memory: the stored preset is not used (%r)" % text_of(form, "preset"),
+                  text_of(form, "preset") == "None")
+            choose(form, "preset", "wake")
             refused_naming_flow(doc, form, "old memory")
         close_form()
 
@@ -208,8 +208,8 @@ def main():
         if form is not None:
             check("enclosure on B: flow axis shows its default +x (%r)" % text_of(form, "flow_axis"),
                   text_of(form, "flow_axis") == "+x")
-            check("enclosure on B: the template shows its last value %r (%r)" % (template, text_of(form, "template")),
-                  text_of(form, "template") == template)
+            check("enclosure on B: the template shows its default External, not %r (%r)"
+                  % (template, text_of(form, "template")), text_of(form, "template") == "External")
         close_form()
     except Exception:  # noqa: BLE001 - a raise is a failed check, not a stopped run
         traceback.print_exc()

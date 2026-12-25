@@ -196,6 +196,8 @@ def bug2911():
 
 def bug2912():
     e = Env("W4E2912")
+    for name in ("Assembly", "LA", "LB", "X"):  # names that do not exist are told first
+        e.doc.addObject("Part::Box", name)
     r = e.run("CAD.CONTEXT.SKETCH", assembly="Assembly", host="LA", sibling="LB", object="X", kind="edge_set",
               subelement="Edge1", quiet=True)
     check(not r.succeeded and "edge_set" in _text(r) and "CAD.CONTEXT.REFERENCE" in _text(r),

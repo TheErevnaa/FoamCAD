@@ -13,7 +13,7 @@ effect". Here each key is varied on a fixture where it must change something, re
   CAD.ASSEMBLY.PLACE relative_rotation      30 deg then 30 deg relative is 60 deg; absolute stays 30 deg
   DIRECT.MOVE.COMPONENT relative_rotation   same, through the direct-move path
   DIRECT.MOVE.COMPONENT frame               position (0,0,0) in Local vs World inside a sub-assembly placed at x=100
-  CAD.ASSEMBLY.REPLACE tolerance            a face 0.05 mm off is unmapped at 0.01 mm and kept at 0.1 mm
+  CAD.ASSEMBLY.REPLACE tolerance            a side of 0.05 mm more radius is unmapped at 0.01 mm and kept at 0.1 mm
   CAD.ASSEMBLY.REPLACE unmapped             suspend / remove / refuse a joint with no match on the new part
   CAD.CONTEXT.REFERENCE object              picks which shape of a two-shape part the datum is read from
 
@@ -84,11 +84,16 @@ def payload(result, kind="assembly_operation"):
     return next((a.payload for a in result.artifacts if a.kind == kind), {})
 
 
-def two_boxes(name, b_length=10.0, place_b=(40, 0, 0)):
-    """PartA and PartB (10 mm boxes, B's length variable) in Asm, LA grounded, LB placed at place_b."""
+def two_boxes(name, b_length=10.0, place_b=(40, 0, 0), pin=False):
+    """PartA and PartB (10 mm boxes, B's length variable) in Asm, LA grounded, LB placed at place_b. `pin`: PartB is a
+    cylinder of 5 mm radius; a mate on its side goes to another radius only within the tolerance, while a plane face
+    of the same direction takes the mate at any distance (F-6-26)."""
     m = Model(name)
     m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartA", length=mm(10), width=mm(10), height=mm(10))
-    m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartB", length=mm(b_length), width=mm(10), height=mm(10))
+    if pin:
+        m.must("CAD.PRIMITIVE.CREATE", kind="cylinder", name="PartB", radius=mm(5), height=mm(10))
+    else:
+        m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartB", length=mm(b_length), width=mm(10), height=mm(10))
     m.must("CAD.ASSEMBLY.CREATE", name="Asm")
     m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="PartA", name="LA")
     m.must("CAD.ASSEMBLY.INSERT", fix_first=False, assembly="Asm", source="PartB", name="LB")
@@ -164,10 +169,10 @@ def mate_keep_position():
     check("keep_position=False snaps LB onto LA's +x face (x=10)", xs.get(False) == 10.0, xs)
 
 
-def configured(m):
-    """PartB's length is parameter L (10 mm); configuration Long sets 30 mm."""
+def configured(m, size="Length"):
+    """PartB's length (or radius) is parameter L (10 mm); configuration Long sets 30 mm."""
     m.must("PARAM.REGISTER", name="L", value=mm(10), minimum=mm(1))
-    m.must("PARAM.BIND.PROPERTY", parameter="l", object="PartB", property="Length")
+    m.must("PARAM.BIND.PROPERTY", parameter="l", object="PartB", property=size)
     m.must("PARAM.REGENERATE", values={})
     m.must("PARAM.CONFIG.ADD", name="Long", values={"l": mm(30)})
 
@@ -199,12 +204,12 @@ def configure_refresh():
 def configure_unmapped():
     outcome = {}
     for action in ("suspend", "remove", "refuse"):
-        m = two_boxes("L5CfgUnmapped")
+        m = two_boxes("L5CfgUnmapped", pin=True)
         try:
-            configured(m)
-            # a Lock on LB's +x face (x=10 locally); in Long it is at x=30, so the connector has no match
+            configured(m, "Radius")
+            # a Lock on the side of the pin; in Long its radius is another one, so the connector has no match
             m.must("CAD.ASSEMBLY.MATE.CREATE", assembly="Asm", mate_type="Lock", reference1="Asm.LA.Face1",
-                   reference2="Asm.LB.Face2", keep_position=True, name="J")
+                   reference2="Asm.LB.Face1", keep_position=True, name="J")
             joint = joints(m)[0].Name
             r = m.run("CAD.ASSEMBLY.OCCURRENCE.CONFIGURE", assembly="Asm", targets=["LB"], configuration="Long",
                       unmapped=action)
@@ -258,18 +263,18 @@ def move_frame():
 def replace_tolerance():
     out = {}
     for tolerance in (0.01, 0.1):
-        m = two_boxes("L5RepTol")
+        m = two_boxes("L5RepTol", pin=True)
         try:
-            m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartB2", length=mm(10.05), width=mm(10), height=mm(10))
+            m.must("CAD.PRIMITIVE.CREATE", kind="cylinder", name="PartB2", radius=mm(5.05), height=mm(10))
             m.must("CAD.ASSEMBLY.MATE.CREATE", assembly="Asm", mate_type="Lock", reference1="Asm.LA.Face1",
-                   reference2="Asm.LB.Face2", keep_position=True)
+                   reference2="Asm.LB.Face1", keep_position=True)
             r = m.run("CAD.ASSEMBLY.REPLACE", assembly="Asm", target="LB", source="PartB2", tolerance=mm(tolerance))
             data = payload(r)
             out[tolerance] = {"ok": r.succeeded, "unmapped": len(data.get("unmapped") or []),
                               "kept": len(data.get("kept") or []) + len(data.get("remapped") or [])}
         finally:
             m.close()
-    check("REPLACE tolerance=0.01 mm: the face 0.05 mm off is unmapped", out.get(0.01, {}).get("unmapped") == 1, out)
+    check("REPLACE tolerance=0.01 mm: the side of 0.05 mm more radius is unmapped", out.get(0.01, {}).get("unmapped") == 1, out)
     check("REPLACE tolerance=0.1 mm: the same face is matched", out.get(0.1, {}).get("unmapped") == 0
           and out.get(0.1, {}).get("kept", 0) >= 1, out)
 
@@ -277,11 +282,11 @@ def replace_tolerance():
 def replace_unmapped():
     outcome = {}
     for action in ("suspend", "remove", "refuse"):
-        m = two_boxes("L5RepUnmapped")
+        m = two_boxes("L5RepUnmapped", pin=True)
         try:
-            m.must("CAD.PRIMITIVE.CREATE", kind="box", name="PartB3", length=mm(20), width=mm(10), height=mm(10))
+            m.must("CAD.PRIMITIVE.CREATE", kind="cylinder", name="PartB3", radius=mm(20), height=mm(10))
             m.must("CAD.ASSEMBLY.MATE.CREATE", assembly="Asm", mate_type="Lock", reference1="Asm.LA.Face1",
-                   reference2="Asm.LB.Face2", keep_position=True)
+                   reference2="Asm.LB.Face1", keep_position=True)
             joint = joints(m)[0].Name
             r = m.run("CAD.ASSEMBLY.REPLACE", assembly="Asm", target="LB", source="PartB3", unmapped=action)
             after = m.get(joint)

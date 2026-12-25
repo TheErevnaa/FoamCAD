@@ -87,7 +87,8 @@ private:
         const std::string&,
         std::vector<App::DocumentObject*>&
     );
-    void loadColors(Part::Feature* part, const TopoDS_Shape& aShape);
+    /// The colours of the faces of aShape, in the order the faces have in the shape given to the part
+    void loadColors(Part::Feature* part, const TopoDS_Shape& aShape, const TopoDS_Shape& partShape);
     virtual void applyColors(Part::Feature*, const std::vector<Base::Color>&)
     {}
     static void tryPlacementFromLoc(App::GeoFeature*, const TopLoc_Location&);

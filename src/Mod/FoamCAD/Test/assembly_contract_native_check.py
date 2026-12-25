@@ -316,10 +316,14 @@ def main():
         assert ground_joint.ObjectToGround is remote_link
         assert any(ground_joint in g.Group for g in nested_obj.Group
                    if g.TypeId == "Assembly::JointGroup")
-        _run(facade, graph, serial, "CAD.ASSEMBLY.DELETE.OCCURRENCE", succeeds=False,
-             assembly=nested, target=remote_link.Name)
-        assert remote_link in nested_obj.Group
-        print("[PASS] grounded occurrence reparents with its ground joint and refuses delete")
+        grounded, ground_name = remote_link.Name, ground_joint.Name
+        _run(facade, graph, serial, "CAD.ASSEMBLY.DELETE.OCCURRENCE",
+             assembly=nested, target=grounded)
+        assert doc.getObject(grounded) is None and doc.getObject(ground_name) is None  # BUG-5008
+        doc.undo()
+        remote_link, ground_joint = doc.getObject(grounded), doc.getObject(ground_name)
+        assert remote_link in nested_obj.Group and ground_joint.ObjectToGround is remote_link
+        print("[PASS] grounded occurrence reparents with its ground joint and is deleted with it")
 
         original_name = local_link.Name
         _run(facade, graph, serial, "CAD.ASSEMBLY.DELETE.OCCURRENCE",

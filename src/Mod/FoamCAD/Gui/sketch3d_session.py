@@ -22,11 +22,12 @@ A drag still rotates the view; only a click places. Esc or Cancel drops the sess
 
 from __future__ import annotations
 
+from foamcad.cad.number_text import read_list
 from . import surface_params as sp
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 KIND_LABELS = {"Line": "line", "Polyline": "polyline", "Spline": "spline", "Point": "point"}
 EDIT_LABELS = {"Add element": "add", "Move point": "move_point", "Delete element": "delete",
@@ -57,7 +58,7 @@ MARKER_COLOUR = (0.95, 0.55, 0.1)
 
 def _numbers(text, count, what):
     try:
-        values = [float(p) for p in str(text).replace(";", ",").split(",") if p.strip()]
+        values = read_list(str(text), count)
     except ValueError:
         raise ValueError(tr("{what}: numbers separated by commas, e.g. 10, 0, 5").format(what=what)) from None
     if len(values) != count:
@@ -87,7 +88,11 @@ def parse_point_text(token):
         if not tail:
             raise ValueError(tr("{token!r}: an edge point is 'Obj.EdgeN@t' (0..1) or 'Obj.EdgeN@x, y, z'").format(
                                  token=token))
-        if "," in tail:
+        try:
+            place = len(read_list(tail, 1)) == 1
+        except ValueError:
+            place = False
+        if not place:
             return {"edge": head, "near": _mm3(_numbers(tail, 3, token))}
         return {"edge": head, "t": _numbers(tail, 1, token)[0]}
     if ".Face" in head:
@@ -327,11 +332,28 @@ class Sketch3DSession:  # pragma: no cover - GUI
                         *plane_of(self.plane, self._work_plane() if self.plane == "work" else None))
         return focal if hit is None else hit
 
-    def _edge_hit(self, shape, pixel):
-        """(edge number, point) of the edge of *shape* nearest the click when within SNAP_PX, else None."""
+    @staticmethod
+    def _shown_frame(info, obj):
+        """BUG-4826: (what takes a point of *obj*'s shape to where the view draws it, whether *obj* itself stands
+        there). It does not where the click hit a link's copy of it: a snap on that copy would name the original."""
+        from foamcad.cad.partdesign import container_frame  # noqa: PLC0415
+
+        frame = container_frame(obj)
+        parent, sub = info.get("ParentObject"), info.get("SubName") or ""
+        if parent is None or "." not in sub:
+            return frame, True
+        shown = parent.getSubObject(sub.rpartition(".")[0] + ".", retType=3)
+        own = getattr(obj, "Placement", None)
+        if shown is None or own is None or shown.isSame(frame.multiply(own), 1e-7):
+            return frame, True
+        return shown.multiply(own.inverse()), False
+
+    def _edge_hit(self, shape, pixel, frame):
+        """(edge number, point) of the edge of *shape* (drawn through *frame*) nearest the click when within SNAP_PX,
+        else None."""
         best = None
         for index, edge in enumerate(shape.Edges[:EDGE_SCAN_LIMIT], 1):
-            points = [_plain(p) for p in edge.discretize(Number=EDGE_SAMPLES)]
+            points = [_plain(frame.multVec(p)) for p in edge.discretize(Number=EDGE_SAMPLES)]
             screen = [self._screen(p) for p in points]
             for i in range(len(points) - 1):
                 (ax, ay), (bx, by) = screen[i], screen[i + 1]
@@ -361,12 +383,18 @@ class Sketch3DSession:  # pragma: no cover - GUI
             return {"plane": obj.Name, "point": list(at)}, at, f"datum plane {obj.Name}"
         if obj is None or not sub:
             return list(at), at, "free"
+        frame, itself = self._shown_frame(info, obj)
         for index, vertex in enumerate(shape.Vertexes, 1):  # a vertex within SNAP_PX wins over edge and face
-            x, y = self._screen(vertex.Point)
+            corner = _plain(frame.multVec(vertex.Point))
+            x, y = self._screen(corner)
             if (x - pixel[0]) ** 2 + (y - pixel[1]) ** 2 <= SNAP_PX ** 2:
-                return ({"vertex": f"{obj.Name}.Vertex{index}"}, _plain(vertex.Point),
-                        f"vertex {obj.Name}.Vertex{index}")
-        hit = self._edge_hit(shape, pixel)
+                if not itself:
+                    return list(corner), corner, "free"
+                return {"vertex": f"{obj.Name}.Vertex{index}"}, corner, f"vertex {obj.Name}.Vertex{index}"
+        hit = self._edge_hit(shape, pixel, frame)
+        if not itself:
+            at = at if hit is None else hit[1]
+            return list(at), at, "free"
         if hit is not None:  # an edge within SNAP_PX of the click wins over the face behind it
             return {"edge": f"{obj.Name}.Edge{hit[0]}", "near": list(hit[1])}, hit[1], f"edge {obj.Name}.Edge{hit[0]}"
         if sub.startswith("Edge"):  # the kernel turns near into the edge parameter when the point is made
@@ -400,7 +428,7 @@ class Sketch3DSession:  # pragma: no cover - GUI
         try:
             spec, at, label = self.snap_at(pixel)
         except Exception as exc:  # noqa: BLE001 - shown; the click places nothing
-            self.status(f"3D sketch: cannot place a point here ({exc})")
+            self.status(f"3D sketch: cannot place a point here ({kernel_words(exc)})")
             return None
         self.last, self.last_at = (spec, label), at
         self.status(f"3D sketch: point at {label}  ({_g(at[0])}, {_g(at[1])}, {_g(at[2])})")
@@ -438,13 +466,17 @@ class ClickSession(Sketch3DSession):  # pragma: no cover - GUI
     def __init__(self, view, name, place, closes=None, status=None, paused=None):
         self.name, self.place, self.closes = name, place, closes
         self.paused = paused or (lambda: False)
-        self.mode = view.getSceneGraph().getField("selectionMode")
         super().__init__(view, lambda _text: place(self.last_at), status)
         self.select(False)
 
     def select(self, on):
-        if self.mode is not None:
-            self.mode.set("ON" if on else "OFF")
+        # F-13-6: asked of the view each time. A kept field outlives the view's scene graph and is then freed memory.
+        try:
+            mode = self.view.getSceneGraph().getField("selectionMode")
+        except (AttributeError, RuntimeError):  # the view is closed
+            return
+        if mode is not None:
+            mode.set("ON" if on else "OFF")
 
     def click(self, pixel):
         hit = own_point([self._screen(p) for p in self.points], pixel)

@@ -905,7 +905,7 @@ void DSHArcSlotController::addConstraints()
         if (handler->constructionMethod() == DrawSketchHandlerArcSlot::ConstructionMethod::ArcSlot) {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('Distance',%d,%d,%d,%d,%.17g)) ",
                 firstCurve,
                 3,
                 firstCurve + 2,
@@ -916,7 +916,7 @@ void DSHArcSlotController::addConstraints()
         else {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
                 firstCurve,
                 fabs(radius)
             );
@@ -926,7 +926,7 @@ void DSHArcSlotController::addConstraints()
     auto constraintArcAngle = [&]() {
         Gui::cmdAppObjectArgs(
             obj,
-            "addConstraint(Sketcher.Constraint('Angle',%d,%f)) ",
+            "addConstraint(Sketcher.Constraint('Angle',%d,%.17g)) ",
             firstCurve,
             fabs(handler->arcAngle)
         );
@@ -936,7 +936,7 @@ void DSHArcSlotController::addConstraints()
         if (handler->constructionMethod() == DrawSketchHandlerArcSlot::ConstructionMethod::ArcSlot) {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('Radius',%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('Radius',%d,%.17g)) ",
                 firstCurve + 2,
                 fabs(slotRadius)
             );
@@ -944,7 +944,7 @@ void DSHArcSlotController::addConstraints()
         else {
             Gui::cmdAppObjectArgs(
                 obj,
-                "addConstraint(Sketcher.Constraint('Distance',%d,%f)) ",
+                "addConstraint(Sketcher.Constraint('Distance',%d,%.17g)) ",
                 firstCurve + 2,
                 fabs(slotRadius)
             );

@@ -18,6 +18,7 @@ from ..facade.dispatch import HandlerContext
 from ..facade.envelope import EntityRef, OperationArtifact
 from ..facade.params import input_error
 from .handlers import GeometryError, _object, _recompute, _foamcad
+from .sketch_datum import datum_problem, size_problem
 from .sketch_poles import expose_internal_geometry
 from .units import UnitError, to_deg, to_mm, to_scalar
 
@@ -417,13 +418,15 @@ def replace_sketch_geometry(ctx: HandlerContext) -> None:
         plan.append((sketch, indices, built))
     payloads = []
     for sketch, indices, built in plan:
+        before = edit_snapshot(sketch)
         if indices:
             sketch.delGeometries(indices)
+        changes = edit_changes(sketch, before)
         first = sketch.addGeometry([geometry for _, geometry in built], False)
         first = first[0] if isinstance(first, (list, tuple)) else first
         ctx.modified.append(EntityRef("object", sketch.Name))
         payloads.append({"sketch": sketch.Name, "deleted": indices, "geometry": [kind for kind, _ in built],
-                         "geometry_indices": list(range(int(first), int(first) + len(built)))})
+                         "geometry_indices": list(range(int(first), int(first) + len(built))), **changes})
     try:
         _recompute(ctx, plan[0][0])
     except GeometryError as exc:
@@ -541,11 +544,23 @@ def _index(value: Any, *, name: str, count: int) -> int:
 H_AXIS, V_AXIS = -1, -2
 
 
-def _other(value: Any, *, count: int, axes: tuple = ()) -> int:
-    """other_geometry: a geometry index, or one of *axes* (H_AXIS, V_AXIS)."""
+def _other(sketch, value: Any, *, count: int, axes: tuple = (), name: str = "other_geometry") -> int:
+    """A second geometry: a geometry index, one of *axes* (H_AXIS, V_AXIS), or a linked curve of the model (-3, -4,
+    ... in the order they were linked)."""
     if value in axes and not isinstance(value, bool):
         return value
-    return _index(value, name="other_geometry", count=count)
+    if isinstance(value, int) and value <= -3:
+        linked = len(sketch.ExternalGeo) - 2
+        if -value - 2 > linked:
+            raise GeometryError(f"{name} {value} names no external geometry of the sketch: it has {linked} linked "
+                                "curve(s), numbered -3 and down")
+        return value
+    return _index(value, name=name, count=count)
+
+
+def _curve(sketch, number: int):
+    """The curve *number* names: the sketch's own, or a linked one (-3 and down)."""
+    return sketch.Geometry[number] if number >= 0 else sketch.ExternalGeo[-number - 1]
 
 
 def _endpoint(value: Any, name: str, *, centre: bool = False) -> int:
@@ -604,6 +619,36 @@ def add_sketch_constraint(ctx: HandlerContext) -> None:
         object.__setattr__(ctx.command, "params", original)
 
 
+def edit_snapshot(sketch) -> tuple:
+    """What `edit_changes` compares: {geometry id: index} and the constraints with their curves named by id."""
+    numbers = {int(sketch.getGeometryId(index)): index for index in range(int(sketch.GeometryCount))}
+    ids = {index: number for number, index in numbers.items()}
+    held = []
+    for index, c in enumerate(sketch.Constraints):
+        refs = [(geo, pos) for geo, pos in ((c.First, c.FirstPos), (c.Second, c.SecondPos), (c.Third, c.ThirdPos))
+                if geo != -2000]
+        key = (c.Type, tuple((ids.get(geo, geo) if geo >= 0 else geo, geo >= 0, pos) for geo, pos in refs))
+        held.append((key, {"index": index, "type": c.Type, "name": c.Name, "geometry": [geo for geo, _pos in refs]}))
+    return numbers, held
+
+
+def edit_changes(sketch, before) -> dict:
+    """BUG-4866: what an edit that deletes or splits curves did beside its own result, since `edit_snapshot`:
+    ``removed_constraints`` (as they were) and ``geometry_map`` {old index: new index, None when gone}, only the
+    indices that changed."""
+    numbers, held = edit_snapshot(sketch)
+    left = [key for key, _said in held]
+    removed = []
+    for key, said in before[1]:
+        if key in left:
+            left.remove(key)
+        else:
+            removed.append(said)
+    return {"removed_constraints": removed,
+            "geometry_map": {str(index): numbers.get(number) for number, index in before[0].items()
+                             if numbers.get(number) != index}}
+
+
 def _add_sketch_constraint(ctx: HandlerContext) -> None:
     Sketcher = __import__("Sketcher")
     sketch = _sketch(ctx)
@@ -611,10 +656,10 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
     kind = str(_require(ctx, "constraint")).lower()
     count = int(getattr(sketch, "GeometryCount", 0))
     geometry = _index(_require(ctx, "geometry"), name="geometry", count=count)
-    axis = None
+    axis = first = None
     if kind in _GEOMETRIC:
         if kind == "coincident":
-            other = _other(_require(ctx, "other_geometry"), count=count, axes=(H_AXIS,))
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count, axes=(H_AXIS,))
             # BUG-2911: a centre (3) is a point too -- a circle's centre, or a B-spline pole (`pole`)
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             other_point = _endpoint(_require(ctx, "other_point"), "other_point", centre=True)
@@ -624,30 +669,30 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
         elif kind in {"horizontal", "vertical", "block"}:
             constraint = Sketcher.Constraint(_GEOMETRIC[kind], geometry)
         elif kind == "concentric":
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count)
             constraint = Sketcher.Constraint("Coincident", geometry, 3, other, 3)
         elif kind == "collinear":
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count)
             for number in (geometry, other):
-                if sketch.Geometry[number].TypeId != "Part::GeomLineSegment":
+                if _curve(sketch, number).TypeId != "Part::GeomLineSegment":
                     raise GeometryError(f"collinear applies to two lines; geometry {number} is not a line")
             constraint = Sketcher.Constraint("Tangent", geometry, other)
         elif kind == "point_on_object":
-            other = _other(_require(ctx, "other_geometry"), count=count, axes=(H_AXIS, V_AXIS))
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count, axes=(H_AXIS, V_AXIS))
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             constraint = Sketcher.Constraint("PointOnObject", geometry, point, other)
         elif kind == "midpoint":
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
-            if sketch.Geometry[other].TypeId != "Part::GeomLineSegment":
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count)
+            if _curve(sketch, other).TypeId != "Part::GeomLineSegment":
                 raise GeometryError("midpoint puts a point at the middle of a line; other_geometry "
                                     f"{other} is not a line")
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             constraint = Sketcher.Constraint("Symmetric", other, 1, other, 2, geometry, point)
         elif kind == "symmetric":
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count)
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             other_point = _endpoint(_require(ctx, "other_point"), "other_point", centre=True)
-            about = _index(_require(ctx, "about_geometry"), name="about_geometry", count=count)
+            about = _other(sketch, _require(ctx, "about_geometry"), count=count, name="about_geometry")
             if "about_point" in params:
                 about_point = _endpoint(params["about_point"], "about_point", centre=True)
                 constraint = Sketcher.Constraint("Symmetric", geometry, point, other, other_point,
@@ -660,7 +705,7 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
             first = sketch.addConstraint(Sketcher.Constraint("DistanceX", -1, 1, geometry, point, where.x))
             constraint = Sketcher.Constraint("DistanceY", -1, 1, geometry, point, where.y)
         elif kind == "tangent" and "point" in params:
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count)
             if 3 in (params.get("point"), params.get("other_point")):
                 # BUG-2911: a centre or a B-spline pole is not on its curve; tangency joins curve ends
                 raise GeometryError("tangent at a point joins two curve ends (1 or 2); a centre or a B-spline "
@@ -669,7 +714,7 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
             other_point = _endpoint(_require(ctx, "other_point"), "other_point")
             constraint = Sketcher.Constraint("Tangent", geometry, point, other, other_point)
         else:
-            other = _index(_require(ctx, "other_geometry"), name="other_geometry", count=count)
+            other = _other(sketch, _require(ctx, "other_geometry"), count=count)
             constraint = Sketcher.Constraint(_GEOMETRIC[kind], geometry, other)
     elif kind in _DIMENSIONAL:
         if kind == "distance":
@@ -685,8 +730,9 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
             if sketch.Geometry[geometry].TypeId not in _ELLIPTIC:
                 raise GeometryError(f"{kind} applies to an ellipse or arc of ellipse")
             value = to_mm(_require(ctx, "value"))
-            if value <= 0:
-                raise GeometryError(f"{kind} must be greater than zero")
+            problem = size_problem(kind, value)
+            if problem:
+                raise GeometryError(problem)
             axis = _ellipse_axis(sketch, geometry, major=kind == "major_radius")
             constraint = Sketcher.Constraint("Distance", axis, 2 * value)
         elif kind == "angle":
@@ -697,7 +743,7 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
             if "other_geometry" in params:
                 # P24-W1A2 (BUG-3105 T196): the angle between two lines, as the GUI's Angle tool makes it for
                 # two selected edges; without other_geometry it stays the line's angle to the sketch X axis.
-                other = _index(params["other_geometry"], name="other_geometry", count=count)
+                other = _other(sketch, params["other_geometry"], count=count)
                 constraint = Sketcher.Constraint("Angle", geometry, other, angle)
             else:
                 constraint = Sketcher.Constraint("Angle", geometry, angle)
@@ -706,12 +752,15 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
             point = _endpoint(_require(ctx, "point"), "point", centre=True)
             value = to_mm(_require(ctx, "value"))
             if "other_geometry" in params:
-                other = _index(params["other_geometry"], name="other_geometry", count=count)
+                other = _other(sketch, params["other_geometry"], count=count)
                 other_point = _endpoint(_require(ctx, "other_point"), "other_point", centre=True)
                 constraint = Sketcher.Constraint(native, geometry, point, other, other_point, value)
             else:
                 # Without a second point the distance is from the sketch origin.
                 constraint = Sketcher.Constraint(native, geometry, point, value)
+        problem = "" if axis is not None or kind == "angle" else datum_problem(sketch, constraint, kind, value)
+        if problem:
+            raise GeometryError(problem)
     else:
         raise GeometryError("constraint must be a supported geometric or dimensional type")
 
@@ -732,6 +781,8 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
             payload={"constraint_index": int(constraint_index), "constraint": kind, "sketch": sketch.Name,
                      # The ellipse's turn stays free; an angle on this line holds it.
                      **({"axis_line": axis} if axis is not None else {}),
+                     # BUG-4866: a lock is two dimensions, constraint_index the second
+                     **({"constraint_indices": [int(first), int(constraint_index)]} if first is not None else {}),
                      "status": _status(sketch)},
         )
     )
@@ -746,13 +797,15 @@ def delete_sketch_geometry(ctx: HandlerContext) -> None:
         raise GeometryError("geometry must name at least one geometry index")
     count = int(getattr(sketch, "GeometryCount", 0))
     indices = sorted({_index(item, name="geometry", count=count) for item in values})
+    before = edit_snapshot(sketch)
     sketch.delGeometries(indices)
     ctx.modified.append(EntityRef("object", sketch.Name))
     _recompute(ctx, sketch)
     ctx.artifacts.append(
         OperationArtifact(
             kind="sketch_geometry_deleted",
-            payload={"geometry_indices": indices, "sketch": sketch.Name, "status": _status(sketch)},
+            payload={"geometry_indices": indices, "sketch": sketch.Name, **edit_changes(sketch, before),
+                     "status": _status(sketch)},
         )
     )
 
@@ -926,7 +979,7 @@ def sketch_fillet(ctx: HandlerContext) -> None:
         return {index: geometry.length() for index, geometry in enumerate(sketch.Geometry)
                 if type(geometry).__name__ == "ArcOfCircle"}
 
-    arcs = []
+    arcs, before = [], edit_snapshot(sketch)
     for job in jobs:
         directions, lengths = lines(), arc_lengths()
         pair = corner_curves(sketch, *job) if corners else job
@@ -965,6 +1018,6 @@ def sketch_fillet(ctx: HandlerContext) -> None:
     ctx.artifacts.append(
         OperationArtifact(
             kind="sketch_fillet",
-            payload={"arcs": arcs, "radius_mm": radius, "sketch": sketch.Name},
+            payload={"arcs": arcs, "radius_mm": radius, "sketch": sketch.Name, **edit_changes(sketch, before)},
         )
     )

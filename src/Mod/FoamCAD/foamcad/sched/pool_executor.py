@@ -55,6 +55,8 @@ class PoolExecutor(ExecutorBase):
         # slot name -> task_id. 2D.2a: an application pool shares one record between every document's executor (a
         # worker runs one task at a time whichever document it is for); a private pool has none.
         self.busy: dict = getattr(pool, "busy", None) if isinstance(getattr(pool, "busy", None), dict) else {}
+        # slot name -> threads of the task it runs (or last ran), shared like `busy` (BUG-4808)
+        self.shares: dict = getattr(pool, "shares", None) if isinstance(getattr(pool, "shares", None), dict) else {}
         self.seen: dict = {}      # slot name -> pool generation the replica record belongs to
         self.killed: list = []
         self.file_synced: set = set()   # slots whose replica was built from the master's file (BUG-2218)
@@ -75,12 +77,24 @@ class PoolExecutor(ExecutorBase):
         from ..replica.sliced_snapshot import register_copy_dir  # noqa: PLC0415
         register_copy_dir(self.master.snapshot_dir)   # BUG-2663: its copies are not saves for the save observers
         self.master.arm_file_base()
+        if getattr(self.master, "linked", None) is not None:                 # the fakes have none
+            self.master.linked.done = lambda: scheduler.post(scheduler._admit)   # BUG-4773: tasks wait for the copies
         for name in self.pool.slots:
             self.master.attach_nowait(name)
             self.seen[name] = self.pool.slots[name].generation
 
     def replica_name(self, task) -> str:
         return task.handle
+
+    def link_state(self) -> tuple:
+        """BUG-4773: whether the workers can stand for a document that links to other files (`LinkedFiles.state`)."""
+        master = self.master
+        folder = master.snapshot_dir
+        state, why = master.link_state()
+        if master.snapshot_dir != folder:       # every replica is made again: nothing planned for the old ones counts
+            self.deferred.clear()
+            self.yield_priming("the linked files changed")
+        return state, why
 
     # -- dispatch ------------------------------------------------------------------------------------------
     def _unclaimed(self, usable):
@@ -107,12 +121,21 @@ class PoolExecutor(ExecutorBase):
             if not free:
                 return False
             if getattr(self, "priming", None) and not any(self._holding(n) for n in free):
-                return False
+                return self.hurry_priming(task)
             return self._copy_ready(task)
         if getattr(self, "priming", None):
-            return False
+            return self.hurry_priming(task)
         warmed = [n for n in self.preview_slots if n in usable]
         return any(n not in self.busy for n in (warmed or usable)) and self._copy_ready(task)
+
+    def hurry_priming(self, task) -> bool:
+        """False: the task waits for the copy under way. The warmer's copy gives way to the display (BUG-4500), which
+        builds meshes for a minute after a large model was opened; a command or preview waited as long (BUG-4773)."""
+        schedule = getattr(self, "schedule", None) or self.scheduler.post
+        for snap in () if _warm_task(task) else (getattr(self, "priming", None) or {}).values():
+            if hasattr(snap, "hurry"):      # the fakes have none
+                snap.hurry(schedule)
+        return False
 
     #: 2D.5: after a sliced copy failed (it already retried `MAX_ABORTS` times), a task takes the whole-document
     #: snapshot on the owner thread (as before BUG-2256) rather than wait for ever; a copy that lands resets it.
@@ -187,6 +210,10 @@ class PoolExecutor(ExecutorBase):
         return (record is not None and record.acked_seq is not None and not getattr(slot, "killed", False)
                 and getattr(self, "seen", {}).get(name, slot.generation) == slot.generation)
 
+    def threads_given(self) -> int:
+        """The threads of every task the pool runs now, whichever document it is for."""
+        return sum(self.shares.get(name, 0) for name in self.busy)
+
     def start(self, task, threads: int) -> None:
         name = self._free_slot(task)
         if name is None:
@@ -198,6 +225,7 @@ class PoolExecutor(ExecutorBase):
                 self.preview_slots.remove(name)
             self.preview_slots.insert(0, name)
         self.busy[name] = task.task_id
+        self.__dict__.setdefault("shares", {})[name] = threads   # setdefault: the fakes have no __init__
         if getattr(plan, "pending", False):
             self._await_dispatch(name, task, plan, threads)
             return
@@ -374,6 +402,9 @@ class PoolExecutor(ExecutorBase):
         flight is left alone until it lands."""
         if self.priming or not hasattr(self.master.api, "begin_snapshot"):
             return "priming" if self.priming else "unsupported"
+        linked = self.link_state()[0] if hasattr(self.master, "link_state") else "none"
+        if linked in ("copying", "refused"):     # BUG-4773/4810: no command could use a copy made now
+            return linked
         if (getattr(self, "sync_failures", 0) >= self.MAX_SYNC_FAILURES
                 and self._master_seq() == getattr(self, "failed_seq", None)):
             return "gave up"
@@ -381,6 +412,15 @@ class PoolExecutor(ExecutorBase):
         usable = [n for n in self._unclaimed(self.pool.usable())
                   if self.pool.slots[n].ready and not getattr(self.pool.slots[n], "killed", False)]
         holding = [n for n in usable if self._holding(n)]
+        if not copies:      # BUG-4810: nobody has used the document for a while; the next use makes a copy again
+            for name in holding:
+                if name not in self.busy and name not in exporting:
+                    self.pool.send(name, {"kind": "close_lane"}, None)
+                    self.master.replicas[name].acked_seq = None
+                    self.deferred.pop(name, None)
+                    if name in self.preview_slots:
+                        self.preview_slots.remove(name)
+            return "warm"
         current = self._master_seq()
         for name in holding:
             if name not in self.busy and name not in exporting and self.master.replicas[name].acked_seq != current:
@@ -581,6 +621,8 @@ class PoolExecutor(ExecutorBase):
         if not free:
             return None
         free.sort(key=lambda n: n in self.preview_slots)   # keep a preview-warmed slot for previews
+        if getattr(self.master, "companions", None):       # BUG-4810: another worker would load every linked file too
+            free.sort(key=lambda n: not self._holding(n))
         name = free[0]
         claimed[name] = owner
         return name
@@ -624,13 +666,20 @@ class PoolExecutor(ExecutorBase):
     def _weak_ack(self, method, *args):
         """BUG-2530: a sync ack callback that does not keep this executor (and through its scheduler the document's
         Facade) alive: a closed document's Facade lived until its pending acks arrived, up to about 5 s. An ack
-        for an executor already gone is dropped."""
+        for an executor already gone is dropped. BUG-5052: nor does the ack that waits in the GUI's event queue."""
         ref = weakref.ref(self)
+
+        def handle(reply):
+            executor = ref()
+            if executor is not None:
+                getattr(executor, method)(*args, reply)
 
         def callback(reply):
             executor = ref()
-            if executor is not None:
-                executor.scheduler.post(lambda: getattr(executor, method)(*args, reply))
+            post = executor and executor.scheduler.post
+            executor = None     # this thread may wait in `post` while the owner thread collects
+            if post is not None:
+                post(lambda: handle(reply))
         return callback
 
     def _file_base_failed(self, name) -> None:
@@ -653,6 +702,8 @@ class PoolExecutor(ExecutorBase):
         if self.master.note_ack(name, plan, reply):
             self.sync_failures = 0
         else:
+            if "linked file" in getattr(reply, "detail", ""):
+                self.master.linked.refuse()      # BUG-4773: its commands run in this process
             self._sync_failed()
             self._file_base_failed(name)
 
@@ -665,10 +716,14 @@ class PoolExecutor(ExecutorBase):
         if isinstance(reply, Exception):
             self.master.replicas[name].acked_seq = None
             gone = getattr(reply, "detail", str(reply))
-            memory = bool(getattr(reply, "memory", False))
-            report = ExecutorReport("crashed", detail=gone, retriable=not memory, worker=name)
+            final = getattr(reply, "memory", False) or getattr(reply, "stopped", False)
+            report = ExecutorReport("crashed", detail=gone, retriable=not final, worker=name)
         else:
             report = self.to_report(None, reply, worker=name)
+            if report.kind == "linked":
+                self.master.replicas[name].acked_seq = None
+                if report.detail.startswith("links lead"):
+                    self.master.linked.refuse()
             if report.kind == "resync":
                 self.master.replicas[name].acked_seq = None
                 self._file_base_failed(name)
@@ -702,7 +757,7 @@ class PoolExecutor(ExecutorBase):
         settled when that slot is next dispatched instead, so one export covers every merge in between and a slot that
         is not used again costs nothing. FOAMCAD_SETTLE_EAGER=1 restores the immediate export."""
         merged = task.extra.get("merged")
-        if (report.committed and merged and merged[0] is not None and merged[0] != report.changeset.base_seq
+        if (report.committed and merged and not task.extra.get("parked") and merged[0] is not None and merged[0] != report.changeset.base_seq
                 and os.environ.get("FOAMCAD_SETTLE_EAGER") != "1" and task.handle in self.master.replicas):
             task.extra.pop("merged", None)
             self.deferred[task.handle] = (report.changeset, merged[0], merged[1])

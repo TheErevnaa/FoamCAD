@@ -499,10 +499,13 @@ class TopoShapeTest(unittest.TestCase, TopoShapeAssertions):
         compound = self.doc.Compound.Shape
         # Act
         compound_removed = compound.removeShape([App.ActiveDocument.Box2.Shape])
+        # Assert shape
+        self.assertAttrCount(compound_removed, [("Solids", 1), ("Faces", 6), ("Edges", 12), ("Vertexes", 8)])
         # Assert elementMap
         if compound.ElementMapVersion != "":  # Should be '4' as of Mar 2023.
             self.assertEqual(compound.ElementMapSize, 52)
-            self.assertEqual(compound_removed.ElementMapSize, 52)
+            # one box is left: 6 faces, 12 edges, 8 vertexes (BUG-5091)
+            self.assertEqual(compound_removed.ElementMapSize, 26)
 
     def testTopoShapeExtrude(self):
         # Arrange

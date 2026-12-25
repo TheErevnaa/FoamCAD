@@ -178,8 +178,8 @@ def main():
         feature = doc.getObject("Revolution")
         line = doc.getObject("RevolutionAxis")
         body = next((o for o in doc.Objects if o.TypeId == "PartDesign::Body"), None)
-        # PLAN-027 D14: every tool follows Keep tool open (ticked by default), so a commit leaves Revolve armed
-        check("Enter commits and the tool stays armed (Keep tool open, D14)", feature is not None and dock_open())
+        # OD-1 (owner 2026-12-19, replaces D14's ticked default): one click on the ribbon is one use
+        check("Enter commits and the tool closes (one click is one use, OD-1)", feature is not None and not dock_open())
         check("one undo step (%d -> %d)" % (undo_before, len(doc.UndoNames)), len(doc.UndoNames) == undo_before + 1)
         volume = body.Shape.Volume if body is not None and body.Shape.Solids else float("nan")
         check("one valid solid of the analytic volume (%.4f vs %.4f)" % (volume, TORUS),
@@ -242,9 +242,10 @@ def main():
                      undo_before, len(doc.UndoNames)),
                   axis_link is not None and abs(volume - expected) <= 1e-6 * expected
                   and (axis_link[0].Name == obj_name  # BUG-2485: an edge outside the Body is bound into it
+                       or axis_link[0].Name.startswith("RevolutionAxisBinder")
                        or (axis_link[0].TypeId == "PartDesign::SubShapeBinder"
                            and axis_link[0].Support[0][0].Name == obj_name))
-                  and len(doc.UndoNames) == undo_before + 1 and dock_open())  # D14: stays armed
+                  and len(doc.UndoNames) == undo_before + 1 and not dock_open())  # OD-1: one use
             close_dock()
             doc.undo()
             doc.recompute()
@@ -345,7 +346,7 @@ def main():
         made = binder_names()
         check("fixture: a revolve about Other.Edge1 in %s with its binder %s"
               % (getattr(holder, "Name", None), made), revolve is not None and len(made) == 1)
-        close_dock()  # D14: the armed tool would take the Delete key
+        close_dock()  # an armed tool would take the Delete key
         settle(0.5)
         undo_before = len(doc.UndoNames)
         FoamGui.Selection.clearSelection()

@@ -10,7 +10,7 @@ from PySide6 import QtGui, QtWidgets
 from Gui.agent_session import capture_view
 from foamcad.agent.errors import CadApiError
 
-out = Path(os.environ.get('FOAMCAD_VIEW_CAPTURE_OUT') or tempfile.mkdtemp()).resolve()
+out = Path(os.environ.get('FOAMCAD_VIEW_CAPTURE_OUT') or os.environ.get('P24_CHECK_EVIDENCE') or tempfile.mkdtemp()).resolve()
 out.mkdir(parents=True, exist_ok=True)
 failed = []
 
@@ -23,7 +23,7 @@ def check(ok, label):
 
 def colours(path):
     image = QtGui.QImage(str(path))
-    step = max(1, image.width() // 40)
+    step = max(1, image.width() // 240)  # finer than a letter: a coarse grid falls between the flat areas' icons
     return image, {image.pixel(x, y) for x in range(0, image.width(), step)
                    for y in range(0, image.height(), step)}
 
@@ -70,6 +70,19 @@ check(mean < 10, 'the 3D viewport in the window image matches the view render (m
       % (mean, len(diffs)))
 docks = [d.objectName() for d in window.findChildren(QtWidgets.QDockWidget) if d.isVisible()]
 print('visible docks in the grab: %s' % docks, flush=True)
+
+
+def drawn(widget):
+    """The number of colours of *widget*'s area in the window image."""
+    at = widget.mapTo(window, widget.rect().topLeft())
+    return len({image.pixel(at.x() + x, at.y() + y) for x in range(0, widget.width(), 4)
+                for y in range(0, widget.height(), 4)})
+
+
+# the ribbon, the tree and the 3D view are each drawn
+parts = {name: drawn(window.findChild(QtWidgets.QDockWidget, name)) for name in ('FoamCADRibbon', 'FoamCADStructure')}
+parts['3D view'] = drawn(gl)
+check(all(count > 4 for count in parts.values()), 'every part of the window image is drawn (colours per part: %s)' % parts)
 
 try:
     capture_view(doc, {'path': str(out / 'bad.png'), 'target': 'desktop'})

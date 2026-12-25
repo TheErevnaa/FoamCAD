@@ -287,6 +287,17 @@ def main():
         settle(0.5)
         check("Esc stops Preview all (frame %d of %d) and removes the overlay" % (run.index, len(run.frames)),
               run.done and run.index < len(run.frames) and preview._OVERLAY[0] is None)
+        # F-12-8: another document made active ends it too (it stood still for good, the overlay on screen)
+        panel_param.range_preview_all()
+        run = dock._foamcad_range_preview
+        settle(1.0)
+        other = FoamApp.newDocument("OtherRange")
+        settle(1.0)
+        check("a document switch stops Preview all (frame %d of %d) and removes the overlay" % (
+            run.index, len(run.frames)), run.done and run.index < len(run.frames) and preview._OVERLAY[0] is None)
+        FoamApp.closeDocument(other.Name)
+        FoamApp.setActiveDocument(doc.Name)
+        settle(1.0)
         dock._foamcad_preview_steps.setValue(10)
 
         # ---- the Sliders view lists exactly the ranged parameters

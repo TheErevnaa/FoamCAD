@@ -10,8 +10,9 @@ lives in ``Gui/face_hide.py``. This module holds what is saved with the model:
   beside the per-face colours (``FoamCADFaceColors``) and never touches them,
   so showing restores colours and transparency exactly.
 - ``FoamCADHiddenFacesTopology``: a signature of the body's topology when the
-  faces were hidden. Face numbers only mean something for that topology, so a
-  body whose topology changed has its hidden faces cleared, never remapped.
+  faces were hidden. Face numbers only mean something for that topology:
+  ``face_values`` moves them along with an edit, and a body whose topology is
+  another one all the same has its hidden faces cleared.
 
 No import from ``Gui/`` and no coin: everything here runs headless.
 """
@@ -88,8 +89,9 @@ def merge(existing, faces, visible, face_count) -> list:
 def reconcile(obj, shape=None):
     """Clear *obj*'s hidden faces if its topology is no longer the one they were hidden on.
 
-    Returns the cleared face numbers (empty when nothing changed). Hidden faces
-    are never remapped: a different topology means different faces.
+    Returns the cleared face numbers (empty when nothing changed). ``face_values`` has
+    moved them and the signature along when it saw the edit; what is left here are faces
+    nobody can follow.
     """
     stored = hidden_faces(obj)
     if not stored:

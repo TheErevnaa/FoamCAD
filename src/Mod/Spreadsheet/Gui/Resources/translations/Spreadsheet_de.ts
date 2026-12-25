@@ -677,6 +677,11 @@ switch the design configuration. The property will be created if not exist.</sou
   <context>
     <name>QObject</name>
     <message>
+      <location filename="../../Command.cpp"/>
+      <source>Not changed: the sheet was closed or deleted</source>
+      <translation>Nicht geändert: Die Tabelle wurde geschlossen oder gelöscht</translation>
+    </message>
+    <message>
       <location filename="../../Command.cpp" line="198"/>
       <location filename="../../ViewProviderSpreadsheet.cpp" line="107"/>
       <source>CSV (*.csv *.CSV);;All (*)</source>
@@ -1016,6 +1021,11 @@ Standard: %V = %A
   <context>
     <name>SpreadsheetGui::SheetTableView</name>
     <message>
+      <location filename="../../SheetTableView.cpp"/>
+      <source>Not changed: the sheet was closed or deleted</source>
+      <translation>Nicht geändert: Die Tabelle wurde geschlossen oder gelöscht</translation>
+    </message>
+    <message>
       <location filename="../../SheetTableView.cpp" line="197"/>
       <location filename="../../SheetTableView.cpp" line="661"/>
       <source>Recompute</source>
@@ -1142,6 +1152,11 @@ Standard: %V = %A
   </context>
   <context>
     <name>SpreadsheetGui::SheetView</name>
+    <message>
+      <location filename="../../SpreadsheetView.cpp"/>
+      <source>Export cancelled: the view was closed</source>
+      <translation>Export abgebrochen: Die Ansicht wurde geschlossen</translation>
+    </message>
     <message>
       <location filename="../../SpreadsheetView.cpp" line="301"/>
       <source>Export PDF</source>

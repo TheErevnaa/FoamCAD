@@ -17,10 +17,10 @@ from __future__ import annotations
 
 import os
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 STATUS_TEXT = {"copied": "Copy", "missing": "Missing", "unreadable": "Copy as is (unreadable)"}
@@ -174,6 +174,22 @@ def save_then(invoke_fn, document, proceed, refuse):
     return invoke_fn("DOC.SAVE", document=document, then=saved)
 
 
+def save_linked(documents) -> str:  # pragma: no cover - GUI
+    """F-1-5: save the linked documents, each before those that link it; the reason when one was not saved, or ""."""
+    import FoamGui
+
+    left = {d.Name: d for d in documents}
+    while left:
+        # one that links another unsaved one comes after it: Gui.Document.save would ask about that one
+        name = next((n for n, d in left.items()
+                     if not any(o.Name in left and o.Name != n for o in d.getDependentDocuments())), next(iter(left)))
+        document = left.pop(name)
+        file = os.path.basename(document.FileName)
+        if not FoamGui.getDocument(name).save():
+            return tr("{name} was not saved").format(name=file)
+    return ""
+
+
 def _active_name():
     import FoamApp
 
@@ -229,16 +245,12 @@ def _pack_class():
             self.overwrite = QtWidgets.QCheckBox(tr("Replace files that already exist in the target"))
             self.overwrite.setObjectName("FoamCADPackOverwrite")
             form.addRow("", self.overwrite)
-            self.save_first = QtWidgets.QCheckBox(tr("Save this document first (it has unsaved changes)"))
+            self.save_first = QtWidgets.QCheckBox()
             self.save_first.setObjectName("FoamCADPackSaveFirst")
-            self.save_first.setToolTip(tr("Pack and Go copies the saved file; unsaved edits are not in it. "
-                                       "Ticked, the document is saved (DOC.SAVE) before it is packed."))
-            import FoamApp  # noqa: PLC0415
-
-            doc = FoamApp.getDocument(self.document) if self.document else None
-            unsaved = doc is not None and has_unsaved_edits(doc)
-            self.save_first.setVisible(bool(unsaved))
-            self.save_first.setChecked(bool(unsaved))
+            self.save_first.setToolTip(tr("Pack and Go copies the saved files; unsaved edits are not in them. "
+                                       "Ticked, they are saved before they are packed."))
+            self.save_first.setChecked(True)
+            self.unsaved = []
             form.addRow("", self.save_first)
             layout.addLayout(form)
             self.files = QtWidgets.QTreeWidget()
@@ -277,6 +289,7 @@ def _pack_class():
             self.files.clear()
             values = self.values()
             self.manifest = None
+            self._find_unsaved()
             if not values["target"]:
                 self.summary.setText(tr("Choose a target folder."))
                 self.pack_button.setEnabled(False)
@@ -286,9 +299,10 @@ def _pack_class():
                                             prefix=values.get("prefix", ""), suffix=values.get("suffix", ""),
                                             overwrite=values.get("overwrite", False), dry_run=True)
             except engine.PackError as exc:
-                self.summary.setText(str(exc))
+                self.summary.setText(kernel_words(exc))
                 self.pack_button.setEnabled(False)
                 return
+            self._find_unsaved()
             for row in file_rows(self.manifest):
                 item = QtWidgets.QTreeWidgetItem(list(row))
                 if row[2].startswith("Missing"):
@@ -299,6 +313,21 @@ def _pack_class():
             self.summary.setText(summary_text(self.manifest))
             self.pack_button.setEnabled(True)
 
+        def _find_unsaved(self):
+            """F-1-5: the open documents of the package whose edits the copied files would lack, this one last."""
+            import FoamApp
+            from foamcad.cad import pack_and_go as engine
+
+            doc = FoamApp.getDocument(self.document) if self.document else None
+            files = [f["source"] for f in self.manifest["files"]] if self.manifest else []
+            self.unsaved = [d for d in engine.unsaved_open_documents(files) if d.Name != self.document]
+            names = [os.path.basename(d.FileName) for d in self.unsaved]
+            if doc is not None and has_unsaved_edits(doc):
+                self.unsaved.append(doc)
+                names.append(tr("this document"))
+            self.save_first.setText(tr("Save first what has unsaved changes: {names}").format(names=", ".join(names)))
+            self.save_first.setVisible(bool(names))
+
         def _browse(self):
             folder = _file_dialog("folder", self, "Pack and Go target folder", key="pack", name=self.target.text())
             if folder:
@@ -307,7 +336,15 @@ def _pack_class():
         def accept_pack(self):
             if self.manifest is None:
                 return
-            if self.save_first.isVisible() and self.save_first.isChecked():
+            self._find_unsaved()    # the models may have changed since the list was made
+            if self.unsaved and self.save_first.isChecked():
+                refused = save_linked([d for d in self.unsaved if d.Name != self.document])
+                if refused:
+                    self._not_saved(refused)
+                    return
+                if self.unsaved[-1].Name != self.document:
+                    self._saved_then_pack()
+                    return
                 # RCPT B1: the save's outcome arrives in a callback (a routed job makes it a pending Receipt).
                 save_then(_invoke, self.document, self._saved_then_pack, self._not_saved)
                 return
@@ -318,10 +355,9 @@ def _pack_class():
             _message("Pack and Go: " + text, error=True)
 
         def _saved_then_pack(self):
-            self.save_first.setChecked(False)
-            self.save_first.setVisible(False)
             self.refresh()
-            self._pack()
+            if self.manifest is not None:
+                self._pack()
 
         def _pack(self):
             _invoke("DOC.PACK_AND_GO", document=self.document, then=self._packed, **self.values())   # 2D.2
@@ -399,7 +435,8 @@ def _missing_class():
             payload = _artifact(result, "document_references") if result is not None and result.succeeded else None
             self.payload = payload
             if payload is None:
-                self.info.setText(getattr(result, "message", "") or tr("The document could not be inspected."))
+                self.info.setText(
+                    kernel_words(getattr(result, "message", "")) or tr("The document could not be inspected."))
             else:
                 for row in reference_rows(payload):
                     self.table.addTopLevelItem(QtWidgets.QTreeWidgetItem(list(row)))
@@ -494,6 +531,9 @@ def _close_stale():  # pragma: no cover - GUI
 
     def close():
         import FoamGui
+        from .native_tasks import in_command
+        if in_command():  # BUG-4927: an agent's view call has another document in front for the moment
+            return
         front = FoamGui.ActiveDocument
         active = front.Document.Name if front is not None else ""
         for key in stale_dialogs(_DIALOGS, active):

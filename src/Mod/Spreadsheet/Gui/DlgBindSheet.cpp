@@ -30,6 +30,7 @@
 #include <App/Document.h>
 #include <App/ExpressionParser.h>
 #include <App/Range.h>
+#include <Base/Tools.h>
 #include <Gui/CommandT.h>
 
 #include "DlgBindSheet.h"
@@ -43,6 +44,7 @@ using namespace SpreadsheetGui;
 DlgBindSheet::DlgBindSheet(Sheet* sheet, const std::vector<Range>& ranges, QWidget* parent)
     : QDialog(parent)
     , sheet(sheet)
+    , alive(sheet)
     , range(ranges.front())
     , ui(new Ui::DlgBindSheet)
 {
@@ -161,6 +163,10 @@ DlgBindSheet::~DlgBindSheet()
 
 void DlgBindSheet::accept()
 {
+    if (alive.expired()) {
+        reject();
+        return;
+    }
     bool commandActive = false;
     try {
         const char* ref = ui->comboBox->itemData(ui->comboBox->currentIndex())
@@ -252,8 +258,8 @@ void DlgBindSheet::accept()
                 fromStart,
                 fromEnd,
                 ref,
-                toStart,
-                toEnd
+                Base::Tools::escapeEncodeString(toStart),
+                Base::Tools::escapeEncodeString(toEnd)
             );
         }
         else {
@@ -269,8 +275,8 @@ void DlgBindSheet::accept()
                 fromStart,
                 fromEnd,
                 ref,
-                toStart,
-                toEnd
+                Base::Tools::escapeEncodeString(toStart),
+                Base::Tools::escapeEncodeString(toEnd)
             );
         }
         Gui::Command::doCommand(Gui::Command::Doc, "App.ActiveDocument.recompute()");
@@ -292,6 +298,10 @@ void DlgBindSheet::accept()
 
 void DlgBindSheet::onDiscard()
 {
+    if (alive.expired()) {
+        reject();
+        return;
+    }
     try {
         std::string fromStart(ui->lineEditFromStart->text().trimmed().toLatin1().constData());
         std::string fromEnd(ui->lineEditFromEnd->text().trimmed().toLatin1().constData());

@@ -378,22 +378,15 @@ def certify_split_face(facade, graph, doc):
             continue
         check(props["faces"] == analytic["faces_after"],
               f"split.face {case.name}: result carries {props['faces']} faces == "
-              f"{analytic['faces_after']} (4 lateral splits + 1 section)")
+              f"{analytic['faces_after']} (4 lateral splits)")
         check(props["solids"] == analytic["solids"],
-              f"split.face {case.name}: {props['solids']} piece(s) == {analytic['solids']}")
+              f"split.face {case.name}: {props['solids']} solid(s) == {analytic['solids']}")
         check(_close(props["volume_mm3"], analytic["total_volume_mm3"], tol),
               f"split.face {case.name}: total V {props['volume_mm3']:.6f} vs conserved "
               f"{analytic['total_volume_mm3']:.6f}")
         check(_close(props["area_mm2"], analytic["total_area_mm2"], tol),
               f"split.face {case.name}: A {props['area_mm2']:.6f} vs closed-form "
-              f"{analytic['total_area_mm2']:.6f} (section face bounds both pieces)")
-
-        shape = doc.getObject(r.created[0].identifier).Shape
-        pieces = sorted(round(s.Volume, 9) for s in shape.Solids)
-        golden_pieces = sorted(analytic["piece_volumes_mm3"])
-        check(len(pieces) == len(golden_pieces)
-              and all(_close(a, g, tol) for a, g in zip(pieces, golden_pieces)),
-              f"split.face {case.name}: piece volumes {pieces} vs closed-form {golden_pieces}")
+              f"{analytic['total_area_mm2']:.6f}")
 
 
 # ------------------------------------------------------------ DIRECT.IMPRINT
@@ -438,19 +431,17 @@ def certify_imprint(facade, graph, doc):
         if not check(props is not None, f"imprint {case.name}: measured"):
             continue
         check(props["solids"] == analytic["solids"],
-              f"imprint {case.name}: {props['solids']} fragment(s) == predicted "
+              f"imprint {case.name}: {props['solids']} solid(s) == "
               f"{analytic['solids']}")
         check(_close(props["volume_mm3"], analytic["total_volume_mm3"], tol),
               f"imprint {case.name}: total V {props['volume_mm3']:.6f} vs "
-              f"inclusion-exclusion Vb+Vt-Vint {analytic['total_volume_mm3']:.6f}")
+              f"the base's own {analytic['total_volume_mm3']:.6f}")
         check(props["is_valid"], f"imprint {case.name}: result is a valid shape")
 
         shape = doc.getObject(r.created[0].identifier).Shape
-        frags = sorted(round(s.Volume, 9) for s in shape.Solids)
-        golden_frags = sorted(analytic["fragment_volumes_mm3"])
-        check(len(frags) == len(golden_frags)
-              and all(_close(a, g, tol) for a, g in zip(frags, golden_frags)),
-              f"imprint {case.name}: fragment volumes {frags} vs closed-form {golden_frags}")
+        check((len(shape.Faces), len(shape.Edges)) == (analytic["faces_after"], analytic["edges_after"]),
+              f"imprint {case.name}: {len(shape.Faces)} faces, {len(shape.Edges)} edges vs counted "
+              f"{analytic['faces_after']}, {analytic['edges_after']}")
 
 
 # -------------------------------------------------------------- DIRECT.SHELL

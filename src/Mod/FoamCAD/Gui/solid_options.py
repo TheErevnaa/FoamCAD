@@ -20,9 +20,9 @@ from __future__ import annotations
 
 from .options_host import NO_REFERENCE_ENDS, FieldError, OptionField
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import inline, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import inline, tr  # type: ignore[no-redef]
 
 END_CONDITIONS = ("Dimension", "Through All", "Up To First", "Up To Last", "Up To Face",
                   "Up To Vertex", "Up To Body", "Symmetric", "Two Sides")
@@ -57,10 +57,10 @@ def fields(kind: str, direction_pick: str | None = None, up_to: str = "") -> tup
         OptionField(_size_key(kind), "Length" if pad else "Depth", default=10.0 if pad else 5.0,
                     minimum=0.0001),
         OptionField("end_condition", "End", "choice", "Dimension", END_CONDITIONS,
-                    help="How far the %s runs. Up To Face / Vertex / Body: pick the limit in the "
-                         "Up to box" % noun.lower(), remember=NO_REFERENCE_ENDS),
+                    help=tr("How far the %s runs. Up To Face / Vertex / Body: pick the limit in the "
+                            "Up to box") % inline(noun), remember=NO_REFERENCE_ENDS),
         OptionField("up_to", "Up to", "pick", up_to or "", kinds=("Face", "Vertex", "Body"), limit=1,
-                    help="The face, vertex or body the %s runs up to: pick it in the view" % noun.lower()),
+                    help=tr("The face, vertex or body the %s runs up to: pick it in the view") % inline(noun)),
         OptionField(_second_key(kind), "Second length" if pad else "Second depth", default=10.0 if pad else 5.0,
                     minimum=0.0001, help="Size on the other side of the profile (Two Sides)"),
         OptionField("reversed", "Reverse direction", "bool", False),
@@ -72,8 +72,8 @@ def fields(kind: str, direction_pick: str | None = None, up_to: str = "") -> tup
                     kinds=("Edge", "Face"), limit=1,
                     help="A straight edge, or a planar face (its normal), picked in the view"),
         OptionField("start_offset", "Start offset", default=0.0, minimum=-1.0e4, maximum=1.0e4,
-                    help="Start the %s this far from the profile plane, along the direction "
-                         "(negative starts behind it)" % noun.lower()),
+                    help=tr("Start the %s this far from the profile plane, along the direction "
+                            "(negative starts behind it)") % inline(noun)),
         OptionField("symmetric", "Symmetric (total distance)", "bool", False,  # D27 (BUG-3808)
                     help="Extend half each way about the profile plane; with Through All it cuts "
                          "through in both directions"),
@@ -101,7 +101,7 @@ def fields(kind: str, direction_pick: str | None = None, up_to: str = "") -> tup
                                help="The Bodies the pocket cuts, picked in the view"))
     # BUG-3418: the new feature's name (CAD.PAD / CAD.POCKET `name`); blank keeps the default.
     out.append(OptionField("name", "Name", "text", "", group="Advanced", remember=False,
-                           help="Name of the new %s; blank keeps the default (%s)" % (noun, noun)))
+                           help=tr("Name of the new %s; blank keeps the default (%s)") % (tr(noun), noun)))
     return tuple(out)
 
 
@@ -285,8 +285,8 @@ def _note(kind, up_to_face, up_to_vertex, up_to_body):
     picks = [text for text in (up_to_face and "face " + up_to_face, up_to_vertex and "vertex " + up_to_vertex,
                                up_to_body and "body " + up_to_body) if text]
     if picks:
-        return "Picked limit: %s." % "; ".join(picks)
-    return "For Up To Face / Vertex / Body, pick the limit in the Up to box."
+        return tr("Picked limit: %s.") % "; ".join(picks)
+    return tr("For Up To Face / Vertex / Body, pick the limit in the Up to box.")
 
 
 def _wire(dock, kind):  # pragma: no cover - needs a GUI session
@@ -347,6 +347,8 @@ def _activate(command, kind):  # pragma: no cover - needs a GUI session
     if kind == "pad":
         if not selection:
             user_error(tr("[FoamCAD] select a profile to pad\n"))
+            return
+        if base.refuse_without_geometry(command.menu_text, selection):
             return
         profile = base.profile_and_base(selection)[1]
         sketch = base.imprint_source(profile)  # BUG-4112: the region selected after Close is the sketch's imprint
@@ -422,7 +424,7 @@ def _activate(command, kind):  # pragma: no cover - needs a GUI session
     title = command.menu_text
     dock = show_options(title, title, fields(kind, direction_pick, up_to_face or up_to_vertex or ""), apply,
                         preview=preview,
-                        instructions=(("Padding sketch region(s) %s only. " % target_subs(map(str, region_faces))  # BUG-4115
+                        instructions=((tr("Padding sketch region(s) %s only. ") % target_subs(map(str, region_faces))  # BUG-4115
                                        if region_faces else "")
                                       + base.merges_note(own)
                                       + _note(kind, up_to_face, up_to_vertex, up_to_body)),

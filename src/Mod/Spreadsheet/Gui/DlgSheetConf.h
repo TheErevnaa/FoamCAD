@@ -25,6 +25,7 @@
 #ifndef DLG_SHEETCONF_H
 #define DLG_SHEETCONF_H
 
+#include <App/DocumentObserver.h>
 #include <Mod/Spreadsheet/App/Sheet.h>
 #include <QDialog>
 
@@ -59,6 +60,7 @@ public Q_SLOTS:
 
 private:
     Spreadsheet::Sheet* sheet;
+    const App::DocumentObjectWeakPtrT alive;  // FoamCAD BUG-5047: the sheet can be deleted under the dialog
     Ui::DlgSheetConf* ui;
 };
 

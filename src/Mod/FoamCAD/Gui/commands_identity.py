@@ -66,9 +66,9 @@ def open_references_panel():  # pragma: no cover - GUI
 
     dock = show_options(
         "Check References", "Check References", fields, apply, header=ui.header,
-        instructions=("Lists each named-region face reference and whether it still points at the same face. "
+        instructions=(tr("Lists each named-region face reference and whether it still points at the same face. "
                       "Pick a candidate and a decision per stale row; undecided rows stay as they are. "
-                      "Enter applies as one undo step, Esc changes nothing."),
+                      "Enter applies as one undo step, Esc changes nothing.")),
         prompt=tr("Pick a candidate and a decision per stale row, then Enter."),
     )
     if dock is not None:

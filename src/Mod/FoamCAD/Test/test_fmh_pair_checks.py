@@ -182,6 +182,14 @@ class TableRules(unittest.TestCase):
         pc.refresh_check(self.table, p, self.rev)
         self.assertEqual(p.pair.sector_count, 12)
 
+    def test_every_whole_sector_is_found(self):
+        """BUG-4817: the Interface panel has no Sector count because none is needed: 2 to 60 sectors, either way round."""
+        for n in range(2, 61):
+            for turn in (1, -1):
+                sa, sb = _sector_sides(2.0 * math.pi / n)
+                a, b = (sa, sb) if turn == 1 else (sb, sa)
+                self.assertEqual(pc.sector_count(pc.infer_transform(a, b)), n)
+
     def test_side_in_two_pairs_fails(self):
         a = self.surface("L", ["Face1"], [sig(100, (0, 10, 2.5), (-1, 0, 0))])
         b = self.surface("R", ["Face2"], [sig(100, (10, 10, 2.5), (1, 0, 0))])

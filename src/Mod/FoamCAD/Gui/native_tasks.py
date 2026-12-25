@@ -58,6 +58,10 @@ SPREADSHEET_CSV = {"Spreadsheet_Import": "spreadsheet_import", "Spreadsheet_Expo
                    # D-B061-4: New Sheet and Set Alias through their facade operations too
                    "Spreadsheet_CreateSheet": "spreadsheet_create", "Spreadsheet_SetAlias": "spreadsheet_alias"}
 
+#: PLAN-038 F-4-4, F-4-7: the Sketch tab's Mirror Sketch and Join Curves (`commands_sketch`): the stock mirror drops
+#: dimensions, names and formulas without a word, the stock join takes ends that do not meet.
+SKETCH_COMMANDS = {"Sketcher_MirrorSketch": "mirror_selected_sketches", "Sketcher_JoinCurves": "join_picked_curves"}
+
 #: BUG-3413: What's This shows only a changed cursor; the status line says what the mode is for and how it ends.
 WHATS_THIS_TEXT = "[FoamCAD] What's This: click any control to see what it does; Esc leaves this mode\n"
 
@@ -73,7 +77,8 @@ _IN_COMMAND = [0]  # BUG-3282: brokered native commands running now
 def in_command() -> bool:
     """BUG-3282: a brokered native command is running. Std_Paste of a large body processes events while it restores
     it, so the periodic refreshes (the ribbon's sync, an open form's context check) ran inside its turn and made it
-    ~150-400 ms longer; they skip that tick and run on the next one."""
+    ~150-400 ms longer; they skip that tick and run on the next one. BUG-4927: also an agent's view call, which has
+    its own document in front for the moment (``agent_session._keeping_active_document``)."""
     return bool(_IN_COMMAND[0])
 
 
@@ -284,6 +289,13 @@ def run_command(name: str, *args):
         except ImportError:  # pragma: no cover - FoamCAD's flat module path
             import commands_param  # type: ignore[no-redef]  # noqa: PLC0415
         return getattr(commands_param, SPREADSHEET_CSV[name])()
+    if name in SKETCH_COMMANDS:
+        try:
+            from . import commands_sketch  # noqa: PLC0415
+        except ImportError:  # pragma: no cover - FoamCAD's flat module path
+            import commands_sketch  # type: ignore[no-redef]  # noqa: PLC0415
+        if getattr(commands_sketch, SKETCH_COMMANDS[name])():
+            return None  # done or refused there; else the stock command
     if name == "Std_WhatsThis":  # BUG-3413: the mode shows only as a cursor; the status line says what to do
         # Entered once the triggering event is handled: Enter in Find Command runs this inside the line edit's key
         # press, and that press, passed on to the dialog, reached the mode's own filter and left the mode at once.

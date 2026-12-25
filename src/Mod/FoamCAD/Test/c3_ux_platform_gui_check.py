@@ -168,10 +168,10 @@ def main():
               any(c._foamcad_source == "Project" and c.text() == "Projekt" for c in captions))
         buttons = [b for b in window.findChildren(QtWidgets.QToolButton) if getattr(b, "_foamcad_spec", None)]
         stale = [b._foamcad_spec.label for b in buttons
-                 if b.text().replace("\n", " ").replace("&&", "&") != i18n.tr(b._foamcad_spec.label)]
+                 if b.text().replace("\n", " ").replace("&&", "&") != i18n.tr_label(b._foamcad_spec)]
         check("every ribbon button face (%d) reads the German translation" % len(buttons), buttons and not stale, stale[:5])
         menu_actions = [a for a in window.findChildren(QtGui.QAction) if getattr(a, "_foamcad_spec", None)]
-        stale = [a._foamcad_spec.label for a in menu_actions if a.text() != i18n.tr(a._foamcad_spec.label)]
+        stale = [a._foamcad_spec.label for a in menu_actions if a.text() != i18n.tr_label(a._foamcad_spec)]
         check("every drop-down entry (%d) is translated" % len(menu_actions), menu_actions and not stale, stale[:5])
         for index in range(tabs.count()):
             if i18n.tab_key(tabs, index) == "Display":
@@ -264,7 +264,7 @@ def main():
                  if b.text().replace("\n", " ").replace("&&", "&") != b._foamcad_spec.label]
         check("every ribbon button face (%d) is English again" % len(buttons), not stale, stale[:5])
         captions = [c for c in window.findChildren(QtWidgets.QLabel) if getattr(c, "_foamcad_source", None)]
-        check("every group caption is English again", all(c.text() == c._foamcad_source for c in captions))
+        check("every group caption is English again", bool(captions) and all(c.text() == c._foamcad_source for c in captions))
         own = [b for b in window.findChildren(QtWidgets.QToolButton)
                if getattr(b, "_foamcad_spec", None) is not None and getattr(b, "_foamcad_action", None) is None
                and b._foamcad_spec.status != "proposed" and b.toolTip()]

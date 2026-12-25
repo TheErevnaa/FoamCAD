@@ -4,8 +4,10 @@
 `live_blocks()` is the number of busy blocks on the default process heap after a gc pass; a retained native
 object shows up as a per-call increase that survives warm-up. Returns None off Windows.
 """
+import contextlib
 import gc
 import sys
+import time
 
 if sys.platform != "win32":  # pragma: no cover
     def live_blocks():
@@ -27,14 +29,30 @@ else:
     k.HeapLock.argtypes = [wintypes.HANDLE]; k.HeapUnlock.argtypes = [wintypes.HANDLE]
     # The walk holds a heap's lock across many calls. Through WinDLL each call drops the GIL, so another Python
     # thread (the fault-log watcher) could take the GIL and then wait in malloc for the locked heap, while this
-    # thread waits for the GIL: a deadlock seen in a q19 run. PyDLL keeps the GIL for the whole walk.
+    # thread waits for the GIL: a deadlock seen in a q19 run. PyDLL keeps the GIL in the calls, `no_switch` between them.
     _held = ctypes.PyDLL("kernel32")
     for _name in ("HeapLock", "HeapWalk", "HeapUnlock"):
         _fn = getattr(_held, _name)
         _fn.argtypes, _fn.restype = getattr(k, _name).argtypes, wintypes.BOOL
     k = _held
     k.GetProcessHeaps.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+    @contextlib.contextmanager
+    def no_switch():
+        """BUG-5105: no other Python thread runs in here, unless this one sleeps or waits. For a walk under a heap's lock.
+
+        A thread waiting for the GIL asks for it after the switch interval; the pause lets those already waiting have
+        their turn, so that the next to ask does so after a minute, which no walk takes."""
+        interval = sys.getswitchinterval()
+        sys.setswitchinterval(60)
+        try:
+            time.sleep(0.05)
+            yield
+        finally:
+            sys.setswitchinterval(interval)
     def heaps():
+        with no_switch():
+            return _heaps()
+    def _heaps():
         arr = (wintypes.HANDLE * 256)()
         n = k.GetProcessHeaps(256, arr)
         out = []

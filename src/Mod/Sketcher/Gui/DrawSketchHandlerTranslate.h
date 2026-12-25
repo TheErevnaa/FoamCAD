@@ -135,6 +135,7 @@ private:
 
             if (deleteOriginal) {
                 deleteOriginalGeos();
+                passConstraintNamesOn();
             }
 
             Gui::Command::commitCommand();

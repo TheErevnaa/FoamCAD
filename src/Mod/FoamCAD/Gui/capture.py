@@ -154,7 +154,7 @@ def make_video(folder: str, stem: str, frames: int, fps: int, encoder="auto", ou
                          "Install ffmpeg or put it on the PATH to get an MP4."))
     out = out or os.path.join(folder, f"{stem}.mp4")
     command = video_command(encoder, folder, stem, frames, fps, out)
-    done = subprocess.run(command, capture_output=True, text=True, timeout=600,
+    done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", timeout=600,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     failure = _video_failure(done.returncode, out, done.stderr, done.stdout)
     if failure:

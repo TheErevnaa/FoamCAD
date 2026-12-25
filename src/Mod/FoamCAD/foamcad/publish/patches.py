@@ -47,8 +47,10 @@ def suggested_deviation_mm(diagonal_mm: float) -> float:
 
 
 def model_diagonal_mm(objects) -> float:
-    """The diagonal of the box around every object's shape, in millimetres."""
-    boxes = [o.Shape.BoundBox for o in objects if getattr(o.Shape, "BoundBox", None)]
+    """The diagonal of the box around every object's shape, where the model shows it, in millimetres."""
+    from .model_bodies import bodies  # noqa: PLC0415 - this module stays importable on its own
+
+    boxes = [row.Shape.BoundBox for row in bodies(objects) if getattr(row.Shape, "BoundBox", None)]
     if not boxes:
         return 0.0
     low = [min(getattr(b, f"{a}Min") for b in boxes) for a in "XYZ"]
@@ -65,6 +67,32 @@ def patch_name(raw: str, fallback: str = "patch") -> str:
     """
     name = _ILLEGAL.sub("_", str(raw or "").strip()) or fallback
     return name if not name[0].isdigit() else "_" + name
+
+
+def distinct_patch_names(raws, taken=()) -> tuple[dict[str, str], list[tuple[str, str]]]:
+    """F-32-1: ``({raw name: patch name}, [(first raw, second raw)])`` - different names never share one patch.
+
+    A name that is alone keeps the patch name it always had. Of several that would get the same one, a name that
+    needs no change goes first, else the first in order; the others get ``_2``, ``_3`` ... and are listed with the
+    name they met. *taken*: patch names already in the file (the regions').
+    """
+    raws = list(dict.fromkeys(raws))
+    plain = {raw: patch_name(raw, "body") for raw in raws}
+    owner = {name: name for name in taken}
+    out: dict[str, str] = {}
+    met: list[tuple[str, str]] = []
+    used = set(owner) | set(plain.values())
+    for raw in sorted(raws, key=lambda raw: plain[raw] != raw):  # stable: exact names first
+        name = plain[raw]
+        if owner.setdefault(name, raw) != raw:
+            met.append((owner[name], raw))
+            number = 2
+            while f"{name}_{number}" in used:
+                number += 1
+            name = f"{name}_{number}"
+            used.add(name)
+        out[raw] = name
+    return out, met
 
 
 def facet_normal(tri: Triangle) -> Point:

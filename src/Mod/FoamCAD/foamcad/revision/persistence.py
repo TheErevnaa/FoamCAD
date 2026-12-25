@@ -33,6 +33,7 @@ import json
 import itertools
 import os
 import re
+import sys
 import uuid
 import weakref
 from dataclasses import fields, is_dataclass
@@ -86,6 +87,9 @@ def _encode_signature(sig: GeometricSignature) -> dict:
         encoded["mapped_name"] = sig.mapped_name
     if sig.peers is not None:
         encoded["peers"] = [list(p) for p in sig.peers]
+    if sig.origins:
+        encoded["origins"] = list(sig.origins)
+        encoded["alone"] = sig.alone
     return encoded
 
 
@@ -151,13 +155,18 @@ def _encode_region(region: SemanticRegion) -> dict:
 
 
 def _encode_membership(m: RevisionMembership) -> dict:
-    return {
+    encoded = {
         "sem_id": str(m.sem_id),
         "revision": str(m.revision),
         "members": [_encode_ref(r) for r in m.members],
         "status": m.status.value,
         "signatures": {k: _encode_signature(v) for k, v in sorted(m.signatures.items())},
     }
+    if m.lost:
+        encoded["lost"] = [_encode_signature(s) for s in m.lost]
+    if m.review_before is not None:
+        encoded["review_before"] = m.review_before.value
+    return encoded
 
 
 def encode(table: RegionTable) -> dict:
@@ -219,6 +228,8 @@ def _decode_signature(payload: dict) -> GeometricSignature:
         bbox=tuple(payload["bbox"]) if payload.get("bbox") else None,
         mapped_name=payload.get("mapped_name", ""),
         peers=(tuple(tuple(p) for p in payload["peers"]) if payload.get("peers") is not None else None),
+        origins=tuple(payload.get("origins", ())),
+        alone=bool(payload.get("alone", False)),
     )
 
 
@@ -288,12 +299,15 @@ def _decode_region(payload: dict) -> SemanticRegion:
     return region
 
 
-def decode(payload: dict) -> RegionTable:
+def decode(payload: dict, dropped: dict | None = None) -> RegionTable:
     """Rebuild a region table from stored metadata.
 
     Raises rather than salvaging. Silently dropping an unreadable region would
     mean a boundary quietly losing its name between save and open -- the exact
     class of failure 12.16's gates exist to make impossible.
+
+    F-11-22: a membership whose region is not stored holds no name, so it is left out and costs no other name;
+    *dropped* receives {region id: [its members]}.
     """
     if not isinstance(payload, dict):
         raise PersistenceError(f"expected a metadata object, got {type(payload).__name__}")
@@ -319,10 +333,11 @@ def decode(payload: dict) -> RegionTable:
         sem_id = SemanticId.parse(entry["sem_id"])
         revision = SemanticId.parse(entry["revision"])
         if sem_id not in table.regions:
-            raise PersistenceError(
-                f"membership references region {sem_id}, which is not in the "
-                f"stored regions; the metadata is inconsistent"
-            )
+            if dropped is not None:
+                held = dropped.setdefault(str(sem_id), [])
+                held.extend(m for m in (f"{r['object_name']}.{r['subelement']}".rstrip(".")
+                                        for r in entry.get("members", [])) if m not in held)
+            continue
         membership = table.membership(sem_id, revision)
         membership.status = RegionStatus(entry.get("status", "current"))
         for ref_payload in entry.get("members", []):
@@ -330,6 +345,9 @@ def decode(payload: dict) -> RegionTable:
         membership.signatures = {
             k: _decode_signature(v) for k, v in entry.get("signatures", {}).items()
         }
+        membership.lost = [_decode_signature(s) for s in entry.get("lost", ())]
+        if entry.get("review_before"):
+            membership.review_before = ReviewState(entry["review_before"])
 
     if payload.get("selections"):
         from ..semantic.rules import RuleLibrary
@@ -343,15 +361,46 @@ def decode(payload: dict) -> RegionTable:
     return table
 
 
-def from_json(text: str) -> RegionTable:
+def from_json(text: str, dropped: dict | None = None) -> RegionTable:
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
         raise PersistenceError(f"stored metadata is not valid JSON: {exc}") from exc
-    return decode(payload)
+    return decode(payload, dropped)
 
 
 # ------------------------------------------------- FoamCAD document I/O
+
+#: F-11-22: hashes of the stored texts that could not be read; a save never puts other names in their place
+_UNREAD_TEXTS: set = set()
+
+
+def _keeps_unread(stored: str, table: RegionTable) -> bool:
+    """Whether *stored* holds names this build could not read, so that writing *table* would lose them."""
+    if not stored:
+        return False
+    if hash(stored) not in _UNREAD_TEXTS and not table.regions and '"sem_id"' in stored:
+        try:
+            from_json(stored)
+        except Exception:  # noqa: BLE001 - whatever is wrong with it, it could not be read
+            _UNREAD_TEXTS.add(hash(stored))
+    return hash(stored) in _UNREAD_TEXTS
+
+
+def dropped_text(sem_id: str, members: list) -> str:
+    """F-11-22: what the user is told about one entry left out at opening."""
+    return (f"the file holds faces or bodies of a named region that is not in it any more ({sem_id}: "
+            f"{shown_members(members)}); this entry was left out, all other names are kept")
+
+
+def shown_members(members: list) -> str:
+    return ", ".join(members[:6]) + (", ..." if len(members) > 6 else "") or "-"
+
+
+def _warn(text: str) -> None:
+    app = sys.modules.get("FoamApp")  # this module stays importable without FoamCAD
+    if app is not None:
+        app.Console.PrintWarning(f"[FoamCAD] {text}\n")
 
 
 def save_to_document(doc: Any, table: RegionTable) -> None:
@@ -378,19 +427,37 @@ def save_to_document(doc: Any, table: RegionTable) -> None:
         except Exception:  # noqa: BLE001 -- cosmetic only; never fail a save
             pass
 
+    if _keeps_unread(getattr(doc, DOCUMENT_PROPERTY), table):
+        _warn("the named regions stored in this file could not be read; they are kept as they are and not replaced")
+        return
     setattr(doc, DOCUMENT_PROPERTY, to_json(table))
 
 
-def load_from_document(doc: Any) -> RegionTable:
+def load_from_document(doc: Any, dropped: dict | None = None) -> RegionTable:
     """Read metadata from a FoamCAD document (16.3).
 
     A document with no FoamCAD metadata is a plain FoamCAD document, not an
     error: 19.2 and FC1 exit criterion 4 require stock documents to open.
+
+    *dropped*: see `decode`; a caller that does not ask for it has the entries written to the report.
     """
     payload = getattr(doc, DOCUMENT_PROPERTY, None)
     if not payload:
         return RegionTable()
-    return from_json(payload)
+    from ..param.configs import adopt  # noqa: PLC0415
+    from ..param.registry import registry_of  # noqa: PLC0415
+
+    lost = {} if dropped is None else dropped
+    try:
+        table = from_json(payload, lost)
+    except Exception:
+        _UNREAD_TEXTS.add(hash(payload))
+        raise
+    if dropped is None:
+        for sem_id, members in lost.items():
+            _warn(dropped_text(sem_id, members))
+    adopt(registry_of(table), doc)
+    return table
 
 
 def carry_to_head(table: RegionTable, head) -> int:
@@ -412,10 +479,7 @@ def carry_to_head(table: RegionTable, head) -> int:
     for (sem_id, revision), membership in list(table.memberships.items()):
         if revision != newest or sem_id not in table.regions:
             continue
-        target = table.membership(sem_id, head)
-        target.status = membership.status
-        for ref in membership.members:
-            target.add(ref, membership.signatures.get(str(ref)))
+        table.membership(sem_id, head).take(membership)
         carried += 1
     return carried
 
@@ -697,7 +761,7 @@ def state_key(table: RegionTable, head: Any):
     regions = tuple(_key(region) for region in table.regions.values())  # BUG-2382: creation order
     members = tuple(
         (m.__class__, _key(m.sem_id), _key(m.members), tuple(r.document_name for r in m.members), _key(m.status),
-         _key(m.signatures))
+         _key(m.signatures), _key(m.lost), m.review_before)
         for m in (table.memberships[k] for k in sorted((k for k in table.memberships if k[1] == head),
                                                        key=lambda k: (str(k[0]), str(k[1])))))
     registry = registry_of(table)
@@ -997,16 +1061,14 @@ def restore_head_state(table: RegionTable, text: str, head: Any) -> None:
         source = SemanticId.parse(payload["head"]) if payload.get("head") else None
     else:
         restored, source = RegionTable(), None
-    for key in [k for k in table.memberships if k[1] == head]:
+    # F-11-22: the rows of other revisions go with a region that is no longer there, as SEM.REGION.DELETE drops them
+    for key in [k for k in table.memberships if k[1] == head or k[0] not in restored.regions]:
         del table.memberships[key]
     table.regions = restored.regions
     for (sem_id, revision), membership in restored.memberships.items():
         if source is not None and revision != source:
             continue
-        target = table.membership(sem_id, head)
-        target.status = membership.status
-        for ref in membership.members:
-            target.add(ref, membership.signatures.get(str(ref)))
+        table.membership(sem_id, head).take(membership)
     for name in ("selections", REGISTRY_ATTRIBUTE):
         if hasattr(restored, name):
             setattr(table, name, getattr(restored, name))

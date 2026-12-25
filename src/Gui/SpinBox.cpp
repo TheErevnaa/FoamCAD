@@ -26,6 +26,7 @@
 #include <QStyle>
 #include <QStyleOptionSpinBox>
 #include <QStylePainter>
+#include <QToolTip>
 
 #include <boost/math/special_functions/round.hpp>
 
@@ -35,6 +36,7 @@
 #include "SpinBox.h"
 #include "Command.h"
 #include "Dialogs/DlgExpressionInput.h"
+#include "NumberText.h"
 #include "QuantitySpinBox_p.h"
 #include "Widgets.h"
 
@@ -537,8 +539,123 @@ void IntSpinBox::paintEvent(QPaintEvent*)
 
 // ----------------------------------------------------------------------------
 
-DoubleSpinBox::DoubleSpinBox(QWidget* parent)
+DecimalSpinBox::DecimalSpinBox(QWidget* parent)
     : QDoubleSpinBox(parent)
+    , settled(value())
+{
+    connect(lineEdit(), &QLineEdit::textEdited, this, &DecimalSpinBox::onEdited);
+    connect(this, &QDoubleSpinBox::editingFinished, this, [this] { settled = value(); });
+    connect(this, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double value) {
+        if (!lineEdit()->isModified()) {  // set by the program or a step, not typed
+            settled = value;
+            refusal.clear();
+        }
+    });
+}
+
+DecimalSpinBox::~DecimalSpinBox() = default;
+
+bool DecimalSpinBox::readable(const QString& text, QString& result, QString* why) const
+{
+    QString number = text;
+    const bool hasPrefix = !prefix().isEmpty() && number.startsWith(prefix());
+    const bool hasSuffix = !suffix().isEmpty() && number.endsWith(suffix());
+    if (hasPrefix) {
+        number.remove(0, prefix().size());
+    }
+    if (hasSuffix) {
+        number.chop(suffix().size());
+    }
+    if (!NumberText::toPlain(number, locale(), number, why, locale().decimalPoint())) {
+        return false;
+    }
+    result = (hasPrefix ? prefix() : QString()) + number + (hasSuffix ? suffix() : QString());
+    return true;
+}
+
+void DecimalSpinBox::showRefusal(const QString& why)
+{
+    if (isVisible()) {
+        QToolTip::showText(mapToGlobal(QPoint(0, height())), why);
+    }
+}
+
+void DecimalSpinBox::onEdited(const QString& text)
+{
+    if (!refusal.isEmpty()) {
+        refusal.clear();
+        QToolTip::hideText();
+    }
+    QString number;
+    QString why;
+    if (readable(text, number, &why)) {
+        return;
+    }
+    // What was typed so far ("1,23" of "1,234") was taken while typing: it must not stay
+    if (value() != settled) {
+        const int cursor = lineEdit()->cursorPosition();
+        setValue(settled);
+        lineEdit()->setText(text);
+        lineEdit()->setCursorPosition(cursor);
+        lineEdit()->setModified(true);
+    }
+    refusal = why;
+    showRefusal(refusal);
+}
+
+double DecimalSpinBox::valueFromText(const QString& text) const
+{
+    QString number;
+    return readable(text, number) ? QDoubleSpinBox::valueFromText(number) : value();
+}
+
+QValidator::State DecimalSpinBox::validate(QString& input, int& pos) const
+{
+    QString number;
+    if (!readable(input, number)) {
+        return QValidator::Intermediate;
+    }
+    int end = qMin(pos, static_cast<int>(number.size()));
+    const QValidator::State state = QDoubleSpinBox::validate(number, end);
+    // Qt refuses the key of a sign that is not its decimal sign, and "1,2,3" would become 1.23
+    QString typed = input;
+    if (!suffix().isEmpty() && typed.endsWith(suffix())) {
+        typed.chop(suffix().size());
+    }
+    const bool endsInSign = !typed.isEmpty() && QStringLiteral(".,'\u2019").contains(typed.back());
+    return state == QValidator::Invalid && endsInSign ? QValidator::Intermediate : state;
+}
+
+void DecimalSpinBox::fixup(QString& input) const
+{
+    // Qt deletes the group signs here, which made 125 out of 12,5
+    Q_UNUSED(input)
+}
+
+void DecimalSpinBox::focusOutEvent(QFocusEvent* event)
+{
+    const QString why = refusal;
+    refusal.clear();
+    QDoubleSpinBox::focusOutEvent(event);
+    if (!why.isEmpty()) {
+        showRefusal(why);
+    }
+}
+
+void DecimalSpinBox::keyPressEvent(QKeyEvent* event)
+{
+    const bool isEnter = event->key() == Qt::Key_Enter || event->key() == Qt::Key_Return;
+    if (isEnter && !refusal.isEmpty()) {
+        showRefusal(refusal);
+        return;
+    }
+    QDoubleSpinBox::keyPressEvent(event);
+}
+
+// ----------------------------------------------------------------------------
+
+DoubleSpinBox::DoubleSpinBox(QWidget* parent)
+    : DecimalSpinBox(parent)
     , ExpressionSpinBox(this)
 {}
 
@@ -547,7 +664,7 @@ DoubleSpinBox::~DoubleSpinBox() = default;
 bool DoubleSpinBox::apply(const std::string& propName)
 {
     if (!ExpressionBinding::apply(propName)) {
-        Gui::Command::doCommand(Gui::Command::Doc, "%s = %f", propName.c_str(), value());
+        Gui::Command::doCommand(Gui::Command::Doc, "%s = %.17g", propName.c_str(), value());
         return true;
     }
 
@@ -568,7 +685,7 @@ void DoubleSpinBox::resizeEvent(QResizeEvent* event)
 void DoubleSpinBox::keyPressEvent(QKeyEvent* event)
 {
     if (!handleKeyEvent(event->text())) {
-        QDoubleSpinBox::keyPressEvent(event);
+        DecimalSpinBox::keyPressEvent(event);
     }
 }
 

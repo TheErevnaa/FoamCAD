@@ -24,7 +24,10 @@ FORMAT = "foamcad-macro/1"
 
 #: Calls that read or measure; they change nothing, so a macro does not keep them.
 _NOT_RECORDED_PREFIXES = ("QUERY.",)
-_NOT_RECORDED = frozenset({"CAD.MEASURE"})
+#: BUG-5033: the analyses too; a curvature read carries every view vertex of its body, and that line in the Python
+#: console held the window for 9 s on the pavilion.
+_NOT_RECORDED = frozenset({"CAD.MEASURE", "CAD.CURVATURE", "CAD.CURVE.ANALYZE", "CAD.SURFACE.CONTINUITY",
+                           "CAD.SURFACE.DEVIATION", "CAD.COMPARE.BODIES", "CAD.ANALYZE.DRAFT"})
 
 
 def _copy(value):

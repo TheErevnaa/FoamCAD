@@ -86,6 +86,7 @@ def volume_extract_fields(seed=(0.0, 0.0, 0.0), openings=()):
 
 def parse_seed_points(text):
     """'x, y, z; x, y, z' -> [[x, y, z], ...] (mm); a malformed point is refused at the field."""
+    from foamcad.cad.number_text import read_list
     from .options_host import FieldError
 
     points = []
@@ -93,7 +94,7 @@ def parse_seed_points(text):
         if not chunk.strip():
             continue
         try:
-            point = [float(p) for p in chunk.replace(",", " ").split()]
+            point = read_list(chunk, 3)
         except ValueError:
             point = []
         if len(point) != 3:
@@ -140,7 +141,9 @@ def open_volume_extract(selection):  # pragma: no cover - GUI
         for sub in item.SubElementNames if sub.startswith("Face")
     ]
     try:
-        centre = selection[0].Shape.BoundBox.Center
+        from foamcad.cad.partdesign import world_shape  # noqa: PLC0415
+
+        centre = world_shape(selection[0]).BoundBox.Center
         seed = (centre.x, centre.y, centre.z)
     except Exception:  # noqa: BLE001 - a default seed is only a start
         seed = (0.0, 0.0, 0.0)
@@ -172,10 +175,10 @@ def open_volume_extract(selection):  # pragma: no cover - GUI
         "Volume Extract", "Volume Extract", fields, run, preview=preview_run,
         header=panel.header,
         instructions=(
-            "Detect openings, tick the caps to apply (nothing is capped for you), "
+            tr("Detect openings, tick the caps to apply (nothing is capped for you), "
             "set a seed in the fluid, then Done. Check for leaks lists where the "
             "fluid escapes. Preview shows the complete cap and extract result; "
-            "Done commits it as one undo operation, Esc cancels."
+            "Done commits it as one undo operation, Esc cancels.")
         ),
         prompt=tr("Detect openings, tick the caps, set a seed in the fluid, then Done."),
     )
@@ -247,8 +250,8 @@ class DetectOpenings(_SelectionCommand):
         return show_options(
             "Detect Openings", self.menu_text, repair_budget_fields(group=""),
             lambda values: call(invoke, self.operation_id, done, walls=list(walls), **repair_budget_params(values)),
-            instructions="Lists the openings of the selected walls; nothing is capped or changed. "
-                         "Done runs the detection.",
+            instructions=tr("Lists the openings of the selected walls; nothing is capped or changed. "
+                         "Done runs the detection."),
             prompt=tr("Done lists the openings of the selected walls; nothing changes."),
         )
 

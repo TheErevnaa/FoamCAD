@@ -35,6 +35,7 @@ from PySide6 import QtTest, QtWidgets
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcp_journey_common as J  # noqa: E402
 from mcp_journey_common import mm, step  # noqa: E402
+from foamcad.scene.model import is_scene_object  # noqa: E402
 
 lane = J.Lane('mcp_journey_gui')
 jobs = queue.Queue()
@@ -76,6 +77,17 @@ def inspect(client):
     return client.tool('document_inspect')[0]
 
 
+def journal(client):
+    """The journal entries of the attached document without the scene's (a window's new document gets a scene)."""
+    return [e for e in client.tool('workflow_state')[0]['history'] if not e['command_id'].startswith('CAD.SCENE.')]
+
+
+def model_names(client):
+    """The objects MCP inspection lists, without the scene a new document has (PLAN-028 SC19)."""
+    scene = on_gui(lambda: {o.Name for d in App.listDocuments().values() for o in d.Objects if is_scene_object(o)})
+    return sorted(o['id'] for o in inspect(client)['objects'] if o['id'] not in scene)
+
+
 # ------------------------------------------------------------------------------------------------ parity
 
 def parity(folder, state):
@@ -88,7 +100,7 @@ def parity(folder, state):
         # --- bracket
         volumes_h, inspection_h = J.bracket_plain(headless, lane, 'headless ')
         fp_h = J.fingerprint(inspection_h)
-        history_h = len(headless.tool('workflow_state')[0]['history'])
+        history_h = len(journal(headless))
         created = new_document(gui, 'N931Bracket')
         state['bracket'] = created
         listing, error = gui.tool('session_list')
@@ -101,8 +113,8 @@ def parity(folder, state):
         started = time.perf_counter()
         volumes_g, inspection_g = J.bracket_plain(gui, lane, 'gui ')
         elapsed = time.perf_counter() - started
-        fp_g = J.fingerprint(inspection_g)
-        history_g = len(gui.tool('workflow_state')[0]['history'])
+        fp_g = J.fingerprint(inspection_g, ids=model_names(gui))
+        history_g = len(journal(gui))
         undo1 = undo_count('N931Bracket')
         lane.check(all(close(volumes_h[w], volumes_g[w], 1e-9) for w in volumes_h),
                    'parity: CornerFillet volume per size, headless == gui', {w: (volumes_h[w], volumes_g[w]) for w in volumes_h})
@@ -250,7 +262,7 @@ def trust_two_sessions(folder, state):
         lane.check(len(committed) == 1, 'two clients, same expected_revision: exactly one commits (%s; %s)' % (committed, codes))
         loser = [k for k in results if k not in committed]
         lane.check(loser and any('STALE_REVISION' in c for c in codes.get(loser[0], [])), 'the other gets STALE_REVISION', codes)
-        names = sorted(o['id'] for o in inspect(second)['objects'])
+        names = model_names(second)
         lane.check(names == sorted(committed), 'exactly the winner object exists, no partial commit (%s)' % names)
         lane.check(undo_count('N931Race') == undo0 + 1, 'one GUI undo step for the one commit')
         lane.check(revision(gui) == revision(second) != head, 'both clients see the same new revision')
@@ -302,7 +314,7 @@ def trust_proposal(folder, state):
         return enabled, dock.findChild(QtWidgets.QLabel, 'FoamCADAgentProposalsDetail').text()
     enabled, detail = on_gui(lambda: click('FoamCADAgentProposalsConfirm', pid_))
     status = gui.tool('proposal_status', proposal_id=pid_)[0]
-    names = sorted(o['id'] for o in inspect(gui)['objects'])
+    names = model_names(gui)
     lane.check(status.get('status') == 'stale' and revision(gui) == moved and names == ['GuiBox', 'H2'],
                'Confirm on a proposal whose model moved: status stale, nothing committed (%s; %s)' % (status.get('status'), detail[:120]))
     listing, error = gui.tool('proposal_status')

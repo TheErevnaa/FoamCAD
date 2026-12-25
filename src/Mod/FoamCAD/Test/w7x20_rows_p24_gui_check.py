@@ -345,7 +345,9 @@ def config_paths(live, lane):
         out, _err = live.ptr(action="click", widget=name, point=live.inside(f, live.geometry(name).get("width") or 270),
                              wait_ms=600)
         tries.append(text((out or {}).get("receiver"), 120))
-        live.keys("Down", wait_ms=300)
+        down, _err = live.keys("Down", wait_ms=300)
+        if (down or {}).get("menus_closed_by_activation"):
+            continue  # another window closed the list: Enter would now be the form's Done
         live.keys("Enter", wait_ms=600)
         if (live.field("visible") or {}).get("value") == "Only the selected components":
             break
@@ -433,19 +435,25 @@ def zero_property(live, lane):
     live.esc_to_idle()
     made = live.gui(make_sized)
     lane.note("sized fixture %s" % text(made))
+    # make_hatch selects its hatch, which the stock tree shows 100 ms later; a click within that time is added to it
+    time.sleep(1.0)
     for row, key, prop, label in (("BUG-3496", "shapestring", "Size", "ShapeString"),
                                   ("BUG-3496", "hatch", "Scale", "Hatch")):
         name = made.get(key)
         live.esc_to_idle()
-        live.tree_select(name)
-        time.sleep(0.8)
-        cell = live.gui(editor_cell(prop))
+        for _try in range(4):  # until the editor shows the row's object (the tree can scroll under the click)
+            live.tree_select(name)
+            time.sleep(0.8)
+            cell = live.gui(editor_cell(prop))
+            if cell and (cell.get("point") or not cell.get("visible")):
+                break
         if not (cell and cell.get("visible")):
             live.open_tool("ui:properties", wait_ms=1500)
             time.sleep(0.8)
             cell = live.gui(editor_cell(prop))
         if not lane.check(cell and cell.get("point"), "%s: the %s row is in the property editor" % (row, prop),
-                          text(cell)):
+                          "%s, selected %s" % (text(cell), live.gui(lambda d: [
+                              o.Name for o in __import__("FoamGui").Selection.getSelection()]))):
             continue
         before = live.gui(prop_value(name, prop))
         undo0, mark = live.undo() or 0, len(live.gui(report_tail))

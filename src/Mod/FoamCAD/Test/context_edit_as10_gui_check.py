@@ -148,7 +148,7 @@ doc.recompute()
 ctx.refresh()
 settle(200)
 states = {r['sibling']: r['state'] for r in ctx.CE.where_used_report(ctx._ctx(), doc, asm.Name)['references']}
-check(all(s == 'stale' for s in states.values()), 'moved siblings read stale (%s)' % states)
+check(len(states) >= 2 and all(s == 'stale' for s in states.values()), 'moved siblings read stale (%s)' % states)
 
 # Update Selected updates only the selected row
 names = [table.item(i, 0).text() for i in range(table.rowCount())]

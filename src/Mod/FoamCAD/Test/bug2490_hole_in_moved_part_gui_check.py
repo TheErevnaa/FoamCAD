@@ -126,7 +126,11 @@ def drill(live, record, label, partdesign):
         FoamGui.Selection.clearSelection()
         FoamGui.runCommand("FoamCAD_Hole")
         wait(300)
-        check(panel("Hole", 300) is None, "%s: Hole with nothing selected arms" % label)
+        # BUG-4163: an armed tool shows its targeting panel (the prompt, no form values), not an empty dock
+        dock, mode = panel("Hole", 300), toolmode.armed()
+        check(mode is not None and mode.command == "FoamCAD_Hole"
+              and (dock is None or getattr(dock, "_foamcad_context_summary", False)),
+              "%s: Hole with nothing selected arms" % label)
         _gv, vp = live.viewport()
         pos = live.to_qt(view, vp, (world_click.x, world_click.y, world_click.z))
         QtTest.QTest.mouseMove(vp, pos)

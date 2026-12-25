@@ -57,7 +57,7 @@ class TechDrawExport DrawComplexSection: public DrawViewSection
 
 public:
     DrawComplexSection();
-    ~DrawComplexSection() override = default;
+    ~DrawComplexSection() override;
 
 //NOLINTBEGIN
     App::PropertyLink CuttingToolWireObject;
@@ -71,8 +71,9 @@ public:
     TopoDS_Shape makeCuttingToolFromClosedProfile(const TopoDS_Wire& profileWire, double dMax);
     TopoDS_Shape cuttingToolFromProfile(const TopoDS_Wire& inProfileWire,
                                         double dMax) const;
-    TopoDS_Wire closeSingleEdgeProfile(const TopoDS_Edge& singleEdge,
-                                       double dMax) const;
+    static TopoDS_Wire closeSingleEdgeProfile(const TopoDS_Edge& singleEdge,
+                                              const Base::Vector3d& awayDirection,
+                                              double dMax);
 
 
     void makeAlignedPieces(const TopoDS_Shape& rawShape);
@@ -118,11 +119,6 @@ public:
 
     bool showSegment(gp_Dir segmentNormal) const;
     bool showSegment(const Base::Vector3d& segmentNormal) const;
-    void waitingForAlign(bool s) { m_waitingForAlign = s; }
-    bool waitingForAlign() const { return m_waitingForAlign; }
-    // FoamCAD (BUG-4262): the aligned pieces are built on a thread too, so the view is not finished until they are
-    bool waitingForResult() const override { return DrawViewSection::waitingForResult() || waitingForAlign(); }
-
     TopoDS_Shape getShapeForDetail() const override;
 
     static std::pair<Base::Vector3d, Base::Vector3d> getSegmentEnds(const TopoDS_Edge& segment);
@@ -134,16 +130,13 @@ public:
                                            const std::vector<std::pair<int, Base::Vector3d>>& normalKV,
                                            const std::vector<TopoDS_Edge>& segmentEdges);
 
-public Q_SLOTS:
-    void onSectionCutFinished() override;
-
 private:
     bool validateOffsetProfile(const TopoDS_Wire& profile,
                                Base::Vector3d direction,
                                double angleThresholdDeg) const;
     TopoDS_Wire closeProfile(const TopoDS_Wire& profileWire,
                              double dMax) const;
-    TopoDS_Shape profileToSolid(const TopoDS_Wire& closedProfileWire, double dMax) const;
+    TopoDS_Shape profileToSolid(const TopoDS_Wire& closedProfileWire) const;
 
 
     Base::Vector3d getReferenceAxis() const;
@@ -189,10 +182,11 @@ private:
     TopoDS_Shape m_alignResult;
     TopoDS_Shape m_preparedShape;//saved for detail views
 
-    QMetaObject::Connection connectAlignWatcher;
-    QFutureWatcher<void> m_alignWatcher;
-    QFuture<void> m_alignFuture;
-    bool m_waitingForAlign;
+    // read from the profile and the base view before the cut starts, for the worker threads (BUG-4836)
+    TopoDS_Wire m_alignProfile;
+    Base::Vector3d m_referenceAxis;
+    double m_toolLow{0.0};   // reach of the tool along the reference axis, from the profile
+    double m_toolHigh{0.0};
 
     static const char* ProjectionStrategyEnums[];       //NOLINT
 };

@@ -92,13 +92,15 @@ def scenario(live, lane):
     v, err = call("scene_light", action="add", kind="Spot", label="P28Spot")
     spot = next((n for n in lights() if n not in before), None)
     lane.check(not err and spot is not None, "scene_light add Spot", v)
-    before, u = lights(), undo()
-    v, err = call("scene_light", action="rig", rig="Studio")
-    lane.check(not err and len(lights()) > len(before) and undo() == u + 1, "scene_light rig Studio: one step", v)
     if spot:
         u = undo()
         v, err = call("scene_light", action="delete", light=spot)
         lane.check(not err and spot not in lights() and undo() == u + 1, "scene_light delete: gone, one step", v)
+    # BUG-4638 (owner 2026-12-08): a rig replaces the lights of the scene, here with the three of Studio
+    v, err = call("scene_light", action="add", kind="Spot", label="P28Spot")
+    u = undo()
+    v, err = call("scene_light", action="rig", rig="Studio")
+    lane.check(not err and len(lights()) == 3 and undo() == u + 1, "scene_light rig Studio: its three lights, one step", v)
 
     # ---- scene_grid
     u = undo()

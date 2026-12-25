@@ -10,6 +10,7 @@ well-formed PDF with the expected page count whichever route wrote it.
 
 from __future__ import annotations
 
+import math
 import re
 
 PT_PER_MM = 72.0 / 25.4
@@ -20,10 +21,15 @@ def _num(value):
     return ("%.3f" % value).rstrip("0").rstrip(".") or "0"
 
 
-def _text_bytes(text):
+def _text_bytes(text, errors="replace"):
     for src, dst in _REPLACEMENTS.items():
         text = text.replace(src, dst)
-    return text.encode("cp1252", "replace")
+    return text.encode("cp1252", errors)
+
+
+def lost_characters(texts) -> int:
+    """F-8-8: how many characters of ``texts`` (as ``build_pdf``) its font has not and are written as "?"."""
+    return sum(len(_text_bytes(str(t[2]))) - len(_text_bytes(str(t[2]), "ignore")) for t in texts)
 
 
 def _escape(raw):
@@ -56,10 +62,10 @@ def build_pdf(width_mm, height_mm, lines=(), texts=(), title="FoamCAD drawing", 
             ops.append("%s %s l" % (_num(x * PT_PER_MM), _num(y * PT_PER_MM)))
         ops.append("S")
     body = ("\n".join(ops) + "\n").encode("ascii")
-    for x, y, string, size in texts:
+    for x, y, string, size, *turn in texts:
         raw = _escape(_text_bytes(str(string)))
-        body += (b"BT /F1 " + _num(size * PT_PER_MM).encode() + b" Tf " + _num(x * PT_PER_MM).encode() + b" "
-                 + _num(y * PT_PER_MM).encode() + b" Td (" + raw + b") Tj ET\n")
+        body += (b"BT /F1 " + _num(size * PT_PER_MM).encode() + b" Tf " + _text_place(x * PT_PER_MM, y * PT_PER_MM, turn)
+                 + b" (" + raw + b") Tj ET\n")
     if factor != 1.0 or tuple(offset_mm) != (0.0, 0.0):
         body = (("q %s 0 0 %s %s %s cm\n" % (_num(factor), _num(factor), _num(offset_mm[0] * PT_PER_MM),
                                               _num(offset_mm[1] * PT_PER_MM))).encode("ascii") + body + b"Q\n")
@@ -87,11 +93,19 @@ def build_pdf(width_mm, height_mm, lines=(), texts=(), title="FoamCAD drawing", 
     return bytes(out)
 
 
+def _text_place(x, y, turn):
+    """The operator that puts a string at ``x, y`` (points); ``turn``: [] or [degrees] (a dimension along its line)."""
+    if not (turn and turn[0]):
+        return ("%s %s Td" % (_num(x), _num(y))).encode()
+    c, s = math.cos(math.radians(turn[0])), math.sin(math.radians(turn[0]))
+    return ("%.5f %.5f %.5f %.5f %s %s Tm" % (c, s, -s, c, _num(x), _num(y))).encode()
+
+
 def add_text_layer(path, texts, sheet_mm):
     """BUG-1821: add an invisible, selectable text layer to a PDF written by TechDraw (Qt), in place.
 
     TechDraw's own writer draws every label as outlines, so the PDF has no text to search, copy or read back.
-    ``texts`` are ``(x, y, string, size_mm)`` in sheet millimetres (as ``build_pdf``); ``sheet_mm`` is the sheet
+    ``texts`` are ``(x, y, string, size_mm[, turn])`` in sheet millimetres (as ``build_pdf``); ``sheet_mm`` is the sheet
     (width, height). The text is drawn with render mode 3 (invisible) over the outlines, in an incremental
     update: the original bytes are untouched. Returns the number of strings added; 0 when the file has a layout
     this does not handle (the file is then left as it was).
@@ -120,10 +134,10 @@ def add_text_layer(path, texts, sheet_mm):
     sx = float(media.group(1)) / (sheet_mm[0] * PT_PER_MM) if sheet_mm[0] else 1.0
     sy = float(media.group(2)) / (sheet_mm[1] * PT_PER_MM) if sheet_mm[1] else 1.0
     body = b"Q q 3 Tr\n"  # Q pops the "q" opened before the page, restoring the transform TechDraw left set
-    for x, y, string, size_mm in texts:
+    for x, y, string, size_mm, *turn in texts:
         raw = _escape(_text_bytes(str(string)))
-        body += (b"BT /FcText " + _num(size_mm * PT_PER_MM).encode() + b" Tf " + _num(x * PT_PER_MM * sx).encode()
-                 + b" " + _num(y * PT_PER_MM * sy).encode() + b" Td (" + raw + b") Tj ET\n")
+        body += (b"BT /FcText " + _num(size_mm * PT_PER_MM).encode() + b" Tf "
+                 + _text_place(x * PT_PER_MM * sx, y * PT_PER_MM * sy, turn) + b" (" + raw + b") Tj ET\n")
     body += b"Q\n"
     first = int(size.group(1))
     text_no, font_no, open_no = first, first + 1, first + 2

@@ -57,7 +57,7 @@
          </widget>
         </item>
         <item row="1" column="1" colspan="2">
-         <widget class="QDoubleSpinBox" name="dSpinBoxY">
+         <widget class="Gui::DecimalSpinBox" name="dSpinBoxY">
           <property name="minimum">
            <double>-900.000000000000000</double>
           </property>
@@ -67,7 +67,7 @@
          </widget>
         </item>
         <item row="0" column="1" colspan="2">
-         <widget class="QDoubleSpinBox" name="dSpinBoxX">
+         <widget class="Gui::DecimalSpinBox" name="dSpinBoxX">
           <property name="toolTip">
            <string>Enter X offset value</string>
           </property>
@@ -86,6 +86,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources>
   <include location="Resources/TechDraw.qrc"/>
  </resources>

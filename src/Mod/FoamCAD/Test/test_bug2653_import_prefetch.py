@@ -82,12 +82,12 @@ class GuiStartTests(unittest.TestCase):
     def test_install_workers_starts_the_prefetch(self):
         # the old GUI start (BUG-2648 warm-up only) did not: the first click read its modules on the GUI thread
         tree = ast.parse((_ROOT / "Gui" / "job_host.py").read_text(encoding="utf-8"))
-        install = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "install_workers")
+        install = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_start_workers")  # BUG-4908: install_workers queues it
         text = ast.unparse(install)
         self.assertIn("import_prefetch.start()", text)
         # before the scheduled-mode branch: it runs whatever the job mode
-        self.assertIsInstance(install.body[2], ast.Expr)
-        self.assertIn("import_prefetch.start()", ast.unparse(install.body[2]))
+        self.assertIsInstance(install.body[1], ast.Expr)
+        self.assertIn("import_prefetch.start()", ast.unparse(install.body[1]))
 
 
 if __name__ == "__main__":

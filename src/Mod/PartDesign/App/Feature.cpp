@@ -80,6 +80,13 @@ Feature::Feature()
         0
     );
     ADD_PROPERTY(SuppressedShape, (TopoShape()));
+    ADD_PROPERTY_TYPE(
+        SuppressedPlacement,
+        (std::vector<Base::Placement>()),
+        "Base",
+        (App::PropertyType)(App::Prop_Hidden | App::Prop_Output),
+        "The placement that comes back when the feature is no longer suppressed"
+    );
     Placement.setStatus(App::Property::Hidden, true);
     BaseFeature.setStatus(App::Property::Hidden, true);
 
@@ -256,6 +263,14 @@ bool Feature::relinkToMatchingSubelements(
     return true;
 }
 
+void Feature::onBeforeChange(const App::Property* prop)
+{
+    if (prop == &Suppressed) {
+        wasSuppressed = Suppressed.getValue();
+    }
+    Part::Feature::onBeforeChange(prop);
+}
+
 void Feature::onChanged(const App::Property* prop)
 {
     if (!this->isRestoring() && this->getDocument()
@@ -282,13 +297,24 @@ void Feature::onChanged(const App::Property* prop)
                 }
             }
         }
-        else if (prop == &Suppressed) {
+        else if (prop == &Suppressed && Suppressed.getValue() != wasSuppressed) {
             if (Suppressed.getValue()) {
-                SuppressedPlacement = Placement.getValue();
+                SuppressedPlacement.setValue(Placement.getValue());
+            }
+            else if (SuppressedPlacement.getSize() > 0) {
+                Placement.setValue(SuppressedPlacement[0]);
+                SuppressedPlacement.setValues();
             }
             else {
-                Placement.setValue(SuppressedPlacement);
-                SuppressedPlacement = Base::Placement();
+                // suppressed in a file of an older version, which did not save the placement
+                Placement.setValue(Base::Placement());
+                // the other features take their placement from the sketch, the support or the base
+                if (isDerivedFrom(Base::Type::fromName("PartDesign::FeaturePrimitive"))) {
+                    FC_WARN(
+                        "The placement of " << getFullName()
+                                            << " was not saved while it was suppressed; it is reset"
+                    );
+                }
             }
         }
     }

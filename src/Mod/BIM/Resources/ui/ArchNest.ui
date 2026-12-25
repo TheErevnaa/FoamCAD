@@ -84,7 +84,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="QDoubleSpinBox" name="Tolerance">
+       <widget class="Gui::DecimalSpinBox" name="Tolerance">
         <property name="toolTip">
          <string>Closer than this, two points are considered equal</string>
         </property>
@@ -185,6 +185,13 @@
    </item>
   </layout>
  </widget>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

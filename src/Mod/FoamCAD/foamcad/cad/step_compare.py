@@ -500,7 +500,8 @@ def _pl(placement) -> list:
 
 
 def _grouping(obj) -> bool:
-    return obj.hasExtension("App::GroupExtension")
+    # a PartDesign Body holds its features, but it is one product
+    return obj.hasExtension("App::GroupExtension") and not obj.isDerivedFrom("Part::Feature")
 
 
 _DEFAULT_MATERIAL_UUID = "7f9fd73b-50c9-41d8-b7b2-575a030c1eeb"
@@ -536,6 +537,7 @@ def source_snapshot(objects, *, face_names=None, colours=None, user_properties=N
     """
     import FoamApp  # noqa: PLC0415
     from ..publish import step_properties  # noqa: PLC0415
+    from .assembly_scale import is_suppressed  # noqa: PLC0415
 
     occurrences: list = []
     groups: set = set()
@@ -543,14 +545,21 @@ def source_snapshot(objects, *, face_names=None, colours=None, user_properties=N
     usages = [0]
     distinct: dict = {}     # a body is one set of faces and solids, however often it is instanced
 
+    from ..publish.model_bodies import is_container, left_out, moves_members, source_key  # noqa: PLC0415
+    from .partdesign import container_frame  # noqa: PLC0415
+
+    home = source_key(objects[0])[0] if objects else ""
+
     def walk(obj, parent, path, *, root=False, placement=None, label=None, override=None, count=True,
              instances=()):
+        if placement is None and is_container(obj) and not moves_members(obj):
+            placement = FoamApp.Placement()     # a BIM level: its members do not move with it
         here = parent.multiply(placement if placement is not None else obj.Placement)
         label = label or obj.Label
         if obj.isDerivedFrom("App::Link"):
             if obj.LinkedObject is not None:
                 usages[0] += 1 if count and not root else 0
-                tint = list(getattr(obj, "FileColours", ()) or ()) or override
+                tint = (list(obj.FileColours) if "FileColours" in obj.PropertiesList else []) or override
                 # an overridden instance is written as a recoloured product copy of its target's subtree (BUG-441),
                 # whose own usages and solids the file holds in addition to the original's
                 walk(obj.LinkedObject, parent, path, placement=obj.Placement, label=obj.Label,
@@ -562,6 +571,8 @@ def source_snapshot(objects, *, face_names=None, colours=None, user_properties=N
             if count:
                 groups.add(obj.Label)
             for child in obj.Group:
+                if left_out(child, linked=bool(instances)) is not None:
+                    continue
                 if child.isDerivedFrom("App::Link") or child.isDerivedFrom("Part::Feature") or _grouping(child):
                     walk(child, here, path + [label], override=override, count=count,
                          instances=instances)
@@ -572,7 +583,7 @@ def source_snapshot(objects, *, face_names=None, colours=None, user_properties=N
             shape.Placement = here
             cols = list(getattr(obj, "FileColours", ()) or ())
             names = list(getattr(obj, "FileFaceNames", ()) or ())
-            own = (face_names or {}).get(obj.Name)
+            own = (face_names or {}).get(obj.Name) if source_key(obj)[0] == home else None    # F-31-4
             if own:
                 from ..publish.handlers import _UNNAMED_COLOUR  # noqa: PLC0415
 
@@ -584,7 +595,7 @@ def source_snapshot(objects, *, face_names=None, colours=None, user_properties=N
             if layer:
                 layers.add(layer)
             edge_colours = [list(c[:3]) for c in getattr(obj, "FileEdgeColours", ()) or ()]
-            distinct.setdefault((obj.Name, tuple(tuple(c) for c in override or ())), (len(shape.Faces), len(shape.Solids),
+            distinct.setdefault((source_key(obj), tuple(tuple(c) for c in override or ())), (len(shape.Faces), len(shape.Solids),
                                            [e.Length for e in shape.Edges if type(e.Curve).__name__ == "Line"],
                                            [e.Curve.Radius for e in shape.Edges if type(e.Curve).__name__ == "Circle"]))
             occurrences.append({
@@ -596,7 +607,8 @@ def source_snapshot(objects, *, face_names=None, colours=None, user_properties=N
                 **_stats(shape)})
 
     for obj in objects:
-        walk(obj, FoamApp.Placement(), [], root=True)
+        if not is_suppressed(obj):
+            walk(obj, container_frame(obj), [], root=True)
     records = step_properties.collect(objects) if user_properties is None else user_properties
     expected: dict = {}
     for record in records:

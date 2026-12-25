@@ -19,9 +19,9 @@ from .ribbon_spec import (
     STRUCTURE_TAB_ORDER as TAB_ORDER,
 )
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tab_key, tr, trn
+    from .i18n import kernel_words, tab_key, tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tab_key, tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tab_key, tr, trn  # type: ignore[no-redef]
 try:  # BUG-2459: a role code as drawn
     from .result_text import role_text
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
@@ -152,6 +152,8 @@ def _qt():
 
 def _add_action_page(tabs, key, label, actions):  # pragma: no cover - GUI
     """A side tab; *key* is its English name (objectName, tab data), *label* the translated text shown."""
+    from .options_host import run_once  # noqa: PLC0415 - OD-1: one use
+
     _, QtWidgets = _qt()
     page = QtWidgets.QWidget(tabs)
     layout = QtWidgets.QVBoxLayout(page)
@@ -162,7 +164,7 @@ def _add_action_page(tabs, key, label, actions):  # pragma: no cover - GUI
         # BUG-2888: a command name runs the command; a callable (the Layers and Views actions) is called
         button.clicked.connect(
             (lambda _checked=False, act=command: act()) if callable(command)
-            else (lambda _checked=False, name=command: FoamGui.runCommand(name))
+            else (lambda _checked=False, name=command: run_once(name))
         )
         layout.addWidget(button)
     layout.addStretch(1)
@@ -218,6 +220,21 @@ def _keep_model_dock_hidden(window, model, QtCore, QtWidgets):  # pragma: no cov
     guard.watch(model)
     window.installEventFilter(guard)
     return guard
+
+
+def _route_properties(window, QtWidgets):  # pragma: no cover - GUI
+    """BUG-5076: Properties of the tree menu (Std_Properties, Alt+Return) shows the Model dock, which the guard above
+    hides at once, so nothing came up. The command has just run when this is called: show the Properties dock instead."""
+    def shown(*_args):
+        docks = [d for d in window.findChildren(QtWidgets.QDockWidget, NATIVE_MODEL_DOCK_NAME) if d.isVisible()]
+        for dock in docks:
+            dock.hide()
+        if docks:
+            from .ribbon import show_property_view  # noqa: PLC0415
+            show_property_view()
+
+    for action in FoamGui.Command.get("Std_Properties").getAction():
+        action.triggered.connect(shown)
 
 
 def _structure_page(tabs, native_panel, native_tree, QtWidgets):  # pragma: no cover - GUI
@@ -308,6 +325,7 @@ def install_structure():  # pragma: no cover - requires GUI
     native_model.hide()
     # M7 D-B074-6 / D-B092-1: OK in Preferences showed the emptied Model dock again; it is hidden when it shows
     dock._foamcad_model_guard = _keep_model_dock_hidden(window, native_model, QtCore, QtWidgets)
+    _route_properties(window, QtWidgets)
     # Raise, don't merely add.  Qt tabifies docks that share an area, and a
     # tabbed dock that is not the current tab reports `isVisible() == False`.
     # That is not cosmetic here: FoamCAD's TreeWidget attaches its selection
@@ -324,7 +342,7 @@ def install_structure():  # pragma: no cover - requires GUI
     except Exception as exc:  # noqa: BLE001 - a layout preference never stops the dock
         from .statusbar import user_warning  # noqa: PLC0415
 
-        user_warning(tr("[FoamCAD] default layout: %s\n") % exc)
+        user_warning(tr("[FoamCAD] default layout: %s\n") % kernel_words(exc))
     return dock
 
 
@@ -417,7 +435,7 @@ def _fill_groups(widget):  # pragma: no cover - GUI
 
 
 def _group_chosen(item):  # pragma: no cover - GUI
-    """A click selects the region's faces in the view; a saved selection opens Named Regions."""
+    """A click selects the faces of the region or saved selection in the view; one without faces opens Named Regions."""
     QtCore, _ = _qt()
     record = item.data(QtCore.Qt.UserRole) or {}
     from .panel import region_refs  # noqa: PLC0415
@@ -451,7 +469,7 @@ def _view_chosen(item):  # pragma: no cover - GUI
     try:
         restore_view(item.text())
     except ValueError as exc:
-        user_error("[FoamCAD] %s\n" % exc)
+        user_error("[FoamCAD] %s\n" % kernel_words(exc))
 
 
 def _fill_layers(widget):  # pragma: no cover - GUI
@@ -731,10 +749,9 @@ def _install_live_filter(page, tree, QtCore):  # pragma: no cover - GUI
     def assembly_labels():
         import FoamApp  # noqa: PLC0415
 
-        from .assembly_context import is_assembly  # noqa: PLC0415
-
         doc = FoamApp.ActiveDocument
-        wanted = doc is not None and any(is_assembly(obj) for obj in doc.Objects)
+        # BUG-4824: asked of the document by type; walking its objects on every tree selection took 3.5 ms at 2,000
+        wanted = doc is not None and bool(doc.findObjects("Assembly::AssemblyObject"))
         for name in ("_foamcad_assembly_context", "_foamcad_assembly_dof"):
             label = getattr(page, name, None)
             if label is not None:

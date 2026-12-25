@@ -110,6 +110,7 @@ def toggle_effect(label, command, module, node_name, held):
         close_doc(doc)
         return
     d._foamcad_apply_button.click()
+    wait_for(lambda: module.active(NAME))  # the Curvature Map's values are read beside the window (BUG-5024)
     settle(300)
     check(module.active(NAME) and named(obj, node_name) >= 1, '%s: Done keeps the display' % label)
     refs = held(module.kept(NAME))
@@ -129,6 +130,7 @@ def toggle_effect(label, command, module, node_name, held):
           '%s: on the new document the command opens its panel (nothing inherited)' % label)
     if d is not None and d.isVisible():
         d._foamcad_apply_button.click()
+        wait_for(lambda: module.active(NAME))
         settle(300)
     check(module.active(NAME) and named(obj, node_name) >= 1,
           '%s: Done shows it on the new document\'s body' % label)

@@ -18,7 +18,8 @@ curvature kept for it (a fresh mesh). Then:
    `stall_monitor.classify_turn` (BUG-2637); a build without the classifier counts every turn over 500 ms as gui.
    ``FOAMCAD_2657_LIMIT_MS`` sets a lower bar (b9: 250, BUG-2668/2669).
 4. BUG-2668: every CAD.CURVATURE task request header written to the worker wire is at most 4096 bytes (the
-   vertices go in the binary payload, not through json.dumps on the calling thread).
+   vertices go in the binary payload, not through json.dumps on the calling thread), not counting the session's
+   preferences, which every request carries since BUG-4766.
 """
 import json
 import os
@@ -253,8 +254,10 @@ def watch_headers():
     def header_json(header):
         began = time.perf_counter()
         text = plain(header)
-        headers.append((threading.get_ident() == gui, header.get('kind'), len(text),
-                        (time.perf_counter() - began) * 1000.0, 'CAD.CURVATURE' in text))
+        ms = (time.perf_counter() - began) * 1000.0
+        preferences = (header.get('body') or {}).get('preferences')   # BUG-4766: the same in every request
+        size = len(text) - (len(plain(preferences)) if preferences else 0)
+        headers.append((threading.get_ident() == gui, header.get('kind'), size, ms, 'CAD.CURVATURE' in text))
         return text
 
     messages.header_json = header_json

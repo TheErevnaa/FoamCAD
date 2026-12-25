@@ -50,8 +50,8 @@ def timed_shell(folder):
 
 def main():
     if not base.PORSCHE.exists():
-        print("[SKIP] %s is not on this machine" % base.PORSCHE, flush=True)
-        return 0
+        check("the model file is there: %s is missing, nothing was measured (BUG-4452)" % base.PORSCHE, False)
+        return 1
     python = shutil.which("python")
     if python is None:
         print("[FAIL] no python on PATH to generate load", flush=True)

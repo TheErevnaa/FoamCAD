@@ -23,13 +23,17 @@ import json
 import math
 import os
 import re
+import shutil
+import uuid
 from dataclasses import replace
 from typing import Any
 
 from ..cad.occt_threads import iges_guard
+from ..cad.partdesign import member_frames
 from ..cad.units import Quantity, UnitError, to_deg, to_mm
 from ..facade.dispatch import Facade, HandlerContext
 from ..facade.envelope import OperationArtifact
+from ..facade.history import outside_undo
 from ..facade.params import input_error
 from ..publication.manifest import (
     PACKAGE_VERSION,
@@ -43,6 +47,7 @@ from ..replica.header import document_label, document_name
 from ..semantic.ids import SemanticId, new_revision_id
 from .patches import (
     DEFAULT_DEVIATION_MM,
+    distinct_patch_names,
     model_diagonal_mm,
     patch_name,
     suggested_deviation_mm,
@@ -56,6 +61,9 @@ from .cfd_geometry import cfd_geometry
 from .ifc_classify import ifc_classify
 from .ifc_export import ifc_export
 from .ifc_import import ifc_import
+from .model_bodies import (
+    Survey, bodies as model_bodies, elements, export_shape, failed_rebuilds, failed_text, has_faces, is_container,
+    left_out, model_objects, moved, moves_members, outermost, say_left_out, source_key as _source_key)
 from .reimport import HANDLERS as REIMPORT_HANDLERS
 
 
@@ -88,6 +96,7 @@ REQUIRED_VALIDATION_CATEGORIES: tuple[tuple[str, str], ...] = (
 VALIDATION_FINDING_CATEGORIES: dict[str, str] = {
     # Geometry diagnostics (prep.diagnose).
     "GEOM.INVALID_SHAPE": "geometry",
+    "GEOM.REBUILD_FAILED": "geometry",
     "GEOM.EMPTY": "geometry",
     "GEOM.FREE_EDGES": "geometry",
     "GEOM.NO_SOLID": "geometry",
@@ -102,11 +111,13 @@ VALIDATION_FINDING_CATEGORIES: dict[str, str] = {
     # know them would refuse the first model that has one as unclassified.
     "GEOM.SELF_INTERSECT": "geometry",
     "GEOM.OVERLAP": "geometry",
+    "GEOM.OVERLAP_UNCHECKED": "geometry",
     "GEOM.THIN_GAP": "geometry",
     # CFD domain/partition gates.
     "VOLUME.NO_FLUID_VOLUME": "domain",
     "CFD.STALE_FLUID": "domain",
     "CFD.STALE_ZONE": "domain",
+    "CFD.STALE_BODY": "domain",
     "PARTITION.OVERLAP": "domain",
     "PARTITION.UNASSIGNED_FACE": "domain",
     "PARTITION.UNREVIEWED_DEFAULT_WALL": "domain",
@@ -134,6 +145,7 @@ VALIDATION_FINDING_CATEGORIES: dict[str, str] = {
     "INTERFACE.PLAUSIBILITY_UNVERIFIED": "interfaces",
     "INTERFACE.DEGENERATE_PAIR": "interfaces",
     "INTERFACE.AREA_MISMATCH": "interfaces",
+    "INTERFACE.PAIR_CHECK_STALE": "interfaces",
     "INTERFACE.PERIODIC_NO_TRANSFORM": "interfaces",
     "INTERFACE.PERIODIC_TRANSFORM": "interfaces",
     "THIN.NO_INTERPRETATION": "interfaces",
@@ -148,6 +160,7 @@ VALIDATION_FINDING_CATEGORIES: dict[str, str] = {
 _CATEGORY_CHECKS: dict[str, tuple[str, ...]] = {
     "geometry": (
         "kernel shape validity",
+        "every published body could be rebuilt",
         "non-empty exact shape",
         "closed solid and non-zero volume",
         "free, short and sliver topology diagnostics",
@@ -220,6 +233,41 @@ def _out_dir(ctx: HandlerContext) -> str:
     return path
 
 
+@contextlib.contextmanager
+def all_or_nothing(ctx: HandlerContext, out: str):
+    """A folder to write several files into; they reach *out* together at the end, or none does (F-16-17).
+
+    The artifacts recorded meanwhile are given the paths in *out*."""
+    out, first = str(out), len(ctx.artifacts)
+    made = not os.path.isdir(out)
+    os.makedirs(out, exist_ok=True)
+    staging = os.path.join(out, ".foamcad-" + uuid.uuid4().hex[:8])
+    os.mkdir(staging)
+
+    def placed(value):
+        if isinstance(value, str):
+            return value.replace(staging, out)
+        if isinstance(value, dict):
+            return {key: placed(item) for key, item in value.items()}
+        return type(value)(placed(item) for item in value) if type(value) in (list, tuple) else value
+
+    done = False
+    try:
+        yield staging
+        files = {}
+        for folder, _folders, names in os.walk(staging):
+            os.makedirs(placed(folder), exist_ok=True)
+            files.update({os.path.join(placed(folder), name): os.path.join(folder, name) for name in names})
+        put_in_place(files)
+        done = True
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+        if made and not done and not os.listdir(out):
+            os.rmdir(out)
+    ctx.artifacts[first:] = [replace(a, path=placed(a.path), payload=placed(a.payload))
+                             for a in ctx.artifacts[first:]]
+
+
 def _external_faces(ctx: HandlerContext):
     from ..naming.handlers import _external_faces as faces  # noqa: PLC0415
 
@@ -263,6 +311,7 @@ def _kernel_findings(ctx: HandlerContext, faces) -> tuple[list[Finding], bool, b
         return [], False, False, ["missing geometry object(s): " + ", ".join(missing)]
 
     from ..cad import loft_precheck  # noqa: PLC0415
+    from ..cad.partdesign import world_shape  # noqa: PLC0415
     from ..prep import diagnose  # noqa: PLC0415 - kernel adapter is lazy
 
     findings: list[Finding] = []
@@ -271,8 +320,10 @@ def _kernel_findings(ctx: HandlerContext, faces) -> tuple[list[Finding], bool, b
     geometry_checked = True
     units_checked = True
     required_solids = _published_volume_objects(ctx)
+    # where the model shows them: bodies of two moved components must not meet at their own origins (F-11-3)
+    shapes = {obj.Name: world_shape(obj) if hasattr(obj, "Shape") else None for obj in objects}
     for obj in objects:
-        shape = getattr(obj, "Shape", None)
+        shape = shapes[obj.Name]
         if shape is None or getattr(shape, "isNull", lambda: True)():
             geometry_checked = False
             units_checked = False
@@ -310,12 +361,16 @@ def _kernel_findings(ctx: HandlerContext, faces) -> tuple[list[Finding], bool, b
 
         wrong = loft_precheck.blamed(obj, loft_faults)
         if wrong is not None:
+            explanation = (f"loft {wrong[0]} is wrong for its sections although the kernel reports it valid: "
+                           f"{wrong[1]['message']}")
+            suggested_action = wrong[1]["hint"] or "fix the loft's sections"
+            if wrong[1]["code"] in (loft_precheck.NO_VOLUME, loft_precheck.SWEEP_FOLDS):
+                explanation = f"{wrong[0]} is wrong although the kernel reports it valid: {wrong[1]['message']}"
+                suggested_action = wrong[1]["hint"] or "change its sections or its path"
             findings.append(Finding(
-                finding_id="GEOM.INVALID_SHAPE", severity=Severity.BLOCKING, entity=obj.Name,
-                explanation=f"loft {wrong[0]} is wrong for its sections although the kernel reports it valid: "
-                            f"{wrong[1]['message']}",
+                finding_id="GEOM.INVALID_SHAPE", severity=Severity.BLOCKING, entity=obj.Name, explanation=explanation,
                 evidence={"loft": wrong[0], "code": wrong[1]["code"], "station": wrong[1]["station"]},
-                suggested_action=wrong[1]["hint"] or "fix the loft's sections", auto_repair_available=False))
+                suggested_action=suggested_action, auto_repair_available=False))
 
         try:
             findings.extend(diagnose.scale_sanity(shape, obj.Name))
@@ -331,7 +386,7 @@ def _kernel_findings(ctx: HandlerContext, faces) -> tuple[list[Finding], bool, b
     bodies = [
         ("%s.Solid%d" % (obj.Name, index), solid)
         for obj in objects
-        for index, solid in enumerate(getattr(getattr(obj, "Shape", None), "Solids", []) or [], start=1)
+        for index, solid in enumerate(getattr(shapes[obj.Name], "Solids", []) or [], start=1)
     ]
     if bodies:
         try:
@@ -427,7 +482,7 @@ def _stale_dependency_findings(ctx: HandlerContext, faces) -> list[Finding]:
     """
     if ctx.document is None:
         return []
-    from ..cfd.handlers import stale_derived_objects  # noqa: PLC0415
+    from ..cfd.handlers import stale_derived_objects, stale_text  # noqa: PLC0415
 
     included = {ref.object_name for ref in faces} | _published_volume_objects(ctx)
     findings = []
@@ -435,14 +490,10 @@ def _stale_dependency_findings(ctx: HandlerContext, faces) -> list[Finding]:
         used = item["object"] in included
         findings.append(
             Finding(
-                finding_id="CFD.STALE_FLUID" if item["kind"] == "fluid" else "CFD.STALE_ZONE",
+                finding_id={"fluid": "CFD.STALE_FLUID", "zone": "CFD.STALE_ZONE"}.get(item["kind"], "CFD.STALE_BODY"),
                 severity=Severity.BLOCKING if used else Severity.WARNING,
                 entity=item["object"],
-                explanation=(
-                    f"{'fluid volume' if item['kind'] == 'fluid' else 'zone volume'} "
-                    f"{item['object']} is out of date: {item['because']}. "
-                    f"Next: {item['action']}"
-                ),
+                explanation=stale_text(item),
                 evidence={"object": item["object"], "kind": item["kind"],
                           "because": item["because"], "published": used},
                 suggested_action=item["action"],
@@ -450,6 +501,31 @@ def _stale_dependency_findings(ctx: HandlerContext, faces) -> list[Finding]:
             )
         )
     return findings
+
+
+def _failed_rebuild_findings(ctx: HandlerContext, faces) -> list[Finding]:
+    """A published body that is in error, or is made from something that is, blocks the export (F-11-27)."""
+    if ctx.document is None:
+        return []
+    revision = ctx.revision.rev_id
+    names = {ref.object_name for ref in faces} | {
+        ref.object_name for region in ctx.regions.published_regions(revision)
+        if (region.sem_id, revision) in ctx.regions.memberships
+        for ref in ctx.regions.membership(region.sem_id, revision).members}
+    published = [obj for obj in map(ctx.document.getObject, sorted(names)) if obj is not None]
+    action = "undo the last change, or correct or suppress the feature, then publish again"
+    return [
+        Finding(
+            finding_id="GEOM.REBUILD_FAILED",
+            severity=Severity.BLOCKING,
+            entity=body.Name,
+            explanation=f"{failed_text(body, failed, reason)}. Next: {action}",
+            evidence={"object": body.Name, "failed": failed.Name, "error": reason},
+            suggested_action=action,
+            auto_repair_available=False,
+        )
+        for body, failed, reason in failed_rebuilds(published)
+    ]
 
 
 def _validate(ctx: HandlerContext):
@@ -462,12 +538,14 @@ def _validate(ctx: HandlerContext):
         require_fluid_volume=bool(
             ctx.command.params.get("require_fluid_volume", True)
         ),
+        frames=member_frames(ctx.document),
     )
     kernel_findings, geometry_checked, units_checked, reasons = _kernel_findings(
         ctx, faces
     )
     report.findings.extend(kernel_findings)
-    report.findings[:0] = _stale_dependency_findings(ctx, faces)  # first: the refusal quotes the first four
+    # first: the refusal quotes the first four
+    report.findings[:0] = _failed_rebuild_findings(ctx, faces) + _stale_dependency_findings(ctx, faces)
     categories = _category_evidence(
         report.findings,
         partition_checked=bool(faces),
@@ -536,6 +614,9 @@ def _published_objects(ctx: HandlerContext):
                 f"describe geometry it does not contain."
             )
         objects.append(obj)
+    from ..cad.assembly_export import check_exportable  # noqa: PLC0415
+
+    check_exportable(objects, ctx.command.command_id)
     return objects
 
 
@@ -716,15 +797,34 @@ def _region_names(ctx: HandlerContext, *, published_only: bool):
 
 
 def _body_name(obj, bodies: dict[str, str]) -> str:
-    return patch_name(bodies.get(obj.Name) or getattr(obj, "Label", "") or obj.Name, "body")
+    """The name of the body or its volume region, as typed; ``distinct_patch_names`` makes the patch name of it."""
+    return str(bodies.get(obj.Name) or getattr(obj, "Label", "") or obj.Name)
+
+
+def _named_apart(ctx: HandlerContext, work: list) -> list:
+    """F-32-1: *work* with a patch name for each body name, so that two names never make one patch.
+
+    "Öl" and "Äl" are both ``_l`` in letters, digits and underscores; the file then had one patch for two bodies."""
+    regions = {name for _shape, _name, _body, own, *_rest in work for name in own.values()}
+    # a body whose every face has a region has no patch of its own
+    names, met = distinct_patch_names([body for _shape, _name, body, own, count, _steps in work
+                                       if len(own) < max(1, count)], regions)
+    for first, second in met:
+        ctx.warnings.append(f"'{first}' and '{second}' would have the same patch name; '{second}' is written as "
+                            f"{names[second]}.")
+    return [(shape, name, names.get(body, body), *rest) for shape, name, body, *rest in work]
 
 
 def _features(objects) -> list:
     """The shaped bodies of *objects*: themselves, or what their groups and
     links hold, each once (group exports, ISSUE-22)."""
+    from ..cad.assembly_scale import is_suppressed  # noqa: PLC0415
+
     found: list = []
 
     def walk(obj):
+        if is_suppressed(obj):
+            return
         if obj.isDerivedFrom("App::Link"):
             obj = obj.getLinkedObject(True)
         if obj in found:
@@ -734,7 +834,8 @@ def _features(objects) -> list:
                 found.append(obj)
         elif obj.hasExtension("App::GroupExtension"):
             for child in obj.Group:
-                walk(child)
+                if left_out(child, linked=True) is None:
+                    walk(child)
 
     for obj in objects:
         walk(obj)
@@ -748,13 +849,15 @@ def _styles(objects) -> list:
     body whose `FileEdgeColours` has one colour per edge. A link's colour override is not
     written: OCCT's STEP writer drops it (BUG-441, reported as a loss by step_compare).
     """
+    from ..cad.assembly_scale import is_suppressed  # noqa: PLC0415
+
     styles: list = []
     seen: set = set()
 
     def walk(obj):
-        if obj.Name in seen:
+        if _source_key(obj) in seen:
             return
-        seen.add(obj.Name)
+        seen.add(_source_key(obj))
         if obj.isDerivedFrom("App::Link"):
             if obj.LinkedObject is not None:
                 walk(obj.LinkedObject)
@@ -768,11 +871,14 @@ def _styles(objects) -> list:
             if edges and len(edges) == len(obj.Shape.Edges):
                 styles.append((obj, "edges", edges))
         elif obj.hasExtension("App::GroupExtension"):
-            for child in obj.Group:
-                walk(child)
+            members(obj.Group)
 
-    for obj in objects:
-        walk(obj)
+    def members(found):
+        for obj in found:
+            if not is_suppressed(obj):  # asked of a member, not of what a link points at
+                walk(obj)
+
+    members(objects)
     return styles
 
 
@@ -818,20 +924,28 @@ def write_xcaf(objects, path: str, *, face_names=None, colours=None, schema: str
     ``unit`` (an `EXCHANGE_UNITS` key) writes STEP/IGES lengths in that unit, converted, not
     relabelled (BUG-1070). ``frame`` (a FoamCAD Placement) writes coordinates relative to it
     (BUG-1071). An assembly (parts, groups, links) is rebuilt as a scaled/moved copy with its tree kept
-    (`_mirror_scaled_tree`); an assembly that cannot be mirrored faithfully is refused with the reason, never
+    (`_mirror_scaled_tree`), and so is one that stands elsewhere in the model than the writer would put it or that holds
+    objects that are not written; an assembly that cannot be mirrored faithfully is refused with the reason, never
     flattened (BUG-1882). Bodies without structure are written as one product per placed body.
+
+    A suppressed component is not written (F-7-11); its label is in the answer's ``suppressed``.
     """
     FoamApp = _foamcad()
     Part = _part()
     import Import  # noqa: PLC0415
 
+    suppressed = suppressed_below(objects)
+    objects = [obj for obj in objects if obj not in suppressed]
+    if suppressed and not _features(objects):
+        _refuse_all_suppressed()
     face_names = face_names or {}
     colours = colours or {}
+    home = _source_key(objects[0])[0] if objects else ""    # the regions name faces of this document only (F-31-4)
     faces = []
     used: dict[str, tuple[float, float, float]] = {}
     for obj in _features(objects):
         count = len(obj.Shape.Faces)
-        own = face_names.get(obj.Name)
+        own = face_names.get(obj.Name) if _source_key(obj)[0] == home else None
         if not own:
             kept = [tuple(c) for c in getattr(obj, "FileColours", ()) or ()]
             kept = kept * count if len(kept) == 1 else kept
@@ -852,6 +966,9 @@ def write_xcaf(objects, path: str, *, face_names=None, colours=None, schema: str
             per_face.append(colour)
             names.append(region or "")
         faces.append((obj, per_face, names))
+    named = _link_names(objects, face_names)
+    for names in named.values():
+        used.update({region: colours.get(region, _UNNAMED_COLOUR) for region in names if region})
 
     is_step = path.lower().endswith((".step", ".stp"))
     is_iges = path.lower().endswith((".iges", ".igs"))
@@ -871,20 +988,44 @@ def write_xcaf(objects, path: str, *, face_names=None, colours=None, schema: str
     # a link's colour override cannot be written on the occurrence (OCCT's writer drops it), so the tree is
     # rebuilt with that instance as its own product carrying the colour on its faces (BUG-441)
     tinted = _has_instance_colours(objects)
-    lone = _lone_named_faces(faces)    # FC-1: a named stand-alone sheet is written as a one-face shell
-    located = _located_named_faces(faces)    # BUG-4652: a named face that is another face moved
-    scratch_copies = frame is not None or in_unit or tinted or _placed_alone(objects) or bool(lone) or bool(located)
+    # a link with face names of its own is its own product too: its target may be shown elsewhere with other names
+    carriers = faces + [(row.target, None, names) for link, names in named.items()
+                        for row in model_bodies([objects[0].Document.getObject(link[1])])]
+    lone = _lone_named_faces(carriers)    # FC-1: a named stand-alone sheet is written as a one-face shell
+    located = _located_named_faces(carriers)    # BUG-4652: a named face that is another face moved
+    alone, structure, survey = _placed_alone(objects), _has_structure(objects), Survey(objects)
+    # The writer gives every object its own placement only, and none at all to a lone one: what stands elsewhere in the
+    # model goes through copies. So does a tree with members that are left out while others like them stay (PLAN-038).
+    displaced = not alone and (any(moved(o.getParentGeoFeatureGroup()) for o in objects
+                                   if o.getParentGeoFeatureGroup() is not None)
+                               or (structure and len(objects) == 1 and moved(objects[0])))
+    # OCCT's glTF writer leaves a scaled occurrence out, or writes it unscaled: such a model is written as loose bodies
+    loose = is_gltf and structure and _has_scaled_link(objects)
+    # a glTF mesh is known by its body's name only, so equal ones are told apart in a copy (F-31-4)
+    alike = is_gltf and _same_label(objects)
+    tree = structure and not loose and (
+        frame is not None or in_unit or tinted or named or displaced or survey.own_tree or alike)
+    export_hidden = export_hidden and not survey.left_out    # without copies every member left out is hidden
+    scratch_copies = (tree or loose or frame is not None or in_unit or alone or displaced or alike
+                      or bool(lone) or bool(located))
     if scratch_copies:
-        if _has_structure(objects) and (frame is not None or in_unit or tinted):
-            copies = _scaled_tree(objects, faces, styles, scale, frame, omitted)
+        if tree:
+            copies = _scaled_tree(objects, faces, styles, scale, frame, omitted, lone, located,
+                                  frame is None and not in_unit, named, colours)
         else:
-            copies = _framed_copies(objects, faces, styles, frame, scale, lone, located)
+            copies = _framed_copies(objects, faces, styles, frame, scale, lone, located, named, colours)
     else:
         copies = contextlib.nullcontext((list(objects), faces, styles))
     preference = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/Part/STEP")
     iges_preference = FoamApp.ParamGet("User parameter:BaseApp/Preferences/Mod/Part/IGES")
     parking = _park_export_source() if scratch_copies else contextlib.nullcontext()
-    with parking, copies as (written_objects, faces, styles):
+    with parking, copies as (written_objects, faces, styles), _shapes_of_their_own(written_objects):
+        bodies = [getattr(obj, "Label", obj.Name) for obj in (objects if tree else written_objects)]
+        labels = {}    # glTF from copies: the name each is written under -> its own
+        if is_gltf and scratch_copies and written_objects:
+            for index, obj in enumerate(written_objects[0].Document.Objects):
+                labels["FoamCADCopy%d" % index] = obj.Label
+                obj.Label = "FoamCADCopy%d" % index
         if is_gltf:
             # The glTF writer only writes triangulated faces; headless nothing has
             # meshed them yet, and a file of empty nodes would be written.
@@ -907,14 +1048,14 @@ def write_xcaf(objects, path: str, *, face_names=None, colours=None, schema: str
                 Part.setStaticValue("write.step.unit", ("MM", "M", "INCH")[preference.GetInt("Unit", 0) % 3])
             if is_iges:
                 Part.setStaticValue("write.iges.unit", ("MM", "M", "INCH")[iges_preference.GetInt("Unit", 0) % 3])
-        bodies = [getattr(obj, "Label", obj.Name) for obj in written_objects]
-    if is_gltf:
-        _edit_gltf(path, lambda gltf: _name_gltf_faces(gltf, faces))
+        if is_gltf:    # the copies are gone below
+            _edit_gltf(path, lambda gltf: _name_gltf_faces(gltf, faces, labels))
 
     return {
         "schema": schema if is_step else None,
         "bodies": bodies,
         **({"tree_omitted": omitted} if omitted else {}),
+        **({"suppressed": [obj.Label for obj in suppressed]} if suppressed else {}),
         "region_colours": {name: list(colour) for name, colour in sorted(used.items())},
         # Every format writes the region names on their faces: STEP as the
         # face's name, IGES as its 406 name property, glTF as primitive extras.
@@ -935,18 +1076,41 @@ def _global_placement(obj):
     return placement
 
 
+def _link_names(objects, face_names: dict) -> dict:
+    """{link (`source_key`): [region name or "" for each face the link shows]} for the links among or below *objects*
+    whose own faces are named (an occurrence in an assembly). A link whose faces are not those of its bodies one after
+    the other is left out."""
+    found: dict = {}
+
+    def look(link):
+        own = face_names.get(link.Name) if link.Document == objects[0].Document else None
+        if own and not getattr(link, "ElementCount", 0):
+            shown = [face.Area for face in _part().getShape(link).Faces]
+            written = [face.Area for row in model_bodies([link]) for face in row.Shape.Faces]
+            if len(shown) == len(written) and all(abs(a - b) <= 1e-6 * max(a, b) for a, b in zip(shown, written)):
+                found[_source_key(link)] = [own.get("Face%d" % (n + 1), "") for n in range(len(shown))]
+        return False
+
+    _any_link(objects, look)
+    return found
+
+
+def _region_colours(names, colours: dict) -> list:
+    return [colours.get(name, _UNNAMED_COLOUR) if name else _UNNAMED_COLOUR for name in names]
+
+
 def _lone_named_faces(faces) -> set:
-    """Names of bodies whose whole shape is one face that carries a name (a fan disc, a porous screen).
+    """The bodies (`source_key`) whose whole shape is one face that carries a name (a fan disc, a porous screen).
 
     OCCT's XCAF writer names a face by adding it as a sub-shape of its product, and a shape is not a sub-shape of
     itself ("Failed to add subshape Face1"), so such a sheet reached the STEP without its name (FC-1). Their copies
     are written as a shell holding that one face."""
-    return {obj.Name for obj, _colours, names in faces
+    return {_source_key(obj) for obj, _colours, names in faces
             if any(names) and obj.isDerivedFrom("Part::Feature") and obj.Shape.ShapeType == "Face"}
 
 
 def _located_named_faces(faces) -> set:
-    """Names of bodies with face names whose faces carry their own moves (a location below the body's).
+    """The bodies (`source_key`) with face names whose faces carry their own moves (a location below the body's).
 
     An extruded or parametric body keeps a cap as the other cap moved: a Part::Cylinder sector's top is its bottom
     moved up. OCCT's STEP writer drops the name of such a face, and names are matched by the underlying face, so a
@@ -957,7 +1121,7 @@ def _located_named_faces(faces) -> set:
         if any(names) and obj.isDerivedFrom("Part::Feature"):
             own = obj.Shape.Placement
             if any(not face.Placement.isSame(own, 1e-12) for face in obj.Shape.Faces):
-                out.add(obj.Name)
+                out.add(_source_key(obj))
     return out
 
 
@@ -975,11 +1139,35 @@ def _placed_alone(objects) -> bool:
     return not placement.isIdentity()
 
 
+def _refuse_all_suppressed():
+    raise input_error(PublishError("every part to export is suppressed, so nothing was written"))
+
+
 def _name_scratch(doc, objects) -> None:
     """The scratch document's label becomes the file's root product name: the model's, not "FoamCADExportFrame"."""
     source = objects[0].Document if objects else None
     if source is not None:
         doc.Label = document_label(source)  # BUG-2804: the user's document, not a worker replica
+
+
+def _relabel(copy, label: str) -> None:
+    """Give *copy* its product name, also when a part of another file has it already (F-31-4): a document numbers equal
+    labels ("Body001") unless the user's preference allows them, so it is on for this one assignment."""
+    copy.Label = label
+    if copy.Label == label:
+        return
+    group = _foamcad().ParamGet("User parameter:BaseApp/Preferences/Document")
+    stored = "DuplicateLabels" in group.GetBools()
+    group.SetBool("DuplicateLabels", True)
+    try:
+        copy.Label = label
+    finally:
+        group.SetBool("DuplicateLabels", False) if stored else group.RemBool("DuplicateLabels")
+
+
+def _same_label(objects) -> bool:
+    labels = [obj.Label for obj in _features(objects)]
+    return len(set(labels)) < len(labels)
 
 
 def _has_structure(objects) -> bool:
@@ -990,21 +1178,32 @@ def _has_structure(objects) -> bool:
 
 
 def _link_tint(link):
-    """The colour a link overrides its target with (its first `FileColours` entry), or None."""
-    colours = list(getattr(link, "FileColours", ()) or ())
+    """The colour a link overrides its target with (its first `FileColours` entry), or None. A link without that
+    property answers with its target's, which are no override."""
+    colours = list(link.FileColours) if "FileColours" in link.PropertiesList else []
     return tuple(colours[0]) if colours else None
 
 
 def _has_instance_colours(objects) -> bool:
     """True when a link below *objects* carries a colour override (BUG-441)."""
+    return _any_link(objects, lambda link: _link_tint(link) is not None)
+
+
+def _has_scaled_link(objects) -> bool:
+    """True when a link below *objects* shows its target larger or smaller."""
+    return _any_link(objects, lambda link: any(abs(v - 1.0) > 1e-9 for v in link.ScaleVector))
+
+
+def _any_link(objects, test) -> bool:
+    """True when *test* holds for a link among or below *objects*."""
     seen: set = set()
 
     def walk(obj):
-        if obj.Name in seen:
+        if _source_key(obj) in seen:
             return False
-        seen.add(obj.Name)
+        seen.add(_source_key(obj))
         if obj.isDerivedFrom("App::Link"):
-            return _link_tint(obj) is not None or (obj.LinkedObject is not None and walk(obj.LinkedObject))
+            return bool(test(obj)) or (obj.LinkedObject is not None and walk(obj.LinkedObject))
         if not obj.isDerivedFrom("Part::Feature") and obj.hasExtension("App::GroupExtension"):
             return any(walk(child) for child in obj.Group)
         return False
@@ -1012,33 +1211,87 @@ def _has_instance_colours(objects) -> bool:
     return any(walk(o) for o in objects)
 
 
+def suppressed_below(objects) -> list:
+    """The suppressed components among *objects* and below them (F-7-11)."""
+    from ..cad.assembly_scale import is_suppressed  # noqa: PLC0415
+
+    found, seen = [], set()
+
+    def walk(obj):
+        if not hasattr(obj, "isDerivedFrom") or _source_key(obj) in seen:
+            return
+        seen.add(_source_key(obj))
+        if obj.isDerivedFrom("App::Link"):
+            walk(obj.LinkedObject)
+        elif not obj.isDerivedFrom("Part::Feature") and obj.hasExtension("App::GroupExtension"):
+            members(obj.Group)
+
+    def members(group):
+        for obj in group:
+            if not is_suppressed(obj):  # asked of a member, not of what a link points at
+                walk(obj)
+            elif obj not in found:
+                found.append(obj)
+
+    members(objects)
+    return found
+
+
+@contextlib.contextmanager
+def without_suppressed(objects, faces=(), styles=()):
+    """Yield ``(objects, faces, styles)`` for a writer, without the suppressed components (F-7-11).
+
+    *objects* themselves when nothing below them is suppressed. Otherwise a copy of the tree in a hidden temporary
+    document; a lone root is copied without its own placement, which the writer drops too."""
+    suppressed = suppressed_below(objects)
+    if not suppressed:
+        yield list(objects), list(faces), list(styles)
+        return
+    roots = [obj for obj in objects if obj not in suppressed]
+    frame = _global_placement(roots[0]) if len(roots) == 1 else None
+    with _park_export_source():
+        doc, copies, new_faces, new_styles = _mirror_scaled_tree(roots, faces, styles, 1.0, frame, [], as_it_is=True)
+        try:
+            yield copies, new_faces, new_styles
+        finally:
+            _foamcad().closeDocument(doc.Name)
+
+
 class _NoTree(Exception):
     """A structure the scaled/moved copy cannot mirror faithfully; the export is refused with the reason."""
 
 
-#: Containers of an assembly that hold no geometry (joints, view groups): left out of the mirrored tree.
-_NON_GEOMETRIC_GROUPS = ("Assembly::JointGroup", "Assembly::ViewGroup", "Assembly::BomGroup")
-
-
-def _mirror_scaled_tree(objects, faces, styles, scale: float, frame, omitted: list):
+def _mirror_scaled_tree(objects, faces, styles, scale: float, frame, omitted: list,
+                        lone=frozenset(), located=frozenset(), as_it_is: bool = False, named=None, colours=None):
     """``(document, roots, faces, styles)``: *objects* rebuilt in a hidden scratch document with the assembly tree
     kept (parts, groups, links), every shape and every placement translation scaled by *scale* about the origin,
     and the roots moved into *frame* (a Placement; None = the document origin). A root's placement is its GLOBAL
     one, so a body or part named inside a placed part keeps where it is. Objects without geometry (a spreadsheet,
-    a joint) are listed in *omitted*. Raises `_NoTree` (scratch document closed) for anything not mirrored
-    faithfully: a link array, a transform link, a copy-on-change link, a link without a target."""
+    a joint) are listed in *omitted*; members that are no part of the export (`left_out`) are skipped. *lone* and
+    *located*: as in `_framed_copies`; *named*, *colours*: the face names of links (`_link_names`), each of which gets
+    a copy of its target that carries them, and the colours of the regions; *as_it_is*: neither another unit nor a frame is asked for. Raises
+    `_NoTree` (scratch document closed) for anything not mirrored
+    faithfully: a link without a target and, in another unit or frame, a link array, a transform link or a
+    copy-on-change link."""
     FoamApp = _foamcad()
     doc = FoamApp.newDocument("FoamCADExportFrame", hidden=True, temp=True)
     _name_scratch(doc, objects)
     mirrors: dict = {}
     tints: dict = {}        # mirrored copy name -> the colour its faces take (a link's override)
+    given: dict = {}        # mirrored copy name -> the names its faces take (a named link's)
     to_frame = frame.inverse() if frame is not None else FoamApp.Placement()
+
+    def place_of(obj):
+        """Where *obj* puts what is in it; a folder or a BIM level moves nothing."""
+        if not hasattr(obj, "Placement") or (is_container(obj) and not moves_members(obj)):
+            return FoamApp.Placement()
+        return obj.Placement
 
     def placed(placement):
         return FoamApp.Placement(placement.Base * scale, placement.Rotation)
 
     def root_placement(obj):
-        if not hasattr(obj, "Placement"):
+        if is_container(obj) and not moves_members(obj):
             return placed(to_frame)          # a plain group: its members are the roots, moved by the frame alone
         own = _global_placement(obj)
         return placed(to_frame.multiply(own))
@@ -1050,41 +1303,58 @@ def _mirror_scaled_tree(objects, faces, styles, scale: float, frame, omitted: li
         return (obj.isDerivedFrom("App::Link") or obj.isDerivedFrom("Part::Feature")
                 or obj.hasExtension("App::GroupExtension"))
 
-    def mirror(obj, root=False, push=None, tint=None):
+    def mirror(obj, root=False, push=None, tint=None, linked=False, own=None):
         # A body named as a root AND held by another root's part is two copies: the root one moved by its global
         # placement, the one in the part by its placement in the part. `Import.export` drops a ROOT's placement
         # (ExportOCAF2, keepPlacement off: BUG-1180), so a root part's placement is pushed down onto its members
         # (`push`) and a root body has it baked into its shape.
-        key = (obj.Name, root, repr(push), tint)
+        # *own*: the face names of the link this is a copy for, each body takes its part; such a copy is nobody else's
+        key = (_source_key(obj), root, repr(push), tint, None if own is None else len(mirrors))
         if key in mirrors:
             return mirrors[key]
+        if root and is_container(obj) and root_placement(obj).isIdentity() and place_of(obj).isIdentity():
+            return mirror(obj, tint=tint, linked=linked)    # the part a link elsewhere shows: one place
         if push is not None and not push.isIdentity() and not obj.isDerivedFrom("App::Link"):
             # a member of a moved root: an instance of its (unmoved) copy, so a part that is also a link target
             # elsewhere stays one product with several usages
-            target = mirror(obj, tint=tint)
+            target = mirror(obj, tint=tint, linked=linked, own=own)
             instance = doc.addObject("App::Link", obj.Name)
             instance.LinkedObject = target
-            instance.Placement = push.multiply(placed(obj.Placement if hasattr(obj, "Placement")
-                                                      else FoamApp.Placement()))
-            instance.Label = obj.Label
+            instance.Placement = push.multiply(placed(place_of(obj)))
+            _relabel(instance, obj.Label)
             return instance
         if obj.isDerivedFrom("App::Link"):
             if obj.LinkedObject is None:
                 raise _NoTree("link %s has no target" % obj.Label)
-            if getattr(obj, "ElementCount", 0):
+            if not hasattr(obj.LinkedObject, "isDerivedFrom"):  # an element of an object: written as its shape
+                shape = _part().getShape(obj, "", needSubElement=False, transform=False).copy()
+                shape.scale(scale)
+                copy = doc.addObject("Part::Feature", obj.Name)
+                copy.Shape = shape
+                copy.Placement = root_placement(obj) if root else under(push, placed(obj.Placement))
+                _relabel(copy, obj.Label)
+                mirrors[key] = copy
+                return copy
+            if getattr(obj, "ElementCount", 0) and not as_it_is:
                 raise _NoTree("link %s is an array (%d elements)" % (obj.Label, obj.ElementCount))
-            if getattr(obj, "LinkTransform", False):
+            if getattr(obj, "LinkTransform", False) and not as_it_is:
                 raise _NoTree("link %s is a transform link" % obj.Label)
-            if getattr(obj, "LinkCopyOnChange", "Disabled") != "Disabled":
+            if getattr(obj, "LinkCopyOnChange", "Disabled") != "Disabled" and not as_it_is:
                 raise _NoTree("link %s is a copy-on-change link" % obj.Label)
             # an overridden instance links its own recoloured copy, so it is a product of its own colour
-            target = mirror(obj.LinkedObject, tint=_link_tint(obj) or tint)
-            if root and len(objects) == 1 and not root_placement(obj).isIdentity():
-                # a lone root loses its placement in the file (see above) and a link cannot carry it down
-                raise _NoTree("link %s is the only object exported and must be moved: name the part or bodies it "
-                              "links" % obj.Label)
+            if own is None and _source_key(obj) in (named or {}):
+                own = list(named[_source_key(obj)])
+            target = mirror(obj.LinkedObject, tint=_link_tint(obj) or tint, linked=True, own=own)
             copy = doc.addObject("App::Link", obj.Name)
             copy.LinkedObject = target
+            copy.ScaleVector = obj.ScaleVector
+            copy.LinkTransform = bool(getattr(obj, "LinkTransform", False))
+            if getattr(obj, "ElementCount", 0):
+                elements = list(obj.ElementList)
+                copy.ShowElement = False
+                copy.ElementCount = obj.ElementCount
+                copy.PlacementList = [e.Placement for e in elements] if elements else obj.PlacementList
+                copy.ScaleList = [e.ScaleVector for e in elements] if elements else obj.ScaleList
             copy.Placement = root_placement(obj) if root else under(push, placed(obj.Placement))
         elif obj.isDerivedFrom("Part::Feature"):
             if obj.Shape.isNull():
@@ -1093,8 +1363,15 @@ def _mirror_scaled_tree(objects, faces, styles, scale: float, frame, omitted: li
             local = shape.Placement
             shape.Placement = FoamApp.Placement()
             shape.scale(scale)
+            if _source_key(obj) in lone and shape.ShapeType == "Face":
+                shape = _part().Shell([shape])
+            if _source_key(obj) in located:
+                shape = shape.removeLocations(False)
             copy = doc.addObject("Part::Feature", obj.Name)
-            if tint is not None:
+            if own is not None:
+                given[copy.Name] = own[:len(obj.Shape.Faces)]
+                del own[:len(obj.Shape.Faces)]
+            elif tint is not None:
                 tints[copy.Name] = tint
             if root:
                 copy.Shape = shape.transformed(root_placement(obj).toMatrix(), True)
@@ -1103,36 +1380,44 @@ def _mirror_scaled_tree(objects, faces, styles, scale: float, frame, omitted: li
                 copy.Placement = under(push, placed(local))
         elif obj.hasExtension("App::GroupExtension"):
             copy = doc.addObject("App::Part" if hasattr(obj, "Placement") else "App::DocumentObjectGroup", obj.Name)
-            own = root_placement(obj) if root else None
-            if own is not None and own.isIdentity():
-                own = None
+            down = root_placement(obj) if root else None
+            if down is not None and down.isIdentity():
+                down = None
             if not root and hasattr(obj, "Placement"):
-                copy.Placement = under(push, placed(obj.Placement))
+                copy.Placement = under(push, placed(place_of(obj)))
             for child in obj.Group:
-                if _is_datum(child) or child.TypeId in _NON_GEOMETRIC_GROUPS:
+                if left_out(child, linked=linked) is not None:
                     continue
                 if not geometry(child):
                     omitted.append("%s (%s)" % (child.Label, child.TypeId))
                     continue
-                copy.addObject(mirror(child, push=own, tint=tint))
+                copy.addObject(mirror(child, push=down, tint=tint, linked=linked, own=own))
         else:
             raise _NoTree("%s (%s) is not a part, group, link or shape" % (obj.Label, obj.TypeId))
-        copy.Label = obj.Label
+        _relabel(copy, obj.Label)
         mirrors[key] = copy
         return copy
 
     try:
         roots = [mirror(o, root=True) for o in objects]
+        if len(objects) == 1 and roots[0].isDerivedFrom("App::Link") and not roots[0].Placement.isIdentity():
+            # a lone root loses its placement in the file (see above) and a link cannot carry it down
+            holder = doc.addObject("App::Part", "Model")
+            holder.Label = doc.Label
+            holder.addObject(roots[0])
+            roots = [holder]
         doc.recompute()
         new_faces = [(copy, [tints[copy.Name]] * len(per_face) if copy.Name in tints else per_face, names)
                      for f, per_face, names in faces
-                     for (name, _root, _push, _tint), copy in mirrors.items() if name == f.Name]
+                     for (source, *_rest), copy in mirrors.items() if source == _source_key(f) and copy.Name not in given]
+        new_faces += [(doc.getObject(name), _region_colours(names, colours or {}), names)
+                      for name, names in given.items() if any(names)]
         # a recoloured copy of a body that carried no colours of its own has no entry above: it still takes the tint
         coloured = {copy.Name for copy, _per_face, _names in new_faces}
         new_faces += [(doc.getObject(name), [tint] * len(doc.getObject(name).Shape.Faces), [])
                       for name, tint in tints.items() if name not in coloured]
         new_styles = [(copy, kind, value) for f, kind, value in styles
-                      for (name, _root, _push, _tint), copy in mirrors.items() if name == f.Name]
+                      for (source, *_rest), copy in mirrors.items() if source == _source_key(f)]
     except BaseException:
         FoamApp.closeDocument(doc.Name)
         raise
@@ -1140,13 +1425,17 @@ def _mirror_scaled_tree(objects, faces, styles, scale: float, frame, omitted: li
 
 
 @contextlib.contextmanager
-def _scaled_tree(objects, faces, styles, scale: float, frame, omitted: list):
+def _scaled_tree(objects, faces, styles, scale: float, frame, omitted: list, lone=frozenset(), located=frozenset(),
+                 as_it_is: bool = False, named=None, colours=None):
     """The tree-keeping scaled/moved copies. What cannot be mirrored is refused, naming the object and why:
     flattening the assembly into loose bodies would silently drop its structure (BUG-1882)."""
     FoamApp = _foamcad()
     try:
-        doc, roots, new_faces, new_styles = _mirror_scaled_tree(objects, faces, styles, scale, frame, omitted)
+        doc, roots, new_faces, new_styles = _mirror_scaled_tree(objects, faces, styles, scale, frame, omitted,
+                                                                lone, located, as_it_is, named, colours)
     except _NoTree as exc:
+        if as_it_is:
+            raise PublishError(f"the export cannot write the assembly: {exc}. Nothing was written.") from exc
         raise input_error(PublishError(
             f"the export cannot keep the assembly tree in this unit or frame: {exc}. Nothing was written. "
             "Export in mm without a frame (the file is written as it is), or name the bodies themselves in "
@@ -1158,7 +1447,8 @@ def _scaled_tree(objects, faces, styles, scale: float, frame, omitted: list):
 
 
 @contextlib.contextmanager
-def _framed_copies(objects, faces, styles, frame, scale: float, lone=frozenset(), located=frozenset()):
+def _framed_copies(objects, faces, styles, frame, scale: float, lone=frozenset(), located=frozenset(), named=None,
+                   colours=None):
     """Yield ``(objects, faces, styles)`` re-expressed as plain copies in a hidden temporary document.
 
     Every placed body (a link instance counts once per instance) becomes one Part::Feature with its
@@ -1167,51 +1457,43 @@ def _framed_copies(objects, faces, styles, frame, scale: float, lone=frozenset()
     The per-face colours/names and styles computed for the originals follow each copy. A body named in
     ``lone`` (a single named face, `_lone_named_faces`) is written as a shell of that face; one named in
     ``located`` (`_located_named_faces`) has its faces' own moves baked into their geometry.
+    ``named``, ``colours``: as in `_mirror_scaled_tree`, for the links that show one body.
     """
     FoamApp = _foamcad()
     Part = _part()
     to_frame = frame.inverse().toMatrix() if frame is not None else FoamApp.Matrix()
-    placed: list = []   # (label, feature, global shape)
-
-    def walk(obj, matrix):
-        target = obj.getLinkedObject(True) if obj.isDerivedFrom("App::Link") else obj
-        if target.isDerivedFrom("Part::Feature"):
-            shape = Part.getShape(obj).copy()   # the instance, its own placement applied
-            if not shape.isNull():
-                # Bake every placement into the geometry: a copy's Placement stays identity.
-                total = to_frame.multiply(matrix).multiply(shape.Placement.toMatrix())
-                shape.Placement = FoamApp.Placement()
-                placed.append((obj.Label, target, shape.transformed(total, True)))
-        elif target.hasExtension("App::GroupExtension"):
-            own = obj.LinkPlacement if obj.isDerivedFrom("App::Link") else getattr(target, "Placement", None)
-            inner = matrix.multiply(own.toMatrix()) if own is not None else matrix
-            for child in target.Group:
-                walk(child, inner)
-
-    for obj in objects:
-        parent = obj.getParentGeoFeatureGroup()   # a body named inside a placed part keeps where it is
-        walk(obj, parent.getGlobalPlacement().toMatrix() if parent is not None else FoamApp.Matrix())
+    placed: list = []   # (source, feature, global shape)
+    for body in model_bodies(objects):
+        # Bake every placement into the geometry: a copy's Placement stays identity.
+        shape = body.Shape.copy()
+        total = to_frame.multiply(shape.Placement.toMatrix())
+        shape.Placement = FoamApp.Placement()
+        placed.append((body.source, body.target, shape.transformed(total, True)))
     doc = FoamApp.newDocument("FoamCADExportFrame", hidden=True, temp=True)
     _name_scratch(doc, objects)
     try:
         copies: dict = {}
-        out = []
-        for label, feature, shape in placed:
+        out, own_faces = [], []
+        for source, feature, shape in placed:
             if scale != 1.0:
                 shape.scale(scale)
-            if feature.Name in lone and shape.ShapeType == "Face":
+            if _source_key(feature) in lone and shape.ShapeType == "Face":
                 shape = Part.Shell([shape])
-            if feature.Name in located:
+            if _source_key(feature) in located:
                 shape = shape.removeLocations(False)
             copy = doc.addObject("Part::Feature", feature.Name)
             copy.Shape = shape
-            copy.Label = label
-            copies.setdefault(feature.Name, []).append(copy)
+            _relabel(copy, source.Label)
+            names = (named or {}).get(_source_key(source))
+            if names:
+                own_faces.append((copy, _region_colours(names, colours or {}), names))
+            else:
+                copies.setdefault(_source_key(feature), []).append(copy)
             out.append(copy)
         new_faces = [(c, per_face, names) for feature, per_face, names in faces
-                     for c in copies.get(feature.Name, [])]
+                     for c in copies.get(_source_key(feature), [])] + own_faces
         new_styles = [(c, kind, value) for feature, kind, value in styles
-                      for c in copies.get(feature.Name, [])]
+                      for c in copies.get(_source_key(feature), [])]
         yield out, new_faces, new_styles
     finally:
         FoamApp.closeDocument(doc.Name)
@@ -1251,7 +1533,7 @@ def _check_unit(command_id: str, pending: str, objects, unit: str) -> dict:
     surface area with the model's: a relabelled, unconverted file is off by the unit factor squared."""
     with iges_guard(pending):
         shape = _part().read(pending)
-    source = sum(_part().getShape(o).Area for o in objects)
+    source = sum(body.Shape.Area for body in model_bodies(objects))
     back = shape.Area
     if unit_area_mismatch(source, back):
         raise PublishError(
@@ -1390,7 +1672,7 @@ def _edit_gltf(path: str, edit=None) -> dict:
     return gltf
 
 
-def _name_gltf_faces(gltf: dict, faces) -> None:
+def _name_gltf_faces(gltf: dict, faces, labels=None) -> None:
     """Put each region name on its face's glTF primitive as `extras.name`.
 
     OCCT's glTF writer names each node and mesh after its body (the product
@@ -1398,6 +1680,7 @@ def _name_gltf_faces(gltf: dict, faces) -> None:
     keeps a face's region only as its material colour. A mesh is matched to
     its body by that name; one whose primitive count differs from the body's
     face count (a face with no triangles) is left unnamed rather than guessed.
+    *labels*: the names bodies and nodes get in the file where they were written under others.
     """
     by_label: dict[str, list] = {}
     for obj, _colours, names in faces:
@@ -1411,6 +1694,9 @@ def _name_gltf_faces(gltf: dict, faces) -> None:
         for primitive, name in zip(primitives, found[0]):
             if name:
                 primitive.setdefault("extras", {})["name"] = name
+    for item in (*gltf.get("nodes", []), *gltf.get("meshes", [])):
+        if labels and item.get("name") in labels:
+            item["name"] = labels[item["name"]]
 
 
 def angular_deflection_rad(deviation_mm: float) -> float:
@@ -1564,7 +1850,7 @@ def _surface_patches(ctx: HandlerContext, objects, tolerance: float, faces, bodi
     """Tessellate *objects* into named patches: ``[(name, triangles)]``.
 
     One patch per surface region (IE-06 / IB-09); a face no region names goes
-    to a patch named after its body. A body is tessellated with the cache
+    to a patch named after its body, or after the component or level that is written. A body is tessellated with the cache
     cleared first (see `generate_tessellation`) and each face then reads that
     same triangulation, so the patches share their boundary vertices and the
     union is exactly the mesh the deviation describes.
@@ -1581,8 +1867,12 @@ def _surface_patches(ctx: HandlerContext, objects, tolerance: float, faces, bodi
     """
     work = []
     for obj in objects:
-        count = len(getattr(obj.Shape, "Faces", None) or ())
-        work.append((obj, count, max(1, math.ceil(count / _FACES_PER_STEP))))
+        for row in model_bodies([obj]):
+            name, count = row.source.Name, len(getattr(row.Shape, "Faces", None) or ())
+            named = row.source if name in bodies and not row.linked else obj
+            work.append((row.Shape, name, _body_name(named, bodies), {} if row.linked else faces.get(name, {}),
+                         count, max(1, math.ceil(count / _FACES_PER_STEP))))
+    work = _named_apart(ctx, work)
     grouped: dict[str, list] = {}
     indicator = _progress_indicator(
         f"Tessellating {len(objects)} bodies", sum(steps for *_rest, steps in work)
@@ -1604,19 +1894,17 @@ def _surface_patches(ctx: HandlerContext, objects, tolerance: float, faces, bodi
             grouped.setdefault(name, []).extend(_triangles(*face.tessellate(tolerance)))
 
     try:
-        for obj, count, steps in work:
-            body = _body_name(obj, bodies)
-            own = faces.get(obj.Name, {})
+        for shape, name, body, own, count, steps in work:
             if steps == 1:
-                points, facets = _tessellate(ctx, obj, tolerance)
+                points, facets = _tessellate(ctx, shape, name, tolerance)
                 if count:
-                    read(obj.Shape.Faces, 0, own, body)
+                    read(shape.Faces, 0, own, body)
                 else:
                     grouped.setdefault(body, []).extend(_triangles(points, facets))
                 step()
                 continue
             Part = _part()
-            shape_faces = obj.Shape.cleaned().Faces
+            shape_faces = shape.cleaned().Faces
             for start in range(0, count, _FACES_PER_STEP):
                 chunk = shape_faces[start:start + _FACES_PER_STEP]
                 Part.makeCompound(chunk).tessellate(tolerance)
@@ -1658,9 +1946,9 @@ def _feature_edges(objects, tolerance: float, faces, angle_deg: float) -> list:
     """
     Part = _part()
     lines = []
-    for obj in objects:
-        shape = obj.Shape
-        own = faces.get(obj.Name, {})
+    for row in model_bodies(objects):
+        shape = row.Shape
+        own = {} if row.linked else faces.get(row.source.Name, {})
         shape_faces = list(shape.Faces)
         by_hash: dict[int, list[int]] = {}
         for index, face in enumerate(shape_faces, start=1):
@@ -1729,8 +2017,8 @@ def _write_extras(ctx: HandlerContext, out: str, stem: str, objects, tolerance, 
     return written
 
 
-def _tessellate(ctx: HandlerContext, obj, tolerance: float):
-    """Tessellate *obj* at *tolerance*, ignoring any cached triangulation.
+def _tessellate(ctx: HandlerContext, shape, name: str, tolerance: float):
+    """Tessellate the *shape* of body *name* at *tolerance*, ignoring any cached triangulation.
 
     The second argument to FoamCAD's `Shape.tessellate` runs
     `BRepTools::Clean` first. It has been there since upstream 0.19; the
@@ -1738,15 +2026,15 @@ def _tessellate(ctx: HandlerContext, obj, tolerance: float):
     than as a refused publish, and says so.
     """
     try:
-        return obj.Shape.tessellate(tolerance, True)
+        return shape.tessellate(tolerance, True)
     except TypeError:  # pragma: no cover - only on a runtime without the flag
         ctx.warnings.append(
             f"{ctx.command.command_id}: this runtime's Shape.tessellate takes "
-            f"no cache-clearing flag, so {obj.Name} may be published at a "
+            f"no cache-clearing flag, so {name} may be published at a "
             f"deviation finer than the {tolerance} mm requested if it was "
             f"tessellated earlier in this session."
         )
-        return obj.Shape.tessellate(tolerance)
+        return shape.tessellate(tolerance)
 
 
 def _body_volumes(ctx: HandlerContext) -> dict[str, float]:
@@ -1861,6 +2149,16 @@ def publish_package(ctx: HandlerContext) -> None:
     report, faces, categories = _validate(ctx)
     _refuse_if_unpublishable(ctx, report, faces, categories)
 
+    command = ctx.command
+    with all_or_nothing(ctx, _require(ctx, "output_dir")) as staging:
+        ctx.command = replace(command, params={**command.params, "output_dir": staging})
+        try:
+            _write_package(ctx)
+        finally:
+            ctx.command = command
+
+
+def _write_package(ctx: HandlerContext) -> None:
     first = len(ctx.artifacts)
     for step in (generate_exact, generate_tessellation, generate_manifest):
         step(ctx)
@@ -1915,38 +2213,38 @@ _DATUM_TYPES = ("App::Origin", "App::DatumElement", "App::OriginFeature", "Part:
 
 
 def _is_datum(obj) -> bool:
+    """A datum, or the hidden stand-in for an input held in another part (F-21-1): no body of the model."""
     derived = getattr(obj, "isDerivedFrom", None)
-    return bool(derived) and any(derived(kind) for kind in _DATUM_TYPES)
-
-
-def _is_container(obj) -> bool:
-    """A plain group or App::Part: its Shape is only the compound of its members."""
-    return obj.TypeId in ("App::Part", "App::DocumentObjectGroup")
+    return hasattr(obj, "BoundInput") or bool(derived) and any(derived(kind) for kind in _DATUM_TYPES)
 
 
 def _sketch_region(obj) -> bool:
     """A sketch's derived region face (``<Sketch>_Surface``, foamcad.cad.sketch_surface): the face Draw -> Pull
     pulls from, drawn while the sketch is finished. It stays in the document after the pull, and a default export
     wrote it beside the solid as a loose open shell (BUG-3797)."""
-    return (type(getattr(obj, "Proxy", None)).__name__ == "SketchDerivedFeature"
+    return (type(getattr(obj, "Proxy", None)).__name__ in ("SketchDerivedFeature", "RemainingAreas")
             and getattr(obj, "SourceSketch", None) is not None and not getattr(obj.Shape, "Solids", None))
 
 
-def _export_objects(ctx: HandlerContext, flatten_containers: bool = False) -> list:
-    """The objects to export: those named in ``objects``, else every top-level shape.
+def _export_objects(ctx: HandlerContext, flatten_containers: bool = False, spaces: bool = False) -> list:
+    """The objects to export: those named in ``objects``, else the whole model (`model_bodies.model_objects`).
 
     ``flatten_containers`` (the IFC operations) writes the members of a group or part, not the group
-    as one compound, so a storey group of solids stays a set of elements.
+    as one compound, so a storey group of solids stays a set of elements; ``spaces`` counts BIM spaces in.
 
-    Top-level means no parent in the document consumes it (a Boolean's tools,
-    a Body's features), so the export is what the user sees, once. The hidden
-    SharedTopology compound of PREP.SHARE_TOPOLOGY is not such a parent: it
+    The whole model is every body no feature replaced (a Boolean's tools, a Body's features), hidden or not, once.
+    The hidden SharedTopology compound of PREP.SHARE_TOPOLOGY is no such feature: it
     holds the same bodies, so the bodies are written (ISSUE-25). Origins and
     datum planes are reference geometry, not model, and are never written.
     """
+    from ..cad.history import waiting_text, waits_for  # noqa: PLC0415
+
     doc = ctx.document
     if doc is None:
         raise PublishError(f"{ctx.command.command_id}: no document is bound")
+    from ..cad.assembly_export import check_exportable, is_occurrence  # noqa: PLC0415
+    from ..cad.assembly_scale import is_suppressed  # noqa: PLC0415
+
     names = ctx.command.params.get("objects")
     if names:
         objects = []
@@ -1955,23 +2253,24 @@ def _export_objects(ctx: HandlerContext, flatten_containers: bool = False) -> li
             if obj is None:
                 raise PublishError(f"{ctx.command.command_id}: no object {name!r} in the document")
             objects.append(obj)
+        if all(is_suppressed(obj) for obj in objects):
+            _refuse_all_suppressed()
+        asked = objects = [obj for obj in objects if not is_suppressed(obj)]
     else:
-        def has_faces(obj) -> bool:
-            shape = getattr(obj, "Shape", None)
-            return (shape is not None and not shape.isNull() and bool(shape.Faces)
-                    and _shared_topology(obj) is None and not _is_datum(obj)
-                    and not (flatten_containers and _is_container(obj)))
-
-        objects = [
-            obj for obj in doc.Objects
-            if has_faces(obj) and not any(has_faces(parent) for parent in obj.InList)
-        ]
-        if any(getattr(obj.Shape, "Solids", None) for obj in objects):  # BUG-3797: a sketch's region face is not part of the model
-            objects = [obj for obj in objects if not _sketch_region(obj)]
+        objects = model_objects(doc, flatten_containers, spaces)
+        asked = objects + [obj for obj in doc.Objects  # a component without its part is no body, so not in the list
+                           if is_occurrence(obj) and left_out(obj, spaces) is None]
+        asked = list({root.Name: root for root in map(outermost, asked)}.values())
+    check_exportable(asked, ctx.command.command_id)
+    if flatten_containers:   # a picked folder or level is its elements
+        objects = list({_source_key(found): found for obj in objects for found in (
+            elements(obj, spaces) if is_container(obj) and not moves_members(obj) else [obj])}.values())
     for obj in objects:
-        shape = getattr(obj, "Shape", None)
-        if shape is None or shape.isNull() or not shape.Faces:
+        if not has_faces(obj) and not any(body.Shape.Faces for body in model_bodies([obj])):
             raise PublishError(f"{ctx.command.command_id}: {obj.Name} has no surface to export")
+        failed = waits_for(obj)
+        if failed is not None:  # F-2-2
+            ctx.warnings.append(waiting_text(obj, failed))
     if not objects:
         raise PublishError(f"{ctx.command.command_id}: the document has no geometry to export")
     return objects
@@ -1985,7 +2284,7 @@ def _brep_shapes(objects) -> list:
     face in the file, as in the model (ISSUE-25); BREP carries no names to
     lose. A compound that no longer matches its bodies is not used.
     """
-    shapes = {obj.Name: obj.Shape for obj in objects}
+    shapes = {obj.Name: export_shape(obj) for obj in objects}
     compounds = {p.Name: p for o in objects for p in o.InList if _shared_topology(p)}
     for compound in compounds.values():
         bodies = list(compound.Bodies)
@@ -2004,31 +2303,12 @@ def _brep_shapes(objects) -> list:
     return [shapes[obj.Name] for obj in objects]
 
 
-def _assembly_roots(objects) -> list | None:
-    """The top-level groups holding *objects*, when any sits in a group (ISSUE-22).
-
-    None -- write the bodies one by one, as before -- when every body is at the
-    document root. `write_xcaf` writes the grouped bodies' colours and region
-    names too.
-    """
-    nested = [o for o in objects if o.getParentGeoFeatureGroup() is not None]
-    if not nested:
-        return None
-    roots = []
-    for obj in objects:
-        while obj.getParentGeoFeatureGroup() is not None:
-            obj = obj.getParentGeoFeatureGroup()
-        if obj not in roots:
-            roots.append(obj)
-    return roots
-
-
 def _offset_surface_owners(objects) -> list:
     """The objects, among *objects* and what they are built from, whose own shape has an OffsetSurface face."""
     seen = {}
     for obj in objects:
         for member in (obj, *getattr(obj, "OutListRecursive", ())):
-            seen[member.Name] = member
+            seen[_source_key(member)] = member
     owners = []
     for obj in seen.values():
         if str(getattr(obj, "TypeId", "")).startswith(("App::", "Assembly::")):
@@ -2058,6 +2338,31 @@ def _set_shape_quietly(obj, shape) -> None:
         obj.Shape = shape
     finally:
         obj.setPropertyStatus("Shape", "-NoModify")
+
+
+@contextlib.contextmanager
+def _shapes_of_their_own(objects):
+    """Give each body that shares its shape with another one a copy of it for the duration of the write (F-9-22).
+
+    Bodies imported from glTF nodes with one mesh share its shape. The XCAF writer takes such bodies for one part used
+    several times: it wrote the colours of the first for all, and a STEP held one body and links to it.
+    """
+    seen, swapped = set(), []
+    try:
+        for obj in _features(objects):
+            original = obj.Shape
+            bare = _part().Shape(original)
+            bare.Placement = _foamcad().Placement()
+            key = bare.hashCode()  # of the geometry, wherever the body stands
+            if key in seen:
+                _set_shape_quietly(obj, original.copy())
+                swapped.append((obj, original))
+            seen.add(key)
+        yield
+    finally:
+        for obj, original in swapped:
+            _set_shape_quietly(obj, original)
+            obj.purgeTouched()
 
 
 @contextlib.contextmanager
@@ -2148,6 +2453,32 @@ def _pending(final: str) -> str:
     return f"{stem}.pending{ext}"
 
 
+def put_in_place(staged: dict) -> None:
+    """Move the written files ``{final: staging}`` to their places: all of them, or none (F-9-13)."""
+    for final in staged:
+        if os.path.exists(final) and not os.access(final, os.W_OK):
+            raise PublishError(f"{final} is read-only, so nothing was written; make it writable or choose another name")
+    kept: dict = {}
+    done: list = []
+    try:
+        for final, staging in staged.items():
+            if os.path.exists(final):
+                old = "%s.foamcad-%s" % (final, uuid.uuid4().hex[:8])     # no file of the user's has this name
+                os.replace(final, old)
+                kept[final] = old
+            os.replace(staging, final)
+            done.append(final)
+    except OSError as exc:
+        for final in done:
+            if final not in kept:
+                os.remove(final)
+        for final, old in kept.items():
+            os.replace(old, final)
+        raise PublishError(f"{exc.strerror}: {exc.filename}; the files that were there are unchanged") from exc
+    for old in kept.values():
+        os.remove(old)
+
+
 def _sha256(path: str) -> str:
     import hashlib  # noqa: PLC0415
 
@@ -2222,7 +2553,7 @@ def _check_export(command_id: str, pending: str, objects, written: dict) -> dict
         shape = _part().read(pending)
         if shape.isNull():
             raise PublishError(f"{command_id}: the file reads back as an empty shape")
-        shapes = [_part().getShape(o) for o in objects]
+        shapes = [body.Shape for body in model_bodies(objects)]
         # Summed solid by solid on both sides: the Volume of a compound of
         # several solids is not their sum (F35 read 1.5 % low while every one
         # of its 21 solids came back exact, TD-L3-002).
@@ -2255,17 +2586,19 @@ def _check_export(command_id: str, pending: str, objects, written: dict) -> dict
                 )
             evidence["roundtrip_volume_error_mm3"] = round(drift, 8)
         if command_id == "DOC.EXPORT.STEP":
+            from . import step_properties  # noqa: PLC0415
+
             with open(pending, encoding="latin-1") as handle:
                 text = handle.read()
             missing = [
                 n for n in written.get("bodies", [])
-                if n.isascii() and "'%s'" % n.replace("'", "''") not in text
+                if n.isascii() and "'%s'" % step_properties.encode(n) not in text
             ]
             if missing:
                 raise PublishError(f"{command_id}: body names missing from the file: {missing}")
             missing = [
                 n for n in written.get("face_names", [])
-                if n.isascii() and "FACE('%s'" % n.replace("'", "''") not in text
+                if n.isascii() and "FACE('%s'" % step_properties.encode(n) not in text
             ]
             if missing:
                 raise PublishError(f"{command_id}: face names missing from the file: {missing}")
@@ -2311,6 +2644,7 @@ def _check_export(command_id: str, pending: str, objects, written: dict) -> dict
     return evidence
 
 
+@outside_undo()  # BUG-4882: Part caches an assembly's shape in the assembly; in a transaction that cleared Redo
 def export_document(ctx: HandlerContext) -> None:
     """DOC.EXPORT.* (IE-07): write the model to an exchange file, with a receipt.
 
@@ -2355,13 +2689,8 @@ def export_document(ctx: HandlerContext) -> None:
         written: dict[str, Any] = {"bodies": [getattr(o, "Label", o.Name) for o in objects]}
         if command_id in ("DOC.EXPORT.STEP", "DOC.EXPORT.IGES", "DOC.EXPORT.GLTF"):
             schema = str(ctx.command.params.get("schema", "AP242"))
-            roots = None if ctx.command.params.get("objects") else _assembly_roots(objects)
-            if roots:
-                # ISSUE-22: write the assemblies, so the groups' placements and
-                # the links (repeated parts) reach the file as the file's own
-                # assembly tree. What is hidden (an edited base) stays out.
-                objects = roots
-                written["bodies"] = [getattr(o, "Label", o.Name) for o in objects]
+            # ISSUE-22: the list holds the assemblies themselves, so the groups' placements and the links (repeated
+            # parts) reach the file as its own assembly tree. What a feature replaced (an edited base) stays out.
             if path.lower().endswith(".gltf"):
                 # The writer puts the buffer beside the file as <stem>.bin.
                 buffer = os.path.splitext(path)[0] + ".bin"
@@ -2370,8 +2699,7 @@ def export_document(ctx: HandlerContext) -> None:
             with (_offset_surfaces_as_bsplines(objects) if not path.lower().endswith((".glb", ".gltf"))
                   else contextlib.nullcontext([])) as converted:
                 written.update(write_xcaf(objects, pending, face_names=faces, colours=colours,
-                                          schema=schema, export_hidden=not roots,
-                                          deviation=tolerance, unit=unit, frame=frame))
+                                          schema=schema, deviation=tolerance, unit=unit, frame=frame))
             if converted:
                 written["offset_surfaces_as_bsplines"] = converted
             properties = (_user_properties(command_id, objects, pending)
@@ -2439,7 +2767,11 @@ def export_document(ctx: HandlerContext) -> None:
 
             scale, up = _mesh_frame(ctx)
             if scale == 1.0 and up == "Z":
-                Mesh.export(objects, pending, tolerance)
+                plain = not any(is_container(o.getLinkedObject(True)) or o.getParentGeoFeatureGroup() for o in objects)
+                with (contextlib.nullcontext([objects]) if plain else _park_export_source()), (
+                        contextlib.nullcontext([objects]) if plain
+                        else _framed_copies(objects, (), (), None, 1.0)) as copies:
+                    Mesh.export(copies[0], pending, tolerance)
             else:
                 patches = _reframe(_surface_patches(ctx, objects, tolerance, faces, bodies), scale, up)
                 Mesh.Mesh([list(tri) for _name, tris in patches for tri in tris]).write(pending)
@@ -2458,30 +2790,31 @@ def export_document(ctx: HandlerContext) -> None:
                 f"{', '.join(written['names_not_carried'])}. Region names are in the "
                 f"file; export STEP to keep body names."
             )
-        for final, staging in staged.items():
-            os.replace(staging, final)
+        receipt = {
+            "format": command_id.rsplit(".", 1)[1].lower(),
+            "operation": command_id,
+            "file": os.path.basename(path),
+            "sha256": _sha256(pending),
+            "bytes": os.path.getsize(pending),
+            "units": ("mm x %g" % written["scale"] if written.get("scale")
+                      else written.get("unit", "mm").lower()),
+            # BUG-1570: export reads the retained authoring revision, not the
+            # temporary draft discarded by the facade's read-only gate.
+            "revision": str(ctx.revision.parent or ctx.revision.rev_id),
+            "objects": [o.Name for o in objects],
+            **written,
+        }
+        staged[path + ".json"] = _pending(path + ".json")
+        with open(staged[path + ".json"], "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(receipt, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        put_in_place(staged)
+        say_left_out(ctx, objects)
     finally:
         for staging in staged.values():
             if os.path.exists(staging):
                 os.remove(staging)
 
-    receipt = {
-        "format": command_id.rsplit(".", 1)[1].lower(),
-        "operation": command_id,
-        "file": os.path.basename(path),
-        "sha256": _sha256(path),
-        "bytes": os.path.getsize(path),
-        "units": ("mm x %g" % written["scale"] if written.get("scale")
-                  else written.get("unit", "mm").lower()),
-        # BUG-1570: export reads the retained authoring revision, not the
-        # temporary draft discarded by the facade's read-only gate.
-        "revision": str(ctx.revision.parent or ctx.revision.rev_id),
-        "objects": [o.Name for o in objects],
-        **written,
-    }
-    with open(path + ".json", "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(receipt, handle, indent=2, sort_keys=True)
-        handle.write("\n")
     ctx.artifacts.append(OperationArtifact(kind="export", path=path, payload=receipt))
 
 

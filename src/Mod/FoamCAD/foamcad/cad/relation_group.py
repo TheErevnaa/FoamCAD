@@ -10,6 +10,8 @@ A copy knows its source through its own link: ``Source`` on a Part::Mirroring, `
 
 from __future__ import annotations
 
+from .containers import part_above, put_in
+
 RELATION_PROPERTY = "FoamCADRelation"
 GROUP_LABELS = {"mirror": "Symmetry", "pattern": "Pattern"}
 GROUP_TYPE = "App::DocumentObjectGroup"
@@ -26,6 +28,12 @@ def group_of(obj):
         if relation(parent) and obj in list(getattr(parent, "Group", ()) or ()):
             return parent
     return None
+
+
+def together(obj, source) -> bool:
+    """Whether `obj` stands beside `source` as copies of it. A pattern of picked faces is the body itself, changed."""
+    group = group_of(obj)
+    return group is not None and source in group.Group and not (hasattr(obj, "Spec") and getattr(obj, "Faces", None))
 
 
 def copy_link(copy) -> str:
@@ -101,6 +109,9 @@ def _snapshot(doc, source, name: str):
     frozen.Shape = source.Shape.copy()
     frozen.Label = f"{source.Label} (fixed)"
     frozen.Visibility = False
+    home = part_above(source)
+    if home is not None:  # F-21-3: its shape has the numbers of that part
+        put_in(home, frozen)
     return frozen
 
 

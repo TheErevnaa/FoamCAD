@@ -587,6 +587,26 @@ class TestRotationCentre(unittest.TestCase):
         self.assertEqual(row.key, "@reset_rotation_centre")
 
 
+class TestWantedCommands(unittest.TestCase):
+    """BUG-4749: a row shows only if the session's collector asked whether its command is usable, so these tests take
+    the collector's own set, not one written here."""
+
+    def test_every_command_of_every_tab_is_asked_for(self):
+        import minibar
+        wanted = vm.wanted_commands()
+        for workflow, table in minibar._TABLES.items():
+            for kind in table:
+                for command in {row[1] for row in minibar.actions_for([kind], workflow)}:
+                    if command.startswith("FoamCAD_"):
+                        self.assertIn(command, wanted, (workflow, kind))
+
+    def test_the_surface_tab_s_menu_offers_the_surface_tools(self):
+        state = {"workflow": "surface", "active": vm.wanted_commands()}
+        shown = labels(model([face("Sheet", 1)], state))
+        for label in ("Extend", "Trim", "Offset"):
+            self.assertIn(label, shown)
+
+
 class TestLayering(unittest.TestCase):
     def test_pure_half_imports_no_application(self):
         text = (_MODULE / "Gui" / "viewport_menu.py").read_text(encoding="utf-8")

@@ -323,6 +323,16 @@ def _sub_object(obj, path):  # pragma: no cover - GUI
     return found if hasattr(found, "TypeId") else None
 
 
+def drop_unmodelled_from_selection():  # pragma: no cover - GUI
+    """BUG-5039: take the scene (grid, lights) and the hidden record of the region names out of the selection."""
+    import FoamGui
+    from foamcad.revision.persistence import UNDO_RECORD_OBJECT
+    from foamcad.scene.model import is_scene_object
+    for entry in FoamGui.Selection.getSelectionEx("", 0):
+        if entry.Object.Name == UNDO_RECORD_OBJECT or is_scene_object(entry.Object):
+            FoamGui.Selection.removeSelection(entry.Object)
+
+
 def drop_datums_from_selection():  # pragma: no cover - GUI
     """BUG-2892: take every datum and origin out of the current selection; returns how many were removed.
 
@@ -346,7 +356,7 @@ def drop_datums_from_selection():  # pragma: no cover - GUI
 
 
 __all__ = [
-    "DATUM_TYPE_PREFIXES", "drop_datums_from_selection", "hover_text", "is_datum_type", "object_path",
+    "DATUM_TYPE_PREFIXES", "drop_datums_from_selection", "drop_unmodelled_from_selection", "hover_text", "is_datum_type", "object_path",
     "CHOICES", "CRITERIA_EDGE", "CRITERIA_FACE", "matching", "measures", "edge_loop", "edge_ring", "face_colours", "filter_accepts", "format_filter",
     "loop_of", "parse_filter", "ring_of", "same_colour", "same_colour_keys", "similar_edges",
     "similar_faces", "similar_keys", "toggle_filter",

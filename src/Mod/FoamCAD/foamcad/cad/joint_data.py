@@ -114,6 +114,13 @@ def mate_of(joint) -> str:
                       str(getattr(joint, "Label", "")))
 
 
+def shown_type(joint) -> str:
+    """The joint type the joint reads and is edited as: a Distance whose axes coincide is natively a Cylindrical one
+    (``assembly_mates.hold_axes``, BUG-4972)."""
+    native = str(getattr(joint, "JointType", ""))
+    return "Distance" if native == "Cylindrical" and mate_of(joint) == "Distance" else native
+
+
 def flip_of(joint) -> bool:
     return bool((stored(joint) or {}).get("flip"))
 
@@ -246,6 +253,34 @@ def rebind(joint, number: int, ref, keep: bool = True) -> None:
     setattr(joint, f"Detach{number}", detached)
 
 
+def _turned(record, now) -> bool:
+    """Whether the stored geometry fits the two connectors better the other way round (pure)."""
+    from .assembly_mate_refs import strict_match  # noqa: PLC0415
+
+    def fit(kept) -> int:
+        pairs = [(a, b) for a, b in zip(kept, now) if a and b]
+        return sum((a["kind"] == b["kind"]) + 2 * strict_match(a, b) for a, b in pairs)
+
+    refs = list(record.get("refs") or (None, None))
+    return fit(refs[::-1]) > fit(refs)
+
+
+def follow_turn(joint, now=None) -> bool:
+    """BUG-5020: the solver turns the connectors of a joint round when it wants them the other way. What is kept
+    of them goes with them; it stayed, so a repair took the wrong part and the next edit of the assembly suppressed the
+    joint, as if its face were gone. ``now``: the descriptors of its two connectors."""
+    from .assembly_joint_repair import turned_round  # noqa: PLC0415
+
+    record = stored(joint)
+    done = bool(record) and writable(record) and _turned(record, now or [_descriptor(joint, 1), _descriptor(joint, 2)])
+    if done:
+        update(joint, refs=record["refs"][::-1])
+    if turned_round(joint):
+        joint.FoamCADConnector1, joint.FoamCADConnector2 = joint.FoamCADConnector2, joint.FoamCADConnector1
+        done = True
+    return done
+
+
 def refresh(assembly, warnings: list) -> list:
     """Store missing records and re-find every connector whose source was edited (BUG-3918).
 
@@ -270,13 +305,18 @@ def refresh(assembly, warnings: list) -> list:
             changed.append(joint)
         if getattr(joint, "Suppressed", False):
             continue
+        now = [_descriptor(joint, 1), _descriptor(joint, 2)]
+        if follow_turn(joint, now):
+            record = stored(joint)
+            if joint not in changed:
+                changed.append(joint)
         refs = list(record.get("refs") or (None, None))
         for number in (1, 2):
             found, wanted = _element(getattr(joint, f"Reference{number}", None)), refs[number - 1]
             if found is None or (not wanted and "?" not in found[1]):
                 continue
             component, element = found
-            here = _describe(component, element)
+            here = now[number - 1]
             if here is not None and strict_match(wanted, here):
                 continue
             result = (follow(wanted, element, _candidates(component, element)) if wanted
@@ -286,7 +326,7 @@ def refresh(assembly, warnings: list) -> list:
             if joint not in changed:
                 changed.append(joint)
             if result["status"] == "lost":
-                joint.Suppressed = True
+                keep_off(joint)
                 joint.recompute()  # a connector the kernel marked broken shows as such now, not as this edit's fault
                 warnings.append(f"{joint.Label}: its {element.lstrip('?').rstrip('0123456789').lower()} on "
                                 f"{component.Label} is gone after an edit of the part; the joint is suppressed. "
@@ -299,3 +339,109 @@ def refresh(assembly, warnings: list) -> list:
             repair.store_identity(joint, number, ref)
             refresh_ref(joint, number)
     return changed
+
+
+# -- a part whose body was replaced (PLAN-038 F-6-16) --------------------------------------------------------------
+
+
+def keep_off(joint) -> bool:
+    """Suppress ``joint`` until the user puts it back: a suppressed component it holds does not switch it on again when
+    it is restored. True when the joint was on, or would have come back."""
+    from .assembly_scale import SUPPRESS_PROPERTY, _referenced, _suppress_record  # noqa: PLC0415
+
+    counted = not joint.Suppressed
+    joint.Suppressed = True
+    for part in _referenced(joint):
+        record = _suppress_record(part)
+        if record is not None and joint.Name in record.get("joints", ()):
+            record["joints"] = [name for name in record["joints"] if name != joint.Name]
+            setattr(part, SUPPRESS_PROPERTY, json.dumps(record))
+            counted = True
+    return counted
+
+
+def follow_source(component, old_shape, new_shape, warnings: list, replaced=None) -> list:
+    """Put every connector on ``component`` back on its element after an edit gave the part another body: ``old_shape``
+    was the part's own shape, ``new_shape`` is. Returns the joints changed. Called before the next recompute, whose
+    solve would take the old number for the other face that has it now.
+
+    ``replaced``: the object ``component`` stands for from now on, when the body itself is a member of an assembly or of a
+    part; its connectors and its grounding go over. A connector whose element is gone suspends its joint with a warning
+    and keeps no geometry, so nothing later binds it to another face."""
+    was = replaced if replaced is not None else component
+    changed = []
+    for joint in was.InListRecursive:
+        if replaced is not None and getattr(joint, "ObjectToGround", None) is replaced:
+            joint.ObjectToGround = component
+            changed.append(joint)
+        if not hasattr(joint, "Reference1") or not hasattr(joint, "Reference2") or not writable(stored(joint)):
+            continue
+        for number in (1, 2):
+            path = _path_to(getattr(joint, f"Reference{number}"), was, through=replaced is None)
+            if path is None or replaced is None and any(name.startswith("?") for name in path[2]):
+                continue  # broken before this edit, its number is another element's by now: `refresh` looks for it
+            _follow_connector(joint, number, component, path, old_shape, new_shape, warnings, moved=replaced is not None)
+            if joint not in changed:
+                changed.append(joint)
+    return changed
+
+
+def _path_to(ref, wanted, through: bool):
+    """(first object, path to ``wanted`` below it, the two element names) of a connector on ``wanted``, else None.
+    ``through``: also on a link to it, as each part of a sub-assembly has where the sub-assembly is inserted."""
+    if not ref or ref[0] is None or len(ref[1]) != 2:
+        return None
+    path, dot, _element_name = ref[1][0].rpartition(".")
+    holder = ref[0].getSubObject(path + dot, retType=1) if path else ref[0]
+    while through and holder is not None and holder is not wanted:
+        holder = getattr(holder, "LinkedObject", None)
+    if holder is not wanted:
+        return None
+    return ref[0], path + dot, [name.rpartition(".")[2] for name in ref[1]]
+
+
+def _follow_connector(joint, number: int, component, path, old_shape, new_shape, warnings: list, moved: bool) -> None:
+    from .assembly_joint_repair import store_identity  # noqa: PLC0415
+
+    first, prefix, names = path
+    if moved and not prefix:
+        first = component  # the replaced body was the member itself
+    elif moved:
+        prefix = prefix[:-1].rpartition(".")[0]
+        prefix = f"{prefix}.{component.Name}." if prefix else f"{component.Name}."
+    found = {name: element_now(name, old_shape, new_shape) for name in names}
+    gone = next((name for name in names if name and not found[name]), None)
+    if gone is None:
+        ref = [first, [prefix + found[name] for name in names]]
+        rebind(joint, number, ref, keep=False)
+        store_identity(joint, number, ref)
+        refresh_ref(joint, number)
+        return
+    kept = list((stored(joint) or {}).get("refs") or (None, None))
+    kept[number - 1] = dict(LOST)
+    update(joint, refs=kept)
+    keep_off(joint)
+    warnings.append(f"{joint.Label}: its {gone.lstrip('?').rstrip('0123456789').lower()} on {component.Label} is gone after an edit "
+                    "of the part; the joint is suppressed. Edit the joint and pick the reference again")
+
+
+def element_now(name: str, old_shape, new_shape) -> str:
+    """The name ``old_shape``'s element ``name`` has in ``new_shape``, "" when it is gone or in doubt. Of a face cut
+    in several, the piece at the old middle, where the connector sits."""
+    from . import face_follow  # noqa: PLC0415
+
+    if not name or name.startswith("?"):
+        return ""
+    try:
+        old = old_shape.getElement(name)
+    except Exception:  # noqa: BLE001 - the connector was broken before this edit
+        return ""
+    kind = old.ShapeType
+    pieces = face_follow.find(face_follow.name_of(old_shape, name), old, new_shape, alone=face_follow.alone(old_shape, name)) \
+        or face_follow.find("", old, new_shape)  # merged with a face of another ancestor, which gave it its name
+    if len(pieces) > 1:
+        import Part  # noqa: PLC0415
+
+        middle = Part.Vertex(old.Point if kind == "Vertex" else old.CenterOfMass)
+        pieces.sort(key=lambda i: new_shape.getElement(f"{kind}{i}").distToShape(middle)[0])
+    return f"{kind}{pieces[0]}" if pieces else ""

@@ -426,6 +426,7 @@ class FoamCADParameters(_FoamCADWorkbench):
         "PARAM.SET",
         "PARAM.REPLACE",
         "PARAM.UNREGISTER",
+        "PARAM.UNBIND",
         "PARAM.REGENERATE",
         "PARAM.COMPARE",
         "PARAM.STUDY_CONTRACT",
@@ -574,10 +575,10 @@ def _install_gui_shell():
         from Gui import icon_cache
 
         stats = icon_cache.warm()
-        from PySide import QtCore
+        from Gui.startup_turns import when_usable
 
-        # the 580 stock icons are primed in idle slices once the main window is shown
-        QtCore.QTimer.singleShot(0, lambda: icon_cache.start_idle_warm(FoamGui.getMainWindow()))
+        # the 580 stock icons are primed in idle slices once the main window can be used (BUG-4908)
+        when_usable(lambda: icon_cache.start_idle_warm(FoamGui.getMainWindow()))
         FoamApp.Console.PrintLog(
             "[FoamCAD] icon plugins primed in %(sync_ms).0f ms\n" % stats
         )
@@ -602,6 +603,22 @@ def _install_gui_shell():
     except Exception as exc:
         FoamApp.Console.PrintWarning(
             f"[FoamCAD] save recovery could not start: {exc}\n"
+        )
+    try:  # PLAN-038 F-3-8: a file with an earlier stage left visible beside the finished body
+        from Gui.left_shown_notice import install as install_left_shown
+
+        install_left_shown()
+    except Exception as exc:
+        FoamApp.Console.PrintWarning(
+            f"[FoamCAD] the notice for stages left visible could not start: {exc}\n"
+        )
+    try:  # PLAN-038 F-3-10: the length of a pad that ends at a body is read-only in the stock editor and panel
+        from Gui.body_limit_lock import install as install_length_lock
+
+        install_length_lock()
+    except Exception as exc:
+        FoamApp.Console.PrintWarning(
+            f"[FoamCAD] the length of a pad that ends at a body will not be locked: {exc}\n"
         )
     try:  # PLAN-016 4.1: faces hidden by CAD.VISIBILITY.FACES, mirrored into the 3D view
         from Gui.face_hide import install as install_face_hide
@@ -668,6 +685,14 @@ def _install_gui_shell():
     except Exception as exc:
         FoamApp.Console.PrintWarning(
             f"[FoamCAD] agent access could not start: {exc}\n"
+        )
+    try:  # BUG-4907: a tab of Erevnaa.AI (EREVNAA_TAB_ID, EREVNAA_TAB_DIR); nothing without it
+        from Gui.host_tab import install as install_host_tab
+
+        install_host_tab()
+    except Exception as exc:
+        FoamApp.Console.PrintWarning(
+            f"[FoamCAD] the Erevnaa.AI tab could not start: {exc}\n"
         )
     try:  # foreign model files from Open/Import buttons and drops go through the facade (P7-NAT)
         from Gui.open_router import install_open_router
@@ -878,13 +903,11 @@ except Exception as _icon_prefetch_error:
 _COMMANDS = _register_commands()
 
 try:  # BUG-369: first-use imports (pivy.coin, the Assembly module) paid in idle slices, not on first use
-    from Gui.import_warmup import warm_first_use
+    from Gui.import_warmup import warm_first_use, warm_material_manager
+    from Gui.startup_turns import when_usable as _when_usable  # BUG-4908: not while the window is coming up
 
-    warm_first_use()
-    from PySide import QtCore as _QtCore
-    from Gui.import_warmup import MATERIALS_WARM_MS, warm_material_manager
-
-    _QtCore.QTimer.singleShot(MATERIALS_WARM_MS, warm_material_manager)  # BUG-4485: off the first open
+    _when_usable(lambda _warm=warm_first_use, _next=_when_usable: _warm(schedule=lambda _ms, step: _next(step)))
+    _when_usable(warm_material_manager)  # BUG-4485: off the first open
 except Exception as _first_use_error:
     FoamApp.Console.PrintLog(f"[FoamCAD] first-use warm-up skipped: {_first_use_error}\n")
 

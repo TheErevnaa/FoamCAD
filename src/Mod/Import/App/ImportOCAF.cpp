@@ -314,6 +314,15 @@ void ImportOCAF::createShape(
                 }
             }
 
+            // FoamCAD (BUG-5060): faces outside a shell and wires outside a face, only their edges came in
+            for (xp.Init(aShape, TopAbs_FACE, TopAbs_SHELL); xp.More(); xp.Next()) {
+                builder.Add(comp, xp.Current());
+            }
+
+            for (xp.Init(aShape, TopAbs_WIRE, TopAbs_FACE); xp.More(); xp.Next()) {
+                builder.Add(comp, xp.Current());
+            }
+
             for (xp.Init(aShape, TopAbs_EDGE); xp.More(); xp.Next(), ctEdges++) {
                 const TopoDS_Shape& sh = xp.Current();
                 if (!sh.IsNull()) {
@@ -344,7 +353,7 @@ void ImportOCAF::createShape(
                 part->Label.setValue(name);
                 lValue.push_back(part);
 
-                loadColors(part, aShape);
+                loadColors(part, aShape, comp);
             }
         }
         else {
@@ -353,6 +362,11 @@ void ImportOCAF::createShape(
             }
             for (xp.Init(aShape, TopAbs_SHELL, TopAbs_SOLID); xp.More(); xp.Next(), ctShells++) {
                 createShape(xp.Current(), loc, name, localValue);
+            }
+            // FoamCAD (BUG-5060): loose faces, wires, edges or points only (an IGES file whose faces are not
+            // sewn): one feature of the whole compound, it came in as nothing
+            if (ctSolids == 0 && ctShells == 0 && TopExp_Explorer(aShape, TopAbs_VERTEX).More()) {
+                createShape(aShape, loc, name, lValue);
             }
         }
 
@@ -395,10 +409,14 @@ void ImportOCAF::createShape(
     part->Label.setValue(name);
     lvalue.push_back(part);
 
-    loadColors(part, aShape);
+    loadColors(part, aShape, aShape);
 }
 
-void ImportOCAF::loadColors(Part::Feature* part, const TopoDS_Shape& aShape)
+void ImportOCAF::loadColors(
+    Part::Feature* part,
+    const TopoDS_Shape& aShape,
+    const TopoDS_Shape& partShape
+)
 {
     Quantity_ColorRGBA aColor;
     Base::Color color(0.8f, 0.8f, 0.8f);
@@ -411,8 +429,9 @@ void ImportOCAF::loadColors(Part::Feature* part, const TopoDS_Shape& aShape)
         applyColors(part, colors);
     }
 
+    // FoamCAD (BUG-5083): a merged shape has its solids first, whatever the order in the file
     TopTools_IndexedMapOfShape faces;
-    TopExp_Explorer xp(aShape, TopAbs_FACE);
+    TopExp_Explorer xp(partShape, TopAbs_FACE);
     while (xp.More()) {
         faces.Add(xp.Current());
         xp.Next();

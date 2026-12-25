@@ -10,6 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -161,6 +162,19 @@ class AutoSceneTests(unittest.TestCase):
         self.assertEqual(ps.created_document_route(restoring=True, file_name="a.foamcad"), "wait")
         self.assertEqual(ps.created_document_route(restoring=False, file_name="a.foamcad"), "opened")
         self.assertEqual(ps.created_document_route(restoring=False, file_name=""), "new")
+
+    def test_a_model_foamcad_named_itself_is_new(self):
+        """BUG-5117: New Project in an Erevnaa project got no scene, lights or grid."""
+        def route(name, file_name):
+            return ps.created_document_route(restoring=False, file_name=file_name, own_name=ps._CREATED.get(name, ""))
+
+        with mock.patch.dict(ps._CREATED, {"Design_00": ""}, clear=True):
+            self.assertEqual(route("Design_00", "p/Design_00.foamcad"), "opened")
+            ps.file_name_given("Design_00", "p/Design_00.foamcad")
+            self.assertEqual(route("Design_00", "p/Design_00.foamcad"), "new")
+            self.assertEqual(route("Design_00", "p/Other.foamcad"), "opened")
+            ps.file_name_given("Looked_at", "p/Looked_at.foamcad")  # its look is over: nothing may stay behind
+            self.assertNotIn("Looked_at", ps._CREATED)
 
     def test_font_scale(self):
         self.assertEqual((ps.font_scale(1.2), ps.font_scale(9), ps.font_scale(0.1), ps.font_scale("x")),

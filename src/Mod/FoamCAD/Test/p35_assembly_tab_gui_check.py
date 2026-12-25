@@ -3,7 +3,8 @@
 
 1. The tab shows its seven groups and all 20 buttons (screenshots).
 2. Insert part in a document with no assembly: Cancel makes nothing; Place makes the assembly with the part in one
-   undo step; Ctrl+Z removes both, Ctrl+Y brings both back (PLAN-035 A2).
+   undo step; Ctrl+Z removes both, Ctrl+Y brings both back (PLAN-035 A2). BUG-4910: a single click on the ribbon
+   button inserts once and the picker closes (OD-1); after a double click it stays and names the made assembly.
 3. A 3-part assembly from the tab only: Insert (twice more, with a position), Mate, Fix / Float, Duplicate,
    Interference, Bill of Materials.
 4. Every split button of the tab: a click on its face runs its own command and opens no menu; its arrow opens the
@@ -382,6 +383,30 @@ def place(ctx, source, x=None, label=""):
     return live.ptr(action="click", widget=PICKER, item=commit, wait_ms=1500)
 
 
+def insert_stays(ctx):
+    """BUG-4910: opened with a double click the picker stays, and then names the assembly the first Place made."""
+    live, lane = ctx.live, ctx.lane
+    undo0 = live.undo() or 0
+    live.tab("Assembly")
+    live.ptr(action="double_click", widget="FoamCADRibbon_FoamCAD_AssemblyInsert", wait_ms=1500)
+    if not lane.check(wait_for(lambda: live.gui(picker) is not None, 10), "insert/stays: a double click opens the picker"):
+        return
+    place(ctx, "BoxA")
+    named = wait_for(lambda: ctx.st()["assemblies"] and "New assembly" not in live.gui(picker)["title"]
+                     and ctx.st()["assemblies"][0] in live.gui(picker)["title"], 20)
+    seen = live.gui(picker) or {}
+    lane.check(named, "insert/stays: the picker stays and its title names the made assembly", seen.get("title"))
+    lane.check(any("Destination:" in t and "New assembly" not in t for t in seen.get("destination", ())),
+               "insert/stays: so does the destination", seen.get("destination"))
+    live.shot("insert-stays")
+    live.ptr(action="click", widget=PICKER, item="Close", wait_ms=800)
+    lane.check(wait_for(lambda: live.gui(picker) is None, 6), "insert/stays: Close closes it")
+    live.esc_to_idle()
+    live.keys("Ctrl+Z", target="view", wait_ms=1000)
+    lane.check(wait_for(lambda: not ctx.st()["assemblies"] and not ctx.st()["links"] and (live.undo() or 0) == undo0, 10),
+               "insert/stays: one Ctrl+Z removes it all", (ctx.st(), undo0, live.undo()))
+
+
 def insert_first(ctx):
     live, lane = ctx.live, ctx.lane
     undo0 = live.undo() or 0
@@ -402,12 +427,10 @@ def insert_first(ctx):
     wait_for(lambda: (live.undo() or 0) >= undo0 + 1, 10)
     lane.check((live.undo() or 0) == undo0 + 1, "insert: assembly and part are one undo step",
                "%s -> %s" % (undo0, live.undo()))
-    seen = live.gui(picker) or {}
-    lane.check("New assembly" not in seen.get("title", "New assembly"),
-               "insert: the picker then names the made assembly", seen.get("title"))
+    lane.check(wait_for(lambda: live.gui(picker) is None, 6),
+               "insert: after a single click on the button the picker closes with the first Place (OD-1)",
+               live.gui(picker))
     live.shot("insert-first-place")
-    live.ptr(action="click", widget=PICKER, item="Close", wait_ms=800)
-    wait_for(lambda: live.gui(picker) is None, 6)
     live.esc_to_idle()
 
     live.keys("Ctrl+Z", target="view", wait_ms=1000)
@@ -957,7 +980,7 @@ def delete_key(ctx):
                ctx.st()["links"])
 
     # BUG-4729 (no regression): Del on a mated (BoxB) or grounded (BoxA) occurrence deletes it with its own joints,
-    # one CAD.BATCH, one undo step; one Ctrl+Z brings the part and its joints back
+    # one CAD.ASSEMBLY.DELETE.OCCURRENCE (BUG-5008), one undo step; one Ctrl+Z brings the part and its joints back
     for source, what in (("BoxB", "mated"), ("BoxA", "grounded")):
         name = ctx.links.get(source)
         own = live.gui(joints_of(name)) if name else []
@@ -974,12 +997,9 @@ def delete_key(ctx):
                    "del %s: Del removes %s and its joints %s" % (what, source, own),
                    {"links": sorted(left), "joints left": joints_left, "status": status})
         lane.check((live.undo() or 0) == undo0 + 1, "del %s: one undo step" % what, "%s -> %s" % (undo0, live.undo()))
-        steps = (tail[0][2].get("steps") or []) if len(tail) == 1 and tail[0][0] == "CAD.BATCH" else []
-        lane.check(tail and tail[0][1] in ("COMMITTED", "committed") and steps
-                   and steps[-1].get("operation") == "CAD.ASSEMBLY.DELETE.OCCURRENCE"
-                   and steps[-1].get("params", {}).get("target") == name
-                   and len(steps) == len(own) + 1,
-                   "del %s: one CAD.BATCH of its joints, then CAD.ASSEMBLY.DELETE.OCCURRENCE" % what, tail)
+        lane.check(len(tail) == 1 and tail[0][1] in ("COMMITTED", "committed")
+                   and tail[0][0] == "CAD.ASSEMBLY.DELETE.OCCURRENCE" and tail[0][2].get("target") == name,
+                   "del %s: one CAD.ASSEMBLY.DELETE.OCCURRENCE" % what, tail)
         live.keys("Ctrl+Z", target="view", wait_ms=800)
         back = wait_for(lambda: name in {x["name"] for x in ctx.st()["links"]}
                         and live.gui(joints_of(name)) == own, 8)
@@ -999,7 +1019,7 @@ def scenario(live, lane):
     lane.note("tree under test: %s" % Path(ribbon_spec.__file__).resolve().parents[1])
     live.esc_to_idle()
     fixture(ctx)
-    for part in (tab_shows, insert_cancel, insert_first, insert_more, mate, mate_held, fix_float, duplicate,
+    for part in (tab_shows, insert_cancel, insert_stays, insert_first, insert_more, mate, mate_held, fix_float, duplicate,
                  interference, bom, split_buttons, tree_menu, keyboard, delete_key):
         try:
             part(ctx)

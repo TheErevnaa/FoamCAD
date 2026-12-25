@@ -85,6 +85,8 @@ def main():
         FoamGui.Selection.clearSelection()
         FoamGui.Selection.addSelection(doc.Name, asm)  # the assembly names the target; it is not a reference
         count = len(joints())
+        from Gui import options_host as _od1
+        _od1.launched(True)  # OD-1: as started by a double click, to go on
         FoamGui.runCommand("FoamCAD_AssemblyMate")
         wait(lambda: card() is not None)
         dialog = card()

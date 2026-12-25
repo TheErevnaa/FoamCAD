@@ -14,8 +14,10 @@ import FoamGui
 from . import i18n
 try:  # BUG-2459: display text follows the interface language
     from .i18n import tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 ROOT = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
 MODES = ("standard", "advanced", "developer")
@@ -226,6 +228,17 @@ def diagnostics_dir():
     return os.path.join(FoamApp.getUserAppDataDir(), "Diagnostics")  # i18n-ok: folder name
 
 
+def shown_choices(key, choices):
+    """The choices the page offers: of the interface modes the ones this build's profile can run (F-19-8), as the
+    UI Mode command does (``ribbon._choose_mode``); a stored other mode reads as the default."""
+    if key != "OperatingMode":
+        return choices
+    from foamcad.capability.modes import BuildProfile, offered_modes  # noqa: PLC0415
+
+    profile = getattr(getattr(FoamApp, "__foamcad_policy__", None), "profile", BuildProfile.STANDARD)
+    return tuple(mode.value for mode in offered_modes(profile))
+
+
 class PreferencesPage:
     def __init__(self, parent=None):
         from PySide import QtCore, QtWidgets
@@ -239,6 +252,7 @@ class PreferencesPage:
             loader = None
         self.widgets = {}
         for group, key, label, kind, default, tip in SETTINGS + _pb_settings():  # PLAN-028 PB rows at the end
+            kind = shown_choices(key, kind)
             widget = _widget(loader, kind, label, self.form)
             widget.setObjectName("FoamCADPref_" + key)
             widget.setToolTip(i18n.tr(tip))
@@ -472,7 +486,7 @@ def scene_widget(field, parent):
         widget = QtWidgets.QSpinBox(parent)
         widget.setRange(int(field.minimum or 0), int(field.maximum or 100000))
         return widget
-    widget = QtWidgets.QDoubleSpinBox(parent)
+    widget = number_spin_box(parent)
     widget.setDecimals(2)
     widget.setRange(field.minimum if field.minimum is not None else -1.0e6,
                     field.maximum if field.maximum is not None else 1.0e6)
@@ -520,10 +534,19 @@ def _apply(mode_before):  # pragma: no cover - GUI
     language = i18n.current_language()
     if i18n.apply_preference() != language:  # UX-6: re-label what is already on screen
         ribbon.retranslate()
+        from .panel_publish import retranslate
+
+        retranslate()
     mode = FoamApp.ParamGet(ROOT).GetString("OperatingMode", "standard")
     if mode != mode_before:
         ribbon.set_ui_mode(mode)
     apply_idle_suggestions(FoamApp)
+    from PySide import QtWidgets
+
+    tasks = FoamGui.getMainWindow().findChild(QtWidgets.QDockWidget, "Tasks")
+    pin = getattr(tasks, "_foamcad_pin", None)
+    if pin is not None:  # BUG-4771: the dock keeps its own copy of the setting; its tick sets both
+        pin.setChecked(FoamApp.ParamGet(ROOT + "/Layout").GetBool("TasksPinned", False))
     from . import accessibility
 
     accessibility.apply()
@@ -543,6 +566,8 @@ def _apply(mode_before):  # pragma: no cover - GUI
     if autosave._TIMER[0] is not None:
         minutes = max(1, FoamApp.ParamGet(ROOT).GetInt("AutosaveMinutes", 4))
         autosave._TIMER[0].setInterval(minutes * 60 * 1000)
+    if autosave._STORE[0] is not None:  # BUG-4806
+        autosave._STORE[0].keep = max(1, FoamApp.ParamGet(ROOT).GetInt("AutosaveKeep", 10))
 
 
 def _register_group_icon():

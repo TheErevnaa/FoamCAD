@@ -18,9 +18,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 OP_CHECK = "SEMANTIC.REFERENCES.CHECK"
 OP_REPAIR = "SEMANTIC.REFERENCES.REPAIR"
@@ -359,7 +359,8 @@ class IdentityPanel:
                 if item.kind == "reference_identity":
                     payload = item.payload
             if payload is None:
-                self._say(tr("The check returned nothing: %s") % (getattr(result, "message", "") or tr("no result")))
+                self._say(tr("The check returned nothing: %s") % (
+                    kernel_words(getattr(result, "message", "")) or tr("no result")))
                 return
             self.show(payload)
 
@@ -368,8 +369,8 @@ class IdentityPanel:
         except Exception as exc:  # noqa: BLE001
             if arrived[0]:
                 raise  # a failure in showing the result is not a refusal of the check
-            self._say(tr("refused: %s") % exc)
-            user_error(tr("[FoamCAD] Check References: %s\n") % exc)
+            self._say(tr("refused: %s") % kernel_words(exc))
+            user_error(tr("[FoamCAD] Check References: %s\n") % kernel_words(exc))
             return None
 
     def show(self, payload):

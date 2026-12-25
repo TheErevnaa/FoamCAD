@@ -31,11 +31,13 @@ from __future__ import annotations
 
 from ..cad.tolerance_health import valid_in_own_frame  # noqa: E402 - BUG-2497: the one validity rule
 
+import keyword
 import math
 import re
 
 from typing import Any
 
+from ..cad.replay_feature import whole_only, widen
 from ..cad.units import Quantity, to_deg, to_mm, to_mm2, to_mm3, to_scalar
 from ..cad.units import UnitError
 from ..facade.dispatch import Facade, HandlerContext
@@ -45,7 +47,7 @@ from ..observer.dependency import ImpactDeclaration
 from ..semantic.names import NameTriple
 from . import dimensions as dimensions_
 from .formula import FormulaError
-from . import configs
+from . import configs, targets
 from .lineage import available_evidence
 from .lineage import derive as derive_lineage
 from .lineage import snapshot as lineage_snapshot
@@ -78,6 +80,7 @@ def _registry(ctx: HandlerContext) -> ParameterRegistry:
     if registry is None:
         registry = ParameterRegistry()
         setattr(ctx.regions, REGISTRY_ATTRIBUTE, registry)
+    targets.adopt(registry, ctx.document)
     return registry
 
 
@@ -181,6 +184,13 @@ def _canonical(ctx: HandlerContext, raw, declared: str = ""):
         raise ParameterBindingError(f"{ctx.command.command_id}: {exc}") from None
 
 
+def _limit(ctx: HandlerContext, raw, declared: str, dimension: str):
+    """A default, minimum or maximum in canonical units. F-12-10: one with a unit must have the parameter's own
+    dimension (90 deg on a length was taken as 90 mm)."""
+    own = isinstance(raw, Quantity) and "scalar" not in (_dimension_of(raw), dimension)
+    return _canonical(ctx, raw, declared or (dimension if own else ""))
+
+
 def _object(ctx: HandlerContext, name: str):
     if ctx.document is None:
         raise ParameterBindingError(
@@ -203,6 +213,9 @@ def _reserved(ctx: HandlerContext, export_name: str) -> str:
     """BUG-2356: why a parameter may not be named like a formula constant."""
     from .formula import CONSTANTS  # noqa: PLC0415
 
+    if export_name not in CONSTANTS:  # F-12-12
+        return (f"{export_name!r} is a word of the formula language, so no formula could read the parameter. "
+                f"Choose another name.")
     return (f"{ctx.command.command_id}: {export_name!r} is reserved: it is the formula constant "
             f"{export_name} ({', '.join(sorted(CONSTANTS))} are reserved), so a formula's bare {export_name} "
             f"could never read the parameter; choose another name. Function names (floor, max, ...) may be "
@@ -229,11 +242,13 @@ def register(ctx: HandlerContext) -> None:
 
     registry = _registry(ctx)
     name = str(_require(ctx, "name"))
+    if not name.strip():
+        raise input_error(ParameterBindingError(f"{ctx.command.command_id}: name must not be empty"))
     try:
         export_name = NameTriple.from_display(name).export_name
     except ValueError:
         export_name = ""  # a malformed name is refused below, where the triple is built
-    if export_name in CONSTANTS:
+    if export_name in CONSTANTS or keyword.iskeyword(export_name):
         raise input_error(ParameterBindingError(_reserved(ctx, export_name)))
 
     try:
@@ -282,9 +297,9 @@ def register(ctx: HandlerContext) -> None:
             description=str(ctx.command.params.get("description", "")),
             unit=unit,
             dimension=dimension,
-            default=_canonical(ctx, ctx.command.params.get("default", raw), declared),
-            minimum=_canonical(ctx, ctx.command.params.get("minimum"), declared),
-            maximum=_canonical(ctx, ctx.command.params.get("maximum"), declared),
+            default=_limit(ctx, ctx.command.params.get("default", raw), declared, dimension),
+            minimum=_limit(ctx, ctx.command.params.get("minimum"), declared, dimension),
+            maximum=_limit(ctx, ctx.command.params.get("maximum"), declared, dimension),
             choices=tuple(ctx.command.params.get("choices") or ()),
             formula=str(ctx.command.params.get("formula", "")),
             constraints=tuple(ctx.command.params.get("constraints") or ()),
@@ -370,7 +385,11 @@ def _bind(ctx: HandlerContext, kind: BindingKind, target_param: str) -> None:
 
     obj = _object(ctx, object_name)
     _verify_binding(ctx, obj, kind, target)
+    _same_kind(ctx, parameter, obj, kind, target)
+    _mean(ctx, obj)
     if kind in (BindingKind.PROPERTY, BindingKind.DIRECT_EDIT) and parameter.kind is not ParameterType.INTEGER:
+        if whole_only(obj, target):  # PLAN-038 F-3-5: a factor an earlier version stored as a whole number
+            target = widen(obj, target, float(getattr(obj, target)))
         leaf = _read_path(obj, target)
         if isinstance(leaf, int) and not isinstance(leaf, bool):
             # A whole-number property (a pattern's count) refused the parameter's float with a raw TypeError at
@@ -437,6 +456,68 @@ def _bind(ctx: HandlerContext, kind: BindingKind, target_param: str) -> None:
     ctx.modified.append(EntityRef("object", obj.Name))
 
 
+def _mean(ctx: HandlerContext, obj) -> None:
+    """F-12-4: from here on the name of `obj` means this object; bindings left from a deleted one of that name go."""
+    registry, number = _registry(ctx), getattr(obj, "ID", 0)
+    if registry.targets.get(obj.Name, number) != number:
+        for parameter in registry.parameters.values():
+            for binding in _drop(parameter, lambda b: b.object_name == obj.Name):
+                ctx.warnings.append(f"{parameter.display_name} drove {obj.Name}.{binding.target} of an object that was "
+                                    f"deleted; that binding is removed.")
+    if number:
+        registry.targets[obj.Name] = number
+
+
+def _same_kind(ctx: HandlerContext, parameter: Parameter, obj, kind: BindingKind, target: str) -> None:
+    """F-12-11: an angle parameter does not drive a length (45 deg became 45 mm). A target or a parameter without a
+    dimension takes any number, as before."""
+    if kind is BindingKind.SKETCH:
+        constraint = next(c for c in obj.Constraints if getattr(c, "Name", "") == target)
+        has = "angle" if getattr(constraint, "Type", "") == "Angle" else "length"
+    elif kind in (BindingKind.PROPERTY, BindingKind.DIRECT_EDIT):
+        has = str(getattr(getattr(_read_path(obj, target), "Unit", None), "Type", "")).lower()
+    else:
+        return
+    if parameter.dimension != has and {parameter.dimension, has} <= {"length", "angle", "area", "volume"}:
+        raise ParameterBindingError(f"{parameter.display_name} is of the kind {parameter.dimension} and cannot drive "
+                                    f"{obj.Name}.{target}, which is of the kind {has}.")
+
+
+def _drop(parameter: Parameter, gone) -> list:
+    """Remove the bindings of `parameter` for which `gone(binding)` holds; returns them."""
+    bindings = parameter.all_bindings
+    dropped = [b for b in bindings if gone(b)]
+    if dropped:
+        kept = [b for b in bindings if not gone(b)]
+        parameter.binding = kept[0] if kept else Binding()
+        parameter.extra_bindings = tuple(kept[1:])
+    return dropped
+
+
+def unbind(ctx: HandlerContext) -> None:
+    """PARAM.UNBIND (F-12-3, F-12-4): a parameter stops driving a target; the target keeps its value.
+
+    `object` and `target` name the binding; without them every binding of the parameter goes. The object need not
+    exist any more: this is how a binding to a deleted one is removed.
+    """
+    registry = _registry(ctx)
+    parameter = _parameter(ctx, _require(ctx, "parameter"))
+    params = ctx.command.params
+    name, target = params.get("object"), params.get("target")
+    dropped = _drop(parameter, lambda b: name in (None, "", b.object_name) and target in (None, "", b.target))
+    if not dropped:
+        where = ".".join(str(v) for v in (name, target) if v)
+        raise input_error(ParameterBindingError(
+            f"{parameter.display_name} does not drive {where}." if where else
+            f"{parameter.display_name} drives nothing."))
+    used = {b.object_name for p in registry.parameters.values() for b in p.all_bindings}
+    for gone in {b.object_name for b in dropped} - used:
+        registry.targets.pop(gone, None)
+    ctx.artifacts.append(OperationArtifact(kind="parameter_unbound", payload={
+        "param_id": str(parameter.param_id), "export_name": parameter.export_name,
+        "removed": [b.to_dict() for b in dropped], "bindings": [b.to_dict() for b in parameter.all_bindings]}))
+
+
 _INDEXED = re.compile(r"^([A-Za-z_]\w*)\[(\d+)\]$")
 _COMPONENTS = ("x", "y", "z")
 
@@ -457,6 +538,8 @@ def _alias(obj, name: str) -> str:
     curve uses, reaches them too."""
     if name == "Points" and not hasattr(obj, "Points") and hasattr(obj, "Nodes"):
         return "Nodes"
+    if not hasattr(obj, name) and hasattr(obj, name + "Decimal"):
+        return name + "Decimal"  # PLAN-038 F-3-5: a whole-number factor that became a decimal one (`widen`)
     return name
 
 
@@ -602,6 +685,13 @@ def _verify_binding(ctx: HandlerContext, obj, kind: BindingKind, target: str) ->
         raise ParameterBindingError(
             f"{ctx.command.command_id}: {obj.Name}.{target} is driven by the relation {relation}; one input has "
             f"one driver. Bind the relation's master instead, or remove it with CAD.RELATION.DELETE first.")
+    how, driver = targets.other_driver(obj, Binding(kind=kind, object_name=obj.Name, target=target))
+    if how == "expression":  # F-12-1: it would put its own value back at every recompute
+        raise ParameterBindingError(f"{obj.Name}.{target} is driven by the expression {driver}. Remove the expression "
+                                    f"before you bind a parameter.")
+    if how == "layout":  # F-12-18: the next CAD.LAYOUT.UPDATE writes the master's value
+        raise ParameterBindingError(f"{obj.Name}.{target} is driven by the master layout {driver}. Break the layout "
+                                    f"link before you bind a parameter.")
     if kind in (BindingKind.PROPERTY, BindingKind.DIRECT_EDIT):
         if not _has_path(obj, target):
             hint = ""
@@ -705,6 +795,21 @@ def _apply(ctx: HandlerContext, parameter: Parameter, value, binding: Binding | 
     obj = _object(ctx, binding.object_name)
 
     if binding.kind in (BindingKind.PROPERTY, BindingKind.DIRECT_EDIT):
+        if binding.target.startswith("Placement"):
+            from ..direct.stack import why_not_moved  # noqa: PLC0415
+
+            reason = why_not_moved(obj)  # F-24-7
+            if reason:
+                raise ParameterBindingError(f"{ctx.command.command_id}: {reason}")
+        if binding.target == "ShellThickness" and hasattr(obj, "ShellOffsets"):
+            # F-12-24: the wall lives in the shell's offsets, as in CAD.FEATURE.SET
+            from ..cad.closed_shell import set_thickness  # noqa: PLC0415
+            from ..cad.handlers import GeometryError  # noqa: PLC0415
+
+            try:
+                set_thickness(obj, float(value))
+            except GeometryError as exc:
+                raise ParameterBindingError(f"{exc} Nothing was changed.") from None
         _set_path(obj, binding.target.split("."), value)
     elif binding.kind is BindingKind.SKETCH:
         index = next(
@@ -727,7 +832,7 @@ def _apply(ctx: HandlerContext, parameter: Parameter, value, binding: Binding | 
         except DatumError as exc:
             raise ParameterBindingError(f"{ctx.command.command_id}: {obj.Name}: {exc}") from None
     elif binding.kind is BindingKind.SPREADSHEET:
-        obj.set(binding.target, str(value))
+        obj.set(binding.target, targets.cell_text(parameter, value, obj.getContents(binding.target)))
 
 
 def _sketch_value(parameter: Parameter, constraint, value) -> float:
@@ -739,22 +844,52 @@ def _sketch_value(parameter: Parameter, constraint, value) -> float:
     return float(value)
 
 
-def _sketch_jobs(ctx: HandlerContext, registry, only: set | None = None, parameters=None) -> dict:
-    """{sketch name: [(constraint name, value)]} for every sketch binding whose value must change (BUG-2295).
-    `only` (BUG-2484): just these (object, target) bindings. `parameters` (BUG-4528): the parameters holding them (a
-    bind's own, as `_regenerate_point`'s `bound`), so not every parameter's bindings are walked."""
-    jobs: dict = {}
-    for parameter in (registry.evaluation_order() if parameters is None else parameters):
+def _writes(ctx: HandlerContext, parameters, only: set | None, written: set) -> tuple[list, set]:
+    """F-12-1, F-12-3, F-12-4: ([(parameter, binding)] whose target must be written, the export names of parameters
+    a second driver holds off). `only` (BUG-2484): just these (object, target) bindings.
+
+    A binding whose object or property is gone is passed over with a warning, so it does not stop the others. A
+    target that an expression or a master layout drives as well would not keep the parameter's value: refused when
+    the step changes that parameter (`written`), else passed over with a warning that names both.
+    """
+    registry, doc = _registry(ctx), ctx.document
+    tolerance = 0.0 if only is None else BIND_HOLD_TOLERANCE
+    out, held_off = [], set()
+    for parameter in parameters:
         for binding in parameter.all_bindings:
+            # BUG-244: a write touches its object even when the value is the one already there, so every point
+            # rebuilt every bound object and all their dependents (184 of 216 objects on the airliner).
             if only is not None and (binding.object_name, binding.target) not in only:
                 continue
-            if binding.kind is BindingKind.SKETCH and not _holds(ctx, parameter, parameter.value, binding,
-                                                                 0.0 if only is None else BIND_HOLD_TOLERANCE):
-                obj = ctx.document.getObject(binding.object_name) if ctx.document is not None else None
-                constraint = next((c for c in getattr(obj, "Constraints", ()) or ()
-                                   if getattr(c, "Name", "") == binding.target), None)
-                jobs.setdefault(binding.object_name, {})[binding.target] = _sketch_value(
-                    parameter, constraint, parameter.value)
+            if targets.same_object(registry, doc, binding) and _holds(ctx, parameter, parameter.value, binding,
+                                                                      tolerance):
+                continue
+            lost = targets.lost(registry, doc, parameter, binding) if doc is not None else ""
+            if lost:
+                ctx.warnings.append(lost)
+                continue
+            double = targets.two_drivers(ctx, parameter, binding) if doc is not None else ""
+            if double and parameter.export_name in written:
+                raise ParameterBindingError(f"{double} Nothing was changed.")
+            if double:
+                ctx.warnings.append(double)
+                held_off.add(parameter.export_name)
+                continue
+            out.append((parameter, binding))
+    return out, held_off
+
+
+def _sketch_jobs(ctx: HandlerContext, writes: list) -> dict:
+    """{sketch name: {constraint name: value}} for every sketch binding whose value must change (BUG-2295);
+    `writes`: what `_writes` found to write."""
+    jobs: dict = {}
+    for parameter, binding in writes:
+        if binding.kind is BindingKind.SKETCH:
+            obj = ctx.document.getObject(binding.object_name) if ctx.document is not None else None
+            constraint = next((c for c in getattr(obj, "Constraints", ()) or ()
+                               if getattr(c, "Name", "") == binding.target), None)
+            jobs.setdefault(binding.object_name, {})[binding.target] = _sketch_value(
+                parameter, constraint, parameter.value)
     return jobs
 
 
@@ -807,40 +942,64 @@ def _holds(ctx: HandlerContext, parameter: Parameter, value, binding: Binding | 
     """
     binding = parameter.binding if binding is None else binding
     try:
-        obj = ctx.document.getObject(binding.object_name)
-        if obj is None:
-            return False
-        if binding.kind in (BindingKind.PROPERTY, BindingKind.DIRECT_EDIT):
-            *owners, leaf = binding.target.split(".")
-            if "[" in leaf:  # Twist[2]: one number of a number list (BUG-2336)
-                current = _read_path(obj, binding.target)
-            else:
-                if "[" in binding.target:  # Points[2].z: a coordinate of one stored point
-                    obj = _read_path(obj, ".".join(owners))
-                else:
-                    for part in owners:
-                        obj = getattr(obj, part)
-                current = _read_path(obj, leaf)  # a plain attribute, or a rotation's Yaw (BUG-2335)
-            if leaf == "Angle" and hasattr(obj, "Axis") and hasattr(obj, "Q"):
-                value = math.radians(float(value))  # as _set_path writes it
-        elif binding.kind is BindingKind.SKETCH:
-            from ..cad.sketch_datum import datum_scale  # noqa: PLC0415 - BUG-2280: an ellipse axis holds 2 x radius
-
-            at = next(i for i, c in enumerate(obj.Constraints) if getattr(c, "Name", "") == binding.target)
-            current = obj.Constraints[at].Value / datum_scale(obj, at)
-            value = _sketch_value(parameter, obj.Constraints[at], value)  # BUG-2333: as _apply writes it
-        elif binding.kind is BindingKind.SPREADSHEET:
-            return obj.getContents(binding.target) == str(value)
-        else:
-            return False
-        if type(current).__name__ == "Quantity":
-            current = current.Value
+        if binding.kind is BindingKind.SPREADSHEET:
+            content = ctx.document.getObject(binding.object_name).getContents(binding.target)
+            return targets.same_cell(content, targets.cell_text(parameter, value, content))
+        current, value = _standing(ctx, parameter, value, binding)
         if isinstance(current, bool) or isinstance(value, bool):
             return type(current) is type(value) and current == value
         return (isinstance(current, (int, float)) and isinstance(value, (int, float))
                 and abs(float(current) - float(value)) <= tolerance)
     except Exception:  # noqa: BLE001 - unreadable: write it, as before
         return False
+
+
+def _standing(ctx: HandlerContext, parameter: Parameter, value, binding: Binding) -> tuple:
+    """(what the target of a property or sketch `binding` holds now, `value` as `_apply` writes it); raises when it
+    cannot be read."""
+    obj = ctx.document.getObject(binding.object_name)
+    if binding.kind is BindingKind.SKETCH:
+        from ..cad.sketch_datum import datum_scale  # noqa: PLC0415 - BUG-2280: an ellipse axis holds 2 x radius
+
+        at = next(i for i, c in enumerate(obj.Constraints) if getattr(c, "Name", "") == binding.target)
+        current = obj.Constraints[at].Value / datum_scale(obj, at)
+        value = _sketch_value(parameter, obj.Constraints[at], value)  # BUG-2333: as _apply writes it
+    elif binding.kind in (BindingKind.PROPERTY, BindingKind.DIRECT_EDIT):
+        *owners, leaf = binding.target.split(".")
+        if "[" in leaf:  # Twist[2]: one number of a number list (BUG-2336)
+            current = _read_path(obj, binding.target)
+        else:
+            if "[" in binding.target:  # Points[2].z: a coordinate of one stored point
+                obj = _read_path(obj, ".".join(owners))
+            else:
+                for part in owners:
+                    obj = getattr(obj, part)
+            current = _read_path(obj, leaf)  # a plain attribute, or a rotation's Yaw (BUG-2335)
+        if leaf == "Angle" and hasattr(obj, "Axis") and hasattr(obj, "Q"):
+            value = math.radians(float(value))  # as _set_path writes it
+    else:
+        raise ValueError(binding.kind)
+    return (current.Value if type(current).__name__ == "Quantity" else current), value
+
+
+def _not_standing(ctx: HandlerContext, writes: list) -> list[str]:
+    """F-12-1: every value written that the recompute did not leave standing. A rotation is read back in another form
+    than it is written (axis normalised, angle wrapped), so it is not compared."""
+    out = []
+    for parameter, binding in writes:
+        if binding.kind is BindingKind.SPREADSHEET or _ROTATION_PART.match(binding.target):
+            continue
+        try:
+            current, wanted = _standing(ctx, parameter, parameter.value, binding)
+        except Exception:  # noqa: BLE001 - not readable: nothing to compare
+            continue
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (current, wanted)):
+            continue
+        if binding.kind is BindingKind.SKETCH:  # the side of a dimension is the solver's
+            current, wanted = abs(current), abs(wanted)
+        if abs(current - wanted) > max(BIND_HOLD_TOLERANCE, 1e-9 * abs(wanted)):
+            out.append(f"{binding.object_name}.{binding.target} should be {wanted:g} but is {current:g}")
+    return out
 
 
 def set_value(ctx: HandlerContext) -> None:
@@ -1082,7 +1241,7 @@ def rename(ctx: HandlerContext) -> None:
     if clash is not None and clash is not parameter:
         raise input_error(ParameterBindingError(
             f"{ctx.command.command_id}: export name {new!r} is already used by {clash.display_name!r}"))
-    if new in CONSTANTS:  # BUG-2356: a function name is fine (bare, it reads the parameter)
+    if new in CONSTANTS or keyword.iskeyword(new):  # BUG-2356: a function name is fine (bare, it reads the parameter)
         raise input_error(ParameterBindingError(_reserved(ctx, new)))
     before = dict(registry.parameters)
     rewritten = []
@@ -1108,6 +1267,8 @@ def rename(ctx: HandlerContext) -> None:
     for row in registry.configurations:
         if old in row["values"]:
             row["values"][new] = row["values"].pop(old)
+    if old != new and old in registry.built:  # F-12-6: "not rebuilt" stays with the parameter
+        registry.built[new] = registry.built.pop(old)
     renamed = registry.parameters[parameter.param_id]
     ctx.artifacts.append(OperationArtifact(kind="parameter_renamed", payload={
         "param_id": str(renamed.param_id), "from": old, "to": new, "display_name": renamed.display_name,
@@ -1186,7 +1347,12 @@ def regenerate(ctx: HandlerContext) -> None:
         _regenerate_point(ctx, point, only=only, bound=bound)
         registry.mark_built({p.export_name for p in bound})  # an unbound one is in step too: it drives nothing
     else:
+        # F-16-18: with no values, no binding out of step and nothing to rebuild there is no change to commit
+        stale = any("Touched" in (getattr(o, "State", None) or ()) for o in getattr(ctx.document, "Objects", ()))
         _regenerate_point(ctx, point)
+        if not (point or stale or ctx.modified):
+            ctx.no_change = (f"{ctx.command.command_id}: No change: the model is already built with these values, so "
+                             f"nothing was committed.")
     configs.sync_active(registry)  # an edit belongs to the active configuration (PM-5)
 
 
@@ -1220,10 +1386,13 @@ class RebuildFailed(ParameterBindingError):
 def _changes_base(obj):
     """True/False for a feature with a BaseFeature: does its shape differ in volume from its base's?
 
-    None for anything else (no BaseFeature, or a shape that cannot be measured).
+    None for anything else (no BaseFeature, a shape that cannot be measured, or nothing left in it to change the base
+    because the features are suppressed: F-3-1).
     """
+    from ..cad.history import passes_base  # noqa: PLC0415
+
     base = getattr(obj, "BaseFeature", None)
-    if base is None:
+    if base is None or passes_base(obj):
         return None
     try:
         mine, theirs = obj.Shape, base.Shape
@@ -1290,6 +1459,8 @@ def _skip_broken_body_features(doc, exempt, remember: dict | None = None, notes:
 
 #: PartDesign dress-ups whose ``Base`` holds the picked edges as element names.
 _DRESSUPS = ("PartDesign::Fillet", "PartDesign::Chamfer")
+#: The same as loose features (BUG-5054): ``Base`` is the shape, ``Edges`` has a row (number, size, size) per edge.
+_LOOSE_DRESSUPS = ("Part::Fillet", "Part::Chamfer")
 
 
 def _topology_key(shape):
@@ -1314,16 +1485,16 @@ def _topology_key(shape):
 
 
 def _dressup_snapshot(doc, objects=None) -> dict:
-    """{name: (base name, [edge names], base shape)} for every healthy PartDesign fillet/chamfer, before an edit.
+    """{name: (base name, [edge names], base shape)} for every healthy fillet/chamfer, before an edit.
     `objects` (BUG-2328): look only at these (a bind's scope); default every object of `doc`."""
     from ..cad.handlers import objects_of_types  # noqa: PLC0415
 
     out: dict = {}
-    for obj in (objects if objects is not None else objects_of_types(doc, _DRESSUPS)):
-        if getattr(obj, "TypeId", "") not in _DRESSUPS or _bad_state(obj):
+    for obj in (objects if objects is not None else objects_of_types(doc, _DRESSUPS + _LOOSE_DRESSUPS)):
+        if getattr(obj, "TypeId", "") not in _DRESSUPS + _LOOSE_DRESSUPS or _bad_state(obj):
             continue
         try:
-            base, subs = obj.Base
+            base, subs = obj.Base if obj.TypeId in _DRESSUPS else (obj.Base, [f"Edge{row[0]}" for row in obj.Edges])
             shape = base.Shape
             if shape.isNull():
                 continue
@@ -1331,6 +1502,19 @@ def _dressup_snapshot(doc, objects=None) -> dict:
         except Exception:  # noqa: BLE001 - not a dress-up we can follow: leave it to the failure scan
             continue
     return out
+
+
+def _pick_edges(obj, base, names) -> None:
+    """Put a dress-up on these edges of `base`."""
+    if obj.TypeId in _DRESSUPS:
+        obj.Base = (base, names)
+        return
+    sizes = [tuple(row[1:]) for row in obj.Edges]
+    if len(sizes) != len(names):  # an edge now in pieces
+        if len(set(sizes)) != 1:
+            raise ValueError("which size belongs to which piece is not known")
+        sizes = sizes[:1] * len(names)
+    obj.Edges = [(int(name[4:]), *size) for name, size in zip(names, sizes)]
 
 
 def _follow_dressup_edges(doc, snapshot: dict, notes: dict | None = None, healthy: bool = False) -> list[str]:
@@ -1373,7 +1557,7 @@ def _follow_dressup_edges(doc, snapshot: dict, notes: dict | None = None, health
                         continue
                     if notes is not None:
                         notes[name] = _edge_refind().found_text(refind)
-                obj.Base = (base, chosen)
+                _pick_edges(obj, base, chosen)
             except Exception:  # noqa: BLE001 - cannot follow: the failure scan reports it
                 continue
             doc.recompute()
@@ -1382,7 +1566,7 @@ def _follow_dressup_edges(doc, snapshot: dict, notes: dict | None = None, health
                 progressed = True
             else:
                 try:
-                    obj.Base = (base, subs)  # leave the references as they were; the failure scan names it
+                    _pick_edges(obj, base, subs)  # leave the references as they were; the failure scan names it
                 except Exception:  # noqa: BLE001
                     pass
         if not progressed:
@@ -1569,13 +1753,16 @@ def _restore_regen_suppressed(doc, exempt, notes: dict | None = None, objects=No
 
 
 def _regenerate_point(ctx: HandlerContext, point: dict, suppress: dict | None = None,
-                      scan_all: bool = False, only: set | None = None, bound: list | None = None) -> None:
+                      scan_all: bool = False, only: set | None = None, bound: list | None = None,
+                      back: bool = False) -> None:
     """Apply one design point (and, for PM-5, a suppression map) in this transaction.
 
     `only` (BUG-2484, PARAM.BIND.*): write just these (object, target) bindings, so binding one parameter does not
     also write values other parameters hold pending a PARAM.REGENERATE; only their parameters are marked built.
     `bound` (BUG-2328, with `only`): the parameters that hold those bindings (a bind's own parameter: ISSUE-31 leaves
     no other parameter on its targets), so the write loop does not walk every parameter's bindings.
+
+    `back` (F-12-1): the way back to values the model had; a value with a second driver is passed over, not refused.
 
     `suppress` maps feature name -> bool and is applied in sorted order before
     the recompute. `scan_all` makes the failure scan cover every object that
@@ -1630,6 +1817,20 @@ def _regenerate_point(ctx: HandlerContext, point: dict, suppress: dict | None = 
             f"{ctx.command.command_id}: the design point was rejected and no "
             f"value was applied: {exc}"
         ) from None
+    writers = bound if bound is not None and only is not None else None  # BUG-4528: a bind walks its own bindings
+    # F-12-1: what this step sets. A single value asked for by name counts even when the registry holds it already.
+    written = set()
+    if not back and (point or only is None):
+        named = [_find(registry, str(name)).export_name for name in point]
+        written = {p.export_name for p in (registry.dependents_of(named) if named else registry.parameters.values())
+                   if len(named) == 1 or p.value != previous.get(p.export_name)
+                   or registry.built.get(p.export_name, p.value) != p.value}
+    try:
+        writes, held_off = _writes(ctx, registry.evaluation_order() if writers is None else writers, only, written)
+    except ParameterBindingError:
+        for name, value in previous.items():
+            registry.find_by_export_name(name).value = value
+        raise
 
     # -- rungs 1-2: snapshot what the rebuild is about to touch --------
     # Taken BEFORE any value is written: lineage compares the shape the
@@ -1668,6 +1869,9 @@ def _regenerate_point(ctx: HandlerContext, point: dict, suppress: dict | None = 
         current = _history.suppressed_state(feature)
         suppress_before[name] = current
         if current != wanted:
+            place = "" if wanted else _history.lost_place_warning(feature)  # F-12-27: asked before the change
+            if place:
+                ctx.warnings.append(place)
             _history.apply_suppressed(ctx.document, feature, wanted)
             ctx.modified.append(EntityRef("object", name))
     # BUG-521 / BUG-522: what was healthy, and which features changed their base,
@@ -1678,37 +1882,29 @@ def _regenerate_point(ctx: HandlerContext, point: dict, suppress: dict | None = 
     # -- step 2: apply, in one transaction ----------------------------
     touched: list[str] = []
     # BUG-2295: the sketch dimensions of one sketch move together (a rounded rectangle's edges and radius).
-    writers = bound if bound is not None and only is not None else None  # BUG-4528: as the write loop below
-    sketch_jobs = _sketch_jobs(ctx, registry, only, writers)
+    sketch_jobs = _sketch_jobs(ctx, writes)
     rotation_jobs = None  # BUG-2335: one write per rotation; BUG-4528: gathered at the first rotation written
     rotations_done: set = set()
-    for parameter in (bound if bound is not None and only is not None else registry.evaluation_order()):
-        for binding in parameter.all_bindings:
-            # BUG-244: a write touches its object even when the value is the one
-            # already there, so every point rebuilt every bound object and all
-            # their dependents (184 of 216 objects on the airliner, whatever moved).
-            if (only is not None and (binding.object_name, binding.target) not in only) or _holds(
-                    ctx, parameter, parameter.value, binding, 0.0 if only is None else BIND_HOLD_TOLERANCE):
+    for parameter, binding in writes:
+        match = _ROTATION_PART.match(binding.target)
+        rotation = (binding.object_name, match.group(1)) if match else None
+        if rotation is not None and rotation_jobs is None:
+            rotation_jobs = _rotation_jobs(registry)
+        if binding.kind is BindingKind.SKETCH:
+            if binding.object_name in sketch_jobs:
+                _apply_sketch_group(ctx, binding.object_name, sketch_jobs.pop(binding.object_name))
+            elif binding.object_name in touched:
                 continue
-            match = _ROTATION_PART.match(binding.target)
-            rotation = (binding.object_name, match.group(1)) if match else None
-            if rotation is not None and rotation_jobs is None:
-                rotation_jobs = _rotation_jobs(registry)
-            if binding.kind is BindingKind.SKETCH:
-                if binding.object_name in sketch_jobs:
-                    _apply_sketch_group(ctx, binding.object_name, sketch_jobs.pop(binding.object_name))
-                elif binding.object_name in touched:
-                    continue
-            elif rotation is not None and rotation in rotation_jobs:
-                if rotation in rotations_done:
-                    continue
-                _apply_rotation(ctx, rotation[0], rotation[1], rotation_jobs[rotation])
-                rotations_done.add(rotation)
-            else:
-                _apply(ctx, parameter, parameter.value, binding)
-            if binding.object_name not in touched:
-                touched.append(binding.object_name)
-                ctx.modified.append(EntityRef("object", binding.object_name))
+        elif rotation is not None and rotation in rotation_jobs:
+            if rotation in rotations_done:
+                continue
+            _apply_rotation(ctx, rotation[0], rotation[1], rotation_jobs[rotation])
+            rotations_done.add(rotation)
+        else:
+            _apply(ctx, parameter, parameter.value, binding)
+        if binding.object_name not in touched:
+            touched.append(binding.object_name)
+            ctx.modified.append(EntityRef("object", binding.object_name))
 
     # -- steps 3-5: recompute, and detect what did not survive ---------
     failed: list[str] = []
@@ -1739,6 +1935,7 @@ def _regenerate_point(ctx: HandlerContext, point: dict, suppress: dict | None = 
         recheck_refined(ctx, [o for o in ctx.document.Objects if o.Name in rebuilt] if pool is None else
                         sorted((o for o in pool if o.Name in rebuilt), key=lambda o: getattr(o, "ID", 0)))  # doc order
         watched = list(dict.fromkeys(bound_objects))
+        failed.extend(_not_standing(ctx, writes))
         for name in watched:
             obj = ctx.document.getObject(name)
             if obj is None:
@@ -1830,9 +2027,12 @@ def _regenerate_point(ctx: HandlerContext, point: dict, suppress: dict | None = 
                                                                  loft_wrong[1]["hint"])
         raise refusal
     # BUG-2478: the model now holds every current value (BUG-2484: of the bound parameters only)
+    out_of_step = {name: registry.built[name] for name in held_off if name in registry.built}
     registry.mark_built(None if only is None else {
         p.export_name for p in (registry.parameters.values() if writers is None else writers)  # BUG-4528
         if any((b.object_name, b.target) in only for b in p.all_bindings)})
+    if out_of_step:
+        registry.built.update(out_of_step)
 
     # -- rungs 1-2: hand the recompute's own record to the reconciler --
     # This is the FC8 audit's missing half: without it, a symmetric part's
@@ -1949,7 +2149,8 @@ def compare(ctx: HandlerContext) -> None:
     current = {
         "objects": _measure_objects(ctx),
         "regions": _measure_regions(ctx),
-        "revision": str(ctx.revision.rev_id),
+        # BUG-4885: the revision measured, not this read's own draft, which the facade discards
+        "revision": str(ctx.revision.parent or ctx.revision.rev_id),
     }
     baseline = ctx.command.params.get("baseline")
 
@@ -2038,7 +2239,8 @@ def study_contract(ctx: HandlerContext) -> None:
         "schema_version": "0.1.0",
         "contract": "foamstudy-parameters",
         "document": getattr(ctx.document, "Name", ""),
-        "revision": str(ctx.revision.rev_id),
+        # BUG-4764: a read, so its own draft is discarded; the contract cites the revision it read
+        "revision": str(ctx.revision.parent or ctx.revision.rev_id),
         "parameters": sorted(parameters, key=lambda p: p.get("export_name", "")),
         "evaluation_order": [
             p.export_name for p in registry.evaluation_order()
@@ -2072,6 +2274,7 @@ HANDLERS = {
     "PARAM.REGISTER": register,
     "PARAM.REGISTER.BATCH": register_batch,
     "PARAM.RENAME": rename,
+    "PARAM.UNBIND": unbind,
     "PARAM.BIND.PROPERTY": bind_property,
     "PARAM.BIND.SKETCH": bind_sketch,
     "PARAM.BIND.SPREADSHEET": bind_spreadsheet,

@@ -25,6 +25,7 @@
 #include "VectorListEditor.h"
 #include "ui_VectorListEditor.h"
 #include "QuantitySpinBox.h"
+#include "SpinBox.h"
 
 #include <App/Application.h>
 #include <Base/Console.h>
@@ -269,7 +270,7 @@ VectorTableDelegate::VectorTableDelegate(int decimals, QObject* parent)
 QWidget* VectorTableDelegate::
     createEditor(QWidget* parent, const QStyleOptionViewItem& /* option */, const QModelIndex& /*index*/) const
 {
-    auto editor = new QDoubleSpinBox(parent);
+    auto editor = new DecimalSpinBox(parent);
     editor->setDecimals(decimals);
     editor->setMinimum(std::numeric_limits<int>::min());
     editor->setMaximum(std::numeric_limits<int>::max());

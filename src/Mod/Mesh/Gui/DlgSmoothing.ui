@@ -74,7 +74,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="QDoubleSpinBox" name="spinLambda">
+       <widget class="Gui::DecimalSpinBox" name="spinLambda">
         <property name="decimals">
          <number>4</number>
         </property>
@@ -97,7 +97,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="QDoubleSpinBox" name="spinMicro">
+       <widget class="Gui::DecimalSpinBox" name="spinMicro">
         <property name="decimals">
          <number>4</number>
         </property>
@@ -125,6 +125,13 @@
   </layout>
  </widget>
  <layoutdefault spacing="6" margin="11"/>
+ <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
+ </customwidgets>
  <resources/>
  <connections/>
 </ui>

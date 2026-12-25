@@ -45,7 +45,7 @@ class PairMatePose(unittest.TestCase):
 
         def new_joint(_ctx, _asm, _type, _ra, _rb, name):
             pose["Plug"] += 7.0  # the connector snap moves the tab
-            return types.SimpleNamespace(Name=name, Document=_Doc(), Distance=0.0)
+            return types.SimpleNamespace(Name=name, Document=_Doc(), Distance=0.0, Reference2=None)
 
         joints = []
         real_new = new_joint
@@ -68,6 +68,7 @@ class PairMatePose(unittest.TestCase):
                 mock.patch.object(AM, "_new_joint", tracking_new), \
                 mock.patch.object(AM, "_solve", solve), \
                 mock.patch.object(AM, "_pair_ok", lambda *_a: True), \
+                mock.patch.object(AM, "_sides", lambda joint, _tab: (joint.Distance, joint.Distance)), \
                 mock.patch.object(cfg, "_capture_placements", lambda _asm: dict(pose)), \
                 mock.patch.object(cfg, "_apply_placements", lambda _asm, rows: pose.update(rows)):
             made = AM._create_pair_mate(None, object(), "Width", "s1", "s2", ("t1", "t2"), "M")

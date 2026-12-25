@@ -37,7 +37,7 @@ import re
 #: Every literal group name the product passes to ``addProperty`` (foamcad/ and Gui/), minus the user namespace
 #: "FoamCAD BOM". `Test/test_w4_h11_exchange.py` fails when the source uses a group that is not here.
 INTERNAL_GROUPS = frozenset({
-    "Boolean", "Boundary", "Chamfer", "Curve", "DeleteFace", "DirectEdit", "Display", "Draft", "Driver", "Extend", "File",
+    "Boolean", "Boundary", "Chamfer", "Curve", "CurveTool", "DeleteFace", "DirectEdit", "Display", "Draft", "Driver", "Extend", "File",
     "Fill",
     "Fillet", "FoamCAD", "FoamCAD Configurations", "FoamCAD Scale", "Hole", "IFC", "Import", "Intersection", "Law", "Layer", "Loft",
     "Motion", "Network", "Nurbs", "NurbsReplace", "Offset", "Orient", "Output", "Pattern", "Planar", "Profile",
@@ -153,13 +153,16 @@ def collect(objects) -> list:
 
     ``[{"object", "product", "name", "value", "type", "reason"}]``; ``product`` is the object's Label, which is
     the product name the STEP writer gives it."""
+    from ..cad.assembly_scale import is_suppressed  # noqa: PLC0415
+    from .model_bodies import left_out, source_key  # noqa: PLC0415 - an object that is not written has no product to put them on
+
     records: list = []
     seen: set = set()
 
     def walk(obj):
-        if obj is None or obj.Name in seen:
+        if obj is None or source_key(obj) in seen:
             return
-        seen.add(obj.Name)
+        seen.add(source_key(obj))
         derived = getattr(obj, "isDerivedFrom", lambda _kind: False)
         if derived("App::DatumElement") or derived("App::Origin") or derived("App::OriginFeature"):
             return
@@ -169,11 +172,15 @@ def collect(objects) -> list:
         for entry in user_properties(obj):
             records.append({"object": obj.Name, "product": getattr(obj, "Label", obj.Name), **entry})
         if obj.hasExtension("App::GroupExtension"):
-            for child in obj.Group:
-                walk(child)
+            members(child for child in obj.Group
+                    if obj.isDerivedFrom("Part::Feature") or left_out(child, linked=True) is None)
 
-    for obj in objects:
-        walk(obj)
+    def members(found):
+        for obj in found:
+            if not is_suppressed(obj):  # F-7-11: not in the file
+                walk(obj)
+
+    members(objects)
     return records
 
 

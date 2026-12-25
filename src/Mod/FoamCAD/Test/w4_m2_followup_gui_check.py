@@ -15,7 +15,7 @@ import Part
 from PySide6 import QtCore, QtTest, QtWidgets
 sys.path.insert(0, str(Path(App.getHomePath()) / 'Mod/FoamCAD/Test'))
 import w4_n9_22_lib as L
-from Gui import commands, solid_options, statusbar
+from Gui import commands, solid_options
 from foamcad.facade import Quantity
 
 print('M2 deployed panel:', solid_options.__file__, flush=True)
@@ -138,15 +138,21 @@ try:
                            | QtWidgets.QStyleOptionToolButton.HasMenu)
         arrow = button.style().subControlRect(QtWidgets.QStyle.CC_ToolButton, option,
                                                QtWidgets.QStyle.SC_ToolButtonMenu, button)
-        QtCore.QTimer.singleShot(150, choose_export)
-        QtTest.QTest.mouseClick(button, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, arrow.center())
-        L.wait(400)
-    reachable = picked.get('menu_visible') and picked.get('entry_enabled') and picked.get('clicked')
-    check('Export DXF guidance is reachable without a sketch', bool(reachable), picked)
-    label = getattr(statusbar._BODY[0], '_foamcad_prompt', None) if statusbar._BODY else None
-    status = label.text().lower() if label is not None else ''
-    check('Export DXF explains selecting a sketch', bool(reachable) and label is not None and label.isVisible() and 'sketch' in status
-          and ('select' in status or 'pick' in status), status)
+        for _attempt in range(5):  # another program's window coming to the front closes a menu: open it again
+            QtCore.QTimer.singleShot(150, choose_export)
+            QtTest.QTest.mouseClick(button, QtCore.Qt.LeftButton, QtCore.Qt.NoModifier, arrow.center())
+            L.wait(400)
+            if picked.get('menu_visible'):
+                break
+            print('NOTE the menu was not open 150 ms after the click; application state %s'
+                  % QtWidgets.QApplication.applicationState(), flush=True)
+            L.wait(1000)
+    # BUG-2845 (PLAN-024 wave 6): without a sketch the entry is off, and the reason a click only refused with before is
+    # its tooltip
+    check('Export DXF is in the open menu, off without a sketch', bool(
+        picked.get('menu_visible')) and picked.get('entry_enabled') is False, picked)
+    reason = action.toolTip().lower() if action is not None else ''
+    check('Export DXF explains selecting a sketch', 'select a sketch' in reason, reason)
     check('DXF guidance does not mutate the model', doc.UndoCount == before and sorted(o.Name for o in doc.Objects) == names_before
           and abs(obj.Shape.Volume-24) < 1e-8)
 finally:

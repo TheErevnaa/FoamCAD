@@ -7,8 +7,8 @@ edit now records the body as modified and leaves its geometry and inventory entr
 BUG-2582: a focus start read the topology signature (len(Faces) + Area: Area alone 1.3-1.9 s) and the hidden-only edges
 (a whole-shape adjacency, 0.3-0.4 s). Checks: a first hide, show and colour change each under 500 ms and one undo step,
 the inventory entry kept as it was; the focus signature under 100 ms and equal for a recompute of the same shape;
-hidden_only_edges under 150 ms and equal to the whole-shape adjacency for several focus sets -- [SKIP] for the
-pavilion when its STEP is absent.
+hidden_only_edges under 150 ms and equal to the whole-shape adjacency for several focus sets -- [FAIL] when
+the pavilion's STEP is absent.
 Run:  FoamCADCmd Test/bug2581_2582_display_cost_native_check.py
 """
 import os
@@ -58,7 +58,7 @@ def main():
           "box plus a free edge: hidden-only edges match the whole-shape adjacency (the free edge stays drawn)")
 
     if not os.path.exists(STEP):
-        print(f"  [SKIP] pavilion: {STEP} not present")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % STEP)
         finish("BUG2581_2582")
         return
     env = Env("Bug2581")

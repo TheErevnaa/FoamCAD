@@ -63,6 +63,17 @@ class SavingCopyTests(unittest.TestCase):
         self.assertEqual((receipt.state, len(executor.started)), ("running", 1))
         self.assertIsNone(receipt.outcome)
 
+    def test_a_waiting_task_hurries_the_workers_copy(self):
+        """BUG-4773: the open session was the warmer's copy, held for the display, and the command waited a minute."""
+        document = _Document()
+        executor = _ExportingExecutor(document)
+        hurried = []
+        executor.hurry_priming = lambda task: bool(hurried.append(task.command.command_id))
+        sched = Scheduler(_Facade(document), executor, defer=lambda seconds, fn: None)
+        document.saving = True
+        receipt = sched.submit(_command(op="CAD.MEASURE", obj="A"))
+        self.assertEqual((receipt.state, hurried), ("queued", ["CAD.MEASURE"]))
+
     def test_no_session_starts_at_once(self):
         document = _Document()
         executor = _ExportingExecutor(document)

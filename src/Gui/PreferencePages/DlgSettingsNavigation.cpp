@@ -31,6 +31,7 @@
 #include <Base/Parameter.h>
 #include <Base/Tools.h>
 #include <Gui/MainWindow.h>
+#include <Gui/SpinBox.h>
 #include <Gui/View3DSettings.h>
 #include <Gui/Navigation/NavigationStyle.h>
 #include <Gui/View3DInventor.h>
@@ -401,7 +402,7 @@ CameraDialog::CameraDialog(QWidget* parent)
     label0->setText(tr("Q0"));
     layout->addWidget(label0, 0, 0, 1, 1);
 
-    sb0 = new QDoubleSpinBox(groupBox);
+    sb0 = new DecimalSpinBox(groupBox);
     sb0->setRange(-1, 1);
     sb0->setSingleStep(0.1);
     layout->addWidget(sb0, 0, 1, 1, 1);
@@ -411,7 +412,7 @@ CameraDialog::CameraDialog(QWidget* parent)
     label1->setText(tr("Q1"));
     layout->addWidget(label1, 1, 0, 1, 1);
 
-    sb1 = new QDoubleSpinBox(groupBox);
+    sb1 = new DecimalSpinBox(groupBox);
     sb1->setRange(-1, 1);
     sb1->setSingleStep(0.1);
     layout->addWidget(sb1, 1, 1, 1, 1);
@@ -421,7 +422,7 @@ CameraDialog::CameraDialog(QWidget* parent)
     label2->setText(tr("Q2"));
     layout->addWidget(label2, 2, 0, 1, 1);
 
-    sb2 = new QDoubleSpinBox(groupBox);
+    sb2 = new DecimalSpinBox(groupBox);
     sb2->setRange(-1, 1);
     sb2->setSingleStep(0.1);
     layout->addWidget(sb2, 2, 1, 1, 1);
@@ -431,7 +432,7 @@ CameraDialog::CameraDialog(QWidget* parent)
     label3->setText(tr("Q3"));
     layout->addWidget(label3, 3, 0, 1, 1);
 
-    sb3 = new QDoubleSpinBox(groupBox);
+    sb3 = new DecimalSpinBox(groupBox);
     sb3->setRange(-1, 1);
     sb3->setSingleStep(0.1);
     layout->addWidget(sb3, 3, 1, 1, 1);

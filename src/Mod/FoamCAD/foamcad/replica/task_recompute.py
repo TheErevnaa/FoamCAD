@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Replica side of the parallel recompute (PLAN-019 P6-HIST H4): recompute named objects, report what changed.
+Not delivered in the application: only the tests use it (BUG-4815).
 
 A `TaskRequest` with ``body["task"] == "recompute"`` carries the objects of one bin of independent branches and the
 subset the master has touched. The replica (at the master's sequence, checked) touches that subset, recomputes the

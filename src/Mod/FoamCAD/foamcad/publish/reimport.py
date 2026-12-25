@@ -26,6 +26,7 @@ sketch's own other constraints are re-applied where their geometry still exists 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from pathlib import Path
 
@@ -35,6 +36,7 @@ OP_STEP = "DOC.REIMPORT.STEP"
 OP_DXF = "DOC.REIMPORT.DXF"
 UNMAPPED = ("suspend", "remove", "refuse")
 _SOURCE_PROP = "ImportSource"
+_SETTINGS_PROP = "ImportSettings"  # BUG-4762: how a DXF was read, as JSON; F-9-9: a STEP body's scale
 _CONTAINER_TYPES = ("App::Part", "App::DocumentObjectGroup", "PartDesign::Body")
 # joints and drawing dimensions are reported by the mate and dimension rows, not as features
 _SKIP_FEATURE_TYPES = ("App::Link", "Assembly::AssemblyLink", "Assembly::JointGroup", "Assembly::AssemblyObject",
@@ -114,8 +116,78 @@ def _source_path(op, ctx, target, key):
     return path
 
 
-def remember_source(target, path):
-    """The file *target* was last (re)imported from: what Update from File offers first."""
+def dxf_settings(units, scale, tolerance, layers, origin, anchor, open_chains):
+    """BUG-4762: how a DXF is read, in mm and plain values (``layers`` None: all of them)."""
+    return {"units": units, "scale": float(scale), "tolerance": float(tolerance),
+            "layers": None if layers is None else list(layers), "origin": [float(v) for v in origin],
+            "anchor": anchor, "open_chains": open_chains}
+
+
+def import_settings(target):
+    """The `dxf_settings` or `step_settings` *target* was last (re)imported with, or {} (made before they were kept)."""
+    try:
+        found = json.loads(getattr(target, _SETTINGS_PROP, "") or "{}")
+    except ValueError:
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def step_settings(scale, centre, placed):
+    """F-9-9: how a STEP body was read: the scale, the point of the body's own frame it was scaled about, and the place
+    the file gives it, from where it stands after the import (``placed``)."""
+    at = (placed.Base - placed.Rotation.multVec(_vector(centre)) * (scale - 1)) / scale
+    return {"scale": float(scale), "centre": [float(v) for v in centre], "place": [*at, *placed.Rotation.Q]}
+
+
+def _vector(values):
+    import FoamApp  # noqa: PLC0415
+
+    return FoamApp.Vector(*values)
+
+
+def _standing(place, scale, centre):
+    """Where a body scaled about ``centre`` of its own frame stands when the file has it at ``place``, scaled about
+    the origin of the file (the reverse of `step_settings`)."""
+    import FoamApp  # noqa: PLC0415
+
+    return FoamApp.Placement(place.Base * scale + place.Rotation.multVec(_vector(centre)) * (scale - 1),
+                             place.Rotation)
+
+
+def step_scale(target):
+    """(scale, where from) of the last (re)import of a STEP body: its own settings, for one saved before they were kept
+    the report of its import, or (1, "") when neither is there."""
+    from ..prep import import_record  # noqa: PLC0415
+
+    found = import_settings(target)
+    if "scale" in found:
+        return float(found["scale"]), "settings"
+    reports = [r for r in import_record.records(target.Document) if r.get("operation_id") == "DOC.IMPORT.STEP"
+               and isinstance(r.get("import_report"), dict)]
+    for report in ([r for r in reports if target.Name in (r["import_report"].get("objects") or ())]
+                   or [r for r in reports if r.get("path") == getattr(target, _SOURCE_PROP, "")]):
+        return float((report["import_report"].get("import_options") or {}).get("scale", 1.0)), "report"
+    return 1.0, ""
+
+
+def _own(shape, scale=1.0, centre=(0.0, 0.0, 0.0)):
+    """A copy of *shape* in its own frame (without its placement), scaled about *centre*."""
+    import FoamApp  # noqa: PLC0415
+
+    own = shape.copy()
+    own.Placement = FoamApp.Placement()
+    if scale != 1.0:
+        own.scale(scale, _vector(centre))
+    return own
+
+
+def remember_source(target, path, settings=None):
+    """The file *target* was last (re)imported from: what Update from File offers first; with *settings*, how."""
+    if settings is not None:
+        if _SETTINGS_PROP not in target.PropertiesList:
+            target.addProperty("App::PropertyString", _SETTINGS_PROP, "Import",
+                               "How the file was read the last time", 0, False, True)
+        setattr(target, _SETTINGS_PROP, json.dumps(settings))
     if _SOURCE_PROP not in target.PropertiesList:
         target.addProperty("App::PropertyString", _SOURCE_PROP, "Import", "File this object was last (re)imported from")
     target.ImportSource = str(path)
@@ -319,6 +391,8 @@ def _read_step(op, path, solid, old_solids):
 
 
 def reimport_step(ctx) -> None:
+    from ..cad.assembly_scale import exact_while  # noqa: PLC0415
+
     H = _h()
     params = ctx.command.params
     doc = H._doc(ctx)
@@ -333,47 +407,79 @@ def reimport_step(ctx) -> None:
         raise _fail(OP_STEP, f"expects a .step or .stp file, got {path.suffix or '<no extension>'}")
     old_shape = target.Shape.copy()
     old_info = _shape_info(old_shape)
-    new_shape, note = _read_step(OP_STEP, path, params.get("solid"), max(1, len(old_shape.Solids)))
-    new_info = _shape_info(new_shape)
-    if _same_info(old_info, new_info):
+    file_shape, note = _read_step(OP_STEP, path, params.get("solid"), max(1, len(old_shape.Solids)))
+    recorded, known = step_scale(target)
+    scale = recorded
+    if params.get("scale") is not None:
+        from ..cad.units import to_scalar  # noqa: PLC0415
+
+        scale = to_scalar(params["scale"], bare_ok=True)
+    kept = import_settings(target)
+    centre = kept.get("centre") or target.Placement.inverse().Base
+    old_own = _own(old_shape)
+    if known == "report" and recorded != 1.0:
+        # saved before the centre was kept, and the body may have been moved since: the one that leaves it in its place
+        centre = min((centre, file_shape.Placement.inverse().Base, (0.0, 0.0, 0.0)), key=lambda c: (
+            _own(file_shape, recorded, c).BoundBox.Center - old_own.BoundBox.Center).Length)
+        if scale == recorded:
+            ctx.warnings.append(f"{OP_STEP}: {target.Label} was imported with scale {scale:g}; the new file was read "
+                                f"with the same scale.")
+    new_shape = _own(file_shape, scale, centre)
+    placement, standing = target.Placement, _standing(file_shape.Placement, scale, centre)
+    if kept.get("place"):  # the part itself stands elsewhere in the new file: the body goes with it
+        import FoamApp  # noqa: PLC0415
+
+        *at, x, y, z, w = kept["place"]
+        before = _standing(FoamApp.Placement(_vector(at), FoamApp.Rotation(x, y, z, w)), recorded, centre)
+        if not before.isSame(standing, 1e-6):
+            placement = placement * before.inverse() * standing
+    if placement == target.Placement and _same_info(_shape_info(old_own), _shape_info(new_shape)):
         raise _fail(OP_STEP, f"{path.name} describes the same geometry as {target.Name} (same solids, faces, volume "
                              f"{old_info['volume_mm3']:g} mm3 and position); there is nothing to update")
-    snapshot = Snapshot(doc, [target], tolerance)
-    placement = target.Placement
-    had_names = "FileFaceNames" in target.PropertiesList or "FileEdgeColours" in target.PropertiesList
-    had_colours = "FileColours" in target.PropertiesList
+    if not known and params.get("scale") is None:
+        was, now = old_own.BoundBox, new_shape.BoundBox
+        sizes = [(a, b) for a, b in ((was.XLength, now.XLength), (was.YLength, now.YLength), (was.ZLength, now.ZLength))]
+        factors = [b / a for a, b in sizes if a > 1e-6]
+        if len(factors) == 3 and max(factors) - min(factors) < 1e-6 * max(factors) and abs(factors[0] - 1) > 1e-6:
+            ctx.warnings.append(f"{OP_STEP}: The size changed by the factor {factors[0]:g}. If the first import had a "
+                                f"scale, enter it under Scale and update again.")
+    with exact_while(ctx, target):
+        snapshot = Snapshot(doc, [target], tolerance)
+        had_names = "FileFaceNames" in target.PropertiesList or "FileEdgeColours" in target.PropertiesList
+        had_colours = "FileColours" in target.PropertiesList
 
-    snapshot.forget_file_names()
-    target.Shape = new_shape
-    target.Placement = placement
-    remember_source(target, path)
-    doc.recompute()
-    losses = []
-    if had_colours:
-        target.removeProperty("FileColours")
-        losses.append("The face colours of the previous file were dropped: a reimport does not read colours. "
-                      "Colours and assembly structure come back with a fresh DOC.IMPORT.STEP.")
-    if had_names:
-        for prop in ("FileFaceNames", "FileEdgeColours"):
-            if prop in target.PropertiesList:
-                target.removeProperty(prop)
-        from ..prep.handlers import _flat_step_face_data  # noqa: PLC0415
-
-        _flat_step_face_data(doc, path, [target])
-    from ..cad.step_compare import step_length_unit  # noqa: PLC0415
-
-    unit = step_length_unit(path)
-    if unit and unit != "mm":
-        ctx.warnings.append(f"{OP_STEP}: {path.name} declares its length unit as {unit}; the reader converted it "
-                            f"to millimetres, so sizes are as modelled.")
-    if note:
-        ctx.warnings.append(f"{OP_STEP}: {note}")
-
-    rows = snapshot.remap_mates(ctx, policy)
-    if snapshot.assemblies:
+        snapshot.forget_file_names()
+        target.Shape = new_shape
+        target.Placement = placement
+        remember_source(target, path, step_settings(scale, centre, standing))
         doc.recompute()
-    rows += snapshot.dimension_rows(commit=policy != "refuse")
-    rows += snapshot.feature_rows()
+        new_info = _shape_info(target.Shape)
+        losses = []
+        if had_colours:
+            target.removeProperty("FileColours")
+            losses.append("The face colours of the previous file were dropped: a reimport does not read colours. "
+                          "Colours and assembly structure come back with a fresh DOC.IMPORT.STEP.")
+        if had_names:
+            for prop in ("FileFaceNames", "FileEdgeColours"):
+                if prop in target.PropertiesList:
+                    target.removeProperty(prop)
+            from ..prep.handlers import _flat_step_face_data  # noqa: PLC0415
+
+            _flat_step_face_data(doc, path, [target], file_shape)
+        from ..cad.step_compare import step_length_unit  # noqa: PLC0415
+
+        unit = step_length_unit(path)
+        if unit and unit != "mm":
+            ctx.warnings.append(f"{OP_STEP}: {path.name} declares its length unit as {unit}; the reader converted it "
+                                f"to millimetres, so sizes are as modelled.")
+        if note:
+            ctx.warnings.append(f"{OP_STEP}: {note}")
+
+        rows = snapshot.remap_mates(ctx, policy)
+        if snapshot.assemblies:
+            doc.recompute()
+        rows += snapshot.dimension_rows(commit=policy != "refuse")
+        rows += snapshot.feature_rows()
     _finish(ctx, OP_STEP, target, path, old_info, new_info, rows, policy, losses,
             extra={"file_unit": unit, "solid": params.get("solid")})
 
@@ -415,26 +521,31 @@ def _finish(ctx, op, target, path, old_info, new_info, rows, policy, losses, ext
 _DXF_SOURCE_KEYS = ("units", "scale", "tolerance", "layers", "origin", "anchor", "open_chains")
 
 
-def _dxf_plan(op, ctx, path):
+def _dxf_plan(op, ctx, path, last):
+    """(plan, settings): a setting that is not given is that of the *last* (re)import (BUG-4762)."""
     from ..cad import dxf_import as D  # noqa: PLC0415
     from ..cad.units import UnitError, to_mm, to_scalar  # noqa: PLC0415
 
     params = ctx.command.params
     try:
         origin = params.get("origin")
-        origin = (0.0, 0.0) if origin is None else (to_mm(origin[0]), to_mm(origin[1]))
-        scale = 1.0 if params.get("scale") is None else to_scalar(params["scale"], bare_ok=True)
-        tol = D.DEFAULT_TOLERANCE_MM if params.get("tolerance") is None else to_mm(params["tolerance"])
+        origin = last.get("origin", (0.0, 0.0)) if origin is None else (to_mm(origin[0]), to_mm(origin[1]))
+        scale = last.get("scale", 1.0) if params.get("scale") is None else to_scalar(params["scale"], bare_ok=True)
+        tol = (last.get("tolerance", D.DEFAULT_TOLERANCE_MM) if params.get("tolerance") is None
+               else to_mm(params["tolerance"]))
+        layers = params.get("layers", last.get("layers")) or None  # an empty list: all of them
+        settings = dxf_settings(params.get("units", last.get("units", "auto")), scale, tol, layers, origin,
+                                params.get("anchor", last.get("anchor", "origin")),
+                                params.get("open_chains", last.get("open_chains", "construction")))
         drawing = D.read_any(str(path))
-        plan = D.plan_import(drawing, units=params.get("units", "auto"), scale=scale, tolerance=tol,
-                             layers=params.get("layers"), origin=origin, anchor=params.get("anchor", "origin"),
-                             open_chains=params.get("open_chains", "construction"))
+        plan = D.plan_import(drawing, **settings)
     except (D.DxfRefusal, UnitError, IndexError, TypeError) as exc:
         raise _fail(op, f"{exc}; nothing was changed") from None
     if not plan.prims:
         raise _fail(op, f"nothing to import from {os.path.basename(str(path))} after the layer filter; "
                         f"nothing was changed")
-    return plan
+    ctx.warnings.extend(f"{op}: {note}" for note in drawing.notes)  # BUG-4864
+    return plan, settings
 
 
 def _geo_sig(geometry):
@@ -486,6 +597,8 @@ def _classify_geometry(old_sigs, new_sigs):
 
 
 def reimport_dxf(ctx) -> None:
+    from ..cad.assembly_scale import exact_while  # noqa: PLC0415
+
     H = _h()
     params = ctx.command.params
     doc = H._doc(ctx)
@@ -493,100 +606,106 @@ def reimport_dxf(ctx) -> None:
     if not sketch.TypeId.startswith("Sketcher::SketchObject"):
         raise _fail(OP_DXF, f"{sketch.Name} is a {sketch.TypeId}, not a sketch")
     policy = _unmapped_policy(OP_DXF, params)
-    tolerance = _tolerance(OP_DXF, params)
+    last = import_settings(sketch)
+    tolerance = (last.get("tolerance", 0.01) if params.get("tolerance") is None
+                 else _tolerance(OP_DXF, params))
     path = _source_path(OP_DXF, ctx, sketch, "file")
     if path.suffix.lower() not in (".dxf", ".dwg"):
         raise _fail(OP_DXF, f"expects a .dxf (or .dwg through the configured converter) file, got "
                             f"{path.suffix or '<no extension>'}")
-    plan = _dxf_plan(OP_DXF, ctx, path)
+    plan, settings = _dxf_plan(OP_DXF, ctx, path, last)
 
-    snapshot = Snapshot(doc, [sketch], tolerance)
-    old_geometry = [(sketch.Geometry[i], bool(sketch.getConstruction(i))) for i in range(sketch.GeometryCount)]
-    old_sigs = {i: _geo_sig(g) for i, (g, _c) in enumerate(old_geometry)}
-    old_constraints = list(sketch.Constraints)  # standalone objects: Sketcher.Constraint cannot be copied, and these are not live
-    old_info = {"geometry": len(old_geometry), "constraints": len(old_constraints),
-                "bbox_mm": [round(v, 6) for v in (sketch.Shape.BoundBox.XMin, sketch.Shape.BoundBox.YMin,
-                                                   sketch.Shape.BoundBox.XMax, sketch.Shape.BoundBox.YMax)]
-                if not sketch.Shape.isNull() else None}
+    with exact_while(ctx, sketch):
+        snapshot = Snapshot(doc, [sketch], tolerance)
+        old_geometry = [(sketch.Geometry[i], bool(sketch.getConstruction(i))) for i in range(sketch.GeometryCount)]
+        old_sigs = {i: _geo_sig(g) for i, (g, _c) in enumerate(old_geometry)}
+        old_constraints = list(sketch.Constraints)  # standalone objects: Sketcher.Constraint cannot be copied, and these are not live
+        old_info = {"geometry": len(old_geometry), "constraints": len(old_constraints),
+                    "bbox_mm": [round(v, 6) for v in (sketch.Shape.BoundBox.XMin, sketch.Shape.BoundBox.YMin,
+                                                       sketch.Shape.BoundBox.XMax, sketch.Shape.BoundBox.YMax)]
+                    if not sketch.Shape.isNull() else None}
 
-    from ..cad import dxf_import as D  # noqa: PLC0415
+        from ..cad import dxf_import as D  # noqa: PLC0415
 
-    sketch.deleteAllGeometry()
-    D.populate_sketch(ctx, sketch, plan)
-    new_sigs = {k: _geo_sig(sketch.Geometry[k]) for k in range(sketch.GeometryCount)}
-    if len(old_geometry) == sketch.GeometryCount and all(
-            sig is not None and new_sigs.get(i) is not None and _edge_equal(sig, new_sigs[i])
-            for i, sig in old_sigs.items()) and not _has_user_constraints(old_constraints):
-        raise _fail(OP_DXF, f"{path.name} describes the same geometry as {sketch.Name} "
-                            f"({len(old_geometry)} entities); there is nothing to update")
-    new_info = {"geometry": sketch.GeometryCount, "constraints": len(sketch.Constraints),
-                "bbox_mm": None, "regions": len(plan.regions)}
+        sketch.deleteAllGeometry()
+        D.populate_sketch(ctx, sketch, plan)
+        new_sigs = {k: _geo_sig(sketch.Geometry[k]) for k in range(sketch.GeometryCount)}
+        if len(old_geometry) == sketch.GeometryCount and all(
+                sig is not None and new_sigs.get(i) is not None and _edge_equal(sig, new_sigs[i])
+                for i, sig in old_sigs.items()) and not _has_user_constraints(old_constraints):
+            raise _fail(OP_DXF, f"{path.name} describes the same geometry as {sketch.Name} "
+                                f"({len(old_geometry)} entities); there is nothing to update")
+        new_info = {"geometry": sketch.GeometryCount, "constraints": len(sketch.Constraints),
+                    "bbox_mm": None, "regions": len(plan.regions)}
 
-    classes = _classify_geometry(old_sigs, new_sigs)
-    rows = []
-    for index, (status, keys, reason) in sorted(classes.items()):
-        g = old_geometry[index][0]
-        rows.append({"kind": "geometry", "reference": f"Geometry{index}", "geometry": type(g).__name__, "status": status,
-                     "to": [f"Geometry{k}" for k in keys] if status != "kept" else None, "reason": reason})
-    mapping = {i: v[1][0] for i, v in classes.items() if v[0] in ("kept", "moved") and v[1]}
+        classes = _classify_geometry(old_sigs, new_sigs)
+        rows = []
+        for index, (status, keys, reason) in sorted(classes.items()):
+            g = old_geometry[index][0]
+            rows.append({"kind": "geometry", "reference": f"Geometry{index}", "geometry": type(g).__name__, "status": status,
+                         "to": [f"Geometry{k}" for k in keys] if status != "kept" else None, "reason": reason})
+        mapping = {i: v[1][0] for i, v in classes.items() if v[0] in ("kept", "moved") and v[1]}
 
-    # the sketch's own constraints: regenerated endpoints (Coincident) come from the file; the rest are re-applied
-    skipped_coincident = 0
-    for number, c in enumerate(old_constraints):
-        if c.Type == "Coincident":
-            skipped_coincident += 1
-            continue
-        refs = [(attr, getattr(c, attr)) for attr in ("First", "Second", "Third")]
-        gone = [(a, v) for a, v in refs if v >= 0 and v not in mapping]
-        label = c.Name or f"{c.Type}{number}"
-        if gone:
-            rows.append({"kind": "constraint", "reference": label, "constraint": c.Type, "status": "lost",
-                         "reason": "its geometry (" + ", ".join(f"Geometry{v}" for _a, v in gone)
-                                   + ") has no unambiguous match in the file"})
-            continue
-        moved = any(classes[v][0] == "moved" for _a, v in refs if v >= 0)
-        for attr, value in refs:
-            if value >= 0:
-                setattr(c, attr, mapping[value])
-        added = sketch.addConstraint(c)
-        solved = sketch.solve()
-        if solved != 0:
-            sketch.delConstraint(added)
-            sketch.solve()
-            rows.append({"kind": "constraint", "reference": label, "constraint": c.Type, "status": "lost",
-                         "reason": "it no longer fits the new geometry (solver result %d); dropped" % solved})
-            continue
-        if c.Name:
-            try:
-                sketch.renameConstraint(added, c.Name)
-            except Exception:  # noqa: BLE001 - a clashing name keeps the constraint, not its name
-                pass
-        rows.append({"kind": "constraint", "reference": label, "constraint": c.Type,
-                     "status": "moved" if moved else "kept", "reason": ""})
-    doc.recompute()
-    new_info["constraints"] = len(sketch.Constraints)
-    if not sketch.Shape.isNull():
-        box = sketch.Shape.BoundBox
-        new_info["bbox_mm"] = [round(v, 6) for v in (box.XMin, box.YMin, box.XMax, box.YMax)]
-    remember_source(sketch, path)
+        # the sketch's own constraints: regenerated endpoints (Coincident) come from the file; the rest are re-applied
+        skipped_coincident = 0
+        for number, c in enumerate(old_constraints):
+            if c.Type == "Coincident":
+                skipped_coincident += 1
+                continue
+            refs = [(attr, getattr(c, attr)) for attr in ("First", "Second", "Third")]
+            gone = [(a, v) for a, v in refs if v >= 0 and v not in mapping]
+            label = c.Name or f"{c.Type}{number}"
+            if gone:
+                rows.append({"kind": "constraint", "reference": label, "constraint": c.Type, "status": "lost",
+                             "reason": "its geometry (" + ", ".join(f"Geometry{v}" for _a, v in gone)
+                                       + ") has no unambiguous match in the file"})
+                continue
+            moved = any(classes[v][0] == "moved" for _a, v in refs if v >= 0)
+            for attr, value in refs:
+                if value >= 0:
+                    setattr(c, attr, mapping[value])
+            added = sketch.addConstraint(c)
+            solved = sketch.solve()
+            if solved != 0:
+                sketch.delConstraint(added)
+                sketch.solve()
+                rows.append({"kind": "constraint", "reference": label, "constraint": c.Type, "status": "lost",
+                             "reason": "it no longer fits the new geometry (solver result %d); dropped" % solved})
+                continue
+            if c.Name:
+                try:
+                    sketch.renameConstraint(added, c.Name)
+                except Exception:  # noqa: BLE001 - a clashing name keeps the constraint, not its name
+                    pass
+            rows.append({"kind": "constraint", "reference": label, "constraint": c.Type,
+                         "status": "moved" if moved else "kept", "reason": ""})
+        doc.recompute()
+        new_info["constraints"] = len(sketch.Constraints)
+        if not sketch.Shape.isNull():
+            box = sketch.Shape.BoundBox
+            new_info["bbox_mm"] = [round(v, 6) for v in (box.XMin, box.YMin, box.XMax, box.YMax)]
+        remember_source(sketch, path, settings)
 
-    losses = []
-    if skipped_coincident:
-        losses.append(f"{skipped_coincident} Coincident constraint(s) of the old sketch were not copied: the joined "
-                      f"endpoints are regenerated from the file")
-    if (params.get("sync_regions", True) and plan.regions
-            and any(o.TypeId == "Part::Feature" for o in sketch.InList)):
-        from ..cad import features as _features  # noqa: PLC0415
-        from ..cad.dxf_import import _proxy  # noqa: PLC0415
+        losses = []
+        if skipped_coincident:
+            losses.append(f"{skipped_coincident} Coincident constraint(s) of the old sketch were not copied: the joined "
+                          f"endpoints are regenerated from the file")
+        if (params.get("sync_regions", True) and plan.regions
+                and any(o.TypeId == "Part::Feature" for o in sketch.InList)):
+            from ..cad import features as _features  # noqa: PLC0415
+            from ..cad.dxf_import import _proxy  # noqa: PLC0415
 
-        # A synthetic command for the sync step: its `source` is not a parameter of this operation.
-        getattr(_features, "sync_sketch_regions")(_proxy(ctx, {"source": sketch.Name}))
-    doc.recompute()
-    rows += snapshot.remap_mates(ctx, policy)
-    rows += snapshot.dimension_rows(commit=policy != "refuse")
-    rows += snapshot.feature_rows()
-    _finish(ctx, OP_DXF, sketch, path, old_info, new_info, rows, policy, losses,
-            extra={"entities_in_file": len(plan.prims), "regions_in_file": len(plan.regions)})
+            # A synthetic command for the sync step: its `source` is not a parameter of this operation.
+            getattr(_features, "sync_sketch_regions")(_proxy(ctx, {"source": sketch.Name}))
+        doc.recompute()
+        rows += snapshot.remap_mates(ctx, policy)
+        rows += snapshot.dimension_rows(commit=policy != "refuse")
+        rows += snapshot.feature_rows()
+    from ..cad.sketch_surface import left_behind  # noqa: PLC0415
+
+    behind = left_behind(sketch)
+    _finish(ctx, OP_DXF, sketch, path, old_info, new_info, rows, policy, losses + behind,
+            extra={"entities_in_file": len(plan.prims), "regions_in_file": len(plan.regions), "left_behind": behind})
 
 
 def _edge_equal(a, b):

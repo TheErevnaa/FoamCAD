@@ -46,7 +46,7 @@
     </widget>
    </item>
    <item row="2" column="1">
-    <widget class="QDoubleSpinBox" name="Scale">
+    <widget class="Gui::DecimalSpinBox" name="Scale">
      <property name="suffix">
       <string/>
      </property>
@@ -66,7 +66,7 @@
     </widget>
    </item>
    <item row="3" column="1">
-    <widget class="QDoubleSpinBox" name="Rotation">
+    <widget class="Gui::DecimalSpinBox" name="Rotation">
      <property name="suffix">
       <string notr="true">°</string>
      </property>
@@ -104,6 +104,11 @@ This setting modifies the Translate property.</string>
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::FileChooser</class>
    <extends>QWidget</extends>

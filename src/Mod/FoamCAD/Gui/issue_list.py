@@ -15,9 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr, trn
+    from .i18n import kernel_words, tr, trn
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr, trn  # type: ignore[no-redef]
+    from i18n import kernel_words, tr, trn  # type: ignore[no-redef]
 
 #: Row levels, most severe first; anything else sorts as "info".
 LEVELS = ("error", "warning", "info")
@@ -116,7 +116,8 @@ class IssueList:
     def _settle(self, index, outcome, notify=True) -> str:
         issue = self.issues[index]
         if hasattr(outcome, "succeeded") and not outcome.succeeded:
-            why = getattr(outcome, "message", "") or getattr(outcome, "status", "") or "the fix did not apply"
+            why = (kernel_words(getattr(outcome, "message", "")) or getattr(outcome, "status", "")
+                   or "the fix did not apply")
             self.issues[index] = replace(issue, state=f"not fixed: {why}")
             text = self.issues[index].state
         else:

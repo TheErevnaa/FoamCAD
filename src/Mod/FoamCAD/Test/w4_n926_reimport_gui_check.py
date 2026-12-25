@@ -84,6 +84,7 @@ def pick(card, path):
 
 def click(card, name):
     QtTest.QTest.mouseClick(child(card, QtWidgets.QPushButton, name), QtCore.Qt.LeftButton)
+    _idle()   # BUG-4778: Preview runs in a worker too
     wait(1200)
 
 
@@ -182,6 +183,38 @@ def step_solid():
     App.closeDocument(doc.Name)
 
 
+def step_scale():
+    """F-9-9: the card shows the scale of the import, an update keeps it, and one typed there is taken."""
+    import Part
+
+    step = "U3 STEP scale"
+    path = WORK / "scaled.step"
+    Part.makeBox(10, 10, 10).exportStep(str(path))
+    doc = App.newDocument("H2GuiScale")
+    App.setActiveDocument(doc.Name)
+    L.execute(L.facade_for(doc), "DOC.IMPORT.STEP", path=str(path), scale=2)
+    body = next(o for o in doc.Objects if o.TypeId == "Part::Feature")
+    Part.makeBox(10, 10, 12).exportStep(str(path))
+    for typed, high in ((None, 24), (3.0, 36)):
+        card = open_card(body.Name)
+        field = child(card, QtWidgets.QDoubleSpinBox, "FoamCADReimportScale")
+        J.check(step, ROUTE, "the Scale field shows the scale of the import", field.isVisible() and field.value() == 2.0,
+                "%s %s" % (field.isVisible(), field.value()))
+        if typed:
+            field.setValue(typed)
+        shot("reimport-scale-%d" % high)
+        click(card, "FoamCADReimportPreview")
+        click(card, "FoamCADReimportUpdate")
+        _idle()
+        J.check(step, ROUTE, "Update with the scale %s" % (typed or "of the import"),
+                round(body.Shape.BoundBox.ZLength, 6) == high, "%s, %s" % (body.Shape.BoundBox.ZLength,
+                child(card, QtWidgets.QLabel, "FoamCADReimportSummary").text()))
+        if card_of() is not None:
+            card_of().close()
+        wait(300)
+    App.closeDocument(doc.Name)
+
+
 def dxf_sketch():
     step = "U2 DXF sketch"
     a, b = WORK / "plate_a.dxf", WORK / "plate_b.dxf"
@@ -225,7 +258,7 @@ def dxf_sketch():
 
 def main():
     start = time.time()
-    for key, fn in (("U1", step_solid), ("U2", dxf_sketch)):
+    for key, fn in (("U1", step_solid), ("U2", dxf_sketch), ("U3", step_scale)):
         try:
             fn()
         except Exception:  # noqa: BLE001

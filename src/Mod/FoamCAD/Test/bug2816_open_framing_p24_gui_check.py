@@ -19,9 +19,11 @@ a document made with Std_New.
 Run: python <gui_slot.py> <token> --runtime f --script Test/bug2816_open_framing_p24_gui_check.py --json ...
 """
 import os
+import re
 import shutil
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -200,6 +202,15 @@ def settle(live, key, probe, want_full, limit=120):
     return got, idle_after
 
 
+def saved_camera(path):
+    """(height, x, y) of the camera saved in the file."""
+    with zipfile.ZipFile(path) as z:
+        text = z.read("GuiDocument.xml").decode("utf-8", "replace")
+    settings = text[text.index("<Camera settings"):]
+    x, y = re.search(r"position (\S+) (\S+)", settings).groups()
+    return tuple(float(v) for v in (re.search(r"\bheight ([0-9.e+-]+)", settings).group(1), x, y))
+
+
 def open_case(live, lane, route, key, path, kind):
     t0 = time.monotonic()
     if route == "File > Open":
@@ -224,9 +235,14 @@ def open_case(live, lane, route, key, path, kind):
         lane.check(got["height"] is not None and abs(got["height"] - SAVED["height"]) < 0.5
                    and abs(got["xy"][0] - SAVED["x"]) < 0.5 and abs(got["xy"][1] - SAVED["y"]) < 0.5,
                    "%s: the saved camera is restored (height 30 at (90, 90))" % label, detail)
-    else:  # "rule": a genuine saved camera; R-001 keeps it when it shows at least half the model, else fits
-        lane.check(got["inside"] >= 63, "%s: at least half of the model is in view once drawn (R-001)" % label,
-                   detail)
+    else:  # "rule": a genuine saved camera is kept when it shows half the model or, since BUG-3763, is a close-up
+        # aimed at it (CLOSE_UP_MIN, 2 % of its screen box: 3 of the 125 points); any other open is fitted
+        saved = saved_camera(path)
+        kept = got["height"] is not None and all(
+            abs(a - b) < 0.5 for a, b in zip(saved, (got["height"], *got["xy"])))
+        lane.check(got["inside"] >= (3 if kept else 63),
+                   "%s: at least half of the model is in view once drawn, or the file's own close-up of it (R-001)"
+                   % label, "%s; saved camera %s" % (detail, saved))
     lane.check(not got["modified"], "%s: opening does not mark the document modified" % label, detail)
     live.gui(close_others)
     time.sleep(1.0)

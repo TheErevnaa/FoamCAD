@@ -12,8 +12,8 @@ area. Two verdicts per fixture:
             commit (2A/pull_spike_step.log: Booleans of 2-3 s with the right volume).
 The door jamb also runs through the offload service (the worker's compute run in this process, as
 `offload_pull_planar_native_check` does): it must end in the worker, never in the in-process fallback (BUG-2346).
-A fixture whose model file is missing prints [SKIP] with the path; it is never a pass, and a run in which no
-fixture ran at all fails.
+A fixture whose model file is missing is a [FAIL] with the path (BUG-4452), and a run in which no fixture ran at
+all fails.
 Env: PULL_FIXTURES  comma-separated fixture names to run (default: all).
 """
 import os
@@ -54,10 +54,6 @@ def check(label, ok, detail=""):
     if not ok:
         failures.append(label)
     print("[%s] %s %s" % ("PASS" if ok else "FAIL", label, detail), flush=True)
-
-
-def skip(label, why):
-    print("[SKIP] %s: %s" % (label, why), flush=True)
 
 
 def fcstd_body(name):
@@ -242,7 +238,7 @@ for name, (path, load), pick, distances, area, routes, commit_expected in FIXTUR
     if selected and name not in selected:
         continue
     if path is not None and not os.path.exists(path):
-        skip(name, "model file missing: %s" % path)
+        check("%s: the model file is there: %s is missing, nothing was measured (BUG-4452)" % (name, path), False)
         continue
     began = time.perf_counter()
     doc, body = load()
@@ -253,7 +249,7 @@ for name, (path, load), pick, distances, area, routes, commit_expected in FIXTUR
         type(shape.Faces[index - 1].Surface).__name__ if index <= len(shape.Faces) else "?",
         shape.Faces[index - 1].Area if index <= len(shape.Faces) else 0.0), flush=True)
     if index > len(shape.Faces) or (area is not None and abs(shape.Faces[index - 1].Area - area) > 0.01 * area):
-        skip(name, "Face%d is not the registered face (area %s mm2 expected)" % (index, area))
+        check("%s: Face%d is the registered face (area %s mm2 expected)" % (name, index, area), False)
         FoamApp.closeDocument(doc.Name)
         continue
     for distance in distances:

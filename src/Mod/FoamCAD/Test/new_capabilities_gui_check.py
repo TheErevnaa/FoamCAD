@@ -246,15 +246,15 @@ def main():
             tree.setCurrentItem(item)
 
             def fill_thickness(dialog):
-                seen["thickness"] = dialog.doubleValue()
-                dialog.setDoubleValue(3.0)
+                seen["thickness"] = dialog.findChild(QtWidgets.QDoubleSpinBox).value()
+                dialog.findChild(QtWidgets.QDoubleSpinBox).setValue(3.0)
                 dialog.accept()
 
             answer_modal(fill_thickness)
             next(b for b in browser.findChildren(QtWidgets.QPushButton)
                  if b.text() == "Edit dimension").click()
             settle(1.5)
-        check("Edit dimension opens at 2 mm (%s)" % seen.get("thickness"),
+        check("Edit dimension opens at 2 mm (%s, %s)" % (seen.get("thickness"), browser._foamcad_status.text()),
               abs(float(seen.get("thickness", 0)) - 2.0) < 1e-9)
         check("ShellThickness 3 mm rebuilds the skin (%.1f -> %.1f mm3)"
               % (volume, skin.Shape.Volume),
@@ -273,9 +273,12 @@ def main():
         b = run("CAD.PRIMITIVE.CREATE", kind="box", name="PartB", length=mm(10), width=mm(10),
                 height=mm(10), position=(mm(100), mm(0), mm(0))).created[0].identifier
         asm = doc.getObject(run("CAD.ASSEMBLY.CREATE", name="Pair").created[0].identifier)
-        links = [doc.getObject(c.identifier) for c in run(
+        made = [doc.getObject(c.identifier) for c in run(
             "CAD.ASSEMBLY.INSERT", assembly=asm.Name,
             sources=[{"object": a, "name": "L_A"}, {"object": b, "name": "L_B"}]).created]
+        links = [o for o in made if hasattr(o, "Placement")]  # OD-10: Insert also grounds the first part (a joint)
+        check("Insert makes the two parts and one ground (%s)" % [o.Name for o in made],
+              len(links) == 2 and [o.Name for o in made if o not in links] == ["GroundedJoint"])
         run("CAD.ASSEMBLY.PLACE", target=links[1].Name, position=[mm(100), mm(0), mm(0)])
         before = {o.Name: FoamApp.Vector(o.Placement.Base) for o in links}
         tab("Assembly")
@@ -303,9 +306,9 @@ def main():
         moved = {o.Name: o.Placement.Base - before[o.Name] for o in links}
         print("  explode offsets:", {k: tuple(round(c, 3) for c in v) for k, v in moved.items()},
               flush=True)
-        # Factor 1 from the origin: each part moves by its own centre, L_A (5,5,5) and
-        # L_B (105,5,5). From the default (mean) centre L_A would move -50 in X.
-        expected = {links[0].Name: FoamApp.Vector(5, 5, 5), links[1].Name: FoamApp.Vector(105, 5, 5)}
+        # Factor 1 from the origin: L_B moves by its own centre (105,5,5); from the default (mean) centre it would
+        # move 50 in X. L_A is grounded by Insert (OD-10) and a grounded part stays where it is (BUG-3842).
+        expected = {links[0].Name: FoamApp.Vector(0, 0, 0), links[1].Name: FoamApp.Vector(105, 5, 5)}
         check("the custom centre (origin) drives the radial spread",
               all((moved[name] - vector).Length < 1e-6 for name, vector in expected.items()))
 
@@ -329,7 +332,7 @@ def main():
             check("the live preview draws the box",
                   wait_for(lambda: preview_module._OVERLAY[0] is not None, 30))
             # BUG-107: no setFocus here; the dock must already hold the keyboard.
-            focus = app.focusWidget()
+            focus = app.focusWidget() or window.focusWidget()  # the second: while another program is in front
             check("BUG-107: the options dock has keyboard focus when the tool starts (%s; window active %s)"
                   % (focus.objectName() or type(focus).__name__ if focus is not None else None,
                      app.activeWindow() is not None),

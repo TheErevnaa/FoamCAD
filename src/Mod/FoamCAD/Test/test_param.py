@@ -344,6 +344,7 @@ class _FakeSketch:
 
     def setDatum(self, index, value):
         self.datums[index] = value
+        self.Constraints[index].Value = float(value)  # as a real sketch: the value written is read back
 
 
 class _FakeDocument:

@@ -176,7 +176,7 @@ class CutSubElementTests(unittest.TestCase):
             env.gui.Selection.getSelectionEx = lambda *_: [
                 types.SimpleNamespace(Object=env.selected[0], SubElementNames=())]
             display.Cut().Activated()
-        self.assertEqual(env.invoked, [("CAD.DELETE", {"objects": ["Box"]})])
+        self.assertEqual(env.invoked, [("CAD.DELETE", {"objects": ["Box"], "operands": True})])
 
 
 class DeleteSubElementTests(unittest.TestCase):
@@ -338,6 +338,49 @@ class VisibilityAppearanceComponentTests(unittest.TestCase):
         self.assertEqual(env.invoked, [("CAD.APPEARANCE.SET", {
             "objects": ["A"], "material": "Glass", "edge_color": "#112233", "line_width": 2.0,
             "faces": [2]})])
+
+    def test_appearance_sends_and_previews_only_what_was_set(self):
+        """BUG-4755: an untouched colour or transparency (None) stays each body's own."""
+        for answer, sent in (((None, None), {"line_width": 4.0}), (("#0000ff", None), {"color": "#0000ff"}),
+                             ((None, 60), {"transparency": 60})):
+            bodies = [_Obj("A", color=(1.0, 0.0, 0.0), transparency=25), _Obj("B", color=(0.0, 1.0, 0.0))]
+            seen = []
+
+            def ask(color, transparency, preview=None, then=None):
+                preview(*answer)
+                seen.extend((b.ViewObject.ShapeColor, b.ViewObject.Transparency) for b in bodies)
+                if answer == (None, None):
+                    display._EXTRAS.update(line_width=4.0, faces=[1])
+                then(answer)
+
+            with _Env(*bodies) as env, patch.object(display, "_ask_appearance", ask):
+                display.Appearance().Activated()
+            self.assertEqual(env.invoked, [("CAD.APPEARANCE.SET", dict({"objects": ["A", "B"]}, **sent))])
+            own = [((1.0, 0.0, 0.0), 25), ((0.0, 1.0, 0.0), 0)]
+            self.assertEqual(seen, [((0.0, 0.0, 1.0) if answer[0] else c, t if answer[1] is None else 60)
+                                    for c, t in own])
+
+    def test_appearance_nothing_set_sends_nothing(self):
+        def ask(color, transparency, preview=None, then=None):
+            then((None, None))
+
+        with _Env(_Obj("A")) as env, patch.object(display, "_ask_appearance", ask):
+            display.Appearance().Activated()
+        self.assertEqual(env.invoked, [])
+
+    def test_default_look_then_a_colour_keeps_the_colour(self):
+        """BUG-4794: the colour set after Default look goes with it; the default colour itself is not repeated."""
+        from foamcad.cad import assembly_operations
+        for colour, sent in (("#c94a3d", {"color": "#c94a3d"}), ("#808080", {})):
+            def ask(_color, transparency, preview=None, then=None):
+                display._EXTRAS.update(default_look=True)
+                then((colour, 0))
+
+            with _Env(_Obj("A", color=(1.0, 0.0, 0.0))) as env, patch.object(display, "_ask_appearance", ask), \
+                    patch.object(assembly_operations, "_default_shape_color", lambda: (128 / 255,) * 3):
+                display.Appearance().Activated()
+            self.assertEqual(env.invoked, [("CAD.APPEARANCE.SET", dict({"objects": ["A"], "default_look": True},
+                                                                       **sent))])
 
     def test_appearance_previews_live_and_restores_the_view(self):
         """ISSUE-39: the form previews on the bodies (through a folder); the
@@ -511,10 +554,7 @@ class ReachabilityTests(unittest.TestCase):
     def test_tree_menu_carries_the_history_rows_before_cut_is_replaced(self):
         """BUG-2955 r2: one manipulator inserts the history rows (Insert Feature Here...) on Std_Cut before removing
         it; a manipulator of their own, anchored on FoamCAD_CutToClipboard, lost them when it ran first."""
-        try:
-            from Gui import commands_history as history
-        except ImportError as exc:  # pragma: no cover - headless without the GUI stubs
-            self.skipTest(str(exc))
+        from Gui import commands_history as history
         entries = display._TreeMenu().modifyContextMenu("Tree")
         order = [e.get("insert") or e.get("remove") for e in entries]
         for name in history._ENTRIES:
@@ -1021,6 +1061,18 @@ class OccurrenceCopyKeysTests(unittest.TestCase):
             display._paste_from_shortcut()
         self.assertEqual([name for name, _sel in env.ran], ["FoamCAD_AssemblyCopy", "FoamCAD_AssemblyPasteLinked"])
         self.assertEqual(asked, [], "the stock paste is not asked for")
+
+    def test_the_paste_command_pastes_copied_occurrences_linked(self):
+        """BUG-4750: ribbon and tree Paste take what Copy occurrences copied, like Ctrl+V."""
+        asked = []
+        with self._env(*self.links) as env, patch.object(display, "_stock_paste_enabled", lambda: False), \
+                patch.object(display, "request_paste", asked.append):
+            self.assertFalse(display.Paste().IsActive())
+            display._LAST_COPY["occurrences"] = True
+            self.assertTrue(display.Paste().IsActive())
+            display.Paste().Activated()
+        self.assertEqual([name for name, _sel in env.ran], ["FoamCAD_AssemblyPasteLinked"])
+        self.assertEqual(asked, [])
 
     def test_a_body_keeps_foamcad_copy_and_paste(self):
         asked = []

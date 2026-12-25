@@ -66,22 +66,31 @@ def _source(ctx, obj, before: set):
     """``(body, replaced)``: the body from before this command that `obj` was made from."""
     from .dispatch import _consumes  # noqa: PLC0415 - dispatch imports this module
 
-    base, replaced, seen = _operand(obj), True, {obj.Name}
-    user = obj
-    while base is not None and base.Name not in seen:
+    user, replaced, seen = obj, True, {obj.Name}
+    while True:
+        base, linked = _operand(user), True
+        if base is None and not getattr(user, "OutList", None):
+            # a plain shape (a split, an imprint, a repaired boolean) has no link to the body its handler hid
+            base, linked = _named(ctx, user), False
+        if base is None or base.Name in seen:
+            return None, False
         seen.add(base.Name)
-        replaced = replaced and _consumes(user, base)
+        replaced = replaced and (_consumes(user, base) if linked else not getattr(base, "Visibility", True))
         if base.Name in before:
             return base, replaced
-        user, base = base, _operand(base)
-    if getattr(obj, "OutList", None):
-        return None, False
-    # a plain shape (a split, an imprint, a repaired boolean) has no link to the body its handler hid
-    name = next((ctx.command.params.get(k) for k in ("base", "target", "body") if ctx.command.params.get(k)), None)
-    base = ctx.document.getObject(name) if isinstance(name, str) else None
-    if base is None or base.Name not in before:
-        return None, False
-    return base, not getattr(base, "Visibility", True)
+        user = base
+
+
+def command_of(ctx, obj):
+    """The command that made `obj`: the one that runs, or in a batch the step's."""
+    return (getattr(ctx, "made_by", None) or {}).get(obj.Name, ctx.command)
+
+
+def _named(ctx, obj):
+    """The body that the command which made `obj` was given, or None."""
+    params = command_of(ctx, obj).params
+    name = next((params.get(k) for k in ("base", "target", "body", "face") if params.get(k)), None)
+    return ctx.document.getObject(name.partition(".")[0]) if isinstance(name, str) else None
 
 
 def name_results(ctx, before: set) -> None:
@@ -97,10 +106,14 @@ def name_results(ctx, before: set) -> None:
         return
     from .dispatch import _consumes  # noqa: PLC0415 - dispatch imports this module
 
+    # BUG-4877: a step of a batch asks for its own name (a re-edit re-runs the feature under the label it had)
+    steps = command.params.get("steps") if command.command_id == "CAD.BATCH" else ()
+    asked = {str(step["params"].get("name") or "") for step in steps or () if isinstance(step.get("params"), dict)}
     made: dict = {}
     for ref in ctx.created:
         obj = ctx.document.getObject(ref.identifier) if ref.kind == "object" else None
-        if (obj is None or obj.Name in before or not getattr(obj, "isDerivedFrom", lambda _t: False)("Part::Feature")
+        if (obj is None or obj.Name in before or obj.Label in asked
+                or not getattr(obj, "isDerivedFrom", lambda _t: False)("Part::Feature")
                 or obj.TypeId.startswith("PartDesign::") or _part_design_body(obj) is not None
                 or _SUFFIX.search(obj.Label) or _bare(obj.Label) != _bare(obj.Name) or not _solids(obj)
                 or any(_consumes(user, obj) for user in obj.InList)):
@@ -144,6 +157,11 @@ def replaced(obj) -> bool:
     if BODY_LABEL not in (getattr(obj, "PropertiesList", None) or ()) or getattr(obj, "Visibility", True):
         return False
     return any(obj.Document.getObject(name) is not None for name in getattr(obj, BODY_LABEL)[1:])
+
+
+def counted_twice(obj, members) -> bool:
+    """Whether `obj` is replaced and its result is a member beside it: an assembly has the part once (F-10-4)."""
+    return replaced(obj) and bool(set(getattr(obj, BODY_LABEL)[1:]) & {m.Name for m in members})
 
 
 def hidden_base(obj) -> dict | None:

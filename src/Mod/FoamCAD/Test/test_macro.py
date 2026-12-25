@@ -37,7 +37,9 @@ class TestRecorder(unittest.TestCase):
         rec.start()
         rec.record("CAD.PAD", {}, _bad())
         rec.record("QUERY.JOB_STATUS", {}, _ok())
-        rec.record("CAD.MEASURE", {}, _ok())
+        for analysis in ("CAD.MEASURE", "CAD.CURVATURE", "CAD.CURVE.ANALYZE", "CAD.SURFACE.CONTINUITY",
+                         "CAD.SURFACE.DEVIATION", "CAD.COMPARE.BODIES", "CAD.ANALYZE.DRAFT"):  # BUG-5033
+            rec.record(analysis, {}, _ok())
         rec.record("CAD.PAD", {}, None)
         self.assertEqual(rec.steps, [])
 

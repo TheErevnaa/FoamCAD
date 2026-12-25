@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """BUG-2253 under FoamCADCmd: a worker save writes from a scheduler slot (ClaimBackend), no private worker.
 
-Pavilion copy (read only, copied to a temp directory; skipped when absent). A two-worker scheduler pool holds the
+Pavilion copy (read only, copied to a temp directory; [FAIL] when absent). A two-worker scheduler pool holds the
 replicas. Checks: the save finishes, `backend.private` is never created, the claim is released, the file re-opens
 with canon == the live document, a scheduler task submitted during the save still completes (it waits for the
 claimed slot or uses the other).
@@ -27,7 +27,7 @@ import Part  # noqa: E402
 def main():
     src = Path(r"N:\FoamCAD\Pavilion_Shell.FCStd")
     if not src.exists():
-        check(True, "pavilion absent: skipped")
+        check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % src)
         return finish("worker_save_claim_check")
     from sched_pool_support import Rig
     spec = importlib.util.spec_from_file_location("Gui.save_driver_claim", HERE.parent / "Gui" / "save_driver.py")

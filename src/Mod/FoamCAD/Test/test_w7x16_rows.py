@@ -36,6 +36,8 @@ class Shift:
     def multiply(self, other):
         return Shift(self.x + other.x)
 
+    __mul__ = multiply
+
     def inverse(self):
         return Shift(-self.x)
 
@@ -44,6 +46,19 @@ class Placed(fakes.Obj):
     def __init__(self, doc, name, type_id):
         super().__init__(doc, name, type_id)
         self.__dict__["Placement"] = Shift()
+        self.__dict__["Document"] = doc
+
+    def touch(self):
+        pass
+
+    def __setattr__(self, name, value):  # as FreeCAD: a part's Group says who is in it
+        if name == "Group":
+            for obj in [o for o in self.Group if o not in value]:
+                self.removeObject(obj)
+            for obj in [o for o in value if o not in self.Group]:
+                self.addObject(obj)
+        else:
+            super().__setattr__(name, value)
 
     def removeObject(self, obj):  # as FreeCAD: leaving a component leaves its coordinate system
         super().removeObject(obj)
@@ -56,6 +71,9 @@ class Placed(fakes.Obj):
 
 
 class PlacedDoc(fakes.Doc):
+    def findObjects(self, _kind):  # noqa: N802 - FreeCAD API: no feature uses the body
+        return []
+
     def addObject(self, type_id, name):
         obj = super().addObject(type_id, name)
         placed = Placed(self, obj.Name, type_id)

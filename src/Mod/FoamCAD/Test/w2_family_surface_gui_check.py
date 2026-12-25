@@ -91,14 +91,8 @@ def main():
         return obj
 
     def canvas_widget():
-        for widget in window.findChildren(QtWidgets.QWidget):
-            if widget.isVisible() and widget.inherits('QOpenGLWidget'):
-                parent = widget.parentWidget()
-                while parent is not None and not parent.inherits('Gui::View3DInventorViewer'):
-                    parent = parent.parentWidget()
-                if parent is not None:
-                    return widget
-        return None
+        # BUG-5002: the active document's view, not the first canvas of the window (a document may be left open)
+        return Gui.ActiveDocument.ActiveView.graphicsView().viewport()
 
     def dock():
         found = window.findChild(QtWidgets.QDockWidget, 'FoamCADOptions')
@@ -402,7 +396,7 @@ def main():
         check(d is not None, 'Loft/invalid: the panel is open with one section')
         if d is not None:
             text = status(d)
-            check('WAITING' in text or 'need' in text.lower() or 'two' in text.lower(),
+            check('waiting' in text.lower() or 'need' in text.lower() or 'two' in text.lower(),
                   'Loft/invalid: one section is explained, not previewed (%r)' % text)
             key(canvas, Q.Key_Return)
             check(objects() == before and doc.UndoCount == undo0,
@@ -428,7 +422,7 @@ def main():
                 {k: v for k, v in d._foamcad_picks[0].rows.items() if v} if hasattr(d, '_foamcad_picks') else None,
                 text), flush=True)
             # three open edges are refused with the reason: a Boundary of three edges is a fill, and these do not close
-            check('refused' in text.lower() or 'not applied' in text.lower() or 'two or four' in text.lower() or 'WAITING' in text
+            check('refused' in text.lower() or 'not applied' in text.lower() or 'two or four' in text.lower() or 'waiting' in text.lower()
                   or 'edges' in text.lower() or 'not closed' in text.lower(),
                   'Boundary/invalid: three edges are explained (%r)' % text)
             key(canvas, Q.Key_Return)

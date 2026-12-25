@@ -20,6 +20,8 @@ if str(_HERE) not in sys.path:
 import FoamApp  # noqa: E402
 import Part  # noqa: E402
 
+from foamcad.cad import assembly_diagnostics as diagnostics  # noqa: E402
+from foamcad.cad import assembly_mates as mates  # noqa: E402
 from foamcad.cad import register_all  # noqa: E402
 from foamcad.capability import CapabilityRegistry  # noqa: E402
 from foamcad.facade import Actor, Command, Facade, Quantity, Source  # noqa: E402
@@ -318,6 +320,68 @@ def main() -> int:
     ok, message = refused(bench5, "CAD.ASSEMBLY.MATE.CREATE", "hinge axis", assembly=bench5.assembly,
                           reference1="HB.Face6", reference2="HL.Face5", mate_type="Angle", angle_max=deg(45))
     check("BUG-882 Angle range without hinge axes is refused naming them", ok, message)
+
+    # BUG-4959: a Distance or Angle mate at the values MATE.INFER measured (as the card shows them) moves nothing
+    for case, (kind, sub, turn) in enumerate((
+            ("Distance", "Face5", 0), ("Distance", "Face6", 0), ("Angle", "Face1", 0), ("Angle", "Face5", 0),
+            ("Angle", "Face6", 0), ("Angle", "Face6", 40), ("Angle", "Face6", 120), ("Angle", "Edge1", 50))):
+        bench6 = Bench(f"Measured{case}")
+        brick = bench6.part("Part::Box", "Brick", Length=20, Width=20, Height=10)
+        bench6.link(brick, "MA", ground=True)
+        loose = bench6.link(brick, "MB")
+        loose.Placement = FoamApp.Placement(FoamApp.Vector(3, 5, 37), FoamApp.Rotation(FoamApp.Vector(1, 0, 0), turn))
+        bench6.doc.recompute()
+        start = loose.Placement.toMatrix().A
+        seen = bench6.payload(bench6.run("CAD.ASSEMBLY.MATE.INFER", assembly=bench6.assembly,
+                                         reference1="MA.Face6", reference2="MB." + sub))
+        value = {"distance": mm(round(seen["distance_mm"], 3))} if kind == "Distance" else \
+            {"angle": deg(round(seen["angle_deg"], 3))}
+        bench6.mate("MA.Face6", "MB." + sub, mate_type=kind, **value)
+        moved = max(abs(a - b) for a, b in zip(start, loose.Placement.toMatrix().A))
+        check(f"BUG-4959 {kind} to {sub} turned {turn} deg at the measured value leaves the part", moved < 2e-3,
+              f"{value} moved {moved:.4g}")
+
+    # BUG-4964: Distance between two edges, at other values than the parts stand at, from collinear edges and in an
+    # assembly that holds the part already. Edge1 is upright, Edge4 lies in the base face along X or Y.
+    held = ("LA.Face6", "LB.Face5")
+    for label, base, turn, edges, value, face in (
+            ("measured", (3, 5, 37), 0, ("Edge1", "Edge1"), None, None), ("wider", (3, 5, 37), 0, ("Edge1", "Edge1"), 12, None),
+            ("negative", (3, 5, 37), 0, ("Edge1", "Edge1"), -12, None), ("0", (3, 5, 37), 0, ("Edge1", "Edge1"), 0, None),
+            ("opposed", (3, 5, 37), 180, ("Edge1", "Edge1"), 12, None), ("oblique", (3, 5, 37), 50, ("Edge1", "Edge1"), 12, None),
+            ("far", (900, -700, 300), 0, ("Edge1", "Edge1"), 15, None),
+            ("flip", (3, 5, 37), 0, ("Edge1", "Edge1"), 12, None), ("0, keep position", (3, 5, 37), 0, ("Edge1", "Edge1"), 0, None),
+            ("collinear", (0, 0, 17), 0, ("Edge1", "Edge1"), 12, None), ("collinear, no value", (0, 0, 17), 0, ("Edge1", "Edge1"), None, None),
+            ("nearly collinear", (0.01, 0.02, 17), 0, ("Edge1", "Edge1"), 12, None),
+            ("on a face", (3, 5, 10), 0, ("Edge1", "Edge1"), 25, held),
+            ("on a face, collinear along Y", (0, 0, 10), 0, ("Edge2", "Edge4"), 12, held),
+            ("on a face, collinear along X", (0, 0, 10), 0, ("Edge10", "Edge9"), 12, held)):
+        bench7 = Bench("Edges")
+        brick = bench7.part("Part::Box", "Brick", Length=20, Width=20, Height=10)
+        fixed = bench7.link(brick, "LA", ground=True)
+        loose = bench7.link(brick, "LB")
+        loose.Placement = FoamApp.Placement(FoamApp.Vector(*base), FoamApp.Rotation(FoamApp.Vector(1, 0, 0), turn))
+        bench7.doc.recompute()
+        if face:
+            bench7.mate(*face, mate_type="Coincident")
+        start = loose.Placement.toMatrix().A
+        now = mates.axis_to_axis(*(mates.classify_shape(world(o, e)) for o, e in zip((fixed, loose), edges)))
+        given = {} if value is None else {"distance": mm(value)}
+        given.update({"flip": True} if label == "flip" else {"keep_position": True} if "keep" in label else {})
+        made = bench7.execute("CAD.ASSEMBLY.MATE.CREATE", assembly=bench7.assembly, reference1="LA." + edges[0],
+                              reference2="LB." + edges[1], mate_type="Distance", **given)
+        d1, d2 = (mates.classify_shape(world(o, e)) for o, e in zip((fixed, loose), edges))
+        gap, want = mates.axis_to_axis(d1, d2), now if value is None else abs(value)
+        flush = not face or abs(face_gap(fixed, "Face6", loose, "Face5")) < 1e-6
+        moved = max(abs(a - b) for a, b in zip(start, loose.Placement.toMatrix().A))
+        check(f"BUG-4964 Distance between two edges: {label}", made.succeeded and abs(gap - want) < 1e-4
+              and mates.parallel(d1["dir"], d2["dir"]) and flush and (value is not None or moved < 1e-6)
+              and (label != "flip" or mates.angle_between(d1["dir"], d2["dir"], directed=True) > 3.14),
+              f"gap {gap:.6f} of {want:.6f}, moved {moved:.4g}, flush {flush} {made.message if not made.succeeded else ''}")
+        if made.succeeded and value == 12:
+            report = diagnostics.analyze_assembly(bench7.doc.getObject(bench7.assembly))
+            dof = 1 if face else 3
+            check(f"BUG-4964 {label}: the relation is counted", report["mechanism_dof"] == dof and not report["limits"],
+                  f"{report['mechanism_dof']} free, {report['limits']}")
 
     print(f"[SUMMARY] {sum(RESULTS)} pass, {len(RESULTS) - sum(RESULTS)} fail")
     return 0 if all(RESULTS) else 1

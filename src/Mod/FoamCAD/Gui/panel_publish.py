@@ -40,9 +40,9 @@ except ImportError:  # pragma: no cover
     from commands import invoke
     from panel import PanelFrame, spin_mm, unit_spin
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def _qt():
@@ -124,14 +124,14 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     project_id.setObjectName("FoamCADPublishProjectId")
     project_id.setPlaceholderText(tr("foamcad"))
     project_id.setToolTip(tr("Project identifier recorded in manifest.json; empty uses 'foamcad'."))
-    frame.row("Project id", project_id)
+    frame.row(tr("Project id"), project_id)
     require_fluid = QtGui.QCheckBox(tr("Require a published fluid volume"), body)
     require_fluid.setObjectName("FoamCADPublishRequireFluid")
     require_fluid.setChecked(True)
     require_fluid.setToolTip(tr("On: validation and publication refuse a model without a fluid volume. "
                              "Off: for external-boundary or surface-only packages. Kept, for every model, until "
                              "you change it."))
-    frame.row("Fluid volume", require_fluid)
+    frame.row(tr("Fluid volume"), require_fluid)
 
     # Advanced: the STL tessellation, with the shared number-plus-unit control.
     advanced = frame.advanced("Tessellation")
@@ -252,7 +252,9 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     findings.itemSelectionChanged.connect(lambda: _finding_chosen(dock))
     open_unassigned.clicked.connect(lambda: _open_unassigned())
 
-    window.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+    from .dock_style import add_right_dock  # noqa: PLC0415
+
+    add_right_dock(window, dock)
     # Shown and raised on first creation, matching the re-open path above.
     # Docks sharing the right-hand area are tabified by Qt, so a freshly added
     # one can land behind a sibling -- and a publication gate the user asked
@@ -263,14 +265,27 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     return dock
 
 
-def _invalidate_gate(reason="document changed"):  # pragma: no cover - GUI
+def retranslate():  # pragma: no cover - GUI
+    """After a change of the interface language: the dock is made again, as its words are set when it is made."""
+    dock = _find_dock()
+    if dock is None:
+        return
+    shown, project_id = dock.isVisible(), dock._foamcad_options["project_id"].text()
+    dock.setObjectName("")
+    dock.close()
+    dock.deleteLater()
+    if shown:
+        show_publish_panel()._foamcad_options["project_id"].setText(project_id)
+
+
+def _invalidate_gate(reason=""):  # pragma: no cover - GUI
     """Return the visual gate to NOT CHECKED after document state changes."""
     dock = _find_dock()
     if dock is None:
         return
     dock._foamcad_publish.setEnabled(False)
     dock._foamcad_gate.setText(
-        tr("NOT CHECKED is not a pass — %s; validate all required categories") % reason
+        tr("NOT CHECKED is not a pass — %s; validate all required categories") % (reason or tr("document changed"))
     )
     for row in range(dock._foamcad_categories.rowCount()):
         dock._foamcad_categories.item(row, 1).setText(tr("NOT CHECKED"))
@@ -391,11 +406,13 @@ class _StatusProxy:  # pragma: no cover - GUI
 
     def __init__(self, state):
         self._state = state
+        self.widget = state.widget
         self._text = ""
 
-    def setText(self, text):
+    def setText(self, text, refused=False):
+        """*refused*: the text says so in the interface language, which the words below are not in."""
         self._text = str(text)
-        ok = not any(word in self._text for word in self._PROBLEM)
+        ok = not refused and not any(word in self._text for word in self._PROBLEM)
         self._state.set_result(ok, self._text)
         # W7-R-H-002: the outcome is also said where the user is looking, whichever button asked for it.
         line = tr("[FoamCAD] Validate and Publish: %s\n") % self._text
@@ -444,7 +461,7 @@ def package_params(dock, *, project=False, tessellation=False):  # pragma: no co
 def _directory(dock):  # pragma: no cover - requires a GUI session
     path = str(dock._foamcad_directory.text()).strip()
     if not path:
-        dock._foamcad_status.setText(tr("choose a package directory first"))
+        dock._foamcad_status.setText(tr("choose a package directory first"), refused=True)
     return path
 
 
@@ -453,7 +470,9 @@ def _fill(table, rows, columns):  # pragma: no cover - requires a GUI session
     table.setRowCount(len(rows))
     for index, row in enumerate(rows):
         for column, key in enumerate(columns):
-            table.setItem(index, column, QtGui.QTableWidgetItem(str(row[key])))
+            item = QtGui.QTableWidgetItem(str(row[key]))
+            item.setToolTip(item.text())  # a finding is longer than its column
+            table.setItem(index, column, item)
     table.resizeColumnsToContents()
 
 
@@ -535,10 +554,11 @@ def _open_unassigned():  # pragma: no cover - GUI
     except ImportError:  # FoamCAD's flat module path
         from commands import show_result_in_inspect
 
+    doc = FoamApp.ActiveDocument
+
     def done(result):
-        show_result_in_inspect("Unassigned Faces", result, "Assign these faces before publication")
-        doc = FoamApp.ActiveDocument
-        if result is None or doc is None:
+        show_result_in_inspect(tr("Unassigned Faces"), result, tr("Assign these faces before publication"))
+        if result is None or doc is None or doc is not FoamApp.ActiveDocument:   # F-17-1
             return
         entities = [
             entity
@@ -602,7 +622,7 @@ def validate_package(dock, then=None):  # pragma: no cover - requires a GUI sess
             dock._foamcad_status.setText(
                 tr("validated; nothing was written") if not rows else
                 tr("%d blocking finding(s): %s -- each row names the entity and the step that "
-                "clears it") % (len(rows), rows[0]["explanation"])
+                "clears it") % (len(rows), rows[0]["explanation"]), refused=bool(rows)
             )
         outcome.append(rows)
         if then is not None:
@@ -610,6 +630,22 @@ def validate_package(dock, then=None):  # pragma: no cover - requires a GUI sess
 
     call(invoke, "PUB.VALIDATE_PACKAGE", done, **package_params(dock))
     return outcome[0] if outcome else []
+
+
+def _reason(result) -> str:
+    """Why *result* was refused, without the operation's id."""
+    from foamcad.facade.messages import result_user_text  # noqa: PLC0415
+
+    return kernel_words(result_user_text(result) or result.status)
+
+
+def _show_status(dock):  # pragma: no cover - requires a GUI session
+    """Scroll to the answer of the button just pressed: in a low window it stands below the tables, out of sight."""
+    def show():
+        if _alive(dock):
+            dock.widget().ensureWidgetVisible(dock._foamcad_status.widget)
+
+    _qt()[0].QTimer.singleShot(50, show)  # after the line has its new height
 
 
 def publish_package(dock):  # pragma: no cover - requires a GUI session
@@ -639,9 +675,9 @@ def publish_package(dock):  # pragma: no cover - requires a GUI session
             def refused(rows):
                 dock._foamcad_status.setText(
                     tr("publication refused (Contract E.4): %d blocking finding(s) below%s. "
-                    "Nothing was written.") % (
-                        len(rows), ": " + (rows[0]["explanation"] if rows else str(result.message or result.status)))
-                )
+                    "Nothing was written.") % (len(rows), ": " + rows[0]["explanation"]) if rows else
+                    tr("publication refused, nothing was written: %s") % _reason(result), refused=True)
+                _show_status(dock)
 
             validate_package(dock, then=refused)
             return
@@ -658,6 +694,7 @@ def publish_package(dock):  # pragma: no cover - requires a GUI session
         dock._foamcad_status.setText(
             "; ".join([tr("package written to %s") % directory] + tessellations)
         )
+        _show_status(dock)
 
     helpers.invoke_background("PUB.PUBLISH_PACKAGE", then=done, output_dir=directory,
                               **package_params(dock, project=True, tessellation=True))
@@ -683,9 +720,9 @@ def _generate(dock, operation_id, _then=None, **params):  # pragma: no cover - r
             def refused(rows):
                 dock._foamcad_status.setText(
                     tr("%s refused (Contract E.4): %d blocking finding(s) below%s")
-                    % (operation_id, len(rows),  # i18n-ok: an operation id
-                       ": " + (rows[0]["explanation"] if rows else str(result.message or result.status)))
-                )
+                    % (operation_id, len(rows), ": " + rows[0]["explanation"]) if rows else  # i18n-ok: an operation id
+                    tr("refused: %s") % _reason(result), refused=True)
+                _show_status(dock)
 
             validate_package(dock, then=refused)
         else:
@@ -693,6 +730,7 @@ def _generate(dock, operation_id, _then=None, **params):  # pragma: no cover - r
             dock._foamcad_status.setText(
                 tr("wrote %s") % ", ".join(a.path for a in result.artifacts if a.path)
             )
+            _show_status(dock)
         if _then is not None:
             _then(result)
 

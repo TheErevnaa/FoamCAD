@@ -77,11 +77,19 @@ def follows_background(colour, wanted) -> bool:
     return current in (STOCK_LINE, WHITE, BLACK) and current != wanted
 
 
+def names_to_recolour(colours, wanted, edges_decide=False) -> list:
+    """The names in *colours* ({FOLLOWING name: view colour or None}) that take the colour *wanted*. *edges_decide*:
+    vertices only with their edges. New objects have near-black vertices beside white edges, and a document with
+    edges that fit the background was made on such a background: it keeps its look (BUG-5014)."""
+    names = [n for n, colour in colours.items() if colour is not None and follows_background(colour, wanted)]
+    return [] if edges_decide and "LineColor" not in names else names
+
+
 def as_tuple(colour) -> tuple:
     return tuple(((int(colour) >> shift) & 0xFF) / 255.0 for shift in (24, 16, 8)) + (0.0,)
 
 
-def recolour_document(gui_doc, wanted) -> int:  # pragma: no cover - FoamCAD
+def recolour_document(gui_doc, wanted, edges_decide=False) -> int:  # pragma: no cover - FoamCAD
     """Give *gui_doc*'s objects whose line/point colour follows the background the colour *wanted* (packed).
 
     A display change only: the document's modified flag is left as it was. Returns the count of objects changed.
@@ -99,13 +107,10 @@ def recolour_document(gui_doc, wanted) -> int:  # pragma: no cover - FoamCAD
         array = getattr(view, "LineColorArray", None) or ()
         if len({tuple(c) for c in array}) > 1:
             continue  # per-edge colours from the file (ISSUE-22)
-        touched = False
-        for name in FOLLOWING:
-            colour = getattr(view, name, None)
-            if colour is not None and follows_background(colour, wanted):
-                setattr(view, name, as_tuple(wanted))
-                touched = True
-        changed += int(touched)
+        names = names_to_recolour({name: getattr(view, name, None) for name in FOLLOWING}, wanted, edges_decide)
+        for name in names:
+            setattr(view, name, as_tuple(wanted))
+        changed += bool(names)
     try:
         gui_doc.Modified = modified
     except Exception:  # noqa: BLE001
@@ -149,11 +154,13 @@ def _current_wanted():  # pragma: no cover - FoamCAD
 class _OpenObserver:  # pragma: no cover - FoamCAD
     """BUG-4640: a document opened later gets the same treatment once its view objects exist."""
 
-    def slotFinishRestoreDocument(self, doc):  # noqa: N802 - FoamCAD API
+    def slotCreatedDocument(self, doc):  # noqa: N802 - BUG-4770: no restore-finished slot reaches Python
         from PySide import QtCore  # noqa: PLC0415
 
+        from .scene_fx import nodes  # noqa: PLC0415
+
         name = doc.Name
-        QtCore.QTimer.singleShot(0, lambda: self._recolour(name))
+        QtCore.QTimer.singleShot(0, lambda: nodes.when_read(name, lambda _doc: self._recolour(name)))
 
     @staticmethod
     def _recolour(name):
@@ -165,7 +172,7 @@ class _OpenObserver:  # pragma: no cover - FoamCAD
             return
         gui_doc = FoamGui.getDocument(name)
         if gui_doc is not None:
-            recolour_document(gui_doc, wanted)
+            recolour_document(gui_doc, wanted, edges_decide=True)
 
 
 class _BackgroundObserver:  # pragma: no cover - FoamCAD

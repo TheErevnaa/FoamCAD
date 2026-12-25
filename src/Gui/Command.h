@@ -24,6 +24,7 @@
 #ifndef GUI_COMMAND_H
 #define GUI_COMMAND_H
 
+#include <limits>
 #include <list>
 #include <map>
 #include <string>
@@ -57,6 +58,7 @@
         auto __doc = _doc; \
         if (__doc && __doc->getName()) { \
             std::ostringstream _str; \
+            _str.precision(std::numeric_limits<double>::max_digits10); \
             _str << #_type ".getDocument('" << __doc->getName() << "')." << _cmd; \
             Gui::Command::runCommand(Gui::Command::Doc, _str.str().c_str()); \
         } \
@@ -115,6 +117,7 @@
         auto __obj = _obj; \
         if (__obj && __obj->isAttachedToDocument()) { \
             std::ostringstream _str; \
+            _str.precision(std::numeric_limits<double>::max_digits10); \
             _str << #_type ".getDocument('" << __obj->getDocument()->getName() << "').getObject('" \
                  << __obj->getNameInDocument() << "')." << _cmd; \
             Gui::Command::runCommand(Gui::Command::_cmd_type, _str.str().c_str()); \

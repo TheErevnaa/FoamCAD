@@ -136,6 +136,7 @@ def _make_card_class():  # pragma: no cover - GUI
 
     from ..commands import invoke
     from ..i18n import tr
+    from ..number_box import number_spin_box
     from . import gizmo_math as gm
 
     class _LightCard(QtWidgets.QFrame):
@@ -182,7 +183,7 @@ def _make_card_class():  # pragma: no cover - GUI
             layout.addLayout(self.form)
             self.rows: dict = {}
             self.intensity = self._slider("Intensity", tr("Intensity"), 0, 100)
-            self.intensity_box = QtWidgets.QDoubleSpinBox(self)  # PN13: the typed value beside the slider
+            self.intensity_box = number_spin_box(self)  # PN13: the typed value beside the slider
             self.intensity_box.setObjectName(CARD_NAME + "IntensityValue")
             self.intensity_box.setRange(0.0, 1.0)
             self.intensity_box.setSingleStep(0.05)
@@ -451,7 +452,7 @@ def _make_card_class():  # pragma: no cover - GUI
             rgb = self.display.values[self.light.Name].get("Color", m.DEFAULT_LIGHT_COLOR)
             start = QtGui.QColor.fromRgbF(*[float(c) for c in rgb])
             colour = QtWidgets.QColorDialog.getColor(start, self, tr("Light colour"))
-            if colour.isValid():
+            if colour.isValid() and self.light is not None:  # BUG-5047: the light can go under the dialog
                 self._commit_now({"color": [colour.redF(), colour.greenF(), colour.blueF()]})
 
         def _action(self, action):

@@ -212,6 +212,19 @@ class TestPanelHelpers(unittest.TestCase):
         self.assertEqual(self.ifc.format_storey_elevations(elevations), "Ground=0; First=3000")
         self.assertEqual(self.ifc.stored_spatial(object()), ({}, {}))
 
+    def test_a_cleared_class_and_storey_are_sent(self):
+        """BUG-4760: over what the object stores; a row left as it was adds nothing."""
+        row = {"name": "A", "include": True, "ifc_class": self.ifc.PROXY_CHOICE, "storey": " ",
+               "default_class": "IfcWall", "default_storey": "Level 1"}
+        same = dict(row, name="B", ifc_class="IfcWall", storey="Level 1")
+        params = self.ifc.export_params(dict(self.base), "C:/out/a.ifc", [row, same])
+        self.assertEqual(params["assignments"], {"A": {"class": "IfcBuildingElementProxy", "storey": ""}})
+
+    def test_the_class_list_has_every_class_the_export_writes(self):
+        from foamcad.publish.ifc_writer import CLASSES  # noqa: PLC0415
+
+        self.assertEqual(set(self.ifc.CLASS_CHOICES), set(CLASSES) | {self.ifc.PROXY_CHOICE})
+
     def test_suggested_classes_only_fill_proxy_rows(self):
         rows = [{"name": "A", "ifc_class": "(no class: proxy)"}, {"name": "B", "ifc_class": "IfcSlab"},
                 {"name": "C", "ifc_class": "(no class: proxy)"}]
@@ -383,7 +396,7 @@ class TestBimTab(unittest.TestCase):
         self.assertIn("bim_adapter.install()", source)  # commands_bim is imported when FoamCAD registers commands
         adapter = (MODULE / "Gui" / "bim_adapter.py").read_text(encoding="utf-8")
         self.assertIn("POST_APPLY.append(attach_arch_views)", adapter)
-        self.assertIn("QtCore.QTimer.singleShot(delay_ms, ensure_bim_commands)", adapter)
+        self.assertIn("when_usable(ensure_bim_commands)", adapter)  # BUG-4908: once the window can be used
 
     def test_new_operations_are_declared_and_registered(self):
         from foamcad.publish.handlers import HANDLERS  # noqa: PLC0415

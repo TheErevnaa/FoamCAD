@@ -29,9 +29,9 @@ try:
 except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
     from commands import _FoamCADCommand, invoke  # type: ignore[no-redef]
 try:
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 try:
     from . import scene_fx
     from .scene_fx import panels, scene_box as bounds
@@ -50,7 +50,8 @@ def _report(result, done) -> None:
     if getattr(result, "succeeded", False):
         user_message(tr("[FoamCAD] {done}\n").format(done=tr(done)))
     else:
-        user_warning(tr("[FoamCAD] {why}\n").format(why=getattr(result, "message", "") or tr("Not changed.")))
+        user_warning(tr("[FoamCAD] {why}\n").format(
+            why=kernel_words(getattr(result, "message", "")) or tr("Not changed.")))
 
 
 def _select_new(doc, before):

@@ -24,6 +24,7 @@
 #define PLANEGCS_GCS_H
 
 #include <Eigen/QR>
+#include <Eigen/SparseCore>
 
 #include "../../SketcherGlobal.h"
 #include "SubSystem.h"
@@ -148,7 +149,7 @@ private:
     int solve_DL(SubSystem* subsys, bool isRedundantsolving = false);
 
     void makeReducedJacobian(
-        Eigen::MatrixXd& J,
+        Eigen::SparseMatrix<double>& J,
         std::map<int, int>& jacobianconstraintmap,
         GCS::VEC_pD& pdiagnoselist,
         std::map<int, int>& tagmultiplicity
@@ -165,12 +166,35 @@ private:
     );
 
 #ifdef EIGEN_SPARSEQR_COMPATIBLE
+    /// What the diagnosis needs of a sparse QR decomposition besides its rank and R
+    struct PartwiseSparseQR
+    {
+        int rowsNum = 0;
+        int colsNum = 0;
+        Eigen::PermutationMatrix<Eigen::Dynamic, Eigen::Dynamic, int> permutation;
+
+        int rows() const
+        {
+            return rowsNum;
+        }
+        int cols() const
+        {
+            return colsNum;
+        }
+        const auto& colsPermutation() const
+        {
+            return permutation;
+        }
+        /// Decomposes A and returns its rank
+        int compute(const Eigen::SparseMatrix<double>& A, Eigen::SparseMatrix<double>& R);
+    };
+
     void makeSparseQRDecomposition(
-        const Eigen::MatrixXd& J,
+        const Eigen::SparseMatrix<double>& J,
         const std::map<int, int>& jacobianconstraintmap,
-        Eigen::SparseQR<Eigen::SparseMatrix<double>, Eigen::COLAMDOrdering<int>>& SqrJT,
+        PartwiseSparseQR& SqrJT,
         int& rank,
-        Eigen::MatrixXd& R,
+        Eigen::SparseMatrix<double>& R,
         bool transposeJ = true,
         bool silent = false
     );
@@ -185,24 +209,26 @@ private:
         int rank
     );
 
-    template<typename T>
+    template<typename T, typename RMatrix>
     void identifyConflictingRedundantConstraints(
         Algorithm alg,
         const T& qrJT,
         const std::map<int, int>& jacobianconstraintmap,
         const std::map<int, int>& tagmultiplicity,
         GCS::VEC_pD& pdiagnoselist,
-        Eigen::MatrixXd& R,
+        RMatrix& R,
         int constrNum,
         int rank,
         int& nonredundantconstrNum
     );
 
     void eliminateNonZerosOverPivotInUpperTriangularMatrix(Eigen::MatrixXd& R, int rank);
+    // the same numbers, but only the columns from rank on are kept
+    void eliminateNonZerosOverPivotInUpperTriangularMatrix(Eigen::SparseMatrix<double>& R, int rank);
 
 #ifdef EIGEN_SPARSEQR_COMPATIBLE
     void identifyDependentParametersSparseQR(
-        const Eigen::MatrixXd& J,
+        const Eigen::SparseMatrix<double>& J,
         const std::map<int, int>& jacobianconstraintmap,
         const GCS::VEC_pD& pdiagnoselist,
         bool silent = true
@@ -216,10 +242,10 @@ private:
         bool silent = true
     );
 
-    template<typename T>
+    template<typename T, typename RMatrix>
     void identifyDependentParameters(
         T& qrJ,
-        Eigen::MatrixXd& Rparams,
+        RMatrix& Rparams,
         int rank,
         const GCS::VEC_pD& pdiagnoselist,
         bool silent = true

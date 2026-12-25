@@ -52,6 +52,16 @@ class PairSummary(unittest.TestCase):
         self.assertIn("2 of 3", text)
         self.assertIn("5.00", text)
 
+    def test_a_failed_comparison_is_not_no_interference(self):  # BUG-4909
+        failed = {**row(None), "interferes": None, "comparison_failed": "the kernel gave up"}
+        text = commands_gp7.pair_summary("Interference", interference([failed], 0))
+        self.assertIn("comparison failed", text)
+        self.assertNotIn("no interference", text)
+        unknown = {**row(None), "interferes": True, "comparison_failed": ""}
+        text = commands_gp7.pair_summary("Interference", interference([row(0.0), unknown], 1))
+        self.assertIn("could not be measured", text)
+        self.assertIn("share 5.00", commands_gp7.pair_summary("Interference", interference([unknown, row(5.0)], 2)))
+
     def test_clearance_and_failure(self):
         done = result("clearance_report", {"pairs": [], "minimum_clearance_mm": 0.5})
         self.assertEqual(commands_gp7.pair_summary("Clearance", done), "Clearance: minimum 0.5 mm")
@@ -59,7 +69,7 @@ class PairSummary(unittest.TestCase):
 
     def test_both_tools_use_it(self):
         source = Path(commands_gp7.__file__).read_text(encoding="utf-8")
-        self.assertEqual(source.count("then=lambda result: _report_pair(self, result)"), 2)
+        self.assertEqual(source.count("then=lambda result: _report_pair(self, result, doc"), 2)
 
 
 class ClearanceLines(unittest.TestCase):

@@ -26,6 +26,7 @@ def main():
 
     src = Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(src))
+    from foamcad.scene.model import is_scene_object
 
     V = FoamApp.Vector
     passed = failed = 0
@@ -45,6 +46,10 @@ def main():
         while time.time() < end:
             app.processEvents()
             time.sleep(0.02)
+
+    def own(doc):
+        """The objects but the scene, lights and grid a new document gets by itself (PLAN-028 PF01)."""
+        return [o.Name for o in doc.Objects if not is_scene_object(o)]
 
     def find_dock():
         return window.findChild(QtWidgets.QDockWidget, "FoamCADOptions")
@@ -159,10 +164,10 @@ def main():
         result = preview_result(dock)  # BUG-3037: the preview is scheduled; its outcome arrives later
         check("Fillet: the Conic preview plans (%s)" % (result.message if result is not None else None),
               result is not None and str(result.status.value) == "PLANNED")
-        check("Fillet: preview commits nothing", len(doc.Objects) == 1 and abs(block.Shape.Volume - base) < 1e-9)
+        check("Fillet: preview commits nothing", len(own(doc)) == 1 and abs(block.Shape.Volume - base) < 1e-9)
         check("Fillet: Esc closes the tool", esc_closes(dock, fields["distance1"][0]))
         check("Fillet: Esc leaves the model and undo stack alone",
-              len(doc.Objects) == 1 and len(doc.UndoNames) == undo_before)
+              len(own(doc)) == 1 and len(doc.UndoNames) == undo_before)
 
         select(doc, ("Block", "Edge%d" % top_front))
         dock = open_tool("Fillet")

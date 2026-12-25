@@ -226,13 +226,12 @@ def run():
         dock._foamcad_preview()
         settle(200)
         status = dock._foamcad_status.text()
-        check('refused' not in status and 'FAILED' not in status, 'preview of the session (%r)' % status)
+        check(not any(word in status.lower() for word in ('refused', 'failed', 'not applied')), 'preview of the session (%r)' % status)
         dock._foamcad_apply_button.click()
         wait_idle(60.0)  # a routed commit lands when the scheduler is idle, not after a fixed wait
         settle(300)
         new = [o.Name for o in doc.Objects if o.Name not in names]
-        # W7-X35: D9 C14 keeps the tool armed after Done (Keep tool open is ticked by default); the polygon
-        # leaves when the tool is left
+        # the tool closes after Done, or stays armed with Keep tool open (OD-1); the polygon leaves when the tool is left
         check(new == ['SurfaceEdit'] and doc.UndoCount == undo + 1,
               'Done: one SurfaceEdit and one undo step (new %s, undo %d -> %d; tool kept armed %s)'
               % (new, undo, doc.UndoCount, is_open(dock)))

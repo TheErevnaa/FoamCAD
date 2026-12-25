@@ -9,7 +9,7 @@ The name/choice dialogs are answered by patching the module's ``_ask_*``
 helpers; every button press is the real ribbon action and every change the
 real facade op.
 """
-from job_wait import resolve as _settled  # noqa: E402 - 2D.2: a routed command's result, once it ended
+from job_wait import resolve as _settled, wait_idle  # noqa: E402 - 2D.2: a routed command's result, once it ended
 import os
 import tempfile
 import sys
@@ -77,6 +77,9 @@ def main():
             check("ribbon button %s exists" % name, control is not None)
             control.click()
         settle()
+        for _step in range(2):  # BUG-4924: a command lists in one job and applies in the next; 0.4 s was not always enough
+            wait_idle(60.0)
+            settle(0.1)
 
     def same(a, b, tol=1e-9):
         probe = (FoamApp.Vector(1, 2, 3), FoamApp.Vector(-4, 0.5, 7))

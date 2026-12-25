@@ -93,7 +93,7 @@ class PrimeDigestTests(unittest.TestCase):
             handle.write(b"x" * 10)
         self.assertEqual(master_mod.snapshot_digest(path), hashlib.sha256(b"x" * 10).hexdigest())
         self.readers.clear()
-        fake = type("M", (), {"root_digest": lambda self: "r"})()
+        fake = type("M", (), {"root_digest": lambda self: "r", "companions": []})()
         plan = master_mod.ReplicaMaster.plan_from_snapshot_file(fake, "p0", path, 3, sha256="abc")
         self.assertEqual((plan.messages[0].sha256, self.readers), ("abc", []))   # not read again
 

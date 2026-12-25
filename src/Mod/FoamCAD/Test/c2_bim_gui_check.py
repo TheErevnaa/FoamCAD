@@ -205,6 +205,10 @@ except (ImportError, AssertionError) as exc:
 
 # ------------------------------------------------------------------ IFC Import panel
 imp = new_doc('C2Import')
+for _turn in range(20):  # a new document gets its scene (one undo step of its own) a moment later: before the count
+    if imp.getObject('FoamCADScene') is not None:
+        break
+    settle(250)
 Gui.Selection.clearSelection()
 before = undo_count(imp)
 dock = commands_bim.show_import_panel(str(target))

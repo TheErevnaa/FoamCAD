@@ -200,8 +200,21 @@ def main():
             field = next(w for w, _ in d._foamcad_fields.values() if w.isEnabled())
             return d, field
 
-        # Enter alone must commit (otherwise the next cases would pass vacuously).
+        def typed(d):
+            """Type a value, so that one Enter commits (D5) and the second click has a commit to race with."""
+            box_ = d._foamcad_fields["upstream"][0]
+            box_.setFocus()
+            box_.selectAll()
+            QtTest.QTest.keyClicks(box_, "33")
+            return box_
+
+        # Enter alone must commit (otherwise the next cases would pass vacuously). D5 (owner 2026-11-24): on
+        # untouched values the first Enter asks, the second commits.
         d, field = fresh(False)
+        QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
+        pump(20)
+        check("the first Enter on untouched values commits nothing (%d -> %d)" % (base[0], doc.UndoCount),
+              doc.UndoCount == base[0])
         QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
         pump(60)
         check("Enter alone commits exactly one undo step (%d -> %d)" % (base[0], doc.UndoCount),
@@ -211,6 +224,7 @@ def main():
 
         # Enter, then OK before the queued Enter has run: the tool closes after the first.
         d, field = fresh(False)
+        field = typed(d)
         QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
         d._foamcad_apply_button.click()
         pump(60)
@@ -221,6 +235,7 @@ def main():
 
         # Same with Keep tool open: the closed flag, the only guard, never trips.
         d, field = fresh(True)
+        field = typed(d)
         QtTest.QTest.keyClick(field, QtCore.Qt.Key_Return)
         d._foamcad_apply_button.click()
         pump(60)

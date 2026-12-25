@@ -6,10 +6,12 @@ stayed in `_running`, and the worker's late report went through `on_report` -> `
 `facade.document.Name` of the deleted document ("ReferenceError: Cannot access attribute 'Name' of deleted
 object", live on build 2). Plain CPython with fakes.
 """
+import gc
 import os
 import sys
 import types
 import unittest
+import weakref
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -114,6 +116,20 @@ class ClosedDocumentReport(unittest.TestCase):
         self.facade.document.closed = True
         self.scheduler.on_report(task.task_id, _late_report())
         self.assertEqual(self.facade.adopted, [])
+
+    def test_a_late_answer_does_not_keep_the_closed_history(self):
+        """BUG-5052: a worker's answer queued for the GUI thread held the scheduler, and with it the session."""
+        self.scheduler.submit(_command())
+        task, scheduler = self.scheduler._running[0], self.scheduler
+        queue = [lambda: scheduler.on_report(task.task_id, _late_report())]
+        self._close()
+        self.scheduler.shutdown()
+        self.scheduler.shutdown()                       # a second time changes nothing
+        history = weakref.ref(self.facade)
+        self.facade = None
+        gc.collect()
+        self.assertIsNone(history(), "the queued answer keeps the closed document's session")
+        queue[0]()
 
 
 class AbandonedPreviewDeadline(unittest.TestCase):

@@ -1,10 +1,19 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """Reuse exact state digests until native document notifications invalidate them."""
 
+from foamcad.scene.model import GRID_OBJECT, LIGHT_OBJECT, SCENE_OBJECT
+
 
 #: Properties whose change is a model change for `generation` (PLAN-021: the stamp a tool form is checked
 #: against). Name and type changes arrive as created/deleted objects.
 MODEL_PROPERTIES = frozenset({"Shape", "Placement"})
+#: BUG-5028: the display scene is not the model. A new document gets its scene a moment after it opens; a tool
+#: opened before that is not stale for it. By name: at slotCreatedObject the type property is not there yet.
+SCENE_NAMES = (SCENE_OBJECT, LIGHT_OBJECT, GRID_OBJECT)
+
+
+def _of_scene(obj):
+    return str(getattr(obj, 'Name', '')).startswith(SCENE_NAMES)
 
 
 class ModelStateCache:
@@ -44,11 +53,13 @@ class ModelStateCache:
 
     def slotChangedObject(self, obj, *args):
         self.invalidate(obj.Document)
-        if not args or str(args[0]) in MODEL_PROPERTIES:
+        if (not args or str(args[0]) in MODEL_PROPERTIES) and not _of_scene(obj):
             self.bump(obj.Document)
 
     def slotCreatedObject(self, obj, *_args):
-        self.changed(obj.Document)
+        self.invalidate(obj.Document)
+        if not _of_scene(obj):
+            self.bump(obj.Document)
 
     slotDeletedObject = slotCreatedObject
     slotRecomputedDocument = invalidate  # a recompute that changed geometry set Shape: counted there

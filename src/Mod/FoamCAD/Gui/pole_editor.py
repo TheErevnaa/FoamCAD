@@ -23,9 +23,9 @@ import functools
 import math
 from collections.abc import Mapping
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 #: How a drag moves the picked poles.
 MODES = ("View plane", "X", "Y", "Z", "Normal")
@@ -158,7 +158,7 @@ def _filter_class():  # pragma: no cover - GUI
                     return session.move(pixel)
                 return session.release()
             except Exception as exc:  # noqa: BLE001 - never break the view's mouse
-                session.status(f"pole editor: {exc}")
+                session.status(f"pole editor: {kernel_words(exc)}")
                 return False
 
     return MouseFilter
@@ -268,7 +268,7 @@ class PoleSession:  # pragma: no cover - GUI
             try:
                 moves, _notes = se.symmetric_moves(moves, self.base, self.plane)
             except Exception as exc:  # noqa: BLE001 - shown; the op refuses it too
-                self.status(str(exc))
+                self.status(kernel_words(exc))
         return {k: _add(p, moves.get(k, (0.0, 0.0, 0.0))) for k, p in self.base.items()}
 
     def rebase(self, base, normals=None):
@@ -509,6 +509,21 @@ def attach(dock, session):  # pragma: no cover - GUI
     dock._foamcad_pole_lifetime = _lifetime_class()(dock, session)
     dock.installEventFilter(dock._foamcad_pole_lifetime)
     dock._foamcad_pole_session = session
+    import FoamApp  # noqa: PLC0415
+
+    document = FoamApp.ActiveDocument
+
+    def view_closed():
+        """F-13-6: the form stays while its document has another view, but no click reaches it any more."""
+        if session.filter is None or document not in FoamApp.listDocuments().values():
+            return
+        session.close()
+        from .options_host import report_status  # noqa: PLC0415
+
+        report_status(dock, tr("The view this tool was opened in is closed. Type the values, or open the tool again "
+                               "to work in the view that is left."))
+
+    session.viewport.destroyed.connect(lambda *_a: _qt().QTimer.singleShot(0, view_closed))
     return session
 
 

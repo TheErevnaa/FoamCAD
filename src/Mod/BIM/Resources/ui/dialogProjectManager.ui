@@ -198,7 +198,7 @@
           <item>
            <layout class="QGridLayout" name="gridLayout">
             <item row="3" column="1">
-             <widget class="QDoubleSpinBox" name="siteLongitude">
+             <widget class="Gui::DecimalSpinBox" name="siteLongitude">
               <property name="toolTip">
                <string>The east longitude of this site</string>
               </property>
@@ -248,7 +248,7 @@
              </widget>
             </item>
             <item row="5" column="1">
-             <widget class="QDoubleSpinBox" name="siteDeviation">
+             <widget class="Gui::DecimalSpinBox" name="siteDeviation">
               <property name="toolTip">
                <string>The difference between the up direction of this site and the true north direction</string>
               </property>
@@ -299,7 +299,7 @@
              </widget>
             </item>
             <item row="2" column="1">
-             <widget class="QDoubleSpinBox" name="siteLatitude">
+             <widget class="Gui::DecimalSpinBox" name="siteLatitude">
               <property name="toolTip">
                <string>The north latitude of this site</string>
               </property>
@@ -741,6 +741,11 @@
   </layout>
  </widget>
  <customwidgets>
+  <customwidget>
+   <class>Gui::DecimalSpinBox</class>
+   <extends>QDoubleSpinBox</extends>
+   <header>Gui/SpinBox.h</header>
+  </customwidget>
   <customwidget>
    <class>Gui::InputField</class>
    <extends>QLineEdit</extends>

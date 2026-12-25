@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import FoamApp
 import FoamGui
-from foamcad.cad import link_array
+from foamcad.cad import history, link_array
 
 try:  # pragma: no cover - whichever layout the runtime uses
     from .commands import (CIRCULAR_WORLD_AXES, LateCentroid, _SelectionCommand, _named, _picked_refs,
@@ -307,26 +307,85 @@ def open_link_array_edit(obj, _stored=None):  # pragma: no cover - GUI
     operation = LinkArrayEdit.operation_id
     kind = link_array.kind_of(obj)
     count, count2 = link_array.counts_of(obj, kind)
-    fields = edit_fields(OptionField, obj, kind, count, count2)
+    edges = straight_refs(_picked_refs("Edge", skip=(obj.Name,)))
+    if kind == "circular":
+        edges = circular_axis_refs(_picked_refs("Edge", skip=(obj.Name,)) + _picked_refs("Face", skip=(obj.Name,)),
+                                   obj.Name, False)
+    fields = edit_fields(OptionField, obj, kind, count, count2, tuple(edges))
+    opened = {field.name: field.default for field in fields}
 
     def params(values):
-        return {key: value for key, value in values.items() if key in link_array.EDIT_KEYS[kind] + ("expand",)}
+        return edit_params(values, kind, opened)
 
-    return show_options(
+    dock = show_options(
         "Pattern", tr("Edit %s") % obj.Label, fields,
         lambda values: invoke(operation, array=obj.Name, **params(values)),
         preview=lambda values: preview(operation, array=obj.Name, **params(values)),
-        prompt=tr("Change the counts, spacing, angle or alignment."),
+        prompt=tr("Change the counts, directions, spacing, angle or alignment."),
     )
+    if dock is not None and kind == "circular":
+        axis_box = dock._foamcad_fields["axis"][0]
+        linked = getattr(obj, "AxisEdge", None) is not None  # the edge gives the centre too
+
+        def show_centre(*_):
+            axis = axis_box.currentText()
+            for name in ("centre_x", "centre_y", "centre_z"):
+                dock._foamcad_show_field(name, axis in CIRCULAR_WORLD_AXES or (axis == STORED_AXIS and not linked))
+
+        axis_box.currentIndexChanged.connect(show_centre)
+        show_centre()
+    return dock
 
 
-def edit_fields(OptionField, obj, kind, count, count2):  # noqa: N803 - the options host's class
+#: BUG-4788: the direction an array has when it is no world axis (a picked edge's, say).
+STORED_AXIS = "Current direction"
+
+
+def stored_axis(direction, linked) -> str:
+    """The Axis choice an array opens on: X, Y or Z when it runs along +X, +Y or +Z and follows no edge."""
+    if not linked and direction.Length > 1e-9:
+        for name, value in (("X", direction.x), ("Y", direction.y), ("Z", direction.z)):
+            if value / direction.Length > 1.0 - 1e-12:
+                return name
+    return STORED_AXIS
+
+
+def edit_params(values, kind, opened) -> dict:
+    """The form's values as CAD.PATTERN.LINK_EDIT keys. BUG-4788: a direction or centre is sent only when it was
+    changed from what the form ``opened`` with, so an untouched one, an edge's included, stays as it is."""
+    params = {key: value for key, value in values.items() if key in link_array.EDIT_KEYS[kind] + ("expand",)}
+    turned = {key for key in ("axis", "axis2") if key in params and params[key] not in (opened[key], STORED_AXIS)}
+    if "axis" in turned and params.get("axis2") == params["axis"] and params["count2"] > 1:
+        turned.add("axis2")  # both named alike: the operation says so, instead of choosing a second direction
+    for key in {"axis", "axis2"} - turned:
+        params.pop(key, None)
+    if kind == "circular":
+        from foamcad.cad.units import to_mm
+
+        centre = [values["centre_" + key] for key in "xyz"]
+        moved = any(abs(to_mm(value) - opened["centre_" + key]) > 1e-6 for key, value in zip("xyz", centre))
+        if values["axis"] in tuple(CIRCULAR_WORLD_AXES) + (STORED_AXIS,) and (moved or "axis" in turned):
+            params["centre"] = centre
+    return params
+
+
+def edit_fields(OptionField, obj, kind, count, count2, edges=()):  # noqa: N803 - the options host's class
     """The Edit Link Array form for ``kind``, opened at the array's current values."""
+
+    def axis_field(name, label, direction, link):
+        stored = stored_axis(direction, getattr(obj, link, None) is not None)
+        choices = ((STORED_AXIS,) if stored == STORED_AXIS else ()) + edges + ("X", "Y", "Z")
+        return OptionField(name, label, "choice", stored, choices, remember=False,
+                           help="X/Y/Z, or an edge picked before the form opens; "
+                                "Current direction keeps the one the array has")
+
     expand = OptionField("expand", "Show instances in the tree", "bool", bool(obj.ExpandArray), remember=False)
     if kind == "linear":
         return (
             OptionField("count", "Count", "int", count, minimum=1, maximum=link_array.MAX_INSTANCES, remember=False),
             OptionField("spacing", "Spacing", default=round(obj.IntervalX.Length, 6), remember=False),
+            axis_field("axis", "Axis", obj.IntervalX, "AxisEdge"),
+            axis_field("axis2", "Second direction", obj.IntervalY, "Axis2Edge"),
             OptionField("count2", "Count 2", "int", count2, minimum=1, maximum=link_array.MAX_INSTANCES,
                         remember=False),
             OptionField("spacing2", "Spacing 2", default=round(obj.IntervalY.Length, 6), remember=False),
@@ -337,6 +396,10 @@ def edit_fields(OptionField, obj, kind, count, count2):  # noqa: N803 - the opti
             OptionField("count", "Count", "int", count, minimum=2, maximum=link_array.MAX_INSTANCES, remember=False),
             OptionField("angle", "Total angle", "angle", float(obj.Angle), minimum=-360.0, maximum=360.0,
                         remember=False),
+            axis_field("axis", "Axis", obj.Axis, "AxisEdge"),
+            OptionField("centre_x", "Centre X", "length", round(obj.Center.x, 6), remember=False),
+            OptionField("centre_y", "Centre Y", "length", round(obj.Center.y, 6), remember=False),
+            OptionField("centre_z", "Centre Z", "length", round(obj.Center.z, 6), remember=False),
             expand,
         )
     if kind == "path":
@@ -356,6 +419,76 @@ COMMANDS: dict[str, type] = {
     "FoamCAD_LinkArraySuppress": LinkArraySuppress,
     "FoamCAD_LinkArrayEdit": LinkArrayEdit,
 }
+
+
+class _RestoreOffer:  # pragma: no cover - GUI
+    """Once a file is read: offer to put the elements of its arrays back that stand at 0, 1, 2 mm (F-16-2), and name
+    the patterns that still show the shape of their suppressed features (F-3-1)."""
+
+    def __init__(self):
+        self.boxes = []
+
+    def slotCreatedDocument(self, document):  # noqa: N802 - FoamCAD API
+        from PySide import QtCore  # noqa: PLC0415
+
+        from .scene_fx import nodes  # noqa: PLC0415
+
+        name = document.Name
+        QtCore.QTimer.singleShot(0, lambda: nodes.when_read(name, self.look))
+
+    def look(self, document):
+        if document.Temporary:
+            return
+        self._name_patterns(document)
+        names = link_array.misplaced(document)
+        if not names:
+            return
+        from PySide import QtWidgets  # noqa: PLC0415
+
+        box = self._box("FoamCADLinkArrayRestore", tr("Link array"))
+        box.setText(tr("The elements of {name} stand at 0, 1, 2 mm instead of the places of the array. "
+                       "Restore puts them back.").format(name=", ".join(document.getObject(n).Label for n in names)))
+        restore = box.addButton(tr("Restore"), QtWidgets.QMessageBox.AcceptRole)
+        box.addButton(tr("Not now"), QtWidgets.QMessageBox.RejectRole)
+
+        def finished(_result):
+            self.boxes.remove(box)
+            if box.clickedButton() is restore and document.Name in FoamApp.listDocuments():
+                FoamApp.setActiveDocument(document.Name)
+                for name in names:
+                    invoke(LinkArrayEdit.operation_id, array=name, restore=True)
+
+        box.finished.connect(finished)
+        self.boxes.append(box)
+        box.show()
+
+    @staticmethod
+    def _box(name, title):
+        from PySide import QtWidgets  # noqa: PLC0415
+
+        box = QtWidgets.QMessageBox(FoamGui.getMainWindow())
+        box.setObjectName(name)
+        box.setIcon(QtWidgets.QMessageBox.Warning)
+        box.setWindowTitle(title)
+        box.setModal(False)
+        return box
+
+    def _name_patterns(self, document):
+        names = history.outdated_patterns(document)
+        if not names:
+            return
+        box = self._box("FoamCADOldPatternShape", tr("Pattern"))
+        box.setText(tr("{name} still shows its old shape although all its features are suppressed. To bring it up to "
+                       "date, right-click it in the tree, choose Mark to Recompute and press F5.")
+                    .format(name=", ".join(document.getObject(n).Label for n in names)))
+        box.finished.connect(lambda _result: self.boxes.remove(box))
+        self.boxes.append(box)
+        box.show()
+
+
+_RESTORE_OFFER = _RestoreOffer()
+if FoamApp.GuiUp:
+    FoamApp.addDocumentObserver(_RESTORE_OFFER)
 
 
 def is_link_array(obj) -> bool:

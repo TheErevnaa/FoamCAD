@@ -3,8 +3,8 @@
 change only while it holds a typed edit (options_host `_foamcad_pending_edit`, agent_session.panel_holds_document).
 
 Steps (input tools only; fixtures and the agent's changes over MCP):
-1. Pull on Box1's top face with "Keep tool open" ticked (D9 C14): type a distance, Enter commits one undo step and
-   the tool stays open.
+1. Pull on Box1's top face, "Keep tool open" ticked by hand (OD-1, owner 2026-12-19, replaces D9 C14: one click on the
+   ribbon is one use): type a distance, Enter commits one undo step and the tool stays open.
 2. With nothing typed since, MCP DIRECT.PULL.PLANAR on Box2 commits (one undo step, no BUSY_DOCUMENT).
 3. BUG-3237: the idle panel then reads the agent's change back: it opens again on the same target and is not
    left saying the model changed (stale, "Reopen this tool").
@@ -59,8 +59,9 @@ def scenario(live, lane):
     live.esc_to_idle()
     live.select("Box1.Face6")
     live.open_tool("FoamCAD_Pull")
-    keep = live.keep_open()
-    lane.check(keep is True, "Pull opens with Keep tool open ticked (D9 C14)", str(keep))
+    lane.check(live.keep_open() is False, "Pull opens with Keep tool open unticked after one click (OD-1)", str(live.keep_open()))
+    live.ptr(action="click", widget="FoamCADOptions", item="Keep tool open", wait_ms=500)
+    lane.check(live.keep_open() is True, "a click ticks Keep tool open", str(live.keep_open()))
     u0 = live.undo() or 0
     live.set_field("distance", "5 mm", then="Return")
     u1 = wait_undo(live, u0 + 1)

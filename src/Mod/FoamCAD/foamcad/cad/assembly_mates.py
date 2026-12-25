@@ -27,6 +27,7 @@ from typing import Any
 from ..facade.dispatch import HandlerContext
 from ..facade.envelope import OperationArtifact
 from . import joint_data
+from .assembly_diagnostics import NOT_HELD
 
 TOL = 1.0e-6          # mm
 ANGLE_TOL = 1.0e-4    # rad
@@ -131,6 +132,13 @@ def describe_kind(kind: str, origin=None, direction=None, radius=None, concave=F
             "concave": bool(concave)}
 
 
+def axis_pair(k1: dict, k2: dict) -> bool:
+    """BUG-4970: two axes the native Distance joint holds parallel at a gap: two edges, straight or circular, or two
+    cylindrical faces (pure)."""
+    kinds = {k1["kind"], k2["kind"]}
+    return kinds <= {"line", "circle"} or kinds == {"cylinder"}
+
+
 #: Tangent pairs the native Distance joint holds (AssemblyObject::makeMbdJointDistance gives
 #: each a surface-distance case); a cone has none there (it falls to the default Planar joint).
 TANGENT_PAIRS = ({"plane", "cylinder"}, {"plane", "sphere"}, {"cylinder"},
@@ -153,12 +161,16 @@ def tangent_distance(k1: dict, k2: dict) -> float:
     return -2.0 * float(inner["radius"])
 
 
+def tangent_apart(d1: dict, d2: dict) -> float:
+    """How far apart the axes or centres of two touching curved faces are (pure)."""
+    r1, r2 = float(d1["radius"]), float(d2["radius"])
+    return abs(r1 - r2) if bool(d1.get("concave")) != bool(d2.get("concave")) else r1 + r2
+
+
 def tangent_residual(d1: dict, d2: dict) -> float:
     """mm the solved curved-curved pair is from touching (pure); 1e3 if the axes are not parallel."""
     kinds = (d1["kind"], d2["kind"])
-    r1, r2 = float(d1["radius"]), float(d2["radius"])
-    c1, c2 = bool(d1.get("concave")), bool(d2.get("concave"))
-    want = abs(r1 - r2) if c1 != c2 else r1 + r2
+    want = tangent_apart(d1, d2)
     if kinds == ("cylinder", "cylinder"):
         if not parallel(d1["dir"], d2["dir"]):
             return 1.0e3
@@ -211,7 +223,7 @@ def infer_mate(k1: dict, k2: dict) -> dict:
                         "Distance", "Parallel")
         if parallel(cyl["dir"], pl["dir"]):
             return done("Perpendicular", "a cylinder axis normal to a planar face (a pin on a "
-                        "plate)", "Distance")
+                        "plate)")
         return done("Angle", "a cylinder axis tilted against a planar face", "Distance")
     if a == "sphere" and b == "sphere":
         return done("Concentric", "two spherical faces share their centre", "Ball", "Tangent",
@@ -234,8 +246,9 @@ def infer_mate(k1: dict, k2: dict) -> dict:
                 return done("Perpendicular", "two axes at right angles", "Angle")
             return done("Angle", "two axes at an angle", "Perpendicular")
         extra = ("Tangent",) if a == b == "cylinder" else ()
+        extra += ("Distance",) if axis_pair(k1, k2) else ()
         return done("Concentric", "two cylindrical/circular elements share one axis",
-                    *extra, "Distance", "Parallel", axis_distance_mm=axis_to_axis(k1, k2))
+                    *extra, "Parallel", axis_distance_mm=axis_to_axis(k1, k2))
     if {a, b} <= {"plane"} | set(AXIS_KINDS) and "plane" in (a, b):
         axis = k1 if b == "plane" else k2
         plane = k2 if b == "plane" else k1
@@ -306,14 +319,20 @@ def native_plan(mate: str, k1: dict | None, k2: dict | None) -> dict:
         if a not in ok or b not in ok:
             raise ValueError("%s needs faces or edges, got %s and %s" % (mate, a, b))
         return {"joints": [{"type": mate}], "note": ""}
+    if mate == "Distance" and axis_pair(k1, k2):  # BUG-4964, 4970: `hold_axes`
+        return {"joints": [{"type": "Distance"}], "note": ""}
     if mate == "Distance":
+        if {a, b} == {"plane", "cylinder"} and parallel(k1["dir"], k2["dir"]):
+            raise ValueError("Distance to the side of a cylinder needs its axis along the planar face; here it stands "
+                             "square to the face. Pick the flat end of the cylinder, or turn the part first")
         if (a, b) in (("plane", "plane"), ("plane", "point"), ("point", "plane"),
                       ("point", "point"), ("sphere", "sphere")) or {a, b} in (
                           {"plane", "cylinder"}, {"plane", "sphere"}):
             return {"joints": [{"type": "Distance"}], "note": ""}
         raise ValueError(
-            "Distance holds plane-to-plane, point-to-plane, point-to-point, sphere centres and "
-            "cylinder/sphere-to-plane (surface distance); %s against %s has no native relation"
+            "Distance holds plane-to-plane, point-to-plane, point-to-point, sphere-to-sphere and "
+            "cylinder/sphere-to-plane (surface distance), two cylinders or two edges, straight or circular; "
+            "%s against %s has no native relation"
             % (a, b))
     if mate == "Lock":
         return {"joints": [{"type": "Fixed"}], "note": ""}
@@ -447,8 +466,10 @@ def _world_to_assembly(assembly, ref):
 
 
 def _solve(assembly) -> int:
+    """The native solver code; 0 as well when a joint does not hold (-7), because the callers measure that themselves."""
     solver = getattr(assembly, "solve", None)
-    return int(solver(False)) if callable(solver) else 0
+    code = int(solver(False)) if callable(solver) else 0
+    return 0 if code == NOT_HELD else code
 
 
 def _signed_gap(d1: dict, d2: dict) -> float:
@@ -457,7 +478,33 @@ def _signed_gap(d1: dict, d2: dict) -> float:
         return point_to_plane(d2["origin"], d1["origin"], d1["dir"])
     if d2["kind"] == "plane":
         return point_to_plane(d1["origin"], d2["origin"], d2["dir"])
+    if axis_pair(d1, d2):  # BUG-4964: between the edges, not between their start points
+        return axis_to_axis(d1, d2)
     return _norm(_sub(d2["origin"], d1["origin"]))
+
+
+def surface_offset(d1: dict, d2: dict) -> float:
+    """BUG-4965, 4970: how much farther than its value a Distance mate holds the axes or centres: the radius of each
+    cylinder and sphere, and of a circular edge against another edge, because the native joint holds the gap between
+    them (pure)."""
+    round_kinds = ("cylinder", "sphere", "circle") if axis_pair(d1, d2) else ("cylinder", "sphere")
+    return sum(float(d["radius"]) for d in (d1, d2) if d["kind"] in round_kinds)
+
+
+def beside_plane(d1: dict, d2: dict) -> bool:
+    """A planar face with a point, cylinder or sphere, which can stand on either side of it (pure)."""
+    return "plane" in (d1["kind"], d2["kind"]) and bool({d1["kind"], d2["kind"]} & {"point", "cylinder", "sphere"})
+
+
+def measured(d1: dict, d2: dict) -> dict:
+    """The distance (mm) and the angle (deg) the two references stand at: what a Distance or Angle mate made
+    without a value holds (pure)."""
+    out = {}
+    if d1.get("origin") is not None and d2.get("origin") is not None:
+        out["distance_mm"] = abs(_signed_gap(d1, d2)) - surface_offset(d1, d2)
+    if d1.get("dir") is not None and d2.get("dir") is not None:
+        out["angle_deg"] = math.degrees(angle_between(d1["dir"], d2["dir"], directed=True))
+    return out
 
 
 def cone_plane_residual(d1: dict, d2: dict) -> float:
@@ -514,6 +561,8 @@ def residual(mate: str, d1: dict, d2: dict, *, distance=None, angle_deg=None) ->
     if mate in ("Coincident", "Distance", "Tangent"):
         want = (distance or 0.0) if mate != "Tangent" else 0.0
         kinds = {d1["kind"], d2["kind"]}
+        if mate == "Distance" and axis_pair(d1, d2):
+            return abs(axis_to_axis(d1, d2) - surface_offset(d1, d2) - want) if parallel(d1["dir"], d2["dir"]) else 1.0e3
         if mate == "Tangent" and "plane" not in kinds and kinds <= {"cylinder", "sphere"}:
             return tangent_residual(d1, d2)
         if mate == "Tangent" and kinds == {"plane", "cone"}:
@@ -529,8 +578,10 @@ def residual(mate: str, d1: dict, d2: dict, *, distance=None, angle_deg=None) ->
             if not parallel(d1["dir"], d2["dir"]):
                 return 1.0e3
             return abs(abs(point_to_plane(d2["origin"], d1["origin"], d1["dir"])) - abs(want))
-        if kinds == {"plane", "point"}:
-            return abs(abs(_signed_gap(d1, d2)) - abs(want))
+        if beside_plane(d1, d2) or kinds == {"sphere"}:
+            if "cylinder" in kinds and not perpendicular(d1["dir"], d2["dir"]):
+                return 1.0e3  # the axis is not parallel to the plane
+            return abs(abs(_signed_gap(d1, d2)) - abs(want + surface_offset(d1, d2)))
         if d1["kind"] == "line" and d2["kind"] == "line":
             return axis_to_axis(d1, d2) if parallel(d1["dir"], d2["dir"]) else 1.0e3
         return abs(_norm(_sub(d2["origin"], d1["origin"])) - abs(want))
@@ -577,8 +628,9 @@ def _connector_axis(joint, index):
     return (z.x, z.y, z.z)
 
 
-def _new_joint(ctx, assembly, joint_type, ref1, ref2, name, *, keep_position=False):
-    """One native joint, built exactly as CAD.ASSEMBLY.JOINT.CREATE builds it."""
+def _new_joint(ctx, assembly, joint_type, ref1, ref2, name, *, keep_position=False, connect=None):
+    """One native joint, built exactly as CAD.ASSEMBLY.JOINT.CREATE builds it. ``connect(joint, ref1, ref2)``
+    sets its references in place of the native way."""
     from . import assembly_joint_repair as joint_repair
     AO = _AO()
     JointObject, _utils = AO._native_joint_modules()
@@ -590,7 +642,10 @@ def _new_joint(ctx, assembly, joint_type, ref1, ref2, name, *, keep_position=Fal
     JointObject.Joint(joint, JointObject.JointTypes.index(joint_type))
     joint.Label = name
     AO._attach_native_view(joint, "ViewProviderJoint")
-    if keep_position:
+    if connect is not None:
+        connect(joint, ref1, ref2)
+        ref1, ref2 = joint.Reference1, joint.Reference2
+    elif keep_position:
         AO._connect_in_place(joint, ref1, ref2)
     else:
         joint.Proxy.setJointConnectors(joint, [ref1, ref2])
@@ -635,6 +690,7 @@ def infer(ctx: HandlerContext) -> None:
     ref1, ref2 = _refs(ctx, assembly, ("reference1", "reference2"))
     d1, d2 = descriptor(assembly, ref1), descriptor(assembly, ref2)
     result = infer_mate(d1, d2)
+    result.update(measured(d1, d2))  # BUG-4959: whatever mate is inferred, Distance and Angle can start from here
     result["reference_kinds"] = [d1["kind"], d2["kind"]]
     result["native_type"] = NATIVE_TYPE.get(result["mate"] or "", "Distance")
     ctx.artifacts.append(OperationArtifact(kind="assembly_operation",
@@ -690,30 +746,112 @@ def kept_point_shift(before, after) -> tuple:
     return tuple(b - a for a, b in zip(after, before))
 
 
-def _flip_in_place(joint, ref1, ref2) -> None:
-    """BUG-4226: the native flip (``matchJCS``) turns the free part AND moves its connector onto the other one;
-    an orientation-only mate (Parallel...) then also moved the part across the assembly. The part is put back so
-    its own connector origin stays where it was: only the turn remains."""
-    import FoamApp  # noqa: PLC0415
+def _connector(joint, index):
+    """The world place of the joint's connector ``index``."""
     _JointObject, UtilsAssembly = _AO()._native_joint_modules()
+    return UtilsAssembly.getJcsGlobalPlc(getattr(joint, f"Placement{index}"), getattr(joint, f"Reference{index}"))
 
-    def origin(index):
-        plc = UtilsAssembly.getJcsGlobalPlc(getattr(joint, f"Placement{index}"), getattr(joint, f"Reference{index}"))
-        return (plc.Base.x, plc.Base.y, plc.Base.z)
+
+def _free_shift(joint, shift, normal) -> tuple:
+    """The part of ``shift`` along the directions the joint leaves free (pure): all of it for one that holds the
+    orientation or two axes, along the faces for two planar ones, along the axis for a Cylindrical one, else none."""
+    kind = joint_data.shown_type(joint)
+    along = tuple(_dot(shift, normal) * c for c in normal)
+    if kind in ORIENTATION_ONLY or kind == "Distance" and joint.JointType != kind:
+        return shift
+    if kind == "Distance":
+        found = [descriptor(None, getattr(joint, name)) for name in ("Reference1", "Reference2")]
+        return _sub(shift, along) if found[0]["kind"] == found[1]["kind"] == "plane" else shift if axis_pair(*found) else (0.0,) * 3
+    return along if kind == "Cylindrical" else (0.0,) * 3
+
+
+def _turned(assembly, member, origin, direction):
+    """The member's place after half a turn about the world axis through ``origin`` along ``direction``."""
+    import FoamApp  # noqa: PLC0415
+    centre = FoamApp.Vector(*origin)
+    half = FoamApp.Placement(FoamApp.Vector(), FoamApp.Rotation(FoamApp.Vector(*_unit(direction)), 180), centre)
+    world = _world(assembly)
+    return world.inverse().multiply(half).multiply(world).multiply(member.Placement)
+
+
+def _flip_in_place(joint) -> None:
+    """BUG-4226: the native flip (``matchJCS``) turns the free part AND moves its connector onto the other one;
+    an orientation-only mate (Parallel...) then also moved the part across the assembly. The part keeps its place along
+    every direction the mate leaves free (PLAN-038 F-6-33): it turns about its own connector."""
+    import FoamApp  # noqa: PLC0415
 
     assembly = joint.Proxy.getAssembly(joint)
     members = [m for m in getattr(assembly, "Group", ()) if hasattr(m, "Placement")]
-    before = {m.Name: m.Placement for m in members}
-    origins = (origin(1), origin(2))
+    before = {m.Name: FoamApp.Placement(m.Placement) for m in members}
+    stood = [_connector(joint, index) for index in (1, 2)]
     joint.Proxy.flipOnePart(joint)
     moved = [m for m in members if not m.Placement.isSame(before[m.Name], 1e-9)]
-    index = 2 if ref2[0] in moved else 1 if ref1[0] in moved else 0
+    index = next((n for n in (2, 1) if getattr(joint, f"Reference{n}")[0] in moved), 0)
     if not index:
         return
-    shift = kept_point_shift(origins[index - 1], origin(index))
+    axis, across = (tuple(stood[index - 1].Rotation.multVec(FoamApp.Vector(*v))) for v in ((0, 0, 1), (1, 0, 0)))
+    if parallel(axis, tuple(stood[2 - index].Rotation.multVec(FoamApp.Vector(0, 0, 1)))) \
+            and joint_data.shown_type(joint) in ("Distance", "Cylindrical", *ORIENTATION_ONLY):
+        for member in moved:  # the free part and the parts downstream of it; not turned about the normal as well
+            member.Placement = before[member.Name]
+            member.Placement = _turned(assembly, member, tuple(stood[index - 1].Base), across)
+        home = tuple(stood[2 - index].Base)
+        back = kept_point_shift(home, tuple(stood[index - 1].Base))
+        shift = _sub(_free_shift(joint, back, axis), back)
+    else:
+        back = kept_point_shift(tuple(stood[index - 1].Base), tuple(_connector(joint, index).Base))
+        shift = _free_shift(joint, back, axis)
     local = _world(assembly).Rotation.inverted().multVec(FoamApp.Vector(*shift))
-    for member in moved:  # the free part and the parts downstream of it moved together
+    for member in moved:
         member.Placement = FoamApp.Placement(member.Placement.Base + local, member.Placement.Rotation)
+
+
+def _flip_about_free_axis(joint) -> None:
+    """PLAN-038 F-6-32: Flip of a part another relation holds already: half a turn about the one direction those relations
+    leave it to turn about, when that is square to this mate. Nothing moves when there is none."""
+    import FoamApp  # noqa: PLC0415
+    from .assembly_joint_repair import joints_referencing  # noqa: PLC0415
+
+    assembly = joint.Proxy.getAssembly(joint)
+    members = list(getattr(assembly, "Group", ()))
+    for index, part in ((2, joint.Reference2[0]), (1, joint.Reference1[0])):
+        holding = [j for _owner, j in joints_referencing(assembly.Document, part)
+                   if j is not joint and not getattr(j, "Suppressed", False)]
+        if part not in members or any(hasattr(j, "ObjectToGround") for j in holding):
+            continue
+        hung = [getattr(found, "obj", found) for found in assembly.getDownstreamParts(part, joint)]
+        axes = []
+        for other in holding:
+            ends = (other.Reference1, other.Reference2)
+            if not all(ends) or any(end[0] in hung for end in ends):
+                continue
+            plc = _connector(other, 1)
+            kind = str(other.JointType)
+            axes.append((kind, tuple(plc.Base), tuple(plc.Rotation.multVec(FoamApp.Vector(0, 0, 1)))))
+        own = _connector(joint, index)
+        origin, normal = tuple(own.Base), tuple(own.Rotation.multVec(FoamApp.Vector(0, 0, 1)))
+        turning = [a for a in axes if a[0] in ("Revolute", "Cylindrical")]
+        if not axes or any(a[0] not in ("Revolute", "Cylindrical", "Distance", "Parallel") for a in axes):
+            continue
+        _kind, centre, direction = turning[0] if turning else (None, origin, axes[0][2])
+        if abs(_dot(direction, normal)) > 1.0e-6 or any(not parallel(direction, a[2]) for a in axes) \
+                or any(_norm(_cross(_sub(a[1], centre), direction)) > TOL for a in turning):
+            continue
+        for member in (part, *(m for m in hung if m in members)):
+            member.Placement = _turned(assembly, member, centre, direction)
+        return
+
+
+def flip_part(ctx, joint, ref1, ref2) -> None:
+    """Turn one of the joint's two parts over; refused when neither may turn."""
+    same_way = joint.Proxy.areJcsSameDir(joint)
+    for turn in (_flip_in_place, _flip_about_free_axis):
+        turn(joint)
+        if joint.Proxy.areJcsSameDir(joint) != same_way:
+            return
+    raise _helpers()[0](
+        f"{ctx.command.command_id}: Flip cannot turn {ref1[0].Label} or {ref2[0].Label}: both are already held by other "
+        "relations. Clear Flip, or suppress the relation that holds one of them first")
 
 
 #: BUG-4307: Flip of a Perpendicular mate is applied after the solve. The native flip points the free part's face
@@ -948,6 +1086,113 @@ def _prealign_planes(assembly, ref1, ref2, d1, d2, mate, start_gap: float = 0.0)
     assembly.Document.recompute()
 
 
+#: Axes closer than this (the last decimal the cards show) are held as one axis (``hold_axes``).
+ONE_AXIS = 1.0e-3  # mm
+
+
+def connect_axes(joint, ref1, ref2) -> None:
+    """Set the references of a Distance between two axes without a solve; ``hold_axes`` follows. The native joint wants
+    a straight edge before a circular one and would swap them itself."""
+    if (descriptor(None, ref1)["kind"], descriptor(None, ref2)["kind"]) == ("circle", "line"):
+        ref1, ref2 = ref2, ref1
+    label = joint.Label  # a default label follows the native type
+    joint.JointType = "Cylindrical"  # a reference or a value set on this type does not solve
+    joint.Reference1, joint.Reference2 = ref1, ref2
+    joint.Label = label
+
+
+def hold_axes(ctx, assembly, joint, distance, flip=False) -> None:
+    """Make ``joint`` hold its two axes (``axis_pair``) parallel with ``distance`` between their surfaces or edges, solve
+    and verify it (BUG-4964, 4970, 4971, 4972).
+
+    The native Distance joint has no direction to part two axes that lie on each other in. Axes that are to coincide
+    are held by a native Cylindrical joint, which keeps the value (``joint_data.shown_type`` still reads it as a Distance); any others start at the asked
+    distance, so nothing solves before they do."""
+    GeometryError = _helpers()[0]
+    ref1, ref2 = joint.Reference1, joint.Reference2
+    d1, d2 = descriptor(assembly, ref1), descriptor(assembly, ref2)
+    offset = surface_offset(d1, d2)
+    if not offset:
+        distance = abs(distance)
+    apart = distance + offset
+    if apart < -ONE_AXIS:
+        raise GeometryError(f"{ctx.command.command_id}: a distance of {distance:.6g} mm is not possible between these "
+                            f"two: at {-offset:.6g} mm their axes already lie on each other")
+    if apart < ONE_AXIS:
+        distance, apart = -offset, 0.0
+    label = joint.Label
+    joint.JointType = "Cylindrical"
+    joint.Distance = distance
+    if apart:
+        joint.JointType = "Distance"
+    joint.Label = label
+    joint.Proxy.updateJCSPlacements(joint)
+    held = not getattr(joint, "Suppressed", False)
+    if held and not parallel(d1["dir"], d2["dir"]):
+        joint.Proxy.preSolve(joint)
+    if flip:
+        flip_part(ctx, joint, ref1, ref2)
+    if not held:
+        return
+    _prealign_axes(assembly, ref1, ref2, descriptor(assembly, ref1), descriptor(assembly, ref2), apart)
+    from .assembly_couplings import fixed_names
+    # neither part is free to move: the solve from one axis is the one that fails (BUG-4971)
+    stuck = apart and axis_to_axis(descriptor(assembly, ref1), descriptor(assembly, ref2)) < TOL
+    code = None if stuck else _solve(assembly)
+    if code == -6 or not fixed_names(assembly):
+        return  # nothing is grounded: the native joint is not solved either
+    off = residual("Distance", descriptor(assembly, ref1), descriptor(assembly, ref2), distance=distance)
+    if code != 0 or off > 1.0e-4:
+        raise GeometryError(f"{ctx.command.command_id}: {ref1[0].Label} and {ref2[0].Label} cannot be held "
+                            f"{distance:.6g} mm apart here (off by {off:.4g} mm{f', native solve {code}' if code else ''}); "
+                            "both may be fixed, or held by another relation. Suppress or remove that one, or give another "
+                            "distance")
+
+
+def _prealign_axes(assembly, ref1, ref2, d1, d2, distance) -> None:
+    """BUG-4964: start two parallel axes at ``distance`` apart (``hold_axes``)."""
+    mover, which = _mover(assembly, ref1, ref2)
+    if mover is None or not parallel(d1["dir"], d2["dir"]):
+        return
+    import FoamApp  # noqa: PLC0415
+
+    from .assembly_joint_repair import joints_referencing  # noqa: PLC0415
+
+    moving, fixed = (d2, d1) if which > 0 else (d1, d2)
+    u = _unit(fixed["dir"])
+    apart = _sub(moving["origin"], fixed["origin"])
+    apart = _sub(apart, tuple(_dot(apart, u) * c for c in u))
+    gap = _norm(apart)
+    if gap < TOL:
+        apart = _cross(u, (1.0, 0.0, 0.0) if abs(u[0]) < 0.9 else (0.0, 1.0, 0.0))
+        if joints_referencing(assembly.Document, mover):  # slanted: part of it lies in any face the part slides on
+            apart = tuple(a + b for a, b in zip(apart, _cross(u, apart)))
+    shift = _world(assembly).Rotation.inverted().multVec(
+        FoamApp.Vector(*((distance - gap) * c for c in _unit(apart))))
+    mover.Placement = FoamApp.Placement(mover.Placement.Base + shift, mover.Placement.Rotation)
+
+
+def _start_beside(assembly, ref1, ref2, d1, d2) -> tuple:
+    """BUG-4978: a Tangent of two curved faces on one axis or centre starts where they touch, as the native solve has no
+    direction to part them in; two of one radius, one inside the other, touch there (BUG-4979). Returns the
+    descriptors."""
+    GeometryError, apart = _helpers()[0], tangent_apart(d1, d2)
+    if apart < ONE_AXIS:
+        return d1, d2
+    axis = d1["dir"] or d2["dir"] or (0.0, 0.0, 1.0)
+    axes = [dict(d, dir=d["dir"] or axis) for d in (d1, d2)]
+    centres = d1["kind"] == d2["kind"] == "sphere"
+    gap = _norm(_sub(d2["origin"], d1["origin"])) if centres else axis_to_axis(*axes)
+    if parallel(axes[0]["dir"], axes[1]["dir"]) and gap < TOL:
+        _prealign_axes(assembly, ref1, ref2, *axes, apart)
+        d1, d2 = descriptor(assembly, ref1), descriptor(assembly, ref2)
+        if abs(tangent_residual(d1, d2) - apart) < TOL:
+            raise GeometryError(f"CAD.ASSEMBLY.MATE.CREATE: {ref1[0].Label} and {ref2[0].Label} stand on one axis and both "
+                                "are fixed, so neither can move to where they touch. Unfix one of them"
+                                f"{', or use Concentric' if d1['kind'] == d2['kind'] else ''}")
+    return d1, d2
+
+
 def _verify_or_raise(ctx, assembly, mate, d_before, refs, *, distance, angle_deg):
     """Solve, re-measure, and return the residual; raises if the solve itself failed."""
     GeometryError = _helpers()[0]
@@ -970,7 +1215,8 @@ def create_mate(ctx: HandlerContext) -> None:
     params = ctx.command.params
     assembly = AO._assembly(ctx)
     AO.refresh_joint_data(ctx, assembly)
-    broken_before = AO.violated(assembly)
+    before = AO.standing(assembly)
+    broken_before = list(before)
     mate = params.get("mate_type", "Auto")
     extra_keys = ()
     ref1, ref2 = _refs(ctx, assembly, ("reference1", "reference2"))
@@ -993,7 +1239,7 @@ def create_mate(ctx: HandlerContext) -> None:
         raise GeometryError(f"CAD.ASSEMBLY.MATE.CREATE: {exc}") from exc
 
     distance = _qmm(params["distance"]) if params.get("distance") is not None else None
-    angle_deg = _qdeg(params["angle"]) if params.get("angle") is not None else None
+    angle_deg = abs((_qdeg(params["angle"]) + 180.0) % 360.0 - 180.0) if params.get("angle") is not None else None  # F-6-14
     base = str(params.get("name") or mate)
     created = []
     notes = [plan["note"]] if plan["note"] else []
@@ -1001,10 +1247,12 @@ def create_mate(ctx: HandlerContext) -> None:
     if mate in ("Symmetric", "Width"):
         created = _create_pair_mate(ctx, assembly, mate, ref1, ref2, extra_refs, base)
     elif is_range_angle(mate, params):
-        created = _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, inferred)
+        created = _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, inferred, before)
         return
     elif mate == "Tangent" and {d1["kind"], d2["kind"]} == {"plane", "cone"}:
         created = _create_cone_plane(ctx, assembly, ref1, ref2, d1, d2, base, params, notes)
+    elif mate == "Distance" and axis_pair(d1, d2) and not is_range_distance(mate, params):
+        created = _create_axis_distance(ctx, assembly, ref1, ref2, d1, d2, base, params, notes)
     else:
         joint_type = plan["joints"][0]["type"]
         ranged = is_range_distance(mate, params)
@@ -1018,13 +1266,13 @@ def create_mate(ctx: HandlerContext) -> None:
             hi = _qmm(params["length_max"]) if params.get("length_max") is not None else None
             if lo is not None and hi is not None and lo > hi:
                 lo, hi = hi, lo
-                params = dict(params, length_min=lo, length_max=hi)
+                params = dict(params, length_min=params["length_max"], length_max=params["length_min"])
             joint_type = "Parallel"
             notes.append("range: native Parallel joint with a translation limit along the face normal")
         if joint_type == "Distance" and mate in ("Distance",) and distance is None:
-            distance = abs(_signed_gap(d1, d2))
+            distance = measured(d1, d2)["distance_mm"]
         if mate == "Angle" and angle_deg is None:
-            angle_deg = math.degrees(angle_between(d1["dir"], d2["dir"], directed=True))
+            angle_deg = measured(d1, d2)["angle_deg"]
         if mate == "Tangent" and params.get("distance") is not None:
             raise GeometryError("CAD.ASSEMBLY.MATE.CREATE: Tangent has no distance; use Distance")
         keep = bool(params.get("keep_position", False)) and joint_type in AO.KEEP_POSITION_TYPES
@@ -1032,6 +1280,8 @@ def create_mate(ctx: HandlerContext) -> None:
         seated = not keep and not ranged and _sided(mate, d1, d2)
         if seated:
             d1, d2 = _preseat(assembly, ref1, ref2, d1, d2, mate, params.get("flip"))
+        if mate == "Tangent" and {d1["kind"], d2["kind"]} <= {"cylinder", "sphere"}:
+            d1, d2 = _start_beside(assembly, ref1, ref2, d1, d2)
         if not keep and mate == "Concentric":
             d1, d2 = _turn_onto_held_axis(assembly, ref1, ref2, d1, d2)  # BUG-4253
         if not keep:
@@ -1041,6 +1291,16 @@ def create_mate(ctx: HandlerContext) -> None:
                 hi_s = _qmm(params["length_max"]) if params.get("length_max") is not None else None
                 start = lo_s if hi_s is None else min(max(0.0, lo_s), hi_s)
             _prealign_planes(assembly, ref1, ref2, d1, d2, mate, start)
+        # BUG-4959: parts that already stand at the angle stay; the new joint is first solved at 0 and could come
+        # back on the other side (120 deg became -120). 0.01: the card shows three decimals.
+        # BUG-4963/4965: a point, cylinder or sphere at a distance likewise goes from where it stands
+        aside = mate == "Distance" and beside_plane(d1, d2)
+        # F-6-34: with no distance given two parallel faces hold the gap they have, on the side they stand
+        stays = mate == "Distance" and not ranged and params.get("distance") is None \
+            and d1["kind"] == d2["kind"] == "plane" and parallel(d1["dir"], d2["dir"])
+        stood = [(o, o.Placement) for o in getattr(assembly, "Group", ()) if hasattr(o, "Placement")] \
+            if aside or stays or mate == "Distance" and d1["kind"] in ("point", "sphere") \
+            or mate == "Angle" and residual(mate, d1, d2, angle_deg=angle_deg) < 0.01 else []
         joint = _new_joint(ctx, assembly, joint_type, ref1, ref2, base, keep_position=keep)
         target = plan["joints"][0].get("distance", distance)
         sign = 1.0
@@ -1049,17 +1309,11 @@ def create_mate(ctx: HandlerContext) -> None:
         if joint_type == "Angle" and angle_deg is not None:
             n1, n2 = descriptor(assembly, ref1)["dir"], descriptor(assembly, ref2)["dir"]
             joint.Angle = native_angle(angle_deg, _connector_axis(joint, 1), n1, _connector_axis(joint, 2), n2)
+        for part, placement in stood:
+            part.Placement = placement
         flip_after = bool(params.get("flip")) and not seated and mate in FLIP_AFTER_SOLVE  # BUG-4307
-        if params.get("flip") and not seated and not flip_after:  # BUG-4225: a seated mate starts on its Flip side
-            same_way = joint.Proxy.areJcsSameDir(joint)
-            if mate in ORIENTATION_ONLY:
-                _flip_in_place(joint, ref1, ref2)  # BUG-4226
-            else:
-                joint.Proxy.flipOnePart(joint)
-            if joint.Proxy.areJcsSameDir(joint) == same_way:
-                raise GeometryError(
-                    f"CAD.ASSEMBLY.MATE.CREATE: Flip cannot turn {ref1[0].Label} or {ref2[0].Label}: both are already "
-                    "held by other relations. Clear Flip, or suppress the relation that holds one of them first")
+        if params.get("flip") and not (seated or flip_after or aside):  # BUG-4225: a seated mate starts on its Flip side
+            flip_part(ctx, joint, ref1, ref2)  # BUG-4226
         _set_limits(joint, mate, params)
         _recompute(ctx, joint)
         if ranged:
@@ -1075,6 +1329,7 @@ def create_mate(ctx: HandlerContext) -> None:
                     f"outside the range [{lo if lo is not None else '-inf'}, {hi if hi is not None else 'inf'}] "
                     f"(off by {res:.4g} mm); flip the face or widen the range")
             created = [joint]
+            AO._hold_edit(ctx, assembly, created, before, made=True)
             notes.append("verified after solve: gap inside the range")
             for made in created:
                 joint_data.remember(made, mate, params.get("flip"))
@@ -1089,7 +1344,24 @@ def create_mate(ctx: HandlerContext) -> None:
             return
         d1b, d2b, res = _verify_or_raise(ctx, assembly, mate, d1, (ref1, ref2),
                                          distance=target, angle_deg=angle_deg)
-        if res > 1.0e-4 and joint_type == "Distance" and (target or 0.0) != 0.0 \
+        if stays and point_to_plane(d2b["origin"], d1b["origin"], d1["dir"]) * _signed_gap(d1, d2) < 0.0:
+            joint.Distance = -target
+            sign = -1.0
+            if not params.get("flip"):
+                for part, placement in stood:
+                    part.Placement = placement
+            d1b, d2b, res = _verify_or_raise(ctx, assembly, mate, d1, (ref1, ref2),
+                                             distance=target, angle_deg=angle_deg)
+        if aside:
+            # the side of the face the part stands on, the other one with Flip; the native joint takes its connector's
+            side = (_signed_gap(d1, d2) > -TOL) != bool(params.get("flip"))
+            if _signed_gap(d1b, d2b) * (1.0 if side else -1.0) * (target + surface_offset(d1, d2)) < -TOL \
+                    and _flip_plane_connector(joint, d1, d2, ref1, ref2):
+                for part, placement in stood:
+                    part.Placement = placement
+                d1b, d2b, res = _verify_or_raise(ctx, assembly, mate, d1, (ref1, ref2),
+                                                 distance=target, angle_deg=angle_deg)
+        elif res > 1.0e-4 and joint_type == "Distance" and (target or 0.0) != 0.0 \
                 and mate != "Tangent":
             # the native sign convention depends on which side the faces started: try the other
             joint.Distance = -target
@@ -1135,8 +1407,11 @@ def create_mate(ctx: HandlerContext) -> None:
             f"CAD.ASSEMBLY.MATE.CREATE: {mate} cannot hold together with {', '.join(broken)}; suppress or remove "
             f"{'that relation' if len(broken) == 1 else 'one of them'}"
             f"{'' if params.get('flip') else ', try Flip'}, or pick different references")
+    AO._hold_others(ctx, assembly, created, created, before, made=True)
     for joint in created:
         joint_data.remember(joint, mate, params.get("flip"))
+        if mate in ("Width", "Symmetric"):
+            joint_data.update(joint, pair=next(j.Name for j in created if j is not joint))
         _record(ctx, joint)
     for ref in (ref1, ref2, *extra_refs):
         _record(ctx, ref[0], created=False)
@@ -1150,7 +1425,7 @@ def create_mate(ctx: HandlerContext) -> None:
 
 
 def _refusal_hint(mate, d1, d2, flip=False) -> str:
-    if mate in ("Coincident", "Distance") and "line" in (d1["kind"], d2["kind"]):
+    if mate in ("Coincident", "Distance") and "line" in (d1["kind"], d2["kind"]) and d1["kind"] != d2["kind"]:
         return "edge-to-face relations are not enforced natively; pick two faces or Concentric"
     if d1["kind"] == d2["kind"] == "plane":  # BUG-3688: Flip is what makes two faces looking the same way meet
         turn = "clear Flip" if flip else "tick Flip"
@@ -1158,7 +1433,7 @@ def _refusal_hint(mate, d1, d2, flip=False) -> str:
     return "turn the Flip option the other way, try Distance between planar faces, or pick different references"
 
 
-def _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, inferred):
+def _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, inferred, before):
     """BUG-882: Angle with angle_min / angle_max as a native Revolute joint on the hinge axis, verified."""
     GeometryError, _doc, _object, _record, _recompute, _require = _helpers()
     AO = _AO()
@@ -1177,7 +1452,7 @@ def _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, 
     hi = _qdeg(params["angle_max"]) if params.get("angle_max") is not None else None
     if lo is not None and hi is not None and lo > hi:
         lo, hi = hi, lo
-        params = dict(params, angle_min=lo, angle_max=hi)
+        params = dict(params, angle_min=params["angle_max"], angle_max=params["angle_min"])
     joint = _new_joint(ctx, assembly, "Revolute", ax1, ax2, base)
     _set_limits(joint, "Hinge", params)
     _recompute(ctx, joint)
@@ -1195,6 +1470,7 @@ def _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, 
             f"CAD.ASSEMBLY.MATE.CREATE: the hinge is open {here:.4g} deg (0 = faces flat together), outside the range "
             f"[{lo if lo is not None else '-inf'}, {hi if hi is not None else 'inf'}] (off by {over:.4g} deg); "
             f"check the hinge axis picks or flip a face")
+    AO._hold_edit(ctx, assembly, [joint], before, made=True)
     notes.append("range: native Revolute joint on the hinge axis with a rotation limit; verified after solve: "
                  "%.4g deg" % here)
     joint_data.remember(joint, "Angle", params.get("flip"))
@@ -1206,6 +1482,16 @@ def _create_angle_range(ctx, assembly, ref1, ref2, d1, d2, base, params, notes, 
         "inference": inferred, "joints": [joint.Name], "native_types": [str(joint.JointType)],
         "reference_kinds": [d1["kind"], d2["kind"]], "angle_deg": here, "notes": notes}))
     del AO
+
+
+def _create_axis_distance(ctx, assembly, ref1, ref2, d1, d2, base, params, notes):
+    """BUG-4964, 4970: Distance between two edges or two cylinders, verified. Without a value the parts stay."""
+    distance = _qmm(params["distance"]) if params.get("distance") is not None else measured(d1, d2)["distance_mm"]
+    joint = _new_joint(ctx, assembly, "Distance", ref1, ref2, base, connect=connect_axes)
+    hold_axes(ctx, assembly, joint, distance, params.get("flip"))
+    apart = axis_to_axis(descriptor(assembly, ref1), descriptor(assembly, ref2))
+    notes.append("verified after solve: the axes are held %.6g mm apart (native %s)" % (apart, joint.JointType))
+    return [joint]
 
 
 def _create_cone_plane(ctx, assembly, ref1, ref2, d1, d2, base, params, notes):
@@ -1294,7 +1580,9 @@ def _create_pair_mate(ctx, assembly, mate, ref1, ref2, extra, base):
             cfg._apply_placements(assembly, start)
             _recompute(ctx, assembly)
             code = _solve(assembly)
-            if code == 0 and _pair_ok(assembly, mate, ordered, target):
+            # N4: on a part that already stands centred the solver drops a half of the wrong sign, and all looks right
+            if code == 0 and _pair_ok(assembly, mate, ordered, target) and all(
+                    abs(asked - stands) < 1.0e-3 for asked, stands in (_sides(j, j.Reference2) for j in made)):
                 return made
             last_error = f"native solve code {code}" if code else "geometry check failed"
         except GeometryError as exc:
@@ -1304,6 +1592,63 @@ def _create_pair_mate(ctx, assembly, mate, ref1, ref2, extra, base):
         cfg._apply_placements(assembly, start)
     raise GeometryError(f"CAD.ASSEMBLY.MATE.CREATE: could not hold the {mate} mate ({last_error}); "
                         "check that the references are planar, parallel and on the right components")
+
+
+def _pair_of(joint, mate):
+    """The other half of a Width or Symmetric mate, or None: by the stored name, in a file from before by the label."""
+    from . import joint_data
+    owner = next((o for o in joint.InList if joint in getattr(o, "Group", ())), None)
+    group = [j for j in getattr(owner, "Group", ())
+             if j is not joint and hasattr(j, "JointType") and joint_data.mate_of(j) == mate]
+    name = (joint_data.stored(joint) or {}).get("pair")
+    found = [j for j in group if j.Name == name] or [j for j in group if j.Label[:-1] == joint.Label[:-1]]
+    return found[0] if len(found) == 1 else None
+
+
+def pair_distance(joint) -> float | None:
+    """What one half of a Width or Symmetric mate has to hold now that the faces stand where they stand, with the sign it
+    has; None for any other joint. Raises ValueError when the tab is wider than its slot (PLAN-038 F-6-12)."""
+    from . import joint_data
+    if joint.JointType != "Distance" or joint.Suppressed:
+        return None
+    mate = joint_data.mate_of(joint)
+    other = _pair_of(joint, mate) if mate in ("Width", "Symmetric") else None
+    refs = [list(_AO()._joint_refs(j)) for j in (joint, other)] if other else [[None]]
+    if not all(all(pair) for pair in refs):
+        return None
+    tab = next(((r, s) for r in refs[0] for s in refs[1] if r[0] is s[0] and list(r[1]) != list(s[1])), None)
+    if tab is None:
+        return None
+
+    def apart(first, second):
+        a, b = descriptor(None, first), descriptor(None, second)
+        return abs(point_to_plane(b["origin"], a["origin"], a["dir"]))
+
+    if mate == "Symmetric":
+        want = apart(*tab) / 2.0
+    else:
+        slot = apart(*(next(r for r in pair if r is not one) for pair, one in zip(refs, tab)))
+        if apart(*tab) > slot + TOL:
+            raise ValueError(f"{tab[0][0].Label} is wider than its slot, so {joint.Label} cannot centre it")
+        want = max(slot - apart(*tab), 0.0) / 2.0
+    # N4: one half stands on each side. Files from before may hold two halves on one side, which no pose satisfies: the one
+    # that does not stand where it says takes the side it stands on
+    (asked, stands), (other_asked, other_stands) = _sides(joint, tab[0]), _sides(other, tab[1])
+    turned = asked * other_asked > 0 and asked * stands < 0 < other_asked * other_stands
+    return math.copysign(want, -float(joint.Distance) if turned else float(joint.Distance))
+
+
+def _sides(joint, tab) -> tuple:
+    """How far the face ``tab`` is to stand from the other face of a planar joint, and how far it does, along the world
+    direction that comes first in x, y, z."""
+    from .assembly_couplings import frame
+    import FoamApp
+    first, second = frame(joint, 1), frame(joint, 2)
+    normal = first.Rotation.multVec(FoamApp.Vector(0, 0, 1))
+    way = next(math.copysign(1.0, v) for v in normal if abs(v) > 1.0e-6)
+    if list(joint.Reference1[1]) == list(tab[1]) and joint.Reference1[0] is tab[0]:
+        way = -way
+    return way * float(joint.Distance), way * (second.Base - first.Base).dot(normal)
 
 
 def _pair_ok(assembly, mate, refs, target) -> bool:

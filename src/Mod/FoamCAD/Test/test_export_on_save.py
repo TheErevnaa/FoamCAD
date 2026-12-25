@@ -37,6 +37,19 @@ class QuickValues(unittest.TestCase):
         self.assertTrue(params["overwrite"])
         self.assertNotIn("scale", params)
 
+    def test_the_last_apply_is_kept_and_a_default_put_back_is_forgotten(self):
+        """BUG-4761: what Export with Options stores for the plain Export."""
+        from Gui import options_host
+        self.assertIn("Export", options_host.KEEPS_LAST_USED)
+        now = {field.name: field.default for field in _STL}
+        shown = set(now)
+        memory = options_host.last_used(_STL, dict(now, mesh_units="m"), now, shown,
+                                        {"carry": {"dxf_only": ["choice", "x"]}, "before": {"dxf_only": "y"}})
+        self.assertEqual(commands_export.quick_values(_STL, memory)["mesh_units"], "m")
+        self.assertIn("dxf_only", memory["carry"])  # another format's option
+        memory = options_host.last_used(_STL, now, now, shown, memory)
+        self.assertEqual(commands_export.quick_values(_STL, memory)["mesh_units"], "mm")
+
     def test_the_last_applied_options_are_used(self):
         memory = {"carry": {"mesh_units": ["choice", "m"], "binary": ["bool", True]},
                   "before": {"mesh_units": "mm", "binary": False}}

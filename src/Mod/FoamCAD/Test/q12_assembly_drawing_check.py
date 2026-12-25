@@ -53,6 +53,11 @@ passed = failed = 0
 numbers: dict = {}
 
 
+def printed(texts, *row):
+    """Whether ``row`` stands in the sheet's texts one after the other (BUG-4894: a value, then its two tolerances)."""
+    return any(tuple(texts[k:k + len(row)]) == row for k in range(len(texts)))
+
+
 def one_step(doc, names):
     """One undo removes every object in ``names`` and one redo brings them back (the stack is capped at 20,
     so counting UndoCount past that proves nothing)."""
@@ -272,6 +277,25 @@ def main():
     check("balloons show their BOM items (Post 5, Bolt 2, Pin 4)",
           (doc.getObject("BalPost").Text, doc.getObject("BalBolt").Text, doc.getObject("BalPin").Text) == ("5", "2", "4"),
           "%s %s %s" % (doc.getObject("BalPost").Text, doc.getObject("BalBolt").Text, doc.getObject("BalPin").Text))
+    # BUG-4848: with the view turned by 180 the balloon's arrow is at the mirrored place, on the same part, and the
+    # balloon itself stays where it was put
+    from foamcad.drawing import handlers as HD  # noqa: PLC0415
+
+    def balloon_drawn():
+        lines, texts = [], []
+        HD._assembly_content(doc.getObject("BalPin"), lines, texts)
+        return lines[-1][0][1], texts[-1][:2]
+
+    front = doc.getObject("Front")
+    (tip, label), middle = balloon_drawn(), (float(front.X), float(front.Y))
+    front.Rotation = 180
+    doc.recompute()
+    turned_tip, turned_label = balloon_drawn()
+    front.Rotation = 0
+    doc.recompute()
+    check("BUG-4848: a balloon's arrow turns with its view, its circle does not",
+          all(close(a + b, 2 * m, 1e-6) for a, b, m in zip(tip, turned_tip, middle)) and tip != turned_tip
+          and turned_label == label, "%s %s about %s" % (tip, turned_tip, middle))
     res = run(facade, "DRAWING.BALLOON", view="Front", bom="BOM", part="Nonexistent", name="BalBad")
     check("balloon on a part outside the BOM is refused", not res.succeeded and "not in the BOM" in (res.message or ""), (res.message or "")[:100])
     res = run(facade, "DRAWING.BALLOON", view="Front", bom="BOM", item=9, name="BalBad2")
@@ -326,7 +350,7 @@ def main():
           all(t in ptexts for t in ("Base", "Bolt", "Cap", "Pin", "Post", "Total", "20", "Item", "Qty")) and ptexts.count("8") >= 1,
           str(ptexts)[:200])
     check("PDF text carries the balloon numbers, the Post tolerance and the section title",
-          "5" in ptexts and any("+0.1 -0.05" in t for t in ptexts) and any(t.startswith("SECTION A-A") for t in ptexts) and
+          "5" in ptexts and printed(ptexts, "40", "+0.1", "-0.05") and any(t.startswith("SECTION A-A") for t in ptexts) and
           any("±0.1" in t for t in ptexts), str([t for t in ptexts if len(t) > 4])[:240])
     undo = doc.UndoCount
     r = ok("export DXF", run(facade, "DRAWING.EXPORT.DXF", sheet=sheet, path=str(dxf_path)))
@@ -450,8 +474,8 @@ def main():
     # review it would print REVIEW.  Either way the PDF never shows the stale 40.
     post_review = doc.getObject("DimPost").FcStatus == "review"
     check("PDF after edits: the Post dimension prints its current value (60) or REVIEW, never a stale 40",
-          (any(x.startswith("REVIEW") for x in t) if post_review else any(x.startswith("60 +0.1") for x in t))
-          and not any(x.startswith("40 +0.1") for x in t), str([x for x in t if "REVIEW" in x or "+0.1" in x]))
+          (any(x.startswith("REVIEW") for x in t) if post_review else printed(t, "60", "+0.1", "-0.05"))
+          and not printed(t, "40", "+0.1", "-0.05"), str([x for x in t if "REVIEW" in x or "+0.1" in x]))
     ok("export DXF after edits", run(facade, "DRAWING.EXPORT.DXF", sheet=sheet, path=str(dxf2)))
     info = DXF.inspect_dxf(str(dxf2))
     check("DXF after edits reopened: Total 18, Bolt 9, no Pin, DANGLING flagged", "18" in info["texts"] and "9" in info["texts"] and "Pin" not in info["texts"]

@@ -33,6 +33,7 @@
 #include <Base/Interpreter.h>
 #include <Gui/Application.h>
 #include <Gui/CommandT.h>
+#include <Gui/FileDialog.h>
 #include <Gui/MainWindow.h>
 #include <Gui/Selection/Selection.h>
 #include <Gui/Selection/SelectionObject.h>
@@ -180,6 +181,7 @@ void CmdPartPointsFromMesh::activated(int iMsg)
             : tolerance_from_decimals;
 
         bool ok;
+        const App::DocumentWeakPtrT before(App::GetApplication().getActiveDocument());  // FoamCAD BUG-5047
         distance = QInputDialog::getDouble(
             Gui::getMainWindow(),
             QObject::tr("Distance in parameter space"),
@@ -191,7 +193,7 @@ void CmdPartPointsFromMesh::activated(int iMsg)
             &ok,
             Qt::MSWindowsFixedSizeDialogHint
         );
-        if (!ok) {
+        if (!ok || Gui::FileDialog::documentLeft(before)) {
             return;
         }
     }

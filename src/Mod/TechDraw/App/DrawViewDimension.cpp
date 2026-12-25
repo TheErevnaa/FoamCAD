@@ -21,6 +21,7 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <cmath>
 #include <limits>
 #include <sstream>
 
@@ -697,6 +698,18 @@ double DrawViewDimension::getTrueDimValue() const
 
     if (Type.isValue("Distance") || Type.isValue("DistanceX") || Type.isValue("DistanceY")) {
         result = measurement->length();
+        // FoamCAD: between two edges length() is the sum of both edges, or 0 for parallel lines.
+        // Take the distance of the points the projected value is measured between.
+        const ReferenceVector references = getReferences3d();
+        if (references.size() == 2) {
+            const TopoDS_Shape first = references.at(0).getGeometry();
+            const TopoDS_Shape second = references.at(1).getGeometry();
+            if (!first.IsNull() && !second.IsNull() && first.ShapeType() == TopAbs_EDGE
+                && second.ShapeType() == TopAbs_EDGE) {
+                const pointPair points = closestPoints(first, second);
+                result = (points.first() - points.second()).Length();
+            }
+        }
     }
     else if (Type.isValue("Radius")) {
         result = measurement->radius();
@@ -724,6 +737,7 @@ double DrawViewDimension::getProjectedDimValue() const
 
     if (Type.isValue("Distance") || Type.isValue("DistanceX") || Type.isValue("DistanceY")) {
         pointPair pts = getLinearPoints();
+        Base::Vector3d dimVec = pts.first() - pts.second();
         auto dbv = foam_cast<DrawBrokenView*>(getViewPart());
         if (dbv)  {
             // raw pts from view are inverted Y, so we need to un-invert them before mapping
@@ -736,12 +750,22 @@ double DrawViewDimension::getProjectedDimValue() const
             pts.invertY();
             // unscale the points, map them to the broken view then rescale them to draw.
             pts.scale(1 / scale);
+            // the breaks are along the axes of the unturned view (BUG-4886)
+            const double rotation = Base::toRadians(dbv->Rotation.getValue());
+            Base::Vector3d first = pts.first();
+            Base::Vector3d second = pts.second();
+            first.RotateZ(-rotation);
+            second.RotateZ(-rotation);
+            pts.first(first);
+            pts.second(second);
             pts.first(dbv->mapPoint2dFromView(pts.first()));
             pts.second(dbv->mapPoint2dFromView(pts.second()));
-            pts.invertY();
-            pts.scale(scale);
+            // the mapped points are model coordinates, which can run against the view's axes
+            const Base::Vector3d mapped = (pts.first() - pts.second()) * scale;
+            dimVec = Base::Vector3d(std::copysign(mapped.x, first.x - second.x),
+                                    std::copysign(mapped.y, first.y - second.y), 0.0);
+            dimVec.RotateZ(rotation);
         }
-        Base::Vector3d dimVec = pts.first() - pts.second();
         if (Type.isValue("Distance")) {
             result = dimVec.Length() / scale;
         }

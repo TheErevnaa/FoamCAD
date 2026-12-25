@@ -24,6 +24,7 @@
 #ifndef PARTDESIGN_Feature_H
 #define PARTDESIGN_Feature_H
 
+#include <App/PropertyGeo.h>
 #include <App/PropertyStandard.h>
 #include <App/PropertyLinks.h>
 #include <App/SuppressibleExtension.h>
@@ -69,7 +70,8 @@ public:
     /// Keep a copy of suppressed shapes so that we can restore them (and maybe display them)
     Part::PropertyPartShape SuppressedShape;
     /// Keep a copy of the placement before suppression to restore it back when unsuppressed, fix #20205
-    Base::Placement SuppressedPlacement;
+    /// FoamCAD F-12-27: saved and copied with the feature; empty while it is unknown (older file) or not needed
+    App::PropertyPlacementList SuppressedPlacement;
 
     App::DocumentObjectExecReturn* recompute() override;
     App::DocumentObjectExecReturn* recomputePreview() override;
@@ -110,6 +112,7 @@ public:
         return "PartDesignGui::ViewProvider";
     }
 
+    void onBeforeChange(const App::Property* prop) override;
     void onChanged(const App::Property* prop) override;
 
     enum class BaseFeatureChange
@@ -175,6 +178,9 @@ protected:
     // TODO: Toponaming April 2024 Deprecated in favor of TopoShape method.  Remove when possible.
     static TopoDS_Shape makeShapeFromPlane(const App::DocumentObject* obj);
     static TopoShape makeTopoShapeFromPlane(const App::DocumentObject* obj);
+
+private:
+    bool wasSuppressed {false};  ///< Suppressed before the change that onChanged() is told of
 };
 
 using FeaturePython = App::FeaturePythonT<Feature>;

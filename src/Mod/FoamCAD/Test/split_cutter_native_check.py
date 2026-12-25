@@ -2,7 +2,8 @@
 """PLAN-021 2A (audit A2-06): Split Body / Split Face / Imprint with a face or plane cutter, through the facade.
 
 Run under FoamCADCmd (Distribution/run_checks.py). Checks:
-- parity: a body cutter (today's input) gives exactly what BOPTools gives directly (solids, faces, volume 1e-9 rel);
+- parity: Split Body with a body cutter gives exactly what BOPTools gives directly (solids, faces, volume 1e-9 rel);
+- Split Face / Imprint with a body cutter keep the one solid and its volume (PLAN-038 F-2-8);
 - a datum plane too small to cut is refused as today, and cuts with extend=True;
 - an origin plane (App::Plane, no face of its own) cuts;
 - tool_face: a planar face of another body cuts; keep first/second take the side away from / along its normal;
@@ -96,13 +97,14 @@ def same(label, got, want):
 
 import BOPTools.SplitAPI as SplitAPI  # noqa: E402
 
-# Parity: today's body cutter, every op.
+# Parity: today's body cutter.
 got = run("DIRECT.SPLIT.BODY", "body tool (parity)", tool="ToolBody")
 same("SPLIT.BODY parity", got, SplitAPI.slice(base.Shape, [tool_body.Shape], "Split"))
-got = run("DIRECT.SPLIT.FACE", "body tool (parity)", tool="ToolBody")
-same("SPLIT.FACE parity", got, SplitAPI.slice(base.Shape, [tool_body.Shape], "Standard"))
-got = run("DIRECT.IMPRINT", "body tool (parity)", tool="ToolBody")
-same("IMPRINT parity", got, SplitAPI.booleanFragments([base.Shape, tool_body.Shape], "Standard"))
+for op in ("DIRECT.SPLIT.FACE", "DIRECT.IMPRINT"):  # the tool ends at x = 100 with the base: a line round it at x = 60
+    got = run(op, "body tool", tool="ToolBody")
+    if got is not None:
+        check(op + " body tool: one solid, 10 faces, volume kept", len(got.Solids) == 1 and len(got.Faces) == 10
+              and close(got.Volume, BASE_VOLUME), "%d, %d, %.6f" % (len(got.Solids), len(got.Faces), got.Volume))
 
 # A datum plane beside the body: refused as today; extended, it cuts at x = 50.
 run("DIRECT.SPLIT.BODY", "small plane", expect_commit=False, text="the tool did not divide Base", tool="SmallPlane")

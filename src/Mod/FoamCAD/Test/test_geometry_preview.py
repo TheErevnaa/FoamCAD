@@ -154,7 +154,7 @@ class NativePreviewTests(unittest.TestCase):
         before = self.snapshot()
         result = geometry_preview(self.model, self.command(
             'PREP.DEFEATURE.RULE', target='Missing'))
-        self.assertIs(result.status, LifecycleState.ROLLED_BACK)
+        self.assertIs(result.status, LifecycleState.FAILED)  # a name no object has is refused before the start
         self.assertIn('Missing', result.message)
         self.assertEqual(self.snapshot(), before)
 

@@ -39,6 +39,11 @@ class QHBoxLayout;
 class QLineEdit;
 class QSpacerItem;
 
+namespace App
+{
+class DocumentWeakPtrT;
+}
+
 namespace Gui
 {
 
@@ -97,8 +102,16 @@ public:
     static QString getWorkingDirectory();
     /*! Set the directory a file was read from or saved to. */
     static void setWorkingDirectory(const QString&);
+    /*! The same for a folder that is known: the file system is not asked. */
+    static void rememberWorkingDirectory(const QString& dirName);
     static QString restoreLocation();
     static void saveLocation(const QString&);
+    /*! FoamCAD BUG-5047: whether \a before, the active document as a modal dialog opened, was closed or is no longer
+     * the active one (a script or an MCP client can do that in the dialog's loop); the status bar says so. */
+    static bool documentLeft(const App::DocumentWeakPtrT& before);
+    /*! FoamCAD BUG-5047: shows \a message for five seconds where the user looks: the main window's own message place has
+     * no width beside FoamCAD's status zone, which watches this property (Mod/FoamCAD/Gui/statusbar.py, SAY_PROPERTY). */
+    static void say(const QString& message);
 
     explicit FileDialog(QWidget* parent = nullptr);
     ~FileDialog() override;
@@ -259,8 +272,6 @@ protected:
 
 private:
     QLineEdit* lineEdit;
-    QCompleter* completer;
-    QFileSystemModel* fs_model;
     QPushButton* button;
     Mode md;
     AcceptMode accMode;

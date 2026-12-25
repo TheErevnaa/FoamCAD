@@ -341,7 +341,9 @@ std::stringstream& LogLevel::prefix(std::stringstream& str, const char* src, int
     if (print_tag) {
         str << '<' << tag << "> ";
     }
-    if (print_src == 2) {
+    // FoamCAD BUG-5053: a thread without a Python state has no Python frame. Asking for Python's lock
+    // there hung FoamCAD when the thread that waits for this one holds the lock.
+    if (print_src == 2 && PyGILState_GetThisThreadState()) {
         Base::PyGILStateLocker lock;
         PyFrameObject* frame = PyEval_GetFrame();
         if (frame) {

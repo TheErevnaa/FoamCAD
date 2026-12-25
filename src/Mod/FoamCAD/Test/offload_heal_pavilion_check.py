@@ -182,7 +182,7 @@ def judged(rig, label, job, slices, healed_expected=True, name=BODY, limit_ms=30
 
 print("offload_heal_pavilion_check: routed edits of the damaged vents50 body", flush=True)
 if not SOURCE.exists():
-    check(True, f"skipped: {SOURCE} is not on this machine")
+    check(False, "the model file is there: %s is missing, nothing was measured (BUG-4452)" % SOURCE)
 else:
     tmp = tempfile.mkdtemp(prefix="foamcad-offload-heal-")
     try:
@@ -272,7 +272,8 @@ else:
                 first = judged(rig, "first edit (fuse a box apart)", job, slices)
                 healed_shape = rig.body().Shape.copy()
                 job, slices = rig.run("CAD.BOOLEAN.CUT", base=BODY, tool=near)
-                judged(rig, "second edit (cut)", job, slices, healed_expected=False)
+                # the box fused before is rebuilt with the cut body on the owner thread, as any later feature is
+                judged(rig, "second edit (cut)", job, slices, healed_expected=False, limit_ms=20000.0)
                 rig.doc.undo()
                 check(th.max_tolerance(rig.body().Shape) < 0.1, "undo of the second edit: the body stays healed")
                 rig.doc.undo()

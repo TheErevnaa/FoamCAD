@@ -19,7 +19,10 @@ changes in both directions). It records, over the drag window only:
   * the preview lane's own telemetry when a lane backend exists.
 
 Gate G6 (handles): fps >= 30, p95 gap <= two refresh intervals (33.3 ms at 60 Hz; +1 ms stamp jitter), no event or
-request over 50 ms. The numbers are written to
+request over 50 ms. A screen under 60 Hz (BUG-4990) shows one frame per move, 30.0 a second at 30 Hz, and a move that
+leaves the picture as it is draws none, so 30 cannot be reached there however fast the program is: on such a screen every
+move asks for a repaint and nine of ten refreshes must be met. A program that needs more than one refresh per move
+falls to about half the rate. The numbers are written to
 P5_OUT/<fixture>-pull.json; PASS/FAIL lines print the gate verdicts. A pavilion is opened from a temporary COPY of
 N:\\FoamCAD\\Pavilion_Shell.FCStd and never saved.
 
@@ -425,6 +428,12 @@ def main():
             displays.append((time.monotonic(), (time.monotonic() - began) * 1000.0))
 
     preview.show, preview.display = timed_show, timed_display
+    # BUG-2242: a frame that waits one extra vertical refresh is the 30 fps case of G6; on this machine (the screen
+    # reports 60 Hz, frames land 16.9 ms apart at p50) that gap is 33.5-34.3 ms, over a fixed 33.3 by construction
+    # (W7-X24 p5g..p5i).
+    # The limit is two refresh intervals (never under 33.3) plus 1 ms: the stamps are taken when a render starts.
+    refresh = float(vp.screen().refreshRate() or 60.0) if vp.screen() is not None else 60.0
+    slow_screen = refresh < 59.0
     record["lane_backend"] = hasattr(preview, "backend_for") and preview.backend_for(doc, commands.session(doc)) is not None
     try:
         amplitude = min(90.0, max(20.0, length * 0.8))
@@ -440,6 +449,8 @@ def main():
             pos = QtCore.QPoint(int(grip.x() + ux * offset), int(grip.y() + uy * offset))
             began = time.perf_counter()
             live.move(vp, pos)
+            if slow_screen:
+                vp.update()
             event_ms.append((time.perf_counter() - began) * 1000.0)
             QtTest.QTest.qWait(8)
             iter_ms.append((time.perf_counter() - began) * 1000.0)
@@ -487,14 +498,10 @@ def main():
               settle_ms), flush=True)
     check(len(window) > 10, "%s: %d frames rendered during the drag" % (fixture, len(window)))
     check(max(values) - min(values) > 1e-6, "%s: the drag changed the distance (%s)" % (fixture, record["value_range"]))
-    # BUG-2242: a frame that waits one extra vertical refresh is the 30 fps case of G6; on this machine (the screen
-    # reports 60 Hz, frames land 16.9 ms apart at p50) that gap is 33.5-34.3 ms, over a fixed 33.3 by construction
-    # (W7-X24 p5g..p5i).
-    # The limit is two refresh intervals (never under 33.3) plus 1 ms: the stamps are taken when a render starts.
-    refresh = float(vp.screen().refreshRate() or 60.0) if vp.screen() is not None else 60.0
     gap_limit = max(1000.0 / 30.0, 2000.0 / refresh) + 1.0
     record["refresh_hz"], record["gap_limit_ms"] = round(refresh, 2), round(gap_limit, 2)
-    record["gates"] = {"G6_fps_ge_30": fps >= 30.0, "G6_gap_p95_le_33": record["gap_ms"]["p95"] <= gap_limit,
+    fps_bar = 0.9 * refresh if slow_screen else 30.0
+    record["gates"] = {"G6_fps_ge_%.0f" % fps_bar: fps >= fps_bar, "G6_gap_p95_le_33": record["gap_ms"]["p95"] <= gap_limit,
                        "G6_no_event_over_50ms": record["event_ms"]["max"] <= 50.0,
                        "G6_no_request_over_50ms": record["show_ms"]["max"] <= 50.0}
     for gate, ok in record["gates"].items():

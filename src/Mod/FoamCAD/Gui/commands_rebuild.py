@@ -69,7 +69,9 @@ def _recompute_sketch(doc_name, name):
 
 def _status(text):
     try:  # the held message stays until the release replaces it
-        FoamGui.getMainWindow().statusBar().showMessage(text, 0 if text == HELD_STATUS else 8000)
+        from .statusbar import say  # noqa: PLC0415
+
+        say(text, 0 if text == tr(HELD_STATUS) else 8000)
     except Exception:  # noqa: BLE001 - the status bar is a courtesy
         pass
 
@@ -92,7 +94,9 @@ def release(doc) -> None:
     doc.RecomputesFrozen = False
     start = time.perf_counter()
 
-    def done(_result=None):
+    def done(result=None):
+        if result is not None and not result.succeeded and not result.needs_review:
+            return  # BUG-5010: not rebuilt; `invoke` has said why, and "Rebuilt" would hide it
         seconds = time.perf_counter() - start
         broken = [o.Label for o in doc.Objects if "Invalid" in (getattr(o, "State", None) or ())]
         _status(tr("Rebuilt {Label} once in {seconds:.1f} s").format(Label=doc.Label, seconds=seconds))

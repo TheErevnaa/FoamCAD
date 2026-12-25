@@ -59,6 +59,8 @@ class _Doc:
 
 
 class _Obj:
+    Shape, InListRecursive = None, ()
+
     def __init__(self, doc, name, type_id="Part::Feature", **attrs):
         self.doc, self.Name, self.Label, self.TypeId, self.Visibility = doc, name, name, type_id, True
         self.__dict__.update(attrs)

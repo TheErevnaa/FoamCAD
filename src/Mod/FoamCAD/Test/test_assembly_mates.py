@@ -121,6 +121,31 @@ class MateMapping(unittest.TestCase):
         skew = M.describe_kind("cylinder", (8, 0, 0), (1, 0, 0), 3.0)
         self.assertGreater(M.residual("Tangent", a, skew), 1.0)
 
+    def test_distance_between_two_edges(self):
+        # BUG-4964: held by a native Distance joint; measured between the edges, not between their start points
+        a = M.describe_kind("line", (0, 0, 0), (0, 0, 1))
+        b = M.describe_kind("line", (3, 4, 70), (0, 0, -10))
+        self.assertEqual(M.native_plan("Distance", a, b)["joints"][0]["type"], "Distance")
+        self.assertAlmostEqual(M.measured(a, b)["distance_mm"], 5.0)
+        self.assertAlmostEqual(M.residual("Distance", a, b, distance=5.0), 0.0)
+        self.assertAlmostEqual(M.residual("Distance", a, b, distance=12.0), 7.0)
+        self.assertAlmostEqual(M.residual("Coincident", a, b), 5.0)
+
+    def test_distance_between_round_axes_is_the_gap_between_them(self):
+        # BUG-4970: the radii of cylinders, and of circular edges against another edge, are not part of the value
+        circle = M.describe_kind("circle", (10, 0, 7), (0, 0, 1), 3.0)
+        upright = M.describe_kind("line", (0, 0, 0), (0, 0, 1))
+        for a, b, gap in ((CYL_Z, CYL_Z_OFF, 4.0), (circle, upright, 7.0), (upright, circle, 7.0),
+                          (circle, M.describe_kind("circle", (0, 0, 0), (0, 0, -1), 2.0), 5.0), (CYL_Z, CYL_Z, -6.0)):
+            self.assertEqual(M.native_plan("Distance", a, b)["joints"][0]["type"], "Distance")
+            self.assertIn("Distance", M.infer_mate(a, b)["alternatives"])
+            self.assertAlmostEqual(M.measured(a, b)["distance_mm"], gap)
+            self.assertAlmostEqual(M.residual("Distance", a, b, distance=gap), 0.0)
+            self.assertAlmostEqual(M.residual("Distance", a, b, distance=gap + 2), 2.0)
+        for a, b in ((CYL_Z, circle), (CYL_Z, upright)):  # no native relation: not offered either
+            self.assertRaises(ValueError, M.native_plan, "Distance", a, b)
+            self.assertNotIn("Distance", M.infer_mate(a, b)["alternatives"])
+
     def test_sphere_against_cylinder_infers_tangent(self):
         self.assertEqual(M.infer_mate(SPHERE, CYL_Z)["mate"], "Tangent")
         self.assertIn("Tangent", M.infer_mate(CYL_Z, CYL_Z_OFF)["alternatives"])

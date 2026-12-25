@@ -8,7 +8,9 @@ the tool from the ribbon, type a value into its value field, Done, read the inve
 graded by ``w6_rules.grade_cell``: PASS and REFUSED-plain pass, N/A (the kind has no such pick) is an [INFO]
 line, and a FAIL names the GRID.md rows of the cell (``w6_rules.GRID_ROWS``) when it has any.
 
-Tools: FOAMCAD_W6_TOOLS (see w6_live), normally one action per session, e.g. FOAMCAD_W6_TOOLS=FoamCAD_Pull.
+The 28 tools take about an hour, more than one session may last, so seven checks share them: this one has the first
+part, w6_grid_replay_2_gui_check.py to w6_grid_replay_7_gui_check.py have the others (SHARD).
+Tools: FOAMCAD_W6_TOOLS (see w6_live) chooses other ones, e.g. FOAMCAD_W6_TOOLS=FoamCAD_Pull.
 Fixture: FOAMCAD_W6_FIXTURE, else Plan/artifacts/plan-026-20261123/fixtures/bodies.foamcad above the source tree.
 Run: python Distribution/gui_evidence.py --timeout 900 --script Test/w6_grid_replay_gui_check.py
 """
@@ -21,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import w6_live as W  # noqa: E402
 import w6_rules as R  # noqa: E402
 
+SHARDS = 7
 FIXTURE_REL = Path("Plan") / "artifacts" / "plan-026-20261123" / "fixtures" / "bodies.foamcad"
 
 
@@ -190,7 +193,7 @@ def cell(live, lane, action, label, pick, kind, base_undo, base_inv):
 
 
 def scenario(live, lane):
-    tools, _uncovered = W.tools_wanted()
+    tools, _uncovered = W.tools_wanted("%d/%d" % (globals().get("SHARD", 1), SHARDS))
     tools = [t for t in tools if t[3] != "none"]
     lane.note("tools (%d): %s; kinds: %s" % (len(tools), [t[0] for t in tools], list(R.KINDS)))
     W.on_gui(lambda: W.session_document(live).recompute())  # a saved fixture opens with touched objects

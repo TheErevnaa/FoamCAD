@@ -259,8 +259,10 @@ def _sections(tags):
         if tags[i] == (0, "SECTION") and i + 1 < len(tags) and tags[i + 1][0] == 2:
             name = tags[i + 1][1].upper()
             j = i + 2
-            while j < len(tags) and tags[j] != (0, "ENDSEC"):
+            while j < len(tags) and tags[j] not in ((0, "ENDSEC"), (0, "EOF")):
                 j += 1
+            if j == len(tags) and "ENTITIES" not in sections:  # F-9-14: later sections are not read
+                raise DxfError("This DXF is cut off: the end of the drawing is missing; save or copy the file again")
             sections[name] = tags[i + 2:j]
             i = j
         i += 1
@@ -298,8 +300,13 @@ def _group(records):
 # ------------------------------------------------------------------ entity level
 
 
+#: F-9-14: the group codes an entity cannot be drawn without; a missing one would read as 0.
+_NEEDED = {"LINE": (10, 20, 11, 21), "CIRCLE": (10, 20, 40), "ARC": (10, 20, 40, 50, 51), "ELLIPSE": (10, 20, 11, 21, 40)}
+
+
 class _Builder:
     def __init__(self, drawing, blocks):
+        self.damaged = {}        # entity type -> how many were left out for a missing value
         self.drawing = drawing
         self.blocks = blocks
         self.tag = None          # (sketch geometry index, arc written reversed) of the entity being read
@@ -367,6 +374,9 @@ class _Builder:
         handler = getattr(self, "_e_" + kind.lower(), None)
         if handler is None:
             return self.unsupported(kind)
+        if any(ent.num(code, None) is None for code in _NEEDED.get(kind, ())):
+            self.damaged[kind] = self.damaged.get(kind, 0) + 1
+            return None
         self.tag = self._foamcad_tag(ent) if depth == 0 else None
         handler(ent, layer, M, depth, stack)
         self.tag = None
@@ -542,6 +552,10 @@ def parse_dxf(source):
                            "drawing. Re-save it as ASCII DXF (any release from R12 to 2018) and import that.")
         raise DxfError("This does not look like a DXF file: no HEADER or ENTITIES section was found.")
     drawing = Drawing()
+    if (0, "EOF") not in tags:
+        drawing.notes.append("the end mark (EOF) of the file is missing; check that the drawing is complete")
+    elif tags.count((0, "ENDSEC")) < tags.count((0, "SECTION")):
+        drawing.notes.append("the end of a section (ENDSEC) is missing in the file; check that the drawing is complete")
     header = sections.get("HEADER", [])
     for i, (code, value) in enumerate(header):
         if code == 9 and value == "$ACADVER" and i + 1 < len(header):
@@ -571,6 +585,8 @@ def parse_dxf(source):
     builder = _Builder(drawing, blocks)
     for record in _group(_records(sections.get("ENTITIES", []))):
         builder.entity(record, IDENTITY, None, 0, frozenset())
+    for kind, number in builder.damaged.items():
+        drawing.notes.append(f"{number} damaged {kind} left out (values missing)")
     for prim in drawing.prims:
         drawing.layers[prim.layer] = drawing.layers.get(prim.layer, 0) + 1
     if builder.chunks:

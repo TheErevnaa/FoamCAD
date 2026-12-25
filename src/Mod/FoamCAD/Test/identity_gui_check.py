@@ -3,8 +3,8 @@
 
 Run with ``Distribution/gui_evidence.py --script Test/identity_gui_check.py``.
 
-Fixture: a 40 x 20 x 10 mm box with its +X face tagged as the region "Inlet"; a 15 x 4 mm slot box is then cut
-through that face (a native Part::Cut), which splits it into two fragments.
+Fixture: a 40 x 20 x 10 mm box with its +X face tagged as the region "Inlet"; the body is then replaced
+by one with a 15 x 4 mm slot through that face, which splits it into two fragments.
 
 1. The ribbon button and the command exist.
 2. Untouched model: the panel lists the member as SAME; Esc leaves the undo stack and the revision alone.
@@ -24,6 +24,7 @@ from pathlib import Path
 
 import FoamApp as App
 import FoamGui as Gui
+import Part
 from PySide6 import QtCore, QtTest, QtWidgets
 
 failed = []
@@ -98,8 +99,14 @@ def run():
     check(Gui.listCommands().count('FoamCAD_CheckReferences') == 1, 'FoamCAD_CheckReferences is a registered command')
 
     # Fixture.
-    box = doc.addObject('Part::Box', 'Box')
-    box.Length, box.Width, box.Height = 40, 20, 10
+    # A shape without a history, as an import has: the names of a modelled body follow a cut by themselves (PLAN-038)
+    def plain(shape):
+        bare = Part.Shape()
+        bare.importBrepFromString(shape.exportBrepToString())
+        return bare
+
+    box = doc.addObject('Part::Feature', 'Box')
+    box.Shape = plain(Part.makeBox(40, 20, 10))
     doc.recompute()
     face = next('Box.Face%d' % i for i, f in enumerate(box.Shape.Faces, 1)
                 if abs(f.CenterOfMass.x - 40.0) < 1e-9 and abs(abs(f.normalAt(0, 0).x) - 1) < 1e-9)
@@ -120,14 +127,30 @@ def run():
     check(option_dock() is None or not option_dock().isVisible(), 'Esc closes the panel')
     check(doc.UndoCount == undo, 'opening and cancelling the panel adds no undo step (%d -> %d)' % (undo, doc.UndoCount))
 
-    # The slot: a native Part::Cut through the tagged face.
-    slot = doc.addObject('Part::Box', 'Slot')
-    slot.Length, slot.Width, slot.Height = 15, 4, 12
-    slot.Placement = App.Placement(App.Vector(30, 8, -1), App.Rotation())
-    cut = doc.addObject('Part::Cut', 'Cut')
-    cut.Base, cut.Tool = box, slot
+    # The slot: the body comes back with a slot through the tagged face. PLAN-038: the window lets the name follow to
+    # both pieces by itself and leaves an inlet for review; the split list is for what was changed without it.
+    facade = commands.session(doc)
+
+    def slot():
+        box.Shape = plain(box.Shape.cut(Part.makeBox(15, 4, 12, App.Vector(30, 8, -1))))
+        doc.recompute()
+        settle()
+
+    whole = plain(box.Shape)
+    slot()
+    review = [r.review_state.value for r in facade._regions.regions.values()]
+    check(statuses() == ['same', 'same'] and review == ['pending_review'],
+          'the name follows to both pieces and waits for review (%s, %s)' % (statuses(), review))
+    box.Shape = whole
     doc.recompute()
     settle()
+    for r in list(facade._regions.regions.values()):
+        _settled(commands.invoke('SEM.REGION.DELETE', regions=[str(r.sem_id)], force=True))
+    face = next('Box.Face%d' % i for i, f in enumerate(box.Shape.Faces, 1) if abs(f.CenterOfMass.x - 40.0) < 1e-9)
+    _settled(commands.invoke('SEM.SURFACE.CREATE', name='Inlet', role='inlet', members=[face]))
+    settle()
+    facade.follow_names = lambda: None
+    slot()
 
     # 3. SPLIT with two candidates.
     undo_open = None

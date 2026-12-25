@@ -17,25 +17,30 @@ from foamcad.cad import assembly_configs, assembly_mates, assembly_tools
 
 try:
     from .commands import invoke
-    from .commands_assembly import (_AssemblyCommand, _execute, _joint_assembly, _joint_picks, when_done,
+    from .commands_assembly import (_AssemblyCommand, _execute, _joint_assembly, _joint_picks, refusal, when_done,
                                     _owned, _selection, _user_words, insert_loose, inserted_link,
                                     resolve_assembly)
     from .assembly_context import display_name, is_assembly, is_joint, is_occurrence, loose_root
     from . import assembly_card_host as card_host
-    from . import assembly_ui
+    from .options_host import stays_open
+    from . import assembly_ui, occurrences_behind
 except ImportError:  # pragma: no cover - standalone adapter audits
     from commands import invoke
-    from commands_assembly import (_AssemblyCommand, _execute, _joint_assembly, _joint_picks, when_done,
+    from commands_assembly import (_AssemblyCommand, _execute, _joint_assembly, _joint_picks, refusal, when_done,
                                    _owned, _selection, _user_words, insert_loose, inserted_link,
                                    resolve_assembly)
     from assembly_context import display_name, is_assembly, is_joint, is_occurrence, loose_root
     import assembly_card_host as card_host
+    from options_host import stays_open
     import assembly_ui
+    import occurrences_behind
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
+    from .number_box import number_spin_box, plain
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box, plain  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 AXES = ("X", "Y", "Z", "-X", "-Y", "-Z")
@@ -74,7 +79,7 @@ def _card(object_name, title):
 
 
 def _spin(QtWidgets, parent, name, value=0.0, low=-1e6, high=1e6, suffix=" mm", decimals=3):
-    box = QtWidgets.QDoubleSpinBox(parent)
+    box = number_spin_box(parent)
     box.setObjectName(name)
     box.setAccessibleName(name)
     box.setRange(low, high)
@@ -181,14 +186,16 @@ def _keep_whole(label):
 
 
 def _held(widget):
-    """Whether a button of *widget*'s card is held down (pressed, not yet released)."""
-    return any(button.isDown() for button in widget.window().findChildren(assembly_ui.qt()[1].QAbstractButton))
+    """Whether a button of *widget*'s card is held down (pressed, not yet released) or a list of it is open."""
+    widgets, card = assembly_ui.qt()[1], widget.window()
+    return (any(button.isDown() for button in card.findChildren(widgets.QAbstractButton))
+            or any(combo.view().isVisible() for combo in card.findChildren(widgets.QComboBox)))
 
 
 def _after_release(widget, fn):
     """r116: run *fn* now, or once no button of *widget*'s card is held. The mate inference landing between Done's
     press and release switches the type and shows or hides its rows (`adapt`): Done would move from under the
-    pointer."""
+    pointer. BUG-4959: nor while the type list is open, where it took the place of the type being picked."""
     try:
         if _held(widget):
             assembly_ui.qt()[0].QTimer.singleShot(50, lambda: _after_release(widget, fn))
@@ -212,6 +219,7 @@ MATE_FIELDS = {  # which value rows each mate shows
     "Distance": ("distance",), "Angle": ("angle",), "Width": (), "Symmetric": (),
 }
 MATE_ROLES = {"Symmetric": ("Symmetry plane",), "Width": ("Tab face 1", "Tab face 2")}
+HINGE_ROLES = ("Hinge axis on part 1", "Hinge axis on part 2")
 
 
 def next_mate_slot(filled, shown):
@@ -289,28 +297,38 @@ def occurrence_reference(reference, part_name, link_name):
     return ".".join([link_name] + rest)
 
 
-def mate_request(mate, refs, distance=0.0, angle=0.0, flip=False, keep=False, limits=None, name=""):
-    """(params, problem) for CAD.ASSEMBLY.MATE.CREATE; the preview and the commit send the same request (A5-02)."""
+def extra_roles(mate, limits):
+    """What the third and fourth reference of *mate* are, in order (pure). BUG-4756: an Angle with a limit turns about a
+    hinge axis, so it takes the axis on each part."""
+    if assembly_mates.is_range_angle(mate, limits):
+        return HINGE_ROLES
+    return MATE_ROLES.get(mate, ())
+
+
+def mate_request(mate, refs, distance=None, angle=None, flip=False, keep=False, limits=None, name=""):
+    """(params, problem) for CAD.ASSEMBLY.MATE.CREATE; the preview and the commit send the same request (A5-02).
+    A distance or angle of None is left out: the operation then takes the one the parts stand at (BUG-4959)."""
     refs = [str(text).strip() for text in refs]
     if not refs[0] or not refs[1]:
         return None, tr("Pick two references (faces, edges, points or components).")
     params = {"mate_type": mate, "reference1": refs[0], "reference2": refs[1]}
-    roles = MATE_ROLES.get(mate, ())
-    for slot, key in enumerate(("reference3", "reference4")):
-        if slot < len(assembly_mates.EXTRA_REFERENCES.get(mate, ())):
-            if not refs[2 + slot]:
-                return None, tr("{mate} needs the {roles} reference.").format(
-                    mate=tr(mate), roles=tr(roles[slot]).lower())
-            params[key] = refs[2 + slot]
-    if mate == "Distance":
+    limits = limits or {}
+    for key, reference, role in zip(("reference3", "reference4"), refs[2:], extra_roles(mate, limits)):
+        if not reference:
+            shown = tr(role)
+            shown = shown.lower() if shown == role else shown  # a German noun keeps its capital
+            return None, tr("{mate} needs the {roles} reference.").format(mate=tr(mate), roles=shown)
+        params[key] = reference
+    # BUG-4757: a range replaces the one value; the operation refuses both
+    if mate == "Distance" and distance is not None and not assembly_mates.is_range_distance(mate, limits):
         params["distance"] = _mm(distance)
-    if mate == "Angle":
+    if mate == "Angle" and angle is not None and not assembly_mates.is_range_angle(mate, limits):
         params["angle"] = _deg(angle)
     if flip:
         params["flip"] = True
     if keep:
         params["keep_position"] = True
-    for key, value in (limits or {}).items():
+    for key, value in limits.items():
         if key in assembly_mates.LIMITS.get(mate, ()) and value is not None:
             params[key] = value
     if str(name).strip():  # PLAN-021 A5-17: the mate's name; blank lets the operation name it after its type
@@ -334,8 +352,8 @@ def mate_card(assembly, references, on_apply):
     """Mate card. The type opens on what the two picks suggest, not on Fixed.
 
     PLAN-021 A5-01/A5-02: references are picked in the view (each row has a Pick button; with none armed a pick
-    fills the first empty row), the solved result previews live, and the card stays open after Mate for the
-    next pair. Esc stops picking first and closes the card the second time; Enter commits.
+    fills the first empty row), the solved result previews live, and the card of a double-clicked tool stays
+    open after Mate for the next pair (OD-1). Esc stops picking first and closes the card the second time; Enter commits.
     """
     QtCore, QtWidgets, dialog = _card("FoamCADAssemblyMateCard", tr("Mate in {display_name}").format(
                                                                      display_name=display_name(assembly)))
@@ -423,9 +441,19 @@ def mate_card(assembly, references, on_apply):
     buttons = _buttons(QtWidgets, dialog, tr("Mate"))
     form.addRow(buttons)
     state = {"manual": False, "suggested": None, "armed": None, "observer": None, "made": 0}
+    values = {"distance_mm": distance, "angle_deg": angle}
+    typed = set()  # BUG-4959: the values the user gave
+
+    def value(key):
+        """The value the user gave; None for a measured one: the operation measures it, with its side (F-6-34)."""
+        return values[key].value() if key in typed else None
+
+    def roles_shown():
+        typed = {name: edit.text().strip() or None for name, (edit, _unit) in limits.items()}
+        return extra_roles(kind.currentData(), typed)
 
     def shown_slots():
-        return 2 + len(assembly_mates.EXTRA_REFERENCES.get(kind.currentData(), ()))
+        return 2 + len(roles_shown())
 
     def arm(index):
         state["armed"] = index
@@ -463,10 +491,9 @@ def mate_card(assembly, references, on_apply):
 
     def adapt():
         mate = kind.currentData()
-        extra = assembly_mates.EXTRA_REFERENCES.get(mate, ())
-        roles = MATE_ROLES.get(mate, ())
+        roles = roles_shown()
         for slot, (label, row) in enumerate(((third, rows[2]), (fourth, rows[3]))):
-            shown = slot < len(extra)
+            shown = slot < len(roles)
             label.setText(tr(roles[slot]) if shown else "")
             label.setVisible(shown)
             row.setVisible(shown)
@@ -519,10 +546,16 @@ def mate_card(assembly, references, on_apply):
             kind.blockSignals(False)
             adapt()
             preview_timer.start()  # the preview follows the inferred type
-        if payload.get("distance_mm") is not None and kind.currentData() == "Distance":
-            distance.setValue(payload["distance_mm"])
-        if payload.get("angle_deg") is not None and kind.currentData() == "Angle":
-            angle.setValue(payload["angle_deg"])
+        for key, box in values.items():
+            # the measured value, whichever type is shown, unless the user has given one: a late answer or a swap
+            # never replaces it (BUG-4935)
+            if payload.get(key) is not None and key not in typed:
+                box.setValue(payload[key])
+                typed.discard(key)
+
+    for key, box in values.items():
+        box.valueChanged.connect(lambda _v, key=key: typed.add(key))
+        box.lineEdit().textEdited.connect(lambda _t, key=key: typed.add(key))  # the shown number typed again
 
     timer = QtCore.QTimer(dialog)
     timer.setSingleShot(True)
@@ -538,13 +571,14 @@ def mate_card(assembly, references, on_apply):
         for name in assembly_mates.LIMITS.get(kind.currentData(), ()):
             edit, unit = limits[name]
             try:
-                values[name] = _quantity_text(edit.text(), unit)
+                values[name] = _quantity_text(plain(edit, edit.text()), unit)
             except Exception as exc:  # noqa: BLE001 - shown in the card
                 return None, f"{name}: {exc}"
-        return mate_request(kind.currentData(), [ref(slot) for slot in range(4)], distance.value(), angle.value(),
+        return mate_request(kind.currentData(), [ref(slot) for slot in range(4)], value("distance_mm"), value("angle_deg"),
                             flip.isChecked(), keep.isChecked(), values, mate_name.text())
 
     def clear_preview():
+        state["asked"] = None  # an answer still on its way is not shown any more
         try:
             from .preview import clear
         except ImportError:  # pragma: no cover - standalone adapter audits
@@ -566,19 +600,28 @@ def mate_card(assembly, references, on_apply):
             return
         try:
             from .commands import preview as solve_preview
+            from .preview_jobs import asynchronous
         except ImportError:  # pragma: no cover - standalone adapter audits
             from commands import preview as solve_preview
+            from preview_jobs import asynchronous
+        asked = state["asked"] = object()
+
+        def answered(result):
+            """BUG-4777: now, or from the background lane; only the newest request speaks."""
+            if state["asked"] is asked and getattr(getattr(result, "status", None), "value", "") in (
+                    "FAILED", "CANCELLED", "ROLLED_BACK"):
+                error.setText(tr("The mate does not solve: {message}").format(
+                    message=_user_words(getattr(result, "message", "") or "")))
+                state["preview_refused"] = True
+
         try:
-            result = solve_preview("CAD.ASSEMBLY.MATE.CREATE", assembly=assembly.Name, **params)
+            with asynchronous(answered):
+                result = solve_preview("CAD.ASSEMBLY.MATE.CREATE", assembly=assembly.Name, **params)
         except Exception as exc:  # noqa: BLE001 - the card reports it; Mate still decides
             error.setText(tr("No preview: {exc}").format(exc=_user_words(exc)))
             state["preview_refused"] = True
             return
-        # The lane answers RUNNING and draws later; a synchronous refusal says why now.
-        if getattr(getattr(result, "status", None), "value", "") in ("FAILED", "CANCELLED", "ROLLED_BACK"):
-            error.setText(tr("The mate does not solve: {message}").format(
-                message=_user_words(getattr(result, "message", "") or "")))
-            state["preview_refused"] = True
+        answered(result)  # RUNNING: the answer comes later
 
     preview_timer = QtCore.QTimer(dialog)
     preview_timer.setSingleShot(True)
@@ -645,8 +688,16 @@ def mate_card(assembly, references, on_apply):
 
     for edit in refs:
         edit.textChanged.connect(reference_changed)
+
+    def limit_changed(_text):
+        before = shown_slots(), rows[2].isVisible()
+        adapt()  # BUG-4756: an Angle range shows the rows of its hinge axes
+        if before != (shown_slots(), rows[2].isVisible()):
+            arm_next()
+        preview_timer.start()
+
     for widget in [edit for edit, _unit in limits.values()]:
-        widget.textChanged.connect(lambda _t: preview_timer.start())
+        widget.textChanged.connect(limit_changed)
     for signal in (kind.currentIndexChanged, distance.valueChanged, angle.valueChanged, flip.toggled, keep.toggled):
         signal.connect(lambda *_a: preview_timer.start())
 
@@ -669,7 +720,11 @@ def mate_card(assembly, references, on_apply):
         def made(done):  # now, or when the worker ends (Receipt rule); None = refused (already reported)
             try:
                 if done is None and hasattr(result, "add_done_callback"):
-                    error.setText(tr("The mate was not created (see the report)."))
+                    dialog._foamcad_set_invalid(  # BUG-4979: the reason, as a refusal without a worker shows it
+                        tr("Mate could not be created: {exc}").format(exc=refusal(result)))
+                    return
+                if not stays_open():  # OD-1: a single click makes one mate
+                    dialog.accept()
                     return
                 state["made"] += 1
                 mate_name.clear()  # the next mate of the loop is named afresh
@@ -679,6 +734,7 @@ def mate_card(assembly, references, on_apply):
                     edit.blockSignals(False)
                 held[:] = [("", "")] * 4
                 state["manual"] = False
+                typed.clear()
                 arm(0)
                 error.setText(tr("Mate {made} created ({mate_type}). Pick the next two references, or Close.").format(
                                   made=state['made'], mate_type=params['mate_type']))
@@ -929,7 +985,7 @@ def pattern_card(assembly, targets, on_apply):
                 overlay.clear()
         except Exception as exc:  # noqa: BLE001 - a half-typed card shows no ghost and says why
             overlay.clear()
-            error.setText(tr("Preview: %s") % exc)
+            error.setText(tr("Preview: %s") % kernel_words(exc))
 
     def use_selection():
         names = [o.Name for o in _owned(FoamGui.Selection.getSelection(), assembly) if is_occurrence(o)]
@@ -990,7 +1046,7 @@ def pattern_card(assembly, targets, on_apply):
         try:
             on_apply(params)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Pattern could not be created: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Pattern could not be created: {exc}").format(exc=kernel_words(exc)))
             return
         dialog.accept()
 
@@ -1006,7 +1062,7 @@ class AssemblyPattern(_AssemblyCommand):
     icon_key = "asmpattern"  # PLAN-035 A3: its own icon
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Pattern in")
+        assembly = resolve_assembly(prompt=tr("Pattern in"))
         if assembly is None:
             return
         picked = [o.Name for o in _owned(_selection(), assembly) if is_occurrence(o)]
@@ -1056,10 +1112,10 @@ def _preview_payload(result):
         return None, tr("the preview did not run")
     metrics = next((a.payload for a in result.artifacts if a.kind == "preview_metrics"), {})
     if metrics and not metrics.get("would_succeed", True):
-        return None, metrics.get("message") or result.message
+        return None, metrics.get("message") or kernel_words(result.message)
     payload = next((a.payload for a in result.artifacts if a.kind == "assembly_operation"), None)
     if payload is None:
-        return None, result.message or tr("the preview returned no association report")
+        return None, kernel_words(result.message) or tr("the preview returned no association report")
     return payload, ""
 
 
@@ -1090,7 +1146,7 @@ def refusal_reason(receipt):
     done = getattr(receipt, "result", None)
     if done is None or getattr(done, "succeeded", False):
         return ""
-    return str(getattr(done, "message", "") or "")
+    return str(kernel_words(getattr(done, "message", "")) or "")
 
 
 def replace_card(assembly, targets, on_apply, on_preview=None, import_step=None):
@@ -1157,8 +1213,11 @@ def replace_card(assembly, targets, on_apply, on_preview=None, import_step=None)
         try:
             result = on_preview(params)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Preview failed: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Preview failed: {exc}").format(exc=kernel_words(exc)))
             return
+        card_preview.start(result, previewed)   # BUG-4778: shown once its worker ends
+
+    def previewed(result):
         payload, failure = _preview_payload(result)
         if payload is None:
             report.setText(tr("Preview: the replacement would be refused. {failure}").format(failure=failure))
@@ -1166,6 +1225,7 @@ def replace_card(assembly, targets, on_apply, on_preview=None, import_step=None)
         report.setText(" ".join(replace_preview_lines(payload, unmapped.currentData())))
         dialog._foamcad_preview = payload
 
+    card_preview = card_host.CardPreview(dialog, preview_button, report.setText)
     preview_button.clicked.connect(preview)
 
     def open_file():
@@ -1195,10 +1255,11 @@ def replace_card(assembly, targets, on_apply, on_preview=None, import_step=None)
         params = collect()
         if params is None:
             return
+        card_preview.cancel()
         try:
             result = on_apply(params)
         except Exception as exc:
-            dialog._foamcad_set_invalid(tr("Replace refused: {exc}").format(exc=str(exc)))
+            dialog._foamcad_set_invalid(tr("Replace refused: {exc}").format(exc=kernel_words(exc)))
             return
         report.setText(tr("Replacing…"))
         if hasattr(result, "add_done_callback"):  # BUG-2606: keep a routed refusal's reason for `replaced` (runs first)
@@ -1246,7 +1307,7 @@ class AssemblyReplace(_AssemblyCommand):
     icon_key = "asminsert"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Replace in")
+        assembly = resolve_assembly(prompt=tr("Replace in"))
         if assembly is None:
             return
         picked = [o.Name for o in _owned(_selection(), assembly) if is_occurrence(o)]
@@ -1256,6 +1317,9 @@ class AssemblyReplace(_AssemblyCommand):
                                            assembly=assembly.Name, **params),
                      import_step=lambda path, structure=False: _execute("DOC.IMPORT.STEP", path=path,
                                                                         structure=structure))
+
+
+occurrences_behind.install()  # a file with components that are older than their part says so
 
 
 # ---------------------------------------------------------------- Interference
@@ -1332,6 +1396,11 @@ def interference_card(assembly, picked, run):
     row_buttons.addWidget(check)
     row_buttons.addWidget(close)
     layout.addLayout(row_buttons)
+    from foamcad.cad import overlap  # noqa: PLC0415
+
+    from .scene_fx import offthread  # noqa: PLC0415
+
+    CLASH = "interference-clash"  # noqa: N806
     pairs = []
     clashes = []  # per table row: does it interfere
     overlay = assembly_ui.GuideOverlay()
@@ -1361,7 +1430,7 @@ def interference_card(assembly, picked, run):
         try:
             run(params, shown)   # 2D.2: `shown` runs once its worker ends
         except Exception as exc:
-            summary.setText(tr("Interference check failed: {exc}").format(exc=str(exc)))
+            summary.setText(tr("Interference check failed: {exc}").format(exc=kernel_words(exc)))
 
     def shown(report):
         if report is None:
@@ -1370,18 +1439,21 @@ def interference_card(assembly, picked, run):
         table.setRowCount(0)
         pairs.clear()
         clashes.clear()
-        overlay.clear()
+        drop_clash()
         for row in report["pairs"]:
-            status = (tr("INTERFERES") if row["interferes"] else tr("contact") if row["contact_only"]
+            status = (tr("comparison failed") if row["comparison_failed"]  # BUG-4909
+                      else tr("INTERFERES") if row["interferes"] else tr("contact") if row["contact_only"]
                       else tr("small overlap") if row["below_threshold"] else tr("clear"))
             pairs.append((row["left"], row["right"]))
             clashes.append(bool(row["interferes"]))
             index = table.rowCount()
             table.insertRow(index)
-            detail = tr("penetration {penetration_mm:.4g} mm").format(
-                         penetration_mm=row['penetration_mm']) if row["interferes"] else ""
+            known = row["common_volume_mm3"] is not None
+            detail = (kernel_words(tr(row["comparison_failed"])) or (tr("penetration {penetration_mm:.4g} mm").format(
+                          penetration_mm=row['penetration_mm']) if known else tr("volume not measured"))
+                      if row["interferes"] or not known else "")
             for column, text in enumerate((f"{row['left']} / {row['right']}", status,
-                                           f"{row['common_volume_mm3']:.4f}", detail)):
+                                           f"{row['common_volume_mm3']:.4f}" if known else "", detail)):
                 table.setItem(index, column, QtWidgets.QTableWidgetItem(text))
         for hole in report.get("holes", ()):
             pairs.append((hole["a"], hole["b"]))
@@ -1396,6 +1468,8 @@ def interference_card(assembly, picked, run):
         table.resizeRowsToContents()  # M7 D-B054-3: a long pair name wraps instead of being cut
         misaligned = (tr(" {count} misaligned hole(s).").format(count=report['misaligned_holes'])
                       if holes.isChecked() else "")
+        failed_pairs = (tr(" The comparison failed for {count} pair(s).").format(count=report["failed_count"])
+                        if report["failed_count"] else "")
         summary.setText(
             tr("{interference_count} interference(s), {contact_count} contact(s) in {parts} part(s). Broadphase: "
                "{pairs_bbox_candidates} of {pairs_total} pair(s) compared exactly, {pairs_skipped_by_bbox} "
@@ -1403,7 +1477,7 @@ def interference_card(assembly, picked, run):
                 interference_count=report['interference_count'], contact_count=report['contact_count'],
                 parts=report['parts'], pairs_bbox_candidates=report['pairs_bbox_candidates'],
                 pairs_total=report['pairs_total'], pairs_skipped_by_bbox=report['pairs_skipped_by_bbox'],
-                elapsed_ms=report['elapsed_ms'], misaligned=misaligned))
+                elapsed_ms=report['elapsed_ms'], misaligned=failed_pairs + misaligned))
 
     def pick_row():
         rows = table.selectionModel().selectedRows()
@@ -1414,22 +1488,49 @@ def interference_card(assembly, picked, run):
         for name in (left, right):
             if assembly.Document.getObject(name) is not None:
                 FoamGui.Selection.addSelection(assembly.Document.Name, name)
-        overlay.clear()
+        drop_clash()
+        gone = next((name for name in (left, right) if assembly.Document.getObject(name) is None), None)
+        if gone is not None:
+            summary.setText(tr("{name} is no longer in the assembly. Press Check again.").format(name=gone))
+            return
         if not clashes[rows[0].row()]:
             return
         try:  # A5-08: the clash volume itself, in red, read-only (nothing enters the document)
-            a, b = (assembly.Document.getObject(n) for n in (left, right))
-            volume = a.Shape.common(b.Shape)
-            if not volume.isNull() and volume.Volume > 0:
-                overlay.show_ghosts(assembly.Document, [(volume, [frame])], colour=(1.0, 0.15, 0.1))
-                summary.setText(tr("Red: the volume %s and %s share (%.4g mm³).") % (left, right, volume.Volume))
+            a, b = (assembly.Document.getObject(n).Shape.copy() for n in (left, right))
         except Exception as exc:  # noqa: BLE001 - the table row stays; only the solid is missing
-            summary.setText(tr("Could not show the clash volume: %s") % exc)
+            failed(exc)
+            return
 
-    dialog.finished.connect(lambda *_a: overlay.clear())
+        def common():  # BUG-4816: off the GUI thread, a heavy pair takes seconds
+            found = overlap.measure(a, b, DEFAULT_TOLERANCE_MM, contact=False)
+            size = found.volume or 0.0
+            return overlay.ghost_text(found.common) if size > 0 else "", size
+
+        def show(result):
+            ghost, size = result
+            if size <= 0:  # BUG-4909: the row says they overlap; the kernel gave no solid to show
+                summary.setText(tr("%s and %s overlap; the shared volume could not be measured.") % (left, right))
+                return
+            try:
+                overlay.show_ghosts(assembly.Document, [(ghost, [frame])], colour=(1.0, 0.15, 0.1))
+                summary.setText(tr("Red: the volume %s and %s share (%.4g mm³).") % (left, right, size))
+            except Exception as exc:  # noqa: BLE001 - as above
+                failed(exc)
+
+        offthread.submit(CLASH, common, show, failed)
+
+    def failed(exc):
+        summary.setText(tr("Could not show the clash volume: %s") % kernel_words(exc))
+
+    def drop_clash():
+        offthread.cancel(CLASH)  # a volume still being computed is for a row no longer shown
+        overlay.clear()
+
+    dialog.finished.connect(lambda *_a: drop_clash())
 
     table.itemSelectionChanged.connect(pick_row)
     check.clicked.connect(do_check)
+    card_host.close_with_document(dialog, assembly.Document)
     return _show(dialog, outside=True)  # M7 D-B054-3: a report card: the view stays clear
 
 
@@ -1441,7 +1542,7 @@ class AssemblyInterference(_AssemblyCommand):
     icon_key = "asminterference"  # PLAN-035 A3: its own icon
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Check interference in")
+        assembly = resolve_assembly(prompt=tr("Check interference in"))
         if assembly is None:
             return
 
@@ -1489,7 +1590,7 @@ def bom_dialog(assembly, run):
         try:
             payload = run({"mode": mode.currentData()})
         except Exception as exc:
-            status.setText(tr("BOM failed: {exc}").format(exc=str(exc)))
+            status.setText(tr("BOM failed: {exc}").format(exc=kernel_words(exc)))
             return
         table.setRowCount(0)
         for row in payload["rows"]:
@@ -1519,11 +1620,12 @@ def bom_dialog(assembly, run):
             run({"mode": mode.currentData(), "path": path, "overwrite": True})
             status.setText(tr("Written {path}").format(path=path))
         except Exception as exc:
-            status.setText(tr("Export failed: {exc}").format(exc=str(exc)))
+            status.setText(tr("Export failed: {exc}").format(exc=kernel_words(exc)))
 
     mode.currentIndexChanged.connect(lambda _i: refresh())
     export.clicked.connect(save)
     refresh()
+    card_host.close_with_document(dialog, assembly.Document)
     return _show(dialog)
 
 
@@ -1534,7 +1636,7 @@ class AssemblyBom(_AssemblyCommand):
     icon_key = "asmbomgroup"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Bill of materials of")
+        assembly = resolve_assembly(prompt=tr("Bill of materials of"))
         if assembly is None:
             return
 
@@ -1625,7 +1727,7 @@ def explode_steps_card(assembly, run_step, run_lines):
         for widget in (slider, play, apply_button):
             widget.setEnabled(True)
         data = assembly_configs.stored(state["assembly"])
-        _base, steps = assembly_tools.row_steps(data, assembly_configs._find(data, config.currentData()))
+        _base, steps = assembly_tools.row_steps(state["assembly"], assembly_configs._find(data, config.currentData()))
         state["steps"] = len(steps)
         stepper.setRange(0, max(1, len(steps)))
         show(0.0)
@@ -1635,7 +1737,7 @@ def explode_steps_card(assembly, run_step, run_lines):
         try:
             placements, steps = assembly_tools.step_placements(state["assembly"], config.currentData(), progress)
         except Exception as exc:
-            label.setText(str(exc))
+            label.setText(kernel_words(exc))
             return
         state["shown"] = progress
         done = progress * max(1, len(steps))
@@ -1694,7 +1796,7 @@ def explode_steps_card(assembly, run_step, run_lines):
             if trails.isChecked():
                 run_lines({"assembly": target, "name": config.currentData()})
         except Exception as exc:
-            label.setText(tr("Could not apply: {exc}").format(exc=str(exc)))
+            label.setText(tr("Could not apply: {exc}").format(exc=kernel_words(exc)))
             return
         dialog.accept()
 
@@ -1727,7 +1829,7 @@ class AssemblyExplodeSteps(_AssemblyCommand):
     icon_key = "asmexploded"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Explode steps of")
+        assembly = resolve_assembly(prompt=tr("Explode steps of"))
         if assembly is None:
             return
         explode_steps_card(
@@ -1743,7 +1845,7 @@ class AssemblyExplodeLines(_AssemblyCommand):
     icon_key = "asmexplodelines"  # PLAN-035 A3: its own icon
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Explode lines of")
+        assembly = resolve_assembly(prompt=tr("Explode lines of"))
         if assembly is None:
             return
         data = assembly_configs.stored(assembly)
@@ -1767,8 +1869,8 @@ class AssemblyExplodeLines(_AssemblyCommand):
                           **explode_lines_params(assembly.Name, values))
 
         show_options("AssemblyExplodeLines", "Explode lines", fields, apply,
-                     instructions="Draws trail lines from each member's assembled position to its exploded one, or "
-                                  "removes them. Done is one undo step, Esc cancels.",
+                     instructions=tr("Draws trail lines from each member's assembled position to its exploded one, or "
+                                  "removes them. Done is one undo step, Esc cancels."),
                      prompt=tr("Choose the exploded view, then Done draws or removes its lines."))
 
 
@@ -1784,7 +1886,7 @@ def _run_quiet(operation_id, **params):
     try:
         return _execute(operation_id, **params)
     except Exception as exc:
-        assembly_ui.warn(str(exc))
+        assembly_ui.warn(kernel_words(exc))
         return None
 
 
@@ -1948,7 +2050,7 @@ def motion_card(assembly, joint_names, run_create, run_run):
                         **({"name": name.text().strip()} if name.text().strip() else {})},
                        ran)   # 2D.2: `ran` runs once its worker ends
         except Exception as exc:
-            status.setText(tr("Motion failed: {exc}").format(exc=str(exc)))
+            status.setText(tr("Motion failed: {exc}").format(exc=kernel_words(exc)))
 
     def ran(report):
         if report is None:
@@ -1980,7 +2082,7 @@ def motion_card(assembly, joint_names, run_create, run_run):
                     clear()
             except Exception as exc:  # noqa: BLE001 - the frame is not shown; the card stays
                 play.setChecked(False)
-                status.setText(tr("Could not show the frame: {exc}").format(exc=str(exc)))
+                status.setText(tr("Could not show the frame: {exc}").format(exc=kernel_words(exc)))
                 return
             if then is not None:
                 then()
@@ -1997,7 +2099,7 @@ def motion_card(assembly, joint_names, run_create, run_run):
         except Exception as exc:
             state["busy"] = False
             play.setChecked(False)
-            status.setText(tr("Could not show the frame: {exc}").format(exc=str(exc)))
+            status.setText(tr("Could not show the frame: {exc}").format(exc=kernel_words(exc)))
 
     def scrub(index):
         if not play.isChecked() and not state["busy"]:
@@ -2045,7 +2147,7 @@ class AssemblyMotion(_AssemblyCommand):
     icon_key = "asmsimulation"
 
     def Activated(self):
-        assembly = resolve_assembly(prompt="Motion of")
+        assembly = resolve_assembly(prompt=tr("Motion of"))
         if assembly is None:
             return
         group = next((o for o in assembly.Group if getattr(o, "TypeId", "") == "Assembly::JointGroup"), None)

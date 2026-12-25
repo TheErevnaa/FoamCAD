@@ -33,7 +33,7 @@ class FilletMoreEdges(unittest.TestCase):
     def test_single_body_panel_shows_the_hint(self):
         source = (Path(__file__).resolve().parents[1] / "Gui" / "commands.py").read_text(encoding="utf-8")
         block = source[source.index("class Fillet(_SelectionCommand):"):source.index("class Chamfer(")]
-        self.assertIn("instructions=FILLET_MORE_EDGES_HINT", block)
+        self.assertIn("instructions=tr(FILLET_MORE_EDGES_HINT)", block)
 
     def test_ctrl_click_extends_the_open_tool(self):
         captured = (("Doc", "Body", ("Edge1",)),)

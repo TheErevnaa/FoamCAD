@@ -20,6 +20,9 @@
  *                                                                         *
  ***************************************************************************/
 
+#include <algorithm>
+#include <set>
+
 #include <QDir>
 #include <QFileInfo>
 #include <boost/algorithm/string/predicate.hpp>
@@ -37,8 +40,10 @@
 #include "DocumentObjectPy.h"
 #include "DocumentObserver.h"
 #include "ObjectIdentifier.h"
+#include "ElementNameChange.h"
 #include "ElementNamingUtils.h"
 #include "GeoFeature.h"
+#include "PropertyExpressionEngine.h"
 
 
 FC_LOG_LEVEL_INIT("PropertyLinks", true, true)
@@ -279,8 +284,9 @@ void PropertyLinkBase::updateElementReferences(DocumentObject* feature, bool rev
     std::vector<PropertyLinkBase*> props;
     props.reserve(it->second.size());
     props.insert(props.end(), it->second.begin(), it->second.end());
+    const auto change = Data::ElementNameChange::of(feature);
     for (auto prop : props) {
-        if (prop->getContainer()) {
+        if (prop->getContainer() && !(change && change->upToDate.count(prop))) {  // FoamCAD BUG-5054
             try {
                 prop->updateElementReference(feature, reverse, true);
             }
@@ -434,6 +440,21 @@ bool PropertyLinkBase::_updateElementReference(DocumentObject* feature,
     else {
         subname = sub.c_str();
     }
+    // FoamCAD BUG-5054: the same element may have its name in another form now
+    std::string renamed;
+    bool gone = false;
+    const auto change = shadow.newName.empty() ? nullptr : Data::ElementNameChange::of(feature);
+    if (change) {
+        const char* old = Data::findElementName(subname);
+        std::string name;
+        auto result = change->follow(old, name);
+        gone = result == Data::ElementNameChange::Result::Missing;
+        if (result == Data::ElementNameChange::Result::Renamed) {
+            const char* dot = strrchr(old, '.');
+            renamed = std::string(subname, old) + Data::ELEMENT_MAP_PREFIX + name + (dot ? dot : "");
+            subname = renamed.c_str();
+        }
+    }
     GeoFeature* geo = nullptr;
     const char* element = nullptr;
     auto ret = GeoFeature::resolveElement(obj,
@@ -449,6 +470,14 @@ bool PropertyLinkBase::_updateElementReference(DocumentObject* feature,
             shadow.oldName.swap(elementName.oldName);
         }
         return false;
+    }
+    if (gone && geo == feature) {
+        // whatever has this name now is not the element that was linked
+        elementName = shadow;
+        if (!GeoFeature::hasMissingElement(shadow.oldName.c_str())) {
+            elementName.oldName.insert(Data::findElementName(shadow.oldName.c_str()) - shadow.oldName.c_str(),
+                                       Data::MISSING_PREFIX);
+        }
     }
 
     if (_ElementRefs.insert(geo).second) {
@@ -499,6 +528,12 @@ bool PropertyLinkBase::_updateElementReference(DocumentObject* feature,
         }
     }
 
+    // FoamCAD BUG-5115: the face may be one with its neighbour now
+    if (missing && !gone && geo == feature && change && change->merged(Data::findElementName(subname))) {
+        GeoFeature::resolveElement(obj, subname, elementName, true, GeoFeature::ElementNameType::Export, feature);
+        missing = GeoFeature::hasMissingElement(elementName.oldName.c_str());
+    }
+
     if (notify) {
         aboutToSetValue();
     }
@@ -511,9 +546,26 @@ bool PropertyLinkBase::_updateElementReference(DocumentObject* feature,
     };
 
     if (missing) {
-        FC_WARN(propertyName(this)
-                << " missing element reference " << ret->getFullName() << " "
-                << (elementName.newName.size() ? elementName.newName : elementName.oldName));
+        const auto owner = foam_cast<DocumentObject*>(getContainer());
+        if (gone && owner && Data::ElementNameChange::isDistrusted(feature)) {  // BUG-5115
+            FC_WARN(owner->Label.getStrValue()
+                    << " lost the edge or face " << Data::oldElementName(shadow.oldName.c_str()) << " it had on "
+                    << feature->Label.getStrValue()
+                    << ": an earlier version saved a wrong name for it. Pick it again, or undo the edit.");
+            // The wrong name may be that of another element of the new shape: no later update may find it.
+            const bool named = sub == shadow.newName;
+            shadow.newName.insert(Data::isMappedElement(Data::findElementName(shadow.newName.c_str()))
+                                      - shadow.newName.c_str(),
+                                  Data::MISSING_PREFIX);
+            if (named) {
+                sub = shadow.newName;
+            }
+        }
+        else {
+            FC_WARN(propertyName(this)
+                    << " missing element reference " << ret->getFullName() << " "
+                    << (elementName.newName.size() ? elementName.newName : elementName.oldName));
+        }
         shadow.oldName.swap(elementName.oldName);
     }
     else {
@@ -3314,6 +3366,19 @@ public:
     App::Document* pcDoc {nullptr};
     std::set<PropertyXLink*> links;
 
+    /// The folder of the document file \a docFile, which need not be written yet: canonicalPath() of a file that does
+    /// not exist is ".", the working folder of the program (F-22-15)
+    static QDir docFolder(const char* docFile)
+    {
+        const QFileInfo info {QString::fromUtf8(docFile)};
+        if (info.exists()) {
+            return QDir(info.canonicalPath());
+        }
+        const QString folder = info.absolutePath();
+        const QString canonical = QFileInfo(folder).canonicalFilePath();  // empty for a folder not made yet
+        return QDir(canonical.isEmpty() ? folder : canonical);
+    }
+
     static std::string getDocPath(const char* filename,
                                   App::Document* pDoc,
                                   bool relative,
@@ -3347,8 +3412,7 @@ public:
             throw Base::RuntimeError("Owner document not saved");
         }
 
-        QFileInfo docFileInfo{QString::fromUtf8(docPath)};
-        QDir docDir(docFileInfo.canonicalPath());
+        const QDir docDir = docFolder(docPath);
         if (!absolute) {
             path = QDir::cleanPath(docDir.absoluteFilePath(path));
             if (fullPath) {
@@ -3362,6 +3426,16 @@ public:
         else {
             return std::string(path.toUtf8().constData());
         }
+    }
+
+    /// The path of the file \a path as a link of the document file \a docFile is saved with (F-22-15)
+    static std::string relativePath(const char* path, const char* docFile)
+    {
+        const QString file = QString::fromUtf8(path);
+        if (file.isEmpty() || file.startsWith(QLatin1String("https://"))) {
+            return path;
+        }
+        return docFolder(docFile).relativeFilePath(file).toStdString();
     }
 
     static DocInfoPtr
@@ -3693,6 +3767,26 @@ public:
         return false;
     }
 
+    static std::vector<const App::Property*> followDocument(const App::Document& doc)
+    {
+        std::vector<const App::Property*> changed;
+        for (const auto& v : _DocInfoMap) {
+            for (auto link : v.second->links) {
+                auto obj = foam_cast<DocumentObject*>(link->getContainer());
+                if (!obj || obj->getDocument() != &doc) {
+                    continue;
+                }
+                auto path = relativePath(v.second->filePath(), doc.FileName.getValue());
+                if (path != link->filePath) {
+                    link->filePath = std::move(path);
+                    changed.push_back(link->parentProp ? static_cast<const App::Property*>(link->parentProp)
+                                                       : link);
+                }
+            }
+        }
+        return changed;
+    }
+
     static void breakLinks(App::DocumentObject* obj, bool clear)
     {
         auto doc = obj->getDocument();
@@ -3886,7 +3980,8 @@ void PropertyXLink::setValue(App::DocumentObject* lValue,
                              std::vector<std::string>&& subs,
                              std::vector<ShadowSub>&& shadows)
 {
-    if (_pcLink == lValue && _SubList == subs) {
+    // FoamCAD BUG-5115: the same "Face6" with another mapped name is a change (a joint kept the old one after a change set)
+    if (_pcLink == lValue && _SubList == subs && (shadows.empty() || shadows == _ShadowSubList)) {
         return;
     }
 
@@ -4181,6 +4276,11 @@ void PropertyXLink::Save(Base::Writer& writer) const
                 path = _path.c_str();
             }
         }
+        else if (docInfo && !owner->getDocument()->getCopyFile().empty()) {
+            // FoamCAD (F-22-15): a copy for another folder; the document keeps its own paths
+            _path = DocInfo::relativePath(docInfo->filePath(), owner->getDocument()->getCopyFile().c_str());
+            path = _path.c_str();
+        }
         writer.Stream() << writer.ind() << "<XLink file=\"" << encodeAttribute(path)
                         << "\" stamp=\""
                         << (docInfo && docInfo->pcDoc ? docInfo->pcDoc->LastModifiedDate.getValue()
@@ -4425,7 +4525,8 @@ void PropertyXLink::copyTo(PropertyXLink& other,
         other.objectName = objectName;
         other.docName.clear();
         other.docInfo = docInfo;
-        other.filePath = filePath;
+        // FoamCAD (F-22-15): the whole path; the document may have another folder when an undo brings the link back
+        other.filePath = docInfo ? docInfo->filePath() : filePath.c_str();
     }
     if (subs) {
         other._SubList = std::move(*subs);
@@ -4516,7 +4617,14 @@ bool PropertyXLink::hasXLink(const std::vector<App::DocumentObject*>& objs,
 
 void PropertyXLink::restoreDocument(const App::Document& doc)
 {
+    // FoamCAD (F-26-5): the formulas name the document first, the links look it up in them
+    PropertyExpressionContainer::slotOpenedDocument(doc);
     DocInfo::restoreDocument(doc);
+}
+
+std::vector<const App::Property*> PropertyXLink::followDocument(const App::Document& doc)
+{
+    return DocInfo::followDocument(doc);
 }
 
 std::map<App::Document*, std::set<App::Document*>>
@@ -5690,14 +5798,32 @@ void PropertyXLinkContainer::afterRestore()
         return;
     }
     _Deps.clear();
+    _Missing.clear();
+    std::map<std::string, std::set<std::string>> labels;
+    std::map<std::string, std::string> sharedLabels;
     for (auto& info : *_XLinkRestores) {
+        if (!info.docName.empty()) {
+            labels[info.docLabel].insert(info.docName);
+        }
         auto obj = info.xlink->getValue();
         if (!obj) {
+            if (*info.xlink->getDocumentPath() && *info.xlink->getObjectName()) {
+                info.hidden = info.xlink->getScope() == LinkScope::Hidden;
+                info.xlink->setScope(LinkScope::Hidden);  // no back link: updateDeps() makes the real one
+                _Missing.push_back(std::move(info));
+            }
             continue;
         }
         if (!info.docName.empty()) {
             if (info.docName != obj->getDocument()->getName()) {
                 _DocMap[info.docName] = obj->getDocument()->getName();
+            }
+            const auto docs = GetApplication().getDocuments();
+            const std::string& label = obj->getDocument()->Label.getStrValue();
+            if (std::count_if(docs.begin(), docs.end(), [&](const Document* doc) {
+                    return label == doc->Label.getValue();
+                }) > 1) {
+                sharedLabels[info.docLabel] = obj->getDocument()->getName();
             }
             if (info.docLabel != obj->getDocument()->Label.getValue()) {
                 _DocMap[App::quote(info.docLabel)] = obj->getDocument()->Label.getValue();
@@ -5709,6 +5835,115 @@ void PropertyXLinkContainer::afterRestore()
         }
     }
     _XLinkRestores.reset();
+    // Only one link of each document has its name in the file
+    for (auto& info : _Missing) {
+        for (auto& other : _Missing) {
+            if (info.docName.empty() && !other.docName.empty()
+                && strcmp(info.xlink->getDocumentPath(), other.xlink->getDocumentPath()) == 0) {
+                info.docName = other.docName;
+                info.docLabel = other.docLabel;
+            }
+        }
+    }
+    for (auto& v : sharedLabels) {
+        if (labels[v.first].size() == 1) {
+            _DocMap[App::quote(v.first) + "#"] = v.second;  // see ObjectIdentifier::setDocumentName()
+        }
+    }
+    // FoamCAD (F-26-5): a link belongs to the path of its file, but a formula finds a document by name or label, and
+    // another file of that name can be open or be opened later. So the missing one gets a name nobody has.
+    for (auto& info : _Missing) {
+        if (info.docName.empty()) {
+            continue;
+        }
+        const QString path = DocInfo::getFullPath(info.xlink->getDocumentPath());
+        const auto docs = GetApplication().getDocuments();
+        auto open = std::find_if(docs.begin(), docs.end(), [&](const Document* doc) {
+            return DocInfo::getFullPath(doc->getFileName()) == path;
+        });
+        // the file can be open and only its object gone
+        const std::string name = open != docs.end()
+            ? std::string((*open)->getName())
+            : missingName(info.xlink->getDocumentPath(), info.docName);
+        const std::string label = open != docs.end() ? (*open)->Label.getStrValue() : name;
+        if (name != info.docName) {
+            _DocMap[info.docName] = name;
+        }
+        if (labels[info.docLabel].size() > 1) {
+            // A label two linked files share means neither, also while one of them is missing
+            _DocMap[App::quote(info.docLabel)] = info.docLabel + "_ambiguous";
+        }
+        else if (label != info.docLabel) {
+            _DocMap[App::quote(info.docLabel)] = label;
+        }
+        info.docName = name;
+        info.docLabel = label;
+    }
+}
+
+std::string PropertyXLinkContainer::missingName(const std::string& path, const std::string& base)
+{
+    static std::map<QString, std::string> names;
+    const QString key = DocInfo::getFullPath(path.c_str());
+    auto it = names.find(key);
+    if (it != names.end()) {
+        return it->second;
+    }
+    if (base.empty() || key.isEmpty()) {
+        return {};
+    }
+    const std::string stem = boost::ends_with(base, "_missing") ? base : base + "_missing";
+    std::string name = stem;
+    const auto docs = GetApplication().getDocuments();
+    auto taken = [&]() {
+        return std::any_of(names.begin(), names.end(), [&](const auto& v) { return v.second == name; })
+            || std::any_of(docs.begin(), docs.end(), [&](const Document* doc) {
+                   return name == doc->getName() || name == doc->Label.getValue();
+               });
+    };
+    for (int i = 1; taken(); ++i) {
+        name = stem + std::to_string(i);
+    }
+    names[key] = name;
+    return name;
+}
+
+void PropertyXLinkContainer::renameMissing(const std::string& name,
+                                           const std::string& newName,
+                                           const std::string& newLabel)
+{
+    for (auto& info : _Missing) {
+        if (info.docName == name) {
+            info.docName = newName;
+            info.docLabel = newLabel;
+        }
+    }
+}
+
+std::vector<const PropertyXLinkContainer::RestoreInfo*> PropertyXLinkContainer::missingToSave() const
+{
+    std::vector<const RestoreInfo*> found;
+    for (auto& info : _Missing) {
+        auto obj = info.xlink->getValue();
+        if (obj && _XLinks.count(obj->getFullName())) {
+            continue;  // the file came back and the link is an ordinary one now
+        }
+        if (std::any_of(found.begin(), found.end(), [&](const RestoreInfo* other) {
+                return strcmp(info.xlink->getObjectName(), other->xlink->getObjectName()) == 0
+                    && strcmp(info.xlink->getDocumentPath(), other->xlink->getDocumentPath()) == 0;
+            })) {
+            continue;  // its document was closed more than once
+        }
+        if (info.docName.empty() || namesDocument(info.docName, info.docLabel)) {
+            found.push_back(&info);
+        }
+    }
+    return found;
+}
+
+bool PropertyXLinkContainer::hasLinksToSave() const
+{
+    return !_XLinks.empty() || !missingToSave().empty();
 }
 
 void PropertyXLinkContainer::breakLink(App::DocumentObject* obj, bool clear)
@@ -5770,10 +6005,11 @@ int PropertyXLinkContainer::checkRestore(std::string* msg) const
 
 void PropertyXLinkContainer::Save(Base::Writer& writer) const
 {
-
-    writer.Stream() << writer.ind() << "<XLinks count=\"" << _XLinks.size();
+    const auto missing = missingToSave();
+    writer.Stream() << writer.ind() << "<XLinks count=\"" << _XLinks.size() + missing.size();
 
     std::map<App::Document*, int> docSet;
+    std::map<std::string, int> missingDocs;
     auto owner = foam_cast<App::DocumentObject*>(getContainer());
     if (owner && !owner->isExporting()) {
         // Document name and label can change on restore, we shall record the
@@ -5787,9 +6023,15 @@ void PropertyXLinkContainer::Save(Base::Writer& writer) const
                 docSet.insert(std::make_pair(obj->getDocument(), i));
             }
         }
+        for (auto info : missing) {
+            ++i;
+            if (!info->docName.empty()) {
+                missingDocs.insert(std::make_pair(info->docName, i));
+            }
+        }
 
-        if (!docSet.empty()) {
-            writer.Stream() << "\" docs=\"" << docSet.size();
+        if (!docSet.empty() || !missingDocs.empty()) {
+            writer.Stream() << "\" docs=\"" << docSet.size() + missingDocs.size();
         }
     }
 
@@ -5799,6 +6041,13 @@ void PropertyXLinkContainer::Save(Base::Writer& writer) const
     for (auto& v : _XLinks) {
         ++i;
         if (v.second->getScope() == LinkScope::Hidden) {
+            ss << i << ' ';
+            ++hidden;
+        }
+    }
+    for (auto info : missing) {
+        ++i;
+        if (info->hidden) {
             ss << i << ' ';
             ++hidden;
         }
@@ -5816,9 +6065,19 @@ void PropertyXLinkContainer::Save(Base::Writer& writer) const
                         << encodeAttribute(v.first->Label.getValue()) << "\" index=\"" << v.second
                         << "\"/>" << std::endl;
     }
+    for (auto& v : missingDocs) {
+        const auto& info = *missing[v.second - _XLinks.size()];
+        writer.Stream() << writer.ind() << "<DocMap "
+                        << "name=\"" << info.docName << "\" label=\""
+                        << encodeAttribute(info.docLabel) << "\" index=\"" << v.second
+                        << "\"/>" << std::endl;
+    }
 
     for (auto& v : _XLinks) {
         v.second->Save(writer);
+    }
+    for (auto info : missing) {
+        info->xlink->Save(writer);
     }
     writer.decInd();
 
@@ -5877,6 +6136,30 @@ void PropertyXLinkContainer::aboutToSetChildValue(App::Property& prop)
             onRemoveDep(obj);
         }
     }
+}
+
+void PropertyXLinkContainer::hasSetChildValue(App::Property& prop)
+{
+    // FoamCAD (F-26-5): the linked document was closed. Its links are now those into a file that is not open, with the
+    // name PropertyExpressionContainer gave it in the formulas.
+    auto xlink = dynamic_cast<App::PropertyXLink*>(&prop);
+    if (!xlink || !xlink->testFlag(LinkDetached) || xlink->getValue()) {
+        return;
+    }
+    const std::string name = missingName(xlink->getDocumentPath());
+    auto it = std::find_if(_XLinks.begin(), _XLinks.end(), [&](const auto& v) {
+        return v.second.get() == xlink;
+    });
+    if (name.empty() || it == _XLinks.end()) {
+        return;
+    }
+    RestoreInfo info;
+    info.xlink = std::move(it->second);
+    info.docName = info.docLabel = name;
+    info.hidden = xlink->getScope() == LinkScope::Hidden;
+    xlink->setScope(LinkScope::Hidden);
+    _XLinks.erase(it);
+    _Missing.push_back(std::move(info));
 }
 
 void PropertyXLinkContainer::onBreakLink(DocumentObject*)

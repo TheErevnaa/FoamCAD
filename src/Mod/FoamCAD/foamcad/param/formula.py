@@ -37,6 +37,7 @@ import math
 import re
 from typing import Any
 
+from ..cad.number_text import to_plain
 from ..semantic.names import normalize as _normalize
 from . import dimensions as D
 
@@ -240,9 +241,13 @@ def _parse(expression: str) -> ast.Expression:
     if len(text) > MAX_LENGTH:
         raise FormulaError(f"formula exceeds {MAX_LENGTH} characters")
     try:
+        if "," in text or ";" in text:  # PLAN-038: 2,5 is 2.5; in the brackets of a function a comma separates
+            text = to_plain(text, group="")
         tree = ast.parse(_rewrite_units(text), mode="eval")
     except SyntaxError as exc:
         raise FormulaError(f"{expression!r} is not a valid expression: {exc.msg}") from None
+    except ValueError as exc:
+        raise FormulaError(str(exc)) from None
     _check(tree, set())
     return tree
 
@@ -265,7 +270,7 @@ def dependencies(expression: str) -> set[str]:
     return set(names)
 
 
-_IDENTIFIER_RE = re.compile(r"(?<![\w.])[A-Za-z_]\w*(?![\w])")
+_IDENTIFIER_RE = re.compile(r"(?<![\w.])[^\W\d]\w*(?![\w])")
 
 
 def rename_identifier(expression: str, old: str, new: str) -> str:
@@ -581,7 +586,10 @@ def _run(expression: str, scope: dict, mode: str):
             f"{'is' if len(missing) == 1 else 'are'} not defined"
         )
     try:
-        return _Eval(expression, scope, mode).run(tree)
+        result = _Eval(expression, scope, mode).run(tree)
+        if mode != "dims" and isinstance(result[0], float) and not math.isfinite(result[0]):  # F-12-14
+            raise FormulaError(f"{expression!r} gives no finite number")
+        return result
     except FormulaError:
         raise
     except ZeroDivisionError:

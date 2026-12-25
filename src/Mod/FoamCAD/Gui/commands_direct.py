@@ -75,9 +75,11 @@ except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
         preview,
     )
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import inline, kernel_words, tr
+    from .number_box import number_spin_box
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import inline, kernel_words, tr  # type: ignore[no-redef]
+    from number_box import number_spin_box  # type: ignore[no-redef]
 
 
 # ------------------------------------------------------------------ helpers
@@ -152,7 +154,7 @@ def _ask_placement(title, target):  # pragma: no cover - requires a GUI session
     placement = target.Placement
     spins = {}
     for axis, current in zip(_AXES, (placement.Base.x, placement.Base.y, placement.Base.z)):
-        spin = QtGui.QDoubleSpinBox(dialog)
+        spin = number_spin_box(dialog)
         # Four decimals and a wide range: 6.3 asks for exact entry, and a spin
         # box that clamps or rounds is not exact.
         spin.setDecimals(4)
@@ -162,7 +164,7 @@ def _ask_placement(title, target):  # pragma: no cover - requires a GUI session
         form.addRow(tr("Position %s") % axis, spin)
         spins[axis] = spin
 
-    angle = QtGui.QDoubleSpinBox(dialog)
+    angle = number_spin_box(dialog)
     angle.setDecimals(3)
     angle.setRange(-360.0, 360.0)
     angle.setSuffix(" deg")
@@ -253,11 +255,12 @@ def grow_params(values, faces) -> dict:
     return {"seed": int(seed[4:]), "intent": code}
 
 
-def name_field(group="Advanced", noun="feature"):
+def name_field(group="Advanced", noun=""):
     from .options_host import OptionField
 
     return OptionField("name", "Name", "text", "", group=group, remember=False,
-                       help="Internal name of the new %s; empty takes the default name" % noun)
+                       help=tr("Internal name of the new %s; empty takes the default name")
+                       % (noun or tr("feature")))
 
 
 #: BUG-3671: Move Face's direction choice for the axis of a round face beside the picks ("Face7 axis").
@@ -491,8 +494,8 @@ class _TwoBodyCommand(_SelectionCommand):
             lambda values: invoke(self.operation_id, **two_body_request(self, values)),
             preview=lambda values: preview(self.operation_id, **two_body_request(self, values)),
             instructions=(
-                "Pick the body, then the cutter. %sPreview shows every resulting piece; Done commits one undo "
-                "step." % ("Leave the cutter empty to separate the body's solids. " if self.tool_optional else "")
+                tr("Pick the body, then the cutter. %sPreview shows every resulting piece; Done commits one undo "
+                "step.") % (tr("Leave the cutter empty to separate the body's solids. ") if self.tool_optional else "")
             ),
             prompt=(tr("Pick the body, then the cutter; no cutter separates its solids.") if self.tool_optional
                     else tr("Pick the body, then the cutter.")),
@@ -532,11 +535,12 @@ def two_body_fields(command, names=(), declared=None, tool_face=""):
     kinds = ("Body", "Face") if "tool_face" in declared else ("Body",)
     fields = (
         OptionField("base", "Body", "pick", names[0] if names else "", kinds=("Body",), limit=1,
-                    help="The body to %s" % command.menu_text.lower()),
+                    help=tr("The body to %s") % inline(command.menu_text)),
         OptionField("tool", "Cutter (optional)" if command.tool_optional else "Cutter", "pick",
                     names[1] if len(names) > 1 else "", kinds=kinds, limit=1,
-                    help=command.cutter_help + (", or a face whose surface cuts" if "tool_face" in declared else "")
-                    + (". Empty: one body per solid" if command.tool_optional else "")),
+                    help=tr(command.cutter_help)
+                    + (tr(", or a face whose surface cuts") if "tool_face" in declared else "")
+                    + (tr(". Empty: one body per solid") if command.tool_optional else "")),
     )
     if "extend" in declared:
         fields += (OptionField("extend", "Extend cutter", "bool", False,
@@ -549,7 +553,7 @@ def two_body_fields(command, names=(), declared=None, tool_face=""):
         fields += (OptionField("keep", "Keep", "choice", "Both pieces", tuple(SPLIT_KEEP),
                                help="Which pieces of the split to keep", remember=False),)
     if "name" in declared:
-        fields += (name_field(noun="result"),)
+        fields += (name_field(noun=tr("result")),)
     return fields
 
 
@@ -566,7 +570,7 @@ def two_body_request(command, values, declared=None):
             raise ValueError(tr("Cutter face must be a face (Object.FaceN)"))
         tool, sub = face_tool, face
     if not base:
-        raise ValueError(tr("pick the body to %s") % command.menu_text.lower())
+        raise ValueError(tr("pick the body to %s") % inline(command.menu_text))
     if not tool and not command.tool_optional:
         raise ValueError(tr("pick the cutter"))
     if tool == base:
@@ -645,7 +649,7 @@ def combine_fields(preset, refine_default, in_body, tool_names=(), base=None, to
                         help="Combine into the first Body with a PartDesign Boolean; "
                              "the other Bodies stay editable and hidden"),
             OptionField("suggest_walls", "Name walls from tool bodies", "bool", False),
-            name_field(noun="result"),  # BUG-3418
+            name_field(noun=tr("result")),  # BUG-3418
         )
     # BUG-3573: which body is base and which is tool was only implied by the selection order.
     picks = () if base is None or tool is None else (
@@ -681,7 +685,7 @@ def combine_fields(preset, refine_default, in_body, tool_names=(), base=None, to
                     help="The material only the base body holds"),
         OptionField("keep_second", "Keep second only", "bool", False, group="Intersect regions",
                     help="The material only the tool body holds"),
-        name_field(noun="result"),  # BUG-3418
+        name_field(noun=tr("result")),  # BUG-3418
     )
 
 
@@ -802,11 +806,11 @@ COMBINE_HOLLOW_HINT = ("Merge is a union: hollow bodies keep their walls where t
 def combine_instructions(base, tool_names):
     """The Combine panel's instructions for a base and its tool bodies; pure."""
     if len(tool_names) > 1:
-        head = ("Base: %s. Tools: %s. Merge or Subtract the tools in one undo step; preview is "
-                "available for two bodies." % (base, ", ".join(tool_names)))
+        head = (tr("Base: %s. Tools: %s. Merge or Subtract the tools in one undo step; preview is "
+                "available for two bodies.") % (base, ", ".join(tool_names)))
     else:
-        head = COMBINE_ORDER_HINT  # BUG-3606/3676 (B3) with BUG-3605's hollow-body note (D5)
-    return "%s %s" % (head, COMBINE_HOLLOW_HINT)
+        head = tr(COMBINE_ORDER_HINT)  # BUG-3606/3676 (B3) with BUG-3605's hollow-body note (D5)
+    return "%s %s" % (head, tr(COMBINE_HOLLOW_HINT))
 
 
 def combine_prompt(base, tool_names):
@@ -870,8 +874,11 @@ def _activate_combine(command):  # pragma: no cover - requires a GUI session
                     "Advisory only; accept names deliberately in Named Regions.",
                 )
 
+            doc = FoamApp.ActiveDocument
+
             def combined(result):
-                if result is not None and result.succeeded and result.created:
+                if (result is not None and result.succeeded and result.created
+                        and doc is FoamApp.ActiveDocument):   # F-17-1: `invoke` takes the active one
                     invoke("SEM.SUGGEST_NAMES", then=suggested, target=result.created[-1].identifier, limit=50)
 
             dispatcher = lambda operation, **params: invoke(operation, then=combined, **params)  # noqa: E731
@@ -1050,7 +1057,7 @@ class _PlacementCommand(_SelectionCommand):
         # D1 (BUG-3560): the copy box stays above the fold
         fields = (OptionField('copy', 'Move a copy (keep original)', 'bool', False, remember=False),)
         # BUG-3684: these place the pivot; they are not a distance to move by
-        fields += tuple(OptionField('position_' + key.lower(), 'Position ' + key, default=value,
+        fields += tuple(OptionField('position_' + key.lower(), tr('Position') + ' ' + key, default=value,
                                     help='Where the pivot goes in the chosen frame, not a distance to move by')
                        for key, value in zip(_AXES, (position.x, position.y, position.z)))
         fields += (OptionField('rotation', 'Rotate by', 'angle', 0),
@@ -1060,7 +1067,7 @@ class _PlacementCommand(_SelectionCommand):
                                ('Local', 'World', 'Reference'), remember=False),
                    OptionField('reference', 'Reference object', 'choice', '', reference_choices(obj),
                                help='Object origin and axes used by Reference frame', remember=False))
-        fields += tuple(OptionField('anchor_' + key.lower(), 'Anchor offset ' + key,
+        fields += tuple(OptionField('anchor_' + key.lower(), tr('Anchor offset') + ' ' + key,
                                     default=0, help='Target-local pivot offset from its origin')
                         for key in _AXES)
         # TI-A-24: pivot pick, copy, and up-to.
@@ -1105,10 +1112,10 @@ class _PlacementCommand(_SelectionCommand):
                             lambda values: run(values, invoke),
                             preview=lambda values: run(values, preview),
                             instructions=(
-                                'Pick a Pivot (or a vertex/face with the body) and a frame; '
+                                tr('Pick a Pivot (or a vertex/face with the body) and a frame; '
                                 'XYZ places that pivot in the chosen frame. Tick Move a copy, or hold Ctrl '
                                 'as you start dragging, to keep the original; Advanced has copy count and Up to. '
-                                'Drag an axis or enter exact values, then Done.'
+                                'Drag an axis or enter exact values, then Done.')
                             ),
                             prompt=tr("Drag an axis or type exact values to place the body."))
         if dock is not None:
@@ -1238,9 +1245,8 @@ class PullSketchRegion(_SelectionCommand):
     operation_id = "DIRECT.PULL.SKETCH_REGION"
     menu_text = "Pull Sketch Region"
     tool_tip = (
-        "Pull the selected closed sketch region into a solid. The profile must "
-        "be a closed wire; an open one is refused rather than producing a "
-        "surface that looks like a solid."
+        "Pull the selected closed sketch region into a solid. An open profile "
+        "makes a surface."
     )
 
     #: 7.2's "enter an exact value while dragging" is the dragger's job; this is
@@ -1327,6 +1333,7 @@ def sweep_params(values: dict) -> dict:
     params = {"frenet": bool(values.get("frenet", False))}
     if values.get("operation") == "Cut":
         params["cut"] = True
+    params.update(_named(values))
     return params
 
 
@@ -1439,13 +1446,15 @@ class PullSweep(_FaceCommand):
         fields = (
             OptionField("frenet", "Frenet frame", "bool", False),
             OptionField("operation", "Operation", "choice", "Add", _ADD_CUT),
-        )
+        ) + grow_fields(faces) + (name_field(),)  # BUG-4789: intent, seed and name, as Revolve Pull
+
+        def params(values):
+            return {"base": obj.Name, **grow_params(values, faces), "path": path, **sweep_params(values)}
+
         show_options(
             "Pull", self.menu_text, fields,
-            lambda values: scheduled(invoke, self.operation_id, base=obj.Name, faces=faces, path=path,
-                                  **sweep_params(values)),
-            preview=lambda values: preview(self.operation_id, base=obj.Name, faces=faces,
-                                           path=path, **sweep_params(values)),
+            lambda values: scheduled(invoke, self.operation_id, **params(values)),
+            preview=lambda values: preview(self.operation_id, **params(values)),
             prompt=tr("Choose Add or Cut; the faces follow the picked path."),
         )
 
@@ -1474,9 +1483,9 @@ class FillLoopPatch(_SelectionCommand):
             "Fill", self.menu_text, loop_patch_fields(),
             lambda values: scheduled(invoke, self.operation_id, **loop_patch_params(base, values)),
             preview=lambda values: preview(self.operation_id, **loop_patch_params(base, values)),
-            instructions=("Legacy patches the free-edge loop of the picked object (or its wire). Filling builds a "
+            instructions=(tr("Legacy patches the free-edge loop of the picked object (or its wire). Filling builds a "
                           "Surface::Filling through the Boundary edges, guides and points; Constrained patches 3 or "
-                          "4 boundary edges. A setting at 0 keeps the filling default."),
+                          "4 boundary edges. A setting at 0 keeps the filling default.")),
             auto_apply=True,
             prompt=tr("Choose the method, then pick the boundary edges."),
         )
@@ -1540,7 +1549,8 @@ def loop_patch_fields():
     for key, label, kind, default in LOOP_SETTINGS:
         fields += (OptionField(key, label, kind, default, minimum=1 if key == "degree" else 0,
                                maximum=1000 if kind == "int" else 1.0e6, group="Advanced",
-                               help="Surface::Filling %s%s" % (label.lower(), "" if default else "; 0: default")),)
+                               help=tr("Surface::Filling %s") % inline(label)
+                               + ("" if default else tr("; 0: default"))),)
     fields += (OptionField("anisotropy", "Anisotropy", "bool", False, group="Advanced",
                            help="Surface::Filling anisotropy flag"),
                name_field())
@@ -1610,12 +1620,7 @@ class ReplaceFace(_FaceCommand):
 
         def params(values):
             if values["mode"] != "Target face":
-                held = str(values.get("target_ref") or "").strip()
-                if held and held.partition(".")[0] != obj.Name:
-                    # BUG-3963: Offset moves the faces of this body only; the face picked on another body was
-                    # dropped in silence
-                    raise ValueError(tr("Offset moves the faces of %s only; %s is not used. Clear the Target "
-                                        "face, or choose Target face") % (obj.Label, held))
+                # BUG-4878: the Target face box is hidden now; what it still holds is not used
                 return {"base": obj.Name, **grow_params(values, faces), "offset": values["offset"],
                         **direct_extras(values)}
             name, number = replace_target(values["target_ref"])
@@ -1915,14 +1920,15 @@ class Draft(_FaceCommand):
             OptionField("parting_height", "Parting height", "length", float(obj.Shape.BoundBox.Center.z),
                         help="Parting-line mode: height of the parting plane along the pull direction.",
                         group="More", axis="Z"),
-            name_field(group="More", noun="draft feature"),  # BUG-3418
+            name_field(group="More", noun=tr("draft feature")),  # BUG-3418
         )
         show_options(
             "Draft", "Draft", fields,
             lambda values: invoke(self.operation_id, base=base, **_draft_params(values, base)),
             preview=lambda values: preview(self.operation_id, base=base, **_draft_params(values, base)),
-            instructions=f"Neutral face defaults to Face{neutral_default}, square to the drafted faces; pick another "
-                         "face in the view to change it. Its section keeps its designed size.",
+            instructions=tr("Neutral face defaults to {face}, square to the drafted faces; pick another "
+                            "face in the view to change it. Its section keeps its designed size.").format(
+                                face=f"Face{neutral_default}"),  # i18n-ok: an element name
             prompt=tr("Type the draft angle; pick another neutral face to change it."),
         )
 
@@ -2069,7 +2075,7 @@ class EditWithRelations(_FaceCommand):
                 plan = edit_plan(values)
             except ValueError as exc:
                 view.clear_highlight()
-                say(str(exc), invalid=True)
+                say(kernel_words(exc), invalid=True)
                 return None
             moved = view.moving_faces(model, plan)
             view.show_highlight(obj, moved)
@@ -2126,8 +2132,8 @@ class EditWithRelations(_FaceCommand):
         dock = show_options(
             "Move", self.menu_text, fields, apply,
             preview=lambda values: run(values, preview),
-            instructions=("Tick the relations to keep; the orange faces move together. "
-                          "An edit that would break a ticked relation is refused."),
+            instructions=(tr("Tick the relations to keep; the orange faces move together. "
+                          "An edit that would break a ticked relation is refused.")),
             header=header,
             prompt=tr("Tick the relations to keep; the orange faces move together."),
         )

@@ -633,43 +633,48 @@ def world_frame_ops():
     """BUG-2491: CAD.SURFACE.TRANSFORM, DEFORM, TRIM and CAD.CURVE.PROJECT (direction and curve mode) on two
     targets -- one in the moved, turned Asm, one at the top level -- with ONE set of
     world numbers and frame="world": each result, judged in the world, is the same op run per target with the
-    numbers converted by hand into that target's frame (the Asm one on inputs inside Asm). The default (no
-    frame key) is unchanged: no Frame property, and its shape is the kernel's on the targets' own Shapes."""
+    numbers converted by hand into that target's frame (the Asm one on inputs inside Asm). F-21-1: the result
+    belongs to the part of the first input, and without a frame key every input stands where the model shows it
+    and the numbers are read in that part; both are compared with the shape calculated from the world shapes."""
     import Part
-    from foamcad.cad import curve_ext, curves
+    from foamcad.cad import curve_ext
     from foamcad.cad import surface_deform as sd
-    from foamcad.cad import surface_utils as su
     from foamcad.cad.partdesign import into_frame
 
     def local(p=None, d=None):
         return into_frame(FRAME, tup(p) if p is not None else None, tup(d) if d is not None else None)
 
-    def judge(se, label, world_name, singles, default_name, kernel):
-        """`world_name` vs the per-target results `singles`; `default_name` vs `kernel()` (raw shapes)."""
+    def turned(p=None, d=None):
+        """The world point and direction that the numbers `p` and `d` mean in Asm."""
+        return (FRAME.multVec(p) if p is not None else None,
+                FRAME.Rotation.multVec(d) if d is not None else None)
+
+    def judge(se, label, world_name, singles, default_name, calculated, home):
+        """`world_name` vs the per-target results `singles` and `calculated(True)`; `default_name` vs
+        `calculated(False)` (the numbers read in the first input's part). Both are held in `home` (None: the top
+        level)."""
+        def held(obj):
+            return getattr(obj.getParentGeoFeatureGroup(), "Name", None)
+
         got = se.doc.getObject(world_name)
         ok, worst, sizes = same_geometry(world_shape(got) if got is not None else None,
                                          [world_shape(se.doc.getObject(n)) if se.doc.getObject(n) else None
                                           for n in singles])
+        exact, gap, _ = same_geometry(world_shape(got) if got is not None else None, [calculated(True)], 1e-6)
         top = se.doc.getObject("B").getParentGeoFeatureGroup() is None
-        check("%s, frame=world on [in Asm, top level]: the result (%s, at the top level: %s, Frame=%s) is the op run "
-              "per target with hand-converted numbers (worst vertex gap %s mm, measure %s); the per-target result "
-              "joining Asm left the top-level target B at the top level (%s)"
-              % (label, world_name, got.getParentGeoFeatureGroup() is None if got else None,
-                 getattr(got, "Frame", None) if got else None, worst, sizes, top),
-              ok and got.getParentGeoFeatureGroup() is None and got.Frame == "world" and top)
+        check("%s, frame=world on [in Asm, top level]: the result (%s, held in %s, want %s, Frame=%s) is the op run "
+              "per target with hand-converted numbers (worst vertex gap %s mm, measure %s) and the calculated shape "
+              "(gap %s mm); the per-target result joining Asm left the top-level target B at the top level (%s)"
+              % (label, world_name, held(got) if got else None, home,
+                 getattr(got, "Frame", None) if got else None, worst, sizes, gap, top),
+              ok and exact and held(got) == home and got.Frame == "world" and top)
         default = se.doc.getObject(default_name)
-        try:
-            want = kernel()
-        except Exception as exc:  # noqa: BLE001 - the kernel refuses: the default op must have refused too
-            want = exc
-        if isinstance(want, Exception):
-            check("%s, no frame key: refused as before (%s), as the kernel on the targets' own Shapes (%s)"
-                  % (label, default is None, want), default is None)
-            return
-        same, gap, _ = same_geometry(default.Shape if default else None, [want], 1e-7)
-        check("%s, no frame key: unchanged -- no Frame property (%s) and the shape is the kernel's on the targets' "
-              "own Shapes (gap %s mm)" % (label, "Frame" not in default.PropertiesList if default else None, gap),
-              default is not None and "Frame" not in default.PropertiesList and same)
+        same, gap, sizes = same_geometry(world_shape(default) if default else None, [calculated(False)], 1e-6)
+        check("%s, no frame key: no Frame property (%s), held in %s (want %s), and the shape is the one calculated "
+              "from the world shapes with the numbers read in the first input's part (gap %s mm, measure %s)"
+              % (label, "Frame" not in default.PropertiesList if default else None, held(default) if default else None,
+                 home, gap, sizes),
+              default is not None and "Frame" not in default.PropertiesList and held(default) == home and same)
 
     # world numbers
     c, d = V(10, 5, 2), V(1, 2, 2)
@@ -691,9 +696,14 @@ def world_frame_ops():
              se.run("CAD.SURFACE.TRANSFORM", source=["A", "B"], axis=vec(d), center=point(*tup(c)), name="D",
                     **common)]
         check("Transform: the four runs succeed (%s)" % [x.message for x in r], all(x.succeeded for x in r))
-        links = [(se.doc.getObject("A"), [""]), (se.doc.getObject("B"), [""])]
-        judge(se, "Transform", "W", ("RA", "RB"), "D", lambda: sd.transform(links, sd.transform_options(
-            dict(axis=vec(d), center=point(*tup(c)), **common)))[0])
+
+        def rotated(world):
+            at, about = (c, d) if world else turned(c, d)
+            both = Part.Compound([world_shape(se.doc.getObject(n)) for n in "AB"])
+            both.rotate(at, about, 90.0)
+            return both
+
+        judge(se, "Transform", "W", ("RA", "RB"), "D", rotated, "Asm")
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -716,9 +726,13 @@ def world_frame_ops():
              se.run("CAD.SURFACE.DEFORM", source=["A", "B"], axis=vec(axis), center=point(*tup(centre)), name="D",
                     **common)]
         check("Deform: the four runs succeed (%s)" % [x.message for x in r], all(x.succeeded for x in r))
-        links = [(se.doc.getObject("A"), [""]), (se.doc.getObject("B"), [""])]
-        judge(se, "Deform", "W", ("RA", "RB"), "D", lambda: sd.deform(su._faces_of(links), sd.deform_options(
-            dict(axis=vec(axis), center=point(*tup(centre)), **common)))[0])
+
+        def twisted(world):
+            at, about = (centre, axis) if world else turned(centre, axis)
+            faces = [f for n in "AB" for f in world_shape(se.doc.getObject(n)).Faces]
+            return sd.deform(faces, sd.deform_options(dict(axis=list(about), center=point(*tup(at)), **common)))[0]
+
+        judge(se, "Deform", "W", ("RA", "RB"), "D", twisted, "Asm")
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -743,13 +757,13 @@ def world_frame_ops():
                     frame="world", name="W"),
              se.run("CAD.SURFACE.TRIM", target=["A"], tool=["CutterA"], keep=[point(*la)], name="RA"),
              se.run("CAD.SURFACE.TRIM", target=["B"], tool=["Cutter"], keep=[point(*tup(pb))], name="RB"),
-             se.run("CAD.SURFACE.TRIM", target=["A", "B"], tool=["Cutter"], keep=[point(*la), point(*tup(pb))],
-                    name="D")]
+             se.run("CAD.SURFACE.TRIM", target=["A", "B"], tool=["Cutter"],
+                    keep=[point(*la), point(*local(pb)[0])], name="D")]
         check("Trim: the four runs succeed (%s)" % [x.message for x in r], all(x.succeeded for x in r))
-        src = [(se.doc.getObject("A"), [""]), (se.doc.getObject("B"), [""])]
-        tool = [(se.doc.getObject("Cutter"), [""])]
-        judge(se, "Trim", "W", ("RA", "RB"), "D", lambda: su.trim(
-            su._faces_of(src), Part.Compound(su._faces_of(tool)), "keep", [tup(la), tup(pb)], None)[0])
+        # what is kept is x 5..20 of either plate (the box covers x -5..5): D's two points are the same two places,
+        # given in Asm's numbers
+        judge(se, "Trim", "W", ("RA", "RB"), "D", lambda _world: Part.Compound(
+            [Part.makePlane(15, 40, V(5, -20, z)) for z in (0, -20)]), "Asm")
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -778,9 +792,18 @@ def world_frame_ops():
              se.run("CAD.CURVE.PROJECT", source="Ring", targets=["B"], direction=vec(along), name="RB"),
              se.run("CAD.CURVE.PROJECT", source="Ring", targets=["A", "B"], direction=vec(along), name="D")]
         check("Project: the four runs succeed (%s)" % [x.message for x in r], all(x.succeeded for x in r))
-        faces = list(se.doc.getObject("A").Shape.Faces) + list(se.doc.getObject("B").Shape.Faces)
-        judge(se, "Project (direction)", "W", ("RA", "RB"), "D", lambda: Part.makeCompound(curves.project(
-            se.doc.getObject("Ring").Shape, faces, "direction", V(*tup(along)))[0]))
+
+
+        def shadow(_world):
+            """The line x -10..70 at z 30 seen along `along` on z 0 (x -20..20) and z -20 (x 40..80)."""
+            def on(x, z):
+                t = (30.0 - z) / -along.z
+                return V(x + t * along.x, t * along.y, z)
+
+            return Part.Compound([Part.makeLine(on(-10, 0), V(20, 6, 0)), Part.makeLine(V(40, 10, -20), on(70, -20))])
+
+        # the first input, the line, is at the top level: its numbers are the world's with and without the key
+        judge(se, "Project (direction)", "W", ("RA", "RB"), "D", shadow, None)
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -814,18 +837,13 @@ def world_frame_ops():
               all(x.succeeded for x in r[:3]) and ok and twin and '"frame": "world"' in w.Data)
         src, tgt = se.doc.getObject("Src"), se.doc.getObject("Tgt")
         d_obj = se.doc.getObject("D")
-        try:
-            want = curve_ext.project_curves(src.Shape.Edges[0], sweep, tgt.Shape.Edges[0], tsweep)[0]
-        except Exception as exc:  # noqa: BLE001
-            want = exc
-        if isinstance(want, Exception):
-            check("Project (curve), no frame key: refused as before (%s), as the kernel on the own Shapes (%s)"
-                  % (r[3].message, want), not r[3].succeeded)
-        else:
-            same, gap, _ = same_geometry(d_obj.Shape if d_obj else None, [want], 1e-7)
-            check("Project (curve), no frame key: unchanged -- no frame in Data (%s) and the kernel's curve on the "
-                  "lines' own Shapes (gap %s mm)" % (d_obj.Data if d_obj else None, gap),
-                  d_obj is not None and "frame" not in d_obj.Data and same)
+        want = curve_ext.project_curves(world_shape(src).Edges[0], turned(None, sweep)[1], world_shape(tgt).Edges[0],
+                                        turned(None, tsweep)[1])[0]
+        same, gap, sizes = same_geometry(world_shape(d_obj) if d_obj else None, [want], 1e-6)
+        check("Project (curve), no frame key (%s): no frame in Data (%s) and the curve calculated from both lines in "
+              "the world with the directions read in Asm, the source's part (gap %s mm, length %s)"
+              % (r[3].message, d_obj.Data if d_obj else None, gap, sizes),
+              d_obj is not None and "frame" not in d_obj.Data and same)
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -957,18 +975,11 @@ def frame_round6():
                                             r[1].message, worst, sizes, r[2].message, twin),
               all(x.succeeded for x in r[:3]) and ok and twin and abs(box.XMin) < 1e-6 and abs(box.XMax - 20) < 1e-6
               and '"frame": "world"' in w.Data)
-        src, bnd, d_obj = se.doc.getObject("Src"), se.doc.getObject("Bnd"), se.doc.getObject("D")
-        try:
-            want = curve_ext.trim_curve(src.Shape.Edges[0], bnd.Shape.Edges[0], "point", V(*lp))[0]
-        except Exception as exc:  # noqa: BLE001
-            want = exc
-        if isinstance(want, Exception):
-            check("Curve Trim, no frame key: refused as before (%s), as the kernel on the own Shapes (%s)"
-                  % (r[3].message, want), not r[3].succeeded)
-        else:
-            same, gap, _ = same_geometry(d_obj.Shape if d_obj else None, [want], 1e-7)
-            check("Curve Trim, no frame key: unchanged -- no frame in Data and the kernel's piece on the own Shapes "
-                  "(gap %s mm)" % gap, d_obj is not None and "frame" not in d_obj.Data and same)
+        d_obj = se.doc.getObject("D")
+        same, gap, sizes = same_geometry(world_shape(d_obj) if d_obj else None, [Part.makeLine(V(), V(20, 0, 0))], 1e-6)
+        check("Curve Trim, no frame key, the point given in Asm's numbers (%s): no frame in Data and the kept piece is "
+              "the line x 0..20 (gap %s mm, length %s)" % (r[3].message, gap, sizes),
+              d_obj is not None and "frame" not in d_obj.Data and same)
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -1013,10 +1024,12 @@ def frame_round6():
               "same face (%s: gap %s mm, %s)" % (r[4].message, r[5].message, worst, sizes),
               r[4].succeeded and r[5].succeeded and ok)
         sd = se.doc.getObject("SD")
-        same_sd, _, _ = same_geometry(world_shape(sd) if sd else None, [world_shape(sb) if sb else None])
-        check("Curve Offset on a face, no frame key: the curve in Asm's frame against the face in its own is not the "
-              "world answer (%s: %s), so this case fails without frame=world" % (r[6].message, not same_sd),
-              not same_sd)
+        side = world_shape(sb).BoundBox.YMin if sb else 5.0  # 5 mm to either side; both runs must take the same one
+        same_sd, gap, sizes = same_geometry(world_shape(sd) if sd else None,
+                                            [Part.makeLine(V(-10, side, 0), V(10, side, 0))], 1e-6)
+        check("Curve Offset on a face, no frame key (%s): the line 5 mm beside the curve on the face, y %s (gap %s mm, "
+              "length %s), also with the face outside the curve's part" % (r[6].message, side, gap, sizes),
+              same_sd and abs(abs(side) - 5.0) < 1e-6)
     finally:
         FoamApp.closeDocument(se.doc.Name)
 
@@ -1082,8 +1095,12 @@ def frame_round6():
             displaced, _, _ = near_geometry(ra.Shape, world_shape(rb), 1e-3, 1e-4)
             check("Fill: the old placement (the fill left at the top level, its Asm-local shape read as world) is "
                   "off the twin (%s), so this case fails before the fix" % (not displaced), not displaced)
-        check("Fill with boundaries in Asm and one at the top level is refused in plain words (%s)" % r[3].message,
-              not r[3].succeeded and "different placements" in r[3].message)
+        mixed = se.doc.getObject("Mixed")
+        square = Part.makePlane(20, 20, V(-10, -10, 0))
+        same, gap, sizes = same_geometry(world_shape(mixed) if mixed else None, [square])
+        where = getattr(mixed.getParentGeoFeatureGroup(), "Name", None) if mixed else None
+        check("Fill with three boundaries in Asm and one at the top level (%s): the flat 20 x 20 square (gap "
+              "%s mm, measure %s), held in %s" % (r[3].message, gap, sizes, where), same and where == "Asm")
     finally:
         FoamApp.closeDocument(se.doc.Name)
 

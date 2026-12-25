@@ -32,6 +32,7 @@ except ImportError:  # run as the Test package
 from foamcad.capability import CapabilityRegistry  # noqa: E402
 from foamcad.cad.sketch_edit import sketch_status_report  # noqa: E402
 from foamcad.facade import Actor, Command, Facade, LifecycleState, Source  # noqa: E402
+from foamcad.facade import history  # noqa: E402
 from foamcad.revision import OperationJournal, RevisionGraph  # noqa: E402
 from foamcad.semantic.region import RegionTable  # noqa: E402
 
@@ -103,6 +104,9 @@ class FakeDocument:
 
     def getObject(self, name):
         return self.sketch if name == self.sketch.Name else None
+
+    def findObjects(self, *args, **kw):
+        return []
 
     def openTransaction(self, name):
         self.app.setActiveTransaction(name)
@@ -228,6 +232,20 @@ class ReadKeepsTransactionTests(unittest.TestCase):
         self.assertEqual(self.doc.UndoNames, [])
         self.assertEqual(self.doc.state["Constraints"], 8)
 
+    def test_bug5057_a_transaction_closed_by_its_id_keeps_the_id(self):
+        """The property editor closes "Edit <object>.<property>" by its id: after a read gave the name a new id, the
+        editor could not close it, and the next edit of another object went into the same undo step."""
+        tid = self.app.setActiveTransaction("Edit Hatch.Scale")
+        with mock.patch.object(history, "HELD_BY_ID", [lambda name: name == "Edit Hatch.Scale"]):
+            self.status()
+            self.assertEqual(self.app.getActiveTransaction(), ("Edit Hatch.Scale", tid))
+            self.doc.write("Constraints", 9)
+            self.status()
+        self.assertEqual(self.doc.undo_stack, [], "the read committed the editor's open edit")
+        self.app.closeActiveTransaction(False, tid)        # the editor closes
+        self.assertIsNone(self.app.getActiveTransaction())
+        self.assertEqual(self.doc.UndoNames, ["Edit Hatch.Scale"])
+
     def test_bug4398_a_read_keeps_the_redo_list(self):
         self.app.setActiveTransaction("Add DistanceX constraint")
         self.doc.write("Constraints", 9)
@@ -309,6 +327,7 @@ class SessionBookkeepingTests(unittest.TestCase):
         self.app = FakeApp()
         self.gui_doc = FakeGuiDocument()
         gui = types.ModuleType("FoamGui")
+        gui.Control = types.SimpleNamespace(activeDialog=lambda: False)
         gui.getDocument = lambda name: self.gui_doc if name == "Doc" else None
         patcher = patch_modules({"FoamApp": self.app, "FoamGui": gui})
         patcher.start()
@@ -418,6 +437,7 @@ class OtherDocumentTests(unittest.TestCase):
         self.app = FakeApp()
         self.gui_docs = {"Doc": FakeGuiDocument(), "shdoc2": FakeGuiDocument()}
         gui = types.ModuleType("FoamGui")
+        gui.Control = types.SimpleNamespace(activeDialog=lambda: False)
         gui.getDocument = self.gui_docs.get
         patcher = patch_modules({"FoamApp": self.app, "FoamGui": gui})
         patcher.start()

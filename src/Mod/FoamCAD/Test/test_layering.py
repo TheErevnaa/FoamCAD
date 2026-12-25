@@ -105,7 +105,7 @@ class TestAppNeverImportsGui(unittest.TestCase):
                      ("drawing", "handlers.py"), ("drawing", "observer.py"),
                      ("drawing", "assembly_handlers.py"),
                      ("drawing", "dims_ext.py"), ("drawing", "export_ext.py"), ("drawing", "notes.py"),
-                     ("drawing", "views_ext.py"),
+                     ("drawing", "views_ext.py"), ("drawing", "view_place.py"),
                      # PLAN-015 W1: the recovery oracle opens a saved file to snapshot it
                      # (snapshot_file, lazy import); snapshot() itself stays duck-typed.
                      ("support", "recovery_oracle.py"),

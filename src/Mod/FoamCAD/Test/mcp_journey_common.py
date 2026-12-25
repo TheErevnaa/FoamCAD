@@ -156,10 +156,10 @@ PLATE_H, PLATE_T, SLOT_W, SLOT_H, HOLE_D, HOLE_X, FILLET_R = 40.0, 6.0, 20.0, 10
 SIZES = (80.0, 56.0, 100.0, 70.0, 90.0)  # not 50: the d=6 holes at x=+-22 would be tangent to the plate edge
 
 
-def bracket_volume(width):
+def bracket_volume(width, radius=FILLET_R):
     """q02 closed form, mm^3."""
     return (width * PLATE_H * PLATE_T - SLOT_W * SLOT_H * PLATE_T - 2 * math.pi * (HOLE_D / 2) ** 2 * PLATE_T
-            - 4 * (1 - math.pi / 4) * FILLET_R ** 2 * PLATE_T)
+            - 4 * (1 - math.pi / 4) * radius ** 2 * PLATE_T)
 
 
 def bracket_a(width=60.0):

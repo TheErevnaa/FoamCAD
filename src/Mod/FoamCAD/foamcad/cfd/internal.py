@@ -298,6 +298,27 @@ def build_cap(spec) -> object:
 
 
 
+def outward_caps(shapes, caps) -> tuple[list, list[int]]:
+    """`caps` with every direction pointing out of the solid walls, and the numbers (from 1) of those turned (F-11-10).
+
+    A cap whose normal points inward puts its plug into the bore: the plug cuts into the wall there and takes its
+    thickness off the fluid. It is turned when its plug cuts into the walls and the one of the other side does not.
+    """
+    def cuts(spec):
+        plug = build_cap(spec)
+        return sum(plug.common(shape).Volume for shape in shapes if plug.BoundBox.intersect(shape.BoundBox)) \
+            > 1e-6 * plug.Volume
+
+    found, turned = [], []
+    for number, spec in enumerate(caps, start=1):
+        other = {**spec, "normal": tuple(-c for c in _vector(spec["normal"]))}
+        if cuts(spec) and not cuts(other):
+            spec = other
+            turned.append(number)
+        found.append(spec)
+    return found, turned
+
+
 def _cap_skins(skins, caps):
     """Close surface (skin) walls with the picked caps: (closed solids, caps left over) (BUG-2915).
 
@@ -306,6 +327,8 @@ def _cap_skins(skins, caps):
     plane, inside its reach, gets a face, and the skin plus those faces must close. The closed body is the
     fluid itself, as for `enclosures`. Raises `ExtractionError` naming what stays open.
     """
+    from ..prep.repair_extra import caps_clash  # noqa: PLC0415
+
     Part = _part()
     used = set()
     solids = []
@@ -315,7 +338,7 @@ def _cap_skins(skins, caps):
             sewn.sewShape(1e-3)
         except Exception:  # noqa: BLE001 - cap the shape as given
             sewn = skin.copy()
-        faces = list(sewn.Faces)
+        faces, filled = list(sewn.Faces), []
         free = []
         for shell in (sewn.Shells or [Part.Shell(faces)]):
             free.extend(shell.getFreeEdges().Edges)
@@ -338,7 +361,7 @@ def _cap_skins(skins, caps):
                 open_loops.append(wire)
                 continue
             try:
-                faces.append(Part.Face(wire))
+                filled.append(Part.Face(wire))
             except Exception as exc:  # noqa: BLE001 - a loop the kernel cannot fill
                 raise ExtractionError(
                     f"surface wall {number}: the open loop under cap {hit + 1} cannot be filled ({exc})") from None
@@ -351,11 +374,14 @@ def _cap_skins(skins, caps):
                 f"surface wall {number} is still open after the caps: {len(open_loops)} open loop(s) are not "
                 f"covered by a cap (centred near {where}). Give a cap for each opening (its centre on the "
                 f"opening's plane, its radius reaching the loop), or use CFD.DETECT_OPENINGS and caps_accepted.")
-        shell = Part.Shell(faces)
+        shell = Part.Shell(faces + filled)
         shell.sewShape(1e-3)
         if not shell.isClosed():
             raise ExtractionError(f"surface wall {number} does not close with its caps; run PREP.ANALYZE")
         solids.append(solid_from_shell(shell))
+        if caps_clash(solids[-1], filled, 1e-3):
+            raise ExtractionError(f"surface wall {number}: the caps would cut through each other or the walls, so no "
+                                  f"fluid was made. Cap the openings one by one.")
     left = [spec for index, spec in enumerate(caps) if index not in used]
     return solids, left
 

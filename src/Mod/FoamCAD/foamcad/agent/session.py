@@ -74,15 +74,24 @@ class IdleTimeout(FrameError):
     """The client sent nothing within the server's idle timeout."""
 
 
-def write_discovery(path: Path, meta: dict[str, Any]) -> None:
+def write_discovery(path: Path, meta: dict[str, Any], attempts: int = 5) -> None:
     """Write a discovery record (it holds the session token) atomically,
     created owner-only (ISSUE-28). On Windows the file also inherits the
-    per-user ACL of %LOCALAPPDATA%; readers never see a half-written file."""
+    per-user ACL of %LOCALAPPDATA%; readers never see a half-written file.
+    BUG-5111: Windows refuses to replace a record that someone reads just then,
+    so that is tried *attempts* times, 0.1 s apart."""
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(json.dumps(meta, indent=2))
-    os.replace(tmp, path)
+    for left in reversed(range(attempts)):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.1)
 
 
 def _encode_frame(message: Any, limit: int = MAX_FRAME_BYTES) -> bytes:
@@ -412,6 +421,9 @@ class SessionService:
         # worker refusing unitless parameters long after this thread returned) left a clean document marked
         # modified. A request that commits marks the document through its own commit.
         self.keep_modified: Callable[[], Any] = contextlib.nullcontext
+        # Set by the GUI host (F-29-1): raises BUSY_DOCUMENT while a dialog of the user holds an open transaction. That
+        # is one for the whole application: whatever this session changes, saves or tries out would commit it.
+        self.refuse_beside_dialog: Callable[[], None] | None = None
         self._async: dict[str, _AsyncJob] = {}              # job id -> request still running
         self._async_by_request: dict[str, _AsyncJob] = {}   # request id -> the same
         self._async_done: collections.OrderedDict[str, _AsyncJob] = collections.OrderedDict()
@@ -746,6 +758,9 @@ class SessionService:
                 cancellation_token=token,
             )
 
+            if self.refuse_beside_dialog is not None and self._runs_here(cmd):
+                self.refuse_beside_dialog()
+
             fingerprint = _request_fingerprint(req)
             if req.request_id and self._receipt_journal is not None:
                 # Persist intent before entering the CAD call. A crash after
@@ -756,8 +771,13 @@ class SessionService:
             recorder, record_warning = None, ""
             started = time.perf_counter()
             from ..facade.history import UNRECORDED  # noqa: PLC0415
-            if exec_mode is ExecutionMode.EXECUTE and req.operation_id not in UNRECORDED:
+            # A read makes no step, so it takes no base checkpoint either (F-29-1: the checkpoint made a revision of
+            # what the user's open dialog had changed so far).
+            if (exec_mode is ExecutionMode.EXECUTE and req.operation_id not in UNRECORDED
+                    and not self._is_read(req.operation_id)):
                 try:
+                    if self.refuse_beside_dialog is not None:
+                        self.refuse_beside_dialog()  # a command that waits for the dialog: its step is not recorded
                     recorder = self._session_recorder()
                     if recorder is not None:
                         with self.keep_modified():  # BUG-4466
@@ -809,6 +829,24 @@ class SessionService:
 
         return (getattr(self.facade, "scheduler", None) is not None
                 and os.environ.get("FOAMCAD_EXECUTION", "") != "inline" and hasattr(self.facade, "submit"))
+
+    @staticmethod
+    def _is_read(operation_id: str) -> bool:
+        from ..facade.dispatch import NO_UNDO_OPERATIONS, READ_ONLY_OPERATIONS  # noqa: PLC0415
+
+        return operation_id in READ_ONLY_OPERATIONS and operation_id not in NO_UNDO_OPERATIONS
+
+    def _runs_here(self, command: Any) -> bool:
+        """F-29-1: whether *command* is carried out on this document at once. Not a read; and one that goes to the
+        queue waits for a dialog of the user there (F-17-4)."""
+        from ..facade.envelope import ExecutionMode  # noqa: PLC0415
+        from ..facade.history import FACADE_LEVEL  # noqa: PLC0415
+
+        if self._is_read(command.command_id):
+            return False
+        if not self._scheduled() or command.command_id in FACADE_LEVEL:
+            return True
+        return command.mode is ExecutionMode.EXECUTE and self.facade.scheduler.classify(command) == "instant"
 
     def _submit_offload(self, command: Any) -> Any:
         """Owner thread: the host's job for *command*, or None to run it in-process.
@@ -981,9 +1019,10 @@ class SessionService:
                 if getattr(getattr(f, "severity", None), "value", "") == "blocking_error"
             ]
 
-        # Record a committed step (a query leaves the revision unchanged).
+        # Record a committed step (a query leaves the revision unchanged). BUG-4767: one that asks for review landed too.
+        landed = ok or result.status.value == "REQUIRES_REVIEW"
         started = time.perf_counter()
-        if recorder is not None and ok and after_rev != before_rev and not record_warning:
+        if recorder is not None and landed and after_rev != before_rev and not record_warning:
             try:
                 recorder.record(req.operation_id, req.params, created=[c["identifier"] for c in created],
                                 before_revision=before_rev, after_revision=after_rev,
@@ -992,7 +1031,7 @@ class SessionService:
                 record_warning = f"Step not recorded: {exc}"
         response.timings["history_s"] = round(history_s + time.perf_counter() - started, 4)
         response.timings["execute_s"] = round(execute_s, 4)
-        if record_warning and ok:
+        if record_warning and landed:
             response.warnings = [*response.warnings, record_warning]
 
         return self._publish(ex, response, ok)
@@ -1356,6 +1395,8 @@ class SessionService:
         proposal_id = new_proposal_id()
 
         def dry_run() -> Any:
+            if self.refuse_beside_dialog is not None:
+                self.refuse_beside_dialog()
             head = str(self.facade.head)
             if request.expected_revision and request.expected_revision != head:
                 raise CadApiError(ErrorCode.STALE_REVISION,
@@ -1435,7 +1476,12 @@ class SessionService:
         """geometry_render_outline on this document, read-only, on the owner thread."""
         from .render_outline import render_outline
 
-        return self._on_owner(lambda: render_outline(self.facade, args))
+        def callback() -> dict[str, Any]:
+            if self.refuse_beside_dialog is not None and isinstance(args, dict) and args.get("values"):
+                self.refuse_beside_dialog()  # the values are built on a copy: a command, with a transaction
+            return render_outline(self.facade, args)
+
+        return self._on_owner(callback)
 
     def _session_recorder(self) -> Any:
         if self.recorder is None and self.owner_mode == "live_gui" and self.facade.document is not None:
@@ -1469,6 +1515,8 @@ class SessionService:
     def _workflow_internal(self, method: str, args: dict[str, Any]) -> Any:
         from .workflow import WorkflowConflict, WorkflowService
 
+        if method != "state" and self.refuse_beside_dialog is not None:
+            self.refuse_beside_dialog()  # a dry run too: its commands run on a copy, each with a transaction
         service = self.workflow
         if method in BRANCH_METHODS:
             # Branches rebind the service that opens them; use a short-lived one.
@@ -1523,6 +1571,9 @@ class SessionService:
 class SessionServer:
     """Windows Named Pipe IPC server for a live FoamCAD document session (§3)."""
 
+    #: What a kind of server adds to its discovery record.
+    record_extra: dict[str, Any] = {}
+
     def __init__(
         self,
         service: SessionService,
@@ -1552,7 +1603,13 @@ class SessionServer:
         self._running = True
         self._listener = Listener(self.pipe_name, family="AF_PIPE")
 
-        # Publish discovery info
+        self.publish()
+
+        self._thread = threading.Thread(target=self._serve, daemon=True, name="FoamCAD-SessionIPC")
+        self._thread.start()
+
+    def publish(self, attempts: int = 5) -> None:
+        """Write the record that clients find this server by."""
         meta = {
             "session_id": self.service.session_id,
             "document_id": self.service.document_id,
@@ -1562,11 +1619,9 @@ class SessionServer:
             "auth_token": self.auth_token,
             "started_at": time.time(),
             "pid": os.getpid(),  # BUG-072: which FoamCAD window owns the session
+            **self.record_extra,
         }
-        write_discovery(self.discovery_file, meta)
-
-        self._thread = threading.Thread(target=self._serve, daemon=True, name="FoamCAD-SessionIPC")
-        self._thread.start()
+        write_discovery(self.discovery_file, meta, attempts)
 
     def _serve(self) -> None:
         while self._running:
@@ -1901,16 +1956,10 @@ class SessionClient:
 
     def cancel(self, request_id: str) -> dict[str, Any]:
         """Ask the session's running request to stop (SessionService.cancel)."""
-        reply = self._request({"type": "cancel", "request_id": request_id})
-        if not reply.get("ok"):
-            raise RuntimeError(reply.get("error"))
-        return reply["result"]
+        return self._result({"type": "cancel", "request_id": request_id})
 
     def inspect(self) -> dict[str, Any]:
-        reply = self._request({"type": "inspect"})
-        if not reply.get("ok"):
-            raise RuntimeError(reply.get("error"))
-        return reply["result"]
+        return self._result({"type": "inspect"})
 
     def resolve(self, query: dict[str, Any], expected_revision: str = "") -> dict[str, Any]:
         reply = self._request({"type": "resolve", "query": query, "expected_revision": expected_revision})
@@ -1986,8 +2035,9 @@ class SessionClient:
         reply = self._request(message)
         if not reply.get("ok"):
             err = reply.get("error", {})
-            if isinstance(err, dict) and "code" in err:
-                raise CadApiError(err["code"], err.get("message", ""))
+            if isinstance(err, dict) and "code" in err:  # BUG-4801: the refusal keeps its code, retryable and details
+                raise CadApiError(err["code"], err.get("message", ""), retryable=err.get("retryable"),
+                                  details=err.get("details") or None)
             raise RuntimeError(err)
         return reply["result"]
 

@@ -148,13 +148,18 @@ def main():
           str({n: gz[n]._painted.get("badge") for n in (spot, point, sun)}))
     check("GZ09", g.ARROW_PX == 78, "arrow length %d px" % g.ARROW_PX)
 
-    # GZ30 a click on an unselected light's badge selects it; a sun's badge selects but does not drag
+    # GZ30 BUG-4634 (owner 2026-12-08): an unselected light shows no badge and takes no press; a selected sun's badge
+    # does not drag
     scene_fx.select(doc, point)
     pump(0.5, lambda: selected(doc) == point)
     undo = doc.UndoCount
+    check("GZ30", gz[spot].root.whichChild.getValue() == coin.SO_SWITCH_NONE
+          and gz[point].root.whichChild.getValue() == coin.SO_SWITCH_ALL, "only the selected light shows its badge")
     click(doc, grip_pos(doc, spot, "badge"))
-    pump(1.0, lambda: selected(doc) == spot)
-    check("GZ30", selected(doc) == spot and doc.UndoCount == undo, "badge click selects %s" % selected(doc))
+    check("GZ30", selected(doc) != spot and doc.UndoCount == undo,
+          "a click where an unselected light stands does not select it (%s)" % selected(doc))
+    scene_fx.select(doc, sun)
+    pump(0.5, lambda: selected(doc) == sun)
     direction = tuple(doc.getObject(sun).Direction)
     start = grip_pos(doc, sun, "badge")
     mouse(doc, QtCore.QEvent.MouseButtonPress, start, QtCore.Qt.LeftButton)
@@ -163,23 +168,27 @@ def main():
     mouse(doc, QtCore.QEvent.MouseButtonRelease, start + QtCore.QPointF(40.0, 0.0))
     pump(1.0, lambda: selected(doc) == sun)
     check("GZ30", selected(doc) == sun and tuple(doc.getObject(sun).Direction) == direction,
-          "sun badge selects, the drag leaves it as it was")
+          "a drag on the sun's badge keeps it selected and as it was")
 
     # GZ22 hit radii: 20 px off the badge's centre still hits it (BADGE_R 22 x size factor)
     off = 20.0 * gizmo.size_factor()
-    click(doc, grip_pos(doc, point, "badge", dx=off))
-    pump(1.0, lambda: selected(doc) == point)
-    check("GZ22", selected(doc) == point, "press %.1f px off the badge" % off)
+    scene_fx.select(doc, point)
+    pump(0.5, lambda: selected(doc) == point)
+    at = grip_pos(doc, point, "badge", dx=off)
+    check("GZ22", gizmo.press_taken_at(hook_of(doc).view, at.x(), at.y()) == (point, "badge"),
+          "press %.1f px off the badge" % off)
+    click(doc, at)
+    check("GZ22", selected(doc) == point, "that press keeps the light selected")
 
     # GZ04 hover state, GZ29 cursors: a hand over a badge, size-all over a grip
-    scene_fx.select(doc, spot)
-    pump(0.5, lambda: selected(doc) == spot)
     widget = hook_of(doc).widget
     mouse(doc, QtCore.QEvent.MouseMove, grip_pos(doc, point, "badge"))
     pump(0.2)
-    check("GZ04", gz[point].hover == "badge" and gz[point]._painted.get("badge") == "hover",
-          str(gz[point]._painted.get("badge")))
+    check("GZ04", gz[point].hover == "badge" and gz[point]._painted.get("badge") == "selected",
+          str(gz[point]._painted.get("badge")))  # only a selected light has a badge, and "selected" wins over "hover"
     check("GZ29", widget.cursor().shape() == QtCore.Qt.PointingHandCursor, "badge: %s" % widget.cursor().shape())
+    scene_fx.select(doc, spot)
+    pump(0.5, lambda: selected(doc) == spot)
     mouse(doc, QtCore.QEvent.MouseMove, grip_pos(doc, spot, "target"))
     pump(0.2)
     check("GZ29", widget.cursor().shape() == QtCore.Qt.SizeAllCursor, "grip: %s" % widget.cursor().shape())
@@ -241,6 +250,8 @@ def main():
     pump(0.5)
 
     # GZ26 a double-click on a light's badge opens its light panel
+    scene_fx.select(doc, spot)
+    pump(0.5, lambda: selected(doc) == spot)
     at = grip_pos(doc, spot, "badge")
     mouse(doc, QtCore.QEvent.MouseButtonPress, at, QtCore.Qt.LeftButton)
     mouse(doc, QtCore.QEvent.MouseButtonRelease, at)

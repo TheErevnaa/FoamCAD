@@ -21,6 +21,9 @@
  ***************************************************************************/
 
 
+#include <algorithm>
+#include <functional>
+
 #include <App/Application.h>
 #include <App/Document.h>
 #include <App/DocumentObject.h>
@@ -31,6 +34,7 @@
 #include <CXX/Objects.hxx>
 
 #include "PropertyExpressionEngine.h"
+#include "ExpressionParser.h"
 #include "ExpressionVisitors.h"
 
 
@@ -54,6 +58,13 @@ PropertyExpressionContainer::PropertyExpressionContainer()
             PropertyExpressionContainer::slotRelabelDocument);
         GetApplication().signalRenameDynamicProperty.connect(
             PropertyExpressionContainer::slotRenameDynamicProperty);
+        // Before those of the links (DocInfo), which are made later: they look the formulas' documents up
+        GetApplication().signalDeleteDocument.connect(
+            PropertyExpressionContainer::slotDeleteDocument);
+        GetApplication().signalFinishRestoreDocument.connect(
+            PropertyExpressionContainer::slotOpenedDocument);
+        GetApplication().signalSaveDocument.connect(
+            PropertyExpressionContainer::slotOpenedDocument);
     }
     _ExprContainers.insert(this);
 }
@@ -61,6 +72,22 @@ PropertyExpressionContainer::PropertyExpressionContainer()
 PropertyExpressionContainer::~PropertyExpressionContainer()
 {
     _ExprContainers.erase(this);
+}
+
+bool PropertyExpressionContainer::namesDocument(const std::string& name, const std::string& label) const
+{
+    const std::string byName = name + "#";
+    const std::string byLabel = App::quote(label) + "#";
+    for (auto& v : getExpressions()) {
+        if (!v.second) {
+            continue;
+        }
+        const std::string text = v.second->toString(true);
+        if (text.find(byName) != std::string::npos || text.find(byLabel) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void PropertyExpressionContainer::slotRelabelDocument(const App::Document& doc)
@@ -72,6 +99,98 @@ void PropertyExpressionContainer::slotRelabelDocument(const App::Document& doc)
     if (doc.getOldLabel() != doc.Label.getValue()) {
         for (auto prop : _ExprContainers) {
             prop->onRelabeledDocument(doc);
+        }
+        nameSharedLabel(doc);
+    }
+}
+
+// FoamCAD (F-26-5): a link belongs to the path of its file, but a formula finds the document by name or label. So the
+// formulas never keep the name of a document that is closed: another file with that name would be read without a word.
+
+bool PropertyExpressionContainer::renameDocument(const std::string& name,
+                                                 const std::string& label,
+                                                 const std::string& newName,
+                                                 const std::string& newLabel)
+{
+    struct Visitor: ExpressionVisitor
+    {
+        std::function<bool(ObjectIdentifier&)> rename;
+        bool found = false;
+        void visit(Expression& node) override
+        {
+            if (auto variable = foam_cast<VariableExpression*>(&node)) {
+                ObjectIdentifier path = variable->getPath();
+                if (rename(path)) {
+                    variable->setPath(path);
+                    found = true;
+                }
+            }
+        }
+    } visitor;
+    visitor.rename = [&](ObjectIdentifier& path) {
+        return path.renameDocument(name, label, newName, newLabel);
+    };
+    visitExpressions(visitor);
+    return visitor.found;
+}
+
+void PropertyExpressionContainer::slotDeleteDocument(const App::Document& doc)
+{
+    if (doc.FileName.getStrValue().empty()) {
+        return;
+    }
+    const std::string name = missingName(doc.FileName.getStrValue(), doc.getName());
+    for (auto prop : _ExprContainers) {
+        auto owner = foam_cast<DocumentObject*>(prop->getContainer());
+        if (!owner || owner->getDocument() != &doc) {
+            prop->renameMissing(doc.getName(), name, name);
+            prop->renameDocument(doc.getName(), doc.Label.getStrValue(), name, name);
+        }
+    }
+}
+
+void PropertyExpressionContainer::slotOpenedDocument(const App::Document& doc)
+{
+    const std::string name = missingName(doc.FileName.getStrValue());
+    if (!name.empty()) {
+        const std::string label = doc.Label.getStrValue();
+        const auto docs = GetApplication().getDocuments();
+        const bool shared = std::count_if(docs.begin(), docs.end(), [&](const Document* other) {
+            return label == other->Label.getValue();
+        }) > 1;
+        for (auto prop : _ExprContainers) {
+            prop->renameMissing(name, doc.getName(), label);
+            if (prop->renameDocument(name, name, doc.getName(), shared ? std::string() : label)) {
+                prop->onDocumentBack();
+            }
+        }
+    }
+    nameSharedLabel(doc);
+}
+
+void PropertyExpressionContainer::nameSharedLabel(const App::Document& doc)
+{
+    // Two open documents have one label: a formula that used it for the only one it is linked to uses its name instead
+    std::vector<const Document*> docs;
+    for (auto other : GetApplication().getDocuments()) {
+        if (doc.Label.getStrValue() == other->Label.getStrValue()) {
+            docs.push_back(other);
+        }
+    }
+    if (docs.size() < 2) {
+        return;
+    }
+    for (auto prop : _ExprContainers) {
+        const Document* linked = nullptr;
+        int count = 0;
+        for (auto other : docs) {
+            if (prop->isLinkedToDocument(*other)) {
+                linked = other;
+                ++count;
+            }
+        }
+        if (count == 1) {
+            prop->renameDocument(linked->getName(), linked->Label.getStrValue(), linked->getName(), std::string());
         }
     }
 }
@@ -304,7 +423,7 @@ void PropertyExpressionEngine::Paste(const Property& from)
 void PropertyExpressionEngine::Save(Base::Writer& writer) const
 {
     writer.Stream() << writer.ind() << "<ExpressionEngine count=\"" << expressions.size();
-    if (PropertyExpressionContainer::_XLinks.empty()) {
+    if (!hasLinksToSave()) {
         writer.Stream() << "\">" << std::endl;
         writer.incInd();
     }
@@ -1219,6 +1338,15 @@ void PropertyExpressionEngine::setExpressions(
         setValue(v.first, std::move(v.second));
     }
 #endif
+}
+
+void PropertyExpressionEngine::visitExpressions(ExpressionVisitor& visitor)
+{
+    for (auto& e : expressions) {
+        if (e.second.expression) {
+            e.second.expression->visit(visitor);
+        }
+    }
 }
 
 void PropertyExpressionEngine::onRelabeledDocument(const App::Document& doc)

@@ -236,7 +236,8 @@ def case_main_flow():
     check("artifact reports engine %s, %d bytes" % (pdf.get("engine"), pdf.get("bytes", 0)),
           pdf.get("engine") in ("foamcad_vector", "techdraw_gui") and pdf.get("bytes") == len(data))
     if pdf.get("engine") == "foamcad_vector":
-        check("PDF shows the updated 120.00 mm dimension and the hole diameter", b"(120.00 mm)" in data and b"10.00 mm" in data)
+        check("PDF shows the updated 120 dimension and the hole diameter as the window does (BUG-4835)",
+              b"(120) Tj" in data and b"10) Tj" in data)
     r2 = run(facade, "DRAWING.EXPORT.PDF", sheet=page.Name, path=str(target))
     check("exporting over an existing file is refused without overwrite", not r2.succeeded and "overwrite" in (r2.message or ""))
     ok("overwrite=true replaces it", run(facade, "DRAWING.EXPORT.PDF", sheet=page.Name, path=str(target), overwrite=True))

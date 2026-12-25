@@ -825,9 +825,9 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.Width='{2}'\n"
                     "{0}.Height='{3}'\n",
                     name,
-                    ui->boxLength->value().getSafeUserString(),
-                    ui->boxWidth->value().getSafeUserString(),
-                    ui->boxHeight->value().getSafeUserString()
+                    ui->boxLength->value().getExactString(),
+                    ui->boxWidth->value().getExactString(),
+                    ui->boxHeight->value().getExactString()
                 );
                 break;
 
@@ -839,11 +839,11 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.FirstAngle='{4}'\n"
                     "{0}.SecondAngle='{5}'\n",
                     name,
-                    ui->cylinderRadius->value().getSafeUserString(),
-                    ui->cylinderHeight->value().getSafeUserString(),
-                    ui->cylinderAngle->value().getSafeUserString(),
-                    ui->cylinderXSkew->value().getSafeUserString(),
-                    ui->cylinderYSkew->value().getSafeUserString()
+                    ui->cylinderRadius->value().getExactString(),
+                    ui->cylinderHeight->value().getExactString(),
+                    ui->cylinderAngle->value().getExactString(),
+                    ui->cylinderXSkew->value().getExactString(),
+                    ui->cylinderYSkew->value().getExactString()
                 );
                 break;
 
@@ -854,10 +854,10 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.Height='{3}'\n"
                     "{0}.Angle='{4}'\n",
                     name,
-                    ui->coneRadius1->value().getSafeUserString(),
-                    ui->coneRadius2->value().getSafeUserString(),
-                    ui->coneHeight->value().getSafeUserString(),
-                    ui->coneAngle->value().getSafeUserString()
+                    ui->coneRadius1->value().getExactString(),
+                    ui->coneRadius2->value().getExactString(),
+                    ui->coneHeight->value().getExactString(),
+                    ui->coneAngle->value().getExactString()
                 );
                 break;
 
@@ -868,10 +868,10 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.Angle2='{3}'\n"
                     "{0}.Angle3='{4}'\n",
                     name,
-                    ui->sphereRadius->value().getSafeUserString(),
-                    ui->sphereAngle1->value().getSafeUserString(),
-                    ui->sphereAngle2->value().getSafeUserString(),
-                    ui->sphereAngle3->value().getSafeUserString()
+                    ui->sphereRadius->value().getExactString(),
+                    ui->sphereAngle1->value().getExactString(),
+                    ui->sphereAngle2->value().getExactString(),
+                    ui->sphereAngle3->value().getExactString()
                 );
                 break;
             case 5:  // ellipsoid
@@ -883,12 +883,12 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.Angle2='{5}'\n"
                     "{0}.Angle3='{6}'\n",
                     name,
-                    ui->ellipsoidRadius1->value().getSafeUserString(),
-                    ui->ellipsoidRadius2->value().getSafeUserString(),
-                    ui->ellipsoidRadius3->value().getSafeUserString(),
-                    ui->ellipsoidAngle1->value().getSafeUserString(),
-                    ui->ellipsoidAngle2->value().getSafeUserString(),
-                    ui->ellipsoidAngle3->value().getSafeUserString()
+                    ui->ellipsoidRadius1->value().getExactString(),
+                    ui->ellipsoidRadius2->value().getExactString(),
+                    ui->ellipsoidRadius3->value().getExactString(),
+                    ui->ellipsoidAngle1->value().getExactString(),
+                    ui->ellipsoidAngle2->value().getExactString(),
+                    ui->ellipsoidAngle3->value().getExactString()
                 );
                 break;
 
@@ -900,11 +900,11 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.Angle2='{4}'\n"
                     "{0}.Angle3='{5}'\n",
                     name,
-                    ui->torusRadius1->value().getSafeUserString(),
-                    ui->torusRadius2->value().getSafeUserString(),
-                    ui->torusAngle1->value().getSafeUserString(),
-                    ui->torusAngle2->value().getSafeUserString(),
-                    ui->torusAngle3->value().getSafeUserString()
+                    ui->torusRadius1->value().getExactString(),
+                    ui->torusRadius2->value().getExactString(),
+                    ui->torusAngle1->value().getExactString(),
+                    ui->torusAngle2->value().getExactString(),
+                    ui->torusAngle3->value().getExactString()
                 );
                 break;
             case 7:  // prism
@@ -916,10 +916,10 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.SecondAngle='{5}'\n",
                     name,
                     ui->prismPolygon->value(),
-                    ui->prismCircumradius->value().getSafeUserString(),
-                    ui->prismHeight->value().getSafeUserString(),
-                    ui->prismXSkew->value().getSafeUserString(),
-                    ui->prismYSkew->value().getSafeUserString()
+                    ui->prismCircumradius->value().getExactString(),
+                    ui->prismHeight->value().getExactString(),
+                    ui->prismXSkew->value().getExactString(),
+                    ui->prismYSkew->value().getExactString()
                 );
                 break;
             case 8:  // wedge
@@ -960,16 +960,16 @@ bool TaskBoxPrimitives::setPrimitive(App::DocumentObject* obj)
                     "{0}.X2max='{9}'\n"
                     "{0}.Z2max='{10}'\n",
                     name,
-                    ui->wedgeXmin->value().getSafeUserString(),
-                    ui->wedgeYmin->value().getSafeUserString(),
-                    ui->wedgeZmin->value().getSafeUserString(),
-                    ui->wedgeX2min->value().getSafeUserString(),
-                    ui->wedgeZ2min->value().getSafeUserString(),
-                    ui->wedgeXmax->value().getSafeUserString(),
-                    ui->wedgeYmax->value().getSafeUserString(),
-                    ui->wedgeZmax->value().getSafeUserString(),
-                    ui->wedgeX2max->value().getSafeUserString(),
-                    ui->wedgeZ2max->value().getSafeUserString()
+                    ui->wedgeXmin->value().getExactString(),
+                    ui->wedgeYmin->value().getExactString(),
+                    ui->wedgeZmin->value().getExactString(),
+                    ui->wedgeX2min->value().getExactString(),
+                    ui->wedgeZ2min->value().getExactString(),
+                    ui->wedgeXmax->value().getExactString(),
+                    ui->wedgeYmax->value().getExactString(),
+                    ui->wedgeZmax->value().getExactString(),
+                    ui->wedgeX2max->value().getExactString(),
+                    ui->wedgeZ2max->value().getExactString()
                 );
                 break;
 

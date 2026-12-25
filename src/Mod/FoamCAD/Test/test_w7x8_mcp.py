@@ -87,7 +87,7 @@ class SharedCheckpointFolderTests(unittest.TestCase):
         self.assertEqual(migrate_checkpoints(self.document, self.document.FileName)["copied"], 16)
 
     def test_bundle_copies_only_the_documents_checkpoints(self):
-        self.document.saveCopy = lambda path: Path(path).write_bytes(b"model")
+        self.document.saveCopy = lambda path, _whole=False: Path(path).write_bytes(b"model")
         with mock.patch.object(workflow, "write_view_state", lambda *a: False):
             self.service.export_bundle(self.temp / "bundle")
         names = sorted(p.stem for p in (self.temp / "bundle" / "checkpoints").glob("*.foamcad"))

@@ -126,15 +126,31 @@ class _EditObserver:  # pragma: no cover - GUI
 
 
 class _Created:  # pragma: no cover - GUI
-    """A new sketch pauses before the sketcher opens it (an App document observer)."""
+    """A new sketch pauses before the sketcher opens it (an App document observer).
+
+    BUG-5042: not one in the hidden copy of a preview or a dry run, which nothing on screen shows: the shadows of the
+    user's own view went out for half a second at each."""
 
     def slotCreatedObject(self, obj):  # noqa: N802 - FoamCAD API
-        if is_sketch(obj):
+        if is_sketch(obj) and not obj.Document.Temporary:
             pause()
 
 
 class _SketchSelection:  # pragma: no cover - GUI
-    def _check(self, *_args):
+    """BUG-5032: looked at once per burst of selection events; at every add it read the whole selection again."""
+
+    def __init__(self):
+        from PySide import QtCore  # noqa: PLC0415
+
+        from ..coalesce import Coalescer  # noqa: PLC0415
+
+        self._look = Coalescer(self._check, lambda fn: QtCore.QTimer.singleShot(0, fn))
+
+    def _changed(self, *_args):
+        self._look.request()
+
+    @staticmethod
+    def _check():
         import FoamGui  # noqa: PLC0415
 
         try:
@@ -143,7 +159,7 @@ class _SketchSelection:  # pragma: no cover - GUI
         except Exception:  # noqa: BLE001
             pass
 
-    addSelection = setSelection = _check  # noqa: N815 - FoamCAD API
+    addSelection = setSelection = _changed  # noqa: N815 - FoamCAD API
 
 
 def install(resync) -> None:  # pragma: no cover - GUI

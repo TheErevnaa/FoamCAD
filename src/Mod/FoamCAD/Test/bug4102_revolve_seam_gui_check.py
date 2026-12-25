@@ -168,6 +168,8 @@ def main():
         fields["axis"][0].setCurrentText("V_Axis")
         check("Angle is 360 deg (%s)" % fields["angle"][0].value(), abs(fields["angle"][0].value() - 360.0) < 1e-9)
         settle(0.5)
+        enter(dock, "angle")  # D5: every value is the form's own, so the first Enter asks
+        settle(0.5)
         enter(dock, "angle")
         check("Enter commits the Revolution", wait_for(lambda: doc.getObject("Revolution") is not None, 120))
         settle(1.5)

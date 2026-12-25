@@ -20,9 +20,9 @@ try:
 except ImportError:  # pragma: no cover - depends on how FoamCAD loaded us
     from commands import _FoamCADCommand  # type: ignore[no-redef]
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
 
 
 def _dialog_text(save, caption):  # pragma: no cover - replaced by GUI checks
@@ -32,7 +32,8 @@ def _dialog_text(save, caption):  # pragma: no cover - replaced by GUI checks
         from options_host import file_dialog  # type: ignore[no-redef]
 
     flt = "FoamCAD macro (*.foamcadmacro.json)"
-    return file_dialog("save" if save else "open", FoamGui.getMainWindow(), caption, flt, key="macro")
+    return file_dialog("save" if save else "open", FoamGui.getMainWindow(), caption, flt, key="macro",
+                       any_document=save)  # BUG-5047: the recording is kept when its document closes
 
 
 def macro_path(path):
@@ -67,13 +68,14 @@ class MacroRecord(_FoamCADCommand):
         if not steps:
             user_message(tr("[FoamCAD] macro stopped: no model operation was run, nothing to save\n"))
             return
+        label = getattr(FoamApp.ActiveDocument, "Label", "")
         path = path or _dialog_text(True, tr("Save operation macro"))
         if not path:
             user_message(tr("[FoamCAD] macro discarded: no file chosen (%d steps)\n") % len(steps))
             return
         path = macro_path(path)
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(macro.dump(steps, FoamApp.ActiveDocument.Label))
+            handle.write(macro.dump(steps, label))
         user_message(tr("[FoamCAD] macro saved: %d steps -> %s\n") % (len(steps), path))
 
 
@@ -98,12 +100,12 @@ class MacroPlay(_FoamCADCommand):
             with open(path, encoding="utf-8") as handle:
                 steps = macro.load(handle.read())
         except (OSError, ValueError) as exc:
-            user_error(tr("[FoamCAD] Play Operations: %s\n") % exc)
+            user_error(tr("[FoamCAD] Play Operations: %s\n") % kernel_words(exc))
             return None
         with macro.recorder().paused():
             report = macro.replay(steps, invoke)
         if report.ok or "the operation did not run" in report.message:
-            (user_message if report.ok else user_error)("[FoamCAD] %s\n" % report.message)
+            (user_message if report.ok else user_error)("[FoamCAD] %s\n" % kernel_words(report.message))
         else:  # D-B089-7: the operation's own notice already says why; the Report view says where the macro stopped
             FoamApp.Console.PrintError("[FoamCAD] %s\n" % report.message)
         return report

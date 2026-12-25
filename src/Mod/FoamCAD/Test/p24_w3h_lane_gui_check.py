@@ -344,7 +344,7 @@ def layout_case(run, lane):  # BUG-2980 / 2981
     missing = "C:/no/such/w3h_folder"
     live.set_field("search", missing, then="Tab")
     undo0 = run.state()["undo"]
-    live.commit("Done")
+    live.commit("Find users")  # D-B061-5: this form's button keeps its verb
     time.sleep(1.2)
     text = run.status_text(name)
     run.release()

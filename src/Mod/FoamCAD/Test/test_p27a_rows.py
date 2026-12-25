@@ -259,7 +259,8 @@ class TestRepeatPullFolds(unittest.TestCase):
         from foamcad.direct import stack  # noqa: PLC0415
         lower = SimpleNamespace(Name="Boom", Label="Boom", Visibility=False, Shape=SimpleNamespace(Faces=[]))
         node = SimpleNamespace(Name="Pull", Label="Pull", EditKind=stack.KIND_PULL_PLANAR, Suppressed=False,
-                               ExpressionEngine=[], InList=[], Base=lower, Targets=["Face6"],
+                               ExpressionEngine=[], InList=[], OutListRecursive=[], TypeId="Part::FeaturePython",
+                               Base=lower, Targets=["Face6"],
                                TargetSignatures=[""], Distance=SimpleNamespace(Value=moved_z),
                                Shape=SimpleNamespace(BoundBox=SimpleNamespace(DiagonalLength=50.0)))
         node.Proxy = object.__new__(stack.DirectEdit)
@@ -297,7 +298,7 @@ class TestRepeatPullFolds(unittest.TestCase):
         stack, lower, node, ctx, doc = self._setup(picked_z=4.0)
         self.assertIs(handlers.fold_repeat_pull(ctx, node, stack.KIND_PULL_PLANAR, ["Face2"], 1.0)[0], node)
         stack, lower, node, ctx, doc = self._setup()
-        node.InList = [SimpleNamespace(Group=[node]), SimpleNamespace(Name="Fusion")]
+        node.InList = [SimpleNamespace(Group=[node], TypeId="App::Part"), SimpleNamespace(Name="Fusion", TypeId="Part::Fuse")]
         self.assertIs(handlers.fold_repeat_pull(ctx, node, stack.KIND_PULL_PLANAR, ["Face9"], 1.0)[0], node)
         self.assertEqual(doc.removed, [])
 

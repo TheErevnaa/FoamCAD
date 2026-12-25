@@ -40,17 +40,18 @@ NO_PICK = "(none)"
 # ------------------------------------------------------------------ pure: field -> facade parameter
 
 #: (facade parameter, panel field, converter, required)
-#: s text (omitted when empty), n number, i int, b bool, len length (Quantity mm), len? a length omitted when 0,
+#: s text (omitted when empty), n number, i int, b bool, len length (Quantity mm), len? a length omitted when 0 (its
+#: label says what 0 stands for), len0 a length whose 0 is sent (BUG-4795), i0 the same for an int,
 #: ang an angle (Quantity deg), list comma-separated names, pick a choice where NO_PICK means absent.
 ROWS = {  # i18n-ok: facade parameter / form field codes
     "make": (("source", "source", "list", True), ("template", "template", "s", False),
              ("projection", "projection", "proj", False), ("name", "name", "s", False), ("iso", "iso", "b", False),
              ("hidden_lines", "hidden_lines", "b", False), ("scale", "scale", "scale", False)),
     "broken": (("base", "base", "s", True), ("axis", "axis", "s", False), ("start", "start", "len", True),
-               ("end", "end", "len", True), ("gap", "gap", "len?", False), ("hide_base", "hide_base", "b", False),
+               ("end", "end", "len", True), ("gap", "gap", "len0", False), ("hide_base", "hide_base", "b", False),
                ("name", "name", "s", False)),
     "auxiliary": (("base", "base", "s", True), ("edge", "edge", "s", True), ("side", "side", "s", False),
-                  ("gap", "gap", "len?", False), ("name", "name", "s", False)),
+                  ("gap", "gap", "len0", False), ("name", "name", "s", False)),
     "crop": (("views", "views", "list", True), ("width", "width", "len", True), ("height", "height", "len", True),
              ("x", "x", "len?", False), ("y", "y", "len?", False), ("frame", "frame", "b", False),
              ("name", "name", "s", False)),
@@ -58,7 +59,7 @@ ROWS = {  # i18n-ok: facade parameter / form field codes
     "delete": (("objects", "objects", "list", True),),
     "refresh": (("sheet", "sheet", "pick", False),),
     "resolve": (("dimension", "dimension", "s", True), ("edge", "edge", "s", True),
-                ("reference", "reference", "i?", False)),
+                ("reference", "reference", "i0", False)),
     "callout": (("view", "view", "s", True), ("edge", "edge", "s", True), ("kind", "kind", "s", False),
                 ("through", "through", "b", False), ("count", "count", "i?", False), ("depth", "depth", "len?", False),
                 ("size", "size", "len?", False), ("size2", "size2", "len?", False), ("pitch", "pitch", "len?", False),
@@ -85,7 +86,7 @@ ROWS = {  # i18n-ok: facade parameter / form field codes
               ("rotation", "rotation", "ang", False), ("name", "name", "s", False)),
     "svg": (("sheet", "sheet", "s", True), ("path", "path", "path.svg", True), ("overwrite", "overwrite", "b", False)),
     "print": (("sheet", "sheet", "s", True), ("path", "path", "path.pdf", True), ("paper", "paper", "s", False),
-              ("scale", "scale", "s", False), ("margin", "margin", "len?", False), ("overwrite", "overwrite", "b", False),
+              ("scale", "scale", "s", False), ("margin", "margin", "len0", False), ("overwrite", "overwrite", "b", False),
               ("send_to_printer", "send_to_printer", "b", False)),
     "dwg": (("sheet", "sheet", "s", True), ("path", "path", "path.dwg", True), ("converter", "converter", "s", False),
             ("overwrite", "overwrite", "b", False)),
@@ -149,16 +150,18 @@ def _convert(kind, value, field):
     if kind in ("i", "i?"):
         number = int(value or 0)
         return number if (kind == "i" or number) else None
+    if kind == "i0":
+        return None if value is None else int(value)
     if kind == "len":
         return _quantity(value, "mm")
+    if kind == "len0":
+        return None if value is None else _quantity(value, "mm")
     if kind == "len?":
         if value is None or not _number(value) > 0:
             return None
         return _quantity(value, "mm")
     if kind == "ang":
-        if value is None or _number(value) == 0:
-            return None
-        return _quantity(value, "deg")
+        return None if value is None else _quantity(value, "deg")
     raise ValueError(tr("unknown converter %s for %s") % (kind, field))  # i18n-ok: codes
 
 
@@ -186,7 +189,7 @@ def build_params(key, values, sources=()):
     if key == "hatch" and params.get("action", "add") == "add" and "view" not in params:
         raise ValueError(tr("choose the view to hatch"))
     if key == "hatch" and params.get("action") in ("edit", "remove") and "hatch" not in params:
-        raise ValueError(tr("choose the hatch to %s") % params["action"])
+        raise ValueError(tr("choose the hatch to %s") % tr(params["action"]))
     if key == "series" and len(params["points"]) < 2:
         raise ValueError(tr("pick at least two vertices (Object.VertexN)"))
     if key == "crop" and ("x" in params) != ("y" in params):
@@ -251,11 +254,11 @@ def F(name, label, kind="text", default="", choices=(), help="", minimum=0.0, ma
             "minimum": minimum, "maximum": maximum, "kinds": tuple(kinds), "limit": limit, "remember": remember}
 
 
-def _place(beside="beside"):
+def _place(beside=""):
     """BUG-2792: an item's sheet position; a click on the sheet fills both and places it. Not remembered."""
-    return [F("x", "Position X on sheet (0 = %s)" % beside, "length", 0.0, remember=False,
+    return [F("x", tr("Position X on sheet (0 = %s)") % (beside or tr("beside")), "length", 0.0, remember=False,
               help="Sheet mm from the left edge; a click on the sheet fills X and Y and places it there"),
-            F("y", "Position Y on sheet (0 = %s)" % beside, "length", 0.0, remember=False,
+            F("y", tr("Position Y on sheet (0 = %s)") % (beside or tr("beside")), "length", 0.0, remember=False,
               help="Sheet mm from the bottom edge")]
 
 
@@ -359,7 +362,7 @@ def panel_fields(key, kind=None):
         if key == "print":
             fields += [F("paper", "Paper", "choice", "sheet", PRINT_PAPERS,
                          help="sheet prints on the sheet's own paper size"),
-                       F("scale", "Print scale", "choice", "fit", PRINT_SCALES,
+                       F("scale", "Print scale", "choice", "1:1", PRINT_SCALES,
                          help="1:1 keeps the sheet's size; fit shrinks it into the paper margin"),
                        F("margin", "Margin", "length", 5.0, minimum=0.0, maximum=100.0),
                        F("send_to_printer", "Also print on a printer", "bool", False,
@@ -395,7 +398,7 @@ def annotate_fields(kind):
     sheet = F("sheet", "Sheet (no view)", "choice", "@sheet+none", "@sheets+none")
     edge = _edge_pick("edge", "Model edge", "@edge")
     place = _place()
-    head = [F("kind", "Kind", "choice", kind, tuple(X.ANNOTATION_KINDS))]
+    head = [F("kind", "Kind", "choice", kind, tuple(X.ANNOTATION_KINDS), remember=False)]
     return [f for f in _annotate_fields(kind, v, sheet, edge, place, head)] + [F("name", "Name", "text", "",
                                                                                 help="Empty: an automatic name")]
 
@@ -403,13 +406,13 @@ def annotate_fields(kind):
 def _text_style(standard):
     """BUG-4706: the font and letter height of an annotation's text; the defaults draw it as before."""
     return [F("font", "Font", "choice", NO_PICK, "@fonts+none", help="(none): the sheet's standard font"),
-            F("text_height", "Text size (0 = %s)" % standard, "length", 0.0, minimum=0.0, maximum=1000.0,
+            F("text_height", tr("Text size (0 = %s)") % standard, "length", 0.0, minimum=0.0, maximum=1000.0,
               help="Letter height on the sheet; a symbol is scaled with its text")]
 
 
 def _annotate_fields(kind, v, sheet, edge, place, head):
     if kind == "note":
-        return head + [v, sheet, F("text", "Text", "text", "")] + _text_style("sheet label size") + [edge] + place
+        return head + [v, sheet, F("text", "Text", "text", "")] + _text_style(tr("sheet label size")) + [edge] + place
     if kind == "surface_finish":
         return head + [v, sheet, F("text", "Roughness (Ra 1.6)", "text", "Ra 1.6")] + _text_style("3.5 mm") + [
                        F("process", "Process", "choice", "any", tuple(X.FINISH_PROCESSES)), edge] + place
@@ -425,7 +428,7 @@ def _annotate_fields(kind, v, sheet, edge, place, head):
                        F("extension", "Extension (0 = 3 mm)", "length", 0.0)]
     if kind == "revision":
         return head + [sheet, F("rev", "Revision (blank = next letter)", "text", ""), F("text", "Description", "text", ""),
-                       F("date", "Date (blank = today)", "text", ""), F("by", "By", "text", "")] + _place("top right")
+                       F("date", "Date (blank = today)", "text", ""), F("by", "By", "text", "")] + _place(tr("top right"))
     if kind == "gdt_frame":
         return head + [v, sheet, F("characteristic", "Characteristic", "choice", "flatness", tuple(X.GDT_CHARACTERISTICS)),
                        F("tolerance", "Tolerance", "text", "0.05"), F("datums", "Datums (A, B)", "text", "")
@@ -705,13 +708,20 @@ def open_panel(key, kind=None):  # pragma: no cover - GUI
         register_printer()
     exports = {"svg": ".svg", "print": ".pdf", "dwg": ".dwg"}  # A5-24: the output file from a Save dialog
     dock = show_options("Drawing_" + key, title, tuple(fields), apply,
-                        instructions=INSTRUCTIONS.get(key, "Done adds one undo step, Esc cancels."),
+                        instructions=tr(INSTRUCTIONS.get(key, "Done adds one undo step, Esc cancels.")),
                         prompt=panel_prompt(key),
                         header=save_header(exports[key]) if key in exports else None)
     if dock is not None:
         dock._foamcad_own_target = True  # as drawing_panels._panel: the fields name the sheet and view
     if dock is not None and key == "broken":
         _follow_break_span(dock, fields, document)
+    if dock is not None and key == "annotate":
+        _follow_kind(dock, fields)
+    if dock is not None and key == "hatch":
+        _follow_hatch(dock, fields, document)
+        _follow_face(dock, fields)
+    if dock is not None and key == "resolve":
+        _follow_review(dock, fields, document)
     if dock is not None and click_places(key, fields):  # A5-26: a click on the sheet places it and commits
         from .drawing_sheet_pick import SheetClicks  # noqa: PLC0415
         from .options_host import _set_raw  # noqa: PLC0415
@@ -791,8 +801,8 @@ def open_weld_edit(obj, _stored=None):  # pragma: no cover - GUI
         return call(invoke, OPS["annotate"], lambda _result: None, **weld_edit_params(name, values))
 
     dock = show_options("FeatureEdit", tr("Edit {Label}").format(Label=label), fields, apply,
-                        instructions="The %s %s: Done commits the changed values as one undo step, Esc keeps "
-                                     "them." % ("weld symbol", label),
+                        instructions=tr("The %s %s: Done commits the changed values as one undo step, Esc keeps "
+                                     "them.") % (tr("weld symbol"), label),
                         prompt=tr("Change the values, then Done."))
     if dock is not None:
         dock._foamcad_own_target = True
@@ -861,6 +871,117 @@ def _follow_break_span(dock, fields, document):  # pragma: no cover - GUI
     update()
 
 
+#: The Annotate button of each kind: its command opens that kind's panel.
+KIND_COMMANDS = {  # i18n-ok: command names
+    "note": "FoamCAD_DrawingNote", "surface_finish": "FoamCAD_DrawingSurfaceFinish", "weld": "FoamCAD_DrawingWeld",
+    "centre_mark": "FoamCAD_DrawingCentreMark", "centre_line": "FoamCAD_DrawingCentreLine",
+    "cosmetic_thread": "FoamCAD_DrawingCosmeticThread", "revision": "FoamCAD_DrawingRevision",
+    "gdt_frame": "FoamCAD_DrawingGdt", "datum": "FoamCAD_DrawingDatum",
+}
+
+
+def _follow_kind(dock, fields):  # pragma: no cover - GUI
+    """BUG-4792: another Kind opens that kind's own panel, with what the user set in the fields both have."""
+    from PySide6 import QtCore  # noqa: PLC0415
+
+    from . import options_host as OH  # noqa: PLC0415
+
+    old = {field.name: field for field in fields}
+    opened = {name: OH._raw(old[name], pair) for name, pair in dock._foamcad_fields.items()}
+    combo = dock._foamcad_fields["kind"][0]
+
+    def reopen():
+        if OH._find() is not dock:
+            return
+        now = {name: OH._raw(old[name], pair) for name, pair in dock._foamcad_fields.items()}
+        kind = now.pop("kind")
+        if kind == opened["kind"]:
+            return
+        OH._run_opening(KIND_COMMANDS[kind])
+        new = OH._find()
+        if new is None or new is dock:
+            return
+        for field in panel_fields("annotate", kind):
+            name = field["name"]
+            if name in now and now[name] != opened[name] and field["kind"] == old[name].kind:
+                OH._set_raw(old[name], new._foamcad_fields[name], now[name])
+
+    combo.currentIndexChanged.connect(lambda *_: QtCore.QTimer.singleShot(0, reopen))
+
+
+def _follow_hatch(dock, fields, document):  # pragma: no cover - GUI
+    """BUG-4759: to edit a hatch the form shows that hatch's own values, so Done changes only what is changed here."""
+    from .options_host import _set_raw  # noqa: PLC0415
+
+    by_name = {field.name: field for field in fields}
+    widgets = dock._foamcad_fields
+
+    def update(*_):
+        hatch = document.getObject(widgets["hatch"][0].currentText())
+        if widgets["action"][0].currentText() != "edit" or hatch is None:
+            return
+        for name, value in hatch_values(hatch).items():
+            _set_raw(by_name[name], widgets[name], value)
+
+    widgets["action"][0].currentIndexChanged.connect(update)
+    widgets["hatch"][0].currentIndexChanged.connect(update)
+
+
+def _follow_face(dock, fields):  # pragma: no cover - GUI
+    """F-31-3: View and Face take the face clicked on the sheet, also the one picked before the panel opened."""
+    from .drawing_sheet_pick import SheetClicks, picked_face  # noqa: PLC0415
+    from .options_host import _set_raw  # noqa: PLC0415
+
+    by_name = {field.name: field for field in fields}
+
+    def take(picked):
+        if picked is None:
+            return
+        try:
+            for name, value in zip(("view", "face"), picked):
+                _set_raw(by_name[name], dock._foamcad_fields[name], value)
+        except RuntimeError:  # deleted with the panel
+            clicks.stop()
+
+    clicks = SheetClicks(lambda _point: take(clicks.face), picks=True)
+    take(picked_face())
+    clicks.start()
+    dock.destroyed.connect(lambda *_a: clicks.stop())
+
+
+def hatch_values(hatch):
+    """The Hatch panel's values of a placed hatch (pure over its attributes). Face stays empty (kept as it is) when
+    the area it filled is gone."""
+    from foamcad.drawing.notes import LOST_FACE  # noqa: PLC0415
+
+    faces = list(hatch.Source[1])
+    out = {"face": "" if LOST_FACE in faces else ", ".join(faces), "scale": (float(hatch.ScalePattern), None),
+           "rotation": (float(hatch.PatternRotation), "deg")}
+    pattern = next((key for key, name in X.HATCH_PATTERNS.items() if name == hatch.NamePattern), None)
+    if pattern is not None:
+        out["pattern"] = pattern
+    return out
+
+
+def _follow_review(dock, fields, document):  # pragma: no cover - GUI
+    """BUG-4795: Reference shows which reference of the chosen dimension is under review, so 0 and 1 are both sent."""
+    from foamcad.drawing import handlers as HD  # noqa: PLC0415
+
+    from .options_host import _set_raw  # noqa: PLC0415
+
+    by_name = {field.name: field for field in fields}
+    widgets = dock._foamcad_fields
+
+    def update(*_):
+        dim = document.getObject(widgets["dimension"][0].currentText())
+        if dim is not None:
+            states = [HD._resolve_record(document, record)["state"] for record in HD._records(dim)]
+            _set_raw(by_name["reference"], widgets["reference"], states.index("review") if "review" in states else 0)
+
+    widgets["dimension"][0].currentIndexChanged.connect(update)
+    update()
+
+
 def printer_plan(content):
     """(paper_mm, transform) for printing a sheet: a sheet point (x, y) in mm, y up from the lower left, lands at
     ``(offset_x + factor * x, paper_h - (offset_y + factor * y))`` in mm from the paper's top left. Pure."""
@@ -925,14 +1046,16 @@ def _paint_sheet(printer, content, to_paper, QtCore, QtGui):  # pragma: no cover
             if len(path) > 1:
                 painter.drawPolyline(QtGui.QPolygonF(path))
         painter.setPen(QtGui.QPen(QtGui.QColor(0, 0, 0)))
-        for x, y, string, size in content["texts"]:
+        for x, y, string, size, *turn in content["texts"]:
             font = QtGui.QFont("Helvetica")
             font.setPixelSize(max(1, int(round(size * content["factor"] * 10))))  # tenths of a mm: smooth glyphs
             painter.save()
             painter.scale(0.1, 0.1)
             painter.setFont(font)
             px, py = to_paper(x, y)
-            painter.drawText(QtCore.QPointF(px * 10, py * 10), str(string))
+            painter.translate(px * 10, py * 10)
+            painter.rotate(-turn[0] if turn else 0.0)
+            painter.drawText(QtCore.QPointF(0, 0), str(string))
             painter.restore()
     finally:
         painter.end()

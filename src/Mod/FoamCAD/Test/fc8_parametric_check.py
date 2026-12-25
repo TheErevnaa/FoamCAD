@@ -106,7 +106,7 @@ def main() -> int:
     # PARAM.REPLACE and PARAM.UNREGISTER joined the nine FC8 operations in 6d6dcfb;
     # PARAM.CONFIG.FROM_TABLE joined in wave D (eca42012fc); PARAM.REGISTER.BATCH and PARAM.RENAME in
     # PLAN-021 (BUG-2329, BUG-2331); PARAM.EDIT.BEGIN/COMMIT/CANCEL (one undo step per coalesced drag) in PLAN-028 PS-1.
-    expected = {"PARAM.EDIT.BEGIN", "PARAM.EDIT.COMMIT", "PARAM.EDIT.CANCEL",
+    expected = {"PARAM.UNBIND", "PARAM.EDIT.BEGIN", "PARAM.EDIT.COMMIT", "PARAM.EDIT.CANCEL",
                 "PARAM.REGISTER", "PARAM.REGISTER.BATCH", "PARAM.RENAME", "PARAM.UNREGISTER", "PARAM.REPLACE", "PARAM.SET", "PARAM.BIND.PROPERTY",
                 "PARAM.BIND.SKETCH", "PARAM.BIND.SPREADSHEET", "PARAM.BIND.DIRECT_EDIT", "PARAM.REGENERATE",
                 "PARAM.COMPARE", "PARAM.STUDY_CONTRACT",
@@ -386,13 +386,12 @@ def main() -> int:
         f"contract does",
     )
 
-    # The contrast, measured rather than asserted: the command the panel used
-    # to call does advance the head, which is correct for a command and is
-    # exactly why a panel refresh must not be one.
+    # The command the panel used to call is journaled, but it is a read too
+    # (BUG-4764): it leaves the head, and so Redo, as it was.
     run("PARAM.STUDY_CONTRACT")
     check(
-        facade.head != before_head,
-        f"whereas PARAM.STUDY_CONTRACT, being a command, advances it "
+        facade.head == before_head,
+        f"PARAM.STUDY_CONTRACT leaves the head where it was "
         f"({before_head} -> {facade.head})",
     )
 

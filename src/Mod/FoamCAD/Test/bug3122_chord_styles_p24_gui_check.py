@@ -8,6 +8,7 @@ opens the FoamCAD menu. Driven through the MCP input tools only (``p24_live``).
 Run: Distribution/gui_slot.py --script Test/bug3122_chord_styles_p24_gui_check.py
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -73,9 +74,14 @@ def scenario(live, lane):
             for mod, replayed in mods.items():
                 live.gui(clear)
                 close_menu()
+                live.gui(fixture)  # CAD's Ctrl+right drag zooms: the next drag starts from the whole box again
                 before = live.gui(state)
                 live.ptr(action="drag", path=[[10, 10, 20], [14, 12, 20], [30, 25, 20], [45, 35, 20]],
                          button="right", modifiers=[mod], wait_ms=900)
+                end = time.monotonic() + 5  # a slow repaint: the reply comes before the last moves and the release
+                while live.gui(state)["down"] and time.monotonic() < end:
+                    time.sleep(0.2)
+                time.sleep(0.4)  # the menu opens after the release
                 rows = [str(e.get("text", "")) for e in live.menu_entries()]
                 after = live.gui(state)
                 close_menu()

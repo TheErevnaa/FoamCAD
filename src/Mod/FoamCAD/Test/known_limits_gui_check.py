@@ -17,6 +17,7 @@ commands module's ``invoke`` is wrapped only to read results back.
 """
 import os
 import sys
+import tempfile
 import time
 import traceback
 from pathlib import Path
@@ -37,7 +38,7 @@ def main():
 
     shots = Path(os.environ.get(
         "FOAMCAD_KNOWN_LIMITS_SHOTS",
-        r"C:\Users\kiran\AppData\Local\Temp\foamcad-known-limits")).resolve()
+        os.path.join(os.environ.get("P24_CHECK_EVIDENCE") or tempfile.gettempdir(), "foamcad-known-limits"))).resolve()
     shots.mkdir(parents=True, exist_ok=True)
     passed = failed = 0
 

@@ -8,8 +8,8 @@ Acceptance (PLAN-024 wave 1, lane 1-I): the Camera panel previews and commits fr
 
 Steps (input tools only): click Display > Camera; type a name and a new Eye Z into the panel fields; the view camera
 (ui_state view.position) must move (live preview); click Done: one undo step is added, the panel follows "Keep tool
-open" (D9 C14, owner 2026-11-19: ticked by default, it stays open and armed; P24 1-I r4), Esc then closes it with no
-step, and CAD.CAMERA.GET over MCP lists the typed name.
+open" (OD-1, owner 2026-12-19: unticked after one click, so it closes; ticked it stays open and Esc closes it with no
+step), and CAD.CAMERA.GET over MCP lists the typed name.
 Run: python <gui_slot.py> <token> --runtime baseline --script Test/bug2750_camera_panel_p24_gui_check.py --json <path>
 """
 import sys

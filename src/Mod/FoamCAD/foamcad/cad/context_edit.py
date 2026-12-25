@@ -97,6 +97,8 @@ def _occurrences(assembly):
 
 
 def _occurrence(assembly, name, role):
+    from .assembly_scale import is_lightweight, lightweight_text  # noqa: PLC0415
+
     found = _occurrences(assembly)
     link = found.get(str(name))
     if link is None:
@@ -104,6 +106,8 @@ def _occurrence(assembly, name, role):
         raise ContextRefusal(f"{role} {name!r} is not an occurrence in assembly {assembly.Name} (occurrences: {have})")
     if getattr(link, "LinkedObject", None) is None:
         raise ContextRefusal(f"{role} {name!r} links nothing")
+    if role == "sibling" and is_lightweight(link):
+        raise ContextRefusal(lightweight_text([link], "refer"))
     return link
 
 
@@ -157,7 +161,9 @@ def _shape_objects(definition):
 
 def _host_definition(link):
     """The part an occurrence links, when it can carry references (App::Part or Body in this document)."""
-    definition = link.LinkedObject
+    from .assembly_scale import definition as shown  # noqa: PLC0415
+
+    definition = shown(link)
     if definition is None:
         raise ContextRefusal(f"{link.Label}: its part is missing (the file was moved or deleted)")
     if definition.Document is not link.Document:
@@ -341,6 +347,10 @@ def _content(ctx, doc, row):
         raise _Gone(f"sibling occurrence {row['sibling']!r} is no longer in {assembly.Name}")
     if getattr(sibling_link, "LinkedObject", None) is None:
         raise _Gone(f"sibling occurrence {row['sibling']!r} links nothing")
+    from .assembly_scale import is_lightweight, lightweight_text  # noqa: PLC0415
+
+    if is_lightweight(sibling_link):
+        raise _Gone(lightweight_text([sibling_link], "refer"))
     if sibling_link.LinkedObject.Name != row.get("sibling_def"):
         raise _Gone(f"{row['sibling']} now links {sibling_link.LinkedObject.Name} (was {row.get('sibling_def')}); "
                     f"repoint the link or break it")

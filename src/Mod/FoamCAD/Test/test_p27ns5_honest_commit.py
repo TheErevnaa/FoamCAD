@@ -41,7 +41,7 @@ def _doc(*objects):
 
 
 def _ctx(doc, command_id, **params):
-    return types.SimpleNamespace(document=doc, modified=[], warnings=[], artifacts=[],
+    return types.SimpleNamespace(document=doc, modified=[], warnings=[], artifacts=[], regions=None,
                                  command=types.SimpleNamespace(command_id=command_id, params=params))
 
 

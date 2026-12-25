@@ -1670,8 +1670,15 @@ PyObject* SketchObjectPy::addSymmetric(PyObject* args)
     PyObject* pcObj;
     int refGeoId;
     int refPosId = static_cast<int>(Sketcher::PointPos::none);
+    PyObject* addSymmetryConstraints = Py_False;
 
-    if (!PyArg_ParseTuple(args, "Oi|i", &pcObj, &refGeoId, &refPosId)) {
+    if (!PyArg_ParseTuple(args,
+                          "Oi|iO!",
+                          &pcObj,
+                          &refGeoId,
+                          &refPosId,
+                          &PyBool_Type,
+                          &addSymmetryConstraints)) {
         return nullptr;
     }
 
@@ -1685,7 +1692,10 @@ PyObject* SketchObjectPy::addSymmetric(PyObject* args)
         }
 
         int ret = this->getSketchObjectPtr()
-                      ->addSymmetric(geoIdList, refGeoId, static_cast<Sketcher::PointPos>(refPosId))
+                      ->addSymmetric(geoIdList,
+                                     refGeoId,
+                                     static_cast<Sketcher::PointPos>(refPosId),
+                                     Base::asBoolean(addSymmetryConstraints))
             + 1;
 
         if (ret == -1) {

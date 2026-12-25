@@ -32,10 +32,10 @@ except ImportError:  # pragma: no cover
 
 from foamcad.cad import layout_model as M  # noqa: E402
 try:  # BUG-2459: display text follows the interface language
-    from .i18n import tr
+    from .i18n import kernel_words, tr
     from . import tool_guidance
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from i18n import tr  # type: ignore[no-redef]
+    from i18n import kernel_words, tr  # type: ignore[no-redef]
     import tool_guidance  # type: ignore[no-redef]
 
 _DOCK_NAME = "FoamCADLayoutPanel"
@@ -102,6 +102,13 @@ def used_by_text(used_by) -> str:
 def candidate_text(candidate) -> str:
     how = tr("same document") if candidate.get("uid_match") else tr("same file name")
     return "%s  [%s]" % (candidate["path"], how)
+
+
+def chosen_source(box) -> str:
+    """The Master file: a listed candidate's path (BUG-4758: its row also says how it matched), else the typed text."""
+    text = box.currentText()
+    index = box.findText(text)
+    return str(box.itemData(index)) if index >= 0 else text
 
 
 def search_folders(text: str) -> list[str]:
@@ -240,7 +247,7 @@ def _open_form(dialog, apply, status=None):  # pragma: no cover - requires a GUI
         try:
             refusal = apply()
         except ValueError as exc:
-            refusal = str(exc)
+            refusal = kernel_words(exc)
         if refusal is False:  # sent; the form stays open for the answer (Locate's candidates)
             return
         if refusal:
@@ -493,7 +500,7 @@ def refresh(report=None):  # pragma: no cover - requires a GUI session
         try:
             report = layout.where_used_report(doc, getattr(dock, "_foamcad_search", None) or None)
         except Exception as exc:  # noqa: BLE001 - a broken source must not break the panel
-            dock._foamcad_status.setText(tr("Could not read the layout: %s") % exc)
+            dock._foamcad_status.setText(tr("Could not read the layout: %s") % kernel_words(exc))
             return None
     for row in report["consumes"]:
         i = links.rowCount()
@@ -563,9 +570,12 @@ def set_mode(names=None, mode=None):  # pragma: no cover - requires a GUI sessio
         return None
     if mode is None:
         _, QtGui = _qt()
+        from .options_host import document_left  # noqa: PLC0415
+
         shown = [tr(_MODE_TEXT.get(m, m)) for m in M.MODES]
+        before = FoamApp.ActiveDocument  # BUG-5047
         chosen, accepted = QtGui.QInputDialog.getItem(_window(), tr("Update Mode"), tr("Mode:"), shown, 0, False)
-        if not accepted:
+        if not accepted or document_left(before):
             return None
         mode = M.MODES[shown.index(chosen)]
     return _layout_call("CAD.LAYOUT.UPDATE_MODE", tr("Update mode"), mode=mode, names=list(names))
@@ -702,7 +712,10 @@ def consume(interface=None, source=None, name=None, mode=None):  # pragma: no co
         form.addRow(tr("Update mode"), mode_box)
         layout.addWidget(note)
         _ok_cancel(dialog, layout, tr("Consume"))
-        if not dialog.exec():
+        from .options_host import document_left  # noqa: PLC0415
+
+        before = FoamApp.ActiveDocument  # BUG-5047
+        if not dialog.exec() or document_left(before):
             return None
         source, interface = file_edit.text().strip(), interface_box.currentText()
         name = name_edit.text().strip() or None
@@ -898,7 +911,7 @@ def _repair_form(action, name, source, interface, search):  # pragma: no cover -
             problem = search_problem(folders)
             if problem:
                 return problem
-        params = repair_request(link_box.currentText(), action_box.currentData(), source_box.currentText(),
+        params = repair_request(link_box.currentText(), action_box.currentData(), chosen_source(source_box),
                                 interface_edit.text(), folders)
         if params["action"] == "locate":
             invoke("CAD.LAYOUT.REPAIR", then=lambda result: located(result, params["name"]), **params)

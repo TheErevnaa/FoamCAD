@@ -227,7 +227,8 @@ def main():
         _idle()
         settle()
         check(table.topLevelItemCount() == 1 and table.topLevelItem(0).text(0) == "B_2",
-              "Locate... repairs the selected link (one left: %s)" % table.topLevelItemCount())
+              "Locate... repairs the selected link (left: %s)"
+              % [table.topLevelItem(i).text(0) for i in range(table.topLevelItemCount())])
         check(lost.UndoCount == undo_before + 1, "Locate is one undo step (%d -> %d)" % (undo_before, lost.UndoCount))
         child(QtWidgets.QPushButton, "FoamCADMissingRefsLocateFolder").click()
         _idle()
