@@ -184,7 +184,7 @@ def frame():
     settle(300)
 
 
-def pull_edge(label, point, want):
+def pull_edge(label, point, want, mode="Edge round"):
     """Click the edge at the world *point* and start Pull; whether *want* ('Edge5') is what the click picked."""
     Gui.Selection.clearSelection()
     pointer(action="click", point=list(point))
@@ -194,17 +194,16 @@ def pull_edge(label, point, want):
     Gui.runCommand("FoamCAD_Pull")
     until(panel, 10.0)
     settle(600)
-    return edge_card(label)
+    return edge_card(label, mode)
 
 
 def says():
     return " ".join(w.text() for w in panel().findChildren(QtWidgets.QLabel) if w.isVisible())
 
 
-def edge_card(label):
-    ok = check(panel() is not None and field("mode").currentText() == "Edge round",
-               "%s: Pull opens at Edge round" % label)
-    if ok:
+def edge_card(label, mode="Edge round"):
+    ok = check(panel() is not None and field("mode").currentText() == mode, "%s: Pull opens at %s" % (label, mode))
+    if ok and mode == "Edge round":
         check("from the edge" in says() and "from the face" not in says(),
               "%s: the prompt speaks of the edge" % label, panel()._foamcad_status.text())
     return ok

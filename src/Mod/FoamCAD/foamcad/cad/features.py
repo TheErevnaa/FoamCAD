@@ -1144,7 +1144,7 @@ def _thickest_wall(shape, faces, thickness_mm: float, inward=True) -> float | No
     picked = {int(i) - 1 for i in faces or ()}
     opened = [shape.Faces[i] for i in picked]
     walls = [face for i, face in enumerate(shape.Faces) if i not in picked]
-    low, high, end = 0.0, thickness_mm, time.perf_counter() + 2.0
+    box, low, high, end = None, 0.0, thickness_mm, time.perf_counter() + 2.0
     while high - low > 0.02 * high:
         middle = 0.5 * (low + high)
         try:
@@ -1152,7 +1152,13 @@ def _thickest_wall(shape, faces, thickness_mm: float, inward=True) -> float | No
                 made = shape.makeThickness(opened, -middle, 1e-3, False, False, 0, 0)
             else:
                 made = shape.makeOffsetShape(-middle, 1e-3, join=0, fill=False)
-            fits = (made.isValid() and bool(made.Solids) and 0.0 < made.Volume < shape.Volume
+            if box is None:
+                box = shape.optimalBoundingBox()
+                box.enlarge(1e-6)
+            # BUG-5222: the Shell's own checks (`_check_thickness`): for walls far too thick the kernel hands back a
+            # valid solid smaller than the body but almost as large, or one that stands out of it
+            fits = (made.isValid() and bool(made.Solids) and 0.0 < made.Volume < shape.Volume * 0.999
+                    and box.isInside(made.optimalBoundingBox())
                     and too_near(walls, made.Faces, middle, opened) is None)
         except Exception:  # noqa: BLE001 - this wall does not fit
             fits = False
@@ -1721,6 +1727,13 @@ def mirror(ctx: HandlerContext) -> None:
         obj.MirrorPlane = ref
 
     _recompute(ctx, obj)
+    twin = next((o for o in base.InList if o is not obj and o.TypeId == obj.TypeId and o.Source is base
+                 and getattr(o, "Visibility", True) and same_place(o.Shape, obj.Shape)), None)
+    if twin is not None and not fuse:  # BUG-5214: a second one doubles the material, and nothing on screen shows it
+        said = f"{base.Label} already has this mirror copy ({twin.Label})"
+        if not getattr(ctx, "in_batch", False):
+            raise GeometryError(f"{ctx.command.command_id}: {said}; choose another plane")
+        ctx.warnings.append(f"{said}: move or delete one of them")  # BUG-5230: a recipe moves its copy next
     _record(ctx, obj)
     if not ctx.command.params.get("fuse", False) and same_place(base.Shape, obj.Shape):
         ctx.warnings.append(coincident_warning(ctx.command.command_id, obj.Label, base.Label))
@@ -2460,6 +2473,17 @@ def pattern_circular(ctx: HandlerContext) -> None:
     obj = _draft_array(ctx, base, "CircularPattern", ArrayType="polar", Center=centre, Angle=total,
                        NumberPolar=count, Axis=direction)
     _live_array(ctx, obj, base, "CircularPattern")
+    _say_overlap(ctx, base, obj, count)
+
+
+def _say_overlap(ctx: HandlerContext, base, obj, count: int) -> None:
+    """BUG-5194: copies turned about a centre in the body itself fall on top of it; say so."""
+    one = sum(s.Volume for s in base.Shape.Solids)
+    made = sum(s.Volume for s in obj.Shape.Solids)
+    if one > 0.0 and made < count * one * (1.0 - 1e-6):
+        ctx.warnings.append(
+            f"{ctx.command.command_id}: the copies of {base.Label} overlap, so they are merged on top of each other. "
+            f"Move the Centre away from the body, or pick another axis, to set them apart.")
 
 
 # ---------------------------------------------------------------- surfaces

@@ -147,6 +147,7 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/draft_ext.py
     foamcad/cad/pattern_ext.py
     foamcad/cad/fused_array.py
+    foamcad/cad/group_input.py
     foamcad/cad/relation_group.py
     foamcad/cad/bound_inputs.py
     foamcad/cad/containers.py
@@ -238,6 +239,7 @@ set(FoamCAD_Core_SRCS
     foamcad/cad/sketch_poles.py
     foamcad/cad/sketch_edit.py
     foamcad/cad/sketch_transform.py
+    foamcad/cad/sketch_turn.py
     foamcad/cad/sketch_native.py
     foamcad/cad/dxf_export.py
     foamcad/cad/draft_2d.py
@@ -670,6 +672,7 @@ set(FoamCAD_Gui_SRCS
     Gui/commands_regions.py
     Gui/dragghost.py
     Gui/gestures.py
+    Gui/group_pick.py
     Gui/input_context.py
     Gui/draw_session.py
     Gui/sketch_surface.py
@@ -1126,6 +1129,7 @@ set(FoamCAD_Test_SRCS
     Test/test_w7x30_offload_export.py
     Test/w7x30_offload_export_p24_gui_check.py
     Test/test_gpu_selection.py
+    Test/test_fx_i_sketch_fillet.py
     Test/test_p29_security.py
     Test/p29_security_check.py
     Test/test_p29_c1_sketcher.py
@@ -1297,6 +1301,7 @@ set(FoamCAD_Test_SRCS
     Test/test_move_triad.py
     Test/test_move_triad_native.py
     Test/test_pick_anchor_native.py
+    Test/test_fx_e.py
     Test/test_m7_curve_pull_native.py
     Test/test_pull_edge_surface_native.py
     Test/test_m7_density_presets.py
@@ -1590,6 +1595,7 @@ set(FoamCAD_Test_SRCS
     Test/test_bug4638_preset_replaces_lights.py
     Test/test_bug4721_scene_rig_plain_names.py
     Test/test_bug4640_lines_follow_background.py
+    Test/test_fx_g_view.py
     Test/test_bug4590_scene_textures_relative_folder.py
     Test/test_bug4599_update_installed_version.py
     Test/test_bug4616_nested_build_manifest.py
@@ -1649,6 +1655,7 @@ set(FoamCAD_Test_SRCS
     Test/test_cad_api_contracts.py
     Test/test_manipulator_offscreen.py
     Test/test_pull_areas_native.py
+    Test/test_fx_a.py
     Test/test_pull_result_native.py
     Test/test_direct_relink_native.py
     Test/test_pull_imprint_native.py
@@ -1832,6 +1839,7 @@ set(FoamCAD_Test_SRCS
     Test/test_a3_param_config.py
     Test/test_d6_materials.py
     Test/test_d6_titleblock.py
+    Test/test_fx_h.py
     Test/test_d6_part_properties_ui.py
     Test/test_d6_config_table.py
     Test/test_d6_capture_video.py
@@ -1908,6 +1916,7 @@ set(FoamCAD_Test_SRCS
     # Contract 7's guard. It was absent from this list, so the one test that
     # asserts the Worker profile can load `foamcad` alone was not shipped with
     # the build that has to satisfy it.
+    Test/test_fx_f_native.py
     Test/test_layering.py
     Test/test_brand_audit.py
     Test/test_dependency_matrix.py
@@ -2226,6 +2235,7 @@ set(FoamCAD_Test_SRCS
     Test/bug5054_repair_on_open_gui_check.py
     Test/bug5061_handle_click_gui_check.py
     Test/bug5063_handle_shaft_half_typed_gui_check.py
+    Test/bug5233_panel_half_typed_gui_check.py
     Test/bug5114_tab_behind_gui_check.py
     Test/bug5065_stray_move_gui_check.py
     Test/test_p27aa_relation_drag.py
@@ -3338,6 +3348,9 @@ set(FoamCAD_Test_SRCS
     Test/test_p27_s11_pull_edge_size_label.py
     Test/test_p27_s11_bore_keeps_stubs_native.py
     Test/test_p27_s11_choice_not_an_edit.py
+    Test/test_fx_c.py
+    Test/test_fx_d.py
+    Test/test_fx_c_sketch_native.py
     Test/test_p27_s11_typed_default_click.py
     Test/test_p27_s11_whole_body_pattern_note.py
     Test/test_p27_s11_surface_form_enter.py
@@ -3362,12 +3375,14 @@ set(FoamCAD_Test_SRCS
     Test/test_p27_s11_shell_sliver_default.py
     Test/test_p27_s11_sweep_panel_groups.py
     Test/test_p27_s11_preview_scope_groups_native.py
+    Test/test_fx_b_groups_native.py
     Test/test_p27_s11_enter_asks_every_form.py
     Test/test_p27_s11_move_relations_whole_body.py
     Test/test_p27_s11_move_says_what_it_takes.py
     Test/test_p27_s11_fill_chamfer_help.py
     Test/test_p27_s11_chamfer_chain_native.py
     Test/test_p27_s11_chamfer_pull_native.py
+    Test/test_fx_j_runaway.py
     Test/test_p27_s11_offset_cut_through_native.py
     Test/test_p27_s11_shell_deadline.py
     Test/test_p27_s11_repair_warm.py

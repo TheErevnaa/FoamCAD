@@ -769,6 +769,10 @@ def _add_sketch_constraint(ctx: HandlerContext) -> None:
         if not name:
             raise GeometryError("constraint name must not be empty")
 
+    if kind in {"horizontal", "vertical"}:
+        from .sketch_turn import turn_line  # noqa: PLC0415 - BUG-5142
+
+        turn_line(sketch, geometry, constraint.Type, sketch.Constraints)
     constraint_index = sketch.addConstraint(constraint)
     if "name" in params:
         name = str(params["name"])
@@ -927,6 +931,10 @@ def round_corner(sketch, first: int, second: int, ref1, ref2, radius: float):
     return arc, (arc + 1 if int(sketch.GeometryCount) > arc + 1 else None)
 
 
+#: The smallest sketch fillet: 1 um.
+MIN_FILLET_RADIUS = 0.001
+
+
 def sketch_fillet(ctx: HandlerContext) -> None:
     """CAD.SKETCH.FILLET: round sketch corners with an exact, driving radius.
 
@@ -944,6 +952,9 @@ def sketch_fillet(ctx: HandlerContext) -> None:
     radius = to_mm(_require(ctx, "radius"))
     if radius <= 0:
         raise GeometryError("fillet radius must be greater than zero")
+    if radius < MIN_FILLET_RADIUS:  # BUG-5206: an arc of a few nm was made and reported done
+        raise GeometryError(f"fillet radius {radius:g} mm is too small to make a fillet at this corner; "
+                            f"give at least {MIN_FILLET_RADIUS:g} mm")
     count = int(getattr(sketch, "GeometryCount", 0))
     corners = params.get("corners") or ()
     edges = params.get("edges") or ()

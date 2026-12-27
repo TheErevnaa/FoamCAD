@@ -32,6 +32,7 @@ import contextlib
 import time
 
 from . import offset_fit
+from .safe_solid import has_shell, solid_from_shell
 
 #: A solid whose `Shape.Volume` is within this relative gap of the adaptive volume is left alone.
 TRIGGER = 1e-3
@@ -174,9 +175,40 @@ def finish(solid, tolerance, exact=None):
     return solid, info
 
 
+def plane_walls(solid):
+    """BUG-5220: `solid` with each flat B-spline face (a wall ruled between two circles is a flat ring) rebuilt as a
+    plane: OCCT rounds and chamfers no edge of a B-spline ring. Unchanged when the rebuilt solid is not the same."""
+    _, Part = _foamcad()
+    faces, swapped = [], 0
+    try:
+        for face in solid.Faces:
+            if face.Surface.TypeId != "Part::GeomBSplineSurface" or face.findPlane(1e-7) is None:
+                faces.append(face)
+                continue
+            rim = [e for e in face.Edges if not e.isSeam(face)]
+            flat = Part.makeFace([Part.Wire(g) for g in Part.sortEdges(rim)], "Part::FaceMakerBullseye").Faces
+            if len(flat) != 1 or abs(flat[0].Area - face.Area) > 1e-6 * face.Area:
+                return solid
+            faces.append(flat[0])
+            swapped += 1
+        if not swapped:
+            return solid
+        shell = Part.makeShell(faces)
+        shell.sewShape()
+        if not has_shell(shell):
+            return solid
+        made = solid_from_shell(shell)
+        if made.Volume < 0:
+            made.reverse()
+        same = made.isValid() and abs(made.Volume - abs(solid.Volume)) <= 1e-6 * made.Volume
+    except Exception:  # noqa: BLE001 - OCCT refuses a face or the sewing: the solid stays as it was
+        return solid
+    return made if same else solid
+
+
 def finish_report(solid, report, tolerance):
     """(solid, report) with `finish` applied: the report's `raw_volume_mm3` becomes the solid's own
     `Shape.Volume` and `shape_volume` says what was done. `volume_mm3` is untouched."""
     out, info = finish(solid, tolerance, report.get("volume_mm3"))
     report = dict(report, raw_volume_mm3=info["shape_volume_mm3"], shape_volume=info)
-    return out, report
+    return plane_walls(out), report

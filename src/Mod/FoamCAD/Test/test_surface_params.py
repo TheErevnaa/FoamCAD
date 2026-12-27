@@ -647,7 +647,9 @@ SET_ELSEWHERE = {
     "CAD.SURFACE.EXTEND": {"edge", "face", "to_face"},  # the picks (to_face: the second picked face)
     # B3 surface tools: every unset key is a pick (the edges, curves, faces or objects the tool works on)
     "CAD.SURFACE.BOUNDARY": {"boundary"}, "CAD.SURFACE.RULED": {"curves"}, "CAD.SURFACE.PLANAR": {"boundary"},
-    "CAD.SURFACE.PROFILE": {"profile", "path"}, "CAD.SURFACE.UNTRIM": {"source", "loop"},
+    "CAD.SURFACE.PROFILE": {"profile", "path", "reversed"},
+    # reversed: Pull's Reverse direction on a reference
+    "CAD.SURFACE.UNTRIM": {"source", "loop"},
     "CAD.SURFACE.DELETE_FACE": {"delete"}, "CAD.SURFACE.REBUILD": {"source"},
     "CAD.SURFACE.TO_NURBS": {"source"}, "CAD.SURFACE.ORIENT": {"source"},
     # B4 transform / fair / deform / flatten: source is the pick; offset is the dx, dy, dz fields

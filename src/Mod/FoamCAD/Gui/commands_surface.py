@@ -1707,7 +1707,7 @@ class ThickenDirectionArrow:  # pragma: no cover - GUI
             if face is None or face.ShapeType != "Face":
                 continue
             normal = face_normal_at(face, position)
-            parent = mp.world_placement(obj).multiply(obj.Placement.inverse())
+            parent = mp.world_placement(obj).multiply(mp.own_placement(obj).inverse())
             position, normal = parent.multVec(position), parent.Rotation.multVec(normal)
             if normal.Length < 1e-9:
                 normal = FoamApp.Vector(0, 0, 1)
@@ -2445,17 +2445,21 @@ class SurfaceThicken(_SurfaceTool):
         from foamcad.facade import Quantity
 
         obj = self.edit
-        first, second = self._mm("offset1"), self._mm("offset2")
-        reverse, tolerance = bool(values["reverse"]), self._mm("tolerance")
+        # BUG-5150: offsets below zero thicken the other side here too, as in the preview and in a new Thicken
+        taken = sp.other_side({"offset1": self._mm("offset1"), "offset2": self._mm("offset2"),
+                               "reverse": bool(values["reverse"]), "face_offsets": self.face_overrides()})
+        first, second, reverse, tolerance = taken["offset1"], taken["offset2"], taken["reverse"], self._mm("tolerance")
         old = dict(zip(("first", "second", "reverse", "tolerance"), self.stored()))
         changes = []
         if hasattr(obj, "Offset1"):
             wanted = (("Offset1", first, old["first"]), ("Offset2", second, old["second"]),
                       ("Tolerance", tolerance, old["tolerance"]))
+            # the growing offset first: one step may not leave the two together below the tolerance
+            wanted = sorted(wanted, key=lambda row: row[2] - row[1])
             changes = [(prop, Quantity(value, "mm")) for prop, value, was in wanted if abs(value - was) > 1e-9]
             if reverse != old["reverse"]:
                 changes.append(("Reverse", reverse))
-            return changes + self.walls_changes(values) + self.face_offset_changes()
+            return changes + self.walls_changes(values) + self.face_offset_changes(taken["face_offsets"])
         legacy = sp.thicken_legacy_properties(first, second, reverse)
         if legacy is None:
             raise ValueError(tr("this Thicken was made before First / Second Offset and can only hold one side "
@@ -2469,11 +2473,11 @@ class SurfaceThicken(_SurfaceTool):
             changes.append(("Tolerance", Quantity(tolerance, "mm")))
         return changes
 
-    def face_offset_changes(self):
+    def face_offset_changes(self, overrides):
         """[('FaceOffsets', JSON)] when the faces table differs from the stored per-face offsets (T6)."""
         if self.face_cells is None:
             return []
-        wanted = {ref: list(pair) for ref, pair in self.face_overrides().items()}
+        wanted = {ref: list(pair) for ref, pair in overrides.items()}
         now = {ref: list(pair) for ref, pair in self.stored_face_cells().items()}
         if wanted == now:
             return []

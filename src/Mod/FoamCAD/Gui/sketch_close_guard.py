@@ -33,12 +33,21 @@ _STATE: dict = {}  # document name -> {"sketch", "broken", "steps"}
 class SessionSteps:
     """Document observer: the undo steps of *document* made since the sketch entered edit (BUG-4837)."""
 
-    def __init__(self, document, pending=False):
+    def __init__(self, document, pending=False, sketch=None):
         self.document = document
+        self.sketch = sketch
         self.pending = bool(pending)  # a step begun before the edit (New Sketch) lands during it: not the edit's own
         self.own = 0      # steps of the edit on the undo list
         self.below = 0    # older steps the user undid meanwhile
         self.changes = 0  # every step counted, so a later one shows
+
+    def slotChangedObject(self, obj, prop):  # noqa: N802 - FoamCAD API
+        """BUG-5142: a constraint is stored before it is solved: Horizontal and Vertical first turn the shape."""
+        if prop == "Constraints" and obj.Name == self.sketch and obj.Document.Name == self.document:
+            from foamcad.cad.sketch_turn import turn_for_new_constraint  # noqa: PLC0415
+
+            if obj.Document.HasPendingTransaction:  # a command adds it: not undo, redo or the edit's end
+                turn_for_new_constraint(obj)
 
     def slotCommitTransaction(self, document):  # noqa: N802 - FoamCAD API
         if document.Name == self.document:
@@ -139,7 +148,7 @@ def begin(sketch) -> None:  # pragma: no cover - GUI
 
     doc = sketch.Document
     _stop_counting(_STATE.pop(doc.Name, None))
-    steps = SessionSteps(doc.Name, doc.HasPendingTransaction)
+    steps = SessionSteps(doc.Name, doc.HasPendingTransaction, sketch.Name)
     FoamApp.addDocumentObserver(steps)
     from foamcad.cad.feature_repair import lost_links  # noqa: PLC0415
     from foamcad.param import handlers as param  # noqa: PLC0415

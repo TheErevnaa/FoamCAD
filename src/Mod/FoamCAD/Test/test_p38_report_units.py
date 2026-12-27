@@ -22,11 +22,12 @@ def _inch(value, dimension):
 
 class ReportUnitsTest(unittest.TestCase):
     def setUp(self):
-        self.before = measure_zone.UNIT[0]
+        self.before = measure_zone.UNIT[0], measure_zone.DECIMALS[0]
+        measure_zone.DECIMALS[0] = 2  # an earlier test may leave another preference
         measure_zone.UNIT[0] = _inch
 
     def tearDown(self):
-        measure_zone.UNIT[0] = self.before
+        measure_zone.UNIT[0], measure_zone.DECIMALS[0] = self.before
 
     def lines(self, make, payload, *wanted):
         text = "\n".join(make(payload))
@@ -97,11 +98,12 @@ class MillimetreSystemTest(unittest.TestCase):
     """The mm system of the application (its names for 1 mm, 1 mm^3 and 1 kg): the texts read as they always did."""
 
     def setUp(self):
-        self.before = measure_zone.UNIT[0]
+        self.before = measure_zone.UNIT[0], measure_zone.DECIMALS[0]
+        measure_zone.DECIMALS[0] = 2  # an earlier test may leave another preference
         measure_zone.UNIT[0] = lambda value, dimension: (value, {"length": "mm", "volume": "mm³", "mass": "kg"}[dimension])
 
     def tearDown(self):
-        measure_zone.UNIT[0] = self.before
+        measure_zone.UNIT[0], measure_zone.DECIMALS[0] = self.before
 
     def test_texts(self):
         self.assertIn("largest tolerance 1e-07 mm, largest gap 2.5e-07 mm (limit 0.01 mm)", result_text._tolerance(

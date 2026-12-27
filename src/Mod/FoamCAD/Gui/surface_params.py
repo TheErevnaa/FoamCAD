@@ -1019,11 +1019,30 @@ def face_distances(text):
     return out
 
 
+def other_side(values):
+    """BUG-5150: offsets that add up below zero (a handle dragged through the face) thicken the other side: the
+    same solid is Reverse direction with every offset negated."""
+    def number(value):
+        return float(getattr(value, "value", value))
+
+    def negated(value):
+        return type(value)(-value.value, value.unit) if hasattr(value, "unit") else -value
+
+    if number(values["offset1"]) + number(values["offset2"]) >= 0:
+        return values
+    values = dict(values, offset1=negated(values["offset1"]), offset2=negated(values["offset2"]),
+                  reverse=not values.get("reverse", False))
+    if values.get("face_offsets"):
+        values["face_offsets"] = {ref: (negated(a), negated(b)) for ref, (a, b) in values["face_offsets"].items()}
+    return values
+
+
 def thicken(picks, values):
     source = refs(picks, ("Face",))
     if not source:
         raise ValueError(tr("pick the faces or surface bodies to thicken"))
     if "offset1" in values:  # T2: First / Second Offset + Reverse Direction (CATIA)
+        values = other_side(values)
         payload = {"source": source, "offset1": values["offset1"], "offset2": values["offset2"],
                    "reverse": bool(values.get("reverse", False)), "tolerance": values["tolerance"]}
         if str(values.get("walls", "Normal")).lower() == "direction":  # T4: flush walls in a plane

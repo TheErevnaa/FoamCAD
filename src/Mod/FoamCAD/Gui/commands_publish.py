@@ -445,6 +445,25 @@ def default_output(document, suffix: str = "_package") -> str:
     return os.path.join(folder, stem + suffix)
 
 
+def package_directory(document, folder: str) -> str:
+    """BUG-5176: *folder*, or, when it holds the package of another model, the model's own folder beside it: a
+    second model never overwrites the first one's package. Without *folder*: `default_output`."""
+    import json  # noqa: PLC0415
+    import os  # noqa: PLC0415
+
+    fresh = default_output(document)
+    if not folder:
+        return fresh
+    try:
+        with open(os.path.join(folder, "manifest.json"), encoding="utf-8") as handle:
+            owner = str(json.load(handle).get("document_name") or "")
+    except (OSError, ValueError, AttributeError):
+        return folder
+    if not owner or owner in (getattr(document, "Name", None), getattr(document, "Label", None)):
+        return folder
+    return os.path.join(os.path.dirname(os.path.normpath(folder)), os.path.basename(fresh))
+
+
 def _choose_directory(title: str) -> str:
     """Ask for a directory, or "" if the user cancelled or Qt is absent."""
     try:

@@ -176,6 +176,9 @@ def _see_through(obj) -> None:
     result made from it carries it, BUG-3550), in the colour a new body gets. In the commit worker there is no view:
     the stored values are shown when the result is merged into the GUI document (sched.executors)."""
     try:
+        if not hasattr(obj, "FoamCADEnclosure"):  # BUG-5144: what a Pull leaves alone
+            obj.addProperty("App::PropertyBool", "FoamCADEnclosure", "FoamCAD", "A flow enclosure", 4 | 8 | 16)
+            obj.FoamCADEnclosure = True
         from ..cad.assembly_operations import (  # noqa: PLC0415
             _OUTPUT_NO_RECOMPUTE, COLOR_PROPERTY, TRANSPARENCY_PROPERTY, _default_shape_color, apply_appearance)
 

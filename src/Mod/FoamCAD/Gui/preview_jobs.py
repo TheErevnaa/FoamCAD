@@ -510,6 +510,7 @@ def _save_scoped(document, scope, path):
     """Copy ``scope`` with its inputs into a hidden document and save that; names in the copy."""
     import FoamApp
     import FoamGui
+    from foamcad.facade.preview import _name_elements
     from .history_observer import suspend_all
     from .preview import _restore_private_preview_selection, _selection_snapshot
     active = FoamApp.ActiveDocument
@@ -521,6 +522,7 @@ def _save_scoped(document, scope, path):
             with suspend_all():
                 staged = FoamApp.newDocument('FoamCADPreviewScope', 'Preview', True, True)
                 staged.copyObject([document.getObject(name) for name in sorted(scope)], True)
+                _name_elements(document, staged)
                 copied = {obj.Name for obj in staged.Objects}
                 if not scope <= copied:
                     return None  # renamed on copy: the request would name the wrong objects

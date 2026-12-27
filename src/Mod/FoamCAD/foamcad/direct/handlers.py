@@ -327,7 +327,8 @@ def _shaped_neighbours(shape, targets: list[str], distance_mm: float | None = No
     of a plain normal pull, none when the pull follows them instead (IA-A-01
     stage 2, `stack.follow_neighbours`)."""
     moved = stack._resolve_faces(shape, targets)
-    if stack.extends_planar_neighbours(shape, moved):
+    if stack.extends_planar_neighbours(shape, moved) and (
+            distance_mm is None or abs(distance_mm) <= 1e-9 or stack.follows(shape, moved, distance_mm)):
         return []  # IA-A-01 stage 1: the drafted walls are extended, not left behind
     shaped = stack.shaped_neighbours(shape, moved)
     if shaped and distance_mm is not None and abs(distance_mm) > 1e-9 \
@@ -1161,10 +1162,27 @@ def _check_target_body(ctx: HandlerContext) -> None:
             f"{known}) or leave target_body out.")
 
 
+#: A sketch area below this (mm2) is a leftover between outlines, not a profile.
+MIN_PULL_AREA_MM2 = 1e-3
+
+
+def _refuse_needle(ctx: HandlerContext, base) -> None:
+    """BUG-5217: pulled, such a leftover is a body of no volume that shows only as a line."""
+    faces = ctx.command.params.get("faces")
+    if not faces or getattr(base.Shape, "Solids", None):
+        return
+    area = sum(base.Shape.getElement(f"Face{int(i)}").Area for i in faces)
+    if area < MIN_PULL_AREA_MM2:
+        raise input_error(GeometryError(
+            f"{ctx.command.command_id}: the picked area is too small to pull ({area:.3g} mm2): it is a leftover "
+            f"between overlapping outlines. Pick another area, or move the outlines so they no longer overlap."))
+
+
 def pull_planar(ctx: HandlerContext) -> None:
     """DIRECT.PULL.PLANAR (7.2): pull a planar face to offset or extend."""
     base = _object(ctx, str(_require(ctx, "base")))
     _check_target_body(ctx)
+    _refuse_needle(ctx, base)
     if (ctx.command.params.get('result_policy') or 'modify') != 'modify':  # None: absent (BUG-264)
         from .pull_result import create
         return create(ctx, _seed_faces(ctx, base))
@@ -1181,6 +1199,10 @@ def pull_planar(ctx: HandlerContext) -> None:
     distance = to_mm(_require(ctx, "distance"))
     if abs(distance) < 1e-9:
         return  # D20 (BUG-3737/3971): a Pull by 0 changes nothing; the facade says so (`_noop_rule`)
+    if distance > 0:
+        from .pull_result import create_joined
+        if create_joined(ctx, base, _targets(ctx, base)):
+            return
     base, targets, distance = fold_repeat_pull(ctx, base, stack.KIND_PULL_PLANAR, _targets(ctx, base), distance)
     if base is not None:
         _guarded_push(ctx, base, stack.KIND_PULL_PLANAR, targets, distance, "Pull")

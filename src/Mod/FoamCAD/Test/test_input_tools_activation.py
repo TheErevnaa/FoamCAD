@@ -280,6 +280,20 @@ class ActivationTests(unittest.TestCase):
         self.assertEqual((self.field.text(), other.text(), view.toPlainText()), ("5", "6", ""), report)
         self.assertEqual(report["focus_kept"]["objectName"], "P24Field")
 
+    def test_keys_follow_the_focus_an_opened_tool_took_from_the_ribbon(self):
+        """BUG-5167: Fillet's form gives the keyboard to its first field, a drop-down; the digits went to the ribbon."""
+        ribbon = QtWidgets.QScrollArea()
+        self.main.layout().addWidget(ribbon)
+        for opened in (self.combo, self.field):
+            QtWidgets.QApplication.setActiveWindow(self.main)
+            ribbon.setFocus()
+            self.app.processEvents()
+            sequence = self.tools._keys(None, {"text": "5"})
+            opened.setFocus()  # the tool opens after the call was made
+            report = self.run_sequence(sequence)
+            self.assertIs(self.app.focusWidget(), opened)
+            self.assertNotIn("focus_kept", report)
+
     def test_panel_fields_say_which_one_has_the_focus(self):
         """BUG-3072: a client checks the field it clicked holds the focus before it types (live I3 camera g1)."""
         self.main._foamcad_fields = {"name": self.field, "fit": self.combo}

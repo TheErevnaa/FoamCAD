@@ -118,7 +118,7 @@ class TypedDefaultCommitsOnClickOutside(unittest.TestCase):
         line, field = self.pill.line_edit, self.dock._foamcad_fields['distance'][0]
         self.type_into_box('2.')
         self.leave(None)
-        self.assertEqual((line.text(), line.isModified(), field.value()), ('2.', True, 1.0))
+        self.assertEqual((line.text(), line.isModified(), field.value()), ('2.', True, 2.0))  # BUG-5167: the field follows
         fixture.QtTest.QTest.keyClicks(line, '6')
         self.assertEqual(self.dock._foamcad_leave('empty_click'), 'commit')
         self.assertAlmostEqual(float(self.applied[0]['distance']), 2.6)

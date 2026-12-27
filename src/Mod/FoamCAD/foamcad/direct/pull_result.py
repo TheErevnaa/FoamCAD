@@ -434,13 +434,54 @@ def _cap_owners(tool, owners):
     return {k: v for k, v in caps.items() if v}
 
 
+def _flow_volumes(ctx):
+    """Names of the bodies the CFD regions hold as fluid; they fill the space around the parts."""
+    from ..semantic.region import SemanticRole  # noqa: PLC0415
+    regions = getattr(ctx, 'regions', None)
+    names = set()
+    for (key, _revision), membership in list(getattr(regions, 'memberships', {}).items()):
+        region = regions.regions.get(key)
+        if region is not None and region.role is SemanticRole.FLUID_VOLUME:
+            names.update(ref.object_name for ref in membership.members if not ref.subelement)
+    return names
+
+
+def _is_enclosure(obj):
+    """BUG-5144: a flow enclosure, or what a cut or join made of one. Enclosures made before 1.1.8 have no mark:
+    they are known by their name and the look they were given. A mesh refinement box is no body either (BUG-5228)."""
+    if hasattr(obj, 'RefinementLevel') or hasattr(obj, 'MarginXMin'):
+        return True
+    seen = set()
+    while obj is not None and obj.Name not in seen:
+        seen.add(obj.Name)
+        if getattr(obj, 'FoamCADEnclosure', False) or (
+                obj.Name.startswith('Enclosure') and getattr(obj, 'FoamCADTransparency', 0) == 70):
+            return True
+        obj = getattr(obj, 'TargetBody', None) or getattr(obj, 'Base', None)
+        if not hasattr(obj, 'Name') or not getattr(getattr(obj, 'Shape', None), 'Solids', None):
+            return False
+    return False
+
+
+def _on_screen(obj):
+    while obj is not None:
+        if not getattr(obj, 'Visibility', True):
+            return False
+        obj = obj.getParentGeoFeatureGroup()
+    return True
+
+
 def _solid_bodies(document, exclude=()):
-    """Solid bodies a pulled prism could add to or cut from.
+    """The bodies on screen that a pulled prism could add to or cut from, also merged ones of several solids.
 
     An operand of another solid feature (the box under its imprint) is not a
     body any more; a sketch or datum that merely references it does not count.
     Nor does what only shows it: a component of it, the assembly it is in (F-24-8).
+    BUG-5143: the source of a mirror or pattern stays a body. BUG-5144: a flow enclosure is the space around the
+    bodies, not one of them.
     """
+    from ..facade.dispatch import _consumes, _is_shared_topology  # noqa: PLC0415 - dispatch imports the handlers
+
     def kind(obj, *names):
         return any(getattr(obj, 'isDerivedFrom', lambda _name: False)(name) for name in names)
 
@@ -449,29 +490,71 @@ def _solid_bodies(document, exclude=()):
         if obj.Name in exclude or kind(obj, 'App::Part') or hasattr(obj, 'BoundInput'):
             continue
         shape = getattr(obj, 'Shape', None)
-        if shape is None or shape.isNull() or len(shape.Solids) != 1:
+        if shape is None or shape.isNull() or not shape.Solids or not hasattr(obj, 'Placement'):  # no place: a folder
+            continue
+        if not _on_screen(obj) or _is_enclosure(obj) or _is_shared_topology(obj):
             continue
         if any(len(getattr(getattr(user, 'Shape', None), 'Solids', ()) or ()) for user in obj.InList
-               if not kind(user, 'App::Link', 'App::Part')):
+               if not kind(user, 'App::Link', 'App::Part') and _consumes(user, obj)):
             continue
-        if not getattr(obj, 'Visibility', True) and any(kind(user, 'App::Link') for user in obj.InList):
-            continue  # the hidden part behind a component: nothing is seen where it stands
         bodies.append(obj)
     return bodies
 
 
-def automatic_policy(document, source, targets, signatures, distance, hint=None, options=None):
-    """Modify on a sheet or sketch: Cut into a body, Join out of it, else New body.
+def _share_wall(base, tool):
+    """BUG-5132: whether two solids without common material touch over an area, not only at an edge or a corner."""
+    for face in tool.Faces:
+        near = face.BoundBox
+        near.enlarge(1e-6)
+        for other in base.Faces:
+            if near.intersect(other.BoundBox) and face.common(other).Area > 1e-6:
+                return True
+    return False
 
-    Pulling a region back into the body it sits on is a pocket; pulling it out
-    is a boss (SpaceClaim/Discovery). With nothing touched it is a new body.
-    Returns ``(policy, target)``. A positive symmetric pull straddles the
-    body it starts on, so it joins that body rather than cutting it.
+
+def _grows_beside(body, base, placed, distance):
+    """BUG-5146: whether `body` was pulled up from the plane of these areas to the side they are pulled to now, and
+    they are no new area inside it: the very areas it was pulled from, or areas that stick out beside it. Such a
+    pull builds; it is not pushed into the body."""
+    used = []
+    for node in [body, *body.OutListRecursive]:
+        if str(getattr(node, 'ResultPolicy', 'cut')) in ('cut', 'copy_face') or getattr(node, 'UpToFace', ''):
+            continue
+        try:
+            faces = _placed_faces(node.Source, list(node.Targets), list(node.TargetSignatures))
+        except (ValueError, stack.DirectEditError):
+            continue  # its sketch was edited or deleted since
+        used += [(f, n * node.Distance.Value, node.Symmetric) for f, n in faces]
+    again = True
+    for face, normal in placed:
+        way = normal * distance
+        level = [f for f, w, both in used if w.Length > 0 and (both or w.dot(way) > 0)
+                 and abs(abs(w.dot(way)) - w.Length * way.Length) < 1e-6 * w.Length * way.Length
+                 and abs((f.CenterOfMass - face.CenterOfMass).dot(normal)) < 1e-6]
+        if not level:
+            return False
+        start = face.copy()
+        start.translate(way * (min(1e-3, way.Length / 2) / way.Length))
+        if start.common(base).Area < face.Area * (1 - 1e-4):
+            return True
+        again = again and any(abs(f.Area - face.Area) < 1e-6 * face.Area
+                              and f.common(face).Area > face.Area * (1 - 1e-6) for f in level)
+    return again
+
+
+def automatic_policy(document, source, targets, signatures, distance, hint=None, options=None, skip=()):
+    """Modify on a sheet or sketch: which Result the pull has. Returns ``(policy, bodies)``.
+
+    One rule (SpaceClaim/Discovery): the pull joins every body on screen it meets, across a wall or with its volume.
+    It cuts only when it is pushed into bodies, that is when half of it or more lies in them, and never a body that
+    grew from the same plane to the same side (`_grows_beside`: such a pull fills up), a flow volume or enclosure
+    (`skip`: names), or the whole of a body. With nothing met, or only an edge or a corner, it is a new body.
+    A positive symmetric pull straddles the body it starts on, so it joins that body rather than cutting it.
     """
     tool = extrusion(source, targets, signatures, distance, options, target=hint)
-    candidates = [hint] if hint is not None else _solid_bodies(document, exclude=(source.Name,))
+    candidates = [hint] if hint is not None else _solid_bodies(document, exclude=(source.Name, *skip))
     scale = max(abs(tool.Volume), 1e-9)
-    overlapping, touching, inside = [], [], {}
+    overlapping, touching, inside, builds = [], [], {}, False
     for body in candidates:
         base = world_shape(body)
         try:
@@ -481,27 +564,23 @@ def automatic_policy(document, source, targets, signatures, distance, hint=None,
         if common > scale * 1e-6:
             overlapping.append(body)
             inside[body.Name] = common / scale
-        elif base.distToShape(tool)[0] < 1e-6:
+            if common > abs(base.Volume) * (1 - 1e-6):
+                builds = True  # the pull holds the whole body: cut, nothing of it would be left
+        elif base.distToShape(tool)[0] < 1e-6 and _share_wall(base, tool):
             touching.append(body)
-    if len(overlapping) == 1:
-        if (options or {}).get('symmetric') and distance > 0:
-            return 'join', overlapping[0]
-        if inside[overlapping[0].Name] < 0.5:
-            # BUG-4206: a region that only clips the body (a rib drawn over a boss wall: 982 of its 3000 mm3 in
-            # the wall) builds mostly outside it, so it is a boss that meets the body, not a pocket.
-            return 'join', overlapping[0]
-        return 'cut', overlapping[0]
-    if len(overlapping) > 1:
-        raise ValueError('The pulled region cuts into several bodies ('
-                         + ', '.join(b.Label for b in overlapping)
-                         + '); choose Cut and a target body')
-    if len(touching) == 1:
-        return 'join', touching[0]
-    if len(touching) > 1:
-        raise ValueError('The pulled region touches several bodies ('
-                         + ', '.join(b.Label for b in touching)
-                         + '); choose Join and a target body')
-    return 'new_body', None
+    # BUG-4206: a region that only clips the body (a rib drawn over a boss wall: 982 of its 3000 mm3 in
+    # the wall) builds mostly outside it, so it is a boss that meets the body, not a pocket.
+    if overlapping and not builds and sum(inside.values()) >= 0.5 and not (
+            (options or {}).get('symmetric') and distance > 0):
+        placed = _placed_faces(source, targets, signatures)
+        if not any(_grows_beside(b, world_shape(b), placed, distance) for b in overlapping):
+            return 'cut', overlapping
+    if any(share > 1 - 1e-6 for share in inside.values()):
+        raise ValueError('There is already material as far as this pull goes. Pull further to add material, or choose '
+                         'Result Cut to remove it')
+    if overlapping or touching:
+        return 'join', overlapping + touching
+    return 'new_body', []
 
 
 def no_change_text(policy, same):
@@ -519,14 +598,28 @@ def no_change_text(policy, same):
             'direction and the target body, or choose Result New body')
 
 
+def _material(shape):
+    """The Boolean operand of a body; BUG-5216: a merged body may have several solids."""
+    solids = shape.Solids
+    if len(solids) == 1:
+        return stack._boolean_material(shape)
+    if not solids or len(shape.Faces) != sum(len(s.Faces) for s in solids):
+        raise ValueError('Choose a target body made of solids only')
+    import Part
+    return Part.Compound([s.copy() for s in solids])
+
+
 def compute(source, targets, signatures, distance, policy, target=None, options=None,
-            history=None):
+            history=None, more=()):
     """The Pull's result shape.
 
     With a ``history`` dict (Join/Cut only), also fill it with the face history
     of the target body: ``{target FaceN index: [result FaceK index, ...]}``
     (see `_face_history`). The operands are tagged for that, so the call that
     asks for history is not the one whose shape is stored.
+
+    ``more``: further bodies a Join adds to the target (BUG-5141); their face histories go to
+    ``history[body name]``.
     """
     options = options or {}
     if policy not in POLICIES:
@@ -567,12 +660,13 @@ def compute(source, targets, signatures, distance, policy, target=None, options=
         if target is None:
             raise ValueError('Choose the target body for Join or Cut')
         base_shape = world_shape(target)
-        if len(base_shape.Solids) != 1:
-            raise ValueError('Choose one solid target body')
-        base = stack._boolean_material(base_shape)
+        base = _material(base_shape)
+        others = [_material(world_shape(body)) for body in more]
+        solids = len(base.Solids) + sum(len(o.Solids) for o in others)
         if history is not None:
             base, tool = _tagged(base, 1), _tagged(tool, 2)
-        result = base.fuse(tool) if policy == 'join' else base.cut(tool)
+            others = [_tagged(o, 3 + n) for n, o in enumerate(others)]
+        result = (base.fuse([tool, *others]) if others else base.fuse(tool)) if policy == 'join' else base.cut(tool)
         if result.isNull():
             raise ValueError('Pull boolean produced a null shape; check target and intersection')
         if abs(abs(result.Volume) - abs(base.Volume)) < max(1e-8, abs(base.Volume) * 1e-12):
@@ -587,7 +681,9 @@ def compute(source, targets, signatures, distance, policy, target=None, options=
     if policy == 'new_body' and len(result.Solids) > 1:  # BUG-3665: two wing tips make two bodies
         raise ValueError(f'the picked faces would make {len(result.Solids)} separate new bodies; pull them one at a '
                          f'time, or choose Result Modify to grow the body they are on')
-    if result.isNull() or not result.isValid() or len(result.Solids) != 1:
+    fits = (1 <= len(result.Solids) <= solids if policy == 'join' else len(result.Solids) == solids) \
+        if policy in ('join', 'cut') else len(result.Solids) == 1
+    if result.isNull() or not result.isValid() or not fits:
         raise ValueError('Pull must produce one valid solid; select a connected region or target, or choose '
                          'Result New body')  # PLAN-027 RW (BUG-3580): the route that works
     if history is not None and policy in ('join', 'cut') and all(
@@ -595,6 +691,7 @@ def compute(source, targets, signatures, distance, policy, target=None, options=
             for a, b in zip(base.Faces, base_shape.Faces)):
         # (base's FaceN must be the target's FaceN for the history to mean it)
         history.update(_face_history(result, caps or {}))
+        history.update((body.Name, _face_history(result, {}, 3 + n)) for n, body in enumerate(more))
     return result
 
 
@@ -605,7 +702,7 @@ def _tagged(shape, tag):
     return shape
 
 
-def _face_history(result, caps):
+def _face_history(result, caps, body=1):
     """Which base faces each result face came from (ISSUE-26), by index.
 
     The kernel's element map names every result face's sources (tag 1 = the
@@ -622,7 +719,7 @@ def _face_history(result, caps):
         name = name[0] if isinstance(name, tuple) else name
         for face, tag in re.findall(r"(Face\d+);:(?:M;\w+;:)?H([0-9a-fA-F]+)", name):
             tag, index = int(tag, 16), int(face[4:])
-            sources = [index] if tag == 1 else caps.get(index, []) if tag == 2 else []
+            sources = [index] if tag == body else caps.get(index, []) if tag == 2 else []
             for source in sources:
                 if k not in history.setdefault(source, []):
                     history[source].append(k)
@@ -719,7 +816,7 @@ class PullResult:
                     raise
         result = compute(obj.Source, list(obj.Targets), list(obj.TargetSignatures),
                          obj.Distance.Value, str(obj.ResultPolicy), obj.TargetBody,
-                         self.options(obj))
+                         self.options(obj), more=list(getattr(obj, 'MoreBodies', None) or ()))
         # Keep the authoring frame stable: a later component move must not be
         # cancelled when a human changes this feature's distance.
         # A PartDesign feature's placement follows its Body, which would drop a
@@ -831,14 +928,83 @@ def create_automatic(ctx, targets=None):
     hint = _object(ctx, str(hint_name)) if hint_name and hint_name != source.Name else None
     try:
         options = request_options(_doc(ctx), params)
-        policy, target = automatic_policy(_doc(ctx), source, targets, None,
-                                          to_mm(params['distance']), hint, options)
+        policy, bodies = automatic_policy(_doc(ctx), source, targets, None,
+                                          to_mm(params['distance']), hint, options, _flow_volumes(ctx))
     except (ValueError, stack.DirectEditError) as exc:
         raise GeometryError(str(exc)) from exc
-    params['result_policy'] = policy
-    params['target_body'] = target.Name if target is not None else ''
+    if policy == 'cut':  # each body stays a body of its own
+        for body in bodies[:-1]:
+            _with_result(ctx, params, policy, body)
+            create(ctx, targets, uses_up=False)
+        bodies = bodies[-1:]
+    _with_result(ctx, params, policy, bodies[0] if bodies else None)
+    return create(ctx, targets, bodies[1:])
+
+
+def _with_result(ctx, params, policy, target):
+    params = dict(params, result_policy=policy, target_body=target.Name if target is not None else '')
     object.__setattr__(ctx.command, 'params', params)
-    return create(ctx, targets)
+
+
+def _bodies_met(ctx, base, targets):
+    """BUG-5140: the bodies a face of `base`, pulled outwards, runs into, to be joined with it.
+
+    Bodies it only comes to stand beside stay apart, as two parts that touch do. A body of another component, a
+    PartDesign Body or a copy that follows `base` cannot be merged by a pull: those are named in a warning."""
+    from ..cad import relation_group as rg  # noqa: PLC0415
+    from ..cad.units import to_mm
+    params = ctx.command.params
+    distance = to_mm(params['distance'])
+    names = targets or _picked(ctx, None)
+    if any(int(t[4:]) > len(base.Shape.Faces) for t in names or ()):
+        return []  # a face that is gone: the Pull itself says so
+    if len(base.Shape.Solids) != 1 or not names or any(
+            type(base.Shape.getElement(t).Surface).__name__ != 'Plane' for t in names):
+        return []
+    others = [b for b in _solid_bodies(_doc_of(ctx), (base.Name, *_flow_volumes(ctx)))
+              if b not in base.OutListRecursive and b not in base.InListRecursive]  # BUG-5229: nor what is built on `base`
+    if not others or _is_enclosure(base) or base.Name in _flow_volumes(ctx):
+        return []
+    tool = extrusion(base, names, None, distance, request_options(_doc_of(ctx), params))
+    own = world_shape(base)
+    outside = [s for s in tool.cut(own).Solids if s.Volume > 1e-6]
+    met, apart = [], []
+    home = getattr(base.getParentGeoFeatureGroup(), 'Name', None)
+    group = rg.group_of(base)
+    for body in others:
+        box = _world_box(body)
+        near = [s for s in outside if s.BoundBox.intersect(box)]
+        if not near:
+            continue
+        shape = world_shape(body)
+        if not any(s.common(shape).Volume > max(1e-6, s.Volume * 1e-9) for s in near):
+            continue
+        free = (getattr(body.getParentGeoFeatureGroup(), 'Name', None) == home
+                and not any(o.TypeId.startswith(('PartDesign::', 'App::Link')) for o in (base, body))
+                and (group is None or rg.group_of(body) is not group))
+        (met if free else apart).append(body)
+    if apart:
+        ctx.warnings.append('The pulled face runs into ' + ', '.join(b.Label for b in apart)
+                            + '; the bodies overlap there and stay separate bodies')
+    return met
+
+
+def _doc_of(ctx):
+    from ..cad.handlers import _doc
+    return _doc(ctx)
+
+
+def create_joined(ctx, base, targets):
+    """The outward Pull of a face that runs into other bodies: one body of all of them. Whether it met any."""
+    from ..cad.handlers import GeometryError
+    try:
+        met = _bodies_met(ctx, base, targets)
+    except (ValueError, stack.DirectEditError) as exc:
+        raise GeometryError(str(exc)) from exc
+    if met:
+        _with_result(ctx, dict(ctx.command.params), 'join', base)
+        create(ctx, targets, met)
+    return bool(met)
 
 
 def create_modify(ctx, targets=None):
@@ -863,7 +1029,7 @@ def create_modify(ctx, targets=None):
     params['result_policy'] = 'join' if side > 0 else 'cut'
     params['target_body'] = source.Name
     object.__setattr__(ctx.command, 'params', params)
-    result = create(ctx, targets)
+    result = create(ctx, targets, _bodies_met(ctx, source, targets) if side > 0 else ())
     # Same neighbour warning as the plain Pull: options sweep a straight tool
     # too, so drafted or rounded walls are not extended either.
     from .handlers import warn_shaped_neighbours
@@ -871,7 +1037,7 @@ def create_modify(ctx, targets=None):
     return result
 
 
-def create(ctx, targets=None):
+def create(ctx, targets=None, more=(), uses_up=True):
     """Create the PullResult feature of a Pull request (distance and slab options read from the request)."""
     from ..cad.handlers import _doc, GeometryError
     from ..cad.units import to_mm
@@ -882,7 +1048,8 @@ def create(ctx, targets=None):
         options = request_options(doc, params)
     except ValueError as exc:
         raise GeometryError(str(exc)) from exc
-    return _create(ctx, targets, distance, options, direction_reference(doc, params.get('direction')))
+    return _create(ctx, targets, distance, options, direction_reference(doc, params.get('direction')), more=more,
+                   uses_up=uses_up)
 
 
 #: DIRECT.PULL.UP_TO takes no direction, draft, wall or symmetric option: its slab is the default one.
@@ -895,8 +1062,11 @@ def create_up_to(ctx, targets, up_to):
     return _create(ctx, targets, float(up_to[2]), dict(UP_TO_OPTIONS), None, up_to)
 
 
-def _create(ctx, targets, distance, options, reference, up_to=None):
-    """Create the PullResult feature from the resolved distance, options and Direction reference."""
+def _create(ctx, targets, distance, options, reference, up_to=None, more=(), uses_up=True):
+    """Create the PullResult feature from the resolved distance, options and Direction reference.
+
+    `more`: further bodies a Join adds to the target. `uses_up`: the areas are used up by it (not yet, when the same
+    pull cuts another body as well)."""
     from ..cad.handlers import _doc, _object, _record, _recompute, GeometryError
     from ..facade import EntityRef, OperationArtifact
     params = ctx.command.params
@@ -913,7 +1083,7 @@ def _create(ctx, targets, distance, options, reference, up_to=None):
         # Fail before creating a document object; the facade owns rollback too.
         # The same run records the target's face history (ISSUE-26).
         history = {}
-        tagged = compute(source, targets, signatures, distance, policy, target, options, history)
+        tagged = compute(source, targets, signatures, distance, policy, target, options, history, more)
     except (ValueError, stack.DirectEditError) as exc:
         raise GeometryError(str(exc)) from exc
     # ISSUE-22: a Join or Cut of a feature inside a PartDesign Body is the
@@ -928,6 +1098,9 @@ def _create(ctx, targets, distance, options, reference, up_to=None):
     obj.Source = source
     # BUG-3581: only a Join or Cut uses (and replaces) its target; a new body beside it must not hide it.
     obj.TargetBody = target if policy in ('join', 'cut') else None
+    if more:
+        obj.addProperty('App::PropertyLinkListGlobal', 'MoreBodies', 'Pull')
+        obj.MoreBodies = list(more)
     obj.Targets = targets
     obj.TargetSignatures = signatures
     obj.BaseFrame = stack._frame_now(obj)
@@ -974,26 +1147,33 @@ def _create(ctx, targets, distance, options, reference, up_to=None):
     # geometry failure surface as this command's GeometryError rather than as a
     # RuntimeError from an evidence line.
     _recompute(ctx, obj)
+    others = [history.pop(body.Name, {}) for body in more]
     _record_lineage(ctx, doc, target, obj, tagged, history)
+    for body, faces_of in zip(more, others):
+        _record_lineage(ctx, doc, body, obj, tagged, faces_of)
     from ..cad.handlers import hidden_sketch_note  # noqa: PLC0415
 
     note = hidden_sketch_note(source) if source is not None and source is not obj else ""
     if note:  # BUG-3776: a sketch source is always hidden below; say where to find it
         ctx.warnings.append(note)
     if policy in ('join', 'cut', 'modify'):
-        if target is not None and target is not obj:
-            target.Visibility = False
-            ctx.modified.append(EntityRef('object', target.Name))
-        # A solid source joined into or cut from another body stays in the
-        # model (ISSUE-26); a sheet or sketch source is used up.
-        if source is not None and source is not obj and not source.Shape.Solids:
-            _keep_remaining(ctx, doc, source, targets, signatures)
-            source.Visibility = False
-    if _is_sketch(source):
+        for body in (target, *more):
+            if body is not None and body is not obj:
+                body.Visibility = False
+                ctx.modified.append(EntityRef('object', body.Name))
+    # A solid source joined into or cut from another body stays in the
+    # model (ISSUE-26); a sheet or sketch source is used up. BUG-5133: a
+    # new body uses up its sketch area as well, which lay in its end face.
+    if (uses_up and source is not None and source is not obj and not source.Shape.Solids
+            and (policy in ('join', 'cut', 'modify') or policy != 'copy_face' and _source_sketch(source) is not None)):
+        _keep_remaining(ctx, doc, source, targets, signatures)
+        source.Visibility = False
+    if _is_sketch(source) and uses_up:
         source.Visibility = False
     _record(ctx, obj)
     ctx.artifacts.append(OperationArtifact(kind='direct-pull-result', payload={
         'feature': obj.Name, 'source': source.Name, 'target': target.Name if target else None,
+        'more_targets': [body.Name for body in more],
         'result_policy': policy, 'distance_mm': distance, 'faces': targets,
         'volume_mm3': abs(obj.Shape.Volume),
         'options': {key: (list(value) if key == 'direction' and value is not None else value)

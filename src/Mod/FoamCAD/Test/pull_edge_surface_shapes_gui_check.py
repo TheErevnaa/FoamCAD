@@ -66,7 +66,7 @@ sheet = doc.addObject("Part::Plane", "Sheet")
 sheet.Length, sheet.Width = 40, 30
 frame()
 before, undo0 = {o.Name for o in doc.Objects}, doc.UndoCount
-if pull_edge("sheet border", (20, 0, 0), "Edge%d" % edge_at(sheet.Shape, 20, 0, 0)) and surface("sheet border"):
+if pull_edge("sheet border", (20, 0, 0), "Edge%d" % edge_at(sheet.Shape, 20, 0, 0), "Surface"):  # an open edge
     check(field("direction").currentText() == "Along the face", "sheet border: it goes on along the sheet",
           field("direction").currentText())
     pulled("sheet border", sheet, lambda h: [0, -h, 0, 40, 0, 0], before, undo0)

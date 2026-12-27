@@ -182,11 +182,12 @@ def _now(obj, prop, picks, linked=False) -> list:
         if there and name == record["name"] and FF._unchanged(old, shape.getElement(element)):
             out.append([element])
             continue
-        found = FF.find(record["name"], old, shape, alone=record["alone"])
+        names = _names(obj.Document, record["name"])
+        found = next((f for f in (FF.find(n, old, shape, alone=record["alone"]) for n in names) if f), [])
         if not found and record["name"]:  # moved, and more than one could be it: the name decides while names hold
             if shape.ElementMapSize and not FF.misnamed(shape):
                 found = [i for i in range(1, shape.countElement(kind) + 1)
-                         if FF.name_of(shape, f"{kind}{i}") == record["name"]]
+                         if FF.name_of(shape, f"{kind}{i}") in names]
             elif there and record["count"] == shape.countElement(kind):
                 found = [number]
         if not found and record["count"] == shape.countElement(kind) == 1:
@@ -196,6 +197,24 @@ def _now(obj, prop, picks, linked=False) -> list:
         out.append([f"{kind}{i}" for i in found])
     _record(obj, prop, list(dict.fromkeys((body, sub) for (body, _sub), subs in zip(picks, out) for sub in subs)))
     return out
+
+
+#: In the Meta of a preview clone, JSON {object number in the model: number of its copy}, as element names write them.
+COPIED = "FoamCADCopiedTags"
+
+
+def copied_tags(source, staged) -> None:
+    """BUG-5215: let the picks in the clone `staged` be found in what it rebuilds: the names then have its numbers."""
+    tags = {f"{obj.ID:x}": f"{copy.ID:x}" for copy in staged.Objects
+            for obj in (source.getObject(copy.Name),) if obj is not None}
+    earlier = json.loads(source.Meta.get(COPIED, "{}"))  # a copy of a copy
+    staged.Meta = {**staged.Meta, COPIED: json.dumps({**tags, **{k: tags.get(v, v) for k, v in earlier.items()}})}
+
+
+def _names(document, name) -> list:
+    """`name`, and in a preview clone also as its copies write it."""
+    tags = json.loads(document.Meta.get(COPIED, "{}")) if name else {}
+    return [name] + ([re.sub(r":H([0-9a-f]+)", lambda m: ":H" + tags.get(m.group(1), m.group(1)), name)] if tags else [])
 
 
 def _lost(obj, body, kind):

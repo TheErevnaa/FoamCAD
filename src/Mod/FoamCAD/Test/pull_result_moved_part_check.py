@@ -100,9 +100,11 @@ def pull(session, options, whole, distance=5):
     return answer, made[-1] if made else None
 
 
-def truth(options, distance=5):
+def truth(options, distance=5, alone=False):
     session, whole = model("loose")
     try:
+        if alone:
+            session.doc.removeObject("B")
         answer, made = pull(session, options, whole, distance)
         return numbers(world(made), whole) if made is not None else answer.message
     finally:
@@ -199,7 +201,8 @@ env.watchdog()
 for case, given in CASES.items():
     loose = truth(given)
     if check("%s: control, the loose body" % case, isinstance(loose, list), loose):
-        for held in WAYS:
-            one(case, given, held, loose)
+        apart = truth(given, alone=True) if "result_policy" not in given else loose
+        for held in WAYS:  # the pull runs into B and joins it (BUG-5140); a PartDesign Body stays a body of its own
+            one(case, given, held, apart if WAYS[held][2] else loose)
 old_result()
 env.finish("pull_result_moved_part_check", started)

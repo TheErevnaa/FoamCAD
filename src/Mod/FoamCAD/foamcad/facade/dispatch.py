@@ -22,6 +22,7 @@ journaling is not the handler's job.
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from enum import Enum
 from time import perf_counter
@@ -87,6 +88,9 @@ def document_closed(document: Any) -> bool:
         return True
     return False
 
+
+#: The receipts of a geometry change (handlers._report_material_moved), which a refused command did not make.
+_CHANGE_RECEIPT = re.compile(r" moved \S+ mm3 of material on | changed the topology: ")
 
 _CLOSED_REASON = ("the document was closed; no mutation was attempted. "
                   "Reopen the document (or open another) and retry")
@@ -341,6 +345,8 @@ def _consumes(parent, obj) -> bool:
         if not hasattr(parent, "ResultPolicy"):
             return not _only_reads(parent, obj)
         target = getattr(parent, "TargetBody", None)
+        if any(obj is o for o in getattr(parent, "MoreBodies", None) or ()):  # BUG-5141: joined with the target
+            return True
         if obj is target:  # BUG-3581: a New body / component Pull saved with a target only sits beside it
             return str(getattr(parent, "ResultPolicy", "")) in ("join", "cut")
         return (obj is getattr(parent, "Source", None)
@@ -949,6 +955,8 @@ class HandlerContext:
     deferred: list | None = None
     #: CAD.BATCH: {object: the command of the step that made it}, for `result_names.command_of`.
     made_by: dict | None = None
+    #: A step of CAD.BATCH: a later step may still move or change what this one makes.
+    in_batch: bool = False
     #: The tolerance (mm) the operation ran with when that is not the request's own (round 15: SHARE_TOPOLOGY's
     #: auto_tolerance estimate); the tolerance commit rule allows it like a requested one (`given_tolerance`).
     given_tolerance_mm: float = 0.0
@@ -3278,7 +3286,8 @@ class Facade:
             command_id=command.command_id,
             new_revision=None,
             artifacts=list(ctx.artifacts) if ctx else [],
-            warnings=list(ctx.warnings) if ctx else [],
+            # BUG-5223: "Draft moved 56 mm3" beside "nothing was committed": receipts of a change that did not happen
+            warnings=[w for w in ctx.warnings if not _CHANGE_RECEIPT.search(w)] if ctx else [],
             recovery=RecoveryInfo(
                 rolled_back_to=self._graph.head,
                 guidance=(

@@ -151,6 +151,8 @@ def _corner(shape, edge, point):
     import math  # noqa: PLC0415
     import Part  # noqa: PLC0415
 
+    if edge.Degenerated:  # BUG-5174: the tip of a dome or a cone, an edge with no length and no curve
+        return None
     along = edge.tangentAt(edge.Curve.parameter(point))
     ways = []
     for face in shape.ancestorsOfType(edge, Part.Face)[:2]:
@@ -383,7 +385,8 @@ def pick_anchor(shape, subname="", picked=None, tol=1e-4, near="", walk=True):
             if snapped is not None:
                 return snapped, element
         return _edge_middle(element), element
-    if picked is not None:
+    # BUG-5149: the tree's (0, 0, 0) is no click: it lies on a box's front and bottom faces, at their corner
+    if picked is not None and type(element.CenterOfMass)(picked).Length > 0:
         pick_tol = max(tol, 0.01 * element.BoundBox.DiagonalLength)
         snapped = _snap_to_face(element, type(element.CenterOfMass)(picked), pick_tol)
         if snapped is not None:

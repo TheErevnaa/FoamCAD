@@ -22,9 +22,9 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
 DOCK_NAME = "FoamCADSketchFillet"
 _PARAMS = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
 _ACTIVE = [None]
-RADIUS_MIN = 0.0001
+RADIUS_MIN = 0.001  # BUG-5206: 0.0001 made a 100 nm arc (the facade: MIN_FILLET_RADIUS)
 RADIUS_MAX = 1.0e6
-RADIUS_RANGE_NOTE = "Radius must be a positive length from 0.0001 to 1000000 mm."
+RADIUS_RANGE_NOTE = "Radius must be a positive length from 0.001 to 1000000 mm."
 
 
 def _qt():
@@ -50,7 +50,7 @@ def sketch_in_edit():
 def default_radius(sketch) -> float:
     """Last radius used, else a tenth of the shortest line, else 1 mm."""
     stored = FoamApp.ParamGet(_PARAMS).GetFloat("SketchFilletRadius", 0.0)
-    if stored > 0:
+    if stored >= RADIUS_MIN:
         return stored
     lengths = []
     for index, geometry in enumerate(getattr(sketch, "Geometry", ())):

@@ -226,6 +226,10 @@ class _OverlayTool(_FoamCADCommand):
     def wired(self, dock, picks):
         """Hook for field wiring once the panel exists."""
 
+    def summary(self, legend):
+        """What the Inspect panel says above the result after Done."""
+        return tr(self.tool_tip)
+
     def Activated(self):  # pragma: no cover - GUI
         from types import SimpleNamespace  # noqa: PLC0415
 
@@ -285,7 +289,7 @@ class _OverlayTool(_FoamCADCommand):
                 QtCore.QTimer.singleShot(0, show_legend)
                 if keep:
                     state["committed"] = True
-                    show_result_in_inspect(self.menu_text, result, self.tool_tip)
+                    show_result_in_inspect(self.menu_text, result, self.summary(state["text"]))
 
             return invoke(self.operation_id, then=done, **params)
 
@@ -352,6 +356,15 @@ class DraftAnalysis(_OverlayTool):
                     "(blocked by the part along their release direction), orange faces are crossed by the "
                     "parting plane, yellow have too little draft, green release along +pull, blue along "
                     "-pull. Magenta edges are the parting line. Done keeps the colours; Cancel removes them.")
+
+    def summary(self, legend):
+        """BUG-5164: the legend and the results stay readable after Done, with the way back to the normal look."""
+        return legend + "\n" + tr("The colours stay until Draft Analysis is run again (Cancel there shows the normal look).")
+
+    def Activated(self):  # pragma: no cover - GUI
+        if FoamApp.ActiveDocument is not None:
+            overlay.clear(FoamApp.ActiveDocument.Name, self.channel)  # BUG-5164: the colours an earlier Done kept
+        return super().Activated()
 
     def fields(self, picks):
         if not picks:
@@ -426,6 +439,9 @@ class DraftAnalysis(_OverlayTool):
             text += "; side action " + ", ".join("%s %s" % (s["face"], s["release"]) for s in sides)
         if payload["parting_edges"]:
             text += "; parting line %.4g mm (magenta)" % payload["parting_length_mm"]
+        elif payload.get("parting_check"):
+            text += "; no parting line"
+        text += "; minimum draft %g°, target %g°" % (payload["min_draft_deg"], payload["target_draft_deg"])
         if not shown.empty:
             return text
         return text + " (%s)" % _not_painted(obj)
@@ -607,7 +623,7 @@ class CheckGeometry(_FoamCADCommand):
             return None
 
         def done(result):
-            show_result_in_inspect(self.menu_text, result, self.tool_tip)
+            show_result_in_inspect(self.menu_text, result, tr(self.tool_tip))
 
         return invoke(self.operation_id, then=done, target=picks[0][0])
 

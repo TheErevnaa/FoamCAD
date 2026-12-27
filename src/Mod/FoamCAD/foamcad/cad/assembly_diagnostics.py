@@ -483,6 +483,8 @@ def analyze(bodies: list[dict], joints: list[dict], *, detail: bool = True) -> d
     report["classification"] = cls
     report["mechanism_dof"] = dof_modelled if consistent else None
     report["unconnected_dof"] = 6 * len(unconnected)
+    if unconnected and cls in ("fully_constrained", "over_constrained_redundant"):
+        report["classification"] = "under_constrained"  # BUG-5181: a part with no mate is free
     report["message"] = _message(report)
     report = to_plain(report)
     report["timings_ms"]["analysis_total"] = round((time.perf_counter() - t0) * 1000, 3)
@@ -498,7 +500,7 @@ def _message(report: dict) -> str:
         names = ", ".join(report.get("conflicting_joints") or report.get("violated_joints") or ["?"])
         return "Inconsistent: these relations cannot all hold: " + names
     if cls == "under_constrained":
-        text = "Under-constrained: %d DOF%s" % (dof, exact)
+        text = "Under-constrained: %d DOF%s" % (dof + report.get("unconnected_dof", 0), exact)
     elif cls == "over_constrained_redundant":
         names = ", ".join(r["joint"] for r in report.get("redundant_joints", ())) or "?"
         text = "Fully constrained with redundant relations (%d extra equations): %s" % (
@@ -709,9 +711,9 @@ def analyze_assembly(assembly, *, detail: bool = True) -> dict:
             scopes.append(analyze_assembly(child, detail=detail))
     report["scopes"] = scopes
     own = report.get("mechanism_dof")
-    inner = [s.get("mechanism_dof") for s in scopes]
+    inner = [s.get("total_dof") for s in scopes]
     if own is not None and all(v is not None for v in inner):
-        report["total_dof"] = own + sum(inner)
+        report["total_dof"] = own + report.get("unconnected_dof", 0) + sum(inner)
     else:
         report["total_dof"] = None
     return report

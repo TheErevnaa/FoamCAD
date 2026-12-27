@@ -581,6 +581,7 @@
         <location filename="../Gui/minibar.py"/>
         <location filename="../Gui/commands_assembly_review.py"/>
         <location filename="../Gui/commands_direct.py"/>
+        <location filename="../Gui/manipulator.py"/>
         <source>Move</source>
         <translation>Verschieben</translation>
     </message>
@@ -12961,8 +12962,8 @@
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
-        <source>extrude: direction 'normal' (the profile's plane), X, Y, Z or [x, y, z].</source>
-        <translation>extrude: Richtung 'normal' (die Ebene des Profils), X, Y, Z oder [x, y, z].</translation>
+        <source>extrude: direction 'normal' (the profile's plane), X, Y, Z, [x, y, z], or a straight edge 'Obj.EdgeN' / planar face 'Obj.FaceN' the surface then follows.</source>
+        <translation>extrude: Richtung 'normal' (die Ebene des Profils), X, Y, Z, [x, y, z] oder eine gerade Kante 'Obj.EdgeN' / ebene Fläche 'Obj.FaceN', der die Fläche dann folgt.</translation>
     </message>
     <message>
         <location filename="../foamcad/facade/param_spec.py"/>
@@ -20992,6 +20993,17 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/solid_options.py"/>
+        <source>Direction reference</source>
+        <translation>Richtungsreferenz</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Pick a straight edge or a planar face (its normal) in the view; the surface follows it</source>
+        <translation>Eine gerade Kante oder eine ebene Fläche (ihre Normale) in der Ansicht wählen; die Fläche folgt ihr</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
         <location filename="../Gui/commands_surface.py"/>
         <location filename="../Gui/solid_options.py"/>
         <source>Reverse direction</source>
@@ -23484,12 +23496,6 @@
         <location filename="../Gui/commands.py"/>
         <source>Pull along the face normal, a world axis, or a reference.</source>
         <translation>Entlang der Flächennormalen, einer Weltachse oder einer Referenz ziehen.</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands.py"/>
-        <location filename="../Gui/solid_options.py"/>
-        <source>Direction reference</source>
-        <translation>Richtungsreferenz</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -30096,6 +30102,19 @@
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <location filename="../Gui/commands_direct.py"/>
+        <location filename="../Gui/panel_document.py"/>
+        <location filename="../Gui/solid_options.py"/>
+        <location filename="../Gui/commands_surface.py"/>
+        <location filename="../Gui/commands_history.py"/>
+        <location filename="../Gui/commands_reimport.py"/>
+        <location filename="../Gui/context_edit.py"/>
+        <location filename="../Gui/identity_panel.py"/>
+        <source>Reference</source>
+        <translation>Referenz</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
         <source>Constant</source>
         <translation>Konstant</translation>
     </message>
@@ -30753,19 +30772,6 @@
         <location filename="../Gui/commands.py"/>
         <source>far_wake</source>
         <translation>ferner Nachlauf</translation>
-    </message>
-    <message>
-        <location filename="../Gui/commands.py"/>
-        <location filename="../Gui/commands_direct.py"/>
-        <location filename="../Gui/panel_document.py"/>
-        <location filename="../Gui/solid_options.py"/>
-        <location filename="../Gui/commands_surface.py"/>
-        <location filename="../Gui/commands_history.py"/>
-        <location filename="../Gui/commands_reimport.py"/>
-        <location filename="../Gui/context_edit.py"/>
-        <location filename="../Gui/identity_panel.py"/>
-        <source>Reference</source>
-        <translation>Referenz</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -38303,8 +38309,8 @@ Die Seiten sind nicht austauschbar, und eine Region kann nicht ihr eigener Partn
     </message>
     <message>
         <location filename="../Gui/sketch_fillet.py"/>
-        <source>Radius must be a positive length from 0.0001 to 1000000 mm.</source>
-        <translation>Der Radius muss eine positive Länge von 0.0001 bis 1000000 mm sein.</translation>
+        <source>Radius must be a positive length from 0.001 to 1000000 mm.</source>
+        <translation>Der Radius muss eine positive Länge von 0.001 bis 1000000 mm sein.</translation>
     </message>
     <message>
         <location filename="../Gui/sketch_text_dialog.py"/>
@@ -41543,6 +41549,7 @@ Das Sicherheitsziel ist, dass keine automatische Neuzuordnung falsch ist (12.15,
     </message>
     <message>
         <location filename="../Gui/feature_edit.py"/>
+        <location filename="../Gui/commands_surface.py"/>
         <source>Reversed</source>
         <translation>Umgekehrt</translation>
     </message>
@@ -45768,9 +45775,21 @@ Das Sicherheitsziel ist, dass keine automatische Neuzuordnung falsch ist (12.15,
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
+        <source>Pick a straight edge or a planar face as the Direction reference</source>
+        <translation>Eine gerade Kante oder eine ebene Fläche als Richtungsreferenz wählen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
         <source>[FoamCAD] Pull: select faces, edges, or a closed sketch
 </source>
         <translation>[FoamCAD] Ziehen: Flächen, Kanten oder eine geschlossene Skizze wählen
+</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>[FoamCAD] Pull: the picked edge is a single point, the tip of a dome or a cone; pick an edge that has a length
+</source>
+        <translation>[FoamCAD] Pull: Die gewählte Kante ist nur ein Punkt, die Spitze einer Kuppel oder eines Kegels; wählen Sie eine Kante, die eine Länge hat
 </translation>
     </message>
     <message>
@@ -46476,17 +46495,13 @@ Das Sicherheitsziel ist, dass keine automatische Neuzuordnung falsch ist (12.15,
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>[FoamCAD] Measure: the totals of %d picks are in the panel; the full report takes one or two picks
-</source>
-        <translation>[FoamCAD] Messen: Die Summen von %d Auswahlen stehen im Fenster; der vollständige Bericht benötigt eine oder zwei Auswahlen
-</translation>
+        <source>the totals of %d picks are in the panel; the full report takes one or two picks</source>
+        <translation>die Summen von %d Auswahlen stehen im Fenster; der vollständige Bericht benötigt eine oder zwei Auswahlen</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
-        <source>[FoamCAD] Measure: pick an object, or one or two faces/edges/vertices, then Done
-</source>
-        <translation>[FoamCAD] Messen: Wählen Sie ein Objekt oder ein bis zwei Flächen/Kanten/Ecken und dann Fertig
-</translation>
+        <source>pick a face, an edge or a body first</source>
+        <translation>wählen Sie zuerst eine Fläche, eine Kante oder einen Körper</translation>
     </message>
     <message>
         <location filename="../Gui/commands.py"/>
@@ -48981,6 +48996,11 @@ Volumen mm³</translation>
     </message>
     <message>
         <location filename="../Gui/commands_datum_analysis.py"/>
+        <source>The colours stay until Draft Analysis is run again (Cancel there shows the normal look).</source>
+        <translation>Die Farben bleiben, bis die Formschrägenanalyse erneut gestartet wird (Abbrechen zeigt dort das normale Aussehen).</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_datum_analysis.py"/>
         <source>pick faces, edges, vertices or a body, or type points to fit</source>
         <translation>Flächen, Kanten, Ecken oder einen Körper wählen oder Punkte zum Anpassen eingeben</translation>
     </message>
@@ -49380,6 +49400,13 @@ Volumen mm³</translation>
         <location filename="../Gui/commands_direct.py"/>
         <source>Tool bodies: {item} is the base body; it cannot also be a tool</source>
         <translation>Werkzeugkörper: {item} ist der Basiskörper; er kann nicht auch Werkzeug sein</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands_direct.py"/>
+        <source>[FoamCAD] Move: {name} is a group; pick one of its bodies.
+</source>
+        <translation>[FoamCAD] Verschieben: {name} ist eine Gruppe; einen ihrer Körper wählen.
+</translation>
     </message>
     <message>
         <location filename="../Gui/commands_direct.py"/>
@@ -55937,6 +55964,11 @@ Möchten Sie sie ersetzen?</translation>
     </message>
     <message>
         <location filename="../Gui/options_host.py"/>
+        <source>Too small to make anything: drag or type a size above %g.</source>
+        <translation>Zu klein, um etwas zu erzeugen: eine Größe über %g ziehen oder eingeben.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/options_host.py"/>
         <source>Still targeting {captured_target}. Clear the selection to apply there, or reopen the tool on the new pick.</source>
         <translation>Ziel ist weiterhin {captured_target}. Die Auswahl löschen, um dort anzuwenden, oder das Werkzeug mit der neuen Auswahl erneut öffnen.</translation>
     </message>
@@ -60457,6 +60489,11 @@ depth = 2*width + 10 mm [length]</translation>
     </message>
     <message>
         <location filename="../Gui/param_sliders.py"/>
+        <source>Range preview stopped: another document is active. The model is at its start values</source>
+        <translation>Bereichsvorschau angehalten: ein anderes Dokument ist aktiv. Das Modell steht auf seinen Startwerten</translation>
+    </message>
+    <message>
+        <location filename="../Gui/param_sliders.py"/>
         <source>{name}: back at {value}; nothing changed</source>
         <translation>{name}: zurück bei {value}; nichts geändert</translation>
     </message>
@@ -60474,11 +60511,6 @@ depth = 2*width + 10 mm [length]</translation>
         <location filename="../Gui/param_sliders.py"/>
         <source>Range preview finished: {count} frame(s); the model is at its start values</source>
         <translation>Bereichsvorschau beendet: {count} Bild(er); das Modell steht auf seinen Startwerten</translation>
-    </message>
-    <message>
-        <location filename="../Gui/param_sliders.py"/>
-        <source>Range preview stopped: another document is active. The model is at its start values</source>
-        <translation>Bereichsvorschau angehalten: ein anderes Dokument ist aktiv. Das Modell steht auf seinen Startwerten</translation>
     </message>
     <message>
         <location filename="../Gui/param_sliders.py"/>
@@ -71414,6 +71446,16 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>{1} already has this mirror copy ({2}); choose another plane</source>
+        <translation>{1} hat diese Spiegelkopie bereits ({2}); wählen Sie eine andere Ebene</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>{1} already has this mirror copy ({2}): move or delete one of them</source>
+        <translation>{1} hat diese Spiegelkopie bereits ({2}): verschieben oder löschen Sie eine davon</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
         <source>pivot= is not supported in a Body; mirror about a datum plane or a face instead</source>
         <translation>Ein Drehpunkt gilt in einem Körper nicht; spiegeln Sie an einer Bezugsebene oder einer Fläche</translation>
     </message>
@@ -71541,6 +71583,11 @@ Geometrierevision: {revision}</translation>
         <location filename="../Resources/translations/kernel_texts.json"/>
         <source>a straight edge carries its own position; centre= applies with an X, Y or Z axis</source>
         <translation>Eine gerade Kante hat ihre eigene Lage; eine Mitte gehört zu einer Achse X, Y oder Z</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>the copies of {1} overlap, so they are merged on top of each other. Move the Centre away from the body, or pick another axis, to set them apart.</source>
+        <translation>Die Kopien von {1} überschneiden sich und sind deshalb übereinander verschmolzen. Schieben Sie die Mitte vom Körper weg, oder wählen Sie eine andere Achse, um sie zu trennen.</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -72319,6 +72366,16 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>the picks are on {1} of {2}; pick them on one body</source>
+        <translation>Die Auswahl liegt auf {1} von {2}; wählen Sie sie an einem Körper</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>pick the faces on one body of {1}</source>
+        <translation>Wählen Sie die Flächen an einem Körper von {1}</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
         <source>this operation requires a FoamCAD runtime; foamcad.cad.handlers cannot execute geometry outside one</source>
         <translation>Dieser Schritt braucht ein laufendes FoamCAD</translation>
     </message>
@@ -72601,6 +72658,16 @@ Geometrierevision: {revision}</translation>
         <location filename="../Resources/translations/kernel_texts.json"/>
         <source>{1} is a feature inside {2}, not its Tip; use {3} as the operand (or set the Tip to {4} first).</source>
         <translation>{1} ist ein Feature in {2}, nicht dessen Spitze; nehmen Sie {3} (oder machen Sie zuerst {4} zur Spitze).</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>{1} was picked twice, so both picks are the same body; pick two different bodies.</source>
+        <translation>{1} wurde zweimal gewählt, beide Auswahlen sind also derselbe Körper; wählen Sie zwei verschiedene Körper.</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>{1} do not touch everywhere, so the result holds {2} separate solids. Tools such as Pull work on one solid at a time: undo, move the bodies together and merge again if one solid was meant.</source>
+        <translation>{1} berühren sich nicht überall, das Ergebnis enthält also {2} getrennte Volumenkörper. Werkzeuge wie Ziehen arbeiten mit einem Volumenkörper: Machen Sie den Schritt rückgängig, schieben Sie die Körper zusammen und vereinigen Sie erneut, wenn ein Körper gemeint war.</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -74054,8 +74121,8 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>{1} is a linked {2} copy of {3}: the picked {4} is not on the source (a face made where copies meet); pick it on {5}</source>
-        <translation>{1} ist eine verknüpfte Kopie ({2}) von {3}: Die Auswahl ({4}) gibt es an der Quelle nicht (die Fläche ist dort entstanden, wo Kopien zusammentreffen); wählen Sie sie an {5}</translation>
+        <source>{1} is a linked {2} copy of {3}: the source has no match for the picked {4} (made where copies meet); pick on {5}</source>
+        <translation>{1} ist eine verknüpfte Kopie ({2}) von {3}: Das Original hat keine Entsprechung für die Auswahl ({4}), sie ist dort entstanden, wo Kopien zusammentreffen; wählen Sie an {5}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -78274,6 +78341,11 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>fillet radius {1} mm is too small to make a fillet at this corner; give at least {2} mm</source>
+        <translation>Der Verrundungsradius {1} mm ist zu klein, um an dieser Ecke eine Verrundung zu erzeugen; geben Sie mindestens {2} mm an</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
         <source>give either corners=[[geometry, point], ...] or edges=[g1, g2], not both or neither</source>
         <translation>Geben Sie entweder Ecken oder zwei Kurven an, nicht beides</translation>
     </message>
@@ -79491,6 +79563,11 @@ Geometrierevision: {revision}</translation>
         <location filename="../Resources/translations/kernel_texts.json"/>
         <source>length is required for kind=extrude</source>
         <translation>Zum Extrudieren fehlt die Länge</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>direction must be 'normal', X, Y, Z, [x, y, z] or 'Obj.EdgeN' / 'Obj.FaceN'</source>
+        <translation>Die Richtung muss 'normal', X, Y, Z, [x, y, z] oder 'Obj.EdgeN' / 'Obj.FaceN' sein</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -82194,8 +82271,8 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>{1} is not symmetric about {2} at {3}={4} mm: {5} mm3 ({6}) of its volume has no mirror image, so cutting here would solve a different geometry. Move the plane, or pass verify_symmetry=False to assert the symmetry yourself.</source>
-        <translation>{1} ist bei {3}={4} mm nicht symmetrisch zu {2}: {5} mm3 ({6}) des Volumens haben kein Spiegelbild, ein Schnitt hier ergäbe also eine andere Geometrie. Verschieben Sie die Ebene, oder schalten Sie die Symmetrieprüfung aus, wenn Sie die Symmetrie selbst verantworten.</translation>
+        <source>{1} is not symmetric about {2} at {3}={4} mm: {5} mm3 ({6}) of its volume has no mirror image, so cutting here would solve a different geometry. Move the plane, or untick Verify the domain is symmetric to assert the symmetry yourself (verify_symmetry=False).</source>
+        <translation>{1} ist bei {3}={4} mm nicht symmetrisch zu {2}: {5} mm3 ({6}) des Volumens haben kein Spiegelbild, ein Schnitt hier ergäbe also eine andere Geometrie. Verschieben Sie die Ebene, oder entfernen Sie den Haken bei »Symmetrie der Domäne prüfen«, wenn Sie die Symmetrie selbst verantworten (verify_symmetry=False).</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -82229,8 +82306,8 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>{1} is not symmetric about the plane with normal {2} at offset {3} mm: {4} mm3 ({5}) of its volume has no mirror image, so cutting here would solve a different geometry. Move the plane, or pass verify_symmetry=False to assert the symmetry yourself.</source>
-        <translation>{1} ist nicht symmetrisch zur Ebene mit der Normalen {2} und dem Versatz {3} mm: {4} mm3 ({5}) des Volumens haben kein Spiegelbild, ein Schnitt hier ergäbe also eine andere Geometrie. Verschieben Sie die Ebene, oder schalten Sie die Symmetrieprüfung aus, wenn Sie die Symmetrie selbst verantworten.</translation>
+        <source>{1} is not symmetric about the plane with normal {2} at offset {3} mm: {4} mm3 ({5}) of its volume has no mirror image, so cutting here would solve a different geometry. Move the plane, or untick Verify the domain is symmetric to assert the symmetry yourself (verify_symmetry=False).</source>
+        <translation>{1} ist nicht symmetrisch zur Ebene mit der Normalen {2} und dem Versatz {3} mm: {4} mm3 ({5}) des Volumens haben kein Spiegelbild, ein Schnitt hier ergäbe also eine andere Geometrie. Verschieben Sie die Ebene, oder entfernen Sie den Haken bei »Symmetrie der Domäne prüfen«, wenn Sie die Symmetrie selbst verantworten (verify_symmetry=False).</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -84024,6 +84101,11 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>the picked area is too small to pull ({1} mm2): it is a leftover between overlapping outlines. Pick another area, or move the outlines so they no longer overlap.</source>
+        <translation>Die gewählte Fläche ist zum Ziehen zu klein ({1} mm2): Sie ist ein Rest zwischen sich überschneidenden Umrissen. Wählen Sie eine andere Fläche, oder verschieben Sie die Umrisse, bis sie sich nicht mehr überschneiden.</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
         <source>the source is already on the target plane at that offset</source>
         <translation>Die Fläche liegt mit diesem Abstand bereits auf der Zielebene</translation>
     </message>
@@ -84554,13 +84636,8 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>The pulled region cuts into several bodies ({1}); choose Cut and a target body</source>
-        <translation>Die gezogene Region schneidet mehrere Körper ({1}); wählen Sie Ausschneiden und einen Zielkörper</translation>
-    </message>
-    <message>
-        <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>The pulled region touches several bodies ({1}); choose Join and a target body</source>
-        <translation>Die gezogene Region berührt mehrere Körper ({1}); wählen Sie Verbinden und einen Zielkörper</translation>
+        <source>There is already material as far as this pull goes. Pull further to add material, or choose Result Cut to remove it</source>
+        <translation>So weit diese Ziehung reicht, ist bereits Material. Ziehen Sie weiter, um Material hinzuzufügen, oder wählen Sie als Ergebnis Ausschneiden, um es zu entfernen</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -84576,6 +84653,11 @@ Geometrierevision: {revision}</translation>
         <location filename="../Resources/translations/kernel_texts.json"/>
         <source>Pull removes nothing: the pull goes out of the body, and Cut only removes material. To add material, choose Result Modify or Join</source>
         <translation>Es wird nichts entfernt: Der Zug geht aus dem Körper heraus, und Ausschneiden entfernt nur Material. Zum Hinzufügen wählen Sie als Ergebnis Ändern oder Verbinden</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>Choose a target body made of solids only</source>
+        <translation>Wählen Sie einen Zielkörper, der nur aus Volumenkörpern besteht</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -84629,13 +84711,13 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>Choose one solid target body</source>
-        <translation>Wählen Sie einen Volumenkörper als Zielkörper</translation>
+        <source>Pull boolean produced a null shape; check target and intersection</source>
+        <translation>Die boolesche Operation ergab eine leere Form; prüfen Sie Ziel und Überschneidung</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>Pull boolean produced a null shape; check target and intersection</source>
-        <translation>Die boolesche Operation ergab eine leere Form; prüfen Sie Ziel und Überschneidung</translation>
+        <source>The pulled face runs into {1}; the bodies overlap there and stay separate bodies</source>
+        <translation>Die gezogene Fläche läuft in {1} hinein; die Körper überlappen sich dort und bleiben getrennte Körper</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -85514,6 +85596,11 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>Offsetting {1} by {2} mm would change the body far beyond the face: by {3} mm3, where the face itself sweeps {4} mm3. Its neighbours do not meet the moved face nearby. Try a smaller distance.</source>
+        <translation>{1} um {2} mm zu versetzen, würde den Körper weit über die Fläche hinaus ändern: um {3} mm3, während die Fläche selbst {4} mm3 überstreicht. Ihre Nachbarn treffen die versetzte Fläche nicht in der Nähe. Versuchen Sie einen kleineren Abstand.</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
         <source>Offset of {1} by {2} mm could not be built: the face could not be extended past its edges to meet its neighbours (no surface could be fitted to its extension), and the face offset on its own did not join the body. Offset the face it was made from instead (one offset by the summed distance), or rebuild the face as a simpler surface.</source>
         <translation>{1} ließ sich nicht um {2} mm versetzen: Die Fläche konnte nicht über ihre Kanten hinaus bis zu den Nachbarn verlängert werden, und die allein versetzte Fläche schloss nicht an den Körper an. Versetzen Sie stattdessen die Fläche, aus der sie entstand (einmal um den gesamten Abstand), oder bauen Sie die Fläche einfacher neu auf.</translation>
     </message>
@@ -85531,6 +85618,11 @@ Geometrierevision: {revision}</translation>
         <location filename="../Resources/translations/kernel_texts.json"/>
         <source>Offsetting {1} by {2} mm cuts through the body: behind the face it is only {3} to {4} mm thick. Use a distance under {5} mm.</source>
         <translation>{1} um {2} mm zu versetzen, schneidet durch den Körper: Hinter der Fläche ist er nur {3} bis {4} mm dick. Nehmen Sie einen Abstand unter {5} mm.</translation>
+    </message>
+    <message>
+        <location filename="../Resources/translations/kernel_texts.json"/>
+        <source>Offsetting {1} by {2} mm pushes the cone past its own tip and turns it inside out. Use a distance under {3} mm.</source>
+        <translation>{1} um {2} mm zu versetzen, schiebt den Kegel über seine eigene Spitze hinaus und stülpt ihn um. Nehmen Sie einen Abstand unter {3} mm.</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -87314,13 +87406,13 @@ Geometrierevision: {revision}</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>Pull preview needs a solid source or target</source>
-        <translation>Die Vorschau von Ziehen braucht einen Volumenkörper als Quelle oder Ziel</translation>
+        <source>Pull preview material difference is invalid</source>
+        <translation>Der Materialunterschied in der Vorschau von Ziehen ist ungültig</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
-        <source>Pull preview material difference is invalid</source>
-        <translation>Der Materialunterschied in der Vorschau von Ziehen ist ungültig</translation>
+        <source>Pull preview needs a solid source or target</source>
+        <translation>Die Vorschau von Ziehen braucht einen Volumenkörper als Quelle oder Ziel</translation>
     </message>
     <message>
         <location filename="../Resources/translations/kernel_texts.json"/>
@@ -93286,6 +93378,50 @@ Geometrierevision: {revision}</translation>
         <location filename="../Resources/translations/kernel_texts.json"/>
         <source>{1} is the name of a FoamCAD model; use another file name</source>
         <translation>{1} ist der Name eines FoamCAD-Modells; nehmen Sie einen anderen Dateinamen</translation>
+    </message>
+    <message>
+        <source>{1} is a linked {2} copy of {3}: the picked {4} is not on the source (a face made where copies meet); pick it on {5}</source>
+        <translation type="vanished">{1} ist eine verknüpfte Kopie ({2}) von {3}: Die Auswahl ({4}) gibt es an der Quelle nicht (die Fläche ist dort entstanden, wo Kopien zusammentreffen); wählen Sie sie an {5}</translation>
+    </message>
+    <message>
+        <source>extrude: direction 'normal' (the profile's plane), X, Y, Z or [x, y, z].</source>
+        <translation type="vanished">extrude: Richtung 'normal' (die Ebene des Profils), X, Y, Z oder [x, y, z].</translation>
+    </message>
+    <message>
+        <source>Radius must be a positive length from 0.0001 to 1000000 mm.</source>
+        <translation type="vanished">Der Radius muss eine positive Länge von 0.0001 bis 1000000 mm sein.</translation>
+    </message>
+    <message>
+        <source>[FoamCAD] Measure: the totals of %d picks are in the panel; the full report takes one or two picks
+</source>
+        <translation type="vanished">[FoamCAD] Messen: Die Summen von %d Auswahlen stehen im Fenster; der vollständige Bericht benötigt eine oder zwei Auswahlen
+</translation>
+    </message>
+    <message>
+        <source>[FoamCAD] Measure: pick an object, or one or two faces/edges/vertices, then Done
+</source>
+        <translation type="vanished">[FoamCAD] Messen: Wählen Sie ein Objekt oder ein bis zwei Flächen/Kanten/Ecken und dann Fertig
+</translation>
+    </message>
+    <message>
+        <source>{1} is not symmetric about {2} at {3}={4} mm: {5} mm3 ({6}) of its volume has no mirror image, so cutting here would solve a different geometry. Move the plane, or pass verify_symmetry=False to assert the symmetry yourself.</source>
+        <translation type="vanished">{1} ist bei {3}={4} mm nicht symmetrisch zu {2}: {5} mm3 ({6}) des Volumens haben kein Spiegelbild, ein Schnitt hier ergäbe also eine andere Geometrie. Verschieben Sie die Ebene, oder schalten Sie die Symmetrieprüfung aus, wenn Sie die Symmetrie selbst verantworten.</translation>
+    </message>
+    <message>
+        <source>{1} is not symmetric about the plane with normal {2} at offset {3} mm: {4} mm3 ({5}) of its volume has no mirror image, so cutting here would solve a different geometry. Move the plane, or pass verify_symmetry=False to assert the symmetry yourself.</source>
+        <translation type="vanished">{1} ist nicht symmetrisch zur Ebene mit der Normalen {2} und dem Versatz {3} mm: {4} mm3 ({5}) des Volumens haben kein Spiegelbild, ein Schnitt hier ergäbe also eine andere Geometrie. Verschieben Sie die Ebene, oder schalten Sie die Symmetrieprüfung aus, wenn Sie die Symmetrie selbst verantworten.</translation>
+    </message>
+    <message>
+        <source>The pulled region cuts into several bodies ({1}); choose Cut and a target body</source>
+        <translation type="vanished">Die gezogene Region schneidet mehrere Körper ({1}); wählen Sie Ausschneiden und einen Zielkörper</translation>
+    </message>
+    <message>
+        <source>The pulled region touches several bodies ({1}); choose Join and a target body</source>
+        <translation type="vanished">Die gezogene Region berührt mehrere Körper ({1}); wählen Sie Verbinden und einen Zielkörper</translation>
+    </message>
+    <message>
+        <source>Choose one solid target body</source>
+        <translation type="vanished">Wählen Sie einen Volumenkörper als Zielkörper</translation>
     </message>
     <message>
         <source>project only: attach the edges as external geometry that follows the model instead of copying them.</source>

@@ -160,6 +160,17 @@ def _reach(box, point, direction):
 # ----------------------------------------------------------------------------------------------------- builders
 
 
+def _sketch_side(obj):
+    """The side a Pull of this sketch area takes as positive, in the object's parent frame, or None (not an area).
+    BUG-5131: an area faces the way its outline was drawn; the pull goes along the sketch's own axis."""
+    from .pull_result import _sketch_normal  # noqa: PLC0415
+    normal = _sketch_normal(obj)
+    if normal is None:
+        return None
+    from ..facade.preview import global_placement  # noqa: PLC0415
+    return global_placement(obj).multiply(obj.Placement.inverse()).Rotation.inverted().multVec(normal)
+
+
 def _pull_planar(document, params):
     """Planar Pull with its options: direction (prism along it, turned to the face's outside), both sides
     (symmetric), Through all (to the far side of every solid's box), Wall thickness (the band inside the face
@@ -174,8 +185,11 @@ def _pull_planar(document, params):
         return []
     options = request_options(document, params)
     pieces = []
+    side = _sketch_side(obj)
+    # BUG-5221: an area adds both ways unless it is pushed into a body; only the exact preview knows that
+    role = _sign_role(distance) if obj.Shape.Solids else 'moved'
     for face in faces:
-        normal = _normal(face)
+        normal = side or _normal(face)
         direction = options['direction'] or normal
         if direction.dot(normal) < 0:
             direction = direction * -1.0
@@ -190,8 +204,7 @@ def _pull_planar(document, params):
             outer = face.OuterWire
             profile = Part.makeFace([outer, outer.makeOffset2D(-options['thickness'], join=1)],
                                     'Part::FaceMakerBullseye')
-        pieces.append((_sign_role(distance), _prism(profile, direction, length, symmetric=options['symmetric'],
-                                                     taper=options['taper'])))
+        pieces.append((role, _prism(profile, direction, length, symmetric=options['symmetric'], taper=options['taper'])))
     return _to_document(pieces, obj)
 
 

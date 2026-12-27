@@ -57,6 +57,7 @@
 
 #include <App/Application.h>
 #include <App/Document.h>
+#include <App/ElementNamingUtils.h>
 #include <Base/Console.h>
 #include <Base/Converter.h>
 #include <Base/Parameter.h>
@@ -695,6 +696,9 @@ double DrawViewDimension::getDimValue()
 double DrawViewDimension::getTrueDimValue() const
 {
     double result = 0.0;
+    if (measurement->getType() == Measure::MeasureType::Invalid) {
+        return result;  // BUG-5178: its edge is gone, also while a file loads; Measurement would log an error each time
+    }
 
     if (Type.isValue("Distance") || Type.isValue("DistanceX") || Type.isValue("DistanceY")) {
         result = measurement->length();
@@ -1594,6 +1598,12 @@ bool DrawViewDimension::hasLostReferences() const
         return false;  // loading a saved document: the geometry is not there yet
     }
     if (MeasureType.isValue("True")) {
+        // BUG-5178: "?Edge11" names an edge the model lost; measuring it logs errors and answers 0
+        for (const auto& sub : References3D.getSubValues()) {
+            if (Data::hasMissingElement(sub.c_str())) {
+                return true;
+            }
+        }
         return !measurement || !measurement->has3DReferences();
     }
     return !checkReferences2D();

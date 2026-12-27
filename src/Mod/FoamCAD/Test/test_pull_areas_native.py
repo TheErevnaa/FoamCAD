@@ -79,10 +79,9 @@ class PullAreas(unittest.TestCase):
         self.assertAlmostEqual(solid.Shape.Volume, 1200)
         self.assertEqual(self.shown(), [50, 60])
         self.pull(self.left(), 50, result_policy='new_body')
-        self.assertEqual(self.shown(), [50, 60])  # a New body keeps its area, as before
-        rest = self.left()
-        self.pull(rest, 60, result_policy='new_body')
-        self.assertEqual(len(rest.Shape.Faces), 2)
+        self.assertEqual(self.shown(), [60])  # BUG-5133: a New body uses its area up too
+        self.pull(self.left(), 60, result_policy='new_body')
+        self.assertEqual(self.shown(), [])
 
     def test_undo_and_redo(self):
         self.pull(self.surface, 40)

@@ -56,6 +56,17 @@ TOUR = (
 )
 
 WHATS_NEW = (
+    # 1.1.8: the repairs after the rule sweep of all tools
+    "Pull joins the new material to the bodies it meets and cuts when it goes into a body. Only the area you pull is "
+    "used up; the other areas of the sketch stay. An area can be pulled again to fill up, and a flow enclosure is never "
+    "cut.",
+    "Pulling an edge: choose the direction along the face, X, Y or Z, or click another edge, line or flat face as "
+    "Reference.",
+    "Squares, circles and other shapes that share sides each keep an area of their own, in whatever order they are drawn.",
+    "Tools work on patterns and mirrored pairs: pick the whole group, or a face or edge of it.",
+    "A number typed right after a tool opens sets the tool's value; the panel and the preview follow every digit.",
+    "Pulls and offsets that would make a face run far away get straight side walls or are refused, with the reason.",
+    "A negative Thicken offset thickens the other side of the face.",
     # 1.1.7: the PLAN-037 and PLAN-038 repairs
     "Click an edge and pull it: the edge makes a surface of its own, separate from the body.",
     "Names of faces (inlets, outlets, walls) follow their own faces through edits, cuts, splits and Cut and Paste.",

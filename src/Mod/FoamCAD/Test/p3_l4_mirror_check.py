@@ -72,7 +72,8 @@ def normal(text, doc):
         ids.setdefault(m.group(0), "<ID%d>" % len(ids))
     for k, v in ids.items():
         text = text.replace(k, v)
-    return text
+    text = re.sub(r"(Face\d+;)[0-9a-f]+", r"\1<ID>", text)
+    return re.sub(r'(targets\\*": \{\\*"Block\\*": )\d+', r"\1<ID>", text)  # the object's own number in its document
 
 
 def fingerprint(doc, f):

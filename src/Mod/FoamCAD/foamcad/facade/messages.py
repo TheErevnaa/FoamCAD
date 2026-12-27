@@ -60,7 +60,7 @@ _PYTHON_ERROR = re.compile(
     r"|NoneType|Traceback \(most recent call last\)|list index out of range|referenced before assignment"
     r"|\b(?:AttributeError|TypeError|KeyError|IndexError|NameError|ZeroDivisionError|RuntimeError|ValueError)\b")
 #: Geometry kernel class / API words.
-_KERNEL_WORDS = re.compile(r"\b(?:BRep_API|BRepAlgoAPI|StdFail_NotDone|Standard_Failure|Standard_\w+Error"
+_KERNEL_WORDS = re.compile(r"(?:\bclass\s+)?\b(?:BRep_API|BRepAlgoAPI|StdFail_NotDone|Standard_Failure|Standard_\w+Error"
                            r"|Standard_ConstructionError|OCC(?:Domain|Range|Construction)?Error|gp_\w+|TopoDS_\w+)"
                            r"\b[^.;]*")
 #: A document object's recompute state list (``state: ['Touched', 'Invalid']``).
@@ -70,7 +70,7 @@ _BUG_REF = re.compile(r"\s*\(?\bBUG-\d+\)?")
 _PARAM_VALUE = r"""(?:\[(?:[^\[\]]|\[[^\]]*\])*\]?|<[^>]*>?|'[^']*'|"[^"]*"|\{[^}]*\}|[\w.\-]+)?"""
 _PASS_PARAM = re.compile(r"\b(?:[Pp]ass|[Gg]ive|[Ss]et|[Uu]se)\s+(\w+)=" + _PARAM_VALUE)
 #: ``faces=[n,...]``, ``solid=True``, ``kind=extrude``: the parameter's name in words, its value dropped.
-_BARE_PARAM = re.compile(r"\b([A-Za-z][a-z0-9]*(?:_[a-z0-9]+)*)=" + _PARAM_VALUE)
+_BARE_PARAM = re.compile(r"\b(?![XYZ]=)([A-Za-z][a-z0-9]*(?:_[a-z0-9]+)*)=" + _PARAM_VALUE)
 #: An aside for scripts, ``(or set maintain_relations=false)``, ``(relations=[...])``: dropped whole.
 _API_ASIDE = re.compile(r"\s*\((?:or |e\.g\. )?(?:set |pass |give )?[a-z_]+=[^()]*\)")
 _PREVIEW_DOC = re.compile(r"\s*in document '?FoamCADPreview'?")
@@ -84,7 +84,7 @@ _OCC_PACKAGES = (r"BOPAlgo|BOPTools|BRep\w*|NCollection|Geom\w*|gp|TopoDS|TopExp
                  r"|Shape(?:Fix|Analysis|Upgrade|Build|Construct)|ChFi\w*|IntTools|IntPatch|IntWalk|Extrema|Approx"
                  r"|LocOpe|BiTgte|Adaptor\w*|Poly|OSD|TColStd|TColgp|Law|Hatch\w*|Bnd|Message")
 _OCC_NAME = re.compile(r"\b(?:%s)_\w+(?:::\w+)?(?:\(\))?" % _OCC_PACKAGES)
-_OCC_TEXT = re.compile(r"(?:the geometry kernel reported )?(?:%s|\bMultiFusion failed\b)[^.;]*" % _OCC_NAME.pattern)
+_OCC_TEXT = re.compile(r"(?:the geometry kernel reported )?(?:\bclass\s+)?(?:%s|\bMultiFusion failed\b)[^.;]*" % _OCC_NAME.pattern)
 #: BUG-4171/4230: a worker's exception class in front of its text ("Preview failed: FoamCADError: ...").
 _EXC_TYPE = re.compile(r"\b(?:FoamCAD|OCC|CADKernel|Geometry|DirectEdit|Base|Part)\w*(?:Error|Exception):\s*")
 #: BUG-4171: "<Name> failed to recompute -- <Name>: <Name>: <reason>": the feature's name said once.
@@ -138,7 +138,7 @@ LEAK_PATTERNS: tuple = (
     ("batch step", re.compile(r"\bbatch was rolled back\b")),  # BUG-4171
     ("long name list", _NAME_RUN),  # BUG-4171
     ("article", _ARTICLE),  # BUG-4293
-    ("API parameter", re.compile(r"\b[A-Za-z_]+=")),
+    ("API parameter", re.compile(r"\b(?![XYZ]=)[A-Za-z_]+=")),
     ("bug number", re.compile(r"\bBUG-\d+")),
     ("internal name", re.compile(r"\btool_face\b|\bFoamCADPreview\b|\bObject\.FaceN\b")),
 )

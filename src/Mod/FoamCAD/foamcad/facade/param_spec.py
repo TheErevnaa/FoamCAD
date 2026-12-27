@@ -3495,8 +3495,10 @@ SPEC: dict[str, dict[str, Param]] = {
         'axis': P(AnyOf(Enum(source='cad.surface_create:AXES', case_insensitive=True), DOTTED),
                   "revolve: axis X, Y, Z or an edge 'Obj.EdgeN'.",
                   default="'Z'"),
-        'direction': P(AnyOf(Enum(source='cad.surface_create:PROFILE_DIRECTIONS', case_insensitive=True), Vector(NUMBER, 3)),
-                       "extrude: direction 'normal' (the profile's plane), X, Y, Z or [x, y, z].",
+        'direction': P(AnyOf(Enum(source='cad.surface_create:PROFILE_DIRECTIONS', case_insensitive=True), DOTTED,
+                             Vector(NUMBER, 3)),
+                       "extrude: direction 'normal' (the profile's plane), X, Y, Z, [x, y, z], or a straight edge "
+                       "'Obj.EdgeN' / planar face 'Obj.FaceN' the surface then follows.",
                        default="'normal'"),
         'frenet': P(BOOLEAN, 'sweep: keep the Frenet frame along the path.', default='False'),
         'kind': P(Enum(source='cad.surface_create:KINDS', case_insensitive=True),
@@ -3508,6 +3510,7 @@ SPEC: dict[str, dict[str, Param]] = {
         'profile': P(ListOf(AnyOf(DOTTED, OBJECT), min_items=1, single_ok=True),
                      "Profile curve: object or edge 'Obj.EdgeN', or a list of edges that join into one curve.",
                      required=True),
+        'reversed': P(BOOLEAN, 'extrude: sweep against the direction.', default='False'),
         'symmetric': P(BOOLEAN, 'extrude / revolve: both sides of the profile.', default='False'),
     },
     'CAD.SURFACE.REBUILD': {

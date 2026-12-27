@@ -1027,12 +1027,13 @@ def certify_stack(facade, graph, doc):
         return
     cases = sorted(p for p in corpus.iterdir() if (p / "expected" / "truth.json").exists())
     check(len(cases) >= 2, f"corpus/direct/stack present with {len(cases)} case(s)")
-    for case in cases:
+    for n, case in enumerate(cases, 1):
         truth = json.loads((case / "expected" / "truth.json").read_text(encoding="utf-8"))
         pulled_g = truth["analytic"]["pulled_volume_mm3"]
         suppressed_g = truth["analytic"]["suppressed_volume_mm3"]
         tol = truth["tolerance_basis"]["derived_tol_rel"]
-        box = run(facade, graph, "CAD.PRIMITIVE.CREATE", name=f"SB_{case.name}"[:40], **_box_params(truth["base"]))
+        away = tuple(_q(c) for c in (1000.0 * n, 0.0, 0.0))  # a Pull joins the bodies it runs into
+        box = run(facade, graph, "CAD.PRIMITIVE.CREATE", name=f"SB_{case.name}"[:40], **dict(_box_params(truth["base"]), position=away))
         if not check(box.succeeded, f"stack {case.name}: base box created"):
             continue
         top = _plus_z_face_index(doc, box.created[0].identifier)

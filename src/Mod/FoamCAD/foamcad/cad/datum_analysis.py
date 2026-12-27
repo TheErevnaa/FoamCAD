@@ -989,7 +989,7 @@ def analyze_draft(ctx: HandlerContext) -> None:
         "undercut_faces": groups["undercut"], "split_faces": groups["split"],
         "insufficient_faces": groups["insufficient"],
         "side_actions": side_actions,
-        "parting_edges": parting,
+        "parting_edges": parting, "parting_check": want_parting,
         "parting_length_mm": round(sum(p["length_mm"] for p in parting), 6),
         "moldable": not groups["undercut"] and not groups["insufficient"],
     }))

@@ -2777,10 +2777,11 @@ def native_appearance(obj):
 
 
 def appearance_source(obj):
-    """The body a new result is made from (BUG-3550): its `Base` (a direct edit, Fillet, Boolean target, pattern),
+    """The body a new result is made from (BUG-3550): its `TargetBody` (a Pull that joins or cuts, BUG-5144: not the
+    sketch area it pulled), its `Base` (a direct edit, Fillet, Boolean target, pattern),
     else its `Source` (Pull result, Mirror), else the one body a replayed feature replaces (BUG-3770: Scale);
     None when that is not a document object."""
-    for name in ("Base", "Source"):
+    for name in ("TargetBody", "Base", "Source"):
         operand = getattr(obj, name, None)
         if operand is not None and hasattr(operand, "Name") and hasattr(operand, "TypeId"):
             return operand

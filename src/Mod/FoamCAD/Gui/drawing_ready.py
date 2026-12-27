@@ -135,7 +135,7 @@ REPAINT_TYPES = ("TechDraw::DrawViewSymbol", "TechDraw::DrawGeomHatch", "TechDra
                  "TechDraw::DrawLeaderLine", "TechDraw::DrawRichAnno")
 
 
-def repaint(doc, result, *, schedule=None):
+def repaint(doc, result, *, schedule=None, types=REPAINT_TYPES):
     """BUG-4703 / BUG-4704: draw the symbols, hatches and weld symbols a worker's result created or changed, and the
     notes and callouts with their leaders (BUG-4848: a refreshed one stayed on the sheet as it was).  Their
     ``execute`` only asks the sheet for a repaint (a hatch: of the view it fills), so ``touch()`` and a recompute of
@@ -147,7 +147,7 @@ def repaint(doc, result, *, schedule=None):
             continue
         seen.add(ref.identifier)
         obj = doc.getObject(ref.identifier)
-        if obj is not None and str(getattr(obj, "TypeId", "")) in REPAINT_TYPES:
+        if obj is not None and str(getattr(obj, "TypeId", "")) in types:
             names.append(ref.identifier)
             leader = getattr(obj, "FcLeader", "")  # the result names the note, not its leader
             if leader and leader not in names:
@@ -177,14 +177,17 @@ def after_apply(facade, child, result, *, schedule=None):
     HLR on the master for those views, then refresh the drawing's tracked dimensions once the edges exist (R2).
     Symbols, hatches and weld symbols in the result are repainted at once (``repaint``)."""
     doc = facade._document
-    repaint(doc, result, schedule=schedule)
+    views = views_in(doc, result)
+    # BUG-5178: a dimension was last drawn half installed and has no line ends yet: a resolved one showed 0. A view
+    # that is drawn again computes its dimensions itself.
+    repaint(doc, result, schedule=schedule,
+            types=REPAINT_TYPES if views else (*REPAINT_TYPES, "TechDraw::DrawViewDimension"))
     from foamcad.drawing.dims_ext import apply_ordinate_style  # noqa: PLC0415
 
     for ref in getattr(result, "created", ()):  # BUG-4898: the worker that made them has no arrows to switch off
         dim = doc.getObject(ref.identifier) if ref.kind == "object" else None
         if dim is not None:
             apply_ordinate_style(dim, getattr(dim, "FcSeries", ""))
-    views = views_in(doc, result)
     if not views:
         return
 

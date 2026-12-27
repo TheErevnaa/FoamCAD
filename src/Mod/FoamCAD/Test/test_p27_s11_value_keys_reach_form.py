@@ -141,6 +141,27 @@ class ValueKeysWhileAToolIsOpen(unittest.TestCase):
         self.assertEqual(combo.currentText(), "Picked point")
         self.assertEqual(pill.text(), "")
 
+    def test_digits_while_the_ribbon_still_holds_the_keyboard_go_to_the_value_field(self):
+        """BUG-5167: the click on a ribbon button opened the tool and the ribbon kept the focus; 125 turned the view
+        three times and the size stayed."""
+        dock = show_options("Sphere", "Sphere", (OptionField("radius", "Radius", default=5.0),), lambda _v: None)
+        ribbon = QtWidgets.QDockWidget(self.window)
+        ribbon.setObjectName("FoamCADRibbon")
+        button = QtWidgets.QToolButton(ribbon)
+        ribbon.setWidget(button)
+        self.window.addDockWidget(QtCore.Qt.TopDockWidgetArea, ribbon)
+        pill = QtWidgets.QLineEdit(self.view)
+        pill.setObjectName("FoamCADFloatingPill")
+        pill.show()
+        fixture.app.processEvents()
+        button.setFocus()
+        fixture.app.processEvents()
+        self.assertIs(QtWidgets.QApplication.focusWidget(), button)
+        for char in "125":
+            QtTest.QTest.keyClick(QtWidgets.QApplication.focusWidget(), char)
+        self.assertEqual(self.turned, [])
+        self.assertEqual(dock._foamcad_fields["radius"][0].value(), 125.0)
+
     def test_digits_on_the_combo_accumulate_when_events_run_between_keys(self):
         """R15-A (BUG-4319 reopened again): the first key moved the focus to Diameter by ShortcutFocusReason, and
         the field's FocusIn filter queued a selectAll for the next event-loop turn; it ran after the "4" landed, so

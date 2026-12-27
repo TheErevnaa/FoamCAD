@@ -124,6 +124,7 @@ class OffsetValidityAlongside(unittest.TestCase):
                 mock.patch.object(stack, "_ring", return_value=[]), \
                 mock.patch.object(stack, "material_volume", return_value=10.0), \
                 mock.patch.object(stack, "volume_from", return_value=11.0), \
+                mock.patch.object(stack, "_runs_away", return_value=False), \
                 mock.patch.object(stack, "seed_volume"):
             return stack._checked_offset(solid, [face], ["Face1"], 1.0, result, "Face1")
 

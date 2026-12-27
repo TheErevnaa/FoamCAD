@@ -248,7 +248,7 @@ def make_handler(facade):
                                 cancellation_token=ctx.command.cancellation_token)
                 facade._validate(child, LifecycleTrace())
                 sub = HandlerContext(command=child, revision=ctx.revision, regions=ctx.regions,
-                                     policy=ctx.policy, document=ctx.document, dry_run=ctx.dry_run)
+                                     policy=ctx.policy, document=ctx.document, dry_run=ctx.dry_run, in_batch=True)
                 staged = getattr(ctx.precomputed, "take", None)  # worker-computed steps (offload)
                 if staged is not None and not joined:  # a worker knows this step's own picks only
                     sub.precomputed = staged(name, ctx.document)

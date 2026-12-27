@@ -385,6 +385,8 @@ register_direct(facade)
 
 r = run("CAD.PRIMITIVE.CREATE", kind="box", name="RevBox", length=Quantity(20.0, "mm"),
         width=Quantity(20.0, "mm"), height=Quantity(20.0, "mm"))
+for other in doc.Objects:  # the pull would join the bodies standing in the same place (BUG-5140)
+    other.Visibility = other.Name == "RevBox"
 rev_before = facade.head
 revbox = doc.getObject("RevBox")
 top = next(i for i, f in enumerate(revbox.Shape.Faces, 1) if f.CenterOfMass.z > 19.9)

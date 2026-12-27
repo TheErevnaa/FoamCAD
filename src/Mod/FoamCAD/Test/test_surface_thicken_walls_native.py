@@ -31,7 +31,9 @@ def wall_deviation(solid, d, c):
     devs = []
     for f in solid.Faces:
         pts = [v.Point for v in f.Vertexes]
-        if f.Surface.TypeId == "Part::GeomPlane" and all(abs(d.dot(p) - c) <= 10 * TOL for p in pts):
+        # (BUG-5220: a ring end of the tube is a plane too, and its corners can all lie on d.x = c: not a wall)
+        if f.Surface.TypeId == "Part::GeomPlane" and f.Surface.Axis.cross(d).Length < 1e-6 \
+                and all(abs(d.dot(p) - c) <= 10 * TOL for p in pts):
             devs += [abs(d.dot(p) - c) for p in pts]
             devs += [abs(d.dot(p) - c) for p in (f.valueAt(*uv) for uv in [
                 (f.ParameterRange[0] + (f.ParameterRange[1] - f.ParameterRange[0]) * i / 4,

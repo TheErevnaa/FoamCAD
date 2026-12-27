@@ -53,6 +53,42 @@ def _install_older_drawings():  # a file of an older version shows what it print
 _install_older_drawings()
 
 
+def _fit_sheets_once():  # pragma: no cover - GUI
+    """BUG-5187: a page window restored with its document is centred before it has its size, so the sheet opened
+    mostly off screen. The first time a sheet's tab comes to the front it is fitted, as Fit All does."""
+    try:
+        from PySide6 import QtCore, QtWidgets  # noqa: PLC0415
+
+        import FoamGui  # noqa: PLC0415
+
+        area = FoamGui.getMainWindow().findChild(QtWidgets.QMdiArea)
+    except Exception:  # noqa: BLE001 - no window: nothing to fit
+        return
+    if area is None:
+        return
+
+    def fit(sub):
+        try:
+            page = sub.widget()
+            sheet = page.findChild(QtWidgets.QGraphicsView)
+            if sheet is not None:
+                sheet.fitInView(sheet.scene().itemsBoundingRect(), QtCore.Qt.KeepAspectRatio)
+        except RuntimeError:  # the tab was closed meanwhile
+            pass
+
+    def activated(sub):
+        widget = sub.widget() if sub is not None else None
+        if widget is None or not widget.inherits("TechDrawGui::MDIViewPage") or widget.property("foamcadFitted"):
+            return
+        widget.setProperty("foamcadFitted", True)
+        QtCore.QTimer.singleShot(0, lambda: fit(sub))
+
+    area.subWindowActivated.connect(activated)
+
+
+_fit_sheets_once()
+
+
 def _register_edits():  # PLAN-021 A5-27 / A5-35: Edit Feature on a committed item opens its edit form
     try:
         from .drawing_panels import register_edits

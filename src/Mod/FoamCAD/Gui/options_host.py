@@ -2809,8 +2809,11 @@ def _result_text(result) -> str:
     if label == "PLANNED" and any(
         artifact.kind == 'geometry-preview' for artifact in getattr(result, 'artifacts', ())
     ):
-        from .result_text import facade_text
-        return facade_text(message)
+        from .result_text import facade_text, plain_message
+        # BUG-5194, 5201: what Done will warn of that the preview cannot show by itself
+        said = [plain_message(w) for w in getattr(result, "warnings", None) or ()
+                if str(w).startswith(("CAD.PATTERN.CIRCULAR:", "DIRECT.COMBINE.MERGE:"))]
+        return "\n".join([facade_text(message), *said])
     if label == "PLANNED":
         from .result_text import is_analysis, report_line
         if is_analysis(result):
@@ -3871,6 +3874,7 @@ def show_options(
     rows = {}
     row_forms = {}  # A1-13: the form layout each field's row sits in, for its error line
     field_notes = {}  # A1-13: field name -> the error QLabel shown under it
+    reverted_notes = set()  # BUG-5185: refused text the box has since put back to its number
     typed_notes = set()  # BUG-3149: the notes the typed-value check set, the only ones it may lift
 
     committing = [False]
@@ -3878,6 +3882,7 @@ def show_options(
     #: message, which Done quotes when it refuses to commit a failed preview.
     preview_state = [lifecycle.PREVIEW_NONE]
     refusal_shown = [""]  # M7 D-B076-4: the failed commit's text, lifted when a value changes
+    refused_target = [False]  # BUG-5135: the Target line carries "not applied"
     preview_detail = [""]
     #: BUG-1630: a preview-less tool's own refusal; a tool with a preview keeps it in ``preview_state``.
     invalid_flag = [False]
@@ -3915,6 +3920,7 @@ def show_options(
             status.setText(lost_pick_text())
             user_warning(f"[FoamCAD] {shown_title}: {lost_pick_text()}\n")
             return None
+        refuse_floor()  # BUG-5153: flushing the boxes is an edit, which takes the floor's note off
         if field_notes:  # D9 C11 (BUG-3019/3089/3099): a value refused beside its field blocks the commit
             text = refusal_text([note.accessibleName() for note in field_notes.values()],
                                 [note.text() for note in field_notes.values()])
@@ -3934,6 +3940,8 @@ def show_options(
             status.setText(text)
             user_warning(f"[FoamCAD] {shown_title}: {text}\n")
             return None
+        from .preview import hold_picture, settle_picture
+        hold_picture(document)  # BUG-5132: the view keeps its picture until the result is drawn
         clear_preview()
         # BUG-3562: a preview still running in the background belongs to the values before this commit; its
         # result came in after the commit (same model stamp once rebased) and replaced the commit's report with
@@ -3957,6 +3965,7 @@ def show_options(
                 committing[0] = False
                 final = _final_result(done_receipt)  # a refusal or crash is a FAILED result with its text
                 if closed[0]:
+                    settle_picture(document, final is not None and (final.succeeded or final.needs_review))
                     if after == "switch":  # the next tool opens on this selection once the commit is in
                         _reselect(document, switch_picks[0], final, then=_reselected)  # BUG-2349: sliced scan
                     if not cancel_noted[0] or (final is not None and (final.succeeded or final.needs_review)):
@@ -3994,6 +4003,8 @@ def show_options(
 
     def finish_apply(result, after=None, receipt=None):
         nonlocal baseline_stamp
+        from .preview import settle_picture
+        settle_picture(document, result is not None and (result.succeeded or result.needs_review))
         if result is not None and (result.succeeded or result.needs_review):
             baseline_stamp = model_stamp(document)
             held.clear()
@@ -4138,6 +4149,7 @@ def show_options(
         """A1-13: the field's error line goes on its next edit."""
         note = field_notes.pop(name, None)
         typed_notes.discard(name)
+        reverted_notes.discard(name)
         if note is None:
             return
         try:
@@ -4234,6 +4246,7 @@ def show_options(
                 text = gate[1]  # BUG-3375: the gate already leads with the refusal
             status.setText(text)
             show_target(tr('the value on screen was not applied: correct it, or press Esc to cancel it.'))
+            refused_target[0] = True  # BUG-5135: the line goes with the next edit
         elif action == "keep" and auto and reason != "drag_release":  # not routed: applying could freeze
             status.setText(tr("Press Enter or Done to apply."))
         elif action == "notice":
@@ -4256,6 +4269,7 @@ def show_options(
                 and _cancel_drag(dock)):
             return "drag"
         _cancel_drag(dock)
+        restore_view()  # BUG-5152
         if picking[0] is not None:
             stop_picking()  # picking modes are part of the tool
         pill = getattr(handle[0], 'pill', None) if handle[0] is not None else None
@@ -4565,10 +4579,44 @@ def show_options(
             if mode is not None:
                 rearm(mode)
 
+    handled = []  # BUG-5167: the fields the user has typed in, clicked or tabbed to
+    half_typed = {}  # BUG-5233: field -> (text, caret, value) of a number being typed when another window came in front
+
+    def keep_half_typed(watched, kind, event):
+        """BUG-5233: Qt rewrites a half-typed "1" as 1.000000 when another window comes in front, and it no longer
+        counted as typed: the next digits replaced it or were refused. The text and caret are back with the keyboard."""
+        if not isinstance(watched, QtWidgets.QAbstractSpinBox) or not hasattr(watched, "value"):
+            return
+        line = watched.lineEdit()
+        if kind == QtCore.QEvent.FocusOut:
+            if event.reason() == QtCore.Qt.ActiveWindowFocusReason and line.isModified():
+                half_typed[watched] = line.text(), line.cursorPosition(), watched.value()
+            return
+        if watched not in half_typed or kind == QtCore.QEvent.Wheel:
+            return
+        text, caret, value = half_typed.pop(watched)
+        if line.isModified() or abs(watched.value() - value) > 1e-9:
+            return  # typed on or set meanwhile
+        if kind == QtCore.QEvent.FocusIn and focus_selects_all(event.reason(), QtCore.Qt):
+            return  # clicked or tabbed to: typing replaces the value
+        line.setText(text)
+        line.setModified(True)
+        line.setCursorPosition(caret)
+
     def field_interaction(watched, event):
         kind = event.type()  # BUG-2566: read once; every event of every field passes here
         if kind not in interaction_kinds:
             return False
+        keep_half_typed(watched, kind, event)
+        if watched not in handled and (kind == QtCore.QEvent.KeyPress or kind == QtCore.QEvent.FocusIn
+                                       and focus_selects_all(event.reason(), QtCore.Qt)):
+            handled.append(watched)
+            if kind == QtCore.QEvent.KeyPress and event.text() and event.text() in _VALUE_START_KEYS:
+                # BUG-5167: a value set while the form was opening took the selection away, so the first digit
+                # landed in front of the old value (12 before 5 gave 125). The first key replaces the shown value.
+                line = watched.lineEdit() if hasattr(watched, "lineEdit") else None
+                if line is not None and not line.hasSelectedText() and line.cursorPosition() == 0:
+                    _select_all(watched)
         if (kind == QtCore.QEvent.FocusIn
                 and event.reason() != QtCore.Qt.PopupFocusReason):
             pending.begin(watched)
@@ -4593,6 +4641,7 @@ def show_options(
             name, reason = enter_problem(watched, widgets)
             if reason:
                 mark_field_error(name, reason, focus=False)
+                reverted_notes.add(name)
             return False
         if kind == QtCore.QEvent.KeyPress:
             key = event.key()
@@ -5082,6 +5131,13 @@ def show_options(
         preview_state[0] = state
         preview_detail[0] = detail
         show_state_icon(state)
+        if state == lifecycle.PREVIEW_ERROR:
+            restore_view()  # BUG-5152: a refused size does not leave the view moved
+
+    def restore_view():
+        put_back = getattr(handle[0], 'restore_view', None) if handle[0] is not None else None
+        if put_back is not None and not getattr(handle[0], 'moving', False):
+            put_back()
 
     def show_state_icon(state):
         key = {lifecycle.PREVIEW_PENDING: 'pending', lifecycle.PREVIEW_READY: 'ready',
@@ -5133,6 +5189,11 @@ def show_options(
     def request_preview():
         if closed[0] or preview is None:
             return
+        if refused_target[0]:
+            refused_target[0] = False
+            show_target()
+        if refuse_floor():
+            return
         set_state(lifecycle.PREVIEW_PENDING)  # the values on screen have no preview yet
         from .preview_jobs import busy, cancel as cancel_background_preview, likely_heavy, PENDING_TEXT
         if likely_heavy(document):
@@ -5177,6 +5238,30 @@ def show_options(
         from .preview import clear
         preview_timer.stop()
         clear()
+
+    floor_notes = set()
+
+    def refuse_floor():
+        """BUG-5153: a size dragged back past zero stops at its floor (0.0001 mm) and built a wall or a feature of
+        that size; say so instead, with no preview and nothing for Done to apply."""
+        from .manipulator import SCALES, at_floor, dimensions
+
+        for field in dimensions(fields):
+            widget, units = widgets[field.name]
+            row = rows.get(field.name)
+            if row is None or row[1].isHidden() or not at_floor(
+                    field, widget.value() * (SCALES[units.currentText()] if units else 1.0)):
+                if field.name in floor_notes:
+                    floor_notes.discard(field.name)
+                    clear_field_error(field.name)
+                continue
+            clear_preview()
+            floor_notes.add(field.name)
+            if field.name not in field_notes:
+                mark_field_error(field.name, tr("Too small to make anything: drag or type a size above %g.")
+                                 % field.minimum, focus=False)
+            return True
+        return False
 
     def end_interaction():
         if closed[0]:
@@ -5967,6 +6052,8 @@ def show_options(
                     return
                 if current is not None and (panel.isAncestorOf(current) or current.window() is not window):
                     return
+                if isinstance(current, (QtWidgets.QLineEdit, QtWidgets.QAbstractSpinBox)):
+                    return  # BUG-5167: the value box in the view is being typed in; its next digit replaced the first
                 if current is None or current is _view_widget(window) or _view_widget(window).isAncestorOf(current):
                     target.setFocus(QtCore.Qt.OtherFocusReason)
                     _select_untyped(target)
@@ -6003,6 +6090,15 @@ def show_options(
                     if signal is not None:
                         signal.connect(lambda *_: clear_invalid())
                         break
+    def field_edited(name):
+        """A1-13: the field's error line goes. BUG-5185: and one about text another box has already put back: that
+        box shows a number again, and the user has gone on to another field (Done at once stays refused)."""
+        clear_field_error(name)
+        for other in list(reverted_notes):
+            problem = getattr(widgets[other][0], "_foamcad_problem", None)
+            if problem is not None and not problem():
+                clear_field_error(other)
+
     for name, (widget, units) in widgets.items():  # A1-13: an error line lifts on the field's next edit
         controls = [widget, units]
         if isinstance(widget, QtWidgets.QAbstractSpinBox):
@@ -6013,7 +6109,7 @@ def show_options(
             for signal_name in ('textEdited', 'valueChanged', 'currentIndexChanged', 'toggled'):
                 signal = getattr(control, signal_name, None)
                 if signal is not None:
-                    signal.connect(lambda *_, key=name: clear_field_error(key))
+                    signal.connect(lambda *_, key=name: field_edited(key))
                     break
     dock._foamcad_mark_field_error = mark_field_error
     dock._foamcad_mark_faces = lambda refs, rgb=MARK_TINT: mark_faces(refs, rgb, owner=dock)  # A6-17: ([]) clears

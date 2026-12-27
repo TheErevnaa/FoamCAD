@@ -592,7 +592,11 @@ class _PanelFollowsDocument:
     def slotActivateDocument(self, _document):  # noqa: N802 - FoamCAD API
         assembly_ui.qt()[0].QTimer.singleShot(0, refresh)
 
-    def slotDeletedDocument(self, _document):  # noqa: N802 - FoamCAD API
+    def slotDeletedDocument(self, document):  # noqa: N802 - FoamCAD API
+        if _SESSION and getattr(getattr(document, "Document", document), "Name", None) == _SESSION["doc"]:
+            _SESSION.clear()  # BUG-5158: the bar and the Esc hook go with the document being edited
+            _remove_bar()
+            _remove_escape()
         assembly_ui.qt()[0].QTimer.singleShot(0, refresh)
 
 

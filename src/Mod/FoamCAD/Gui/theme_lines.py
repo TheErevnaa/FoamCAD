@@ -61,6 +61,99 @@ def updated_line_colour(current, background):
     return None if wanted == current else wanted
 
 
+#: BUG-5160: the Draft preferences for text and dimension colour; the stock values are black or near-black
+DRAFT = "User parameter:BaseApp/Preferences/Mod/Draft"
+ANNOTATION_KEYS = ("DefaultTextColor", "DefaultAnnoLineColor")
+ANNOTATION_STOCK = (0x000000FF, 0x212529FF, STOCK_LINE, WHITE)
+#: BUG-5160 / 5188: an object that is only vertices is drawn at least this large
+POINT_SIZE = 5.0
+
+
+def updated_annotation_colour(current, wanted):
+    """The new text / dimension colour, or None to keep *current* (the user's own, or already *wanted*)."""
+    return wanted if current in ANNOTATION_STOCK and current != wanted else None
+
+
+def only_vertices(obj) -> bool:
+    """BUG-5232: asked by type and count; the lists of a large body's vertices and edges took seconds."""
+    shape = getattr(obj, "Shape", None)
+    if shape is None or shape.isNull() or shape.ShapeType not in ("Vertex", "Compound"):
+        return False
+    return shape.countElement("Edge") == 0 and shape.countElement("Vertex") > 0
+
+
+def show_vertex_objects(document, names) -> None:  # pragma: no cover - FoamCAD
+    """BUG-5160 / 5188: a new point (Draft point, 3D sketch point) gets the background's line colour and a size
+    that can be seen; its stock near-black 2 px vertex could not."""
+    wanted = _current_wanted()
+    for name in names:
+        obj = document.getObject(name)
+        view = getattr(obj, "ViewObject", None)
+        if (wanted is None or view is None or not only_vertices(obj) or not hasattr(view, "PointColor")
+                or not follows_background(view.PointColor, wanted)):
+            continue
+        view.PointColor = as_tuple(wanted)
+        view.PointSize = max(float(view.PointSize), POINT_SIZE)
+
+
+def _point_nodes(view):  # pragma: no cover - FoamCAD
+    """(material, draw style) of the vertices a Part view provider draws, or None."""
+    from pivy import coin  # noqa: PLC0415
+
+    search = coin.SoSearchAction()
+    search.setType(coin.SoType.fromName("SoBrepPointSet"))
+    search.setSearchingAll(True)
+    search.apply(view.RootNode)
+    path = search.getPath()
+    if path is None or path.getLength() < 2:
+        return None
+    group = path.getNodeFromTail(1)
+    nodes = [group.getChild(i) for i in range(group.getNumChildren())]
+    material = [n for n in nodes if n.getTypeId() == coin.SoMaterial.getClassTypeId()]
+    style = [n for n in nodes if n.getTypeId() == coin.SoDrawStyle.getClassTypeId()]
+    return (material[0], style[0]) if material and style else None
+
+
+def show_points_style(on) -> int:  # pragma: no cover - FoamCAD
+    """BUG-5172: while the Points style is on, the vertices are the whole picture: draw them in the background's
+    line colour. Coin nodes only, so no property and no file changes; off puts the properties' look back."""
+    import FoamGui  # noqa: PLC0415
+
+    gui_doc = FoamGui.activeDocument()
+    wanted = _current_wanted()
+    if gui_doc is None or wanted is None:
+        return 0
+    changed = 0
+    for obj in gui_doc.Document.Objects:
+        view = getattr(obj, "ViewObject", None)
+        if view is None or not hasattr(view, "PointColor") or not follows_background(view.PointColor, wanted):
+            continue
+        nodes = _point_nodes(view)
+        if nodes is None:
+            continue
+        material, style = nodes
+        material.diffuseColor.setValue(*as_tuple(wanted if on else packed(view.PointColor))[:3])
+        style.pointSize = max(float(view.PointSize), POINT_SIZE) if on else float(view.PointSize)
+        changed += 1
+    return changed
+
+
+def _watch_points_style(tries=20):  # pragma: no cover - FoamCAD
+    """Follow the check mark of Std_DrawStyle > Points (it follows the active view). Its actions exist once the
+    menus do, after InitGui."""
+    import FoamGui  # noqa: PLC0415
+    from PySide import QtCore  # noqa: PLC0415
+
+    command = FoamGui.Command.get("Std_DrawStyle")
+    actions = command.getAction() if command is not None else []
+    for action in actions:
+        if action.objectName() == "Std_DrawStylePoints":
+            action.toggled.connect(lambda on: QtCore.QTimer.singleShot(0, lambda: show_points_style(on)))
+            return
+    if tries:
+        QtCore.QTimer.singleShot(1000, lambda: _watch_points_style(tries - 1))
+
+
 #: line and point colours of a view object that follow the background (BUG-4640)
 FOLLOWING = ("LineColor", "PointColor")
 
@@ -107,7 +200,12 @@ def recolour_document(gui_doc, wanted, edges_decide=False) -> int:  # pragma: no
         array = getattr(view, "LineColorArray", None) or ()
         if len({tuple(c) for c in array}) > 1:
             continue  # per-edge colours from the file (ISSUE-22)
-        names = names_to_recolour({name: getattr(view, name, None) for name in FOLLOWING}, wanted, edges_decide)
+        colours = {name: getattr(view, name, None) for name in FOLLOWING}
+        names = names_to_recolour(colours, wanted, edges_decide)
+        if not names and edges_decide:
+            names = names_to_recolour(colours, wanted)
+            if names and not only_vertices(obj):  # asked only where it decides (BUG-5232)
+                names = []
         for name in names:
             setattr(view, name, as_tuple(wanted))
         changed += bool(names)
@@ -140,6 +238,13 @@ def apply_line_colour(group):  # pragma: no cover - FoamCAD
         group.SetUnsigned(LINE_KEY, new)
     if group.GetUnsigned(LINE_KEY, STOCK_LINE) in (WHITE, BLACK):
         recolour_open_documents(line_colour_for(background))  # BUG-4640
+    import FoamApp  # noqa: PLC0415
+
+    draft = FoamApp.ParamGet(DRAFT)
+    for key in ANNOTATION_KEYS:  # BUG-5160
+        colour = updated_annotation_colour(draft.GetUnsigned(key, BLACK), line_colour_for(background))
+        if colour is not None:
+            draft.SetUnsigned(key, colour)
 
 
 def _current_wanted():  # pragma: no cover - FoamCAD
@@ -152,6 +257,27 @@ def _current_wanted():  # pragma: no cover - FoamCAD
 
 
 class _OpenObserver:  # pragma: no cover - FoamCAD
+    new: dict = {}  # document Name -> names of objects just made
+
+    def slotCreatedObject(self, obj):  # noqa: N802 - BUG-5160: points of every tool, stock Draft ones too
+        from PySide import QtCore  # noqa: PLC0415
+
+        document = obj.Document
+        if getattr(document, "Restoring", False):
+            return  # an opened file keeps its look
+        if not self.new:
+            QtCore.QTimer.singleShot(0, self._show_new)  # once the object has its shape and view
+        self.new.setdefault(document.Name, []).append(obj.Name)
+
+    def _show_new(self):
+        import FoamApp  # noqa: PLC0415
+
+        made, documents = dict(self.new), FoamApp.listDocuments()
+        self.new.clear()
+        for name, names in made.items():
+            if name in documents:
+                show_vertex_objects(documents[name], names)
+
     """BUG-4640: a document opened later gets the same treatment once its view objects exist."""
 
     def slotCreatedDocument(self, doc):  # noqa: N802 - BUG-4770: no restore-finished slot reaches Python
@@ -201,6 +327,7 @@ def install_theme_lines():  # pragma: no cover - FoamCAD
     if _open_observer is None:
         _open_observer = _OpenObserver()
         FoamApp.addDocumentObserver(_open_observer)
+        _watch_points_style()
     from .canvas_theme import install_theme_guard  # noqa: PLC0415 - BUG-4633: the theme's own guard, same turn
 
     install_theme_guard()

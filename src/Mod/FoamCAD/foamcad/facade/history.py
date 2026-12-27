@@ -210,13 +210,19 @@ _STATES_DOCUMENTS = 8
 
 #: Output properties and per-object state that do not feed the shape.
 _SKIP_TYPES = frozenset({"Part::PropertyPartShape", "Part::PropertyShapeHistory", "Materials::PropertyMaterial"})
-_SKIP_NAMES = frozenset({"Shape", "Proxy", "ShapeMaterial", "Label", "Label2", "Visibility"})
+_SKIP_NAMES = frozenset({"Shape", "Proxy", "ShapeMaterial", "Label", "Label2", "Visibility",
+                         # BUG-5189: caches the core writes when a shape or a group is read
+                         "_ElementMapVersion", "_Part_ShapeCache"})
 _ADDRESS = re.compile(r"0x[0-9a-fA-F]{6,}")
 
 
 def _shape_of(obj: Any) -> Any:
     shape = getattr(obj, "Shape", None)
     try:
+        # BUG-5189: a link or link array has no Shape of its own; each read builds a new one, which never compares
+        # equal. What it shows follows from its properties and the shapes it links, which are compared too.
+        if shape is not None and "Shape" not in getattr(obj, "PropertiesList", ("Shape",)):
+            return None
         return None if shape is None or shape.isNull() else shape
     except Exception:  # noqa: BLE001
         return None
@@ -253,10 +259,13 @@ def _state_in_properties(obj: Any) -> bool:
 
     True for a native feature, and for a Python feature whose proxy class says so (``STATE_IN_PROPERTIES``):
     BUG-3632, a redo on a 409-face import recomputed every Pull and Direct Edit node it restored (25-45 s each),
-    because no Python feature could be purged.
+    because no Python feature could be purged. BUG-5189: FoamCAD's own features and Draft's all do; a sketch area,
+    a pattern or an offset surface that was computed again gave every later feature of the redo a new input, and a
+    Shell, Fillet or Merge made from the old one came back in error, empty or as another body.
     """
     proxy = getattr(obj, "Proxy", None)
-    return proxy is None or bool(getattr(type(proxy), "STATE_IN_PROPERTIES", False))
+    return (proxy is None or type(proxy).__module__.split(".")[0] in ("foamcad", "draftobjects")
+            or bool(getattr(type(proxy), "STATE_IN_PROPERTIES", False)))
 
 
 def _params(obj: Any) -> Any:
@@ -360,6 +369,10 @@ def _same_inputs(recorded: tuple, current: tuple) -> bool:
 
 def _holds_recorded_state(obj: Any, held: dict) -> bool:
     """True if what `obj` holds now (shape, input shapes, properties) is a state it was recorded up to date in."""
+    # BUG-5190: a plain group computes nothing. Left Touched, it had a feature made from the group built again, with
+    # the members the group has got since: another body than the one the redo had just brought back.
+    if getattr(obj, "TypeId", "") == "App::DocumentObjectGroup":
+        return True
     rows = held.get(obj.Name)
     if not rows:
         return False

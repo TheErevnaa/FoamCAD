@@ -3,10 +3,13 @@
 
 * A circular face gets an exact revolved cap: a spherical cap through the outline (the default) or half an
   ellipsoid (``elliptical``, whose edge is tangent to the side wall). Both are analytic faces.
+* A convex face with four straight edges (a rectangle, a trapezoid) gets one Bezier patch: a single smooth bulge with
+  no creases, its apex at the height (BUG-5204), never outside the outline (BUG-5196).
 * Any other planar outline (polygon, slot, rounded rectangle) is lofted through copies of the outline (24, doubled until the volume settles to 1e-7)
   scaled about the face centroid and ends in the apex vertex. ``continuous`` (or ``elliptical``) makes the
   scale follow an ellipse, so the dome leaves the outline tangent to the side faces; otherwise it follows the
-  spherical cap of the equal-area circle. The lofted dome is a B-spline surface; its volume matches the closed
+  spherical cap of the equal-area circle, up to that circle's radius; a taller one follows the ellipse too, as the
+  cap would bulge out past the outline (BUG-5196). The lofted dome is a B-spline surface; its volume matches the closed
   form to 1e-4 relative.
 
 The dome grows along the face's outward normal; ``reverse`` builds it inward and cuts it. On a face with holes
@@ -21,6 +24,7 @@ import math
 from ..facade.envelope import OperationArtifact
 from .feature_common import check_solid, cut_refined, face_of, fuse_refined, publish, refuse
 from .handlers import GeometryError, HandlerContext, _foamcad, _require
+from .safe_solid import solid_from_shell
 from .units import to_mm
 
 OP = "CAD.DOME"
@@ -57,6 +61,41 @@ def _cap_solid(radius: float, height: float, elliptical: bool):
     return profile.revolve(V(0, 0, 0), V(0, 0, 1), 360.0)
 
 
+def _quad_of(face):
+    """The four corners, in order, of a convex face with four straight edges; else None."""
+    wire = face.OuterWire
+    if len(wire.Edges) != 4 or any(e.Curve.TypeId != "Part::GeomLine" for e in wire.Edges):
+        return None
+    corners = [v.Point for v in wire.OrderedVertexes]
+    if len(corners) != 4:
+        return None
+    turns = [(corners[i - 1] - corners[i - 2]).cross(corners[i] - corners[i - 1]) for i in range(4)]
+    return corners if all(t.Length > 1e-9 and t.dot(turns[0]) > 0 for t in turns) else None
+
+
+def _patch_solid(face, corners, normal, height: float):
+    """One biquadratic Bezier patch over a four-cornered face: flat along the outline, ``height`` high in the middle."""
+    import Part  # noqa: PLC0415
+
+    p0, p1, p2, p3 = corners
+    surface = Part.BezierSurface()
+    surface.increase(2, 2)
+    for i in range(3):
+        a = p0 + (p1 - p0) * (i / 2.0)
+        b = p3 + (p2 - p3) * (i / 2.0)
+        for j in range(3):
+            pole = a + (b - a) * (j / 2.0)
+            if i == 1 and j == 1:
+                pole = pole + normal * (4.0 * height)  # the middle pole weighs 1/4 at the middle of the patch
+            surface.setPole(i + 1, j + 1, pole)
+    shell = Part.makeShell([surface.toShape(), face.copy()])
+    shell.sewShape()
+    solid = solid_from_shell(shell)
+    if solid.Volume < 0:
+        solid.reverse()
+    return solid
+
+
 def _loft_solid(face, normal, height: float, tangent: bool, sections: int = SECTIONS):
     """A dome over any planar outline: scaled copies of the outer wire, ending in the apex vertex."""
     import Part  # noqa: PLC0415
@@ -66,6 +105,7 @@ def _loft_solid(face, normal, height: float, tangent: bool, sections: int = SECT
     area = face.Area
     a_eq = math.sqrt(area / math.pi)
     big = (a_eq ** 2 + height ** 2) / (2.0 * height)
+    tangent = tangent or height > a_eq * (1.0 + 1e-9)
     wires = []
     for k in range(sections):
         if tangent:
@@ -81,6 +121,20 @@ def _loft_solid(face, normal, height: float, tangent: bool, sections: int = SECT
         wires.append(wire)
     apex = Part.Vertex(centre + normal * height)
     return Part.makeLoft(wires + [apex], True, False, False)
+
+
+def _no_loft(face, normal, height: float, tangent: bool, ref: str):
+    """BUG-5199: the refusal of a dome the kernel cannot loft, with a height that does work when one was found."""
+    for share in (0.5, 0.25, 0.1):
+        try:
+            tool = _loft_solid(face, normal, height * share, tangent)
+            if tool.isValid() and tool.Volume > 0:
+                return GeometryError(f"{OP}: the dome on {ref} could not be built at {height:g} mm; "
+                                     f"{height * share:g} mm can be built")
+        except Exception:  # noqa: BLE001 - not at this height either
+            pass
+    return GeometryError(f"{OP}: a dome cannot be built over the outline of {ref}, at this height or a smaller one; "
+                         f"pick a face with a simpler outline, such as a rectangle or a circle")
 
 
 def dome(ctx: HandlerContext) -> None:
@@ -115,9 +169,15 @@ def dome(ctx: HandlerContext) -> None:
             ctx.warnings.append(f"{OP}: continuous applies to non-circular outlines; the circular face {ref} "
                                 f"uses {'the elliptical' if elliptical else 'a spherical'} dome (tick elliptical "
                                 f"for a dome tangent to the side wall)")
+    elif not (elliptical or continuous) and (corners := _quad_of(outline)) is not None:
+        tool = _patch_solid(outline, corners, direction, height)
+        form = "spherical"
     else:
         tangent = elliptical or continuous
-        tool = _loft_solid(outline, direction, height, tangent)
+        try:
+            tool = _loft_solid(outline, direction, height, tangent)
+        except Exception as exc:  # noqa: BLE001 - OCCT cannot loft over this outline
+            raise _no_loft(outline, direction, height, tangent, ref) from exc
         # BUG-913: no analytic surface passes through a general outline, so refine the loft until it stops moving
         # (volume change below 1e-7 between a section count and its double, at most 192 sections).
         for sections in (2 * SECTIONS, 4 * SECTIONS, 8 * SECTIONS):

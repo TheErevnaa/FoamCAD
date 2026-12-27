@@ -27,6 +27,10 @@
 
 #include <Bnd_Box.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <Mod/Part/App/FCBRepAlgoAPI_Cut.h>
 #include <Mod/Part/App/FCBRepAlgoAPI_Common.h>
 #include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -287,6 +291,37 @@ std::vector<LineSet> DrawGeomHatch::getTrimmedLines(DrawViewPart* source, std::v
                                                     Base::Vector3d hatchOffset)
 {
     TopoDS_Face face = extractFace(source, iface);
+    TopoDS_Shape area = face;
+    // a face of a view has one wire; the faces drawn inside it (holes, bosses) are not part of it
+    Bnd_Box outline;
+    BRepBndLib::AddOptimal(face, outline);
+    GProp_GProps props;
+    BRepGProp::SurfaceProperties(face, props);
+    const double size = std::fabs(props.Mass());
+    const int count = static_cast<int>(source->getFaceGeometry().size());
+    for (int i = 0; i < count; ++i) {
+        if (i == iface) {
+            continue;
+        }
+        TopoDS_Face other = extractFace(source, i);
+        if (other.IsNull()) {
+            continue;
+        }
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(other, box);
+        BRepGProp::SurfaceProperties(other, props);
+        if (std::fabs(props.Mass()) >= size || outline.IsOut(box.CornerMin()) || outline.IsOut(box.CornerMax())) {
+            continue;
+        }
+        FCBRepAlgoAPI_Cut cut(area, other);
+        if (cut.IsDone() && !cut.Shape().IsNull()) {
+            area = cut.Shape();
+        }
+    }
+    TopExp_Explorer explorer(area, TopAbs_FACE);
+    if (explorer.More()) {
+        face = TopoDS::Face(explorer.Current());
+    }
     return getTrimmedLines(
         source,
         lineSets,

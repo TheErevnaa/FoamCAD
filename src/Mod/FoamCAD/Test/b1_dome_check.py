@@ -75,8 +75,7 @@ if check(r.succeeded, "continuous succeeds: " + str(getattr(r, "message", ""))[:
 r = env.run("CAD.DOME", face=face, height=mm(6), name="DomeS")
 if check(r.succeeded, "default (spherical-profile) succeeds"):
     out = env.last(r)
-    a2 = 400 / math.pi
-    expect = 400 * 6 * (3 * a2 + 36) / (6 * a2)
+    expect = 4.0 / 9.0 * 400 * 6  # BUG-5204: four straight edges take one smooth patch
     check(close(out.Shape.Volume - v0, expect, 1e-4), f"added volume {out.Shape.Volume - v0:.4f} = {expect:.4f}")
 print("[5] refusals")
 env = Env("B1DomeRefuse")

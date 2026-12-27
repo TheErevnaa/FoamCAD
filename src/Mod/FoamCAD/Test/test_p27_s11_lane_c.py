@@ -137,7 +137,7 @@ class ComponentScaleCombine(unittest.TestCase):
     def test_run_checks_before_the_handler(self):
         source = (ROOT / "foamcad" / "cad" / "linked_edit.py").read_text(encoding="utf-8")
         body = source[source.index("def run(ctx, handler)"):]
-        self.assertLess(body.index("refuse_components("), body.index("_run_scale(ctx, handler)"))
+        self.assertLess(body.index("refuse_components("), body.index("_run_scale(ctx, handler"))
 
 
 class ViewPickedJointReference(unittest.TestCase):

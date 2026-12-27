@@ -70,11 +70,13 @@ CHANGESET_GAPS = frozenset({"CAD.CAMERA.SET", "CAD.CAMERA.DELETE", "CAD.SCENE.EN
 #: annotations' view providers; routed, apply was refused with "the GUI module is not loaded".
 #: D-B087-1/-2: CAD.BIM.SECTION_PLANE's size and symbol live on its view provider (Arch reads DisplayLength /
 #: DisplayHeight there); routed, the replica had none, so the plane was 1 mm by 1 mm and the GUI copy drew nothing.
+#: BUG-5161: an axis draws its bubbles from its view provider, which only Arch gives it, in the GUI process as it is
+#: made; routed, the grid arrived as plain lines with no letters or numbers.
 #: DOC.REFERENCES.LOCATE opens the file it links to. Routed (since BUG-4773), only the worker opened it: the link of
 #: the user's document led to a file that was not open and stayed on the list of missing references.
 GUI_PROCESS = frozenset({"DRAWING.EXPORT.SVG", "DRAWING.EXPORT.PDF", "DRAWING.PRINT", "CAD.DISPLAY.SET",
                          "PUB.FOAMMESH_HANDOVER", "DRAFT.ANNOTATION_STYLE", "CAD.BIM.SECTION_PLANE",
-                         "DOC.REFERENCES.LOCATE"})
+                         "DOC.REFERENCES.LOCATE", "CAD.BIM.GRID", "CAD.BIM.AXIS"})
 #: BUG-4779, BUG-4812: `instant-ops.json` was measured on small fixtures, so every instant op states here how large
 #: the shapes it works on may be: (which shapes, most faces of them together), or in words why size does not matter.
 #: Above the limit it is routed. `Test/test_instant_rules.py` fails for an instant op without an entry.

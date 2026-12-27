@@ -330,7 +330,8 @@ class Dome(_FeatureTool):
         if face is None:
             return
         fields = (
-            OptionField("height", "Height", default=5.0, minimum=0.0001, help="Height above the face"),
+            OptionField("height", "Height", default=5.0, minimum=0.0001, help="Height above the face",
+                        axis="normal"),  # BUG-5149: on the picked face, not along Z as a box's height
             OptionField("reverse", "Dent", "bool", False, help="Press the dome into the part"),
             OptionField("elliptical", "Elliptical", "bool", False, group="More",
                         help="Half-ellipsoid, tangent to the side wall, instead of a spherical cap"),

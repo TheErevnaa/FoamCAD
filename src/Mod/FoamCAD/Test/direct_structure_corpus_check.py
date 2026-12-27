@@ -574,6 +574,8 @@ def certify_stack_reorder(facade, graph, doc):
         tol = float(truth["tolerance_basis"]["derived_tol_rel"])
         permitted = bool(truth["expect"]["reorder_permitted"])
         golden = analytic["volume_mm3"]
+        for other in doc.Objects:  # all boxes stand in one place: the pull would join them (BUG-5140)
+            other.Visibility = False
 
         box = run(facade, graph, "CAD.PRIMITIVE.CREATE",
                   name=_name("RB", case.name), **_box_params(truth["base"]))

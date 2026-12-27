@@ -784,6 +784,15 @@ class SurfacePlanarFeature(_Feature):
         obj.Shape = planar(shapes, float(obj.Tolerance))[0]
 
 
+def _referenced(profile, obj, subs, reverse):
+    """BUG-5136: the unit direction an edge or face of ``obj`` gives, in the frame of ``profile``'s shape."""
+    from ..direct.pull_result import reference_direction  # noqa: PLC0415 - direct imports this package
+    from .partdesign import container_frame  # noqa: PLC0415
+
+    vector = container_frame(profile).Rotation.inverted().multVec(reference_direction(obj, subs))
+    return [-c if reverse else c for c in vector]
+
+
 class SurfaceProfileFeature(_Feature):
     @staticmethod
     def setup(obj, profile, kind, data):
@@ -803,6 +812,13 @@ class SurfaceProfileFeature(_Feature):
         import json  # noqa: PLC0415
 
         data = json.loads(obj.Data)
+        link = getattr(obj, "DirectionLink", None)
+        if link:  # BUG-5136: the direction follows its reference; the height is as stored
+            length = math.sqrt(sum(c * c for c in data["vector"]))
+            vector = [c * length for c in _referenced(obj.Profile[0][0], link[0], list(link[1]), obj.DirectionReversed)]
+            if vector != data["vector"]:
+                data["vector"] = vector
+                obj.Data = json.dumps(data)
         path = curve_of(_group(obj.Path)) if len(obj.Path) else None
         profile = curve_of(_group(obj.Profile), obj.Kind == "extrude")
         shape, _ = profile_surface(profile, obj.Kind, path=path, **data)
@@ -956,6 +972,7 @@ def surface_profile(ctx: HandlerContext) -> None:
     # M7 O1: several edges of one curve (Pull on a picked chain of sketch lines) make one profile.
     refs = _curve_refs(ctx, "profile", op)
     links = [link for found, _ in refs for link in found]
+    reference = None
     ref = refs[0][1] if len(refs) == 1 else [r for _, r in refs]
     symmetric = bool(params.get("symmetric", False))
     data, path_links, path_ref = {"symmetric": symmetric}, [], None
@@ -966,7 +983,19 @@ def surface_profile(ctx: HandlerContext) -> None:
                 raise GeometryError(f"{op}: length is required for kind=extrude")
             length = _length(params, "length", op)
             direction = params.get("direction", "normal")
-            if isinstance(direction, str) and direction.lower() == "normal":
+            reverse = bool(params.get("reversed", False))
+            if isinstance(direction, str) and direction.upper() not in AXES and direction.lower() != "normal":
+                from ..direct.pull_result import direction_reference  # noqa: PLC0415
+
+                try:
+                    reference = direction_reference(_doc(ctx), direction)
+                    unit = _referenced(links[0][0], *reference, False) if reference else None
+                except ValueError as exc:
+                    raise input_error(GeometryError(f"{op}: {exc}")) from None
+                if reference is None:
+                    raise input_error(GeometryError(f"{op}: direction must be 'normal', X, Y, Z, [x, y, z] or "
+                                                    "'Obj.EdgeN' / 'Obj.FaceN'"))
+            elif isinstance(direction, str) and direction.lower() == "normal":
                 unit = plane_normal(wire)
             elif isinstance(direction, str) and direction.upper() in AXES:
                 unit = tuple(1.0 if a == direction.upper() else 0.0 for a in AXES)
@@ -977,6 +1006,8 @@ def surface_profile(ctx: HandlerContext) -> None:
                 unit = tuple(float(c) / n for c in direction)
             else:
                 raise input_error(GeometryError(f"{op}: direction must be 'normal', X, Y, Z or [x, y, z]"))
+            if reverse:
+                unit = [-c for c in unit]
             data["vector"] = [c * length for c in unit]
         elif kind == "revolve":
             base, axis_dir, axis_name = _axis(ctx, params, op)
@@ -996,6 +1027,10 @@ def surface_profile(ctx: HandlerContext) -> None:
         _fail(op, exc)
     obj = _doc(ctx).addObject("Part::FeaturePython", params.get("name", "ProfileSurface"))
     SurfaceProfileFeature.setup(obj, links, kind, {"json": json.dumps(data), "path": path_links})
+    if reference:
+        obj.addProperty("App::PropertyLinkSubGlobal", "DirectionLink", "Profile", "The direction follows this")
+        obj.addProperty("App::PropertyBool", "DirectionReversed", "Profile", "Against the reference")
+        obj.DirectionLink, obj.DirectionReversed = reference, reverse
     from .partdesign import stand_in_body  # noqa: PLC0415 - partdesign imports this package
 
     stand_in_body(ctx, obj, [o for o, _ in links + path_links])  # BUG-4987

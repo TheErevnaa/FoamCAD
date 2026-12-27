@@ -1784,7 +1784,9 @@ def _tighten_blend(obj, base) -> None:
     from .tolerance_health import FLOOR, REFINE_GROWTH, tightened  # noqa: PLC0415
 
     carried = _max_tolerance(obj.Shape)
-    if carried <= REFINE_GROWTH * max(_max_tolerance(base.Shape), FLOOR):
+    # BUG-5210: a small tolerance is the kernel's own measure of its blend; recomputed, it came out 5 % short of the
+    # curve it covers and the sound round failed the self-intersection check ("InvalidCurveOnSurface")
+    if carried <= max(REFINE_GROWTH * max(_max_tolerance(base.Shape), FLOOR), 1e-3):
         return
     fixed = tightened(obj.Shape)
     if fixed is not None and _max_tolerance(fixed) < carried:
@@ -2297,6 +2299,35 @@ def _body_operand(ctx: HandlerContext, obj):
     return body
 
 
+def _refuse_same_body(ctx: HandlerContext, operands) -> None:
+    """BUG-5155, 5225: one body picked twice, by itself or through the Symmetry / Pattern group that holds it."""
+    from .group_input import HELPER  # noqa: PLC0415
+    from .relation_group import relation  # noqa: PLC0415
+
+    for i, first in enumerate(operands):
+        for j, second in enumerate(operands):
+            if i == j:
+                continue
+            if (first.Name == second.Name or relation(first) and second in first.Group
+                    or hasattr(first, HELPER) and second in first.OutList):  # the body made of a whole group
+                raise input_error(GeometryError(
+                    f"{ctx.command.command_id}: {second.Label} was picked twice, so both picks are the same body; "
+                    f"pick two different bodies."))
+
+
+def _say_apart(ctx: HandlerContext, obj, operands) -> None:
+    """BUG-5201: a Merge of bodies that do not touch is one object with separate solids; say so."""
+    if ctx.command.command_id not in ("DIRECT.COMBINE.MERGE", "CAD.BOOLEAN.FUSE"):
+        return
+    made = len(obj.Shape.Solids)
+    held = [len(o.Shape.Solids) for o in operands]
+    if made > 1 and (made >= sum(held) or max(held) == 1):
+        ctx.warnings.append(
+            f"{ctx.command.command_id}: {', '.join(o.Label for o in operands)} do not touch everywhere, so the result "
+            f"holds {made} separate solids. Tools such as Pull work on one solid at a time: undo, move the bodies "
+            f"together and merge again if one solid was meant.")
+
+
 def _boolean(ctx: HandlerContext, type_id: str, label: str) -> None:
     """The CAD.BOOLEAN.* handlers' body: read base / tool(s) / merge_gap / name / refine from the params."""
     base = _object(ctx, str(_require(ctx, "base")))
@@ -2305,6 +2336,7 @@ def _boolean(ctx: HandlerContext, type_id: str, label: str) -> None:
     else:
         tools = [_object(ctx, str(_require(ctx, "tool")))]
     base, *tools = (_body_operand(ctx, o) for o in (base, *tools))
+    _refuse_same_body(ctx, (base, *tools))
     for obj in (base, *tools):  # fix2: an object without a shape (the Scene, a light) was an internal error
         if getattr(obj, "Shape", None) is None:
             raise input_error(GeometryError(
@@ -2576,6 +2608,7 @@ def _boolean_of(ctx: HandlerContext, type_id: str, base, tools, gap, name: str, 
     else:
         raw = repaired[1]  # non-parametric: no volume filter to hang on it
     _report_attached_slivers(ctx, obj, gap)
+    _say_apart(ctx, obj, (base, *tools))
     # BUG-4560: the volumes are measured only when the rule needs them (a Cut whose topology did not change); a Fuse
     # or Common measured both on the owner thread for nothing (2 x 1.4 s on the pavilion's routed first edit)
     untouched = cut_removed_nothing(ctx.command.command_id, type_id, lambda: _volume_of(base.Shape),
@@ -3163,7 +3196,8 @@ def _open_edge(shape, edge) -> bool:
 
 
 def _blend_diagnosis(shape, type_id: str, indices: list[int], size: float, size2: float,
-                     size_param: str, found: "dict | None" = None, attempt_s: float = 0.0) -> str:
+                     size_param: str, found: "dict | None" = None, attempt_s: float = 0.0,
+                     shown: float = 1.0) -> str:
     """Why a blend failed, by re-trying parts of it on the base shape (BUG-057).
 
     OCCT says only "command not done". Tried here: each edge alone, then each
@@ -3173,6 +3207,9 @@ def _blend_diagnosis(shape, type_id: str, indices: list[int], size: float, size2
 
     `found`, when given, receives {"scope": "alone" | "pairs" | "selection", "edges": [1-based indices]}:
     the edges the diagnosis holds responsible (BUG-1462).
+
+    `shown` turns a size into the figure the user typed, where that is not the size itself (BUG-5154: an offset-face
+    chamfer types an offset, half the leg on a square edge).
 
     `attempt_s` is what the failed attempt on the whole selection cost. A trial that, at that rate, no longer
     fits in the time left is not started: an OCCT call cannot be interrupted, so the budget is checked before
@@ -3231,7 +3268,7 @@ def _blend_diagnosis(shape, type_id: str, indices: list[int], size: float, size2
     if alone:
         found.update(scope="alone", edges=list(alone))
         notes.append(
-            f"These edges fail even on their own at {size_param} {size:g} mm: "
+            f"These edges fail even on their own at {size_param} {size * shown:g} mm: "
             f"{'; '.join(_edge_label(i, edges[i]) for i in alone)}."
         )
     elif len(indices) > 1 and not out_of_time():
@@ -3264,10 +3301,10 @@ def _blend_diagnosis(shape, type_id: str, indices: list[int], size: float, size2
         if out_of_time():
             break
         if works(indices, size * factor):
-            notes.append(f"The same selection blends at {size_param} {size * factor:g} mm.")
+            notes.append(f"The same selection blends at {size_param} {size * factor * shown:g} mm.")
             break
     else:
-        notes.append(f"No {size_param} down to {size * 0.1:g} mm blends the whole selection.")
+        notes.append(f"No {size_param} down to {size * 0.1 * shown:g} mm blends the whole selection.")
     return " ".join(notes)
 
 
@@ -3387,7 +3424,8 @@ def _chamfer_offset_face(ctx: HandlerContext) -> None:
         _recompute(ctx, obj)
     except GeometryError as exc:
         raise GeometryError(f"{exc} Try a smaller offset or fewer edges. "
-                            f"{_blend_diagnosis(base.Shape, 'Part::Chamfer', indices, legs[0], legs[0], 'offset')}") from exc
+                            f"{_blend_diagnosis(base.Shape, 'Part::Chamfer', indices, max(legs), max(legs), 'offset', shown=offset / max(legs))}"
+                            ) from exc
     _record(ctx, obj)
     try:
         base.Visibility = False

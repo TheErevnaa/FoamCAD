@@ -141,10 +141,47 @@ class SurfaceProfile(_SurfaceTool):
                  "sweep": ("frenet",)}
         every = ("length", "direction", "axis", "angle", "symmetric", "frenet")
         _toggle(dock, "kind", lambda label: (shown[label.lower()], every))
+        _length_arrow(dock, picks)
         super().opened(dock, picks)
 
     def payload(self, picks, values):
         return p3.profile(picks, values)
+
+
+def _length_arrow(dock, picks):  # pragma: no cover - GUI
+    """BUG-5192: the Length arrow runs the way the extrude grows (`CAD.SURFACE.PROFILE`), from the profile to the
+    surface's far edge; before, it took the pick's normal and lay flat on a surface going up."""
+    from foamcad.cad.surface_create import AXES, curve_of, plane_normal  # noqa: PLC0415
+
+    def frame(_handle, name):
+        try:
+            values = dock._foamcad_values()
+            if name != "length" or str(values["kind"]).lower() != "extrude":
+                return None
+            ref = str(values.get("profile") or "")
+            obj_name, _, sub = ref.partition(".")
+            obj = FoamApp.ActiveDocument.getObject(obj_name)
+            wire = curve_of([(obj, [sub])], True)
+            direction = str(values["direction"])
+            unit = plane_normal(wire) if direction == "Normal" else tuple(float(a == direction) for a in AXES)
+            start = wire.Edges[0].valueAt(sum(wire.Edges[0].ParameterRange) / 2.0)
+            unit = FoamApp.Vector(*unit)
+            if values.get("symmetric"):  # half the length each way: the arrow's tip stays on the far edge
+                start -= unit * (float(p3.mm(values["length"]).value) / 2.0)
+            return tuple(start), tuple(unit)
+        except Exception:  # noqa: BLE001 - no profile yet, or one with no normal: the preview says so
+            return None
+
+    dock._foamcad_frame = frame
+
+    def moved(*_args):
+        handle = getattr(dock, "_foamcad_handle", None)
+        if handle is not None:
+            handle.rebuild()
+
+    for name, signal in (("kind", "currentIndexChanged"), ("symmetric", "toggled"), ("profile", "textChanged")):
+        getattr(dock._foamcad_fields[name][0], signal).connect(moved)
+    moved()
 
 
 class SurfaceUntrim(_SurfaceTool):

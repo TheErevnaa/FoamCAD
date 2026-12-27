@@ -36,6 +36,8 @@ def _links(obj, but=frozenset()) -> dict:
              if name not in but and obj.getTypeIdOfProperty(name) in _LINKS}
     if hasattr(obj, "InContainerFrame"):  # a Pull result stands in the part these are in
         found.update(Source=obj.Source, TargetBody=obj.TargetBody)
+        if hasattr(obj, "MoreBodies"):
+            found.update(MoreBodies=obj.MoreBodies)
     return found
 
 

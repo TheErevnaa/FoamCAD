@@ -35,9 +35,9 @@ from __future__ import annotations
 import FoamApp
 import FoamGui
 try:  # status-bar feedback for refusals (TI-B-011)
-    from .statusbar import user_error
+    from .statusbar import user_error, user_warning
 except ImportError:  # pragma: no cover - FoamCAD's flat module path
-    from statusbar import user_error  # type: ignore[no-redef]
+    from statusbar import user_error, user_warning  # type: ignore[no-redef]
 
 from foamcad.facade import Quantity
 
@@ -1036,6 +1036,9 @@ class _PlacementCommand(_SelectionCommand):
             return
         from .options_host import OptionField, show_options
         obj = selection[0]
+        if not hasattr(obj, "Placement"):  # BUG-5138: a Mirror or pattern group has no place of its own to move
+            user_warning(tr("[FoamCAD] Move: {name} is a group; pick one of its bodies.\n").format(name=obj.Label))
+            return
         entries = FoamGui.Selection.getSelectionEx()
         # PLAN-027 B (BUG-3780): a second body picked whole is not an Up to target (the body jumped onto it on
         # a bare Enter, and a third was ignored); Move places one body, so the others are refused by name.

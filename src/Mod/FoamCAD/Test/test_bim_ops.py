@@ -424,8 +424,8 @@ class HandlerTests(unittest.TestCase):
         self.doc.objects[level.Name] = level
         self.run_op("CAD.BIM.GRID", x_count=4, x_spacing=5000, y_count=2, y_spacing=4000, level=level.Name)
         x_axes, y_axes = self.arch.made[-2:]
-        self.assertEqual((x_axes.Length, y_axes.Length), (8000.0, 20000.0))
-        self.assertEqual(y_axes.Placement.Base.as_tuple(), (20000.0, 0.0, 0.0))  # its lines run back to X 0
+        self.assertEqual((x_axes.Length, y_axes.Length), (8000.0, 20600.0))  # BUG-5161: 600, a bubble, past the grid
+        self.assertEqual(y_axes.Placement.Base.as_tuple(), (20600.0, 0.0, 0.0))  # its lines run back to X 0
         self.assertEqual(level.members, [x_axes, y_axes])
 
     def test_hierarchy_kinds(self):

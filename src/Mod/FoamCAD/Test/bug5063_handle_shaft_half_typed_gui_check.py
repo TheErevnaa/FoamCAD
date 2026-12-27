@@ -286,12 +286,15 @@ def half_typed(title, way):
         if not check(dock is not None and name in dock._foamcad_fields, "%s: the tool opens" % label):
             return
         box, edit = dock._foamcad_fields[name][0], dock._foamcad_handle.pill.line_edit
-        before, undo0, volume0 = box.value(), doc.UndoCount, volume(doc)
+        undo0, volume0 = doc.UndoCount, volume(doc)
         type_text(edit, "3.")
+        settle(400)  # the panel follows every digit (BUG-5167)
+        check(edit.text() == "3." and box.value() == 3.0, "%s: the panel follows the digits, the text stays" % label,
+              "box %r, value %r" % (edit.text(), box.value()))
         with another_program(check, settle):
-            check(edit.text() == "3." and box.value() == before,
+            check(edit.text() == "3." and box.value() == 3.0,
                   "%s: half typed '3.', another program in front leaves it" % label,
-                  "box %r, value %r -> %r" % (edit.text(), before, box.value()))
+                  "box %r, value %r" % (edit.text(), box.value()))
             if way == "a click behind it":
                 box.setValue(4.4)
                 settle(400)

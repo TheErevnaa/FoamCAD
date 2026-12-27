@@ -1189,6 +1189,10 @@ class Sequence:
         top = kept.window()
         if top.focusWidget() is kept and _app().activeWindow() is not top:
             return  # the activation gate gives the window back with this focus
+        QtWidgets, now = _qt()[3], _focus_target()
+        fields = (QtWidgets.QAbstractSpinBox, QtWidgets.QLineEdit, QtWidgets.QComboBox)
+        if isinstance(now, fields) and not isinstance(kept, fields):
+            return  # BUG-5167: the tool a click opened took the keyboard since; its digits went back to the ribbon
         kept.setFocus(_qt()[0].Qt.FocusReason.OtherFocusReason)
         self.info["focus_kept"] = _describe(kept)
 
@@ -1584,6 +1588,14 @@ def _press(widget: Any, name: str, modifiers: Any = None) -> None:
             QtTest.QTest.sendKeyEvent(kind, widget, QtCore.Qt.Key.Key_unknown, name, modifiers)
         return
     QtTest.QTest.keyClick(widget, _key(name), modifiers)
+    if modifiers != QtCore.Qt.KeyboardModifier.NoModifier:
+        # BUG-5139: the chord's last event carries its modifiers, and Qt kept them as held (the next drag was a
+        # Ctrl-drag). A release with none ends them.
+        try:
+            QtTest.QTest.keyRelease(widget, QtCore.Qt.Key.Key_Control, QtCore.Qt.KeyboardModifier.NoModifier)
+        except RuntimeError:  # the chord closed the widget it went to
+            QtTest.QTest.keyRelease(_focus_target(), QtCore.Qt.Key.Key_Control,
+                                    QtCore.Qt.KeyboardModifier.NoModifier)
 
 
 def _type(widget: Any, text: str) -> None:

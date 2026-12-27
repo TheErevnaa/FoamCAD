@@ -53,8 +53,9 @@ def title_fields(properties: dict, label: str = "", today: str | None = None) ->
 def cleared_stock(current: dict) -> tuple:
     """BUG-3658: ``(fields, changed)`` for a new sheet: the part-linked fields other than the title (which the template
     fills from the document) lose the template's stock text ("Stainless steel Mat.No. 1.4301", "DN", "AAA"), which
-    read as the part's own on a sheet that has no part yet. Pure."""
-    return merge(current, {f: "" for f in FIELD_FOR.values() if f != "title"}, only_empty=False)
+    read as the part's own on a sheet that has no part yet; BUG-5163: so do the stock names and "X / Y". Pure."""
+    wanted = {f: "" for f in FIELD_FOR.values() if f != "title"}
+    return merge(current, dict(wanted, **STOCK_PLACEHOLDERS), only_empty=False)
 
 
 def merge(current: dict, wanted: dict, only_empty: bool):

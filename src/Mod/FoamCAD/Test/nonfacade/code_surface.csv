@@ -85,8 +85,8 @@ observer,Gui/commands_assembly.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_assembly_config.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_assembly_scale.py,addDocumentObserver,2,NF-036,mutates=no
 observer,Gui/commands_display.py,addDocumentObserver,1,NF-036,mutates=no
-observer,Gui/commands_drawing.py,addDocumentObserver,1,NF-074,mutates=yes;guard=Test/test_drawing_await.py
 observer,Gui/commands_drafting.py,addDocumentObserver,2,NF-036,mutates=yes;guard=Test/test_w7x20_rows.py
+observer,Gui/commands_drawing.py,addDocumentObserver,1,NF-074,mutates=yes;guard=Test/test_drawing_await.py
 observer,Gui/commands_focus.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_layout.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/commands_link_array.py,addDocumentObserver,1,NF-036,mutates=no
@@ -118,7 +118,7 @@ observer,Gui/open_part.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/panel.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/panel_document.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/panel_layout.py,addDocumentObserver,1,NF-036,mutates=no
-observer,Gui/panel_publish.py,addDocumentObserver,1,NF-036,mutates=no
+observer,Gui/panel_publish.py,addDocumentObserver,2,NF-036,mutates=no
 observer,Gui/panel_query.py,addDocumentObserver,1,NF-036,mutates=no
 observer,Gui/preview_jobs.py,addDocumentObserver,2,NF-036,mutates=no
 observer,Gui/ribbon.py,addDocumentObserver,2,NF-036,mutates=no

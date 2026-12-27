@@ -560,7 +560,9 @@ class TestBug4206ModifyPullOfARibOverAWall(unittest.TestCase):
         from foamcad.direct import pull_result
 
         body = mock.Mock(Name="Wall", Label="Wall")
-        with mock.patch.object(pull_result, "extrusion", return_value=mock.Mock(Volume=3000.0)),                 mock.patch.object(pull_result, "world_shape", return_value=_Solid(24000.0, inside)):
+        with mock.patch.object(pull_result, "extrusion", return_value=mock.Mock(Volume=3000.0)),                 mock.patch.object(pull_result, "world_shape", return_value=_Solid(24000.0, inside)), \
+                mock.patch.object(pull_result, "_placed_faces", return_value=[]), \
+                mock.patch.object(pull_result, "_grows_beside", return_value=False):
             return pull_result.automatic_policy(None, mock.Mock(Name="Rib"), [], None, 25.0, hint=body)[0]
 
     def test_a_rib_that_clips_the_wall_joins(self):

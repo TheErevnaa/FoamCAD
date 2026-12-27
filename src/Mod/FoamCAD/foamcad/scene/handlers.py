@@ -252,7 +252,10 @@ def rig_lights(rig: str, view_direction=None, view_up=None) -> list[tuple[str, d
             light("Right light", _from(_add(_add(_mul(back, 0.6), _mul(right, 0.9)), _mul(up, 0.3))),
                   0.15, WHITE, False)]
     if rig == m.RIG_SUN:
-        return [("Sun", {"Direction": m.direction_of(135.0, 45.0), "Intensity": 0.5, "Color": WARM,
+        # BUG-5186: from the viewer's left side at 45 degrees; a fixed azimuth of 135 shone along the isometric view,
+        # which hid every shadow behind what cast it
+        side = _unit(_add(_mul((right[0], right[1], 0.0), -1.0), _mul((back[0], back[1], 0.0), 0.3)))
+        return [("Sun", {"Direction": _from((side[0], side[1], 1.0)), "Intensity": 0.5, "Color": WARM,
                          "CastShadows": True})]
     raise m.SceneError(f"rig must be one of {', '.join(m.RIGS)}, not {rig!r}")
 

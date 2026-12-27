@@ -37,6 +37,7 @@ RICH = "TechDraw::DrawRichAnno"
 #: where a callout label sits relative to its tip when no position is given (mm on the sheet)
 LABEL_OFFSET = (22.0, 16.0)
 #: gap between the part and its first dimension row, and between series rows (mm on the sheet)
+NEXT_ROW_MM = 9.0
 FIRST_ROW_MM = 12.0
 
 
@@ -1120,7 +1121,7 @@ def import_dimensions(ctx) -> None:
         raise HD._fail("%s: no sketch lies behind the objects drawn in %s; model-items import reads the driving "
                        "dimensions of sketches (use DRAWING.DIMENSION.AUTO for a solid without one)" % (OP_IMPORT, view.Name))
     done = _existing(doc, view)
-    created, skipped = [], []
+    created, skipped, placing = [], [], []
     box = view_box(view)
     name = params.get("name", "Imported")
     count = 0
@@ -1156,6 +1157,7 @@ def import_dimensions(ctx) -> None:
                 HD._set_prop(dim, "FcLabel", dim.Label)
             HD._set_prop(dim, "FcImported", "%s:%s" % (sketch.Name, label))
             created.append(dict(entry, dimension=dim.Name, value_mm=item["value_mm"]))
+            placing.append((dim, kind, source, refs))
             done.add(key)
     if not created and not skipped:
         raise HD._fail("%s: the sketches behind %s carry no driving dimensions; dimension the sketch (Distance, "
@@ -1163,8 +1165,59 @@ def import_dimensions(ctx) -> None:
     if not created:
         raise HD._fail("%s: no sketch dimension could be imported into %s (%s)"
                        % (OP_IMPORT, view.Name, "; ".join("%s: %s" % (s["item"], s["reason"]) for s in skipped)[:400]))
+    _place_imported(doc, view, placing)
     ctx.artifacts.append(HD._artifact("drawing_import", {
         "view": view.Name, "created": [c["dimension"] for c in created], "items": created, "skipped": skipped}))
+
+
+def _lanes(spans):
+    """(row number, span) for spans ``(length, dim, middle)``: shortest nearest the part; spans that do not overlap
+    share a row, as a chain of dimensions does."""
+    lanes = []
+    for span in sorted(spans, key=lambda item: item[0]):
+        low, high = span[2] - span[0] / 2.0, span[2] + span[0] / 2.0
+        for number, used in enumerate(lanes):
+            if all(high <= a + 1e-6 or low >= b - 1e-6 for a, b in used):
+                break
+        else:
+            number = len(lanes)
+            lanes.append([])
+        lanes[number].append((low, high))
+        yield number, span
+
+
+def _place_imported(doc, view, placing):
+    """BUG-5179: the imported dimensions stand in rows above the part and columns to its right, none over another
+    (the shortest nearest), a radius or diameter beside its circle. They all stood on the middle of the view."""
+    scale = HD._num(view.Scale)
+    half = tuple(size * scale for size in drawn_half(view))
+    new = {dim.Name for dim, *_rest in placing}
+    old = [d for d in HD.tracked_dimensions(doc, view.findParentPage().Name)
+           if d.Name not in new and any(r[0].Name == view.Name for r in d.References2D)]
+    taken = [max([half[axis]] + [HD._num(d.Y if axis else d.X) for d in old]) for axis in (0, 1)]
+    rows, columns, round_dims, centres = [], [], [], []
+    for dim, kind, source, refs in placing:
+        if kind in ("radius", "diameter"):
+            centre = _edge_centre(doc, view, "%s.%s" % (source.Name, refs[0]))
+            round_dims.append(dim)
+            centres.append((0.0, 0.0) if centre is None else (centre[0] * scale, centre[1] * scale))
+            continue
+        points = []
+        for ref in refs:
+            vertices = source.Shape.getElement(ref).Vertexes
+            points += [view_point(view, (v.Point.x, v.Point.y, v.Point.z)) for v in vertices]
+        us, vs = [p[0] * scale for p in points], [p[1] * scale for p in points]
+        du, dv = max(us) - min(us), max(vs) - min(vs)
+        if kind == "horizontal" or (kind != "vertical" and du >= dv):
+            rows.append((du, dim, (max(us) + min(us)) / 2.0))
+        else:
+            columns.append((dv, dim, (max(vs) + min(vs)) / 2.0))
+    for number, (_length, dim, u) in _lanes(rows):
+        dim.X, dim.Y = u, taken[1] + FIRST_ROW_MM + number * NEXT_ROW_MM
+    for number, (_length, dim, v) in _lanes(columns):
+        dim.X, dim.Y = taken[0] + FIRST_ROW_MM + number * NEXT_ROW_MM, v
+    for dim, (x, y) in zip(round_dims, X.round_label_spots(centres, half, FIRST_ROW_MM, FIRST_ROW_MM)):
+        dim.X, dim.Y = x, y
 
 
 DIMS_EXT_HANDLERS = {

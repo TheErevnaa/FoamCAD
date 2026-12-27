@@ -809,6 +809,26 @@ def set_element(ctx: HandlerContext) -> None:
         "kind": "edit", "object": element.Name, "label": element.Label, **changed}))
 
 
+def bubble_size(plan) -> float:
+    """Diameter of a grid bubble: a part of the narrowest bay."""
+    bays = [b - a for positions in (plan["x"], plan["y"]) for a, b in zip(positions, positions[1:]) if b > a]
+    return 0.15 * min(bays, default=1000.0)
+
+
+def _dress_axis(axes, plan, numbering) -> None:
+    """BUG-5161: numbers one way, letters the other, in bubbles of a size that reads beside the bays (the stock size
+    is a few millimetres). Nothing without a view."""
+    view = getattr(axes, "ViewObject", None)
+    if view is None or not hasattr(view, "BubbleSize"):
+        return
+    size = bubble_size(plan)
+    view.NumberingStyle = numbering
+    if numbering != "1,2,3":
+        view.BubblePosition = "End"  # at the right: at the left they ran into the first number's bubble
+    view.BubbleSize = size
+    view.FontSize = 0.6 * size
+
+
 def create_grid(ctx: HandlerContext) -> None:
     """CAD.BIM.GRID: an orthogonal structural grid of axes (``x_count`` x ``y_count`` bays)."""
     app, doc, Arch = _arch(ctx)
@@ -826,14 +846,19 @@ def create_grid(ctx: HandlerContext) -> None:
         spacing = positions[1] - positions[0] if len(positions) > 1 else 0.0
         axes = Arch.makeAxis(len(positions), spacing)
         axes.Label = f"{_opt(ctx, 'label', 'Grid')} {label}"
+        # BUG-5161: the lettered lines run on past the last number, or the two sets' bubbles cover each other
+        overhang = bubble_size(plan) if label == "Y" and extent["X"] > 0 else 0.0
         if extent[label] > 0:
-            axes.Length = extent[label]
+            axes.Length = extent[label] + overhang
         if label == "X":
             axes.Placement = app.Placement(app.Vector(*origin), app.Rotation())
         else:  # turned a quarter: its lines run toward -X, so it starts at the far end and ends at the origin
             length = float(getattr(axes.Length, "Value", axes.Length))
+            if extent[label] <= 0:
+                overhang = 0.0
             axes.Placement = app.Placement(app.Vector(origin[0] + length, origin[1], origin[2]),
                                            app.Rotation(app.Vector(0, 0, 1), 90))
+        _dress_axis(axes, plan, "1,2,3" if label == "X" else "A,B,C")
         created.append(axes)
     for axes in created[:-1]:
         if level is not None:  # D-B085-2: every axis set of the grid is filed in the level, not only the last

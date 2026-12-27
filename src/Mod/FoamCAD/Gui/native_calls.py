@@ -424,6 +424,50 @@ def frame_now(doc_name: str, *, always: bool = False, host=None, guard: Lifecycl
     return fit_all(doc_name, host, guard) if fit else False
 
 
+#: A committed result this many times wider than everything before it is a new scale of the model: it is framed.
+GREW = 3.0
+
+
+def grew(old, new) -> bool:
+    """The bounds *new* = (xmin .. zmax) are far larger than *old* (None: there was no model before)."""
+    def across(b):
+        return math.dist(b[:3], b[3:])
+    return old is None or across(new) > GREW * across(old)
+
+
+def frame_new(document, created, host=None, guard: LifecycleGuard = GUARD) -> None:
+    """BUG-5182 / 5202: fit the view after a command whose solids *created* (names) are the first of the model or
+    dwarf it (a slab in an empty document, an enclosure around a part) and do not fit in the view."""
+    old = new = None
+    for obj in document.Objects:
+        shape = getattr(obj, "Shape", None)
+        if shape is None or getattr(obj, "TypeId", "") in AID_TYPES or shape.isNull():
+            continue
+        if obj.Name in created and not shape.Solids:
+            continue
+        box = shape.BoundBox
+        if not box.isValid():
+            continue
+        b = (box.XMin, box.YMin, box.ZMin, box.XMax, box.YMax, box.ZMax)
+        have = new if obj.Name in created else old
+        have = b if have is None else (tuple(map(min, have[:3], b[:3])) + tuple(map(max, have[3:], b[3:])))
+        if obj.Name in created:
+            new = have
+        else:
+            old = have
+    if new is None or not grew(old, new):
+        return
+    host = host or _QtHost()
+    name = document.Name
+
+    def fit():
+        view = host.active_view(name) if host.has_document(name) else None
+        seen = host.framing(view, new) if view is not None else None
+        if seen is not None and seen["shown"] < 1.0:
+            fit_all(name, host, guard)
+    host.when_drawn(fit)
+
+
 def frame(doc_name: str, *, always: bool = False, host=None, guard: LifecycleGuard = GUARD) -> None:
     """:func:`frame_now` once every display mesh is drawn (a fit sees only what is drawn)."""
     host = host or _QtHost()

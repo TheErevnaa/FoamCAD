@@ -139,7 +139,7 @@ class ResolveGroupCopy(unittest.TestCase):
         doc = _Doc()
         _symmetry(doc)
         doc.getObject("ArmFR").Shape.Faces[0].Area = 999
-        with self.assertRaisesRegex(ValueError, "not on the source"):
+        with self.assertRaisesRegex(ValueError, "no match for the picked faces"):
             le.resolve(doc, "DIRECT.PULL.PLANAR", {"base": "ArmFR", "faces": [1]})
 
 

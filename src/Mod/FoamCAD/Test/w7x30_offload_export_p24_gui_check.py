@@ -189,11 +189,11 @@ def main():
                   flush=True)
 
         for index in range(3):
+            jobs.clear()  # before the edit: the first export can start inside updateGui
             obj = doc.addObject("Part::Feature", "Run%d" % index)
             obj.ViewObject.Visibility = False
             obj.Shape = copies[index]
             FoamGui.updateGui()
-            jobs.clear()
             with Window(ex) as w:
                 ok = wait_for(synced, 120)
             report("G1c edit %d" % (index + 1), w)

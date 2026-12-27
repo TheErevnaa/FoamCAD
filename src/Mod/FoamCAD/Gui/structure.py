@@ -758,6 +758,13 @@ def _install_live_filter(page, tree, QtCore):  # pragma: no cover - GUI
                 label.setVisible(wanted)
 
     tree.itemSelectionChanged.connect(assembly_labels)
+    # BUG-5175: shown as soon as the rows are there; shown first by the click that selects, they moved every row
+    # under the mouse
+    shown = QtCore.QTimer(search)
+    shown.setSingleShot(True)
+    shown.timeout.connect(assembly_labels)
+    tree.model().rowsInserted.connect(lambda *_a: shown.start(0))
+    tree.model().rowsRemoved.connect(lambda *_a: shown.start(0))
     assembly_labels()
     page._foamcad_filter_timer = timer
     return timer

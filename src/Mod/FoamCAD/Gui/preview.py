@@ -14,6 +14,10 @@ _PULL_MATERIALS = {
     'original': ((0.67, 0.70, 0.73), 0.06),
     'added': ((0.10, 0.82, 1.0), 0.16),
     'removed': ((1.0, 0.35, 0.20), 0.30),
+    # BUG-5184: Rotating / Porous Region: the zone inside a see-through surrounding fluid
+    'zone': ((1.0, 0.62, 0.10), 0.20),
+    'surround': ((0.15, 0.8, 1.0), 0.80),
+    'area': ((0.61, 0.64, 0.67), 0.0),  # BUG-5137: the areas of the sketch that are not pulled
 }
 _DEFAULT_MATERIAL = ((0.15, 0.8, 1.0), 0.25)
 
@@ -116,22 +120,125 @@ def _remove_overlay():
     cancel()
     previous, _OVERLAY[0] = _OVERLAY[0], None
     if previous is not None:
-        root, node, switches = previous[:3]
+        _take_down(previous)
+
+
+def _take_down(previous):
+    root, node, switches = previous[:3]
+    try:
+        if root is not None and node is not None:
+            root.removeChild(node)
+    except Exception:
+        pass  # The document/view may already have closed.
+    for switch, value in switches:
         try:
-            if root is not None and node is not None:
-                root.removeChild(node)
+            switch.whichChild = value
         except Exception:
-            pass  # The document/view may already have closed.
-        for switch, value in switches:
-            try:
-                switch.whichChild = value
-            except Exception:
-                pass
-        for parent, style in (previous[3] if len(previous) > 3 else ()):
-            try:
-                parent.removeChild(style)
-            except Exception:
-                pass
+            pass
+    for parent, style in (previous[3] if len(previous) > 3 else ()):
+        try:
+            parent.removeChild(style)
+        except Exception:
+            pass
+
+
+#: BUG-5132: what was on the screen when Done was pressed, until the result is drawn: {overlay, before, nodes}
+_HELD = [None]
+_HOLD_AT_MOST_S = 10.0  # a mesh that never comes must not leave the old picture behind for good
+
+
+def hold_picture(document):
+    """BUG-5132: Done was pressed. The preview and the bodies beside it stay on the screen until
+    `settle_picture`; the view was empty from the end of the command until the new mesh had been built.
+
+    A preview that hid something with its switch is not held: a snapshot would save that as hidden."""
+    drop_held()
+    overlay = _OVERLAY[0]
+    if overlay is not None and overlay[2]:
+        overlay = None  # `clear` takes it down
+    elif overlay is not None:
+        _OVERLAY[0] = None
+    covered = [parent for parent, _style in overlay[3]] if overlay is not None else []
+    before = []
+    for obj in getattr(document, 'Objects', ()):
+        view = getattr(obj, 'ViewObject', None)
+        if not hasattr(obj, 'Shape') or not getattr(view, 'Visibility', False):
+            continue
+        switch = getattr(view, 'SwitchNode', None)
+        root = getattr(view, 'RootNode', None)
+        if switch is None or root is None or switch.whichChild.getValue() < 0 or root in covered:
+            continue
+        before.append((obj.Name, root, switch, switch.whichChild.getValue()))
+    _HELD[0] = {'overlay': overlay, 'before': before, 'nodes': []}
+
+
+def drop_held():
+    """Take the held picture away: the model's own views show again."""
+    held, _HELD[0] = _HELD[0], None
+    if held is None:
+        return
+    if held['overlay'] is not None:
+        _take_down(held['overlay'])
+    for root, node in held['nodes']:
+        try:
+            root.removeChild(node)
+        except Exception:  # noqa: BLE001 - the view may already have closed
+            pass
+
+
+def settle_picture(document, applied):
+    """The command of `hold_picture` has ended. Refused: the model shows again at once. Applied: the old picture
+    stays until the meshes of the result, built in the background, are drawn."""
+    import time
+    held = _HELD[0]
+    if held is None:
+        return
+    try:
+        waiting = [obj.ViewObject for obj in document.Objects
+                   if getattr(getattr(obj, 'ViewObject', None), 'MeshStale', False)
+                   and obj.ViewObject.Visibility] if applied else []
+        if waiting:
+            _draw_replaced(document, held)
+    except Exception:  # noqa: BLE001 - a document closed meanwhile has nothing to hold
+        waiting = []
+    if not waiting:
+        drop_held()
+        return
+    from PySide import QtCore
+    until = time.monotonic() + _HOLD_AT_MOST_S
+
+    def look():
+        if _HELD[0] is not held:
+            return  # the next Done or preview took it away
+        try:
+            busy = any(view.MeshStale and view.Visibility for view in waiting)
+        except Exception:  # noqa: BLE001 - deleted meanwhile
+            busy = False
+        if busy and time.monotonic() < until:
+            QtCore.QTimer.singleShot(10, look)
+        else:
+            drop_held()
+    QtCore.QTimer.singleShot(0, look)
+
+
+def _draw_replaced(document, held):
+    """Draw the bodies the command has hidden or removed once more, from their own nodes."""
+    import FoamGui
+    from pivy import coin
+    for name, root, switch, which in held['before']:
+        obj = document.getObject(name)
+        if obj is not None and obj.ViewObject.Visibility:
+            continue
+        node = coin.SoSeparator()
+        pick = coin.SoPickStyle()
+        pick.style = coin.SoPickStyle.UNPICKABLE
+        pick.setOverride(True)
+        node.addChild(pick)
+        # hidden: beside its own switch, where its place and its light are; removed: its whole root
+        node.addChild(switch.getChild(which) if obj is not None else root)
+        parent = root if obj is not None else scene_root(FoamGui)
+        parent.addChild(node)
+        held['nodes'].append((parent, node))
 
 
 def _shows_body(obj, unchanged) -> bool:
@@ -303,6 +410,23 @@ def _start_camera(FoamGui):
         return True
 
 
+def _out_of_view(FoamGui, coin, node) -> bool:
+    """BUG-5193: the middle of the drawn preview is off screen (a mirrored copy far across the plane)."""
+    try:
+        view = FoamGui.ActiveDocument.ActiveView
+        width, height = view.getSize()
+        action = coin.SoGetBoundingBoxAction(coin.SbViewportRegion(width, height))
+        action.apply(node)
+        box = action.getBoundingBox()
+        if box.isEmpty():
+            return False
+        import FoamApp
+        x, y = view.getPointOnViewport(FoamApp.Vector(*box.getCenter().getValue()))
+    except Exception:  # noqa: BLE001 - no 3D view to read: leave the camera
+        return False
+    return not (0 <= x <= width and 0 <= y <= height)
+
+
 def display(document, result, scope=None):
     """Install a validated preview on the GUI owner thread.
 
@@ -312,6 +436,7 @@ def display(document, result, scope=None):
     import FoamGui
     from pivy import coin
     _remove_overlay()  # Failed/empty results must not leave an earlier valid overlay.
+    drop_held()
     node = coin.SoSeparator()
     pick = coin.SoPickStyle()
     pick.style = coin.SoPickStyle.UNPICKABLE
@@ -348,6 +473,11 @@ def display(document, result, scope=None):
             role_material.transparency = appearance[1]
             role_material.setOverride(True)
             instance.addChild(role_material)
+            if artifact.payload.get('role') == 'area':  # its back, unlit on some graphics cards, looks as its front
+                light = coin.SoLightModel()
+                light.model = coin.SoLightModel.BASE_COLOR
+                light.setOverride(True)
+                instance.addChild(light)
             placement = artifact.payload.get('placement')
             if placement:
                 transform = coin.SoTransform()
@@ -371,6 +501,10 @@ def display(document, result, scope=None):
         try:
             with _stage('display', 'preview.display', 'hide covered bodies'):
                 kept = unchanged | drawn
+                # BUG-5184: a selected body's highlight is drawn through the pickable hide; behind a zone split's
+                # see-through fluid it covered the zone, so the split body is switched off
+                see_through = any(a.payload.get('role') == 'surround' for a in result.artifacts
+                                  if a.kind == 'geometry-preview')
                 for obj in document.Objects:
                     if (scope is not None and obj.Name not in scope) or (unchanged and obj.Name in unchanged):
                         continue
@@ -382,7 +516,7 @@ def display(document, result, scope=None):
                     switch = getattr(view, 'SwitchNode', None)
                     if switch is None or switch.whichChild.getValue() < 0:
                         continue  # already hidden: nothing to hide or restore
-                    if hasattr(obj, 'Shape'):
+                    if hasattr(obj, 'Shape') and not see_through:
                         hidden = _hide_pickable(view, coin)  # A1-06: the body stays pickable
                         if hidden is not None:
                             styles.append(hidden)
@@ -396,10 +530,12 @@ def display(document, result, scope=None):
         # Frame its first geometry so the preview can actually be assessed,
         # but only from that start camera: a view the user framed stays put
         # (P24-W1F2-001: the fit moved the view between two Wall clicks).
+        # BUG-5193: a mirrored copy off screen is shown by a fit, or the preview shows nothing at all.
         if not any(hasattr(obj, 'Shape') and not obj.Shape.isNull()
                    and not any(getattr(parent, 'TypeId', '') == 'App::Origin'
                                for parent in getattr(obj, 'InList', ()))
-                   for obj in document.Objects) and _start_camera(FoamGui):
+                   for obj in document.Objects) and _start_camera(FoamGui) or (
+                       'MIRROR' in str(getattr(result, 'command_id', '')) and _out_of_view(FoamGui, coin, node)):
             from .native_calls import fit_active  # BUG-1536: serialised native fit
 
             fit_active()

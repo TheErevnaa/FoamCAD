@@ -469,7 +469,7 @@ class HiddenPreviewTests(PartPreviewTests):
         self.assertEqual(self.drawn("CAD.FEATURE.SET", **self.LONGER), (["A"], ["B"]))
         self.assertEqual(self.drawn("CAD.FILLET", base="A", edges=[1], radius=Quantity(1.0, "mm")), (["Fillet"], ["B"]))
         self.assertEqual(self.drawn("DIRECT.PULL.PLANAR", base="A", faces=[6], distance=Quantity(5.0, "mm")),
-                         (["Pull"], ["A", "B"]))
+                         (["PullResult"], ["A", "B"]))  # it runs into B and joins it (BUG-5140)
 
     def test_a_hidden_body(self):
         a, b = self.scene()

@@ -25,6 +25,7 @@ from __future__ import annotations
 import contextlib
 import math
 import os
+import tempfile
 import re
 
 from . import kept_lines as KL
@@ -328,6 +329,23 @@ def edge_count(view):
 # ------------------------------------------------------------------ sheets
 
 
+def _symbol_for(path, projection):
+    """BUG-5162: the stock ISO title blocks draw the first-angle symbol only. For a third-angle sheet, the template
+    to use instead: a copy whose circles stand left of the cone (they change places; the cone keeps its direction)."""
+    if projection != "third":
+        return path
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    if 'id="first_angle_trapezoid"' not in text:
+        return path
+    for name, shift in (("trapezoid", 12), ("inner circle", -12), ("outer circle", -12), ("vertical", -12)):
+        text = text.replace('id="first_angle_%s"' % name, 'id="first_angle_%s" transform="translate(%d,0)"' % (name, shift))
+    copy = os.path.join(tempfile.mkdtemp(prefix="foamcad-sheet-"), os.path.basename(path))
+    with open(copy, "w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+    return copy
+
+
 def new_sheet(ctx) -> None:
     """DRAWING.NEW_SHEET: a drawing page with a stock template."""
     import FoamApp  # noqa: PLC0415
@@ -349,7 +367,7 @@ def new_sheet(ctx) -> None:
     name = params.get("name", "Drawing")
     page = doc.addObject(PAGE, name)
     template = doc.addObject("TechDraw::DrawSVGTemplate", "%sTemplate" % page.Name)
-    template.Template = path
+    template.Template = _symbol_for(path, projection)
     page.Template = template
     from . import titleblock as TB  # noqa: PLC0415
 

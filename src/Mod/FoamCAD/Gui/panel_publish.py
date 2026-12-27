@@ -79,6 +79,7 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     existing = _find_dock()
     if existing is not None:
         _install_document_observer()
+        _follow_model(existing)
         existing.show()
         existing.raise_()
         return existing
@@ -262,7 +263,25 @@ def show_publish_panel():  # pragma: no cover - requires a GUI session
     dock.show()
     dock.raise_()
     _install_document_observer()
+    dock._foamcad_directory_own = directory.text()
+    _follow_model(dock)
     return dock
+
+
+def _follow_model(dock):  # pragma: no cover - GUI
+    """BUG-5176: the package directory of the model that is open now. The panel stays open from model to model, and
+    kept the first one's folder; a folder the user typed or chose stays, unless it holds another model's package."""
+    document, field = FoamApp.ActiveDocument, dock._foamcad_directory
+    model = (document.Name, document.FileName) if document is not None else None
+    if model is None or getattr(dock, "_foamcad_directory_doc", None) == model:
+        return
+    dock._foamcad_directory_doc = model
+    shown = str(field.text()).strip()
+    if shown == dock._foamcad_directory_own:
+        from .options_host import dialog_folder  # noqa: PLC0415
+        shown = dialog_folder("publish")
+    dock._foamcad_directory_own = helpers.package_directory(document, shown)
+    field.setText(dock._foamcad_directory_own)
 
 
 def retranslate():  # pragma: no cover - GUI
@@ -305,6 +324,13 @@ def _install_document_observer():  # pragma: no cover - GUI
         def slotDeletedDocument(self, *_args):
             _invalidate_gate(tr("document closed"))
 
+    class ActiveDocument:
+        def slotActivateDocument(self, _document):
+            dock = _find_dock()
+            if dock is not None and dock.isVisible():
+                _follow_model(dock)
+
+    FoamGui.addDocumentObserver(ActiveDocument())
     _PUBLISH_OBSERVER[0] = Observer()
     FoamApp.addDocumentObserver(_PUBLISH_OBSERVER[0])
 

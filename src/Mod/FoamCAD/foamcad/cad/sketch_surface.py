@@ -60,9 +60,15 @@ def _axis_lines(shape, closed):
 def _simple_loop(wire):
     """BUG-4694: whether a closed wire bounds one valid face. A small rectangle drawn on a corner of a larger one
     puts lines over each other; the sketch's wire then runs along both and crosses itself, and its face is invalid,
-    so no surface was made ("Profile(s) ... cross themselves")."""
+    so no surface was made ("Profile(s) ... cross themselves").
+
+    BUG-5168: nor does one that comes to a corner twice: squares that share sides can come as one wire around all of
+    them, and OCC calls its face valid."""
     import Part  # noqa: PLC0415
 
+    corners = {tuple(round(value, 5) + 0.0 for value in vertex.Point) for vertex in wire.Vertexes}
+    if len(corners) < len(wire.Edges):
+        return False
     try:
         return Part.Face(wire).isValid()
     except Exception:  # noqa: BLE001 - a wire no face can be made from is not a simple loop
@@ -182,6 +188,8 @@ def _ring_pieces(edges):
     sources = [[edge] for edge in edges]
     if len(edges) > 1:
         _result, sources = edges[0].generalFuse(edges[1:])
+        # BUG-5148: the map holds nothing for an edge no other one touches, as a circle that stands alone
+        sources = [made or [edge] for made, edge in zip(sources, edges)]
     pieces, owners, known = [], [], {}
     for number, made in enumerate(sources, 1):
         for piece in (edge for shape in made for edge in shape.Edges):

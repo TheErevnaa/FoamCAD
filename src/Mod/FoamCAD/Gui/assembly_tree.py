@@ -521,6 +521,12 @@ def follow_active_document(window, timer, QtWidgets) -> bool:
     return True
 
 
+def _one_line(label, QtWidgets):  # pragma: no cover - GUI
+    """BUG-5175: a line above the tree never grows with its text (the rows under the mouse would move); the whole
+    text is in its tooltip."""
+    label.setSizePolicy(QtWidgets.QSizePolicy.Ignored, QtWidgets.QSizePolicy.Fixed)
+
+
 def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     """A keyboard accessible fallback for assembly work, above the native tree."""
     toolbar = QtWidgets.QWidget(page)
@@ -549,12 +555,12 @@ def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     layout.addWidget(toolbar)
     context = QtWidgets.QLabel(tr("Select an assembly or occurrence"), page)
     context.setObjectName("FoamCADAssemblyTreeContext")
-    context.setWordWrap(True)
+    _one_line(context, QtWidgets)
     context.setAccessibleName("Assembly selection and source identity")
     layout.addWidget(context)
     dof_label = QtWidgets.QLabel(tr("DOF: select an assembly"), page)
     dof_label.setObjectName("FoamCADAssemblyTreeDof")
-    dof_label.setWordWrap(True)
+    _one_line(dof_label, QtWidgets)
     dof_label.setAccessibleName("Assembly degrees of freedom summary")
     layout.addWidget(dof_label)
     _PANELS.append((tree, dof_label))

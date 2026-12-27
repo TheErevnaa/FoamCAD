@@ -3790,3 +3790,5 @@ opens as it was. A joint made with Joint > Angle in this version keeps the angle
 - **Short waits of the window.** A Done button can come a little late when command tests are slow (BUG-5067); the side panels
   take about 29 ms at a time to redraw after a style change (BUG-5099); one of 60 saves held the window for 6.9 s, not seen
   again and not explained (BUG-5104).
+- **Open surfaces seen from behind on AMD graphics (BUG-5227).** An imported or otherwise open surface looks nearly black from
+  its back side; the model is right. Sketch areas and bodies are not affected.

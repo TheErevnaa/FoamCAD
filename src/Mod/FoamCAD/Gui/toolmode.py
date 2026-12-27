@@ -2138,8 +2138,9 @@ def _view_value_key(watched, event, shortcut):  # pragma: no cover - GUI
     dock = _armed_form()
     if focus is None and dock is not None and isinstance(watched, QtWidgets.QWidget) and dock.isAncestorOf(watched):
         focus = watched  # BUG-4975: as key_owner, for a list or check box of the form in an inactive window
-    control = (dock is not None and focus is not None and dock.isAncestorOf(focus)
-               and not isinstance(focus, text_types))  # BUG-4319: a combo, check box or button of the form
+    control = (dock is not None and focus is not None and not isinstance(focus, text_types)
+               and (dock.isAncestorOf(focus)  # BUG-4319: a combo, check box or button of the form
+                    or _in_ribbon(focus)))  # BUG-5167: the ribbon may still hold the keyboard after its click
     has_field = getattr(dock, "_foamcad_has_value_field", None) if dock is not None else None
     keeps = (control and isinstance(focus, QtWidgets.QComboBox)  # BUG-4420: Scale's "1:2" searches the list
              and control_searches_values([focus.itemText(i) for i in range(focus.count())], focus.isEditable()))

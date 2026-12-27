@@ -5,9 +5,10 @@ Only explicitly admitted operations with no external side effects are run. The
 source document, undo stack, semantic state and journal are never scratch space.
 """
 from copy import deepcopy
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from dataclasses import replace
 
+from ..cad.handlers import GeometryError
 from ..cad.tolerance_health import valid_in_own_frame  # noqa: E402 - BUG-2497: the one validity rule
 from .dispatch import Facade, top_level_objects
 from .envelope import CommandResult, ExecutionMode, OperationArtifact, LifecycleState
@@ -83,7 +84,11 @@ def global_placement(obj):
     getter = getattr(obj, 'getGlobalPlacement', None)
     if getter is not None:
         return getter()
-    placement = obj.Placement
+    placement = getattr(obj, 'Placement', None)
+    if placement is None:  # BUG-5169: a folder (a Symmetry / Pattern group) moves nothing
+        import FoamApp
+
+        return FoamApp.Placement()
     visited = set()
     while True:
         if obj.Name in visited:
@@ -122,11 +127,40 @@ def _only_follows(parent, obj):
     return True
 
 
+def _only_reads(parent, obj):
+    """BUG-5151, 5157: `parent` only takes faces (a Thicken's Source) or an axis line (a link array's AxisEdge) from
+    `obj`, which stays on screen beside it."""
+    reads = {'AxisEdge', 'Axis2Edge'}
+    if 'Source' in getattr(parent, 'PropertiesList', ()) and parent.getGroupOfProperty('Source') == 'Thicken':
+        reads.add('Source')
+    used = set()
+    for name in getattr(parent, 'PropertiesList', ()):
+        if 'Link' not in parent.getTypeIdOfProperty(name):
+            continue
+        value = getattr(parent, name)
+        for item in value if isinstance(value, (list, tuple)) else (value,):
+            if item is obj or isinstance(item, tuple) and obj in item:
+                used.add(name)
+    return bool(used) and used <= reads
+
+
 def _world_shape(obj):
     """Copy a native shape into document coordinates, including parent parts."""
     shape = obj.Shape.copy()
     shape.transformShape(global_placement(obj).multiply(obj.Placement.inverse()).toMatrix())
     return shape
+
+
+def _plane_rectangle(obj):
+    """The face a datum plane is shown as: centre and half sizes in its own frame, placed in its parent's."""
+    import FoamApp
+    import Part
+
+    cx, cy, hw, hh = obj.DisplayExtents
+    corners = [FoamApp.Vector(cx + u * hw, cy + v * hh, 0) for u, v in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))]
+    face = Part.Face(Part.makePolygon(corners))
+    face.Placement = obj.Placement
+    return face
 
 
 from ..direct.ghost import GHOST_COMMANDS, ghost_pieces  # noqa: E402,F401 - BUG-2403 stage 1, re-exported
@@ -179,7 +213,7 @@ def _mesh_artifact(obj):
     })
 
 
-_PULL_COMMANDS = ('DIRECT.PULL.PLANAR', 'DIRECT.PULL.SKETCH_REGION')
+_PULL_COMMANDS = ('DIRECT.PULL.PLANAR', 'DIRECT.PULL.SKETCH_REGION', 'DIRECT.OFFSET.FACE')
 _PANEL_REPORTS = ('thicken_report', 'prep_review', 'autoprep_report', 'defeature_features', 'wrap_report',
                   'curve_blend', 'match_report', 'sew_report',  # D5: the comb / seam / free-edge read-outs
                   'style_spline')  # M7 D-B042-5: Style Spline's comb for the actions that do not drag poles
@@ -193,17 +227,26 @@ def _pull_resolution(command, result):
     ``direct-pull-result`` artifact is. Returns ``None`` for a Pull that made
     no result feature of that kind (a sketch Pad requested without a policy).
     """
-    for artifact in result.artifacts:
+    for artifact in reversed(result.artifacts):  # the last one: the result feature read below
         if artifact.kind == 'direct-pull-result':
             return (str(artifact.payload.get('result_policy')),
                     artifact.payload.get('target') or None)
-    if command.command_id == 'DIRECT.PULL.PLANAR':
+    if command.command_id in ('DIRECT.PULL.PLANAR', 'DIRECT.OFFSET.FACE'):
         return (str(command.params.get('result_policy', 'modify')),
                 command.params.get('target_body') or None)
     return None
 
 
-def _pull_difference_artifacts(staged, result, command, before, cache, resolution=None):
+def _pull_results(result):
+    """BUG-5141: ``[(policy, target, further joined bodies, feature)]`` of the pull results: several when one pull
+    cuts several bodies."""
+    return [(str(a.payload.get('result_policy')), a.payload.get('target') or None,
+             tuple(a.payload.get('more_targets') or ()), str(a.payload.get('feature')))
+            for a in result.artifacts if a.kind == 'direct-pull-result']
+
+
+def _pull_difference_artifacts(staged, result, command, before, cache, resolution=None, more=(), feature=None,
+                               members=None):
     """Partition a planar Pull result into exact, non-overlapping material.
 
     This uses the disposable document only. It refuses an unverifiable split
@@ -211,7 +254,7 @@ def _pull_difference_artifacts(staged, result, command, before, cache, resolutio
     """
     if not result.created:
         raise ValueError('Pull preview has no result feature')
-    feature = staged.getObject(result.created[-1].identifier)
+    feature = staged.getObject(feature or result.created[-1].identifier)
     if feature is None or feature.Shape.isNull():
         raise ValueError('Pull preview result is missing its evaluated solid')
     policy, target_name = resolution or _pull_resolution(command, result)
@@ -229,6 +272,7 @@ def _pull_difference_artifacts(staged, result, command, before, cache, resolutio
         after.transformShape(matrix)
     else:
         after = _world_shape(feature)
+    linked = _member_pieces(staged, feature, members) if policy == 'modify' and members else ()
     # A pulled copy of a face (Ctrl) is a sheet, not a solid. BUG-2403: the edit's own isValid of this result
     # (stack.compute_pull_planar, memo-marked) is the preview's one validity decision; it is not repeated here.
     if (not (stack.known_valid(after) or valid_in_own_frame(after))
@@ -241,8 +285,12 @@ def _pull_difference_artifacts(staged, result, command, before, cache, resolutio
         # A target chosen by the handler was not known in advance. A Join/Cut
         # result is a new feature, so the target's shape is still the input.
         original = _world_shape(staged.getObject(reference_name))
+    if more:
+        original = original.fuse([_world_shape(staged.getObject(name)) for name in more])
     # (role, object, shape, |volume| if known, validate): only material made here is validated
-    if policy in ('new_body', 'new_component', 'copy_face'):
+    if linked:
+        pieces = linked
+    elif policy in ('new_body', 'new_component', 'copy_face'):
         pieces = (('added', feature.Name, after, None, False),)
         if original is not None and not original.isNull() and original.Solids:
             pieces = (('original', reference_name, original, None, False),) + pieces
@@ -256,11 +304,19 @@ def _pull_difference_artifacts(staged, result, command, before, cache, resolutio
         if pieces is None and len(original.Faces) > SPLIT_MAX_FACES:
             pieces = (('result', feature.Name, after, stack.known_volume(feature.Shape), False),)  # BUG-2403: no Boolean
         if pieces is None:
-            pieces = _one_boolean_pieces(reference_name, feature.Name, original, after)
-        if pieces is None:
-            pieces = _boolean_pieces(reference_name, feature.Name, original, after)
+            try:
+                pieces = (_one_boolean_pieces(reference_name, feature.Name, original, after)
+                          or _boolean_pieces(reference_name, feature.Name, original, after))
+                if command.command_id == 'DIRECT.OFFSET.FACE' and any(
+                        check and not shape.isNull() and not shape.isValid() for _r, _n, shape, _v, check in pieces):
+                    raise ValueError('Pull preview material difference is invalid')
+            except (ValueError, RuntimeError):  # Part.OCCError is a RuntimeError
+                if command.command_id != 'DIRECT.OFFSET.FACE':
+                    raise
+                # BUG-5231: Booleans of a freeform face do not add up exactly: show the result whole, uncoloured
+                pieces = (('result', feature.Name, after, stack.known_volume(feature.Shape), False),)
         if len(pieces) == 1 and pieces[0][0] == 'result':
-            pieces = pieces + _tool_pieces(staged, command, reference_name, feature.Name)
+            pieces = pieces + _tool_pieces(staged, command, reference_name, feature.Name, policy)
     artifacts = []
     for role, name, shape, volume, validate in pieces:
         if volume is None:
@@ -271,6 +327,7 @@ def _pull_difference_artifacts(staged, result, command, before, cache, resolutio
             raise ValueError('Pull preview material difference is invalid')
         if role == 'original' and shape is original:
             artifacts.append(_unchanged_artifact(name, volume))  # the view already draws it (BUG-2403)
+            artifacts.extend(_unchanged_artifact(other, None) for other in more)
             continue
         artifacts.append(_geometry_artifact(name, shape, cache, role=None if role == 'result' else role,
                                             volume=volume))
@@ -283,11 +340,12 @@ def _pull_difference_artifacts(staged, result, command, before, cache, resolutio
 SPLIT_MAX_FACES = 500
 
 
-def _tool_pieces(staged, command, reference_name, feature_name):
+def _tool_pieces(staged, command, reference_name, feature_name, policy=None):
     """BUG-2403: the add/cut cue over a result shown whole: the edit's tool shape (the stage-1 ghost, one sweep of
     the picked faces, no Boolean) coloured as added or removed material. It is the tool, not the exact difference:
     where the edit also merged or trimmed neighbours (door jamb +437.2 mm) the uncoloured result is the authority."""
-    tool = ghost_pieces(staged, command.command_id, command.params)
+    known = {'join': 'added', 'cut': 'removed'}.get(policy)  # a sketch area's sweep does not know it (BUG-5221)
+    tool = [(known or role, shape) for role, shape in ghost_pieces(staged, command.command_id, command.params)]
     return tuple((role, feature_name if role == 'added' else reference_name, shape, None, False)
                  for role, shape in tool if role in ('added', 'removed'))
 
@@ -347,6 +405,52 @@ def _untouched(obj, shape, standing):
     known, matrix = before
     return (known.isPartner(shape) and known.Orientation == shape.Orientation
             and tuple(global_placement(obj).toMatrix().A) == matrix)
+
+
+def _stood_beside(parent, obj, before, hidden_before):
+    """BUG-5195: `parent` was in the model before the command, `obj` was shown beside it and `parent` uses only faces or
+    edges of it (a Thicken): it does not stand for `obj`. A Boolean stands for its inputs, a Body for its features."""
+    if (parent.Name not in before or obj.Name not in before or obj.Name in hidden_before
+            or not getattr(obj, 'Visibility', True) or _emptied(parent)):
+        return False
+    subs = []
+    for name in parent.PropertiesList:
+        if 'Link' in parent.getTypeIdOfProperty(name):
+            value = getattr(parent, name)
+            for item in value if isinstance(value, list) else (value,):
+                if item is obj:
+                    return False
+                if isinstance(item, tuple) and item and item[0] is obj:
+                    subs.append(item[1])
+    return bool(subs) and all(subs)
+
+
+def _group_shapes(obj):
+    """BUG-5213, 5215: `{name: world shape}` of the shown members of the Symmetry / Pattern group `obj` is in: a Pull
+    on one member changes them all."""
+    from ..cad import relation_group  # noqa: PLC0415
+    from ..cad.group_input import shown_members  # noqa: PLC0415
+
+    group = relation_group.group_of(obj)
+    return {m.Name: _world_shape(m) for m in shown_members(group)} if group is not None else {}
+
+
+def _member_pieces(staged, feature, members):
+    """The pieces of every member of the group `feature` is the edited source of (`members`: `_group_shapes` before)."""
+    from ..direct import stack  # noqa: PLC0415
+
+    now = _group_shapes(feature)
+    pieces = ()
+    for name, original in members.items():
+        own = name if name in now else feature.Name  # the source: its result took its place
+        after = now.get(own)
+        if after is None or not original.Solids or not after.Solids:
+            continue
+        if len(original.Faces) > SPLIT_MAX_FACES:
+            pieces += (('result', own, after, stack.known_volume(after), False),)
+        else:
+            pieces += (_one_boolean_pieces(name, own, original, after) or _boolean_pieces(name, own, original, after))
+    return pieces
 
 
 def _one_boolean_pieces(reference_name, feature_name, original, after):
@@ -433,6 +537,39 @@ def _slab_pieces(known, matrix, reference_name, feature_name, original, after):
         return (('result', feature_name, after, after_mm3, False),)
     return (('original', reference_name, kept, before_mm3 if adds else after_mm3, False),
             ('added' if adds else 'removed', feature_name if adds else reference_name, piece, piece_mm3, validate))
+
+
+_SUB_LINKS = ('App::PropertyLinkSub', 'App::PropertyLinkSubList')
+
+
+def _name_elements(source, staged):
+    """BUG-5226: give the copies the element names of their originals. copyObject leaves them out, so a feature on
+    "Face6" of a body (a Thicken) took whatever face had that number once the previewed edit had renumbered them."""
+    from ..cad.face_links import copied_tags  # noqa: PLC0415
+
+    picks, bodies = [], {}
+    for copy in staged.Objects:
+        for name in getattr(copy, 'PropertiesList', ()):
+            if copy.getTypeIdOfProperty(name) not in _SUB_LINKS or name == 'AttachmentSupport':
+                continue
+            value = getattr(copy, name)
+            rows = value if isinstance(value, list) else [value] if value else []
+            owners = [obj for obj, subs in rows if any(str(sub).startswith(('Face', 'Edge')) for sub in
+                                                       (subs if isinstance(subs, (list, tuple)) else [subs]))]
+            if owners:
+                picks.append((copy, name, value))
+                for owner in owners:
+                    bodies.update({obj.Name: obj for obj in (owner, *owner.OutListRecursive)
+                                   if obj.isDerivedFrom('Part::Feature') and 'Sketch' not in obj.TypeId})
+    for name, copy in bodies.items():
+        original = source.getObject(name)
+        if original is not None and original.TypeId == copy.TypeId and original.Shape.ElementMapSize:
+            copy.Shape = original.Shape
+    for copy, name, value in picks:
+        if 'ReadOnly' not in copy.getPropertyStatus(name):
+            setattr(copy, name, value)  # read again, with the names
+    if picks:
+        copied_tags(source, staged)
 
 
 def _untouch_copies(source, staged):
@@ -553,6 +690,7 @@ def isolated_facade(facade, scope=None):
         with quiet_copy():
             if scope is None and source.Objects:
                 staged.copyObject(list(source.Objects), True)
+            _name_elements(source, staged)
             _untouch_copies(source, staged)
         # Hidden documents have no GUI view; operations still use their
         # normal native model handlers, links, constraints and recompute.
@@ -606,19 +744,24 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
         moved = _placement_preview(facade, command, scope)
         if moved is not None:
             return moved
+    from ..cad import group_input  # noqa: PLC0415
     from ..cad.thicken_finish import preview as no_finish  # noqa: PLC0415 - a preview skips the Shape.Volume refit (fix round 3)
 
     if not _snapshot_owned:
         settle_linked_documents(facade.document)  # BUG-4400: not inside the copy's transaction
     with (nullcontext(facade) if _snapshot_owned else isolated_facade(facade, scope)) as clone, no_finish():
         staged = clone.document
-        pull_before = {}
+        pull_before, members = {}, {}
         if command.command_id in _PULL_COMMANDS:
+            with suppress(GeometryError):  # said by the command itself
+                command = group_input.members(staged, command)[0]  # the body the command will edit
             for key in ('base', 'target_body'):
                 name = command.params.get(key)
                 obj = staged.getObject(str(name)) if name else None
                 if obj is not None and hasattr(obj, 'Shape') and not obj.Shape.isNull():
                     pull_before[obj.Name] = _world_shape(obj)
+                    if key == 'base':
+                        members = _group_shapes(obj)
         standing = _standing_shapes(staged)
         before = {obj.Name for obj in staged.Objects}
         hidden_before = {obj.Name for obj in staged.Objects if not getattr(obj, 'Visibility', True)}
@@ -645,7 +788,14 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
                 pull_related.add(str(source_name))
             if policy in ('join', 'cut') and resolved_target:
                 pull_related.add(str(resolved_target))
+            pulls = _pull_results(result) or [(policy, resolved_target, (), None)]
+            for one_policy, one, further, _feature in pulls:
+                pull_related.update(further)
+                if one_policy in ('join', 'cut') and one:
+                    pull_related.add(one)
             pull_related.update(ref.identifier for ref in result.created)
+            if policy == 'modify':
+                pull_related.update(members)
             for name in tuple(pull_related):
                 member = staged.getObject(name)
                 getter = getattr(member, 'getParentGeoFeatureGroup', None)
@@ -655,8 +805,15 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
                     getter = getattr(parent, 'getParentGeoFeatureGroup', None)
                     parent = getter() if getter is not None else None
             try:
-                pull_artifacts = _pull_difference_artifacts(
-                    staged, result, command, pull_before, display_cache, resolution)
+                pull_artifacts = []
+                for one_policy, one, further, feature in pulls:
+                    pull_artifacts += _pull_difference_artifacts(
+                        staged, result, command, pull_before, display_cache, (one_policy, one), further, feature, members)
+                for ref in result.created:  # BUG-5137: the areas not pulled stay on screen
+                    rest = staged.getObject(ref.identifier)
+                    if hasattr(rest, 'UsedAreas') and getattr(rest, 'Visibility', True):
+                        pull_artifacts.append(_geometry_artifact(rest.Name, _world_shape(rest), display_cache,
+                                                                 role='area', volume=0.0))
             except (ValueError, RuntimeError) as exc:
                 return CommandResult(status=LifecycleState.CANCELLED,
                                      command_id=command.command_id,
@@ -675,8 +832,11 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
         edited = command.params.get('sketch') if command.command_id == 'CAD.SKETCH.CONSTRAINT.SET' else None
         # The full resulting assembly makes removals and booleans visible,
         # including tools whose result modifies an existing object's shape.
+        # BUG-5184: a zone split draws the zone and the fluid around it apart; alike, the fluid hid the zone
+        zone_roles = {a.payload[side]['object']: role for a in result.artifacts if a.kind == 'zone_split'
+                      for side, role in (('inside', 'zone'), ('outside', 'surround'))}
         for obj in staged.Objects:
-            if obj.Name in pull_related or obj.Name in containers:
+            if obj.Name in pull_related or obj.Name in containers or hasattr(obj, group_input.HELPER):
                 continue
             # BUG-5004: what is hidden stays hidden. M7 D-B043-6: so does a source the command hides (its result
             # replaces it)
@@ -702,7 +862,9 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
             if obj.Name != stale_pull_target and any(
                    parent.Name not in containers and hasattr(parent, 'Placement') and
                    not (shown and _linked_copy(parent)) and not _only_follows(parent, obj) and
+                   not _only_reads(parent, obj) and
                    not (parent.Name in hidden_before and not getattr(parent, 'Visibility', True)) and
+                   not _stood_beside(parent, obj, before, hidden_before) and
                    getattr(parent, 'Shape', None) is not None and (parent.Shape.Solids or _emptied(parent))
                    and not (getattr(parent, 'Source', None) is obj and
                             getattr(parent, 'TargetBody', None) is not obj and
@@ -716,6 +878,11 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
                     artifacts.append(artifact)
                 continue
             shape = getattr(obj, 'Shape', None)
+            # BUG-5166: a Part datum plane's shape is the unbounded plane, which draws nothing; draw the rectangle
+            # its view provider shows (`DisplayExtents`)
+            plane = obj.TypeId == 'Part::DatumPlane' and bool(getattr(obj, 'DisplayExtents', None))
+            if plane:
+                shape = _plane_rectangle(obj)
             # A plain group (e.g. Part_ExplodeCompound's GrExplode) reports its
             # members' shape but has no Placement; the members draw themselves.
             if shape is None or shape.isNull() or not hasattr(obj, 'Placement'):
@@ -727,8 +894,8 @@ def geometry_preview(facade, command, *, _snapshot_owned=False, scope=None):
             if _untouched(obj, shape, standing):
                 artifacts.append(_unchanged_artifact(obj.Name, None))
                 continue
-            artifacts.append(_geometry_artifact(obj.Name, _world_shape(obj), display_cache,
-                                                volume=known_volume(shape)))
+            artifacts.append(_geometry_artifact(obj.Name, shape if plane else _world_shape(obj), display_cache,
+                                                role=zone_roles.get(obj.Name), volume=known_volume(shape)))
         artifacts.extend(pull_artifacts)
         visible = bool(artifacts)
         if artifacts:

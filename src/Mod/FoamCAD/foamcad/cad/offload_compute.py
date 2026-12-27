@@ -325,7 +325,8 @@ def run_workspace(directory: str) -> dict:
         from .tolerance_health import (  # noqa: PLC0415
             FLOOR, REFINE_GROWTH, tightened, tolerance_fault, valid_in_own_frame)
 
-        if task.type_id == "Part::Fillet" and result_tolerance > REFINE_GROWTH * max(operand_tolerance, FLOOR):
+        quiet = max(REFINE_GROWTH * max(operand_tolerance, FLOOR), 1e-3)  # BUG-5210, as _tighten_blend
+        if task.type_id == "Part::Fillet" and result_tolerance > quiet:
             # BUG-2474 / BUG-2488: a blend left tolerances its geometry does not need (13.15 mm on the pavilion,
             # 1.096 mm needed); retolerance it by the refine rule's own step, adopted only when it is valid
             fixed = tightened(result)

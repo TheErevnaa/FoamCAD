@@ -1077,22 +1077,59 @@ def _trimmed_pieces(shape, faces, distance_mm: float):
         level = face.CenterOfMass + normal * distance_mm
         neighbours = [face] + [other for edge in face.Edges for other in solid.ancestorsOfType(edge, Part.Face)
                                if not other.isSame(face)]
+        plates = []
+        for edge in [e for near in neighbours for e in near.Edges]:
+            plates.extend(wall for wall in solid.ancestorsOfType(edge, Part.Face) if _along(wall, normal)
+                          and _stands_on(face, wall, tolerance) and not any(wall.isSame(p) for p in plates))
+        beside = neighbours + plates
         neighbours += _side_walls(solid, neighbours, normal)
         try:
             plane = Part.Plane(level, normal).toShape(-span / 2.0, span / 2.0, -span / 2.0, span / 2.0)
             beyond = solid.common(plane.extrude(normal * span))
+            for plate in plates:  # BUG-5173: a tab standing on a plate gets shorter, the plate stays
+                beyond = beyond.common(_outside(plate, span))
         except Exception:  # noqa: BLE001 - the kernel cannot split it: the slab
             return None
         touching = [s for s in beyond.Solids if s.distToShape(face)[0] <= tolerance]
         if not touching:
             return None
+        try:
+            front = _outside(face, span)
+            ahead = [part for piece in touching for part in piece.common(front).Solids
+                     if part.Volume > tolerance * face.Area]
+        except Exception:  # noqa: BLE001 - the kernel cannot tell: the slab
+            return None
+        cuts = [(plate.CenterOfMass, outward_normal(plate)) for plate in plates]
+        for part in ahead:  # the body may go on in front of the face only as its own neighbours (the round at a foot)
+            for side in part.Faces:
+                if not (any(_on_plane(side, point, up, tolerance) for point, up in cuts + [(face.CenterOfMass, normal)])
+                        or _lies_on_any(side, beside, tolerance)):
+                    return None
         for piece in touching:
             for side in piece.Faces:
-                if not (_on_plane(side, level, normal, tolerance)
+                if not (any(_on_plane(side, point, up, tolerance) for point, up in cuts + [(level, normal)])
                         or _lies_on_any(side, neighbours, tolerance)):
                     return None
         pieces.extend(touching)
     return pieces
+
+
+def _outside(face, span):
+    """The half-space (a block of size ``span``) on the outer side of flat ``face``."""
+    import Part  # noqa: PLC0415
+
+    normal = outward_normal(face)
+    half = span / 2.0
+    return Part.Plane(face.CenterOfMass, normal).toShape(-half, half, -half, half).extrude(normal * span)
+
+
+def _stands_on(face, wall, tolerance) -> bool:
+    """Whether flat ``wall`` is what ``face`` stands on (a plate under a tab): all of ``face`` lies outside it."""
+    if type(wall.Surface).__name__ != "Plane":
+        return False
+    normal = outward_normal(wall)
+    heights = [float((v.Point - wall.CenterOfMass).dot(normal)) for v in face.Vertexes]
+    return min(heights) >= -tolerance and max(heights) > tolerance
 
 
 def _side_walls(solid, faces, normal) -> list:
@@ -1742,7 +1779,8 @@ def pull_slabs(result):
 
 def follows(shape, faces, distance_mm: float) -> bool:
     """`follow_neighbours(shape, faces, distance_mm)` finds a result; the answer of the compute of the same pull
-    is reused (the commit's shaped-neighbour warning asked it again: 2.2 s on the pavilion)."""
+    is reused (the commit's shaped-neighbour warning asked it again: 2.2 s on the pavilion). Drafted flat walls
+    are followed unless that ran away (BUG-5211), which only the compute knows."""
     for known, picked, distance, found in _FOLLOWS:
         try:
             if (distance == distance_mm and known.isSame(shape) and len(picked) == len(faces)
@@ -1750,7 +1788,7 @@ def follows(shape, faces, distance_mm: float) -> bool:
                 return found
         except AttributeError:
             break
-    return follow_neighbours(shape, faces, distance_mm) is not None
+    return extends_planar_neighbours(shape, faces) or follow_neighbours(shape, faces, distance_mm) is not None
 
 
 def adaptive_volume(shape):
@@ -1817,6 +1855,37 @@ def _checked_pull(shape, result, faces, distance_mm, tools=None):
     """`result` after `check_pull_shapes` against `shape`."""
     check_pull_shapes(shape, result, material_volume(shape), material_volume(result), faces, distance_mm, tools)
     return result
+
+
+#: BUG-5211, 5212, 5173: how far a moved face may carry its neighbours before the result counts as a runaway. A
+#: neighbour leaning by the angle a against the pull widens the face by distance x tan(a) on each side.
+RUNAWAY_LEAN = 4.0       # tan(76 degrees): every neighbour of the face may lean out this far, by volume
+RUNAWAY_SWEPT = 3.0      # and the swept face itself counts this often (a long flat neighbour adds up to that)
+RUNAWAY_GROWTH = 20.0    # the body's box may grow by this many distances (neighbours 3 degrees apart meet there)
+
+
+def runs_away(before_mm3, after_mm3, area_mm2, rim_mm, extent_mm, growth_mm, distance_mm) -> bool:
+    """Whether an edit that extended the neighbours of a face (area, rim length, box diagonal) to the moved face
+    changed the body far beyond that face: neighbours nearly parallel to it meet it metres away, and one that no
+    longer meets it leaves the region open. ``growth_mm`` is how far the body's box grew on one side. Kernel-free."""
+    far = abs(distance_mm)
+    # the face swept by the distance, with every neighbour leaning out (Steiner's formula for a widening prism)
+    room = (RUNAWAY_SWEPT * area_mm2 * far + RUNAWAY_LEAN * rim_mm * far ** 2 / 2.0
+            + math.pi * RUNAWAY_LEAN ** 2 * far ** 3 / 3.0)
+    return (abs(after_mm3 - before_mm3) > room + PULL_BODY_SLACK * before_mm3
+            or growth_mm > max(RUNAWAY_GROWTH * far, extent_mm))
+
+
+def _runs_away(shape, result, faces, distance_mm, before_mm3, after_mm3) -> bool:
+    """`runs_away` on shapes: the ``result`` of moving ``faces`` of ``shape``."""
+    a, b = shape.BoundBox, result.BoundBox
+    growth = max(a.XMin - b.XMin, a.YMin - b.YMin, a.ZMin - b.ZMin, b.XMax - a.XMax, b.YMax - a.YMax, b.ZMax - a.ZMax)
+    return runs_away(before_mm3, after_mm3, sum(f.Area for f in faces), sum(f.Length for f in faces),
+                     sum(f.BoundBox.DiagonalLength for f in faces), growth, distance_mm)
+
+
+def _runaway_pull(shape, result, faces, distance_mm) -> bool:
+    return _runs_away(shape, result, faces, distance_mm, material_volume(shape), material_volume(result))
 
 
 def _tight_refined(result):
@@ -1920,13 +1989,19 @@ def _compute_pull_planar(
         for face in resolved:
             normal = outward_normal(face)
             moves.append((face, normal, face.CenterOfMass + normal * distance_mm, normal))
-        return _checked_pull(shape, _faces_to_planes(shape, moves, 0.0, abs(distance_mm), "DIRECT.PULL.PLANAR"),
-                             resolved, distance_mm)
+        extended = _faces_to_planes(shape, moves, 0.0, abs(distance_mm), "DIRECT.PULL.PLANAR")
+        within = not _runaway_pull(shape, extended, resolved, distance_mm)
+        _remember(_FOLLOWS, (shape, list(resolved), distance_mm, within))
+        if within:
+            return _checked_pull(shape, extended, resolved, distance_mm)
+        # BUG-5211: a neighbour nearly parallel to the face would meet it metres away: side walls instead (below)
     trims = None
     if shaped_neighbours(shape, resolved):
         # IA-A-01 stage 2: rounded, cylindrical or conical walls and touching
         # picks follow the face; the slab below is the fallback, and warns.
         followed = follow_neighbours(shape, resolved, distance_mm)
+        if followed is not None and _runaway_pull(shape, followed, resolved, distance_mm):
+            followed = None
         _remember(_FOLLOWS, (shape, list(resolved), distance_mm, followed is not None))
         if followed is not None:
             return _checked_pull(shape, followed, resolved, distance_mm)
@@ -4192,11 +4267,23 @@ def _face_columns(shape, face, normal, point, new_normal, reach):
                     solid = _convex_column(shape, face, normal, (1.0 if high > 0 else -1.0) * reach)
                 columns.append(solid)
             if all(column is not None for column in columns):
-                return columns[0], columns[1]
+                return _beside(face, columns[0]), _beside(face, columns[1])
     above = face.extrude(normal * reach)
     below = face.copy()
     below.translate(normal * -reach)
     return above, below.extrude(normal * reach)
+
+
+def _beside(face, column):
+    """BUG-5216: the part of ``column`` that starts at the face. Past the point where its walls meet, planes that
+    are not parallel to that line open again on the other side: a loose piece far from the body."""
+    import Part  # noqa: PLC0415
+
+    solids = column.Solids
+    if len(solids) < 2:
+        return column
+    near = [solid for solid in solids if solid.distToShape(face)[0] < 1e-6]
+    return Part.makeCompound(near) if near else column
 
 
 def _convex_column(shape, face, normal, height):
@@ -5129,6 +5216,29 @@ def _offset_points_land(result, face, distance_mm, tolerance) -> bool:
     return True
 
 
+def _tip_distance(solid, face, distance_mm):
+    """BUG-5219: the distance (mm) at which the offset of a cone face that ends on a flat end face reaches its own
+    tip there, when ``distance_mm`` narrows the cone, else None. Further on the cone turns inside out: two cones that
+    meet in one point (kernel and band route), or a groove round a spindle (slab route)."""
+    cone = face.Surface
+    if type(cone).__name__ != "Cone":
+        return None
+    u0, u1, v0, v1 = face.ParameterRange
+    point, normal = face.valueAt((u0 + u1) / 2.0, (v0 + v1) / 2.0), face.normalAt((u0 + u1) / 2.0, (v0 + v1) / 2.0)
+    out = point - cone.Apex
+    out = out - cone.Axis * out.dot(cone.Axis)              # from the axis to the wall
+    if normal.dot(out) * distance_mm >= 0.0:
+        return None                                         # the cone widens
+    tips = []
+    for other in _ring(solid, [face]):
+        if type(other.Surface).__name__ != "Plane" or abs(abs(outward_normal(other).dot(cone.Axis)) - 1.0) > 1e-9:
+            continue
+        height = (other.CenterOfMass - cone.Apex).dot(cone.Axis)   # of the end above the tip, signed
+        if height * (point - cone.Apex).dot(cone.Axis) > 0.0:
+            tips.append(abs(height) * abs(math.sin(cone.SemiAngle)))
+    return min(tips) if tips else None
+
+
 def _past_centre(face, u, v, distance_mm) -> bool:
     """Whether the point of `face` at (u, v), moved by ``distance_mm`` along the outward normal, goes past a centre
     of curvature: there the offset turns inside out."""
@@ -5246,8 +5356,9 @@ def _extended_surface(face, margin, tolerance, size):
                 surface.setPole(i, 1, a - (b - a) * margin)
                 surface.setPole(i, 2, b + (b - a) * margin)
         return surface, surface.bounds()
-    if kind == "Plane":
-        return surface, (-size, size, -size, size)
+    if kind == "Plane":  # about the face: the surface's own origin can lie anywhere on the plane (BUG-5212)
+        u, v = (u0 + u1) / 2.0, (v0 + v1) / 2.0
+        return surface, (u - size, u + size, v - size, v + size)
     if kind == "Cylinder":
         return surface, (0.0, 2 * math.pi, v0 - size, v1 + size)
     if kind == "Cone":
@@ -5348,6 +5459,23 @@ def _kept_pieces(pieces, probes, thin, contains) -> list:
     region and is not tested; its point test meshed the band's skins at 0.1 mm for 154-1090 s before the same
     refusal."""
     return [s for s in pieces if abs(s.Volume) > thin and any(contains(s, p, 1e-7, True) for p in probes)]
+
+
+def _reaches_moved(pieces, face, tool, distance_mm) -> bool:
+    """Whether the moved ``face`` on ``pieces`` (the offset region) ends on the neighbour's extended surface ``tool``:
+    an edge of the region at the full distance from the face's surface lies on it."""
+    import Part  # noqa: PLC0415
+
+    surface = face.Surface
+    for piece in pieces:
+        for edge in piece.Edges:
+            if edge.Degenerated:
+                continue
+            middle = edge.valueAt((edge.FirstParameter + edge.LastParameter) / 2)
+            off = (surface.value(*surface.parameter(middle)) - middle).Length
+            if abs(off - abs(distance_mm)) <= 1e-4 and tool.distToShape(Part.Vertex(middle))[0] <= 1e-4:
+                return True
+    return False
 
 
 #: BUG-3762: surface kinds FaceUniter (`removeSplitter`) never merges: it groups planes, cylinders and B-splines only.
@@ -5471,8 +5599,9 @@ def _band_offset(solid, picked, distance_mm, names):
     pieces = []
     for face in picked:
         band = _offset_band(face, low, high, tolerance, size)
+        ring = _ring(solid, [face])
         tools = []
-        for other in _ring(solid, [face]):
+        for other in ring:
             surface, box = _extended_surface(other, 0.1, tolerance, size)
             tools.append(surface.toShape(*box))
         u0, u1, v0, v1 = face.ParameterRange
@@ -5485,6 +5614,10 @@ def _band_offset(solid, picked, distance_mm, names):
         kept = _kept_pieces(split_by(band, tools, "Split").Solids, probes, tolerance * face.Area, contains)
         if not kept:
             raise DirectEditError(f"Offset of {names}: the face's neighbours do not bound a region to offset.")
+        if type(face.Surface).__name__ in ("Cylinder", "Cone", "Sphere", "Toroid") and not all(
+                _reaches_moved(kept, face, tool, distance_mm) for tool in tools):
+            # BUG-5212: the extended surface runs on round its axis past a wall it no longer meets
+            raise DirectEditError(f"Offset of {names}: the face's neighbours do not bound a region to offset.")
         pieces.extend(kept)
     tool = pieces[0] if len(pieces) == 1 else pieces[0].fuse(pieces[1:])
     body = _tight_copy(solid)
@@ -5496,6 +5629,29 @@ def _band_offset(solid, picked, distance_mm, names):
     # the neighbour and its extension as one face again, unless refining would inflate tolerances (BUG-2474)
     result = _refined_edit(made.Solids[0], body, refined)
     return _loosened(result) if body is not solid else result
+
+
+def _turned_slab(face, distance_mm):
+    """BUG-5212: the slab between a cylinder or cone face bounded by its own parameter lines and its offset, made by
+    turning its section about the axis, or None (another face). Its flat sides are planes, which join the body's flat
+    faces; `makeOffsetShape` makes them B-splines, which stay as separate faces."""
+    import Part  # noqa: PLC0415
+
+    surface = getattr(face, "Surface", None)
+    if type(surface).__name__ not in ("Cylinder", "Cone"):
+        return None
+    u0, u1, v0, v1 = face.ParameterRange
+    if abs(surface.toShape(u0, u1, v0, v1).Area - face.Area) > 1e-6 * face.Area:
+        return None
+    low, high = surface.value(u0, v0), surface.value(u0, v1)
+    step = face.normalAt(u0, (v0 + v1) / 2.0) * float(distance_mm)
+    section = Part.Face(Part.makePolygon([low, high, high + step, low + step, low]))
+    centre = surface.Center if type(surface).__name__ == "Cylinder" else surface.Apex
+    slab = section.revolve(centre, surface.Axis, math.degrees(u1 - u0))
+    slab = slab.Solids[0]
+    if slab.Volume < 0:
+        slab.reverse()
+    return slab
 
 
 def _slab_offset(solid, picked, distance_mm, why):
@@ -5513,7 +5669,8 @@ def _slab_offset(solid, picked, distance_mm, why):
     made = body
     try:
         for face in picked:
-            slab = face.copy().makeOffsetShape(float(distance_mm), tolerance, fill=True)
+            slab = _turned_slab(face, distance_mm) or face.copy().makeOffsetShape(
+                float(distance_mm), tolerance, fill=True)
             if not slab.Solids:
                 if not slab.Shells:
                     raise why
@@ -5652,10 +5809,20 @@ def _checked_offset(solid, picked, targets, distance_mm, result, names):
             f"inside out. Use a distance smaller than the face's radius of curvature.")
     if (abs(after) - abs(before)) * distance_mm <= 0.0:
         raise DirectEditError(f"Offsetting {names} by {distance_mm:g} mm did not change material on that side.")
+    if _runs_away(solid, result, picked, distance_mm, abs(before), abs(after)):
+        raise DirectEditError(_too_far(names, distance_mm, abs(after) - abs(before), picked))
     holes = sum(len(face.Wires) - 1 for face in picked)
     if holes and sum(len(f.Wires) - 1 for f in result.Faces) < holes:
         raise DirectEditError(f"Offsetting {names} by {distance_mm:g} mm closed a hole in the face.")
     return result
+
+
+def _too_far(names: str, distance_mm: float, change_mm3: float, picked) -> str:
+    """BUG-5212: the refusal of a runaway offset (`runs_away`)."""
+    swept = sum(f.Area for f in picked) * abs(distance_mm)
+    return (f"Offsetting {names} by {distance_mm:g} mm would change the body far beyond the face: by "
+            f"{change_mm3:+,.0f} mm3, where the face itself sweeps {swept:,.0f} mm3. Its neighbours do not meet the "
+            f"moved face nearby. Try a smaller distance.")
 
 
 def _unextendable(names: str, distance_mm: float) -> str:
@@ -5769,6 +5936,11 @@ def compute_offset_face(shape, targets: list[str], distance_mm: float, signature
             raise DirectEditError(
                 f"Offsetting {reference} by {distance_mm:g} mm cuts through the body: behind the face it is only "
                 f"{thin[0]:.3g} to {thin[1]:.3g} mm thick. Use a distance under {thin[0]:.3g} mm.")
+        tip = _tip_distance(solid, face, distance_mm)
+        if tip is not None and abs(distance_mm) >= tip:
+            raise DirectEditError(
+                f"Offsetting {reference} by {distance_mm:g} mm pushes the cone past its own tip and turns it inside "
+                f"out. Use a distance under {tip:.3g} mm.")
     result = None
     bevel = _bevel_offset(solid, picked, targets, distance_mm)
     if bevel is not None:
@@ -5789,6 +5961,11 @@ def compute_offset_face(shape, targets: list[str], distance_mm: float, signature
         if result is not None and not (_valid_given(result, [solid] if known_valid(solid) else [], frame) and all(
                 _offset_points_land(result, face, distance_mm, tolerance) for face in picked)):
             result = None  # no valid result, or the face did not move: the band route below; other refusals stand
+        if result is not None:
+            after = volume_from(solid, result)
+            if _runs_away(solid, result, picked, distance_mm, material_volume(solid),
+                          abs(result.Volume if after is None else after)):
+                result = None  # BUG-5212
         if result is not None:
             mark_valid(result)  # checked once: `_checked_offset` does not repeat it
     if result is None:

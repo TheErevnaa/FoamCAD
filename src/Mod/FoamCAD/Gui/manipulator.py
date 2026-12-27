@@ -65,6 +65,7 @@ _DATUM_BASES = {
 
 #: Tool ids whose handles follow a datum's own frame and hinge (Datum tool round).
 _DATUM_TOOLS = ('Datum', 'Datum Edit')
+_SKIN_TOOLS = ('SurfaceOffset', 'SurfaceThicken')
 _DATUM_TYPES = frozenset((
     'App::Plane', 'App::Line', 'Part::DatumPlane', 'Part::DatumLine', 'Part::DatumPoint',
     'PartDesign::Plane', 'PartDesign::Line', 'PartDesign::Point',
@@ -325,7 +326,7 @@ def hole_element(ref):  # pragma: no cover - reads the document in a GUI session
     if obj is None:
         return None, None
     try:
-        return obj.Shape.getElement(sub), world_placement(obj).multiply(obj.Placement.inverse())
+        return obj.Shape.getElement(sub), world_placement(obj).multiply(own_placement(obj).inverse())
     except Exception:  # noqa: BLE001
         return None, None
 
@@ -711,6 +712,11 @@ def dimensions(fields):
                       or (f.kind == 'number' and getattr(f, 'handle_scale', 0) > 0)))
 
 
+def at_floor(field, value) -> bool:
+    """BUG-5153: whether a size that must be above zero sits at its floor, where it makes nothing."""
+    return field.kind == 'length' and 0 < field.minimum <= 0.001 and value <= field.minimum * 1.5
+
+
 def next_enabled_choice(chooser, shown=None):
     """Index of the next enabled item after the current one in a dimension chooser, or None (BUG-4166).
 
@@ -1034,13 +1040,32 @@ def range_message(widget, units):
         return tr('Enter a finite value in compatible units within the dimension range')
 
 
+def frame_placement(obj):
+    """The world pose of the frame `obj`'s Shape is in: its ancestors', without its own placement."""
+    own = getattr(obj, 'Placement', None)
+    return world_placement(obj) if own is None else world_placement(obj).multiply(own.inverse())
+
+
+def own_placement(obj):
+    """BUG-5138: ``obj.Placement``; the identity for what has none (a Mirror or pattern group)."""
+    placement = getattr(obj, 'Placement', None)
+    if placement is None:
+        import FoamApp
+        placement = FoamApp.Placement()
+    return placement
+
+
 def world_placement(obj):
     """Resolve an occurrence's world pose through its owning assemblies."""
     if getattr(obj, 'TypeId', '') not in ('App::Link', 'Assembly::AssemblyLink'):
         getter = getattr(obj, 'getGlobalPlacement', None)
         if callable(getter):
             return getter()
-    placement = obj.Placement
+    placement = getattr(obj, 'Placement', None)
+    if placement is None:  # BUG-5177: a folder (a Symmetry / Pattern group) moves nothing
+        import FoamApp  # noqa: PLC0415
+
+        return FoamApp.Placement()
     seen = {id(obj)}
     current = obj
     while True:
@@ -1539,6 +1564,7 @@ class FloatingDimensionPill:
             self._QtCore = QtCore
             self._key_filter = _pill_filter(QtCore, self, '_key_event', self.widget)
             self.line_edit.installEventFilter(self._key_filter)
+            self.line_edit.textEdited.connect(self._typed_live)
 
             # A press on the pill belongs to the pill: without this the
             # release reached the viewport as an empty click and ended the
@@ -1676,6 +1702,7 @@ class FloatingDimensionPill:
                     self.line_edit.setFocus()
                     self.line_edit.setText(text)
                     self.line_edit.setModified(True)  # typed (setText clears the mark)
+                    self._typed_live(text)
                     self._view_typing = True
                     return True
                 elif key in (QtCore.Qt.Key_Return, QtCore.Qt.Key_Enter):
@@ -1853,6 +1880,22 @@ class FloatingDimensionPill:
         """
         self.commit(enter=True)
 
+    def _typed_live(self, text):
+        """BUG-5167: the panel and the preview follow each digit, as they do for one typed in the panel's own field;
+        they kept the old value until Enter. Text that is no value yet ("-", "1.") waits."""
+        try:
+            widget, units = self._field_pair()
+            value = typed_value(widget, units, text.strip())
+            widget.setValue(value)
+            if abs(widget.value() - value) > 1e-9:
+                return  # out of range: Enter refuses it with the reason
+        except (TypeError, ValueError, RuntimeError):
+            return
+        self.current_value = widget.value()
+        note_typed(self.dock, self._field_name())
+        if hasattr(self.dock, "_foamcad_request_preview"):
+            self.dock._foamcad_request_preview()
+
     def take_typed_text(self, refocus=True):
         """Take what was typed into the box: text that differs from the value is applied (False when it is not
         a valid value); text typed equal to the value (1 over a 1 mm default) applies nothing but is noted as the
@@ -1863,7 +1906,7 @@ class FloatingDimensionPill:
             return self.apply_input_preview(refocus=refocus)
         if self.line_edit.isModified():
             note_typed(self.dock, self._field_name())
-            self.line_edit.setModified(False)
+            self.line_edit.setText(self._shown(self.current_value))  # "2." left as "2"; clears the mark
         return True
 
     def _box(self):
@@ -2089,7 +2132,7 @@ class FloatingDimensionPill:
                 return None
             import FoamApp
             box = shape.BoundBox
-            outer = world_placement(obj).multiply(obj.Placement.inverse())  # Shape already has its own placement
+            outer = frame_placement(obj)  # Shape already has its own placement
             ratio = parent.devicePixelRatioF()
             xs, ys = [], []
             for cx in (box.XMin, box.XMax):
@@ -2742,10 +2785,10 @@ class ParameterHandle:
             self.edited_object = obj
             global_placement = world_placement(obj)
             self.local_rotation = global_placement.Rotation
-            self.parent_rotation = global_placement.multiply(obj.Placement.inverse()).Rotation
+            self.parent_rotation = frame_placement(obj).Rotation
             shape = getattr(obj, 'Shape', None)
             # Shape already includes the object's placement, but not ancestors.
-            parent = global_placement.multiply(obj.Placement.inverse())
+            parent = frame_placement(obj)
             sub = None
             names = []
             if shape is not None and not shape.isNull():
@@ -2770,11 +2813,18 @@ class ParameterHandle:
                     if view is not None:
                         view = parent.inverse().Rotation.multVec(view)
                     self.normal = edge_handle_direction(shape, sub, self.position, view) or self.normal
+            elif shape is not None and getattr(dock, '_foamcad_tool_id', '') in _SKIN_TOOLS and shape.Faces:
+                # BUG-5171: a surface picked whole goes along its own first face's normal, not up
+                from foamcad.cad.pick_anchor import face_normal_at
+                self.normal = face_normal_at(shape.Faces[0], self.position)
             self.position = parent.multVec(self.position)
             self._shape_parent = parent  # BUG-4263: a typed Hole centre is in this Shape frame
             if sub is not None and sub.ShapeType == 'Face':
                 self._picked_face = sub  # BUG-4631: a round face's radius may slide to its silhouette
             self.normal = parent.Rotation.multVec(self.normal)
+            if sub is not None and sub.ShapeType == 'Face' and getattr(dock, '_foamcad_tool_id', '') == 'Pull':
+                from foamcad.direct.pull_result import _sketch_normal
+                self.normal = _sketch_normal(obj) or self.normal  # BUG-5131: where the Pull goes, however it was drawn
             if self.support_axes is not None:
                 self.support_axes = tuple(
                     parent.Rotation.multVec(axis) for axis in self.support_axes
@@ -2834,7 +2884,7 @@ class ParameterHandle:
             signal = reference_signal(reference_pair[0]) if reference_pair else None
             if signal is not None:
                 signal.connect(self.rebuild)  # the arrow and preview turn when the reference is picked or cleared
-        for key in ('reverse_flow', 'uniform', 'symmetric'):
+        for key in ('reverse_flow', 'uniform', 'symmetric', 'reverse'):
             check_pair = dock._foamcad_fields.get(key)
             if check_pair and hasattr(check_pair[0], 'toggled'):
                 check_pair[0].toggled.connect(self.rebuild)
@@ -2879,8 +2929,11 @@ class ParameterHandle:
             except Exception:  # noqa: BLE001 - a form being torn down: keep the items as they are
                 shown = None
         if shown is not None:
+            # BUG-5184: a value the tool takes from a pick (greyed) has no arrow
+            taken = getattr(self.dock, '_foamcad_taken', ())
             for index in range(self.chooser.count()):
-                model.item(index).setEnabled(self.chooser.itemData(index) in shown)
+                name = self.chooser.itemData(index)
+                model.item(index).setEnabled(name in shown and name not in taken)
         current = self.chooser.currentIndex()
         if current >= 0 and model.item(current).isEnabled():
             return True
@@ -3184,6 +3237,9 @@ class ParameterHandle:
         extrude = self._extrude_direction()
         if extrude is not None:  # BUG-2812: Pad/Pocket sizes drag along the extrusion, not in the profile plane
             direction = extrude
+        dent = self.dock._foamcad_fields.get('reverse')
+        if self.name == 'height' and getattr(self.dock, '_foamcad_tool_id', '') == 'Dome' and dent and dent[0].isChecked():
+            direction = -direction  # BUG-5149: a dent is dragged into the part
         self.side, self.share = self._side()
         if self.side < 0:  # the other side's handle (BUG-2812, BUG-2882)
             direction = -direction
@@ -3650,6 +3706,11 @@ class ParameterHandle:
         """
         view = getattr(self, 'view', None)
         direction = getattr(self, 'direction', None)
+        # BUG-5159 / 5183: with no picked body (a grid's size, a radius typed before the picks) the handle sits on
+        # nothing of the model, and following it moved the model out of the view
+        edited = getattr(self, 'edited_object', False)
+        if edited is None or edited is not False and not hasattr(edited, 'Shape'):
+            return
         try:
             width, height = view.getSize()
             def screen(p):
@@ -3658,22 +3719,49 @@ class ParameterHandle:
             reach = tuple(k + getattr(self, 'arrow_gap', 0.0) for k in (-1.3, 0.0, 1.3, 2.2))
             if direction is None or self.fields[self.name].kind == 'angle':
                 reach = (0.0,)
+            ParameterHandle.restore_view(self)  # BUG-5152: from where the user's view was: a number put right comes back to it
             anchor = screen(point)
             points = [anchor] + [screen(point + direction * (k * self.scale))
                                  for k in reach if k]
             dx, dy = reach_shift(points, (width, height), min(width, height) * .06, anchor)
             if not dx and not dy:
                 return
+            if ParameterHandle._pan_loses_model(self, screen, (dx, dy), (width, height)):
+                return
             def pixel(v):  # the binding takes C shorts
                 return int(max(-32000, min(32000, round(v))))
             here = view.getPointOnFocalPlane(pixel(anchor[0]), pixel(anchor[1]))
             there = view.getPointOnFocalPlane(pixel(anchor[0] + dx), pixel(anchor[1] + dy))
             camera = view.getCameraNode()
-            x, y, z = camera.position.getValue()
+            x, y, z = home = tuple(camera.position.getValue())
             camera.position.setValue(x + here.x - there.x, y + here.y - there.y,
                                      z + here.z - there.z)
+            self._panned = (home, tuple(camera.position.getValue()))
         except Exception:  # a stub or closing view: the handle simply stays put
             return
+
+    def _pan_loses_model(self, screen, shift, size) -> bool:
+        """BUG-5152: whether the pan would push the edited body's middle off the screen (a far too large size)."""
+        shape = getattr(getattr(self, 'edited_object', None), 'Shape', None)
+        if shape is None or shape.isNull():
+            return False
+        obj = self.edited_object
+        outer = world_placement(obj).multiply(own_placement(obj).inverse())
+        x, y = screen(outer.multVec(shape.BoundBox.Center))
+        inside = lambda u, v: 0 <= u <= size[0] and 0 <= v <= size[1]  # noqa: E731
+        return inside(x, y) and not inside(x + shift[0], y + shift[1])
+
+    def restore_view(self):
+        """BUG-5152: take back this handle's own pan; a view the user has moved since is left alone."""
+        panned, self._panned = getattr(self, '_panned', None), None
+        if panned is None:
+            return
+        try:
+            camera = self.view.getCameraNode()
+            if all(abs(a - b) < 1e-4 for a, b in zip(tuple(camera.position.getValue()), panned[1])):
+                camera.position.setValue(*panned[0])
+        except Exception:  # noqa: BLE001 - a closing view
+            pass
 
     def sync(self, *_):
         if self.closed or self.parked:  # BUG-4327: a parked handle shows nothing and pans nowhere
@@ -4037,6 +4125,10 @@ class MoveTriadHandle:
 
         self.coin = coin
         self.dock = dock
+        # BUG-5203: Move Face with Target Feature moves the feature by Move X/Y/Z, not the body to a position
+        self.feature = move_target(dock) == 'Feature' and 'feature_x' in dock._foamcad_fields
+        if self.feature:
+            self._NAMES = ('feature_x', 'feature_y', 'feature_z')
         self.fields = {
             field.name: dock._foamcad_fields[field.name]
             for field in fields
@@ -4071,14 +4163,15 @@ class MoveTriadHandle:
         if selected:
             obj = selected[0].Object
             self.target = obj
-            self.parent_placement = world_placement(obj).multiply(
-                obj.Placement.inverse()
-            )
+            self.parent_placement = frame_placement(obj)
             self.parent_rotation = self.parent_placement.Rotation
             self.position = move_handle_pivot(obj)
-        self._frame_pose = self._selected_frame_pose()
+        self._frame_pose = None if self.feature else self._selected_frame_pose()
         if selected:
-            self._anchor_on_pick(pick or selection_pick(selected[0]))
+            if self.feature:
+                self._stand_on_pick(pick or selection_pick(selected[0]))
+            else:
+                self._anchor_on_pick(pick or selection_pick(selected[0]))
         self.pill = FloatingDimensionPill(self)
         self._build()
         if self.frame_widget is not None:
@@ -4105,6 +4198,18 @@ class MoveTriadHandle:
                                    FoamApp.Placement, FoamApp.Vector, FoamApp.Rotation)
         except ValueError:
             return self.parent_placement
+
+    def _stand_on_pick(self, pick):
+        """BUG-5203: the triad of a feature stands on the picked face; its arrows write only the translation."""
+        names, picked = pick
+        shape = getattr(self.target, 'Shape', None)
+        if shape is None or shape.isNull():
+            return
+        from foamcad.cad.pick_anchor import pick_anchor
+        point, _element = pick_anchor(
+            shape, names[0] if names else '',
+            self.parent_placement.inverse().multVec(picked[0]) if picked else None, walk=False)
+        self.position = self._home = self.parent_placement.multVec(point)
 
     def _anchor_on_pick(self, pick):
         """Put the pivot on the picked face/edge/vertex (TD-L6-010).
@@ -4194,7 +4299,7 @@ class MoveTriadHandle:
         return FoamApp.Vector(*values)
 
     def _anchor_changed(self, *_):
-        if self.closed or self.target is None:
+        if self.closed or self.target is None or getattr(self, 'feature', False):
             return
         from foamcad.cad.reference_frames import world_placement
         world = world_placement(self.target).multVec(self._anchor_local())
@@ -4215,7 +4320,7 @@ class MoveTriadHandle:
                 widget.blockSignals(blocked)
 
     def _frame_changed(self, *_):
-        if self.closed or self.frame_widget is None:
+        if self.closed or self.frame_widget is None or getattr(self, 'feature', False):
             return
         frame = choice_box(self.frame_widget).currentText()
         if frame == self._display_frame and self._selected_frame_pose() == getattr(self, '_frame_pose', None):
@@ -4315,10 +4420,11 @@ class MoveTriadHandle:
             self._signals.append((signal, self.sync))
         self.sync()
         if self.pill is not None:
-            self.active_name = 'position_x' if 'position_x' in self.fields else next(iter(self.fields), None)
+            self.active_name = self._NAMES[0] if self._NAMES[0] in self.fields else next(iter(self.fields), None)
             if self.active_name is not None:
                 val = self.fields[self.active_name][0].value()
-                self.pill.set_label(self._display_frame + ' ' + self.active_name[-1].upper())
+                self.pill.set_label((tr('Move') if getattr(self, 'feature', False) else self._display_frame)
+                                    + ' ' + self.active_name[-1].upper())
                 units = self.fields[self.active_name][1]
                 self.pill.set_units(units.currentText() if units is not None else 'mm')
                 self.pill.set_initial_value(val)
@@ -4663,6 +4769,17 @@ class MoveTriadHandle:
             return
         import FoamApp
         pose = getattr(self, '_frame_pose', None)
+        if self.feature:
+            home = getattr(self, '_home', None)
+            if home is None:
+                return
+            self.position = home + self.parent_rotation.multVec(FoamApp.Vector(*[
+                float(self.fields[name][0].value()) *
+                (SCALES[self.fields[name][1].currentText()] if self.fields[name][1] else 1.0)
+                for name in self._NAMES]))
+            for transform in self.transforms:
+                transform.translation = (self.position.x, self.position.y, self.position.z)
+            return
         self.position = (pose.multVec(FoamApp.Vector(*[
             float(self.fields[name][0].value()) *
             (SCALES[self.fields[name][1].currentText()] if self.fields[name][1] else 1.0)
@@ -4746,6 +4863,12 @@ def cast_vector(axis):
     return FoamApp.Vector(*axis)
 
 
+def move_target(dock) -> str:
+    """Move Face's Target choice ('' for a Move without one)."""
+    pair = getattr(dock, '_foamcad_fields', {}).get('target')
+    return choice_box(pair[0]).currentText() if pair else ''
+
+
 class MoveHandle:
     """Move's handle follows its target: an offset arrow on a face, the triad otherwise.
 
@@ -4774,7 +4897,7 @@ class MoveHandle:
         if self.closed:
             return
         kind = ParameterHandle if face_mode else MoveTriadHandle
-        if isinstance(self.active, kind):
+        if isinstance(self.active, kind) and (face_mode or self.active.feature == (move_target(self.dock) == 'Feature')):
             return
         self._drop()
         if face_mode:

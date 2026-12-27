@@ -148,12 +148,29 @@ def _face_the_sketch(gui_document):  # pragma: no cover - GUI
         view = gui_document.activeView()
         placement = FoamApp.Placement(editing.EditingTransform)
         view.setCameraOrientation(placement.Rotation.Q)
+        _show_whole_sketch(gui_document, view)
     except Exception as exc:  # noqa: BLE001 - a view angle is not the edit
         FoamApp.Console.PrintLog(
             f"[FoamCAD] Sketch Mode: kept the current view ({exc})\n"
         )
         return False
     return True
+
+
+def _show_whole_sketch(gui_document, view):  # pragma: no cover - GUI
+    """BUG-5205: a sketch opened again with part of it outside the view looked deleted: fit the view then."""
+    sketch = getattr(gui_document.getInEdit(), "Object", None)
+    shape = getattr(sketch, "Shape", None)
+    if shape is None or shape.isNull():
+        return  # a new sketch: the view stays
+    box, (width, height) = shape.BoundBox, view.getSize()
+    for x in (box.XMin, box.XMax):
+        for y in (box.YMin, box.YMax):
+            for z in (box.ZMin, box.ZMax):
+                px, py = view.getPointOnViewport(FoamApp.Vector(x, y, z))
+                if not (0 <= px <= width and 0 <= py <= height):
+                    view.fitAll()
+                    return
 
 
 def _leave_to_3d(gui_document):

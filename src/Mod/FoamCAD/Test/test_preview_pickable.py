@@ -135,6 +135,40 @@ class PickableHideTests(unittest.TestCase):
         self.assertIsNone(preview._OVERLAY[0])
         self.assertEqual(body_root.children, [])  # the body is drawn as before
 
+    def test_bug5132_the_preview_stays_after_done_until_the_result_is_drawn(self):
+        shape = types.SimpleNamespace(isNull=lambda: False)
+
+        def body(name):
+            return types.SimpleNamespace(Name=name, Shape=shape, InList=[], ViewObject=types.SimpleNamespace(
+                RootNode=Node(), SwitchNode=Switch(0), Visibility=True, MeshStale=False))
+        old, new = body('Old'), body('New')
+        self.display([old])
+        document = types.SimpleNamespace(Objects=[old], getObject=lambda name: None)
+        preview.hold_picture(document)
+        preview.clear()
+        self.assertIsNone(preview._OVERLAY[0])
+        self.assertEqual(len(old.ViewObject.RootNode.children), 1)  # the preview is still in its place
+        preview.settle_picture(document, False)  # refused: the body shows again at once
+        self.assertEqual(old.ViewObject.RootNode.children, [])
+
+        self.display([old])
+        preview.hold_picture(document)
+        old.ViewObject.Visibility, new.ViewObject.MeshStale = False, True
+        document.Objects.append(new)
+        later = []
+        pyside = types.ModuleType('PySide')
+        pyside.QtCore = types.SimpleNamespace(QTimer=types.SimpleNamespace(singleShot=lambda _ms, call: later.append(call)))
+        modules = patch_modules({'PySide': pyside})
+        modules.start()
+        self.addCleanup(modules.stop)
+        preview.settle_picture(document, True)
+        later.pop()()
+        self.assertIsNotNone(preview._HELD[0])
+        new.ViewObject.MeshStale = False
+        later.pop()()
+        self.assertIsNone(preview._HELD[0])
+        self.assertEqual(old.ViewObject.RootNode.children, [])
+
     def test_a_save_keeps_a_preview_that_turned_no_switch_off(self):
         shape = types.SimpleNamespace(isNull=lambda: False)
         body = types.SimpleNamespace(Name='Box', Shape=shape, InList=[], ViewObject=types.SimpleNamespace(

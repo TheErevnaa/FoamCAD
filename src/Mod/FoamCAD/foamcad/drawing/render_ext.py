@@ -543,6 +543,19 @@ def face_loops(loops):
     return sorted((loop for loop in loops if abs(loop_area(loop)) > 1e-6), key=lambda loop: -abs(loop_area(loop)))
 
 
+def holes_of(loops, index):
+    """BUG-5180: the outlines directly inside ``loops[index]`` (``face_loops`` order: biggest first). Pure."""
+    def within(a, b):  # outlines of a drawing do not cross: one point of *a* tells
+        (x, y), hit = a[0], False
+        for (x0, y0), (x1, y1) in zip(b, b[1:] + b[:1]):
+            if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+                hit = not hit
+        return hit
+
+    nested = [loop for loop in loops[index + 1:] if within(loop, loops[index])]
+    return [loop for i, loop in enumerate(nested) if not any(within(loop, other) for other in nested[:i])]
+
+
 # ------------------------------------------------------------------ with FoamCAD: contributions to a sheet
 
 
@@ -755,13 +768,13 @@ def hatch_content(page, num):
         if not faces:
             out += _view_hatch(view, family, float(obj.ScalePattern), float(obj.PatternRotation), num)
             continue
-        # BUG-892: each named face is filled on its own wire, as TechDraw fills a face (one wire, no holes).
+        # BUG-892: each named face is filled on its own wire; BUG-5180: the faces inside it are left out.
         loops = face_loops(view_loops(view))
         for name in faces:
             index = int(name[4:]) if name.startswith("Face") and name[4:].isdigit() else -1
             if 0 <= index < len(loops):
                 out += _view_hatch(view, family, float(obj.ScalePattern), float(obj.PatternRotation), num,
-                                   [loops[index]])
+                                   [loops[index]] + holes_of(loops, index))
     for view in page.Views:
         if view.TypeId in ("TechDraw::DrawViewSection", "TechDraw::DrawComplexSection") and view.Name not in hatched \
                 and shown(view):

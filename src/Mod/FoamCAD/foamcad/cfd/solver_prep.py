@@ -308,11 +308,25 @@ def _axis_from_face(ctx: HandlerContext, reference: str, margin_mm: float) -> di
         face = world_shape(obj).getElement(sub)
     except Exception:  # noqa: BLE001 - the kernel's message is not actionable
         raise _refuse(ctx, f"{reference} is not a face of {name}") from None
-    surface = getattr(face, "Surface", None)
-    kind = type(surface).__name__
+    kind = type(getattr(face, "Surface", None)).__name__
     if kind not in ("Cylinder", "Cone"):
         raise _refuse(ctx, f"axis_from {reference} is a {kind} face; pick a cylindrical face (a shaft, hub, "
                            f"bore or impeller barrel), whose axis becomes the zone axis")
+    zone = face_zone(face, margin_mm)
+    if zone is None:
+        raise _refuse(ctx, f"{reference} has no radius or length to enclose")
+    base, axis, radius, height = zone
+    return {"axis": [axis.x, axis.y, axis.z], "base": [_mm(base.x), _mm(base.y), _mm(base.z)],
+            "radius": _mm(radius), "height": _mm(height), "zone": "cylinder"}
+
+
+def face_zone(face, margin_mm: float = 0.0):
+    """(base, axis, radius, height; mm) of the zone cylinder around a cylindrical face (world), or None."""
+    FoamApp = _foamcad()
+    surface = getattr(face, "Surface", None)
+    kind = type(surface).__name__
+    if kind not in ("Cylinder", "Cone"):
+        return None
     axis = FoamApp.Vector(surface.Axis)
     axis.normalize()
     centre = FoamApp.Vector(surface.Center)
@@ -323,10 +337,8 @@ def _axis_from_face(ctx: HandlerContext, reference: str, margin_mm: float) -> di
         else float(surface.Radius)
     radius = max(float(getattr(surface, "Radius", 0.0)), radial) + margin_mm
     if radius <= 0.0 or high - low <= 0.0:
-        raise _refuse(ctx, f"{reference} has no radius or length to enclose")
-    base = centre + axis * (low - margin_mm)
-    return {"axis": [axis.x, axis.y, axis.z], "base": [_mm(base.x), _mm(base.y), _mm(base.z)],
-            "radius": _mm(radius), "height": _mm(high - low + 2.0 * margin_mm), "zone": "cylinder"}
+        return None
+    return centre + axis * (low - margin_mm), axis, radius, high - low + 2.0 * margin_mm
 
 
 def _zone_with_axis(handler):

@@ -206,7 +206,7 @@ def symmetry_cut(ctx: HandlerContext) -> None:
                 f"{ctx.command.command_id}: {obj.Name} is not symmetric about {plane} at "
                 f"{axis}={offset:.6g} mm: {asymmetry:.6g} mm3 ({asymmetry / material_volume(shape):.2%}) of its "
                 f"volume has no mirror image, so cutting here would solve a different geometry. "
-                f"Move the plane, or pass verify_symmetry=False to assert the symmetry yourself.")
+                f"Move the plane, or untick Verify the domain is symmetric to assert the symmetry yourself (verify_symmetry=False).")
 
     margin = box.DiagonalLength + 1.0
     mins = [getattr(box, a + "Min") - margin for a in "XYZ"]
@@ -313,8 +313,8 @@ def _symmetry_cut_custom(ctx, obj, shape, keep, offset, verify) -> None:
                 f"{ctx.command.command_id}: {obj.Name} is not symmetric about the plane with normal "
                 f"{label} at offset {offset:.6g} mm: {asymmetry:.6g} mm3 "
                 f"({asymmetry / material_volume(shape):.2%}) of its volume has no mirror image, so cutting here "
-                f"would solve a different geometry. Move the plane, or pass verify_symmetry=False to "
-                f"assert the symmetry yourself.")
+                f"would solve a different geometry. Move the plane, or untick Verify the domain is symmetric to "
+                f"assert the symmetry yourself (verify_symmetry=False).")
 
     side = normal if keep == "positive" else normal * -1.0
     size = 2.0 * (box.DiagonalLength + 1.0)

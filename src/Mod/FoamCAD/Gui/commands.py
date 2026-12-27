@@ -473,8 +473,9 @@ def _decorate_direct_edits(result, doc):
                         pass
         if obj is not None and hasattr(obj, 'ResultPolicy') and hasattr(obj, 'Source'):
             if getattr(obj, 'ViewObject', None) is not None:
+                from foamcad.cad.appearance_style import keep_look  # noqa: PLC0415
                 from .dimension_edit import ViewProviderPullResult
-                ViewProviderPullResult(obj.ViewObject)
+                keep_look(obj.ViewObject, lambda: ViewProviderPullResult(obj.ViewObject))  # BUG-5144
         if obj is None or not is_direct_edit(obj):
             continue
         view_object = getattr(obj, "ViewObject", None)
@@ -482,7 +483,8 @@ def _decorate_direct_edits(result, doc):
             getattr(view_object, "Proxy", None), ViewProviderDirectEdit
         ):
             try:
-                proxy = ViewProviderDirectEdit(view_object)
+                from foamcad.cad.appearance_style import keep_look  # noqa: PLC0415
+                proxy = keep_look(view_object, lambda: ViewProviderDirectEdit(view_object))  # BUG-5144
                 # BUG-2350: an object adopted from a worker already had its view provider attached (with Proxy 0,
                 # `sched.executors.rebind_proxies`), so assigning this proxy does not call `attach` again
                 if not hasattr(proxy, "Object"):
@@ -646,6 +648,13 @@ def _routed_done(command_id, params, doc, facade, receipt, then):
 def _after_execute(command_id, doc, facade, result):
     """What `invoke` does right after a committed command, inside the history-observer suspension."""
     _decorate_direct_edits(result, doc)
+    if result is not None and result.succeeded and result.created:
+        try:
+            from .native_calls import frame_new
+
+            frame_new(doc, {ref.identifier for ref in result.created})  # BUG-5182 / 5202
+        except Exception as exc:  # noqa: BLE001 - view failure cannot undo a CAD commit
+            FoamApp.Console.PrintLog(f"[FoamCAD] new result view: {exc}\n")
     if result is not None and result.succeeded:
         from .toolmode import applied
 
@@ -2411,9 +2420,9 @@ class Measure(_FoamCADCommand):
 
             if len(entities) > 2:
                 # A4-04: three or more picks read as totals in the panel; the full report is per pair.
-                user_message(tr("[FoamCAD] Measure: the totals of %d picks are in the panel; the full report "
-                             "takes one or two picks\n") % len(entities))
-                return None
+                # BUG-5165: a run that returns None reads "no active document" in the panel
+                raise ValueError(tr("the totals of %d picks are in the panel; the full report takes one or two "
+                                    "picks") % len(entities))
             if entities:
                 extra = {"project_on": values["project_on"]} if values.get("project_on", "None") != "None" else {}
                 return invoke_then(self.operation_id, show, entities=measure_entities(entities),
@@ -2421,9 +2430,7 @@ class Measure(_FoamCADCommand):
             else:
                 selection = FoamGui.Selection.getSelection()
                 if not selection:
-                    user_warning(tr("[FoamCAD] Measure: pick an object, or one or two "
-                                 "faces/edges/vertices, then Done\n"))
-                    return None
+                    raise ValueError(tr("pick a face, an edge or a body first"))
                 extra = {}
                 if str(values.get("mass", "")).strip():
                     extra["mass"] = str(values["mass"]).strip()
@@ -6177,15 +6184,20 @@ def curve_pull_request(obj, edges, values, vector):
     (a unit tuple) by Distance, or Distance each way with Both sides. A negative distance pulls the other way."""
     distance = values["distance"]
     length = float(getattr(distance, "value", distance))
-    unit = [c * (-1 if length < 0 else 1) for c in vector]
+    unit = None if isinstance(vector, str) else [c * (-1 if length < 0 else 1) for c in vector]
+    reverse = isinstance(vector, str) and (length < 0) != bool(values.get("direction_flip"))
     length = abs(length)
     profile = ["%s.Edge%d" % (obj.Name, i) for i in edges] if edges else obj.Name
+    if isinstance(vector, str):  # BUG-5136: a reference keeps its name, so the surface follows it
+        unit = vector
     params = {"profile": profile[0] if isinstance(profile, list) and len(profile) == 1 else profile,
               "kind": "extrude", "direction": unit,
               "length": type(distance)(2 * length if values.get("symmetric") else length, distance.unit)
               if hasattr(distance, "unit") else (2 * length if values.get("symmetric") else length)}
     if values.get("symmetric"):
         params["symmetric"] = True
+    if reverse:
+        params["reversed"] = True
     name = str(values.get("name") or "").strip()
     if name:
         params["name"] = name
@@ -6202,14 +6214,28 @@ def curve_pull_fields(directions, best, size="distance"):  # pragma: no cover - 
                     help="Height of the surface swept from the curve; negative pulls the other way"),
         OptionField("symmetric", "Both sides (distance each way)", "bool", False,
                     help="Sweep the distance to both sides of the curve"),
-        OptionField("direction", "Direction", "choice", best, tuple(directions), remember=False,
+        OptionField("direction", "Direction", "choice", best, tuple(directions) + ("Reference",), remember=False,
                     help="Curve normal: the sketch's plane (or the curve's own plane); or a world axis"
                     if size == "distance" else
                     "The way the surface leaves the edge: square to a face beside it or to the plane of a curved "
                     "edge, or a world axis"),
+        # BUG-5136: another edge (or a line, or a planar face) gives the direction, and the surface follows it
+        OptionField("direction_ref", "Direction reference", "pick", "", kinds=("Edge", "Face"), limit=1,
+                    takes_unarmed_pick=False,
+                    help="Pick a straight edge or a planar face (its normal) in the view; the surface follows it"),
         OptionField("direction_flip", "Reverse direction", "bool", False,
                     help="Sweep the other way along the direction"),
     )
+
+
+def reference_way(text):
+    """BUG-5136: the world direction of a picked Direction reference, or None while it names none."""
+    from foamcad.direct.pull_result import resolve_direction
+
+    try:
+        return resolve_direction(FoamApp.ActiveDocument, str(text or "").strip())
+    except Exception:  # noqa: BLE001 - nothing picked, or a curved pick: the operation says why
+        return None
 
 
 def run_curve_pull(obj, edges, values, vector, dispatcher, size="distance"):
@@ -6222,8 +6248,13 @@ def run_curve_pull(obj, edges, values, vector, dispatcher, size="distance"):
         clear()
         state = LifecycleState.COMMITTED if dispatcher is invoke else LifecycleState.PLANNED
         return CommandResult(state, "CAD.SURFACE.PROFILE", message=tr("No change"))
-    # PLAN-037: the operation reads its direction in the frame of the profile's shape, a turned part's its own
-    unit = tuple(container_frame(obj).Rotation.inverted().multVec(vector))
+    if values.get("direction") == "Reference":
+        unit = str(values.get("direction_ref") or "").strip()
+        if not unit:
+            raise ValueError(tr("Pick a straight edge or a planar face as the Direction reference"))
+    else:
+        # PLAN-037: the operation reads its direction in the frame of the profile's shape, a turned part's its own
+        unit = tuple(container_frame(obj).Rotation.inverted().multVec(vector))
     operation, payload = curve_pull_request(obj, edges, dict(values, distance=values[size]), unit)
     return dispatcher(operation, **payload)
 
@@ -6233,9 +6264,39 @@ def wire_curve_pull(dock, vector, size="distance"):  # pragma: no cover - GUI
     from .manipulator import choice_box
 
     boxes = dock._foamcad_fields
+    direction = choice_box(boxes["direction"][0])
+    reference = boxes["direction_ref"][0]
+    start = direction.currentText()
+
+    def way():
+        flip = boxes["direction_flip"][0].isChecked()
+        picked = reference_way(reference.text()) if direction.currentText() == "Reference" else None
+        if picked is not None:
+            return picked * -1 if flip else picked
+        chosen = direction.currentText()
+        return vector(start if chosen == "Reference" else chosen, flip)
+
+    def show_reference(*_):
+        # an edge Pull hides Direction with its other Surface fields under Edge round and Chamfer
+        action = boxes.get("mode")
+        surface = action is None or choice_box(action[0]).currentText() == "Surface"
+        dock._foamcad_show_field("direction_ref", surface and direction.currentText() == "Reference")
+
+    def follow_reference(text):
+        wanted = "Reference" if text.strip() else start  # a pick selects Reference; clearing goes back
+        if (direction.currentText() == "Reference") != (wanted == "Reference"):
+            direction.setCurrentIndex(direction.findText(wanted))
+        picked_handle = getattr(dock, '_foamcad_handle', None)
+        if picked_handle is not None:
+            picked_handle.rebuild()  # the arrow follows the picked reference
+
     dock._foamcad_pull_size = size
-    dock._foamcad_pull_vector = lambda: vector(choice_box(boxes["direction"][0]).currentText(),
-                                               boxes["direction_flip"][0].isChecked())
+    dock._foamcad_pull_vector = way
+    direction.currentIndexChanged.connect(show_reference)
+    reference.textChanged.connect(follow_reference)
+    if "mode" in boxes:
+        choice_box(boxes["mode"][0]).currentIndexChanged.connect(show_reference)
+    show_reference()
     handle = getattr(dock, '_foamcad_handle', None)
     if handle is not None:
         boxes["direction_flip"][0].toggled.connect(lambda *_: handle.rebuild())
@@ -6271,14 +6332,25 @@ def pull_distance_label(edge_mode, round_radius) -> str:
     return tr("Pull size") if edge_mode else tr("Radius") if round_radius else tr("Distance")
 
 
-def pull_default_mode(is_sketch, edge_mode, surfaces, is_round=False):
+def pull_open_edge(shape, edges) -> bool:
+    """BUG-5134: whether a picked edge is an open one (one face meets it, no seam): it cannot be rounded."""
+    for index in edges:
+        edge = shape.Edges[index - 1]
+        faces = {face.hashCode(): face for face in shape.ancestorsOfType(edge, type(shape.Faces[0]))
+                 } if shape.Faces else {}
+        if len(faces) == 1 and not edge.isSeam(next(iter(faces.values()))):
+            return True
+    return False
+
+
+def pull_default_mode(is_sketch, edge_mode, surfaces, is_round=False, open_edge=False):
     """The Pull card's action for a pick: `surfaces` are the picked faces' surface kinds in pick order, `is_round`
     whether the first is a recognised round. BUG-2442: a face no other Pull action takes (a cone, sphere, torus or
     freeform face, alone or with flat ones) is offset along its own normal, never refused at the click."""
     if is_sketch:
         return "Sketch region"
     if edge_mode:
-        return "Edge round"
+        return "Surface" if open_edge else "Edge round"
     if surfaces and is_round:
         return "Round radius"
     if surfaces and surfaces[0] == "Cylinder":
@@ -6373,7 +6445,7 @@ def _wire_round_edge(dock):  # pragma: no cover - GUI
             dock._foamcad_show_field(name, rounding)
         for name in ("distance", "promote"):
             dock._foamcad_show_field(name, not surface)
-        for name in (EDGE_SURFACE_SIZE, "symmetric", "direction", "direction_flip"):
+        for name in (EDGE_SURFACE_SIZE, "symmetric", "direction", "direction_flip"):  # wire_curve_pull: its reference
             dock._foamcad_show_field(name, surface)
 
     action.currentIndexChanged.connect(update)
@@ -6420,6 +6492,10 @@ class Pull(_FaceCommand):
             refuse_unused("Pull", picks, unused, one_body_reason("Pull"), pull_unused_hint(picks, unused))
             return
         is_sketch = "Sketch" in str(getattr(obj, "TypeId", ""))
+        if any(obj.Shape.Edges[i - 1].Degenerated for i in edges):  # BUG-5174
+            user_error(tr("[FoamCAD] Pull: the picked edge is a single point, the tip of a dome or a cone; "
+                          "pick an edge that has a length\n"))
+            return
         if pull_open_curve(getattr(obj, "Shape", None), edges, is_sketch):  # M7 O1: a line pulls into a surface
             self._open_curve_pull(obj, edges)
             return
@@ -6441,7 +6517,8 @@ class Pull(_FaceCommand):
         if surfaces and surfaces[0] != "Plane":
             round_radius = _picked_round(obj.Shape, faces[0])
         # BUG-2442: a curved face no other action takes opens this card as an offset along its own normal.
-        default_mode = pull_default_mode(is_sketch, edge_mode, surfaces, round_radius is not None)
+        default_mode = pull_default_mode(is_sketch, edge_mode, surfaces, round_radius is not None,
+                                         edge_mode and pull_open_edge(obj.Shape, edges))
         from .options_host import OptionField, show_options
 
         modes = (("Edge round", "Chamfer", "Surface") if edge_mode
@@ -6588,7 +6665,8 @@ class Pull(_FaceCommand):
                     raise ValueError(tr("This edge belongs to a copy shown inside another component. Open the part "
                                         "(Open Part) and pull its edge there"))
                 return run_curve_pull(surface_of, edges, values,
-                                      way(values["direction"], bool(values.get("direction_flip"))), dispatcher,
+                                      None if values["direction"] == "Reference"  # BUG-5136: run_curve_pull reads it
+                                      else way(values["direction"], bool(values.get("direction_flip"))), dispatcher,
                                       EDGE_SURFACE_SIZE)
             operation, payload = params(values)
             if (not edge_mode and not values.get('through_all') and not str(values.get('up_to') or '').strip()
@@ -8379,6 +8457,51 @@ class RotatingRegion(_SelectionCommand):
 
             zone_choice.currentIndexChanged.connect(update_zone)
             update_zone()
+            _follow_zone_face(dock)
+
+
+def _follow_zone_face(dock):  # pragma: no cover - GUI
+    """BUG-5184: with Axis from face set, the size, base and axis boxes show the zone taken from that face, greyed
+    (`zone_params` does not send them), and have no arrow; without it they are the user's again."""
+    from foamcad.cfd.solver_prep import face_zone  # noqa: PLC0415
+    from foamcad.cad.units import to_mm  # noqa: PLC0415
+
+    from .manipulator import SCALES  # noqa: PLC0415
+
+    taken = ("radius", "height", "base_x", "base_y", "base_z", "axis")
+
+    def follow(*_):
+        try:
+            values = dock._foamcad_values()
+            ref, zone = str(values.get("axis_from") or "").strip(), None
+            name, _, sub = ref.rpartition(".")
+            if name:
+                shape = FoamApp.ActiveDocument.getObject(name).Shape
+                zone = face_zone(shape.getElement(sub), float(to_mm(values.get("zone_margin") or 0.0)))
+        except Exception:  # noqa: BLE001 - not a cylindrical face: the preview says so
+            zone = None
+        dock._foamcad_taken = () if zone is None else taken  # these have no arrow
+        handle = getattr(dock, "_foamcad_handle", None)
+        for field in taken:
+            widget, units = dock._foamcad_fields[field]
+            widget.setEnabled(zone is None)
+            if units is not None:
+                units.setEnabled(zone is None)
+        if hasattr(handle, "refresh_available"):
+            handle.refresh_available()
+        if zone is None:  # nothing picked, or a face the preview refuses
+            return
+        base, axis, radius, height = zone
+        for field, number in zip(taken, (radius, height, base.x, base.y, base.z)):
+            widget, units = dock._foamcad_fields[field]
+            widget.setValue(number / SCALES.get(units.currentText() if units else "mm", 1.0))
+        for label, direction in _ZONE_AXES.items():
+            if (FoamApp.Vector(*direction) - axis).Length < 1e-6:
+                dock._foamcad_fields["axis"][0].setCurrentText(label)
+
+    dock._foamcad_fields["axis_from"][0].textChanged.connect(follow)
+    dock._foamcad_fields["zone_margin"][0].valueChanged.connect(follow)
+    follow()
 
 
 class PorousRegion(RotatingRegion):
@@ -9550,6 +9673,18 @@ def _records_opening(name, activated, command=None):
     return run
 
 
+def _on_group_members(name, activated):
+    """BUG-5177: a picked Symmetry / Pattern group stands for the member it shows."""
+
+    def run(*args, **kwargs):
+        from .group_pick import on_members
+
+        on_members(name)
+        return activated(*args, **kwargs)
+
+    return run
+
+
 def _finishes_sketch(name, activated, title):
     """PLAN-032 D2 (BUG-4657): a Design or Surface tool chosen while a sketch is open finishes the sketch first."""
 
@@ -9615,6 +9750,8 @@ def register() -> list[str]:
             if name in model_tools or name in SKETCH_STARTERS:
                 instance.Activated = _finishes_sketch(name, instance.Activated, instance.menu_text)
                 instance.GetResources = _live_in_edit(instance.GetResources)
+            if name in model_tools:
+                instance.Activated = _on_group_members(name, instance.Activated)
             FoamGui.addCommand(name, instance)
             _REGISTERED_COMMANDS[name] = instance
     return sorted(everything)

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
+from . import group_input
 from . import relation_group as rg
 from .bound_inputs import binding, warn_old_results
 
@@ -355,8 +356,8 @@ def resolve(doc, command_id: str, params: dict) -> Redirect | None:
         picked = [sigs[i - 1] for i in wanted if 1 <= i <= len(sigs)]
         found = match_elements(picked, _sigs(source.Shape, key), transforms)
         if len(picked) != len(wanted) or None in found:
-            raise ValueError(f"{instance.Label} is a linked {kind} copy of {source.Label}: the picked {key} "
-                             f"is not on the source (a face made where copies meet); pick it on {source.Label}")
+            raise ValueError(f"{instance.Label} is a linked {kind} copy of {source.Label}: the source has no "
+                             f"match for the picked {key} (made where copies meet); pick on {source.Label}")
         new[key] = _as_given(params[key], found)
         used = next((t for t in transforms if None not in match_elements(picked, _sigs(source.Shape, key), [t])), used)
 
@@ -370,6 +371,10 @@ def resolve(doc, command_id: str, params: dict) -> Redirect | None:
 
     if used is not None:
         _carry_places(command_id, new, instance, source, used, element)
+    # BUG-5209: a pattern of a pattern: on to the body all of them come from
+    deeper = resolve(doc, command_id, new)
+    if deeper is not None and deeper.kind != "body":
+        source, new = deeper.source, deeper.params
     return Redirect(kind, instance, source, new, [m for m in group.Group if m is not source])
 
 
@@ -613,16 +618,18 @@ def run(ctx, handler) -> None:
     links = [o for o in doc.findObjects("App::Link") if o.Visibility] if hasattr(doc, "findObjects") else []
     if hasattr(doc, "getObject"):
         refuse_boxes(ctx)
+    ctx.command, whole = group_input.members(doc, ctx.command)  # a Symmetry / Pattern group stands for its members
+    group_input.bodies(ctx)
     with binding(ctx):  # F-21-1: inputs held in different parts
-        _run(ctx, handler)
+        _run(ctx, handler, whole)
     _refuse_used_up(ctx, links)
     warn_old_results(ctx)
 
 
-def _run(ctx, handler) -> None:
+def _run(ctx, handler, whole=()) -> None:
     doc, command_id = ctx.document, ctx.command.command_id
     if command_id == SCALE and hasattr(doc, "getObject"):
-        _run_scale(ctx, handler)
+        _run_scale(ctx, handler, whole)
         return
     if command_id == MOVE_BODY and hasattr(doc, "getObject"):
         _run_move(ctx, handler)
@@ -687,13 +694,22 @@ def join_members(doc, command_id: str, params: dict, later) -> tuple[dict, list]
     return (first, joined) if joined else (params, [])
 
 
+def links_left(group, parts, shown: dict) -> bool:
+    """Whether a result made of `parts` leaves a member of `group` out, or took the only one on screen (a pattern)."""
+    seen = [m for m in group.Group if shown.get(m.Name, True)]
+    return len(seen) < 2 or any(m not in parts for m in seen)
+
+
 def follow_result(ctx, source, result, shown: dict) -> None:
     """F-6-17: every instance of `source` that still shows it shows `result`, whatever command made that."""
     doc = ctx.document
     part, part_links = _definition(source, doc)
     outside = bool(part_links) and part not in result.InListRecursive
     parts = result.OutListRecursive
-    if outside or rg.group_of(source) is not None or any(link not in parts for link in _links_to(doc, source)):
+    group = rg.group_of(source)
+    if group is not None and not links_left(group, parts, shown):
+        group = None  # a mirrored pair used whole (group_input.bodies): no member is left to follow
+    if outside or group is not None or any(link not in parts for link in _links_to(doc, source)):
         _follow(ctx, source, result, shown)
 
 
@@ -718,6 +734,16 @@ def members_shown(copies, source_shown: bool) -> int:
     return sum(max(1, int(getattr(copy, "Count", 0) or 0)) for copy in copies) + (1 if source_shown else 0)
 
 
+def _copies_of(copies, doc) -> list:
+    """BUG-5209: the copies made from `copies` (a pattern of a pattern), nearest first."""
+    out, known = [], list(copies)
+    for made in known:
+        more = [o for o in made.InList if rg.source_of(o) is made and o not in known and doc.getObject(o.Name) is o]
+        known += more  # read on as it grows
+        out += more
+    return out
+
+
 def _follow(ctx, source, tip, shown: dict) -> None:
     """Every instance of `source` shows `tip` now; `tip` takes `source`'s place and visibility."""
     from ..facade.envelope import EntityRef  # noqa: PLC0415
@@ -736,7 +762,8 @@ def _follow(ctx, source, tip, shown: dict) -> None:
         source.Visibility = False
     except Exception:  # noqa: BLE001 - display state never fails an edit
         pass
-    for obj in copies + links:
+    later = _copies_of(copies, doc)
+    for obj in copies + later + links:
         _recompute(ctx, obj)
         ref = EntityRef("object", obj.Name)
         if ref not in ctx.modified:
@@ -744,6 +771,8 @@ def _follow(ctx, source, tip, shown: dict) -> None:
     group = rg.group_of(tip)
     if copies and group is not None:
         count = members_shown(copies, shown.get(source.Name, True))
+        if later:  # a pattern of a pattern: the bodies on screen
+            count = sum(len(m.Shape.Solids) for m in group.Group if m.Visibility)
         ctx.warnings.append(f"Applied to the {count} linked members of {group.Label}")
     if part_links:
         # an edit that named its result labelled the replaced body "<name> original"
@@ -757,9 +786,10 @@ def _follow(ctx, source, tip, shown: dict) -> None:
 SCALE = "CAD.SCALE"
 
 
-def scale_targets(doc, params: dict) -> tuple[dict, list] | None:
+def scale_targets(doc, params: dict, whole=()) -> tuple[dict, list] | None:
     """(params with each group member's target replaced by its group source, those sources), or None when no target
-    is in a relation group or `copy` is set. A group picked twice (source and copy) is scaled once."""
+    is in a relation group or `copy` is set. A group picked twice (source and copy) is scaled once. A target in
+    `whole` stands for its whole pattern (BUG-5200): the pattern itself is scaled, its spacing too."""
     if params.get("copy"):
         return None
     raw = params.get("target")
@@ -767,7 +797,7 @@ def scale_targets(doc, params: dict) -> tuple[dict, list] | None:
     targets, sources = [], []
     for name in names:
         obj = doc.getObject(str(name))
-        group = rg.group_of(obj) if obj is not None else None
+        group = rg.group_of(obj) if obj is not None and name not in whole else None
         source = rg.group_source(group) if group is not None else None
         if source is not None and source not in sources:
             sources.append(source)
@@ -779,10 +809,10 @@ def scale_targets(doc, params: dict) -> tuple[dict, list] | None:
     return dict(params, target=targets[0] if isinstance(raw, str) else targets), sources
 
 
-def _run_scale(ctx, handler) -> None:
+def _run_scale(ctx, handler, whole=()) -> None:
     """D23: scale the group sources, then point every copy at its source's scaled body (one command, one undo)."""
     doc = ctx.document
-    found = scale_targets(doc, dict(ctx.command.params))
+    found = scale_targets(doc, dict(ctx.command.params), whole)
     if found is None:
         handler(ctx)
         return

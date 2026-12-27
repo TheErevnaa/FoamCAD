@@ -328,6 +328,7 @@ class PullPolicyTests(unittest.TestCase):
         slanted = self.result(self.pull('new_body', direction=(1, 0, 1)))
         self.assertAlmostEqual(slanted.Shape.Volume, 200 * 2 ** -0.5)
         self.assertAlmostEqual(slanted.Shape.BoundBox.XMax, 10 + 2 ** 0.5)
+        slanted.Visibility = False  # BUG-5140: the next pull would run into it and join it
         edge = next(i + 1 for i, e in enumerate(self.base.Shape.Edges)
                     if abs((e.Vertexes[-1].Point - e.Vertexes[0].Point).z) > 9)
         along = self.result(self.pull('modify', 3, direction='Box.Edge%d' % edge))
