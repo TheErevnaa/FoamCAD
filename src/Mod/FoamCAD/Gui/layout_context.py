@@ -389,6 +389,11 @@ def install_layout_menu(tabs, window):  # pragma: no cover - Qt integration
     button.setObjectName(MORE_TOOLS_NAME)  # BUG-3414: the input tools address a control by objectName
     keep_source(button, 'More tools').setText(tr('More tools'))  # BUG-2550: retranslate re-labels these
     button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+    try:
+        from .ribbon import arrow_room  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from ribbon import arrow_room  # type: ignore[no-redef]  # noqa: PLC0415
+    arrow_room(button)
     menu = QtWidgets.QMenu(button)
     keep_source(menu.addAction(tr('Find command…')), 'Find command…').triggered.connect(lambda: _find_command(window))
     import FoamGui

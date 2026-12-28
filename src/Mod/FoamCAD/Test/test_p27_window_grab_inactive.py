@@ -105,6 +105,12 @@ class ShownViews(unittest.TestCase):
             agent_session.grab_widget(self.main)
         self.assertIn("minimised", str(caught.exception))
 
+    def test_no_picture_of_a_window_that_is_not_shown(self):  # H118: its 3D view came out blank
+        self.main.hide()
+        with self.assertRaises(Exception) as caught:
+            agent_session.grab_widget(self.main)
+        self.assertIn("not shown", str(caught.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

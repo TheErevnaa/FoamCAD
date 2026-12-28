@@ -238,7 +238,7 @@ not listed. The same schemas are served over MCP as
 | `CAD.SURFACE.OFFSET` | post_v1 | review_required | **distance**, **source**, face_distances, name, tolerance |
 | `CAD.SURFACE.ORIENT` | post_v1 | review_required | **source**, action, name |
 | `CAD.SURFACE.PLANAR` | post_v1 | review_required | **boundary**, name, tolerance |
-| `CAD.SURFACE.PROFILE` | post_v1 | review_required | **profile**, angle, axis, direction, frenet, kind, length, name, path, symmetric |
+| `CAD.SURFACE.PROFILE` | post_v1 | review_required | **profile**, angle, axis, direction, frenet, kind, length, name, path, reversed, symmetric |
 | `CAD.SURFACE.REBUILD` | post_v1 | review_required | **source**, **u_poles**, **v_poles**, locks, name, tolerance, u_degree, v_degree |
 | `CAD.SURFACE.RULED` | post_v1 | review_required | **curves**, align, name |
 | `CAD.SURFACE.SEW` | V1 | review_required | **sources**, heal, name, solid, tolerance |
@@ -265,10 +265,10 @@ not listed. The same schemas are served over MCP as
 | `CFD.CAP_ALL_OPENINGS` | post_v1 | review_required | **walls**, extension, leak_max_gap, max_deviation, name, name_caps, policy, region_name, tolerance |
 | `CFD.CHT_SPLIT` | V1 | review_required | **fluid**, **solid**, close_gap, tolerance |
 | `CFD.DETECT_OPENINGS` | post_v1 | automation_safe | **walls**, max_deviation, policy, tolerance |
-| `CFD.ENCLOSURE.BOX` | V1 | automation_safe | **around**, flow_axis, margins, name, padding, subtract_obstacles, tag_faces, template, up_axis |
-| `CFD.ENCLOSURE.CUSTOM` | post_v1 | review_required | **around**, bounds, name, shape, subtract_obstacles |
-| `CFD.ENCLOSURE.CYLINDER` | V1 | automation_safe | **around**, flow_axis, margins, name, subtract_obstacles |
-| `CFD.ENCLOSURE.SPHERE` | V1 | automation_safe | **around**, clearance, name, radius, subtract_obstacles |
+| `CFD.ENCLOSURE.BOX` | V1 | automation_safe | **around**, flow_axis, margins, name, obstacle_surface, padding, subtract_obstacles, tag_faces, template, up_axis |
+| `CFD.ENCLOSURE.CUSTOM` | post_v1 | review_required | **around**, bounds, name, obstacle_surface, shape, subtract_obstacles |
+| `CFD.ENCLOSURE.CYLINDER` | V1 | automation_safe | **around**, flow_axis, margins, name, obstacle_surface, subtract_obstacles |
+| `CFD.ENCLOSURE.SPHERE` | V1 | automation_safe | **around**, clearance, name, obstacle_surface, radius, subtract_obstacles |
 | `CFD.EXTRACT_INTERNAL` | V1 | review_required | **walls**, caps, caps_accepted, contact_tolerance, enclosures, leak_max_gap, max_deviation, name, openings, outside, policy, port_names, port_roles, region_name, seed, seeds, tolerance |
 | `CFD.EXTRACT_PREPARED` | post_v1 | review_required | **walls**, cap_openings, caps_accepted, contact_tolerance, leak_max_gap, max_deviation, name, name_caps, openings, outside, policy, port_names, port_roles, region_name, seed, seeds, tolerance |
 | `CFD.FAN_SURFACE` | post_v1 | review_required | **object**, direction, faces, name, pressure_rise_pa |
@@ -562,6 +562,14 @@ Recipe *Op CAD.BATCH*, step 1 of it:
 {"$type": "mapping", "items": {"steps": [{"$type": "mapping", "items": {"id": "a", "operation": "CAD.PRIMITIVE.CREATE", "params": {"$type": "mapping", "items": {"height": {"$type": "quantity", "unit": "mm", "value": 10}, "kind": "box", "length": {"$type": "quantity", "unit": "mm", "value": 20}, "name": "BatchA", "width": {"$type": "quantity", "unit": "mm", "value": 10}}}}}, {"$type": "mapping", "items": {"id": "b", "operation": "CAD.PRIMITIVE.CREATE", "params": {"$type": "mapping", "items": {"height": {"$type": "quantity", "unit": "mm", "value": 20}, "kind": "box", "length": {"$type": "quantity", "unit": "mm", "value": 10}, "name": "BatchB", "width": {"$type": "quantity", "unit": "mm", "value": 10}}}}}, {"$type": "mapping", "items": {"id": "fuse", "operation": "CAD.BOOLEAN.FUSE", "params": {"$type": "mapping", "items": {"base": {"$type": "output", "index": 0, "step": "a"}, "name": "BatchL", "tool": {"$type": "output", "index": 0, "step": "b"}}}}}]}}
 ```
 
+### `CAD.BIM.ROOF`
+
+Recipe *House with pitched roof*, step 3 of it:
+
+```json
+{"$type": "mapping", "items": {"base": {"$type": "output", "index": 0, "step": "RoofOutline"}, "label": "Roof", "overhang": {"$type": "quantity", "unit": "mm", "value": 400}, "run": {"$type": "quantity", "unit": "mm", "value": 3500}, "slope": {"$type": "quantity", "unit": "deg", "value": 30}, "thickness": {"$type": "quantity", "unit": "mm", "value": 200}}}
+```
+
 ### `CAD.BOOLEAN.CUT`
 
 Recipe *Straight pipe*, step 3 of it:
@@ -727,7 +735,7 @@ Recipe *House*, step 1 of it:
 Recipe *Op CAD.REFERENCE.IMAGE*, step 2 of it:
 
 ```json
-{"$type": "mapping", "items": {"file": "N:\\FoamCAD\\wt-p37-int\\src\\Mod\\FoamCAD\\Resources\\branding\\foamcad-splash.png", "name": "Blueprint", "plane": "XZ", "width": {"$type": "quantity", "unit": "mm", "value": 200}}}
+{"$type": "mapping", "items": {"file": "N:\\FoamCAD\\foamcad-src\\src\\Mod\\FoamCAD\\Resources\\branding\\foamcad-splash.png", "name": "Blueprint", "plane": "XZ", "width": {"$type": "quantity", "unit": "mm", "value": 200}}}
 ```
 
 ### `CAD.SCALE`

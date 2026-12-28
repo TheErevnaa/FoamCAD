@@ -28,10 +28,12 @@ class _Zoom:
 
 
 class _View:
-    def __init__(self, log, zoom, minimised=False):
+    def __init__(self, log, zoom, minimised=False, exposed=True, visible=True):
         self.log, self.zoom = log, zoom
-        window = types.SimpleNamespace(deliver=lambda: log.append(("paint", zoom.value)), isMinimized=lambda: minimised)
-        viewport = types.SimpleNamespace(update=lambda: log.append(("queue", zoom.value)), window=lambda: window)
+        window = types.SimpleNamespace(deliver=lambda: log.append(("paint", zoom.value)), isMinimized=lambda: minimised,
+                                       windowHandle=lambda: types.SimpleNamespace(isExposed=lambda: exposed))
+        viewport = types.SimpleNamespace(update=lambda: log.append(("queue", zoom.value)), window=lambda: window,
+                                         isVisible=lambda: visible)
         self.graphicsView = lambda: types.SimpleNamespace(viewport=lambda: viewport)
 
     def getSize(self):
@@ -51,7 +53,7 @@ class FrameCaptureTest(unittest.TestCase):
     def test_a_tall_capture_paints_the_zoomed_frame_before_the_grab(self):
         log, zoom = [], _Zoom(120.0)
         view = _View(log, zoom)
-        group = types.SimpleNamespace(GetString=lambda *a: "", SetString=lambda *a: None)
+        group = types.SimpleNamespace(GetString=lambda *a: "", SetString=lambda *a: None, GetInt=lambda *a: 3)
         app = types.SimpleNamespace(ParamGet=lambda path: group)
         # BUG-5037: Qt only queues a paint of an OpenGL view; it comes with the window's update request
         qt = types.SimpleNamespace(
@@ -80,6 +82,39 @@ class FrameCaptureTest(unittest.TestCase):
         self.assertEqual(how["method"], "offscreen")
         self.assertIn("minimised", how["note"])
         self.assertIn("shadows", how["note"])
+
+    def test_a_hidden_window_is_drawn_offscreen(self):
+        # H118: hidden by another program (Erevnaa.AI, for a tab behind another) Qt still calls it visible
+        for state in ({"exposed": False}, {"visible": False}):
+            log = []
+            with self.subTest(state), patch_modules({"FoamApp": types.SimpleNamespace()}), \
+                    mock.patch.object(rig, "effects_in", return_value=["shadows"]):
+                how = capture.grab(_View(log, _Zoom(120.0), **state), "x.png", 400, 300, "Current")
+            self.assertEqual(log, [("save", 120.0)])
+            self.assertEqual(how["method"], "offscreen")
+            for words in ("is hidden", "shadows", "left out"):
+                self.assertIn(words, how["note"])
+
+    def test_anti_aliasing_turned_off_after_the_view_was_opened(self):
+        # H118: the core then reads the view's multi-sampled frame directly, which fails: a picture of noise
+        for setting, samples, during in ((0, 4, 3), (0, 8, 4), (0, 0, 0), (3, 0, 3)):
+            log, zoom, now = [], _Zoom(120.0), {"AntiAliasing": setting}
+            view = _View(log, zoom)
+            view.saveImage = lambda *a: log.append(now["AntiAliasing"])
+            group = types.SimpleNamespace(GetString=lambda *a: "", SetString=lambda *a: None,
+                                          GetInt=lambda name, _default: now[name], SetInt=now.__setitem__)
+            with self.subTest(setting=setting, samples=samples), \
+                    patch_modules({"FoamApp": types.SimpleNamespace(ParamGet=lambda path: group)}), \
+                    mock.patch.object(rig, "effects_in", return_value=["shadows"]), \
+                    mock.patch.object(navigation, "resume_now", lambda v: None), \
+                    mock.patch.object(navigation, "held", contextlib.nullcontext), \
+                    mock.patch.object(capture, "_zoom_field", return_value=(None, None)), \
+                    mock.patch.object(capture, "_render_now", lambda v: None), \
+                    mock.patch.object(capture, "_samples", return_value=samples, create=True), \
+                    mock.patch.object(capture, "_fit", lambda *a: None):
+                capture.grab(view, "x.png", 400, 300, "Current")
+            self.assertEqual(log[-1], during)
+            self.assertEqual(now["AntiAliasing"], setting)
 
 
 if __name__ == "__main__":

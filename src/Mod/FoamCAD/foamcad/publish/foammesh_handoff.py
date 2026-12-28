@@ -1167,6 +1167,23 @@ def stage_section(doc, regions=None, rev=None) -> dict:
     return handoff
 
 
+def saved_check(doc, path: str) -> dict | None:
+    """BUG-5238: what the check found in the section that the save of *doc* to *path* just wrote (None: no section,
+    as in an .FCStd): the number of ``blocking`` findings, for which FoamMesh refuses the file, and their text."""
+    root = _transient_dir(doc) if str(path).lower().endswith(".foamcad") else None
+    if root is None:
+        return None
+    try:
+        with open(os.path.join(root, SECTION_DIR, HANDOFF_FILE), encoding="utf-8") as handle:
+            found = json.load(handle)["validation"]["findings"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    blocking = [f for f in found if f.get("severity") == "blocking"]
+    texts = [f["message"] + (" (SEM.SURFACE.CREATE with remainder_of names all that are left)"
+                             if f.get("code") == "UNNAMED_FACES" else "") for f in blocking]
+    return {"blocking": len(blocking), "findings": texts}
+
+
 def _same_file(a: str, b: str) -> bool:
     try:
         return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))

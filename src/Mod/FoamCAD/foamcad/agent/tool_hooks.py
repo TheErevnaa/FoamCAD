@@ -39,6 +39,7 @@ MODULES = (
     "scene_pa_tools",   # PLAN-028 parity lane PA: gizmos, lights, navigation
     "scene_pb_tools",   # PLAN-028 parity lane PB: panels, preferences, scene, other
     "scene_pc_tools",   # PLAN-028 parity lane PC: grid, textures, turntable, ao, capture, catcher, shadows
+    "show_steps",       # BUG-5244: show steps made by a connected program, follow the agent
 )
 
 _LOADED: list[tuple[Any, ...]] = []

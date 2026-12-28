@@ -116,7 +116,8 @@ def _enclosure_values(**over):
     values = {"shape": "Box", "template": "External", "upstream": 1.0, "downstream": 2.0, "side": 3.0, "top": 4.0,
               "bottom": 5.0, "flow_axis": "+x", "up_axis": "Auto", "clearance_mode": "Flow-relative",
               "pad_xmin": 1.0, "pad_xmax": 1.0, "pad_ymin": 1.0, "pad_ymax": 1.0, "pad_zmin": 1.0, "pad_zmax": 1.0,
-              "sphere_size": "Clearance", "radius": 9.0, "subtract_obstacles": True, "suggest_farfield": False,
+              "sphere_size": "Clearance", "radius": 9.0, "subtract_obstacles": True, "obstacle_surface": "Walls",
+              "suggest_farfield": False,
               "tag_ground": "-z", "tag_symmetry": "None", "tag_flow_ends": True, "tag_rest": "None",
               "name": "Domain"}
     values.update(over)
@@ -149,8 +150,8 @@ class Enclosure(_Coverage):
         op, by_clearance = commands.enclosure_params(_enclosure_values(shape="Sphere"))
         _op, by_radius = commands.enclosure_params(_enclosure_values(shape="Sphere", sphere_size="Radius"))
         self.assertEqual(op, "CFD.ENCLOSURE.SPHERE")
-        self.assertEqual(by_clearance, {"clearance": 3.0, "name": "Domain"})
-        self.assertEqual(by_radius, {"radius": 9.0, "name": "Domain"})  # never both: they are exclusive
+        self.assertEqual(by_clearance, {"clearance": 3.0, "name": "Domain", "obstacle_surface": "Walls"})
+        self.assertEqual(by_radius, {"radius": 9.0, "name": "Domain", "obstacle_surface": "Walls"})  # never both: they are exclusive
         self.assertCovered(op, set(by_clearance) | set(by_radius) | self.RUN_KEYS)
 
     def test_blank_name_keeps_default(self):
@@ -170,19 +171,20 @@ class EnclosureButtons(_Coverage):
 
     def test_cylinder_button(self):
         values = {"upstream": 1.0, "downstream": 2.0, "side": 3.0, "flow_axis": "-y", "subtract_obstacles": True,
-                  "name": "Tube"}
+                  "obstacle_surface": "Walls", "name": "Tube"}
         params = commands_publish.enclosure_cylinder_params(values)
         self.assertEqual(params, {"flow_axis": "-y", "margins": {"upstream": 1.0, "downstream": 2.0, "side": 3.0},
-                                  "subtract_obstacles": True, "name": "Tube"})
+                                  "subtract_obstacles": True, "obstacle_surface": "Walls", "name": "Tube"})
         self.assertCovered("CFD.ENCLOSURE.CYLINDER", set(params) | {"around"})
 
     def test_sphere_button(self):
-        base = {"clearance": 4.0, "radius": 8.0, "subtract_obstacles": False, "name": " "}
+        base = {"clearance": 4.0, "radius": 8.0, "subtract_obstacles": False, "obstacle_surface": "Walls", "name": " "}
         by_clearance = commands_publish.enclosure_sphere_params({**base, "size_by": "Clearance"})
         by_radius = commands_publish.enclosure_sphere_params({**base, "size_by": "Radius", "name": "Ball",
                                                               "subtract_obstacles": True})
         self.assertEqual(by_clearance, {"clearance": 4.0})
-        self.assertEqual(by_radius, {"radius": 8.0, "name": "Ball", "subtract_obstacles": True})
+        self.assertEqual(by_radius, {"radius": 8.0, "name": "Ball", "subtract_obstacles": True,
+                                     "obstacle_surface": "Walls"})
         self.assertCovered("CFD.ENCLOSURE.SPHERE", set(by_clearance) | set(by_radius) | {"around"})
 
     def test_custom_name(self):

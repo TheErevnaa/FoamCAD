@@ -3960,6 +3960,8 @@ def show_options(
             if not receipt.done:
                 committing[0] = True
                 status.setText(tr("Working in the background…"))
+                from .job_host import when_waiting
+                when_waiting(document.Name, receipt, lambda text: not closed[0] and status.setText(text))
 
             def deferred(done_receipt):
                 committing[0] = False

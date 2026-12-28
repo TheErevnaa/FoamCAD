@@ -11,7 +11,7 @@ import threading
 import time
 import os
 from pathlib import Path
-from .job import JobManager, JobStep, append_run
+from .job import JobManager, JobStep, append_run, finished
 from .codec import encode, decode, OutputRef, FaceQuery, batch_children
 from .errors import StaleRevision
 from .persistence import PROPERTY, _dumps, loaded_fields, save_to_document, unwritten_fields
@@ -1052,7 +1052,8 @@ class WorkflowService:
         self.store.update(name, replace, expected_version)
         return self.recipes[name]
 
-    def run(self, name, expected_revision, preview=False, undo_group=False, dry_run=False, values=None):
+    def _runnable(self, name, expected_revision):
+        """The recipe *name*, refused when the model is not the one it was saved on."""
         recipe = self.recipe(name)
         if recipe["base_revision"] != expected_revision or str(self.facade.head) != expected_revision:
             # D-B093-2: say which side moved; the revision sent can equal the model's while the recipe is older
@@ -1063,6 +1064,10 @@ class WorkflowService:
             raise StaleRevision(why,
                                 expected_revision=expected_revision, current_revision=str(self.facade.head),
                                 recipe_base_revision=recipe["base_revision"])
+        return recipe
+
+    def run(self, name, expected_revision, preview=False, undo_group=False, dry_run=False, values=None):
+        recipe = self._runnable(name, expected_revision)
         if dry_run or values is not None:
             if not dry_run:
                 raise ValueError("values applies to a dry run (dry_run=true); model_rebuild sets values for real")
@@ -1087,6 +1092,17 @@ class WorkflowService:
             with isolated_facade(self.facade) as staged:
                 result = JobManager(staged).run(steps, job_id=job_id, expected_revision=expected_revision)
             return {"preview": True, "parent_unchanged": True, "result": result.to_dict()}
+        return finished(self._recorded_run(name, recipe, steps, job_id, expected_revision, undo_group))
+
+    def run_stepwise(self, name, expected_revision, before_step=None):
+        """`run` as a generator that stops before and after every step (`JobManager.stepwise`), for a caller that
+        shows them (BUG-5244). *before_step* (operation id) may refuse a step; the run then ends there, recorded."""
+        recipe = self._runnable(name, expected_revision)
+        steps = [JobStep.from_dict(row) for row in recipe["steps"]]
+        return (yield from self._recorded_run(name, recipe, steps, str(uuid.uuid4()), expected_revision, False,
+                                              before_step))
+
+    def _recorded_run(self, name, recipe, steps, job_id, expected_revision, undo_group, before_step=None):
         records = []
         called, checkpoint_s = time.perf_counter(), {}  # PLAN-022 R3: where a run's time goes
         def checkpoint_step(index, total, command):
@@ -1095,8 +1111,16 @@ class WorkflowService:
                 records.append(self.checkpoint(f"Before step {index}/{total}: {command}"))
                 checkpoint_s[index] = time.perf_counter() - started
         present = self.existing_bodies(name)  # OD-8 (D-B093-1): measured before the steps add theirs
-        result = JobManager(self.facade).run(steps, job_id=job_id, expected_revision=expected_revision,
-                                             on_progress=checkpoint_step, undo_group=bool(undo_group))
+        if undo_group:
+            result = JobManager(self.facade).run(steps, job_id=job_id, expected_revision=expected_revision,
+                                                 on_progress=checkpoint_step, undo_group=True)
+        else:
+            def execute(command):
+                if before_step is not None:
+                    before_step(command.command_id)
+                return self.facade.execute(command)
+            result = yield from JobManager(self.facade, step_runner=execute).stepwise(
+                steps, job_id=job_id, expected_revision=expected_revision, on_progress=checkpoint_step)
         started = time.perf_counter()
         if self.checkpoint_directory is not None:
             records.append(self.checkpoint("Workflow completed" if result.ok else "Workflow stopped"))

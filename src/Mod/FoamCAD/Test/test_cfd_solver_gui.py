@@ -7,6 +7,7 @@ The geometry is `Test/cfd_solver_prep_check.py`; the panels are `Test/cfd_solver
 
 from __future__ import annotations
 
+import inspect
 import sys
 import types
 import unittest
@@ -57,7 +58,7 @@ class RegistrationTests(unittest.TestCase):
         for op in ("CFD.FAN_SURFACE", "CFD.POROUS_JUMP", "CFD.CAP_ALL_OPENINGS", "CFD.SIZE_HINT",
                    "CFD.PROXIMITY_HINTS", "CFD.REFINEMENT_VOLUME", "CFD.ENCLOSURE.BOX", "CFD.CHT_SPLIT",
                    "CFD.SUBTRACT_OBSTACLE", "PREP.SHARE_TOPOLOGY", "CFD.BAFFLE_DEFINE"):
-            self.assertIs(HANDLERS[op], solver_prep.HANDLERS[op], op)
+            self.assertIs(inspect.unwrap(HANDLERS[op]), solver_prep.HANDLERS[op], op)
 
     def test_matrix_rows_valid_for_the_new_operations(self):
         registry = CapabilityRegistry.from_csv()

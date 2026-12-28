@@ -98,6 +98,40 @@ class SchemaTests(unittest.TestCase):
         self.assertTrue(operations)
         self.assertTrue(all(op["family"] == "cfd_domain" for op in operations))
 
+    def test_capabilities_search_finds_operations_by_everyday_words(self):
+        target = server()
+
+        def found(**arguments):
+            value = call(target, "capabilities", arguments)["result"]["structuredContent"]
+            return [op["operation_id"] for op in value["operations"]], value
+
+        for words in ("house", "HOUSES", "hip roof", "building", "gable", "verandah", "a pitched roof for the house"):
+            self.assertIn("CAD.BIM.ROOF", found(search=words)[0], words)
+        self.assertEqual(found(search="hip roof")[0], ["CAD.BIM.ROOF"])
+        self.assertIn("CAD.BIM.WALL", found(search="wall")[0])
+        self.assertIn("CFD.ENCLOSURE.BOX", found(search="wind tunnel")[0])
+        self.assertIn("QUERY.GEOMETRY_PROPERTIES", found(search="measured properties")[0])  # a read model's summary
+        every = found()[0]
+        self.assertEqual(found(search="  ")[0], every)
+        self.assertNotIn("hint", found(search="house")[1])
+        # with the other arguments
+        both, value = found(search="house", family="cad_modelling", automation_safe_only=True, compact=True)
+        self.assertIn("CAD.BIM.ROOF", both)
+        self.assertEqual(set(value["operations"][0]), {"operation_id", "available", "summary"})
+        self.assertEqual(value["summary"]["total"], len(both))
+        self.assertEqual(found(search="house", family="cfd_domain")[0], [])
+        for words in ("zeppelin", "hip zeppelin", "!!"):
+            none, value = found(search=words)
+            self.assertEqual(none, [], words)
+            self.assertIn("workflow_examples", value["hint"])
+        self.assertEqual(call(target, "capabilities", {"search": 1})["error"]["code"], -32602)
+
+    def test_every_everyday_word_belongs_to_an_operation(self):
+        from foamcad.agent.discovery import EVERYDAY_WORDS
+        ids = [c.operation_id for c in CapabilityRegistry.from_csv()]
+        for start in EVERYDAY_WORDS:
+            self.assertTrue(any(i == start or (start.endswith(".") and i.startswith(start)) for i in ids), start)
+
     def test_missing_required_unknown_and_wrong_type_are_rejected(self):
         target = server()
         self.assertEqual(call(target, "reference_resolve", {"type": "face"})["error"]["code"], -32602)

@@ -9,12 +9,13 @@ import io
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from foamcad.agent import app_endpoint
+from foamcad.agent import app_endpoint, mcp
 from foamcad.agent.app_endpoint import (HOSTED_REFUSAL, AppEndpoint, AppEndpointServer, launcher_choice,
                                         process_tree)
 from foamcad.agent.mcp import Server, serve
@@ -25,7 +26,7 @@ INIT = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}
 HAND_PID = 999999  # a FoamCAD the person started by hand
 
 
-def call(server, name, **arguments):
+def call(server, name, /, **arguments):
     reply = server.dispatch({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
                              "params": {"name": name, "arguments": arguments}})
     return reply["result"]["structuredContent"]
@@ -218,6 +219,114 @@ class HostedServer(unittest.TestCase):
         call(server, "session_detach")
         call(server, "workflow_state")
         self.assertEqual(ran, [])
+
+
+class PersonFirst(unittest.TestCase):
+    """BUG-5246 (Handover_for_FoamCAD_Person_First): a change waits while the person's own Assistant works."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = Path(tmp.name) / "agent-work.json"
+        env = mock.patch.dict(os.environ, {"FOAMCAD_HOST_WINDOW_FILE": str(Path(tmp.name) / "host-window.json")})
+        env.start()
+        self.addCleanup(env.stop)
+        limits = mock.patch.multiple(mcp, HOLD_WAIT=0.6, HOLD_LOOK=0.02)
+        limits.start()
+        self.addCleanup(limits.stop)
+        self.calls = []
+        self.server = Server(SimpleNamespace())
+        self.server.live = mock.Mock()
+        self.server.live.workflow.side_effect = lambda *args: self.calls.append(args) or {"ok": True}
+        self.server.drop_gone_live = self.server.check_live_owner = lambda: None
+        self.server.dispatch(INIT)
+
+    def hold(self, seconds=60.0, **more):
+        self.file.write_text(json.dumps({"version": 1, "holds": {"foamcad": int((time.time() + seconds) * 1000)},
+                                         **more}), encoding="utf-8")
+
+    def change(self):
+        return call(self.server, "workflow_put", name="A", steps=[], expected_revision="r")
+
+    def test_no_hold_no_wait(self):
+        for text in (None, "{", "[]", "{}", '{"holds": null}', '{"holds": {"foammesh": 99999999999999}}',
+                     '{"holds": {"foamcad": 1798450245}}', '{"holds": {"foamcad": "soon"}}', '{"holds": []}'):
+            if text is not None:
+                self.file.write_text(text, encoding="utf-8")
+            self.assertEqual(self.change(), {"ok": True}, text)
+        self.hold()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("FOAMCAD_HOST_WINDOW_FILE")
+            self.assertEqual(self.change(), {"ok": True}, "outside Erevnaa.AI")
+
+    def test_a_hold_that_ends_answers_without_the_change(self):
+        self.hold(0.2)
+        started = time.monotonic()
+        answer = self.change()
+        self.assertLess(time.monotonic() - started, 0.55)
+        self.assertEqual((answer["message"], answer["retryable"], self.calls), (mcp.HOLD_ENDED, True, []))
+        self.assertEqual(self.change(), {"ok": True}, "asked again")
+
+    def test_a_hold_that_lasts(self):
+        self.hold()
+        answer = self.change()
+        self.assertEqual((answer["message"], answer["code"], self.calls), (mcp.HOLD_LASTS, "BUSY_DOCUMENT", []))
+
+    def test_which_calls_wait(self):
+        waits = mcp.waits_for_person
+        for name in ("workflow_run", "model_rebuild", "workflow_put", "workflow_edit", "workflow_suppress",
+                     "workflow_restore", "workflow_open_bundle", "document_create", "document_open", "document_save",
+                     "document_close", "app_quit", "input_pointer", "view_set", "proposal_submit"):
+            self.assertTrue(waits(name, {}), name)
+        self.assertTrue(waits("session_execute", {"operation_id": "CAD.PAD"}))
+        self.assertFalse(waits("session_execute", {"operation_id": "QUERY.MODEL.TREE"}))
+        for name in ("query", "view_capture", "workflow_preview", "session_job_status", "session_cancel"):
+            self.assertFalse(waits(name, {}), name)
+        self.assertEqual([waits("param_slider", {"action": a}) for a in ("list", "preview_status", "set", "cancel")],
+                         [False, False, True, True])
+        self.assertEqual([waits("show_steps", {}), waits("show_steps", {"seconds": 1})], [False, True])
+        self.assertLessEqual(mcp._NEVER_WAIT | mcp._READ_WITHOUT_ARGUMENTS, {row[0] for row in mcp.TOOLS})
+
+    def served(self, *lines):
+        """The answers of serve() by id, in the order they came."""
+        out = io.StringIO()
+        with mock.patch.object(mcp, "Server", lambda _service: self.server):
+            serve(SimpleNamespace(), lines, out)
+        return [(row["id"], row["result"].get("structuredContent")) for row in map(json.loads, out.getvalue().splitlines())]
+
+    def line(self, number, name, /, **arguments):
+        return json.dumps({"jsonrpc": "2.0", "id": number, "method": "tools/call",
+                           "params": {"name": name, "arguments": arguments}})
+
+    def test_a_read_asked_for_meanwhile_answers_at_once(self):
+        self.hold()
+        answers = self.served(self.line(1, "workflow_put", name="A", steps=[], expected_revision="r"),
+                              self.line(2, "workflow_state"))
+        self.assertEqual([number for number, _value in answers], [2, 1])
+        self.assertEqual(answers[1][1]["message"], mcp.HOLD_LASTS)
+
+    def test_a_cancelled_wait_ends_and_changes_nothing(self):
+        self.hold()
+        started = time.monotonic()
+        with mock.patch.object(mcp, "HOLD_WAIT", 30):
+            answers = self.served(
+                self.line(1, "workflow_put", name="A", steps=[], expected_revision="r"),
+                json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1}}))
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual((answers[0][1]["message"], self.calls), (mcp.HOLD_CANCELLED, []))
+
+    def test_no_pauses_while_the_person_does_not_watch(self):
+        row = next(row for row in mcp.TOOLS if row[0] == "session_execute")
+        hold = self.server.step_hold
+        self.assertEqual(hold(row, {}, None), {}, "no file")
+        self.file.write_text('{"showSteps": true}', encoding="utf-8")
+        self.assertEqual(hold(row, {}, None), {})
+        self.file.write_text('{"showSteps": false}', encoding="utf-8")
+        self.assertEqual(hold(row, {}, None), {"show_steps_seconds": 0.0})
+        self.assertEqual(hold(row, {"show_steps_seconds": 1}, None), {"show_steps_seconds": 1.0}, "the call's own wins")
+        self.assertEqual(hold(row, {}, {"X-Show-Steps-Seconds": 2}), {"show_steps_seconds": 2.0})
+        other = next(row for row in mcp.TOOLS if row[0] == "query")
+        self.assertEqual(hold(other, {}, None), {})
 
 
 if __name__ == "__main__":

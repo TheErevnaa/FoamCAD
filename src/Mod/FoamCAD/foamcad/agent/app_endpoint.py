@@ -57,9 +57,22 @@ def shared_window_note(others: list[str], pid: int) -> str:
     if not others:
         return ""
     shown = ", ".join(others[:5]) + (" and %d more" % (len(others) - 5) if len(others) > 5 else "")
+    separate = ("ask Erevnaa.AI to open another FoamCAD tab" if os.environ.get("EREVNAA_HOSTED", "").strip()
+                else "start a separate window with Launch-FoamCAD.bat -NewInstance")  # BUG-5241
     return ("FoamCAD window %d also holds %s; another client may be working there. Work only in your own document "
-            "(session_attach its session_id), or start a separate window with Launch-FoamCAD.bat -NewInstance."
-            % (pid, shown))
+            "(session_attach its session_id), or %s." % (pid, shown, separate))
+
+
+def foammesh_check(app: Any, name: str, path: str) -> dict[str, Any]:
+    """BUG-5238: ``{"foammesh_check": {"blocking", "findings"}}`` for a save's reply ({} when there is none): the check
+    each save runs for the hand-off to FoamMesh and stores in the file. The save itself succeeded either way."""
+    from ..publish.foammesh_handoff import saved_check  # noqa: PLC0415
+
+    try:
+        found = saved_check(app.getDocument(name), path)
+    except Exception:  # noqa: BLE001 - no FoamCAD (a test host) or a closed document: nothing to report
+        found = None
+    return {"foammesh_check": found} if found is not None else {}
 
 
 def missing_parts(path: str) -> dict[str, Any]:
@@ -151,7 +164,10 @@ class AppEndpoint:
         session_id = self.host.start_session(name)
         documents = list(self.host.documents())
         entry = next(d for d in documents if d["document"] == name)
-        note = shared_window_note([d["document"] for d in documents if d["document"] != name], os.getpid())
+        # BUG-5241: an untouched start document (Design_00) is nobody's work
+        untouched = getattr(type(self.host), "untouched_documents", None)  # a class method, not a Mock attribute
+        skip = {name, *(untouched(self.host) if untouched is not None else ())}
+        note = shared_window_note([d["document"] for d in documents if d["document"] not in skip], os.getpid())
         if extra.get("opened") and note:
             extra["shared_window"] = note  # BUG-3576
         if extra.get("opened") and path:
@@ -268,7 +284,8 @@ class AppEndpoint:
             raise CadApiError(ErrorCode.EXPORT_FAILURE,
                               f"Saving {document!r} wrote {file_path!r}, not the requested {path!r}",
                               details={"document": document, "path": path, "written": file_path})
-        return {"document": document, "file_path": file_path, "saved": True, "revision": self._revision(document)}
+        return {"document": document, "file_path": file_path, "saved": True, "revision": self._revision(document),
+                **foammesh_check(getattr(self.host, "app", None), document, file_path)}
 
     def _revision(self, document: str) -> str:
         revision = getattr(self.host, "revision", None)
@@ -469,6 +486,27 @@ def host_window() -> tuple[int | None, bool]:
 def host_window_pid() -> int | None:
     """The process the host started for its FoamCAD tab; None when no file, no pid or an unreadable file."""
     return host_window()[0]
+
+
+def agent_work() -> tuple[bool, bool]:
+    """BUG-5246: ``(held, show_steps)`` of ``agent-work.json`` beside the host's file, read now: whether the person's
+    own Assistant is changing FoamCAD, and whether the person watches the steps of the agent at work. Without the
+    variable or a readable file: not held, shown. Erevnaa.AI renews a hold while it lasts; one whose time has passed
+    is none."""
+    path = os.environ.get(HOST_WINDOW_FILE_ENV)
+    if not path:
+        return False, True
+    for _attempt in range(3):
+        try:
+            found = json.loads((Path(path).parent / "agent-work.json").read_text(encoding="utf-8-sig"))
+            until = (found.get("holds") or {}).get("foamcad")
+            held = isinstance(until, (int, float)) and not isinstance(until, bool) and until > time.time() * 1000
+            return held, found.get("showSteps") is not False
+        except PermissionError:  # Windows, while it is being replaced
+            time.sleep(0.02)
+        except (OSError, ValueError, AttributeError):
+            break
+    return False, True
 
 
 def process_tree(pid: int) -> set[int]:

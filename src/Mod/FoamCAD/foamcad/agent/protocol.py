@@ -32,6 +32,9 @@ class ApiRequest:
     #: Recorded-step label and model group (plan 2.1); not part of the receipt fingerprint.
     note: str = ""
     group: str | None = None
+    #: BUG-5244: seconds each shown step is held, for this request only (None: the person's setting); not part of
+    #: the receipt fingerprint.
+    show_steps_seconds: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload = {
@@ -48,6 +51,8 @@ class ApiRequest:
             payload["note"] = self.note
         if self.group is not None:
             payload["group"] = self.group
+        if self.show_steps_seconds is not None:
+            payload["show_steps_seconds"] = self.show_steps_seconds
         return payload
 
     @classmethod
@@ -64,6 +69,7 @@ class ApiRequest:
             mode=str(data.get("mode", "execute")),
             note=str(data.get("note") or ""),
             group=None if data.get("group") is None else str(data["group"]),
+            show_steps_seconds=data.get("show_steps_seconds"),
         )
 
 

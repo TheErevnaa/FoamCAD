@@ -48,6 +48,12 @@ class LiveAgentSession:
         self.service.offload_canceller = self._offload_cancel
         self.service.keep_modified = _keeping_modified  # BUG-4466: the base checkpoint is not an edit
         self.service.refuse_beside_dialog = refuse_beside_dialog  # F-29-1
+        from .agent_show_steps import Follow, StepView
+
+        self.follow = Follow(self._live_document)
+        self.service.step_landed = self.follow.landed  # BUG-5243
+        self.service.step_view = StepView(self._live_document, self._dispatcher.call)  # BUG-5244
+        self.service.refuse_between_steps = refuse_between_steps
         self._execute_unguarded = self.service._execute_internal
         self.service._execute_internal = self._execute_guarded
         self.server = SessionServer(self.service)
@@ -89,7 +95,8 @@ class LiveAgentSession:
         """A `view_*` MCP tool on this document's 3D view (ADR-MCP-001)."""
         from .view_tools import apply
 
-        return _keeping_active_document(apply, self._live_document(), tool, args)  # BUG-2922
+        with self.follow.agent_view():  # BUG-5243
+            return _keeping_active_document(apply, self._live_document(), tool, args)  # BUG-2922
 
     def _gui_bridge(self, target: str, args: dict[str, Any]) -> dict[str, Any]:
         """PLAN-028: a contributed MCP tool's GUI-only action (`foamcad.agent.tool_hooks`, ``ctx.gui``).
@@ -147,8 +154,7 @@ class LiveAgentSession:
         BUG-3225 (D9 C14): a read (CAD.CAMERA.GET, a measure, an export) is never refused, and a panel kept
         open after its commit with no new edit does not hold the document (`panel_holds_document`).
         """
-        tool = open_tool_panel() if (request.mode == "execute"
-                                     and panel_guards(request.operation_id)) else ""
+        tool = panel_in_the_way(request.operation_id) if request.mode == "execute" else ""
         if not tool:
             from foamcad.facade.dispatch import READ_ONLY_OPERATIONS
 
@@ -165,14 +171,9 @@ class LiveAgentSession:
                 _restore_modified(flags)
             self._frame_import(request, response)
             return response
-        from foamcad.agent.errors import CadApiError, ErrorCode
         from foamcad.agent.protocol import ApiResponse
 
-        error = CadApiError(
-            ErrorCode.BUSY_DOCUMENT,
-            f"a tool panel is open in the GUI ({tool}); finish or cancel it, then retry",
-            retryable=True, details={"reason": "tool_panel_open", "tool": tool})
-        return ApiResponse.from_error(request.operation_id, error, revision=str(self.service.revision),
+        return ApiResponse.from_error(request.operation_id, tool_panel_error(tool), revision=str(self.service.revision),
                                       request_id=request.request_id)
 
     def _offload_submit(self, command: Any) -> Any:
@@ -395,6 +396,28 @@ def open_tool_panel() -> str:  # pragma: no cover - GUI host
         return str(dock.windowTitle() or getattr(dock, "_foamcad_tool_id", "") or "tool")
     except Exception:  # noqa: BLE001 - no GUI: nothing is open
         return ""
+
+
+def panel_in_the_way(operation_id: str) -> str:
+    """The open tool panel that refuses `operation_id` (BUG-296), else ''."""
+    return open_tool_panel() if panel_guards(operation_id) else ""
+
+
+def tool_panel_error(tool: str) -> Any:
+    from foamcad.agent.errors import CadApiError, ErrorCode
+
+    return CadApiError(ErrorCode.BUSY_DOCUMENT,
+                       f"a tool panel is open in the GUI ({tool}); finish or cancel it, then retry",
+                       retryable=True, details={"reason": "tool_panel_open", "tool": tool})
+
+
+def refuse_between_steps(operation_id: str) -> None:
+    """BUG-5244: a shown recipe run leaves the window free between its steps, so its next step is refused under a
+    tool panel or a dialog the person opened meanwhile, as a single operation is."""
+    refuse_beside_dialog()
+    tool = panel_in_the_way(operation_id)
+    if tool:
+        raise tool_panel_error(tool)
 
 
 def open_dialog() -> str:
@@ -830,14 +853,14 @@ def _apply_camera(view: Any, document: Any, definition: dict[str, Any], aspect: 
                                                        FoamApp.Vector(*back), "ZYX"))
         elif _CAMERAS.get(definition.get("view")):
             getattr(view, _CAMERAS[definition["view"]])()
-    if definition.get("fit_target"):
+    if definition.get("fit_target") or definition.get("fit_bounds"):
         rotation = view.getCameraOrientation()
         axes = tuple(tuple(rotation.multVec(FoamApp.Vector(*axis))) for axis in ((1, 0, 0), (0, 1, 0), (0, 0, 1)))
         camera = view.getCameraNode()
         orthographic = view.getCameraType() == "Orthographic"
         angle = 0.785398 if orthographic else camera.heightAngle.getValue()
-        position, distance, height = _fit_camera(world_bounds(document, definition["fit_target"]), axes, aspect,
-                                                 orthographic, angle)
+        bounds = definition.get("fit_bounds") or world_bounds(document, definition["fit_target"])
+        position, distance, height = _fit_camera(bounds, axes, aspect, orthographic, angle)
         camera.position.setValue(*position)
         camera.focalDistance.setValue(distance)
         if height is not None:
@@ -915,12 +938,13 @@ def _shown_views(root: Any) -> list[tuple[Any, Any, Any]]:  # pragma: no cover -
     return found
 
 
-def grab_widget(widget: Any) -> Any:  # pragma: no cover - GUI host
+def grab_widget(widget: Any, effects: list[dict[str, Any]] | None = None) -> Any:  # pragma: no cover - GUI host
     """A picture of *widget* (the main window, a dialog, a panel) with each 3D view in it as its own render.
 
     ``QWidget.grab()`` reads a QOpenGLWidget back as garbage on this stack, so every 3D view that is seen
     (BUG-5073: not only the one in front) is drawn from ``saveImage`` (the path target="view" uses). Refused while
-    the window is minimised: nothing is drawn then, and the read-back is garbage.
+    the window is minimised or not shown: nothing is drawn then, and the read-back is garbage. *effects* gets the
+    ``scene_fx.capture.plan`` of each view.
     """
     import os
     import tempfile
@@ -933,6 +957,10 @@ def grab_widget(widget: Any) -> Any:  # pragma: no cover - GUI host
         raise CadApiError(ErrorCode.UNSUPPORTED_OPERATION,
                           "The FoamCAD window is minimised, so no picture of it can be taken; restore the window "
                           "and take it again", retryable=True)  # i18n-ok: MCP client error, not GUI text
+    if widget.isWindow() and not widget.isVisible():
+        raise CadApiError(ErrorCode.UNSUPPORTED_OPERATION,
+                          "The FoamCAD window is not shown, so no picture of it can be taken; show the window and "
+                          "take it again, or capture target=view", retryable=True)  # i18n-ok: MCP client error
     image = widget.grab()
     ratio = image.devicePixelRatio()
     for view, gl, seen in views:
@@ -941,7 +969,9 @@ def grab_widget(widget: Any) -> Any:  # pragma: no cover - GUI host
         handle, temp = tempfile.mkstemp(suffix=".png")
         os.close(handle)
         try:
-            scene_capture().grab(view, temp, round(gl.width() * ratio), round(gl.height() * ratio), "Current")
+            how = scene_capture().grab(view, temp, round(gl.width() * ratio), round(gl.height() * ratio), "Current")
+            if effects is not None:
+                effects.append(how)
             render = QtGui.QImage(temp)
         finally:
             os.remove(temp)
@@ -1138,7 +1168,9 @@ def capture_view(document: Any, args: dict[str, Any]) -> dict[str, Any]:  # prag
         viewport = view.graphicsView().viewport()  # BUG-3623: the pixels input_pointer takes
         if target == "window":
             FoamGui.updateGui()
-            image = grab_widget(FoamGui.getMainWindow())
+            drawn = []
+            image = grab_widget(FoamGui.getMainWindow(), drawn)
+            effects = next((how for how in drawn if how["effects"]), effects)
             from .input_tools import paint_overlays
             paint_overlays(image, FoamGui.getMainWindow())  # BUG-4442: open menus, popups and dialogs too
             left_out = []
@@ -1393,6 +1425,12 @@ class _GuiAppHost:
                  "active": name == active_name, "modified": _unsaved_changes(name),
                  "session_id": _LIVE[name].session_id if name in _LIVE and _LIVE[name].started else ""}
                 for name, document in FoamApp.listDocuments().items() if not document.Temporary]
+
+    def untouched_documents(self) -> list[str]:
+        """BUG-5241: the start-up documents nobody has changed (Design_00)."""
+        import FoamApp
+        from .open_session import untouched_start
+        return [name for name, document in FoamApp.listDocuments().items() if untouched_start(document)]
 
     def start_session(self, name: str) -> str:
         live = _auto_start(name)

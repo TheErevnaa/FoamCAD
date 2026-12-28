@@ -2005,9 +2005,13 @@ SPEC: dict[str, dict[str, Param]] = {
                           'Builds a derived profile sketch in the Body that follows the source sketch.',
                           default='None (0, starts on the profile)'),
         'symmetric': P(BOOLEAN, 'Extrude symmetrically about the profile plane.', default='False'),
-        'taper': P(ANGLE, 'Taper angle in degrees of the pad side walls.', default='None (no taper)'),
+        'taper': P(ANGLE,
+                   'Taper angle of the pad side walls: positive widens the pad away from the profile, negative '
+                   'narrows it (the opposite of DIRECT.PULL). A hole in the profile widens and narrows with it.',
+                   default='None (no taper)'),
         'taper2': P(ANGLE,
-                    "Second side's taper angle for end_condition='two_sides'.",
+                    "Second side's taper angle for end_condition='two_sides'; same sign as taper: positive "
+                    'widens that side away from the profile.',
                     default='None (no taper)'),
         'thin': P(BOOLEAN,
                   'Thin feature: build a wall of thin_thickness from the profile instead of a solid '
@@ -2221,9 +2225,14 @@ SPEC: dict[str, dict[str, Param]] = {
                           'Builds a derived profile sketch in the Body that follows the source sketch.',
                           default='None (0, starts on the profile)'),
         'symmetric': P(BOOLEAN, 'Cut symmetrically about the profile plane.', default='False'),
-        'taper': P(ANGLE, 'Taper (draft) angle of the pocket walls.', default='None (no taper)'),
+        'taper': P(ANGLE,
+                   'Taper (draft) angle of the pocket walls: positive widens the pocket away from the profile (an '
+                   'undercut), negative narrows it towards the floor (the opposite of DIRECT.PULL). An island in '
+                   'the profile widens and narrows with it.',
+                   default='None (no taper)'),
         'taper2': P(ANGLE,
-                    "Second side's taper angle for end_condition='two_sides'.",
+                    "Second side's taper angle for end_condition='two_sides'; same sign as taper: positive "
+                    'widens that side away from the profile.',
                     default='None (no taper)'),
         'thin': P(BOOLEAN,
                   'Thin feature: build a wall of thin_thickness from the profile instead of a solid '
@@ -3876,6 +3885,10 @@ SPEC: dict[str, dict[str, Param]] = {
                      " the model's bounding box.",
                      default='all margins 0 mm'),
         'name': P(NAME, 'Name for the new object CFD.ENCLOSURE.BOX creates.', default="'Enclosure'"),
+        'obstacle_surface': P(NAME,
+                              'With subtract_obstacles: name one wall surface over every face the around '
+                              'bodies left in the fluid domain.',
+                              default='None (the walls stay unnamed, with a warning)'),
         'padding': P(_PADDING,
                      "Per-box-face clearance around the model's bounding box, replacing the flow-"
                      'named margins.',
@@ -3913,6 +3926,10 @@ SPEC: dict[str, dict[str, Param]] = {
                     'Explicit enclosure box: world min and max corners [x, y, z] in length units.'),
         'name': P(NAME, 'Name for the new object CFD.ENCLOSURE.CUSTOM creates.', default="'Enclosure'"),
         'shape': P(OBJECT, 'Internal Name of an existing solid whose copy becomes the enclosure.'),
+        'obstacle_surface': P(NAME,
+                              'With subtract_obstacles: name one wall surface over every face the around '
+                              'bodies left in the fluid domain.',
+                              default='None (the walls stay unnamed, with a warning)'),
         'subtract_obstacles': P(BOOLEAN,
                                 'Also cut the around bodies out of the new enclosure in the same '
                                 'command (one undo step).',
@@ -3934,6 +3951,10 @@ SPEC: dict[str, dict[str, Param]] = {
         'name': P(NAME,
                   'Name for the new object CFD.ENCLOSURE.CYLINDER creates.',
                   default="'Enclosure'"),
+        'obstacle_surface': P(NAME,
+                              'With subtract_obstacles: name one wall surface over every face the around '
+                              'bodies left in the fluid domain.',
+                              default='None (the walls stay unnamed, with a warning)'),
         'subtract_obstacles': P(BOOLEAN,
                                 'Also cut the around bodies out of the new enclosure in the same '
                                 'command.',
@@ -3953,6 +3974,10 @@ SPEC: dict[str, dict[str, Param]] = {
                     "Explicit sphere radius; must be positive and at least the model's "
                     'circumscribing radius. Not with clearance.',
                     default='None (circumscribing radius + clearance)'),
+        'obstacle_surface': P(NAME,
+                              'With subtract_obstacles: name one wall surface over every face the around '
+                              'bodies left in the fluid domain.',
+                              default='None (the walls stay unnamed, with a warning)'),
         'subtract_obstacles': P(BOOLEAN,
                                 'Also cut the around bodies out of the new enclosure in the same '
                                 'command.',
@@ -5104,7 +5129,11 @@ SPEC: dict[str, dict[str, Param]] = {
         'symmetric': P(BOOLEAN,
                        'Extrude both sides of the sketch plane symmetrically.',
                        default='False'),
-        'taper': P(ANGLE, 'Draft (taper) angle of the extruded walls.', default='None (no draft)'),
+        'taper': P(ANGLE,
+                   'Draft (taper) angle of the extruded walls. Without result_policy the pull is a pad: positive '
+                   'widens it away from the sketch, negative narrows it, as in CAD.PAD. With result_policy it is '
+                   'the opposite, as in DIRECT.PULL: positive narrows the pulled end, negative widens it.',
+                   default='None (no draft)'),
         'target_body': P(OBJECT,
                          'Internal Name of the body joined/cut (or the automatic-policy hint).',
                          default='None'),

@@ -661,7 +661,8 @@ def create_space(ctx: HandlerContext) -> None:
 
 
 def create_roof(ctx: HandlerContext) -> None:
-    """CAD.BIM.ROOF: a roof over a closed base wire/sketch with a slope, run, thickness and overhang."""
+    """CAD.BIM.ROOF: a hip roof (every side slopes) over a closed base wire/sketch with a slope, run, thickness and
+    overhang. It is a slab, open underneath and, when run is less than half the width, open at the top."""
     app, doc, Arch = _arch(ctx)
     base = _named(ctx, "base")
     if base is None:

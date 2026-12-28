@@ -19,9 +19,11 @@ import math
 SAVE_PICTURE_PATH = "User parameter:BaseApp/Preferences/View"
 GRAB = "GrabFramebuffer"
 
-#: BUG-5073: the reply's note when the view's window is minimised.
-MINIMISED_NOTE = ("the window is minimised and paints no frame: captured with the offscreen renderer, which does not "
-                  "draw the view's effects (%s) as the view shows them; restore the window to keep them")
+#: BUG-5073: the reply's note when the view's window paints no frame: why ("minimised", "hidden"), the effects.
+UNPAINTED_NOTE = ("the window is %s and paints no frame: captured with the offscreen renderer; the view's effects (%s) "
+                  "are left out or look different from the view; show the window to keep them")
+#: The ``AntiAliasing`` setting of a view by its number of samples (``Gui::AntiAliasing``).
+ANTI_ALIASING = {2: 2, 4: 3, 6: 5, 8: 4}
 
 #: The note of the last capture (commands_views.save_image's callers read it for their reply).
 LAST = [None]
@@ -85,9 +87,9 @@ def grab(view, path: str, width: int, height: int, background: str) -> dict:  # 
     from . import navigation, rig  # noqa: PLC0415
 
     how = plan(rig.effects_in(view), background)
-    if how["method"] == "frame" and view.graphicsView().viewport().window().isMinimized():
-        # BUG-5073: a minimised window paints no frame; the one read back was garbage
-        how = {**how, "method": "offscreen", "note": MINIMISED_NOTE % ", ".join(how["effects"])}
+    why = unpainted(view.graphicsView().viewport()) if how["method"] == "frame" else None
+    if why:  # BUG-5073: the frame read back would be an old one or garbage
+        how = {**how, "method": "offscreen", "note": UNPAINTED_NOTE % (why, ", ".join(how["effects"]))}
     LAST[0] = how
     if how["method"] != "frame":
         view.saveImage(path, width, height, background)
@@ -95,7 +97,11 @@ def grab(view, path: str, width: int, height: int, background: str) -> dict:  # 
     navigation.resume_now(view)  # a capture's camera move must not leave the effects paused in the image
     group = FoamApp.ParamGet(SAVE_PICTURE_PATH)
     kept = group.GetString("SavePicture", "")
+    smoothing = group.GetInt("AntiAliasing", 0)
+    own = ANTI_ALIASING.get(_samples(view), 0) if smoothing == 0 else 0
     group.SetString("SavePicture", GRAB)
+    if own:  # opened with anti-aliasing, turned off since: its frame cannot be read directly, the picture was noise
+        group.SetInt("AntiAliasing", own)
     size = view.getSize()
     scale = frame_scale(size[0] / max(size[1], 1), width / max(height, 1))
     camera = view.getCameraNode()
@@ -107,13 +113,46 @@ def grab(view, path: str, width: int, height: int, background: str) -> dict:  # 
                 zoom.setValue(scaled_zoom(name, original, scale))
             view.redraw()
             _render_now(view)
+            if smoothing == 0 and not own:  # read as painted: the first frame after a tab switch has half a shadow
+                _render_now(view)
             view.saveImage(path, width, height, background)
     finally:
         if zoom is not None and zoom.getValue() != original:
             zoom.setValue(original)
         group.SetString("SavePicture", kept)
+        if own:
+            group.SetInt("AntiAliasing", smoothing)
     _fit(path, width, height)
     return how
+
+
+def unpainted(viewport) -> str | None:
+    """Why the window of a view's ``viewport`` paints no frame now: "minimised", "hidden" or None (it does paint).
+
+    Another program can hide the window (Erevnaa.AI does, for a tab that is not in front): Qt then still calls it
+    visible, and only its native window's ``isExposed()`` tells."""
+    window = viewport.window()
+    if window.isMinimized():
+        return "minimised"
+    handle = window.windowHandle()
+    if not viewport.isVisible() or handle is None or not handle.isExposed():
+        return "hidden"
+    return None
+
+
+def _samples(view) -> int:  # pragma: no cover - GUI host
+    """The samples per pixel of the view's own frame (the widget's ``format()`` always says 0)."""
+    import shiboken6  # noqa: PLC0415
+    from PySide6.QtOpenGLWidgets import QOpenGLWidget  # noqa: PLC0415
+
+    viewport = view.graphicsView().viewport()
+    if not isinstance(viewport, QOpenGLWidget):  # wrapped as a plain QWidget before QtOpenGLWidgets was imported
+        viewport = shiboken6.wrapInstance(shiboken6.getCppPointer(viewport)[0], QOpenGLWidget)
+    viewport.makeCurrent()
+    try:
+        return int(viewport.context().functions().glGetIntegerv(0x80A9))  # GL_SAMPLES
+    finally:
+        viewport.doneCurrent()
 
 
 def _render_now(view) -> None:  # pragma: no cover - GUI host

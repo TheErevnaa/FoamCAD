@@ -1830,6 +1830,12 @@ def _shrink(widget, delta=-1.0):  # pragma: no cover - GUI
     return widget
 
 
+def arrow_room(button):
+    """BUG-5237: a text button that opens its menu with one click keeps room for the arrow; the style paints the arrow
+    over the end of the text ("Assembly actions", "More tools")."""
+    button.setStyleSheet("QToolButton { padding-right: 16px; }")
+
+
 def _face_text(spec):
     """The label as it is painted on the button face.
 
@@ -2086,6 +2092,8 @@ def _attach_menu(button, spec):  # pragma: no cover - GUI
     _refresh_menu_actions(menu)
     button.setMenu(menu)
     button.setPopupMode(QtWidgets.QToolButton.MenuButtonPopup)
+    if not spec.large:
+        button.setProperty("foamcadMenuRoom", True)  # BUG-5237: `_chrome_qss`
     button._foamcad_menu = menu
     return menu
 
@@ -2148,6 +2156,8 @@ def _chrome_qss(window):  # pragma: no cover - GUI
         f"QFrame#FoamCADRibbonSeparator {{ background: {rule}; border: 0; }}\n"
         f"{page} QToolButton {{ background: transparent;"
         " border: 1px solid transparent; border-radius: 3px; padding: 1px 3px; }\n"
+        # BUG-5237: the widest label of a column ("Relation", "Pattern") ran up to its menu arrow
+        f'{page} QToolButton[foamcadMenuRoom="true"] {{ padding-right: 9px; }}\n'
         f"{page} QToolButton:hover {{ background: rgba({rgb},0.45);"
         f" border-color: {edge}; }}\n"
         f"{page} QToolButton:pressed {{ background: rgba({rgb},0.75);"
@@ -2739,6 +2749,7 @@ def _compact_design_page(parent):  # pragma: no cover - GUI
     menu_button.setAccessibleDescription('Browse the remaining Design commands')
     menu_button.setFocusPolicy(QtCore.Qt.StrongFocus)
     menu_button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+    arrow_room(menu_button)
     _shrink(menu_button)  # BUG-2897: the ribbon's one button size
     menu = QtWidgets.QMenu(menu_button)
     by_group = {}

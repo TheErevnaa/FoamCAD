@@ -20394,6 +20394,56 @@
         <translation>Wie viele Kerne eine aufwendige Operation nutzen darf. 0 wählt die Anzahl logischer Kerne minus 2, zwischen 4 und 8. Ein Wert wird zwischen 4 und der Kernanzahl des Rechners (mindestens 8) gehalten. Wirkt nach einem Neustart</translation>
     </message>
     <message>
+        <location filename="../Gui/commands.py"/>
+        <source>Obstacle wall name</source>
+        <translation>Name der Hinderniswand</translation>
+    </message>
+    <message>
+        <location filename="../Gui/commands.py"/>
+        <source>With the subtraction: one wall surface over all faces the bodies left in the fluid. Blank leaves them unnamed.</source>
+        <translation>Beim Abziehen: eine Wandfläche über alle Flächen, die die Körper im Fluid hinterlassen. Leer lässt sie unbenannt.</translation>
+    </message>
+    <message>
+        <location filename="../Gui/preferences_page.py"/>
+        <source>Show steps made by a connected program (seconds, 0 = off)</source>
+        <translation>Schritte eines verbundenen Programms zeigen (Sekunden, 0 = aus)</translation>
+    </message>
+    <message>
+        <location filename="../Gui/preferences_page.py"/>
+        <source>Each operation is shown with its values, then what it made stays marked this long. The window stays free</source>
+        <translation>Jede Operation wird mit ihren Werten gezeigt, danach bleibt ihr Ergebnis so lange markiert. Das Fenster bleibt frei</translation>
+    </message>
+    <message>
+        <location filename="../Gui/preferences_page.py"/>
+        <source>Follow the agent</source>
+        <translation>Dem Agenten folgen</translation>
+    </message>
+    <message>
+        <location filename="../Gui/preferences_page.py"/>
+        <source>The view brings in what a connected program makes, unless you have just moved the camera</source>
+        <translation>Die Ansicht holt ins Bild, was ein verbundenes Programm erzeugt, außer Sie haben gerade die Kamera bewegt</translation>
+    </message>
+    <message>
+        <location filename="../Gui/agent_show_steps.py"/>
+        <source>{title} (step {index} of {total})</source>
+        <translation>{title} (Schritt {index} von {total})</translation>
+    </message>
+    <message>
+        <location filename="../Gui/agent_show_steps.py"/>
+        <source>and {count} more</source>
+        <translation>und {count} weitere</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/cfd/handlers.py"/>
+        <source>obstacle_surface names the walls of the cut; it needs subtract_obstacles=true</source>
+        <translation>obstacle_surface benennt die Wände des Schnitts; dafür ist subtract_obstacles=true nötig</translation>
+    </message>
+    <message>
+        <location filename="../foamcad/cfd/handlers.py"/>
+        <source>{1} face(s) of {2} belong to no surface, {3} of them on the obstacle; FoamMesh refuses a body with unnamed faces. SEM.SURFACE.CREATE with remainder_of={4} names all that are left.</source>
+        <translation>{1} Fläche(n) von {2} gehören zu keiner benannten Fläche, davon {3} am Hindernis; FoamMesh lehnt einen Körper mit unbenannten Flächen ab. SEM.SURFACE.CREATE mit remainder_of={4} benennt alle übrigen.</translation>
+    </message>
+    <message>
         <location filename="../Gui/preferences_page.py"/>
         <source>Allow agent sessions automatically</source>
         <translation>Agentensitzungen automatisch erlauben</translation>
@@ -54890,6 +54940,11 @@ Während eine Skizze zur Bearbeitung geöffnet ist, ist RMT absichtlich das Skiz
         <location filename="../Gui/job_host.py"/>
         <source>waits for the open dialog</source>
         <translation>wartet auf den offenen Dialog</translation>
+    </message>
+    <message>
+        <location filename="../Gui/job_host.py"/>
+        <source>{name} waits: {other} has been running for {seconds} s. To stop {other}, click the cancel button in the status bar.</source>
+        <translation>{name} wartet: {other} läuft seit {seconds} s. Um {other} abzubrechen, klicken Sie auf die Abbrechen-Schaltfläche in der Statusleiste.</translation>
     </message>
     <message>
         <location filename="../Gui/job_host.py"/>

@@ -297,6 +297,55 @@ def one_line(operation_id: str, handler) -> str:
     return first[:160]
 
 
+#: Everyday words for operations whose id and summary do not use them, by operation id (or the start of one).
+EVERYDAY_WORDS = {
+    "CAD.BIM.": "house home building architecture",
+    "CAD.BIM.LEVEL": "storey floor",
+    "CAD.BIM.OPENING": "window door",
+    "CAD.BIM.ROOF": "hip hipped gable pitched sloped verandah veranda porch canopy",
+    "CAD.BIM.SPACE": "room",
+    "CAD.BIM.STAIRS": "staircase steps",
+    "CAD.BIM.STRUCTURE": "floor post pillar foundation verandah veranda porch",
+    "CAD.BIM.WALL": "partition",
+    "CAD.BOOLEAN.COMMON": "intersect overlap",
+    "CAD.BOOLEAN.CUT": "subtract remove difference",
+    "CAD.BOOLEAN.FUSE": "join merge unite union add",
+    "CAD.CHAMFER": "bevel",
+    "CAD.FILLET": "round rounded",
+    "CAD.PAD": "extrude gable roof",
+    "CAD.POCKET": "recess cut",
+    "CAD.PRIMITIVE.CREATE": "box cube block cylinder tube sphere ball cone",
+    "CAD.REVOLVE": "lathe turn",
+    "CFD.ENCLOSURE.": "wind tunnel air fluid domain far field",
+}
+_FILLER = frozenset("a an and for in of on or the to with".split())
+
+
+def search(views: list[CapabilityView], text: str, handlers: dict, summaries: dict) -> list[CapabilityView]:
+    """The operations whose id, one-line summary or everyday words hold every word of *text* (any case; a word
+    also matches the start of a longer one, and a plural its singular). *summaries*: the read models' own, by id."""
+    import re  # noqa: PLC0415
+
+    def words(value):
+        return re.findall(r"[^\W_]+", value.lower())
+
+    asked = words(text)
+    asked = [w for w in asked if w not in _FILLER] or asked
+    asked = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in asked]
+
+    def held(op):
+        everyday = " ".join(said for start, said in EVERYDAY_WORDS.items()
+                            if op == start or (start.endswith(".") and op.startswith(start)))
+        return words(f"{op} {summaries.get(op) or one_line(op, handlers.get(op))} {everyday}")
+
+    found = []
+    for v in views:
+        have = held(v.operation_id)
+        if asked and all(any(h.startswith(w) for h in have) for w in asked):
+            found.append(v)
+    return found
+
+
 def compact(views: list[CapabilityView], handlers: dict) -> list[dict]:
     """BUG-3540: the per-op index (id, available, one line) an agent can read in one go; the full rows and each
     op's parameters stay in ``capabilities`` and the foamcad://operations/<ID> resources."""

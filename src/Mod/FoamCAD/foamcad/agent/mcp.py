@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 
-from . import tool_hooks
+from . import show_steps, tool_hooks
 from .input_tools import INPUT_TOOLS, TOOLS as _INPUT_TOOLS
 from .view_tools import TOOLS as _VIEW_TOOLS, VIEW_TOOLS
 from .capture_headless import HEADLESS_SCENE_TOOLS
@@ -54,6 +54,8 @@ _CAMERA_NAME_MAX = 60  # the document camera store's limit (camera_ops.MAX_NAME)
 TOOLS = [
     ("capabilities", "Read registered operations, declared limitations and the installed add-ons with their state; per-op parameters are the foamcad://operations/<ID> resources",
      {"family": {"type": "string"}, "automation_safe_only": {"type": "boolean"},
+      "search": {"type": "string", "description": "only operations whose id, summary or everyday words hold all "
+                                                  "these words, e.g. 'hip roof', 'house', 'wind tunnel'"},
       "compact": {"type": "boolean", "description": "BUG-3540: only id, availability and a one-line summary per op"}},
      ()),
     ("workflow_suppress", "Suppress a recipe step; unresolved dependents are rejected", {"name": {"type": "string"}, "step_id": {"type": "string"}, "expected_revision": {"type": "string"},
@@ -81,7 +83,8 @@ TOOLS = [
      "checkpoints unchanged): per step {step_id, kind, object, status ok|failed|skipped, error?, seconds}, would_build, "
      "and a `deviation` block per loft step; values={parameter: number} checks it at other parameter values",
      {"name": {"type": "string"}, "expected_revision": {"type": "string"}, "undo_group": {"type": "boolean"},
-      "dry_run": {"type": "boolean"}, "values": {"type": "object"}}, ("name", "expected_revision")),
+      "dry_run": {"type": "boolean"}, "values": {"type": "object"}, show_steps.ARGUMENT: show_steps.SCHEMA},
+     ("name", "expected_revision")),
     ("workflow_preview", "Execute dependent geometry steps in a disposable document", {"name": {"type": "string"}, "expected_revision": {"type": "string"}}),
     ("reference_resolve", "Resolve a face/edge/vertex reference by query; ambiguity is refused. body is an object, "
      "an assembly member path (Asm.Sub.Part) or a drawing view (its edges/vertices, numbered from 0 as on the sheet)",
@@ -139,7 +142,8 @@ TOOLS = [
       "wait": {"type": "boolean", "description": "Default true: an operation FoamCAD computes in a background worker "
                "(CAD.BOOLEAN.CUT/FUSE/COMMON, CAD.BATCH of them) is waited for here and answers like any other. "
                "false answers at once with status PENDING and the job id (artifacts[0].payload.job_id); poll "
-               "session_job_status, stop it with session_cancel. Retrying the same request_id joins the running job"}},
+               "session_job_status, stop it with session_cancel. Retrying the same request_id joins the running job"},
+      show_steps.ARGUMENT: show_steps.SCHEMA},
      ("operation_id", "expected_revision")),
     ("session_job_status", "State (queued, running, cancelling, finished), outcome and timings of an operation running "
      "in a background worker, by job_id or request_id; a finished one carries the request's final response. With "
@@ -238,7 +242,7 @@ TOOLS = [
                                                  "objects?: [names]}; files are overwritten"},
       "inspect": {"type": "boolean"}, "checkpoint": {"type": "boolean"},
       "variants": {"type": "array", "items": {"type": "object"}},
-      "leave_at": {"type": "integer"}},
+      "leave_at": {"type": "integer"}, show_steps.ARGUMENT: show_steps.SCHEMA},
      ("expected_revision",)),
     ("geometry_render_outline", "Read-only: render the built model's outline (silhouette) from calibrated pinhole "
      "cameras, headless. Convention x = K (R X + t), X world mm; the camera looks along +z of its frame (x right, "
@@ -549,6 +553,34 @@ def refuse_relative_paths(name, args):
                 raise CadApiError(ErrorCode.INVALID_INPUT, problem)
 
 
+#: BUG-5246: tools that never wait for the person's own change: they read, or stop what runs already.
+_NEVER_WAIT = frozenset({
+    "capabilities", "document_inspect", "document_list", "execution_control", "execution_status",
+    "geometry_export_step", "geometry_render_outline", "input_probe", "proposal_status", "query", "reference_resolve",
+    "session_attach", "session_cancel", "session_detach", "session_job_status", "session_list", "session_status",
+    "ui_state", "view_capture", "workflow_examples", "workflow_preview", "workflow_state"})
+#: Tools that read the present settings when a call gives none.
+_READ_WITHOUT_ARGUMENTS = frozenset({"project_folder", "scene_grid", "scene_populate", "show_steps"})
+_READ_ACTIONS = ("list", "get", "state", "_state", "_status")
+
+HOLD_WAIT, HOLD_LOOK = 20.0, 0.2  # seconds
+HOLD_ENDED = ("Not done: the person has just changed this program. Read its state again, then make this change if it "
+              "is still right.")
+HOLD_LASTS = ("Not done: the person is changing this program now. Go on with other work and try again later.")
+HOLD_CANCELLED = "Cancelled while it waited for the person's own change; nothing was changed."
+
+
+def waits_for_person(name, args):
+    """BUG-5246: whether this call changes something (the model, the view, the window, a setting)."""
+    if name in _NEVER_WAIT:
+        return False
+    if name == "session_execute":
+        return not str(args.get("operation_id")).startswith("QUERY.")
+    if name in _READ_WITHOUT_ARGUMENTS and not set(args) - {"pid", "list"}:
+        return False
+    return not str(args.get("action") or "").endswith(_READ_ACTIONS)
+
+
 def _no_session(name):
     """BUG-2905: "no live session" is one condition with one code, UNSUPPORTED_OPERATION, in every tool that needs
     an attached FoamCAD window (session_execute, session_job_status/cancel, view_*, input_*, proposal_*)."""
@@ -686,6 +718,8 @@ class Server:
         self.hand_detached = False  # session_detach by the agent: no window is chosen for it again
         self.host_window = None  # BUG-4907: (pid, choose) the host's file named last
         self.inflight = None  # plan 4.1: (JSON-RPC id, request_id) of the running session_execute
+        self.cancelled = set()  # BUG-5246: JSON-RPC ids cancelled while not in the window
+        self.later = None  # BUG-5246: serve's: runs a waiting call's answer beside the other calls
         self.bound_pid = bound_pid()  # BUG-3999: the only FoamCAD window this server acts on (None: any named one)
 
     def input_state(self):
@@ -709,6 +743,7 @@ class Server:
         """
         inflight, live = self.inflight, self.live
         if inflight is None or inflight[0] != rpc_id or live is None or not inflight[1]:
+            self.cancelled.add(rpc_id)
             return None
         from .session import SessionClient
         client = SessionClient(live.session_id, live.auth_token)
@@ -1203,7 +1238,43 @@ class Server:
             raise CadApiError(ErrorCode.EXPORT_FAILURE,
                               f"Saving {name!r} failed: {outcome.message or outcome.status.value}",
                               details={"document": name, "path": path or current})
-        return {"document": name, "file_path": str(document.FileName), "saved": True, "revision": str(facade.head)}
+        from .app_endpoint import foammesh_check
+        app = sys.modules.get("FoamApp")
+        return {"document": name, "file_path": str(document.FileName), "saved": True, "revision": str(facade.head),
+                **foammesh_check(app, name, str(document.FileName))}
+
+    def step_hold(self, row, args, meta):
+        """BUG-5244: *args* with this call's own hold for shown steps, which a client may also send in `_meta`; it is
+        checked here. Without one, none while the person does not watch (Erevnaa.AI)."""
+        from .app_endpoint import agent_work
+        if show_steps.ARGUMENT not in row[2]:
+            return args
+        given = args.get(show_steps.ARGUMENT)
+        if given is None and isinstance(meta, dict):
+            given = meta.get(show_steps.META)
+        if given is None and not agent_work()[1]:
+            given = 0  # BUG-5246: the person chose not to watch
+        return args if given is None else {**args, show_steps.ARGUMENT: show_steps.checked_seconds(given)}
+
+    def after_person(self, request_id):
+        """BUG-5246: the answer to a change asked for while the person's own Assistant is changing FoamCAD: the change
+        is never made, as the model is no longer what the agent read. Waits for the person to finish, 20 s at most."""
+        from .app_endpoint import agent_work
+        from .errors import CadApiError, ErrorCode
+        end = time.monotonic() + HOLD_WAIT
+        code, text = ErrorCode.BUSY_DOCUMENT, HOLD_LASTS
+        while time.monotonic() < end:
+            if request_id in self.cancelled:
+                code, text = ErrorCode.CANCELLATION_COMPLETE, HOLD_CANCELLED
+                break
+            if not agent_work()[0]:
+                text = HOLD_ENDED
+                break
+            time.sleep(HOLD_LOOK)
+        payload = _error_payload(CadApiError(code, text, retryable=code is ErrorCode.BUSY_DOCUMENT))
+        return {"jsonrpc": "2.0", "id": request_id, "result": {
+            "content": [{"type": "text", "text": json.dumps(payload, default=str)}], "structuredContent": payload,
+            "isError": True}}
 
     def dispatch(self, message):
         request_id = message.get("id") if isinstance(message, dict) else None
@@ -1254,7 +1325,15 @@ class Server:
                 return reply
             if not _finite(args):
                 return error(-32602, "Tool arguments must not contain NaN or Infinity")
+            if waits_for_person(name, args):
+                from .app_endpoint import agent_work
+                if agent_work()[0]:
+                    if self.later is None:
+                        return self.after_person(request_id)
+                    self.later(lambda: self.after_person(request_id))  # a read asked for meanwhile does not wait
+                    return None
             try:
+                args = self.step_hold(row, args, params.get("_meta"))
                 if (self.resolve is not None and not self.hand_detached and self.bound_pid is None
                         and name not in ("session_list", "session_attach", "session_detach")):
                     self.follow_host()
@@ -1295,12 +1374,22 @@ class Server:
                     bound = set(facade._handlers) | set(_queries(facade).query_ids())
                     views = discover(facade.capabilities(), facade._policy, bound=bound, family=args.get('family'),
                                      automation_safe_only=bool(args.get('automation_safe_only')))
+                    asked = str(args.get('search') or '').strip()
+                    if asked:
+                        from .discovery import search
+                        queries = _queries(facade)
+                        views = search(views, asked, facade._handlers,
+                                       {i: queries.spec(i).summary for i in queries.query_ids()})
                     if args.get('compact'):  # BUG-3540: the full list is ~94 KB for one family
                         from .discovery import compact
                         value = {'operations': compact(views, facade._handlers), 'summary': summary(views)}
                     else:
                         value = {'operations': [v.to_dict() for v in views], 'summary': summary(views),
                                  'input_tools': self.input_state()}
+                    if asked and not views:
+                        value['hint'] = (f"No operation matches all the words of {asked!r}. Try fewer or other words "
+                                         "(roof, wall, hole, join, wind tunnel), leave out family and "
+                                         "automation_safe_only, or read workflow_examples for whole models.")
                     value.update(self.addons())  # PLAN-034 R3b: read only; installing is a GUI action
                 elif name.startswith('execution_'):
                     method = {'execution_status': 'state'}.get(name, name.removeprefix('execution_'))
@@ -1476,6 +1565,7 @@ class Server:
                         "revision": str(self.service.facade.head),
                     }
                 elif name == "model_rebuild":
+                    args.pop(show_steps.ARGUMENT, None)  # headless: no window shows anything
                     value = self.service.rebuild(**args)
                 elif name == "geometry_export_step" and self.live is not None:
                     value = self.live.export_step(args)  # BUG-035: the attached document, not this process's
@@ -1490,6 +1580,7 @@ class Server:
                     value = (self.live.render_outline(args) if self.live is not None
                              else render_outline(self.service.facade, args))
                 else:
+                    args.pop(show_steps.ARGUMENT, None)
                     value = self.service.run(**args, preview=name == "workflow_preview")
                 result = {"content": [{"type": "text", "text": json.dumps(value, allow_nan=False)}],
                           "structuredContent": value, "isError": failed_result(name, value)}
@@ -1613,6 +1704,19 @@ def serve(service, input_stream=None, output_stream=None):
         finally:
             lines.put(None)
 
+    writing, waiting = threading.Lock(), []
+
+    def write(response):
+        with writing:
+            target.write(json.dumps(response, allow_nan=False) + "\n")
+            target.flush()
+
+    def later(answer):
+        waiting[:] = [thread for thread in waiting if thread.is_alive()]
+        waiting.append(threading.Thread(target=lambda: write(answer()), daemon=True, name="FoamCAD-MCP-person-first"))
+        waiting[-1].start()
+
+    server.later = later
     threading.Thread(target=read, daemon=True, name="FoamCAD-MCP-stdin").start()
     for line in iter(lines.get, None):
         try:
@@ -1624,8 +1728,9 @@ def serve(service, input_stream=None, output_stream=None):
         except (ValueError, TypeError) as exc:
             response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error", "data": str(exc)}}
         if response is not None:
-            target.write(json.dumps(response, allow_nan=False) + "\n")
-            target.flush()
+            write(response)
+    for thread in waiting:  # as a running call, it is answered before the server ends
+        thread.join()
 
 
 #: BUG-2908: JSON-RPC server error for a server that cannot serve at all (implementation-defined range).

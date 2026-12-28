@@ -49,7 +49,34 @@ def corpus():
             for name, radius in (("Outer", 10), ("Inner", 8))]
     pipe.append(combine("Pipe", "Outer", "Inner", "CUT"))
     rounded = [box("Block", (30, 20, 10)), JobStep("CAD.FILLET", {"base": OutputRef("Block"), "radius": Quantity(1, "mm"), "edges": [1]}, step_id="round")]
-    return {"House": house, "Airplane fluid domain": plane, "Straight pipe": pipe, "Rounded block": rounded}
+    return {"House": house, "House with pitched roof": pitched_house(), "Airplane fluid domain": plane,
+            "Straight pipe": pipe, "Rounded block": rounded}
+
+
+def pitched_house():
+    """A 10 x 7 m house with a 30 degree hip roof and eaves: one closed solid, ready for CFD.ENCLOSURE.BOX with
+    subtract_obstacles.
+
+    CAD.BIM.ROOF makes a roof slab that is open underneath. Resting on the walls it touches them along lines only
+    and shuts in a second fluid region (the attic). So the attic is filled by the same roof once more, thick enough
+    to reach from inside the walls to inside the slab. ``run`` is half the width of the house: the slopes then meet
+    in a ridge (a shorter run leaves the top open)."""
+    mm = lambda v: Quantity(v, "mm")  # noqa: E731
+
+    def hip_roof(alias, level, thickness, overhang, note):
+        outline = alias + "Outline"
+        return [JobStep("CAD.SKETCH.CONSTRAIN", {"plane": "XY", "position": [mm(0), mm(0), mm(level)],
+                                                 "width": mm(10000), "height": mm(7000), "name": outline},
+                        step_id=outline),
+                JobStep("CAD.BIM.ROOF", {"base": OutputRef(outline), "slope": Quantity(30, "deg"), "run": mm(3500),
+                                         "thickness": mm(thickness), "overhang": mm(overhang), "label": alias},
+                        step_id=alias, note=note)]
+
+    return [box("Walls", (10000, 7000, 3000), (-5000, -3500, 0)),
+            *hip_roof("Roof", 3000, 200, 400, "Roof slab with eaves, from the top of the walls"),
+            *hip_roof("Attic", 900, 1900, 0, "Fills the attic: overlaps the walls below and the roof slab above"),
+            JobStep("CAD.BOOLEAN.FUSE", {"base": OutputRef("Walls"), "tools": [OutputRef("Attic"), OutputRef("Roof")],
+                                         "name": "PitchedHouse"}, step_id="PitchedHouse")]
 
 
 def cylinder(alias, radius, height, position=(0, 0, 0), axis='Z'):

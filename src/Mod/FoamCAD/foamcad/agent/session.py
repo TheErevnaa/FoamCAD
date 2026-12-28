@@ -36,8 +36,10 @@ from typing import Any, Callable
 from .errors import CadApiError, ErrorCode
 from .inspection import finish_inspection, inspect_document
 from .protocol import API_VERSION, ApiRequest, ApiResponse
+from .job import landed_names
 from .receipt_journal import ReceiptJournal
 from .references import resolve_reference
+from .show_steps import Showing, cards as step_cards, checked_seconds
 
 
 # Connection.send_bytes/recv_bytes carry one complete JSON message.  Keep this
@@ -424,6 +426,14 @@ class SessionService:
         # Set by the GUI host (F-29-1): raises BUSY_DOCUMENT while a dialog of the user holds an open transaction. That
         # is one for the whole application: whatever this session changes, saves or tries out would commit it.
         self.refuse_beside_dialog: Callable[[], None] | None = None
+        #: BUG-5244: draws a connected program's steps (Gui/agent_show_steps.StepView); None shows nothing.
+        self.step_view: Any = None
+        #: BUG-5243: ``(created, modified)`` names of each landed step, on the owner thread (the view follows them).
+        self.step_landed: Callable[[list[str], list[str]], None] | None = None
+        #: BUG-5244: refuses a step of a shown recipe run (operation id) that would land under what the person opened
+        #: between two steps.
+        self.refuse_between_steps: Callable[[str], None] | None = None
+        self._showing: dict[str, threading.Event] = {}  # request id -> set by `cancel` while its step is shown
         self._async: dict[str, _AsyncJob] = {}              # job id -> request still running
         self._async_by_request: dict[str, _AsyncJob] = {}   # request id -> the same
         self._async_done: collections.OrderedDict[str, _AsyncJob] = collections.OrderedDict()
@@ -550,6 +560,120 @@ class SessionService:
         outcome.finished.wait()
         return outcome.response
 
+    def _show_seconds(self, given: Any) -> float:
+        """The hold of one call: its own, else the person's setting; 0 without a window."""
+        if given is not None:
+            given = checked_seconds(given)
+        if self.step_view is None:
+            return 0.0
+        return self.step_view.seconds() if given is None else given
+
+    def execute_shown(self, request: ApiRequest, wait: bool = True) -> ApiResponse:
+        """`execute_command` for a connected program, its step shown in the window (BUG-5244)."""
+        from ..facade.footprint import classify  # noqa: PLC0415
+
+        seconds = self._show_seconds(request.show_steps_seconds)
+        with self._lock:
+            repeated = bool(request.request_id) and (request.request_id in self._receipts
+                                                     or request.request_id in self._async_by_request
+                                                     or request.request_id in self._showing)
+        try:
+            changes = bool(classify(request.operation_id).get("mutating", True))
+        except Exception:  # noqa: BLE001 - an operation the tables do not know is refused by the command itself
+            changes = False
+        if not seconds or request.mode != "execute" or repeated or not changes:
+            return self.execute_command(request, wait)
+        stop = threading.Event()
+        if request.request_id:
+            with self._lock:
+                self._showing[request.request_id] = stop
+        try:
+            with Showing(self.step_view, seconds, stop) as showing:
+                rows = step_cards(request.operation_id, request.params)
+                for index, (operation_id, values) in enumerate(rows, 1):
+                    showing.before(operation_id, values, index, len(rows))
+                if stop.is_set():
+                    response = ApiResponse.from_error(
+                        request.operation_id, CadApiError(ErrorCode.CANCELLATION_COMPLETE,
+                                                          "cancelled before it ran; nothing was applied"),
+                        revision="", request_id=request.request_id)
+                    response.status = "CANCELLED"
+                    return response
+                response = self.execute_command(request, wait)
+                if response.status != "PENDING" and response.after_revision != response.before_revision:
+                    showing.after([str(row["identifier"]) for row in (*response.created, *response.modified)])
+                return response
+        finally:
+            if request.request_id:
+                with self._lock:
+                    self._showing.pop(request.request_id, None)
+
+    def workflow_shown(self, method: str, args: dict[str, Any]) -> Any:
+        """`workflow_call` for a connected program: the steps of a recipe run are shown one after another.
+
+        Each step runs in its own turn on the owner thread, so the window is free between them. A run that is one
+        undo step holds one transaction from its first step to its last: its steps are announced first, then it runs
+        in one turn, as a rebuild does.
+        """
+        if not isinstance(args, dict):
+            return self.workflow_call(method, args)
+        args = dict(args)
+        seconds = self._show_seconds(args.pop("show_steps_seconds", None))
+        if not seconds or method not in ("run", "rebuild") or args.get("preview") or args.get("dry_run"):
+            return self.workflow_call(method, args)
+        with Showing(self.step_view, seconds) as showing:
+            if method == "rebuild":
+                showing.before("PARAM.REBUILD", step_cards("", args.get("values"))[0][1])
+                value = self.workflow_call(method, args)
+                showing.after([str(row.get("name")) for row in value.get("per_object") or ()])
+                return value
+            if args.pop("undo_group", False):
+                rows = self._on_owner(lambda: self.workflow.recipe(args.get("name"))["steps"])
+                for index, row in enumerate(rows, 1):
+                    showing.before(row["command_id"], step_cards("", row.get("params"))[0][1], index, len(rows))
+                value = self.workflow_call(method, {**args, "undo_group": True})
+                showing.after(landed_names(value))
+                return value
+            return self._run_shown(args, showing)
+
+    def _run_shown(self, args: dict[str, Any], showing: Any) -> Any:
+        steps: list[Any] = []
+        ended = object()
+
+        def turn() -> Any:
+            if not steps:
+                if self.refuse_beside_dialog is not None:
+                    self.refuse_beside_dialog()
+                steps.append(self.workflow.run_stepwise(**args, before_step=self.refuse_between_steps))
+            try:
+                event = next(steps[0])
+            except StopIteration as done:
+                return ended, done.value
+            if event[0] == "after":
+                self._tell_landed(event[1].created, event[1].modified)
+            return event
+
+        while True:
+            event = self._on_owner(lambda: self._workflow_internal("run", {}, call=turn))
+            if event[0] is ended:
+                return event[1]
+            if event[0] == "before":
+                _kind, index, total, command_id, params = event
+                showing.before(command_id, step_cards("", params)[0][1], index, total)
+            elif event[1].revision:
+                showing.after([str(ref.identifier) for ref in (*event[1].created, *event[1].modified)])
+
+    def _tell_landed(self, created: Any, modified: Any) -> None:
+        """BUG-5243: name what a landed step made to the window; a view failure cannot undo the step."""
+        if self.step_landed is None:
+            return
+        names = [[str(row["identifier"] if isinstance(row, dict) else row.identifier) for row in rows or ()]
+                 for rows in (created, modified)]
+        try:
+            self.step_landed(*names)
+        except Exception:  # noqa: BLE001 - the step is committed whatever the view does
+            pass
+
     def _pending_response(self, ctx: _AsyncJob) -> ApiResponse:
         if ctx.finished.is_set():
             return ctx.response
@@ -643,10 +767,14 @@ class SessionService:
         with self._lock:
             offloaded = self._async_by_request.get(request_id) if request_id else None
             inflight = self._inflight
+            showing = self._showing.get(request_id) if request_id else None
+        if showing is not None:
+            showing.set()  # BUG-5244: still being announced, it does not run; running, it is stopped below as ever
         if offloaded is not None:
             return {"request_id": request_id, "in_flight": True, **self.cancel_job(request_id=request_id)}
         if not request_id or inflight is None or inflight[0] != request_id:
-            return {"request_id": request_id, "in_flight": False, "cancel_requested": False}
+            return {"request_id": request_id, "in_flight": showing is not None,
+                    "cancel_requested": showing is not None}
         inflight[1].cancel()  # no event here: recording reads the revision, an owner-thread call
         return {"request_id": request_id, "in_flight": True, "cancel_requested": True}
 
@@ -1033,6 +1161,8 @@ class SessionService:
         response.timings["execute_s"] = round(execute_s, 4)
         if record_warning and landed:
             response.warnings = [*response.warnings, record_warning]
+        if landed and after_rev != before_rev:
+            self._tell_landed(created, modified)
 
         return self._publish(ex, response, ok)
 
@@ -1512,17 +1642,20 @@ class SessionService:
         callback = lambda: self._workflow_internal(method, args)
         return self._on_owner(callback)
 
-    def _workflow_internal(self, method: str, args: dict[str, Any]) -> Any:
+    def _workflow_internal(self, method: str, args: dict[str, Any], call: Callable[[], Any] | None = None) -> Any:
+        """*method* of the recipe store, or *call* (one turn of a shown run) with its errors told the same way."""
         from .workflow import WorkflowConflict, WorkflowService
 
-        if method != "state" and self.refuse_beside_dialog is not None:
+        if method != "state" and call is None and self.refuse_beside_dialog is not None:
             self.refuse_beside_dialog()  # a dry run too: its commands run on a copy, each with a transaction
         service = self.workflow
         if method in BRANCH_METHODS:
             # Branches rebind the service that opens them; use a short-lived one.
             service = WorkflowService(self.facade, service.checkpoint_directory)
         try:
-            value = getattr(service, method)(**args)
+            value = getattr(service, method)(**args) if call is None else call()
+            if method == "run" and call is None and not (args.get("preview") or args.get("dry_run")):
+                self._tell_landed([{"identifier": name} for name in landed_names(value)], [])
             if method == "checkpoint":
                 value = service.located(value)
         except CadApiError:
@@ -1715,9 +1848,9 @@ class SessionServer:
                     elif cmd_type == "execute":
                         req = ApiRequest.from_dict(msg.get("request", {}))
                         if msg.get("wait") is False:  # milestone C: answer PENDING with the job id
-                            resp = self.service.execute_command(req, wait=False)
+                            resp = self.service.execute_shown(req, wait=False)
                         else:
-                            resp = self.service.execute_command(req)
+                            resp = self.service.execute_shown(req)
                         _reply(conn, resp.to_dict())
                     elif cmd_type == "job_status":
                         value = self.service.job_status(str(msg.get("job_id", "")), str(msg.get("request_id", "")))
@@ -1760,7 +1893,7 @@ class SessionServer:
                     elif cmd_type == "render_outline":
                         _reply(conn, {"ok": True, "result": self.service.render_outline(msg.get("args", {}))})
                     elif cmd_type == "workflow":
-                        value = self.service.workflow_call(msg.get("method"), msg.get("args", {}))
+                        value = self.service.workflow_shown(msg.get("method"), msg.get("args", {}))
                         _reply(conn, {"ok": True, "result": value})
                     elif cmd_type == "events":
                         since = msg.get("since_seq", 0)

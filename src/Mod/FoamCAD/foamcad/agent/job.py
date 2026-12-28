@@ -318,6 +318,21 @@ def _object_of(created, modified, params):
     return name if isinstance(name, str) else None
 
 
+def finished(steps):
+    """Run a stepwise generator to its end without stopping; its return value."""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+
+
+def landed_names(result: dict) -> list:
+    """The names of what the steps of a run's result dict made or changed."""
+    return [str(ref["identifier"] if isinstance(ref, dict) else ref) for step in result.get("steps", ())
+            if step.get("revision") for key in ("created", "modified") for ref in step.get(key) or ()]
+
+
 def scheduled_step_runner(facade, owner_call, timeout=None):
     """A ``JobManager`` step runner for a job that runs on its own thread, off the GUI thread (PLAN-019 P3).
 
@@ -557,10 +572,16 @@ class JobManager:
         )
         return target
 
-    def _run(
-        self, steps, *, job_id, mode, on_progress=None, token=None, atomic=False,
+    def _run(self, steps, **options) -> JobResult:
+        return finished(self.stepwise(steps, **options))
+
+    def stepwise(
+        self, steps, *, job_id, mode=ExecutionMode.EXECUTE, on_progress=None, token=None, atomic=False,
         expected_revision=None, grouped=False
-    ) -> JobResult:
+    ):
+        """The loop as a generator that returns the JobResult (BUG-5244). It stops before each step with
+        ``("before", index, total, command id, parameters)`` and after it with ``("after", StepOutcome)``, so a
+        caller off the GUI thread can run each step in its own turn there and leave the window free between them."""
         steps = list(steps)
         if not steps:
             raise JobError("a job needs at least one step")
@@ -599,6 +620,7 @@ class JobManager:
                                                 error_code="INVALID_INPUT", step_id=aliases[index - 1]))
                 self._name_failure(result.steps[-1], step.params)
                 break
+            yield "before", index, len(steps), step.command_id, params
             command = Command(
                 command_id=step.command_id,
                 actor=self._actor,
@@ -671,6 +693,7 @@ class JobManager:
 
             result.steps[-1].timing = {"seconds": round(time.perf_counter() - step_started, 4),
                                        **{k: round(v, 4) for k, v in phases.items()}}
+            yield "after", outcome_row
 
             if not committed and mode is ExecutionMode.EXECUTE:
                 break

@@ -876,6 +876,9 @@ def check(command_id: str, params: dict, deferred: frozenset = frozenset(), draf
             continue
         if not kind.accepts(value):
             why = kind.reason(value)
+            key = why.partition(" must be ")[0]
+            if isinstance(value, dict) and key in value:  # BUG-5239: one key is wrong, not the object
+                raise InvalidParameter(f"{command_id}: {name}.{why}")
             raise InvalidParameter(
                 f"{command_id}: {name} must be {kind.text}; got {_describe(value)}"
                 + (f" ({why})" if why else "")

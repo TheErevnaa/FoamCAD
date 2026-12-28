@@ -658,9 +658,21 @@ def _enclosure_name_fields():
     return (
         OptionField("subtract_obstacles", "Subtract the selected bodies from the enclosure", "bool", False,
                     help="All selected bodies are cut in one step; overlapping bodies are refused."),
+        OptionField("obstacle_surface", "Obstacle wall name", "text", "",
+                    help="With the subtraction: one wall surface over all faces the bodies left in the fluid. "
+                         "Blank leaves them unnamed."),  # BUG-5238
         OptionField("name", "Enclosure name", "text", "Enclosure", group="Names",
                     help="Name of the new enclosure object; blank keeps Enclosure."),
     )
+
+
+def _wall_name_with_the_cut(dock) -> None:  # pragma: no cover - requires a GUI session
+    """Obstacle wall name shows while the bodies are subtracted."""
+    if dock is None or "subtract_obstacles" not in dock._foamcad_fields:
+        return
+    subtract = dock._foamcad_fields["subtract_obstacles"][0]
+    subtract.toggled.connect(lambda on: dock._foamcad_show_field("obstacle_surface", on))
+    dock._foamcad_show_field("obstacle_surface", subtract.isChecked())
 
 
 def _enclosure_common(values) -> dict:
@@ -670,6 +682,9 @@ def _enclosure_common(values) -> dict:
         params["name"] = name
     if values.get("subtract_obstacles"):
         params["subtract_obstacles"] = True
+        walls = str(values.get("obstacle_surface") or "").strip()
+        if walls:
+            params["obstacle_surface"] = walls
     return params
 
 
@@ -714,12 +729,13 @@ class EnclosureCylinder(_EnclosureCommand):
         def params(values):
             return enclosure_cylinder_params(values)
 
-        show_options(
+        dock = show_options(
             "Enclosure", "Cylindrical Enclosure", fields,
             lambda values: invoke(self.operation_id, around=around, **params(values)),
             preview=lambda values: preview(self.operation_id, around=around, **params(values)),
             prompt=tr("Set the clearances, preview, then Done."),
         )
+        _wall_name_with_the_cut(dock)
 
 
 class EnclosureSphere(_EnclosureCommand):
@@ -752,6 +768,7 @@ class EnclosureSphere(_EnclosureCommand):
             preview=lambda values: preview(self.operation_id, around=around, **enclosure_sphere_params(values)),
             prompt=tr("Set the size, preview, then Done."),
         )
+        _wall_name_with_the_cut(dock)
         if dock is not None and "size_by" in dock._foamcad_fields:
             size_by = dock._foamcad_fields["size_by"][0]
 
@@ -810,12 +827,7 @@ def enclosure_custom_params(values) -> dict:
             "min": tuple(values[f"{axis}min"] for axis in "xyz"),
             "max": tuple(values[f"{axis}max"] for axis in "xyz"),
         }}
-    if values.get("subtract_obstacles"):
-        params["subtract_obstacles"] = True
-    name = str(values.get("name") or "").strip()
-    if name:
-        params["name"] = name
-    return params
+    return {**params, **_enclosure_common(values)}
 
 
 class EnclosureCustom(_EnclosureCommand):
@@ -848,11 +860,7 @@ class EnclosureCustom(_EnclosureCommand):
             *(OptionField(name, label, default=seed[name], axis=axis)
               for name, label, axis in ENCLOSURE_CUSTOM_WALLS),
             OptionField("solid", "Solid", "choice", solids[0] if solids else "", tuple(solids), remember=False),
-            OptionField("subtract_obstacles", "Subtract the selected bodies from the enclosure", "bool", False,
-                        help="All selected bodies are cut in one step; overlapping bodies are refused."),
-            OptionField("name", "Enclosure name", "text", "Enclosure", group="Names",
-                        help="Name of the new enclosure object; blank keeps Enclosure."),
-        )
+        ) + _enclosure_name_fields()
 
         def run(values, dispatcher):
             return dispatcher(self.operation_id, around=around, **enclosure_custom_params(values))
@@ -865,6 +873,7 @@ class EnclosureCustom(_EnclosureCommand):
                          "The model must lie inside it. Defaults are the model's box grown by one model length."),
             prompt=tr("Give the six walls or choose a solid; the model must lie inside."),
         )
+        _wall_name_with_the_cut(dock)
         if dock is not None and "solid" in dock._foamcad_fields:
             source_choice = dock._foamcad_fields["source"][0]
 

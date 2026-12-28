@@ -93,6 +93,7 @@ set(FoamCAD_Core_SRCS
     foamcad/agent/receipt_journal.py
     foamcad/agent/rebuild.py
     foamcad/agent/scene_pc_tools.py
+    foamcad/agent/show_steps.py
     foamcad/cad/__init__.py
     foamcad/cad/assembly_operations.py
     foamcad/cad/assembly_review.py
@@ -744,6 +745,7 @@ set(FoamCAD_Gui_SRCS
     Gui/spacemouse_services.py
     Gui/commands_spacemouse.py
     Gui/agent_scene_pc_tools.py
+    Gui/agent_show_steps.py
     Gui/commands_history.py
     Gui/feature_edit.py
     Gui/native_tree_states.py
@@ -2604,6 +2606,16 @@ set(FoamCAD_Test_SRCS
     Test/cfd_cuts_gui_check.py
     Test/test_cfd_cuts.py
     Test/test_e7_relations_scale.py
+    Test/test_bug5235_relations_far_from_origin.py
+    Test/bug5235_pull_far_from_origin_gui_check.py
+    Test/test_bug5236_waiting_command.py
+    Test/bug5236_waiting_delete_gui_check.py
+    Test/test_bug5238_agent_answers.py
+    Test/bug5238_unnamed_faces_check.py
+    Test/bug5238_wall_name_gui_check.py
+    Test/test_bug5244_show_steps.py
+    Test/bug5244_agent_steps_gui_check.py
+    Test/bug5246_person_first_gui_check.py
     Test/q11_cht_gui_check.py
     Test/rg5_parity_check.py
     Test/rg6_benchmark_check.py
@@ -3705,6 +3717,7 @@ set(FoamCAD_Test_SRCS
     Test/bug5075_fit_all_far_gui_check.py
     Test/bug5037_capture_shows_now_gui_check.py
     Test/bug5073_window_picture_gui_check.py
+    Test/h118_pictures_gui_check.py
     Test/bug5074_status_revision_gui_check.py
     Test/bug5089_new_document_hidden_gui_check.py
     Test/bug4756_mate_range_preview_gui_check.py

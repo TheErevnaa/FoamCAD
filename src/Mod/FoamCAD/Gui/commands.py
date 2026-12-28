@@ -575,6 +575,7 @@ def invoke(command_id: str, *, mode: "ExecutionMode | None" = None, then=None, p
                 receipt = job_host.host().submit(doc, facade, command, **options)
                 receipt.add_done_callback(lambda done, _doc=doc, _facade=facade: _routed_done(
                     command_id, params, _doc, _facade, done, then))
+                job_host.when_waiting(doc.Name, receipt, lambda text: user_warning("[FoamCAD] %s\n" % text))
                 return receipt.result if receipt.done else receipt
             from .offload_host import submit_receipt
             receipt = submit_receipt(doc, facade, command) if mode is not ExecutionMode.PREVIEW_ONLY else None
@@ -7849,13 +7850,14 @@ ENCLOSURE_PADDING_FIELDS = {
 }
 
 
-def enclosure_visible_fields(shape, clearance_mode, sphere_size="Clearance", tag_flow_ends=False) -> dict:
+def enclosure_visible_fields(shape, clearance_mode, sphere_size="Clearance", tag_flow_ends=False,
+                             subtract=False) -> dict:
     """A6-21: which Enclosure fields the shape uses. A sphere takes one clearance ("side"); a cylinder
     runs along the flow axis with upstream/downstream/radial clearance; a box takes all, or per face.
     BUG-4787: per face keeps Flow axis while the inlet and outlet are named on the flow's ends."""
     box = shape == "Box"
     per_face = box and clearance_mode == "Per face"
-    shown = {"clearance_mode": box}
+    shown = {"clearance_mode": box, "obstacle_surface": subtract}
     shown.update({name: box for name in ENCLOSURE_TAG_FIELDS})
     shown.update({name: per_face for name in ENCLOSURE_PADDING_FIELDS})
     uses = {"Box": ("upstream", "downstream", "side", "top", "bottom", "flow_axis", "up_axis"),
@@ -7877,7 +7879,8 @@ def enclosure_params(values, box_operation="CFD.ENCLOSURE.BOX"):
     """(operation, params) of the Create Enclosure panel: box, cylinder or sphere; `around` and
     `subtract_obstacles` are added by the caller."""
     values = dict(values)
-    values.pop("subtract_obstacles", None)
+    walls = str(values.pop("obstacle_surface", None) or "").strip()
+    walls = {"obstacle_surface": walls} if values.pop("subtract_obstacles", None) and walls else {}
     values.pop("suggest_farfield", None)
     tag_faces = enclosure_tag_faces(values) if values.get("shape") == "Box" else None
     for key in ENCLOSURE_TAG_FIELDS:
@@ -7888,10 +7891,10 @@ def enclosure_params(values, box_operation="CFD.ENCLOSURE.BOX"):
     shape = values["shape"]
     if shape == "Sphere":
         if values.get("sphere_size") == "Radius":
-            return "CFD.ENCLOSURE.SPHERE", {"radius": values["radius"], **named}
-        return "CFD.ENCLOSURE.SPHERE", {"clearance": values["side"], **named}
+            return "CFD.ENCLOSURE.SPHERE", {"radius": values["radius"], **named, **walls}
+        return "CFD.ENCLOSURE.SPHERE", {"clearance": values["side"], **named, **walls}
     if shape == "Box" and values.get("clearance_mode") == "Per face":
-        per_face = {"padding": enclosure_padding(values), **named}
+        per_face = {"padding": enclosure_padding(values), **named, **walls}
         if tag_faces:
             per_face["tag_faces"] = tag_faces
         return box_operation, per_face
@@ -7900,11 +7903,12 @@ def enclosure_params(values, box_operation="CFD.ENCLOSURE.BOX"):
         "side": values["side"], "top": values["top"], "bottom": values["bottom"],
     }
     if shape == "Cylinder":  # a tube has no up axis
-        return "CFD.ENCLOSURE.CYLINDER", {"margins": margins, "flow_axis": values["flow_axis"], **named}
+        return "CFD.ENCLOSURE.CYLINDER", {"margins": margins, "flow_axis": values["flow_axis"], **named,
+                                        **walls}
     up_axis = values.get("up_axis", "Auto")
     if up_axis == "Auto":
         up_axis = "+y" if values["flow_axis"].endswith("z") else "+z"
-    box_params = {"margins": margins, "flow_axis": values["flow_axis"], "up_axis": up_axis, **named}
+    box_params = {"margins": margins, "flow_axis": values["flow_axis"], "up_axis": up_axis, **named, **walls}
     template_key = ENCLOSURE_TEMPLATE_KEYS.get(template_label)
     if template_key:
         box_params["template"] = template_key  # recorded; the margins above are what was sized
@@ -8071,6 +8075,9 @@ class EnclosureBox(_SelectionCommand):
             OptionField("radius", "Sphere radius", default=2.0 * characteristic, minimum=0.0),
             OptionField("subtract_obstacles", "Subtract the selected bodies from the enclosure", "bool", False,
                         help="All selected bodies are cut in one step; overlapping bodies are refused."),
+            OptionField("obstacle_surface", "Obstacle wall name", "text", "",
+                        help="With the subtraction: one wall surface over all faces the bodies left in the fluid. "
+                             "Blank leaves them unnamed."),
             OptionField("suggest_farfield", "Suggest farfield names", "bool", False),
             OptionField("name", "Enclosure name", "text", "Enclosure", group="Name faces",
                         help="Name of the new enclosure object; blank keeps Enclosure."),
@@ -8124,11 +8131,13 @@ class EnclosureBox(_SelectionCommand):
             mode_choice = dock._foamcad_fields["clearance_mode"][0]
             size_choice = dock._foamcad_fields["sphere_size"][0]
             flow_ends = dock._foamcad_fields["tag_flow_ends"][0]
+            subtract = dock._foamcad_fields["subtract_obstacles"][0]
 
             def update_clearance(*_):
                 # A6-21: only the fields the chosen shape uses are shown.
                 for name, shown in enclosure_visible_fields(shape_choice.currentText(), mode_choice.currentText(),
-                                                            size_choice.currentText(), flow_ends.isChecked()).items():
+                                                            size_choice.currentText(), flow_ends.isChecked(),
+                                                            subtract.isChecked()).items():
                     dock._foamcad_show_field(name, shown)
 
             def start_per_face(*_):
@@ -8146,6 +8155,7 @@ class EnclosureBox(_SelectionCommand):
             mode_choice.currentIndexChanged.connect(update_clearance)
             size_choice.currentIndexChanged.connect(update_clearance)
             flow_ends.toggled.connect(update_clearance)
+            subtract.toggled.connect(update_clearance)
             update_clearance()
             wire_enclosure_template(dock, flow_length_of)
         if dock is not None:  # M7 D-B029-8: kept open, it reopened on the model with a new default-size preview

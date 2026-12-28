@@ -2284,6 +2284,11 @@ def install_statusbar():  # pragma: no cover - requires GUI
     more.setText(tr('More'))
     more.setToolTip(tr('Selection, navigation and publication tools'))
     more.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+    try:
+        from .ribbon import arrow_room  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from ribbon import arrow_room  # type: ignore[no-redef]  # noqa: PLC0415
+    arrow_room(more)
     overflow = QtWidgets.QMenu(more)
     for control in (parent, child, revert, select_buttons['box'],
                     select_buttons['lasso'], select_buttons['paint'],

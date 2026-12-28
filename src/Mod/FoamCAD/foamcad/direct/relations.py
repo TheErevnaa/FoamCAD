@@ -157,10 +157,14 @@ class _Grid:
     ids filed in every cell within `slack` of a key, lowest id first, so a
     caller that took "the first record that matches" still takes the same one.
     The exact test stays with the caller: the grid only narrows the candidates.
+
+    `slack` is the widest one `near` will be asked for. A cell is at least twice as
+    wide, so a lookup visits at most two cells per axis however far the part is from
+    the origin (BUG-5235: a wall 500 m out asked for about 400 cells on each of six axes).
     """
 
-    def __init__(self, cell: float):
-        self.cell = cell
+    def __init__(self, cell: float, slack: float = 0.0):
+        self.cell = max(cell, 2.0 * slack)
         self.cells: dict = {}
 
     def add(self, rid, key) -> None:
@@ -375,7 +379,7 @@ class Model:
         # coaxial: whole walls of one kind (all bores, or all bosses) on one axis line;
         # concentric: two such groups, or a group and a bolt circle, sharing an axis line.
         lines: list = []
-        grid = _Grid(0.01)
+        grid = _Grid(0.01, max((_line_slack(c.point, tol) for c in full), default=0.0))
         for c in sorted(full, key=lambda c: c.id):
             key = _line_key(c.axis, c.point)
             for k in grid.near(key, _line_slack(c.point, tol)):
@@ -807,8 +811,10 @@ def _circle(p, q, r):
 
 def _cylinders(geoms, tol: Tolerances) -> dict:
     groups: list = []
-    grid = _Grid(0.01)
-    for g in sorted((g for g in geoms if g.kind in ("cylinder", "cone")), key=lambda g: g.index):
+    walls = sorted((g for g in geoms if g.kind in ("cylinder", "cone")), key=lambda g: g.index)
+    grid = _Grid(0.01, max((_line_slack(_on_plane(g.point, _canonical(g.direction)), tol) for g in walls),
+                           default=0.0))
+    for g in walls:
         cone = g.kind == "cone"
         axis = _canonical(g.direction)
         flip = _dot(axis, g.direction) < 0.0

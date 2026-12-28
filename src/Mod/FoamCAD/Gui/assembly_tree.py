@@ -543,6 +543,11 @@ def install_toolbar(page, layout, tree, QtWidgets):  # pragma: no cover - GUI
     actions.setObjectName("FoamCADAssemblyTreeActions")  # BUG-2958: reachable by the input tools
     actions.setAccessibleName("Assembly actions")
     actions.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+    try:
+        from .ribbon import arrow_room  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from ribbon import arrow_room  # type: ignore[no-redef]  # noqa: PLC0415
+    arrow_room(actions)
     menu = QtWidgets.QMenu(actions)
     for label, command in ASSEMBLY_ACTIONS:
         action = menu.addAction(tr(label))

@@ -695,6 +695,10 @@ def coerce_quantities(kind: ValueType, value):
     if isinstance(kind, ListOf) and isinstance(value, (list, tuple)):
         items = [coerce_quantities(kind.item, item) for item in value]
         return value if all(a is b for a, b in zip(items, value)) else type(value)(items)
+    if isinstance(kind, Mapping) and isinstance(value, dict):  # BUG-5239: each declared key (margins, padding)
+        items = {key: coerce_quantities(kind.properties[key], item) if key in kind.properties else item
+                 for key, item in value.items()}
+        return value if all(items[key] is value[key] for key in value) else items
     if isinstance(kind, AnyOf) and not kind.accepts(value):
         for option in kind.types:
             coerced = coerce_quantities(option, value)

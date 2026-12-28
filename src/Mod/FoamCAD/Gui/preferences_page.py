@@ -8,6 +8,8 @@ widgets. As with the Assembly page, a Python page loads and saves by hand.
 
 from __future__ import annotations
 
+import os
+
 import FoamApp
 import FoamGui
 
@@ -19,6 +21,7 @@ except ImportError:  # pragma: no cover - FoamCAD's flat module path
     from i18n import tr  # type: ignore[no-redef]
     from number_box import number_spin_box  # type: ignore[no-redef]
 
+HOSTED = bool(os.environ.get("EREVNAA_HOSTED", "").strip())  # Erevnaa.AI started this FoamCAD
 ROOT = "User parameter:BaseApp/Preferences/Mod/FoamCAD"
 MODES = ("standard", "advanced", "developer")
 PRESETS = ("all", "compact", "simple", "custom")
@@ -75,6 +78,10 @@ SETTINGS = (
      "A value is kept between 4 and the machine's core count (at least 8). Takes effect after a restart"),
     ("", "AgentSessionsAutomatic", "Allow agent sessions automatically", bool, True,
      "Every open document is reachable by local agents (MCP) without Start Agent Session"),
+    ("", "ShowAgentStepsSeconds", "Show steps made by a connected program (seconds, 0 = off)", float, 1.0,
+     "Each operation is shown with its values, then what it made stays marked this long. The window stays free"),
+    ("", "FollowAgent", "Follow the agent", bool, HOSTED,
+     "The view brings in what a connected program makes, unless you have just moved the camera"),
     ("", "CheckpointPruneAppData", "Remove app-data checkpoints after the first save", bool, True,
      "Once a new document is saved, its checkpoints live beside the file; the verified app-data copies are deleted"),
     ("", "CrashDumpsKept", "Crash dumps kept", int, 5,
@@ -145,7 +152,7 @@ _HEADINGS = {"OperatingMode": "Interface", "Preset": "Ribbon and panels", "Acces
              "SpaceMouseOrbitSelection": "SpaceMouse", "AutoScene": "New documents and scene panels"}
 
 #: FontScale and PanelAnimMs ranges: (minimum, maximum, decimals, step)
-_PB_RANGES = {"FontScale": (0.8, 1.4, 2, 0.05), "PanelAnimMs": (0, 2000, 0, 50)}
+_PB_RANGES = {"ShowAgentStepsSeconds": (0.0, 30.0, 1, 0.5), "FontScale": (0.8, 1.4, 2, 0.05), "PanelAnimMs": (0, 2000, 0, 50)}
 
 
 #: BUG-2459: a choice setting's values in words; the stored value is taken by index, never by text.

@@ -11,7 +11,7 @@ Omit `-Document` to create a model. Supply a checkpoint directory to enable nati
 For an MCP client, use command `powershell.exe` and arguments `-NoProfile`, `-File`, the absolute launcher path, and the document/checkpoint options above. Initialize with protocol version `2025-06-18`; the server exposes workflow state, examples, recipe save, preview, run, checkpoint and restore.
 
 1. Call `workflow_state` and retain `revision`.
-2. Call `workflow_examples` and choose an example's `steps`.
+2. Call `workflow_examples` and choose an example's `steps`. For a house to be used in CFD, start from `House with pitched roof`: walls and roof are one closed solid. To find a single operation, call `capabilities` with `search`.
 3. Call `workflow_put` with `name`, `steps`, and `expected_revision`.
 4. Call `workflow_preview` with the recipe name and same revision. This executes dependent geometry operations in a disposable native document.
 5. Call `workflow_run`. With a checkpoint directory configured, every step gets a native checkpoint before it executes, plus a final checkpoint. `workflow_checkpoint` also captures a human-named milestone. Every result includes status, created object references and committed revision.
@@ -129,7 +129,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 
 | Tool | What it does | Arguments |
 |---|---|---|
-| `capabilities` | Read registered operations and declared limitations; `compact`: only id, availability and a one-line summary per operation | `family`?, `automation_safe_only`?, `compact`? |
+| `capabilities` | Read registered operations and declared limitations; `compact`: only id, availability and a one-line summary per operation; `search`: only operations whose id, summary or everyday words hold all the given words (`house`, `hip roof`, `wind tunnel`) | `family`?, `automation_safe_only`?, `search`?, `compact`? |
 | `workflow_suppress` | Suppress a recipe step | `name`, `step_id`, `expected_revision`, `expected_version`? |
 | `document_inspect` | Inspect native geometry and dependencies | none |
 | `workflow_export` | Export native model, recipe and checkpoint bundle | `directory` |
@@ -145,7 +145,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `workflow_restore` | Open a checkpoint as a separate editable document | `checkpoint_id` |
 | `workflow_state` | Read model revision, saved recipes and operation history | none |
 | `workflow_put` | Save or replace an editable versioned recipe (JobStep v1 steps; any registered cad/direct/prep/cfd/naming/param/publish operation) | `name`, `steps`, `expected_revision`, `expected_version`? |
-| `workflow_run` | Execute a saved recipe through governed CAD commands | `name`, `expected_revision`, `undo_group`?, `dry_run`?, `values`? |
+| `workflow_run` | Execute a saved recipe through governed CAD commands | `name`, `expected_revision`, `undo_group`?, `dry_run`?, `values`?, `show_steps_seconds`? |
 | `workflow_preview` | Execute dependent geometry steps in a disposable document | `name`, `expected_revision` |
 | `reference_resolve` | Resolve a face/edge/vertex reference by query | `body`, `type`?, `near`?, `expected_revision`?, `surface`?, `normal`?, `radius`?, `min_area`?, `max_area`?, `curve`?, `min_length`?, `max_length`? |
 | `query` | Answer a read-only QUERY.* read model (see the capabilities tool, family 'query') | `query_id`, `params`?, `as_of`? |
@@ -160,7 +160,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `project_folder` | Tell which project a FoamCAD window uses and the folder its models are in; `path` moves the window's file dialogs and project list to another project (its `design` folder is made when missing). Needs no attached document | `path`?, `pid`? |
 | `document_save` | Save an open document (default the attached one) | `document`?, `path`?, `pid`? |
 | `document_close` | Close an open document (default the attached one) with no prompt | `document`?, `save`?, `discard_unsaved`?, `pid`? |
-| `session_execute` | Run one governed operation in the attached live GUI document | `operation_id`, `params`?, `expected_revision`, `request_id`?, `mode`?, `note`?, `group`?, `wait`? |
+| `session_execute` | Run one governed operation in the attached live GUI document | `operation_id`, `params`?, `expected_revision`, `request_id`?, `mode`?, `note`?, `group`?, `wait`?, `show_steps_seconds`? |
 | `session_job_status` | State (queued, running, cancelling, finished), outcome and timings of an operation running in a background worker, by job_id or request_id | `job_id`?, `request_id`? |
 | `session_cancel` | Terminate the background worker of a running session_execute, by job_id or request_id | `job_id`?, `request_id`? |
 | `view_capture` | Save a PNG of the attached live document's 3D view: camera `view` (default iso), fit to the visible bodies, optional section `clip` plane {point, normal} in mm that hides the side the normal points to | `path`, `target`?, `view`?, `width`?, `height`?, `fit`?, `background`?, `clip`?, `display`?, `zebra`?, `curvature`?, `direction`?, `up`?, `fit_target`?, `camera`?, `scale`?, `scale_bar`?, `save_camera`?, `setup`? |
@@ -182,7 +182,7 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `proposal_submit` | Propose a human_review_required operation (DIRECT.SECTION_EDIT, SEM.AUTO_GROUP) in the attached live GUI document | `operation_id`, `params`?, `expected_revision`, `rationale`? |
 | `proposal_status` | State of one proposal (pending, confirming, committed, failed, rejected, stale) or, with no proposal_id, of every proposal in the attached session | `proposal_id`? |
 | `geometry_export_step` | Export validated CAD solids to STEP with sidecar and manifest | `directory`, `objects`?, `filename`? |
-| `model_rebuild` | Set parameter values (plain numbers in mm / deg), rebuild and check the model in one call, optionally exporting STL/STEP | `values`?, `expected_revision`, `export`?, `inspect`?, `checkpoint`?, `variants`?, `leave_at`? |
+| `model_rebuild` | Set parameter values (plain numbers in mm / deg), rebuild and check the model in one call, optionally exporting STL/STEP | `values`?, `expected_revision`, `export`?, `inspect`?, `checkpoint`?, `variants`?, `leave_at`?, `show_steps_seconds`? |
 | `geometry_render_outline` | Read-only: render the built model's outline (silhouette) from calibrated pinhole cameras, headless | `objects`?, `cameras`, `output`?, `depth`?, `normals`?, `tessellation`?, `values`?, `directory`? |
 | `param_slider` | The Parameters panel's sliders (PLAN-028): `list` each parameter's control (slider / spin box / none and why), range, step and stops; `begin` a live edit (PARAM.EDIT.BEGIN, returns `token`); `set` values (with `token` one coalesced tick, the model follows; without, one PARAM.REGENERATE = one undo step), snapped to the slider's stops unless `snap` false; `commit` = ONE undo step; `cancel` restores the values and the model, no step; `preview` (GUI) range preview through the background worker, a PNG per frame into `directory`, model and undo stack unchanged; `preview_status`, `preview_stop` (Esc) | `action`, `parameters`?, `label`?, `token`?, `values`?, `snap`?, `steps`?, `directory`?, `wait`?, `timeout_s`? |
 | `scene_grid` | Dynamic grid (Display › Scene › Dynamic Grid): its fields, `fit` (Fit to model), `remove` (Remove grid, alone); one CAD.SCENE.GRID.SET (one undo step); also headless. Several grids (PLAN-028 PC): `add` makes another (fitted to the model), `grid` names the one to change or remove, `list` (alone) shows them; `placement` places a grid that does not follow the model | `size`?, `spacing`?, `color`?, `style`?, `dynamic`?, `z_offset`?, `center_on_scene`?, `ground_plane`?, `ground_color`?, `placement`?, `fit`?, `remove`?, `grid`?, `add`?, `list`? |
@@ -196,6 +196,33 @@ missing, `INVALID_INPUT` for a bad parameter) or FAILED (`INTERNAL_FAILURE`), be
 | `scene_pb_gui` | GUI-only panel controls, GUI session only: the floating property view (`floating_on` / `floating_off` / `floating_mode` / `floating_state`), Scene Settings (`scene_panel_open` / `scene_panel_state` / `scene_panel_close`) and `import_reference` | `action`, `mode`? |
 | `scene_textures` | Textures of the Appearance form (PLAN-028 PC): `list` the gallery (None, the generated pictures, Your texture folder's pictures by label); `apply` one to `objects` (a gallery name, a folder picture's label or an image path; `tile_size`, `rotation`, `fit`); `default_look` (a new body's colour, lines and points, no texture); one CAD.APPEARANCE.SET (one undo step) | `action`, `objects`?, `texture`?, `tile_size`?, `rotation`?, `fit`?, `folder`? |
 | `scene_spacemouse` | SpaceMouse switches (PLAN-028 PC), GUI session only: `get`; `set` `values` (lock_rotation, lock_translation, lock_horizon, orbit_selection, center_selection, lock_pan, sketch_no_rotation: true / false), as Display › Orient › Lock SpaceMouse Rotation and its menu and the SpaceMouse preferences; device settings, no undo step | `action`, `values`? |
+| `show_steps` | The person's settings for watching a connected program (GUI session only), see *Shown steps* below | `seconds`?, `follow`? |
+
+### Shown steps and the view that follows (1.1.8)
+
+In a FoamCAD window, *Show steps made by a connected program* (Preferences > FoamCAD, default 1 s, 0 = off) announces
+each changing operation of an MCP client with its values, runs it, and outlines what it made for that long. A recipe
+run (`workflow_run`), a rebuild and the children of a CAD.BATCH are shown one after another. Nothing is edited or
+held: the window answers, and undo has only the model's own steps.
+
+- `show_steps` reads and sets the person's settings: `seconds` (0 to 30) and `follow` (*Follow the agent*: the view
+  brings in what a step made, unless the person has just moved the camera; on by default inside Erevnaa.AI).
+- For one call without pauses pass `show_steps_seconds: 0` to `session_execute`, `workflow_run` or `model_rebuild`,
+  or `"_meta": {"X-Show-Steps-Seconds": 0}` in that `tools/call`. The setting stays as it is.
+
+### The person's own change comes first (1.1.8, inside Erevnaa.AI)
+
+`agent-work.json`, beside the file named by `FOAMCAD_HOST_WINDOW_FILE`, says until when (`holds.foamcad`, milliseconds
+since 1970) the person's own Assistant is changing FoamCAD. A call that changes something (the model, the view, a
+setting, a document) is then not made. It answers `BUSY_DOCUMENT` as soon as the person is done, or after 20 s:
+
+- "Not done: the person has just changed this program. ...": read the state again, then ask again if it is still right.
+- "Not done: the person is changing this program now. ...": go on with other work and try again later.
+
+Reads never wait, also when they are asked for while a change waits: `query`, `session_execute` with a `QUERY.*` id,
+`view_capture`, `workflow_preview`, exports, status calls and `session_cancel`. `notifications/cancelled` ends a wait.
+With `showSteps` false in that file (the person does not watch) shown steps take no time, unless the call sets its own
+`show_steps_seconds`. Without the variable or the file nothing waits.
 
 ### PLAN-028 tools: param_slider, scene_grid, scene_preferences, scene_gui, scene_light_action, scene_light_card, scene_textures, scene_spacemouse
 

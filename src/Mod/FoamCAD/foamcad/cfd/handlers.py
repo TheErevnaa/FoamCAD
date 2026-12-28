@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import math
 import re
+from functools import wraps
 
 from ..cad.handlers import (
     GeometryError,
@@ -203,13 +204,45 @@ def _subtract_obstacles(ctx: HandlerContext, enclosure) -> None:
     flag = ctx.command.params.get("subtract_obstacles", False)
     if not isinstance(flag, bool):
         raise GeometryError(f"{ctx.command.command_id}: subtract_obstacles must be true or false")
+    walls = ctx.command.params.get("obstacle_surface")
     if not flag:
+        if walls:
+            raise input_error(GeometryError(
+                f"{ctx.command.command_id}: obstacle_surface names the walls of the cut; it needs "
+                f"subtract_obstacles=true"))
         return
     from .extraction_workflow import _stage  # noqa: PLC0415
+    from .solver_prep import subtract_with_naming  # noqa: PLC0415
 
     _stage(ctx, "CFD.SUBTRACT_OBSTACLE", {
         "enclosure": enclosure.Name, "obstacles": [o.Name for o in _targets(ctx)],
-    }, subtract_obstacle)
+        **({"name_walls": "combined", "wall_prefix": walls} if walls else {}),
+    }, subtract_with_naming)
+
+
+def _telling_unnamed_faces(handler):
+    """BUG-5238: *handler* cuts a fluid domain; when it is done (its own naming included) a warning says how many
+    faces of the fluid body no surface names, which FoamMesh refuses, and which call names them."""
+
+    @wraps(handler)
+    def run(ctx: HandlerContext) -> None:
+        from ..naming.handlers import _assigned_subelements  # noqa: PLC0415
+
+        handler(ctx)
+        cut = next((a.payload for a in reversed(ctx.artifacts) if a.kind == "face_provenance"
+                    and a.payload.get("operation") == "CFD.SUBTRACT_OBSTACLE"), None)
+        if cut is None:
+            return
+        name = cut["result"]
+        named = _assigned_subelements(ctx, name)
+        count = sum(f"Face{i}" not in named for i in range(1, len(_object(ctx, name).Shape.Faces) + 1))
+        if count:
+            walls = sum(face not in named for face in cut["faces"]["wall"])
+            ctx.warnings.append(
+                f"{count} face(s) of {name} belong to no surface, {walls} of them on the obstacle; FoamMesh refuses "
+                f"a body with unnamed faces. SEM.SURFACE.CREATE with remainder_of={name} names all that are left.")
+
+    return run
 
 
 def _template_margins(ctx: HandlerContext, bounds: Bounds):
@@ -3664,6 +3697,9 @@ HANDLERS.update(_CUT_HANDLERS)
 from .solver_prep import HANDLERS as _SOLVER_PREP_HANDLERS  # noqa: E402
 
 HANDLERS.update(_SOLVER_PREP_HANDLERS)
+for _cut in ("CFD.ENCLOSURE.BOX", "CFD.ENCLOSURE.CYLINDER", "CFD.ENCLOSURE.SPHERE", "CFD.ENCLOSURE.CUSTOM",
+             "CFD.SUBTRACT_OBSTACLE"):
+    HANDLERS[_cut] = _telling_unnamed_faces(HANDLERS[_cut])
 
 
 def register_all(facade: Facade) -> list[str]:

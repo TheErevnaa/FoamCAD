@@ -171,6 +171,36 @@ class NativeWorkflowTests(unittest.TestCase):
                 if name in expected:
                     self.assertAlmostEqual(shape.Volume, expected[name], places=5)
 
+    def test_pitched_house_is_one_closed_solid_and_so_is_the_air_around_it(self):
+        import math
+        from foamcad.agent.discovery import register_families
+        from foamcad.agent.examples import corpus
+        doc = FoamApp.newDocument('PitchedHouse')
+        model = Facade(graph=RevisionGraph(), regions=RegionTable(), capabilities=CapabilityRegistry.from_csv(), document=doc)
+        register_families(model)
+        service = WorkflowService(model, self.temp.name)
+        far = {side: Quantity(20 if side != '-z' else 0, 'm') for side in ('-x', '+x', '-y', '+y', '-z', '+z')}
+        steps = corpus()['House with pitched roof'] + [JobStep('CFD.ENCLOSURE.BOX', {
+            'around': [OutputRef('PitchedHouse')], 'padding': far, 'subtract_obstacles': True}, step_id='air')]
+        revision = str(model.head)
+        service.put('House', [s.to_dict() for s in steps], revision)
+        result = service.run('House', revision)
+        self.assertTrue(result['ok'], result)
+        house = doc.PitchedHouse.Shape
+        rise = 3500 * math.tan(math.radians(30))
+        walls_and_attic = 10000 * 7000 * 3000 + 7000 * rise * (3 * 10000 - 7000) / 6
+        slab = 10800 * 7800 * 200 / math.cos(math.radians(30))
+        self.assertAlmostEqual(house.Volume / (walls_and_attic + slab), 1, places=9)
+        # ground, 4 walls, 4 soffits, 4 eaves, 4 roof planes: no sliver or leftover face
+        self.assertEqual((len(house.Faces), len(house.Edges)), (17, 33))
+        self.assertGreater(min(e.Length for e in house.Edges), 200)
+        air = doc.getObject(result['steps'][-1]['created'][-1]['identifier']).Shape
+        for shape in (house, air):
+            self.assertEqual((len(shape.Solids), len(shape.Shells)), (1, 1))
+            self.assertTrue(shape.isValid())
+            self.assertTrue(shape.Solids[0].isClosed())
+        self.assertAlmostEqual((air.Volume + house.Volume) / (50800 * 47800 * air.BoundBox.ZLength), 1, places=9)
+
     def test_prompt_launcher_protocol_stdout(self):
         launcher = MODULE.parents[2] / 'Launch-FoamCAD-MCP.ps1'
         # BUG-2592: a frozen copy of the tests has no runtime; the running build's source root owns it.

@@ -577,14 +577,19 @@ def _autocreated_empty(app) -> str:
     objects (and their undo steps) from the start, so the stock test never let it go and every open left it behind."""
     try:
         act = app.ActiveDocument
-        if act is None or not act.isAutoCreated() or (act.FileName and os.path.isfile(act.FileName)):
-            return ""
-        import FoamGui
-
-        gui = FoamGui.getDocument(act.Name)
-        return act.Name if gui is not None and not gui.Modified else ""
+        return act.Name if act is not None and untouched_start(act) else ""
     except Exception:  # noqa: BLE001 - cosmetic; the open goes on without it
         return ""
+
+
+def untouched_start(document) -> bool:
+    """Whether *document* is a start-up document that nobody changed or saved."""
+    if not document.isAutoCreated() or (document.FileName and os.path.isfile(document.FileName)):
+        return False
+    import FoamGui
+
+    gui = FoamGui.getDocument(document.Name)
+    return gui is not None and not gui.Modified
 
 
 def _close_document_named(app, name: str) -> None:

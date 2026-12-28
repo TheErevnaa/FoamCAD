@@ -64,6 +64,11 @@ def attach(button, command):  # pragma: no cover - GUI
     menu.aboutToShow.connect(lambda: fill(menu, LISTS[command]))
     button.setMenu(menu)
     button.setPopupMode(QtWidgets.QToolButton.InstantPopup)
+    try:
+        from .ribbon import arrow_room  # noqa: PLC0415
+    except ImportError:  # pragma: no cover - FoamCAD's flat module path
+        from ribbon import arrow_room  # type: ignore[no-redef]  # noqa: PLC0415
+    arrow_room(button)
     button._foamcad_file_list = menu
     _BUTTONS.append(button)
     project_changed()

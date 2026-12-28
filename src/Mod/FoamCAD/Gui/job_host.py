@@ -776,6 +776,35 @@ def steps_in_flight(doc_name) -> list:
 _STEPPING = [False]
 
 
+def waiting_text(doc_name, receipt) -> str:
+    """BUG-5236: why `receipt` has not started: the command of the same objects that runs before it, or ""."""
+    if receipt.state != "queued":
+        return ""
+    jobs = _jobs_of(doc_name)
+    mine = next((task for other, task in jobs if other is receipt), None)
+    ahead = next(((other, task) for other, task in jobs if mine is not None and other.state == "running"
+                  and task.footprint.conflicts_with(mine.footprint)), None)
+    if ahead is None:
+        return ""
+    return tr("{name} waits: {other} has been running for {seconds} s. To stop {other}, click the cancel button in the "
+              "status bar.").format(name=_plain(_step_name(receipt.command)), other=_plain(_step_name(ahead[1].command)),
+                                    seconds=int(ahead[0].elapsed))
+
+
+#: BUG-5236: how long a command may wait for another one before the window says so (ms).
+WAIT_NOTICE_MS = 3000
+
+
+def when_waiting(doc_name, receipt, show) -> None:
+    """BUG-5236: `show(text)` once when `receipt` still waits for another command after WAIT_NOTICE_MS."""
+    def look():
+        text = waiting_text(doc_name, receipt)
+        if text:
+            show(text)
+    if not receipt.done:
+        QtCore.QTimer.singleShot(WAIT_NOTICE_MS, look)
+
+
 def script_refusal(doc_name) -> str:
     """F-35-1: asked by `App.Document.undo()` and `redo()` of a script: why not now, or ""."""
     from foamcad.facade.history import OWN_STEP  # noqa: PLC0415

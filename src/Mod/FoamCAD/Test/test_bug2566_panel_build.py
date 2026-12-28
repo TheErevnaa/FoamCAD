@@ -67,7 +67,7 @@ class PanelBuildTests(unittest.TestCase):
                                        GetInt=lambda _key, default: default)
         foam_app, gui = sys.modules['FoamApp'], sys.modules['FoamGui']
         for item in (
-                patch.object(foam_app, 'ActiveDocument', object()),
+                patch.object(foam_app, 'ActiveDocument', types.SimpleNamespace(Name='Doc')),
                 patch.object(foam_app, 'ParamGet', lambda _: params, create=True),
                 patch.object(foam_app, 'Console', types.SimpleNamespace(
                     PrintError=lambda _: None, PrintWarning=lambda _: None), create=True),
